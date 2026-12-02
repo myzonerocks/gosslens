@@ -1,9 +1,7 @@
-//! Harmonic/percussive source separation on the outgoing microphone: a
-//! short-time spectrogram is median-filtered along time (what persists is
-//! harmonic) and along frequency (what spans the band is percussive), the
-//! two estimates become a soft mask, and the chosen part resynthesizes by
-//! overlap-add. One channel is a fixed ring of magnitude frames, so the work
-//! per hop is bounded and nothing allocates after the struct exists.
+//! Harmonic/percussive separation on the outgoing microphone: a short-time
+//! spectrogram median-filtered along time (what persists is harmonic) and
+//! along frequency (what spans the band is percussive) makes a soft mask, and
+//! the chosen part resynthesizes by overlap-add from a fixed ring of frames.
 
 const std = @import("std");
 const fft_mod = @import("fft");

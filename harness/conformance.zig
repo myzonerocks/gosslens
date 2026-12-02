@@ -22566,10 +22566,9 @@ fn edgeHardness(shot: []const u8) f64 {
 }
 
 /// Proves the second set of post passes through the public surface: fxaa softens
-/// a hard diagonal where it leaves a flat frame alone, grain changes a flat frame
-/// the same way for the same seed and differently when animated, a flare lights
-/// the dark field around a bright spot and leaves an all-dark frame untouched, and
-/// a volume paints inside its rect and nothing outside it.
+/// a hard diagonal and leaves a flat frame alone, grain repeats for a seed and
+/// moves when animated, a flare lights the field around a bright spot and leaves
+/// a spotless frame untouched, and a volume paints inside its rect only.
 fn provePostPasses(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     const edge = try edgeFrame(gpa, false);
     defer edge.deinit(gpa);

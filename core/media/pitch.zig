@@ -1,8 +1,7 @@
 //! Pitch detection and scale snapping for real-time pitch correction: a
-//! normalized autocorrelation over a short mono window finds the voice's
-//! fundamental, the nearest note of a chosen scale is the target, and the
-//! ratio between them is what the voice shifter applies. Deterministic,
-//! allocation-free, and bounded in work per window.
+//! normalized autocorrelation over a short mono window finds the fundamental,
+//! the nearest note of a chosen scale is the target, and their ratio is what
+//! the voice shifter applies. Deterministic, allocation-free, bounded work.
 
 const std = @import("std");
 

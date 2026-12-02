@@ -77,12 +77,10 @@ pub fn Stream(comptime n: usize) type {
             self.* = .{};
         }
 
-        /// Filters `values` in place against the stream's history, then steps
-        /// the history to this sample. `extent` is the frame's width in the
-        /// stream's units: speed is read as frames per second so beta means the
-        /// same for pixels and for a unit range, and a mean displacement past a
-        /// quarter of it reprimes (zero: unit scale, no jump check). The first
-        /// sample after a reset, a backwards clock or a long gap primes too.
+        /// Filters `values` in place and steps the history to this sample.
+        /// `extent` is the frame width in the stream's units: speed reads as
+        /// frames per second so beta means the same for pixels and unit ranges,
+        /// and a jump past a quarter of it reprimes (zero: unit scale, no check).
         pub fn apply(self: *Self, values: *[n]f32, timestamp_us: i64, p: Params, extent: f32) void {
             if (p.enabled == 0) {
                 self.prime(values, timestamp_us);
