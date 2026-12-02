@@ -179,8 +179,8 @@ other dependency and stay behind their adapters; engine-owned ones live in
   voice shaping, scale-snapped pitch correction and harmonic/percussive
   separation, each deterministic and model-free.
 - Particles and post effects are engine-owned bgfx passes, not a dependency;
-  the lit model path draws a shadow map from the lens light when asked, and
-  the lit models drawn after a caster read it.
+  a lens light that casts shadows draws every lit caster into one shadow map
+  before the chain, and every lit model reads it.
 - Capture and recording produce a photo, an HD still with supersample and
   tiling, a GIF, or an H.264 or HEVC recording from the same composited frame
   the screen shows, through platform encoders behind `adapters/media/`.
