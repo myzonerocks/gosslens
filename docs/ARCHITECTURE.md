@@ -150,6 +150,12 @@ other dependency and stay behind their adapters; engine-owned ones live in
   and NNAPI on Android, and falls back to the XNNPACK CPU delegate wherever a
   device has no accelerator, so the same model loads everywhere and runs on
   the fastest path the target offers.
+- Every landmark stream, the face, hand and pose workers and the results a
+  host submits, runs through one engine-owned temporal filter in
+  `core/tracking/smoothing.zig`: a one-euro low-pass per coordinate, a
+  prediction ahead of the tracked frame, and a hold that carries a lost
+  subject through a dropped frame with its presence decaying. One ABI op
+  tunes it; a lens reads the certainty behind each stream as a signal.
 - Face-mesh effects (beauty, makeup, masks, face paint) build on the
   canonical face topology over the landmarks the engine tracks and render
   through the lens runtime's beauty and mesh nodes.
@@ -166,9 +172,15 @@ other dependency and stay behind their adapters; engine-owned ones live in
   params under a fuel limit, with no clock, RNG, or ambient I/O, so lenses
   stay deterministic untrusted content.
 - Audio plays lens sound through miniaudio, mixes a lens's track into the
-  caller's outgoing call or live audio deterministically, and feeds level and
-  beat analysis into the lens trigger system.
-- Particles and post effects are engine-owned bgfx passes, not a dependency.
+  caller's outgoing call or live audio deterministically, and feeds level,
+  beat and an eight-band spectrum into the lens trigger system, so any
+  parameter rides any part of the sound and a meter node paints it. The
+  outgoing microphone is processed in the engine too: cleanup, gain control,
+  voice shaping, scale-snapped pitch correction and harmonic/percussive
+  separation, each deterministic and model-free.
+- Particles and post effects are engine-owned bgfx passes, not a dependency;
+  the lit model path draws a shadow map from the lens light when asked, and
+  the lit models drawn after a caster read it.
 - Capture and recording produce a photo, an HD still with supersample and
   tiling, a GIF, or an H.264 or HEVC recording from the same composited frame
   the screen shows, through platform encoders behind `adapters/media/`.
@@ -183,7 +195,21 @@ other dependency and stay behind their adapters; engine-owned ones live in
   marker, and neon modes.
 - The material graph wires typed nodes into a DAG that lowers to shader
   source, glTF models render through cgltf, and a built-in bitmap font draws
-  lens text with no font file.
+  lens text with no font file. Vector shapes and any TrueType font a bundle
+  ships rasterize through the engine's own scanline filler and font reader in
+  `core/text/`, with no font or vector dependency.
+- A lens composes other lenses: `components` in a manifest import bundle
+  directories under an id prefix with their parameters mapped onto the
+  parent's, and `core/lens/component.zig` splices them into one manifest
+  before the parser reads it, so the runtime never learns a second shape.
+- Raw sensor frames (Bayer mosaics, four patterns at 8 or 16 bits) demosaic
+  in `adapters/image/`, the one CPU pixel boundary, before they enter the
+  RGBA submit path; a lut.pass reads a `.cube` table through `core/media/`
+  into the same tile-grid image the LUT shader samples.
+- The `gosslens` command in `tools/` is the headless authoring workflow over
+  the same validator and parser: scaffold, inspect, validate, pack a
+  deterministic archive, sign and verify it, and drive the conformance binary
+  to preview a bundle or prove it renders byte-identically twice.
 
 Portable codec/container libraries, when required by a target, live behind
 `adapters/media/`. The intended stack includes narrowly scoped backends such as
