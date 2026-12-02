@@ -80,6 +80,14 @@ Top level, all fields required unless marked optional:
 bundle whose range excludes the running engine fails validation closed
 before any node, shader, or asset is touched.
 
+Two optional fields group the nodes into scenes. `"scenes"` is an array of
+`{"name", "nodes": [ids]}` (each id a declared node, an unknown one fails
+validation), and `"initial_scene"` names the one shown at activation. A
+`switch_scene` action (6.2) shows its scene's nodes and hides the nodes of
+every other scene; nodes in no scene are untouched, so a lens keeps a
+background or a HUD up across its scenes. `scene.active('name')` (6.1) reads
+which scene is up. With no scenes every node shows, as before.
+
 ## 3. Capabilities
 
 A lens declares the inputs it needs so the runtime can decide, before
@@ -109,12 +117,18 @@ drive:
   "name": "smooth_amount",
   "type": "float",           // float | bool | int | color
   "default": 0.5,
-  "min": 0.0, "max": 1.0     // required for float and int, ignored otherwise
+  "min": 0.0, "max": 1.0,    // required for float and int, ignored otherwise
+  "info_source": "score"     // optional: a host info key that drives the value
 }
 ```
 
-A parameter changes at runtime three ways: a trigger ramp or set, a host
-app write, or a script node (section 5). A parameter's value flows into node
+A parameter changes at runtime four ways: a trigger ramp or set, a host
+app write, a script node (section 5), or a host info binding: with
+`info_source` set, the latest value the app wrote under that key through
+`goss_session_set_info` is parsed as a number each tick and written into the
+parameter (clamped like any write), so live data, a score, a gift count, a
+sensor reading, drives any effect with no script; a value that is not a
+number leaves the parameter where it was. A parameter's value flows into node
 inputs and shader uniforms by name binding declared in the node's `params`
 map (section 5). Out-of-range values from any of them are clamped, never
 rejected at runtime (rejection is a load-time validation concern; a running
@@ -261,6 +275,22 @@ adding a stylize node after it: a `stylize.pass` in `toon`, `sketch`, `emboss`
 or `crosshatch` mode restyles the avatar, and a diffusion restyle masked to the
 face channel repaints it, both while the avatar keeps tracking the driving
 expression. Style and liveness compose, so a stylized avatar is still live.
+
+Every node may carry `"z_order"`, a whole number from -1000 to 1000 (default
+0). Among the content nodes (sprites, text, video and meter textures, models,
+face meshes, lashes, face paint, face swap, the draw board and splat clouds) a
+higher z draws later, over a lower one, whatever order the nodes are declared
+in; the image passes keep their data-flow order and ignore it. Equal z keeps
+the declared order, so a lens with no z draws exactly as before.
+
+A `model.gltf` node may add `"controller": {"speed", "gravity", "jump_speed",
+"jump_event", "floor", "bounds"}`, a character controller: the joystick axis
+(`input.x`, `input.y`, from a sprite's `joystick` interaction) moves the model
+at `speed` units a second in its own x and z, gravity (`gravity`, default 9.8)
+pulls it to `floor` (default 0), a host or lens event named `jump_event`
+launches it upward at `jump_speed` while it stands on the floor, and `bounds`
+(default 5) keeps the walk within that distance of its rest point. The
+translation applies in the model's local frame before any anchor places it.
 
 A `model.gltf` node may add `"control": {"orbit", "dolly", "roll"}`, a
 turntable the recognized gestures steer: `orbit` spins the model with a drag
@@ -944,6 +974,12 @@ The same block composes screen UI. A tap event makes the sprite a button. With
 `"slider_param"` the sprite becomes a slider handle: a drag runs it along a
 track from `"slider_min"` to `"slider_max"` (normalized, `"slider_vertical"`
 for a vertical track) and writes its 0..1 position to that parameter each tick.
+With `"joystick": true` the sprite is a virtual joystick pad: a drag that starts
+on it reads as a 2D axis, the finger's offset from the pad's centre over its half
+size clamped to -1..1 (x right, y down), published as the `input.x` and `input.y`
+signals and fed to any `model.gltf` controller; lifting the finger centres the
+stick at zero. The pad itself does not move.
+
 With `"carousel_param"` and `"carousel_count"` a swipe steps an index parameter
 over the item count, so a swipe left advances and a swipe right goes back. The
 parameters drive the rest of the lens, so a slider fades an effect or a
@@ -1430,6 +1466,9 @@ onset hops), `audio.beat_count` (a monotonic count of onsets, for syncing to a
   finger slides), `touch.pinch` (the two-finger spread over the spread at
   gesture start, one at rest), `touch.rotate` (two-finger twist in radians),
   `pointer.x` / `pointer.y` (the primary finger's last position, 0 to 1),
+  `input.x` / `input.y` (the joystick axis a pad sprite's drag produces, -1 to
+  1, zero at rest), `scene.active('name')` (true while the named scene is the
+  one a switch_scene action, or the initial scene, last showed),
   `counter('name')` (a persistent counter's value, stepped by the counter
   actions below), `param('name')`.
 - Comparisons: `>`, `<`, `>=`, `<=`, `==`, `!=` between a signal and a
@@ -1490,7 +1529,9 @@ its id: a hidden node's pass is skipped in the composite chain so the frame
 passes through it, and `show` restores it. `swap_subgraph` switches between
 mutually exclusive variants named by their draw-node ids: it shows its target and
 hides whichever node the previous swap on this lens made active, so a trigger
-flips the lens between alternate draws. The change takes effect the tick the
+flips the lens between alternate draws. `switch_scene` shows every node of the
+scene named by `target` (section 2) and hides the nodes of every other scene,
+leaving nodes in no scene as they are. The change takes effect the tick the
 action fires.
 
 ### 6.3 Parameter animation

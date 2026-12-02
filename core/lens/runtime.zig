@@ -145,6 +145,8 @@ const effect_slot_count = 6;
 const LensNode = struct {
     graph_index: graph.NodeIndex,
     node_type: NodeType,
+    /// Draw order among the content nodes, from the manifest; passes ignore it.
+    z_order: i32 = 0,
     /// The lens-format node id, a slice into the retained manifest arena, so a
     /// show/hide/swap_subgraph action can resolve its target to this draw node.
     node_id: []const u8 = "",
@@ -188,6 +190,7 @@ const LensNode = struct {
     particles: ?manifest.ParticleField = null,
     /// .model_gltf only: the turntable gesture control, when the node declares one.
     control: ?manifest.ModelControl = null,
+    controller: ?manifest.ControllerField = null,
     /// .model_gltf only: a parameter name per animation clip whose live
     /// value is that clip's blend weight; empty plays the first clip.
     /// Slices into the retained manifest arena, not separately owned.
@@ -358,6 +361,7 @@ pub const ModelNode = struct {
     hair: ?manifest.HairField = null,
     particles: ?manifest.ParticleField = null,
     control: ?manifest.ModelControl = null,
+    controller: ?manifest.ControllerField = null,
 };
 
 /// One mesh.face node ready for the caller to load and draw - which
@@ -900,6 +904,9 @@ pub const Lens = struct {
     /// previous swap made active. swap_active tracks that last-shown node.
     node_hidden: []bool,
     swap_active: ?graph.NodeIndex = null,
+    /// The scene a switch_scene action last showed, a slice into the manifest
+    /// arena; the initial scene before any action, empty with no scenes.
+    active_scene: []const u8 = "",
     /// Every distinct timer('name') this lens's triggers reference,
     /// each name individually owned (not a slice into a compiled
     /// trigger's own arena, so freeing timer_names never depends on
@@ -1588,7 +1595,7 @@ pub const Lens = struct {
         for (order) |graph_index| {
             const node = self.findNode(graph_index) orelse continue;
             if (node.node_type != .model_gltf) continue;
-            try out.append(gpa, .{ .graph_index = node.graph_index, .model_stem = node.asset_stem.?, .node_id = node.asset_stem.?, .face_anchor = node.face_anchor, .face_index = node.face_index, .retarget = node.retarget, .talk = node.talk, .body_anchor = node.body_anchor, .skeleton_anchor = node.skeleton_anchor, .world_anchor = node.world_anchor, .physics = node.physics, .cloth = node.cloth, .balloon = node.balloon, .hair = node.hair, .particles = node.particles, .control = node.control });
+            try out.append(gpa, .{ .graph_index = node.graph_index, .model_stem = node.asset_stem.?, .node_id = node.asset_stem.?, .face_anchor = node.face_anchor, .face_index = node.face_index, .retarget = node.retarget, .talk = node.talk, .body_anchor = node.body_anchor, .skeleton_anchor = node.skeleton_anchor, .world_anchor = node.world_anchor, .physics = node.physics, .cloth = node.cloth, .balloon = node.balloon, .hair = node.hair, .particles = node.particles, .control = node.control, .controller = node.controller });
         }
         return out.toOwnedSlice(gpa);
     }
@@ -1729,12 +1736,56 @@ pub const Lens = struct {
         return out.toOwnedSlice(gpa);
     }
 
+    /// Whether a pass draws content over the frame (a sprite, a model, a
+    /// mesh) rather than transforming the frame itself; only these reorder by z.
+    fn isContentDraw(kind: PassKind) bool {
+        return switch (kind) {
+            .model, .mesh, .lashes, .paint, .draw_board, .sprite, .face_swap, .splat => true,
+            else => false,
+        };
+    }
+
     /// Every shader.pass, lut.pass, blend.pass, and model.gltf node
     /// this lens spliced, in one real execution-order sequence - the
     /// actual draw order for a chain that mixes any of the four kinds,
     /// which the per-kind accessors alone cannot express since each
-    /// only ever sees its own kind.
+    /// only ever sees its own kind. Content draws then reorder among
+    /// themselves by z_order, stable, so a later node with a lower z
+    /// draws under an earlier one while the passes keep their flow.
     pub fn compositePassNodes(self: *const Lens, gpa: std.mem.Allocator, g: *graph.Graph) ![]CompositePass {
+        const out_slice = try self.compositePassNodesInOrder(gpa, g);
+        errdefer gpa.free(out_slice);
+        // With every z at zero there is nothing to move; otherwise gather the
+        // content slots and sort just those by z, writing them back in place.
+        var any_z = false;
+        for (out_slice) |entry| {
+            if (!isContentDraw(entry.kind)) continue;
+            const node = self.findNode(entry.graph_index) orelse continue;
+            if (node.z_order != 0) any_z = true;
+        }
+        if (!any_z) return out_slice;
+        var slots: std.ArrayList(usize) = .empty;
+        defer slots.deinit(gpa);
+        for (out_slice, 0..) |entry, i| {
+            if (isContentDraw(entry.kind)) try slots.append(gpa, i);
+        }
+        const Keyed = struct { z: i32, pass: CompositePass };
+        const keyed = try gpa.alloc(Keyed, slots.items.len);
+        defer gpa.free(keyed);
+        for (slots.items, 0..) |slot, i| {
+            const node = self.findNode(out_slice[slot].graph_index);
+            keyed[i] = .{ .z = if (node) |nd| nd.z_order else 0, .pass = out_slice[slot] };
+        }
+        std.sort.insertion(Keyed, keyed, {}, struct {
+            fn lessThan(_: void, a: Keyed, b: Keyed) bool {
+                return a.z < b.z;
+            }
+        }.lessThan);
+        for (slots.items, 0..) |slot, i| out_slice[slot] = keyed[i].pass;
+        return out_slice;
+    }
+
+    fn compositePassNodesInOrder(self: *const Lens, gpa: std.mem.Allocator, g: *graph.Graph) ![]CompositePass {
         const order = try g.executionOrder();
         var out: std.ArrayList(CompositePass) = .empty;
         errdefer out.deinit(gpa);
@@ -2008,6 +2059,23 @@ pub const Lens = struct {
 
     /// Whether a draw node is currently hidden by a hide or swap_subgraph action,
     /// read by the composite chain to skip its draw.
+    /// Shows every node of the named scene and hides every node that belongs
+    /// only to other scenes; nodes in no scene are left as they are. An unknown
+    /// name changes nothing. O(scenes x nodes), an edit-time cost.
+    pub fn applyScene(self: *Lens, name: []const u8) void {
+        var found: ?manifest.Scene = null;
+        for (self.manifest.scenes) |sc| {
+            if (std.mem.eql(u8, sc.name, name)) found = sc;
+        }
+        const target = found orelse return;
+        for (self.manifest.scenes) |sc| {
+            if (std.mem.eql(u8, sc.name, name)) continue;
+            for (sc.nodes) |id| self.setHiddenByName(id, true);
+        }
+        for (target.nodes) |id| self.setHiddenByName(id, false);
+        self.active_scene = target.name;
+    }
+
     pub fn isNodeHidden(self: *const Lens, graph_index: graph.NodeIndex) bool {
         for (self.nodes, self.node_hidden) |node, hidden| {
             if (node.graph_index == graph_index) return hidden;
@@ -2129,6 +2197,7 @@ pub fn activate(gpa: std.mem.Allocator, g: *graph.Graph, camera_node: graph.Node
         nodes[spliced_count] = .{
             .graph_index = graph_index,
             .node_type = node_type,
+            .z_order = node.z_order,
             .node_id = node.id,
             .asset_stem = switch (node_type) {
                 .shader_pass, .lut_pass, .blend_pass, .env_pass, .model_gltf, .mesh_face, .paint_face, .face_swap, .sprite_2d => node.id,
@@ -2150,6 +2219,7 @@ pub fn activate(gpa: std.mem.Allocator, g: *graph.Graph, camera_node: graph.Node
             .hair = if (node_type == .model_gltf) node.hair else null,
             .particles = if (node_type == .model_gltf) node.particles else null,
             .control = if (node_type == .model_gltf) node.control else null,
+            .controller = if (node_type == .model_gltf) node.controller else null,
             .clip_weights = if (node_type == .model_gltf) node.clip_weights else &.{},
             .clip_range = if (node_type == .model_gltf) node.clip_range else null,
             .path = if (node_type == .model_gltf) node.path else null,
@@ -2301,7 +2371,7 @@ pub fn activate(gpa: std.mem.Allocator, g: *graph.Graph, camera_node: graph.Node
     }
     const counter_names_owned = try counter_names.toOwnedSlice(gpa);
 
-    return .{
+    var lens: Lens = .{
         .gpa = gpa,
         .manifest = lens_manifest,
         .compiled_triggers = compiled_triggers,
@@ -2324,6 +2394,9 @@ pub fn activate(gpa: std.mem.Allocator, g: *graph.Graph, camera_node: graph.Node
         .logic_graphs = logic_graphs,
         .tick_param_snapshot = tick_param_snapshot,
     };
+    // The initial scene is up from the first tick, the other scenes hidden.
+    if (lens_manifest.initial_scene.len > 0) lens.applyScene(lens_manifest.initial_scene);
+    return lens;
 }
 
 /// Resolves a logic op name to its enum, accepting the friendly aliases const,
@@ -2612,6 +2685,7 @@ fn applyAction(lens: *Lens, action: manifest.Action, touched_params: []bool) voi
         },
         .show => lens.setHiddenByName(action.target, false),
         .hide => lens.setHiddenByName(action.target, true),
+        .switch_scene => lens.applyScene(action.target),
         .swap_subgraph => {
             // Exclusive show: reveal the target and hide whichever node the last
             // swap made active, so the action switches between mutually exclusive

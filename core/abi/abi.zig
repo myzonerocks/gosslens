@@ -1951,6 +1951,9 @@ pub const Session = struct {
     /// A model.gltf node's live turntable control, when it declares one, so the
     /// gestures orbit, dolly and roll it each tick.
     model_controls: graph.NodeMap(ModelControlState) = .empty,
+    model_controllers: graph.NodeMap(ModelController) = .empty,
+    /// The joystick axis the last tick's pad drag produced, zero at rest.
+    input_axis: [2]f32 = .{ 0, 0 },
     /// An animated sprite's frame state, when it declares frames > 1: the
     /// per-frame loads in flight, the textures they land in, and the rate
     /// the draw cycles them at off the lens clock.
@@ -5185,6 +5188,8 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                 // A turntable control orbits, dollies and rolls the model, in
                 // its own local frame before any anchor places it in the scene.
                 if (s.model_controls.get(entry.graph_index)) |mc| model_matrix = mc.matrix().mul(model_matrix);
+                // A character controller walks the model about its rest point.
+                if (s.model_controllers.get(entry.graph_index)) |ctl| model_matrix = ctl.matrix().mul(model_matrix);
                 // A morphable mesh deforms its rest positions by the lens's
                 // bound morph weights and re-uploads once, before any anchor
                 // path draws it; an unbound mesh keeps its rest shape.
@@ -5613,6 +5618,7 @@ pub fn destroySession(session: *Session) void {
     session.sprite_masks.deinit(session.engine.gpa);
     session.sprite_mask_strength_params.deinit(session.engine.gpa);
     session.model_controls.deinit(session.engine.gpa);
+    session.model_controllers.deinit(session.engine.gpa);
     session.sprite_anims.deinit(session.engine.gpa);
     session.grade_params.deinit(session.engine.gpa);
     session.grade_masks.deinit(session.engine.gpa);
@@ -10290,7 +10296,7 @@ pub export fn goss_session_submit_faces(session: ?*Session, faces: ?[*]const fac
         return .ok;
     }
     const src = faces orelse return .invalid_argument;
-    s.face_hold.clear();
+    s.face_hold.clear(s);
     const extent = frameWidthOf(s);
     var kept: u32 = 0;
     var i: u32 = 0;
@@ -10495,9 +10501,15 @@ const SubmitHold = struct {
     holding: bool = false,
     lost_us: i64 = 0,
     lost_presence: f32 = 0,
+    /// The session clock at the last real submission, where the decay starts.
+    seen_us: i64 = 0,
+    stepped_us: i64 = 0,
 
-    fn clear(h: *SubmitHold) void {
+    /// A real submission arrived: the hold is off and this is the moment a
+    /// later loss decays from.
+    fn clear(h: *SubmitHold, s: *const Session) void {
         h.holding = false;
+        h.seen_us = sessionClockUs(s);
     }
 
     /// The presence the held subject reports now, or null once the hold ends.
@@ -10509,12 +10521,13 @@ const SubmitHold = struct {
         }
         if (!h.holding) {
             h.holding = true;
-            h.lost_us = now;
+            h.lost_us = if (h.seen_us != 0) h.seen_us else now;
             h.lost_presence = presence_now;
-        } else if (now <= h.lost_us) {
+        } else if (now <= h.stepped_us) {
             h.holding = false;
             return null;
         }
+        h.stepped_us = now;
         const presence = face.smoothing.heldPresence(h.lost_presence, h.lost_us, now, s.tracking_filter, 0.5) orelse {
             h.holding = false;
             return null;
@@ -10572,7 +10585,7 @@ pub export fn goss_session_submit_bodies(session: ?*Session, bodies: ?[*]const p
         return .ok;
     }
     const src = bodies orelse return .invalid_argument;
-    s.body_hold.clear();
+    s.body_hold.clear(s);
     const extent = frameWidthOf(s);
     var kept: u32 = 0;
     var i: u32 = 0;
@@ -10613,7 +10626,7 @@ pub export fn goss_session_submit_hands(session: ?*Session, hands: ?*const hand.
         s.has_submitted_hands = false;
         return .ok;
     };
-    s.hand_hold.clear();
+    s.hand_hold.clear(s);
     const extent = frameWidthOf(s);
     var out: hand.Result = std.mem.zeroes(hand.Result);
     out.frame_serial = src.frame_serial;
@@ -12963,6 +12976,8 @@ fn destroySpriteState(session: *Session) void {
     session.sprite_masks.clearRetainingCapacity();
     session.sprite_mask_strength_params.clearRetainingCapacity();
     session.model_controls.clearRetainingCapacity();
+    session.model_controllers.clearRetainingCapacity();
+    session.input_axis = .{ 0, 0 };
     var anim_it = session.sprite_anims.valueIterator();
     while (anim_it.next()) |anim| {
         for (anim.loaders) |maybe| if (maybe) |l| l.deinit();
@@ -14692,6 +14707,9 @@ const SpriteInteraction = struct {
     rotating: bool = false,
     rot_at_start: f32 = 0,
     carousel_index: f32 = 0,
+    /// A joystick drag in progress, so the axis follows the finger wherever it
+    /// goes once it started on the pad.
+    stick_active: bool = false,
 
     /// The current rect after the offset and centre scale, for the draw and
     /// for hit-testing a tap.
@@ -14713,6 +14731,23 @@ const SpriteInteraction = struct {
         const r = self.rect();
         var res: InteractionResult = .{};
         if (self.cfg.tap_event.len > 0 and sig.tap and inRect(px, py, r)) res.tap_event = self.cfg.tap_event;
+        if (self.cfg.joystick) {
+            // The axis is the finger's offset from the pad's centre over its half
+            // size, clamped to the unit square; a lifted finger centres the stick.
+            if (sig.touch_drag) {
+                if (!self.stick_active and inRect(start_x, start_y, r)) self.stick_active = true;
+                if (self.stick_active) {
+                    const cx = r[0] + r[2] * 0.5;
+                    const cy = r[1] + r[3] * 0.5;
+                    const hx = @max(r[2] * 0.5, 1e-4);
+                    const hy = @max(r[3] * 0.5, 1e-4);
+                    res.joystick = .{ std.math.clamp((px - cx) / hx, -1.0, 1.0), std.math.clamp((py - cy) / hy, -1.0, 1.0) };
+                }
+            } else {
+                self.stick_active = false;
+                res.joystick = .{ 0, 0 };
+            }
+        }
         if (self.cfg.slider_param.len > 0) {
             res.slider = self.updateSlider(sig, start_x, start_y, r);
         } else if (self.cfg.drag) {
@@ -14788,6 +14823,8 @@ const SpriteInteraction = struct {
 };
 
 const InteractionResult = struct {
+    /// The joystick axis this tick (x right, y down, -1..1), when the sprite is a pad.
+    joystick: ?[2]f32 = null,
     tap_event: ?[]const u8 = null,
     slider: ?f32 = null,
     carousel: ?f32 = null,
@@ -17724,6 +17761,9 @@ fn createModelLoaders(session: *Session, gpa: std.mem.Allocator, bundle_path: []
         if (model.control) |c| {
             if (c.any()) session.model_controls.put(gpa, model.graph_index, .{ .cfg = c }) catch noteOom(session, model.graph_index);
         }
+        if (model.controller) |cf| {
+            session.model_controllers.put(gpa, model.graph_index, .{ .cfg = cf }) catch noteOom(session, model.graph_index);
+        }
         if (model.particles) |pf| {
             if (session.engine.renderer) |*r| {
                 if (pf.sph) {
@@ -18445,6 +18485,71 @@ fn updateSpriteInteractions(s: *Session, signals: *const trigger.Signals, start_
         if (res.tap_event) |name| pushEvent(s, name);
         if (res.slider) |v| lens.setParam(cfg.slider_param, v);
         if (res.carousel) |idx| lens.setParam(cfg.carousel_param, idx);
+        if (res.joystick) |axis| s.input_axis = axis;
+    }
+}
+
+/// Writes every parameter bound to a host info key from that key's latest
+/// value, when it parses as a number, so live data the app feeds drives any
+/// effect without a script. O(bound parameters) with one hash lookup each.
+fn applyInfoParams(s: *Session) void {
+    const lens = if (s.active_lens) |*l| l else return;
+    for (lens.manifest.parameters) |p| {
+        if (p.info_source.len == 0) continue;
+        const text = s.info_values.get(p.info_source) orelse continue;
+        const v = std.fmt.parseFloat(f32, std.mem.trim(u8, text, " \t")) catch continue;
+        if (!std.math.isFinite(v)) continue;
+        lens.setParam(p.name, v);
+    }
+}
+
+/// A model.gltf character controller's state: where the model stands relative
+/// to its rest point, its vertical speed, and whether it is on the floor.
+const ModelController = struct {
+    cfg: manifest.ControllerField,
+    pos: [3]f32 = .{ 0, 0, 0 },
+    vel_y: f32 = 0,
+    grounded: bool = true,
+
+    /// Steps the controller by one tick: the joystick axis drives x and z at
+    /// the configured speed, gravity pulls toward the floor, a jump event
+    /// launches from the ground, and the bounds clamp the walk.
+    fn update(self: *ModelController, dt: f32, input_x: f32, input_y: f32, jump: bool) void {
+        const b = self.cfg.bounds;
+        self.pos[0] = std.math.clamp(self.pos[0] + input_x * self.cfg.speed * dt, -b, b);
+        self.pos[2] = std.math.clamp(self.pos[2] + input_y * self.cfg.speed * dt, -b, b);
+        if (jump and self.grounded) {
+            self.vel_y = self.cfg.jump_speed;
+            self.grounded = false;
+        }
+        if (!self.grounded) {
+            self.vel_y -= self.cfg.gravity * dt;
+            self.pos[1] += self.vel_y * dt;
+            if (self.pos[1] <= self.cfg.floor) {
+                self.pos[1] = self.cfg.floor;
+                self.vel_y = 0;
+                self.grounded = true;
+            }
+        }
+    }
+
+    fn matrix(self: ModelController) math.Mat4 {
+        return math.Mat4.translation(.{ self.pos[0], self.pos[1], self.pos[2] });
+    }
+};
+
+/// Steps every controller off this tick's joystick axis and fired events.
+fn updateModelControllers(s: *Session, dt_us: u32, signals: *const trigger.Signals) void {
+    const dt = @as(f32, @floatFromInt(@min(dt_us, 100_000))) / 1_000_000.0;
+    var it = s.model_controllers.valueIterator();
+    while (it.next()) |mc| {
+        var jump = false;
+        if (mc.cfg.jump_event.len > 0) {
+            for (signals.events) |name| {
+                if (std.mem.eql(u8, name, mc.cfg.jump_event)) jump = true;
+            }
+        }
+        mc.update(dt, @floatCast(signals.input_x), @floatCast(signals.input_y), jump);
     }
 }
 
@@ -19449,6 +19554,8 @@ pub export fn goss_session_tick_lens(session: ?*Session, dt_us: u32, signals: ?*
     // Interactive sprites consume the same gestures: a drag moves one, a pinch
     // scales it, and a tap on one queues its event alongside the host events.
     updateSpriteInteractions(s, &live_signals, g.start_x, g.start_y);
+    live_signals.input_x = s.input_axis[0];
+    live_signals.input_y = s.input_axis[1];
     // Controlled models turntable off the same gestures: orbit, dolly and roll.
     var mc_it = s.model_controls.valueIterator();
     while (mc_it.next()) |mc| mc.update(&live_signals);
@@ -19590,6 +19697,11 @@ pub export fn goss_session_tick_lens(session: ?*Session, dt_us: u32, signals: ?*
     var event_view: [max_pending_events][]const u8 = undefined;
     for (0..s.pending_event_count) |i| event_view[i] = s.pending_event_buf[i][0..s.pending_event_len[i]];
     live_signals.events = event_view[0..s.pending_event_count];
+    // Character controllers walk off the joystick axis and jump on their event.
+    updateModelControllers(s, dt_us, &live_signals);
+    // Live host data lands in its bound parameters before scripts and triggers read them.
+    applyInfoParams(s);
+    if (s.active_lens) |*lens| live_signals.active_scene = lens.active_scene;
     // Each model's latest inference lands in its bound parameters first, so a
     // script may read or override it and the effects see this tick's result.
     pollMlOutputs(s);

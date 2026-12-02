@@ -1,0 +1,79 @@
+{
+  "glf": "1.0",
+  "id": "goss.reference.scene-switch",
+  "version": "1.0.0",
+  "display_name": "Scene Switch",
+  "engine_compat": ">=0.5",
+  "capabilities": [],
+  "parameters": [
+    {
+      "name": "in_game",
+      "type": "float",
+      "default": 0,
+      "min": 0,
+      "max": 1
+    }
+  ],
+  "nodes": [
+    {
+      "id": "menu_card",
+      "type": "sprite.2d",
+      "inputs": {
+        "frame": "camera"
+      },
+      "params": {},
+      "sprite": {
+        "x": 0.3,
+        "y": 0.3,
+        "w": 0.4,
+        "h": 0.4
+      }
+    },
+    {
+      "id": "game_card",
+      "type": "sprite.2d",
+      "inputs": {
+        "frame": "menu_card"
+      },
+      "params": {},
+      "sprite": {
+        "x": 0.3,
+        "y": 0.3,
+        "w": 0.4,
+        "h": 0.4
+      }
+    }
+  ],
+  "scenes": [
+    {
+      "name": "menu",
+      "nodes": [
+        "menu_card"
+      ]
+    },
+    {
+      "name": "game",
+      "nodes": [
+        "game_card"
+      ]
+    }
+  ],
+  "initial_scene": "menu",
+  "triggers": [
+    {
+      "when": "event('go')",
+      "action": {
+        "kind": "switch_scene",
+        "target": "game"
+      }
+    },
+    {
+      "when": "scene.active('game')",
+      "action": {
+        "kind": "param_set",
+        "target": "in_game",
+        "to": 1
+      }
+    }
+  ]
+}

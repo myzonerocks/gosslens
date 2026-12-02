@@ -1,0 +1,42 @@
+{
+  "glf": "1.0",
+  "id": "goss.reference.z-order-stack",
+  "version": "1.0.0",
+  "display_name": "Ordered Stack",
+  "engine_compat": ">=0.5",
+  "capabilities": [],
+  "parameters": [],
+  "nodes": [
+    {
+      "id": "red",
+      "type": "sprite.2d",
+      "inputs": {
+        "frame": "camera"
+      },
+      "params": {},
+      "z_order": 2,
+      "sprite": {
+        "x": 0.3,
+        "y": 0.3,
+        "w": 0.4,
+        "h": 0.4
+      }
+    },
+    {
+      "id": "blue",
+      "type": "sprite.2d",
+      "inputs": {
+        "frame": "red"
+      },
+      "params": {},
+      "z_order": 1,
+      "sprite": {
+        "x": 0.3,
+        "y": 0.3,
+        "w": 0.4,
+        "h": 0.4
+      }
+    }
+  ],
+  "triggers": []
+}

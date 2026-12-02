@@ -22340,6 +22340,186 @@ fn proveMeterDraw(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     return true;
 }
 
+/// Activates a reference bundle on a fresh session over a flat gray frame,
+/// renders it settled, and hands back the session and the frame planes so a
+/// proof can drive it on and capture again. The caller destroys the session.
+const DrivenLens = struct {
+    session: *abi.Session,
+    planes: Nv12Copy,
+    desc: abi.FrameDesc,
+
+    fn open(gpa: std.mem.Allocator, engine: *abi.Engine, dir: []const u8) !DrivenLens {
+        const f = try gpa.alloc(u8, @as(usize, width) * height * 4);
+        defer gpa.free(f);
+        var p: usize = 0;
+        while (p + 4 <= f.len) : (p += 4) {
+            f[p + 0] = 128;
+            f[p + 1] = 128;
+            f[p + 2] = 128;
+            f[p + 3] = 255;
+        }
+        const frame: sampler.Frame = .{ .pixels = .{ .rgba8 = f }, .width = width, .height = height };
+        const planes = try rgbaToNv12(gpa, frame);
+        errdefer planes.deinit(gpa);
+        const session = try abi.createSession(engine, .{ .frame_budget_us = 0, .reserved = 0 });
+        errdefer abi.destroySession(session);
+        if (abi.goss_session_activate_lens_from_directory(session, dir.ptr, dir.len) != .ok) return error.ActivationFailed;
+        const desc: abi.FrameDesc = .{ .width = planes.width, .height = planes.height, .pixel_format = 0, .color_standard = 0, .color_range = 1, .flags = 0, .timestamp_us = 1000 };
+        var d: DrivenLens = .{ .session = session, .planes = planes, .desc = desc };
+        try d.render(engine, 6);
+        pumpUntilLoaded(engine, session);
+        return d;
+    }
+
+    fn render(d: *DrivenLens, engine: *abi.Engine, frames: usize) !void {
+        const half_w = (d.planes.width + 1) / 2;
+        for (0..frames) |_| {
+            d.desc.timestamp_us += 33_333;
+            if (abi.goss_session_submit_frame_copy(d.session, &d.desc, d.planes.y.ptr, d.planes.width, d.planes.uv.ptr, half_w * 2) != .ok) return error.SubmitFailed;
+            _ = abi.goss_engine_render_frame(engine, d.session);
+            c.glfwPollEvents();
+        }
+    }
+
+    fn capture(d: *DrivenLens, gpa: std.mem.Allocator, engine: *abi.Engine) ![]u8 {
+        var w: u32 = 0;
+        var h: u32 = 0;
+        const shot = try gpa.alloc(u8, @as(usize, width) * height * 4);
+        errdefer gpa.free(shot);
+        if (abi.goss_engine_capture_frame(engine, d.session, shot.ptr, shot.len, &w, &h) != .ok) return error.CaptureFailed;
+        return shot;
+    }
+
+    fn tick(d: *DrivenLens) !void {
+        var signals = std.mem.zeroes(abi.LensSignals);
+        if (abi.goss_session_tick_lens(d.session, 33_333, &signals) != .ok) return error.TickFailed;
+    }
+
+    fn close(d: *DrivenLens, gpa: std.mem.Allocator, engine: *abi.Engine) void {
+        abi.destroySession(d.session);
+        d.planes.deinit(gpa);
+        settle(engine);
+    }
+};
+
+fn centerPixel(shot: []const u8) [3]u8 {
+    const at = ((height / 2) * width + width / 2) * 4;
+    return .{ shot[at], shot[at + 1], shot[at + 2] };
+}
+
+/// Proves z_order: two sprites on one rect, the red one declared first with the
+/// higher z, draw red on top, where the same pair with no z draws the later blue.
+fn proveZOrder(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    var stacked = try DrivenLens.open(gpa, engine, ".lens-packages/z-order-stack");
+    const stack_shot = try stacked.capture(gpa, engine);
+    defer gpa.free(stack_shot);
+    stacked.close(gpa, engine);
+    var plain = try DrivenLens.open(gpa, engine, ".lens-packages/z-order-plain");
+    const plain_shot = try plain.capture(gpa, engine);
+    defer gpa.free(plain_shot);
+    plain.close(gpa, engine);
+    const s_px = centerPixel(stack_shot);
+    const p_px = centerPixel(plain_shot);
+    if (!(s_px[0] > s_px[2] + 100 and p_px[2] > p_px[0] + 100)) {
+        std.debug.print("conformance: FAIL z order: stacked centre reads rgb {d},{d},{d}, plain reads {d},{d},{d}\n", .{ s_px[0], s_px[1], s_px[2], p_px[0], p_px[1], p_px[2] });
+        return false;
+    }
+    std.debug.print("conformance: PROOF z order: a higher z draws the earlier red sprite over the later blue one, which wins without z\n", .{});
+    return true;
+}
+
+/// Proves scenes: the initial scene shows the menu card alone, a host event's
+/// switch_scene shows the game card and hides the menu, and scene.active reads it.
+fn proveSceneSwitch(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    var d = try DrivenLens.open(gpa, engine, ".lens-packages/scene-switch");
+    defer d.close(gpa, engine);
+    try d.tick();
+    try d.render(engine, 2);
+    const before = try d.capture(gpa, engine);
+    defer gpa.free(before);
+    if (abi.goss_session_fire_event(d.session, "go", 2) != .ok) return error.FireFailed;
+    try d.tick();
+    try d.tick();
+    try d.render(engine, 2);
+    const after = try d.capture(gpa, engine);
+    defer gpa.free(after);
+    var in_game: f32 = -1;
+    _ = abi.goss_session_parameter_value(d.session, "in_game", 7, &in_game);
+    const b = centerPixel(before);
+    const a = centerPixel(after);
+    if (!(b[0] > b[2] + 100 and a[2] > a[0] + 100 and in_game == 1)) {
+        std.debug.print("conformance: FAIL scene switch: before rgb {d},{d},{d}, after {d},{d},{d}, in_game {d}\n", .{ b[0], b[1], b[2], a[0], a[1], a[2], in_game });
+        return false;
+    }
+    std.debug.print("conformance: PROOF scene switch: the menu scene drew red, a host event switched to the game scene drawing blue, and scene.active read it\n", .{});
+    return true;
+}
+
+/// Proves info bindings: a host value written through set_info lands in the
+/// parameter bound to its key at the next tick, and a value that is not a
+/// number leaves the parameter where it was.
+fn proveInfoParam(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    _ = gpa;
+    const dir = ".lens-packages/info-param";
+    const session = try abi.createSession(engine, .{ .frame_budget_us = 0, .reserved = 0 });
+    defer abi.destroySession(session);
+    defer settle(engine);
+    if (abi.goss_session_activate_lens_from_directory(session, dir.ptr, dir.len) != .ok) return error.ActivationFailed;
+    var signals = std.mem.zeroes(abi.LensSignals);
+    if (abi.goss_session_set_info(session, "score", 5, "0.75", 4) != .ok) return error.SetInfoFailed;
+    if (abi.goss_session_tick_lens(session, 33_333, &signals) != .ok) return error.TickFailed;
+    var score: f32 = -1;
+    _ = abi.goss_session_parameter_value(session, "score", 5, &score);
+    if (abi.goss_session_set_info(session, "score", 5, "high", 4) != .ok) return error.SetInfoFailed;
+    if (abi.goss_session_tick_lens(session, 33_333, &signals) != .ok) return error.TickFailed;
+    var held: f32 = -1;
+    _ = abi.goss_session_parameter_value(session, "score", 5, &held);
+    if (!(score == 0.75 and held == 0.75)) {
+        std.debug.print("conformance: FAIL info param: read {d} after 0.75 and {d} after a non-number\n", .{ score, held });
+        return false;
+    }
+    std.debug.print("conformance: PROOF info param: a host value of 0.75 drove the bound parameter and a non-number left it standing\n", .{});
+    return true;
+}
+
+/// Proves the joystick and the character controller: a drag that starts on the
+/// pad and moves right reads input.x past a half (the lens's trigger fires), the
+/// controller walks the model so the frame changes, and lifting the finger
+/// returns the axis to zero.
+fn proveJoystickController(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    var d = try DrivenLens.open(gpa, engine, ".lens-packages/joystick-pad");
+    defer d.close(gpa, engine);
+    try d.tick();
+    try d.render(engine, 2);
+    const rest = try d.capture(gpa, engine);
+    defer gpa.free(rest);
+    // The pad is x 0.1..0.4, y 0.6..0.9: press its centre and slide to its right edge.
+    _ = abi.goss_session_touch(d.session, 0, 1, 0.25, 0.75);
+    _ = abi.goss_session_touch(d.session, 1, 1, 0.30, 0.75);
+    try d.tick();
+    _ = abi.goss_session_touch(d.session, 1, 1, 0.40, 0.75);
+    for (0..12) |_| try d.tick();
+    var axis: f32 = -2;
+    _ = abi.goss_session_parameter_value(d.session, "axis", 4, &axis);
+    try d.render(engine, 2);
+    const walked = try d.capture(gpa, engine);
+    defer gpa.free(walked);
+    _ = abi.goss_session_touch(d.session, 2, 1, 0.40, 0.75);
+    try d.tick();
+    var at_rest = false;
+    if (d.session.active_lens) |*lens| {
+        _ = lens;
+        at_rest = d.session.input_axis[0] == 0 and d.session.input_axis[1] == 0;
+    }
+    const moved = countDiff(rest, walked);
+    if (!(axis == 1 and moved > 0 and at_rest)) {
+        std.debug.print("conformance: FAIL joystick: axis param {d}, {d} pixels moved, at rest after release {}\n", .{ axis, moved, at_rest });
+        return false;
+    }
+    std.debug.print("conformance: PROOF joystick controller: a drag on the pad fired input.x past a half, walked the model ({d} pixels changed), and lifting the finger centred the stick\n", .{moved});
+    return true;
+}
+
 /// Pixels that differ between two captures inside a rect, exclusive of x1 and y1.
 fn countDiffRegion(a: []const u8, b: []const u8, x0: usize, y0: usize, x1: usize, y1: usize) usize {
     var changed: usize = 0;
@@ -23938,6 +24118,10 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveAudioBands(gpa, engine)) conformance_failures += 1;
             if (!try proveMicProcessing(gpa, engine)) conformance_failures += 1;
             if (!try proveMeterDraw(gpa, engine)) conformance_failures += 1;
+            if (!try proveZOrder(gpa, engine)) conformance_failures += 1;
+            if (!try proveSceneSwitch(gpa, engine)) conformance_failures += 1;
+            if (!try proveInfoParam(gpa, engine)) conformance_failures += 1;
+            if (!try proveJoystickController(gpa, engine)) conformance_failures += 1;
         } else if (std.mem.eql(u8, only, "ml-host-rail")) {
             if (!try proveMlInputContract(gpa, engine)) conformance_failures += 1;
             if (!try proveMlHostRail(gpa, engine)) conformance_failures += 1;
@@ -24421,6 +24605,14 @@ pub fn main(init_args: std.process.Init) !u8 {
     watchHold("mic processing");
     if (!try proveMeterDraw(gpa, engine)) conformance_failures += 1;
     watchHold("meter draw");
+    if (!try proveZOrder(gpa, engine)) conformance_failures += 1;
+    watchHold("z order");
+    if (!try proveSceneSwitch(gpa, engine)) conformance_failures += 1;
+    watchHold("scene switch");
+    if (!try proveInfoParam(gpa, engine)) conformance_failures += 1;
+    watchHold("info param");
+    if (!try proveJoystickController(gpa, engine)) conformance_failures += 1;
+    watchHold("joystick controller");
     if (!try proveLowLight(gpa, engine)) conformance_failures += 1;
     watchHold("lowlight pass");
     if (!try proveUndistort(gpa, engine)) conformance_failures += 1;

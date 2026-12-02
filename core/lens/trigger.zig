@@ -67,6 +67,9 @@ pub const SignalKind = enum {
     hands_confidence,
     body_confidence,
     audio_band,
+    scene_active,
+    input_x,
+    input_y,
 };
 
 /// The spectrum bands a lens reads by name with audio.band('name'), sub-bass
@@ -84,8 +87,8 @@ pub fn audioBandIndex(name: []const u8) ?u8 {
 
 fn signalIsBoolean(kind: SignalKind) bool {
     return switch (kind) {
-        .face_present, .hands_present, .tap, .audio_beat, .event, .voice_command, .geo_in_region, .geo_named_region, .camera_focus, .camera_exposure, .looking_at_camera, .head_nod, .head_shake, .hand_gesture, .hand_custom_gesture, .hand_pinch, .body_present, .foot_present, .pet_present, .body_jump, .body_wave, .body_dance, .device_in_volume, .hand_in_region, .touch_double_tap, .touch_long_press, .touch_swipe, .touch_drag, .text_present, .text_matches, .text_changed => true,
-        .face_blendshape, .world_tracking_state, .audio_level, .audio_beat_count, .flash_risk, .pet_expression, .timer, .param, .camera_zoom, .gaze_x, .gaze_y, .head_tilt, .bone_angle, .touch_pinch, .touch_rotate, .pointer_x, .pointer_y, .counter, .face_confidence, .face_emotion, .hands_confidence, .body_confidence, .audio_band => false,
+        .face_present, .hands_present, .tap, .audio_beat, .event, .voice_command, .geo_in_region, .geo_named_region, .camera_focus, .camera_exposure, .looking_at_camera, .head_nod, .head_shake, .hand_gesture, .hand_custom_gesture, .hand_pinch, .body_present, .foot_present, .pet_present, .body_jump, .body_wave, .body_dance, .device_in_volume, .hand_in_region, .touch_double_tap, .touch_long_press, .touch_swipe, .touch_drag, .text_present, .text_matches, .text_changed, .scene_active => true,
+        .face_blendshape, .world_tracking_state, .audio_level, .audio_beat_count, .flash_risk, .pet_expression, .timer, .param, .camera_zoom, .gaze_x, .gaze_y, .head_tilt, .bone_angle, .touch_pinch, .touch_rotate, .pointer_x, .pointer_y, .counter, .face_confidence, .face_emotion, .hands_confidence, .body_confidence, .audio_band, .input_x, .input_y => false,
     };
 }
 
@@ -270,6 +273,14 @@ pub const Signals = struct {
     /// The spectrum band levels (0..1, sub-bass first) from the engine's audio
     /// analysis, or null before any audio was submitted; every band reads zero then.
     audio_bands: ?*const [audio_band_count]f32 = null,
+    /// The scene a switch_scene action last showed (the initial scene before
+    /// any), so scene.active('name') reads which arrangement is up. Empty with
+    /// no scenes.
+    active_scene: []const u8 = "",
+    /// The joystick axis a sprite's joystick interaction reads from a drag,
+    /// -1..1 from the sprite's centre, zero at rest.
+    input_x: f64 = 0,
+    input_y: f64 = 0,
 };
 
 pub fn evaluate(node: *const Node, signals: Signals) bool {
@@ -358,6 +369,7 @@ fn readBool(s: Signal, signals: Signals) bool {
         .touch_long_press => signals.touch_long_press,
         .touch_swipe => signals.touch_swipe == s.swipe_dir,
         .touch_drag => signals.touch_drag,
+        .scene_active => signals.active_scene.len > 0 and std.mem.eql(u8, signals.active_scene, s.event_name),
         else => unreachable,
     };
 }
@@ -397,6 +409,8 @@ fn readNumber(s: Signal, signals: Signals) f64 {
         .body_confidence => signals.body_confidence,
         .face_emotion => face.emotionScore(signals.blendshapes, s.emotion_index),
         .audio_band => if (signals.audio_bands) |b| b[s.band_index] else 0,
+        .input_x => signals.input_x,
+        .input_y => signals.input_y,
         else => unreachable,
     };
 }
@@ -946,6 +960,15 @@ const Parser = struct {
             if (std.mem.eql(u8, tail, "y")) return .{ .kind = .pointer_y };
             return self.fail("unknown pointer signal '{s}'", .{tail});
         }
+        if (std.mem.eql(u8, head, "input")) {
+            if (std.mem.eql(u8, tail, "x")) return .{ .kind = .input_x };
+            if (std.mem.eql(u8, tail, "y")) return .{ .kind = .input_y };
+            return self.fail("unknown input signal '{s}'", .{tail});
+        }
+        if (std.mem.eql(u8, head, "scene") and std.mem.eql(u8, tail, "active")) {
+            const name = try self.parseCall();
+            return .{ .kind = .scene_active, .event_name = try self.arena.dupe(u8, name) };
+        }
         return self.fail("unknown signal '{s}.{s}'", .{ head, tail });
     }
 };
@@ -1062,6 +1085,15 @@ test "a bare boolean signal compiles and evaluates" {
     defer expr.deinit();
     try t.expect(evaluate(expr.root, .{ .tap = true }));
     try t.expect(!evaluate(expr.root, .{ .tap = false }));
+}
+
+test "the joystick axis and the active scene read as signals" {
+    var expr = try compileOk("input.x > 0.5 && scene.active('menu')");
+    defer expr.deinit();
+    try t.expect(evaluate(expr.root, .{ .input_x = 0.9, .active_scene = "menu" }));
+    try t.expect(!evaluate(expr.root, .{ .input_x = 0.9, .active_scene = "game" }));
+    try t.expect(!evaluate(expr.root, .{ .input_x = 0.1, .active_scene = "menu" }));
+    try t.expect(!evaluate(expr.root, .{}));
 }
 
 test "audio bands read by name or index and refuse an unknown band" {

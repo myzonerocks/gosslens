@@ -46,6 +46,9 @@ pub const Parameter = struct {
     default: ParamValue,
     min: f32 = 0,
     max: f32 = 0,
+    /// A host info key (goss_session_set_info) whose latest numeric value is
+    /// written into this parameter each tick, so live data drives any effect.
+    info_source: []const u8 = "",
 };
 
 pub const ParamBinding = union(enum) {
@@ -807,6 +810,9 @@ pub const Interaction = struct {
     drag: bool = false,
     pinch: bool = false,
     rotate: bool = false,
+    /// A virtual joystick: a drag that starts on the sprite reads as a 2D axis
+    /// (input.x, input.y in -1..1) from the sprite's centre, back to zero on release.
+    joystick: bool = false,
     tap_event: []const u8 = "",
     slider_param: []const u8 = "",
     slider_vertical: bool = false,
@@ -816,7 +822,7 @@ pub const Interaction = struct {
     carousel_count: u32 = 0,
 
     pub fn any(self: Interaction) bool {
-        return self.drag or self.pinch or self.rotate or self.tap_event.len > 0 or
+        return self.drag or self.pinch or self.rotate or self.joystick or self.tap_event.len > 0 or
             self.slider_param.len > 0 or self.carousel_param.len > 0;
     }
 };
@@ -1049,6 +1055,28 @@ pub const ModelControl = struct {
         return self.orbit or self.dolly or self.roll;
     }
 };
+
+/// A model.gltf character controller: the joystick axis (input.x, input.y)
+/// moves the model at `speed` units a second in its own x and z, gravity pulls
+/// it toward `floor`, a host or lens event named `jump_event` launches it at
+/// `jump_speed`, and `bounds` keeps it within that distance of its rest point.
+pub const ControllerField = struct {
+    speed: f32 = 1,
+    gravity: f32 = 9.8,
+    jump_speed: f32 = 3,
+    jump_event: []const u8 = "",
+    floor: f32 = 0,
+    bounds: f32 = 5,
+};
+
+/// A named set of node ids a switch_scene action shows together, hiding the
+/// nodes of every other scene, so a lens flips between whole arrangements.
+pub const Scene = struct {
+    name: []const u8,
+    nodes: []const []const u8,
+};
+
+pub const max_scenes = 32;
 
 /// One node of a logic.graph, stored raw for the runtime to compile. op is the
 /// operation name; a, b and c are either a wired input (a_ref names an earlier
@@ -1518,6 +1546,10 @@ pub const Node = struct {
     /// draws.
     text: ?TextField = null,
     meter: ?MeterField = null,
+    controller: ?ControllerField = null,
+    /// Draw order among the content nodes: a higher z draws later, over a lower
+    /// one, whatever the node order; the image passes keep their data-flow order.
+    z_order: i32 = 0,
     /// Set only on a video.texture node: the clip source, rect, opacity, and
     /// playback rate it decodes and draws at.
     video: ?VideoField = null,
@@ -1546,6 +1578,8 @@ pub const ActionKind = enum {
     set_counter,
     /// Device haptic: target names the style, to is the 0..1 intensity.
     haptic,
+    /// Shows the scene named by target and hides every other scene's nodes.
+    switch_scene,
 };
 
 pub const Curve = enum { linear, ease_in_quad, ease_out_quad, ease_in_out_quad, ease_in_out_cubic, ease_in_out_sine, spring };
@@ -1678,6 +1712,10 @@ pub const Manifest = struct {
     volume: ?Volume = null,
     region2d: ?Region2d = null,
     gestures: []const GestureDef = &.{},
+    /// Named node groups a switch_scene action flips between, and the one shown
+    /// at activation (empty shows every node, the way a lens with no scenes does).
+    scenes: []const Scene = &.{},
+    initial_scene: []const u8 = "",
     /// Opt-in high-dynamic-range compositing: the color chain's intermediate
     /// targets carry half-float precision (16F where the backend renders it,
     /// 8-bit otherwise) and grade passes keep values above 1.0 through the
@@ -2144,12 +2182,20 @@ fn parseParameters(arena: std.mem.Allocator, diags: *Diagnostics, path: *PathSta
             }
         }
 
+        var info_source: []const u8 = "";
+        if (getField(object, "info_source")) |v| {
+            const info_mark = path.push("info_source");
+            if (try expectString(diags, path, v)) |src| info_source = try arena.dupe(u8, src);
+            path.pop(info_mark);
+        }
+
         try out.append(arena, .{
             .name = try arena.dupe(u8, name),
             .type = param_type,
             .default = default,
             .min = min,
             .max = max,
+            .info_source = info_source,
         });
     }
     return try out.toOwnedSlice(arena);
@@ -3372,7 +3418,7 @@ fn parseNodes(arena: std.mem.Allocator, diags: *Diagnostics, path: *PathStack, a
                     if (iv == .object) {
                         var it: Interaction = .{};
                         try rejectUnknownKeys(diags, path, "sprite interaction", iv.object, &.{
-                            "drag",            "pinch",      "rotate",     "tap_event",      "slider_param",
+                            "drag",            "joystick",   "pinch",      "rotate",         "tap_event",      "slider_param",
                             "slider_vertical", "slider_min", "slider_max", "carousel_param", "carousel_count",
                         });
                         if (getField(iv.object, "drag")) |b| {
@@ -3383,6 +3429,9 @@ fn parseNodes(arena: std.mem.Allocator, diags: *Diagnostics, path: *PathStack, a
                         }
                         if (getField(iv.object, "rotate")) |b| {
                             if (try expectBool(diags, path, "sprite interaction", "rotate", b)) |v| it.rotate = v;
+                        }
+                        if (getField(iv.object, "joystick")) |b| {
+                            if (try expectBool(diags, path, "sprite interaction", "joystick", b)) |v| it.joystick = v;
                         }
                         if (getField(iv.object, "tap_event")) |v| {
                             if (try expectString(diags, path, v)) |s| it.tap_event = try arena.dupe(u8, s);
@@ -3957,6 +4006,35 @@ fn parseNodes(arena: std.mem.Allocator, diags: *Diagnostics, path: *PathStack, a
                 optional = ov.bool;
             } else try diags.add(path.slice(), "optional must be a boolean", .{});
         }
+        var z_order: i32 = 0;
+        if (getField(object, "z_order")) |zv| {
+            const z = numberOf(zv) orelse std.math.nan(f64);
+            if (z >= -1000 and z <= 1000 and z == @trunc(z)) {
+                z_order = @intFromFloat(z);
+            } else try diags.add(path.slice(), "z_order must be a whole number from -1000 to 1000", .{});
+        }
+        var controller_field: ?ControllerField = null;
+        if (getField(object, "controller")) |cv| {
+            const cmark = path.push("controller");
+            if (!std.mem.eql(u8, node_type, "model.gltf")) {
+                try diags.add(path.slice(), "controller is a model.gltf field, found it on '{s}'", .{node_type});
+            } else if (cv != .object) {
+                try diags.add(path.slice(), "controller must be an object", .{});
+            } else {
+                var field: ControllerField = .{};
+                try rejectUnknownKeys(diags, path, "controller", cv.object, &.{ "bounds", "floor", "gravity", "jump_event", "jump_speed", "speed" });
+                if (getField(cv.object, "speed")) |v| field.speed = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.speed)), 0, 100);
+                if (getField(cv.object, "gravity")) |v| field.gravity = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.gravity)), 0, 1000);
+                if (getField(cv.object, "jump_speed")) |v| field.jump_speed = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.jump_speed)), 0, 100);
+                if (getField(cv.object, "floor")) |v| field.floor = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.floor)), -1000, 1000);
+                if (getField(cv.object, "bounds")) |v| field.bounds = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.bounds)), 0, 1000);
+                if (getField(cv.object, "jump_event")) |v| {
+                    if (try expectString(diags, path, v)) |s| field.jump_event = try arena.dupe(u8, s);
+                }
+                controller_field = field;
+            }
+            path.pop(cmark);
+        }
         var talk = false;
         if (getField(object, "talk")) |tv| {
             if (!std.mem.eql(u8, node_type, "model.gltf")) {
@@ -4270,6 +4348,8 @@ fn parseNodes(arena: std.mem.Allocator, diags: *Diagnostics, path: *PathStack, a
             .sprite = sprite_field,
             .text = text_field,
             .meter = meter_field,
+            .controller = controller_field,
+            .z_order = z_order,
             .video = video_field,
             .script = script_source,
             .script_file = script_file,
@@ -5051,6 +5131,58 @@ pub fn parse(gpa: std.mem.Allocator, diags: *Diagnostics, source: []const u8) er
         path.pop(mark);
     }
 
+    if (getField(root, "scenes")) |sv| {
+        const mark = path.push("scenes");
+        if (sv != .array) {
+            try diags.add(path.slice(), "scenes must be an array", .{});
+        } else if (sv.array.items.len > max_scenes) {
+            try diags.add(path.slice(), "at most {d} scenes", .{max_scenes});
+        } else {
+            var scenes: std.ArrayList(Scene) = .empty;
+            for (sv.array.items, 0..) |item, i| {
+                const imark = path.pushIndex(i);
+                defer path.pop(imark);
+                const object = try expectObject(diags, &path, item) orelse continue;
+                const name = try expectString(diags, &path, getField(object, "name")) orelse continue;
+                const list = getField(object, "nodes") orelse {
+                    try diags.add(path.slice(), "a scene needs a nodes array", .{});
+                    continue;
+                };
+                if (list != .array) {
+                    try diags.add(path.slice(), "scene nodes must be an array", .{});
+                    continue;
+                }
+                var ids: std.ArrayList([]const u8) = .empty;
+                for (list.array.items) |idv| {
+                    const id = try expectString(diags, &path, idv) orelse continue;
+                    var known = false;
+                    for (manifest.nodes) |node| {
+                        if (std.mem.eql(u8, node.id, id)) known = true;
+                    }
+                    if (!known) {
+                        try diags.add(path.slice(), "scene names unknown node id '{s}'", .{id});
+                        continue;
+                    }
+                    try ids.append(arena, try arena.dupe(u8, id));
+                }
+                try scenes.append(arena, .{ .name = try arena.dupe(u8, name), .nodes = try ids.toOwnedSlice(arena) });
+            }
+            manifest.scenes = try scenes.toOwnedSlice(arena);
+        }
+        path.pop(mark);
+    }
+    if (getField(root, "initial_scene")) |iv| {
+        const mark = path.push("initial_scene");
+        if (try expectString(diags, &path, iv)) |name| {
+            var known = false;
+            for (manifest.scenes) |sc| {
+                if (std.mem.eql(u8, sc.name, name)) known = true;
+            }
+            if (known) manifest.initial_scene = try arena.dupe(u8, name) else try diags.add(path.slice(), "initial_scene names unknown scene '{s}'", .{name});
+        }
+        path.pop(mark);
+    }
+
     if (getField(root, "gestures")) |gv| {
         const mark = path.push("gestures");
         if (gv != .array) {
@@ -5168,6 +5300,13 @@ fn crossReference(diags: *Diagnostics, path: *PathStack, arena: std.mem.Allocato
         }
         if (needs_node and !node_ids.contains(trigger.action.target)) {
             try diags.add(path.slice(), "targets unknown node id '{s}'", .{trigger.action.target});
+        }
+        if (trigger.action.kind == .switch_scene) {
+            var known = false;
+            for (manifest.scenes) |sc| {
+                if (std.mem.eql(u8, sc.name, trigger.action.target)) known = true;
+            }
+            if (!known) try diags.add(path.slice(), "switch_scene targets unknown scene '{s}'", .{trigger.action.target});
         }
         path.pop(action_mark);
         path.pop(trigger_mark);

@@ -108,6 +108,15 @@ subject instead of cutting out on one dropped frame:
 | `face.confidence`, `hands.confidence`, `body.confidence` | the presence score behind each stream, 0..1, decaying through the engine's hold window after the subject is lost |
 | `face.emotion('happy')` | a 0..1 score for one expression class (neutral, happy, sad, surprised, angry) blended from the blendshapes that carry it |
 | `audio.band('bass')`, `audio.spectrum(i)` | one of eight spectrum bands as a 0..1 level, by name from `sub` to `air` or by index, so any parameter can ride any part of the sound |
+| `input.x`, `input.y` | the axis a joystick pad sprite's drag produces, -1..1, for a game lens whose character a `model.gltf` controller walks |
+| `scene.active('menu')` | which named scene a `switch_scene` action last showed |
+
+A lens with several arrangements declares `scenes`, named groups of node ids
+with an `initial_scene`, and flips between them with a `switch_scene` action;
+a `z_order` on a content node draws it over or under its neighbours whatever
+the declared order; and a parameter with an `info_source` takes the host's
+latest value for that key each tick, so a score or a gift count the app feeds
+drives any effect with no script.
 
 ## Coordinates and determinism
 

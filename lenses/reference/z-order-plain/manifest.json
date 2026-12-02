@@ -1,0 +1,40 @@
+{
+  "glf": "1.0",
+  "id": "goss.reference.z-order-plain",
+  "version": "1.0.0",
+  "display_name": "Plain Stack",
+  "engine_compat": ">=0.5",
+  "capabilities": [],
+  "parameters": [],
+  "nodes": [
+    {
+      "id": "red",
+      "type": "sprite.2d",
+      "inputs": {
+        "frame": "camera"
+      },
+      "params": {},
+      "sprite": {
+        "x": 0.3,
+        "y": 0.3,
+        "w": 0.4,
+        "h": 0.4
+      }
+    },
+    {
+      "id": "blue",
+      "type": "sprite.2d",
+      "inputs": {
+        "frame": "red"
+      },
+      "params": {},
+      "sprite": {
+        "x": 0.3,
+        "y": 0.3,
+        "w": 0.4,
+        "h": 0.4
+      }
+    }
+  ],
+  "triggers": []
+}
