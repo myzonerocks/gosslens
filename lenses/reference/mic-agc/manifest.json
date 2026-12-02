@@ -1,0 +1,24 @@
+{
+  "glf": "1.0",
+  "id": "goss.reference.mic-agc",
+  "version": "1.0.0",
+  "display_name": "Levelled Mic",
+  "engine_compat": ">=0.5",
+  "capabilities": ["audio_level"],
+  "parameters": [],
+  "nodes": [
+    {
+      "id": "level",
+      "type": "audio.enhance",
+      "inputs": {
+        "frame": "camera"
+      },
+      "params": {},
+      "enhance": {
+        "strength": 0,
+        "agc": 0.3
+      }
+    }
+  ],
+  "triggers": []
+}

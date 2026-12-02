@@ -994,6 +994,17 @@ file. `"fps": 0` holds the first frame; `"loop": false` holds the last frame at
 the end instead of rewinding. Targets without a hardware decoder play a
 deterministic synthetic clip so the node still runs.
 
+A `"meter.2d"` node draws the engine's audio analysis over the frame like a
+sprite. It carries a `"meter": {"mode", "x", "y", "w", "h", "opacity",
+"opacity_param", "r", "g", "b", "bars"}` block: `mode` is `bars` (the spectrum
+as upright bars, `bars` of them from 1 to 64 resampled over the eight bands),
+`wave` (the recent signal as a waveform polyline) or `level` (one horizontal
+bar at the overall level); the rect, opacity and `opacity_param` are a sprite's,
+and `r`, `g`, `b` is the drawing colour. The display is painted every frame from
+the audio the host submits through `goss_session_submit_audio`, into one dynamic
+texture the node owns, so a lens shows its listener what it hears with no asset
+and no model; with no audio submitted it draws nothing.
+
 A `"splat.cloud"` node draws 3D geometry a bundled model lifts from a frame.
 It carries a `"splat": {"model", "source", "draw", "point", "r", "g", "b",
 "colored", "placement", "portal"}` block: `model` names the net under `assets/`,
@@ -1202,7 +1213,11 @@ of a room's dominant feedback-comb reflection, so the reverberant tail thins.
 `echo` (0..1, default 0) then runs echo cancellation: an inverse comb
 subtracts `echo` of the enhanced signal delayed by `echo_ms` milliseconds (5..60,
 default 40), so a room echo or acoustic feedback repeating at that delay is
-removed. Zero on any stage leaves it off. It needs no model.
+removed. `agc` (0..1, default 0) adds automatic gain control: the outgoing mic is
+held at that rms level, a quiet speaker lifted and a loud one eased down, fast on
+the way down and slow on the way up so a shout is caught and a pause does not
+pump, with nothing lifted below the noise floor. Zero on any stage leaves it off.
+It needs no model.
 
 A `"voice.transform"` node changes the outgoing voice. It draws nothing and
 carries a `"voice": {"pitch", "formant"}` block, each 0.5..2 and default 1. The
@@ -1217,8 +1232,16 @@ larger below 1 and smaller above 1 without its pitch moving. Set formant to
 The `robot` field (a carrier frequency in Hz, 0 to 2000, default 0 off) ring
 modulates the shaped voice by a sine at that rate, folding it into carrier-plus-
 and-minus sidebands for a robotic conversion on top of the pitch and formant. A
-ratio of one on pitch and formant with robot off is a passthrough. It needs no
-model.
+ratio of one on pitch and formant with robot off is a passthrough. `tune` (0..1,
+default 0) adds pitch correction: a normalized autocorrelation finds the voice's
+fundamental, the nearest note of `scale` (`chromatic`, `major` or `minor`, rooted
+at `key`, 0 for C to 11 for B) is the target, and the shifter glides the voice
+onto it by the `tune` fraction of the distance, so 1 snaps hard and 0.5 leans.
+`separate` (`off`, `harmonic` or `percussive`, default off) keeps one part of the
+mic by `separate_strength` (0..1): a short-time spectrogram is median filtered
+along time for what persists and along frequency for what spans the band, the two
+make a soft mask, and the chosen part resynthesizes, so a voice drops the clicks
+riding on it or a beat drops the hum under it. It needs no model.
 
 An `ml.infer` node may also carry a `"mask"` block, `{"tensor", "channel"}`,
 that binds a whole output tensor as a segmentation mask. The tensor is read as
@@ -1365,7 +1388,11 @@ small closed grammar, parsed once at load time into a typed expression tree
   while a tracked hand's thumb and index tips are closed together),
   `world.tracking_state`, `audio.level`, `audio.beat` (true exactly on
 onset hops), `audio.beat_count` (a monotonic count of onsets, for syncing to a
-  beat number), `safety.flash_risk` (0..1, the engine's photosensitivity risk
+  beat number), `audio.band('name')` (one of eight spectrum bands as a 0..1
+  level, sub-bass first: `sub`, `bass`, `low_mid`, `mid`, `high_mid`, `presence`,
+  `brilliance`, `air`, following the overall level's attack and release, so any
+  parameter rides any part of the spectrum; an unknown name is a compile error)
+  and `audio.spectrum(i)` (the same bands by index, 0 to 7), `safety.flash_risk` (0..1, the engine's photosensitivity risk
   from the frame's light-dark flashing rate over the last second, so a lens gates
   or softens a strobing effect when `safety.flash_risk > 0.5`),
   `voice.command('phrase')` (true for the tick the on-device

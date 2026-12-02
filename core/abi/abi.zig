@@ -50,6 +50,8 @@ const qr = @import("qr");
 const medialib = @import("medialib");
 const flash = @import("flash");
 const formant = @import("formant");
+const pitch_mod = @import("pitch");
+const separate = @import("separate");
 const fingerprint = @import("fingerprint");
 const comp = @import("layout");
 const geo = @import("geo");
@@ -1188,6 +1190,23 @@ pub const Session = struct {
     /// phase carried across chunks so the carrier stays continuous.
     voice_robot: f32 = 0,
     voice_robot_phase: f32 = 0,
+    /// Automatic gain control on the outgoing mic: the target rms and the
+    /// gain the follower currently applies.
+    audio_agc_target: f32 = 0,
+    audio_agc_gain: f32 = 1,
+    /// Pitch correction: how far toward the scale note, which scale and key,
+    /// and the detector that follows the voice.
+    voice_tune: f32 = 0,
+    voice_scale: pitch_mod.Scale = .chromatic,
+    voice_key: u8 = 0,
+    voice_tuner: pitch_mod.Tuner = .{},
+    /// Harmonic/percussive separation of the outgoing mic, with the per-channel
+    /// spectrogram state allocated on first use and freed at teardown.
+    voice_separate: separate.Part = .off,
+    voice_separate_strength: f32 = 1,
+    voice_separate_chans: []separate.Channel = &.{},
+    /// The meter.2d nodes' live displays, one dynamic texture and staging each.
+    meters: graph.NodeMap(MeterSprite) = .empty,
     /// The diffusion restyle workers an active lens's diffusion nodes drive,
     /// each drawing its decoded frame through a sprite; built from the bundle at
     /// activation, fed the camera frame, uploaded to their sprite each render.
@@ -3179,6 +3198,7 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
     // Live text nodes (a clock, a countdown, a host-fed reading) re-rasterize
     // here when their value changed, before the chain reads their textures.
     refreshDynamicText(s);
+    refreshMeters(s);
     var ready_count: usize = 0;
     s.chain_total = @intCast(s.chain_order.len);
     for (s.chain_order) |entry| {
@@ -3319,6 +3339,7 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
             // through, never blocking the chain.
             .sprite => s.sprite_textures.contains(entry.graph_index) or s.text3d_meshes.contains(entry.graph_index) or
                 s.video_textures.contains(entry.graph_index) or s.ml_style_textures.contains(entry.graph_index) or
+                s.meters.contains(entry.graph_index) or
                 s.sprite_cutouts.contains(entry.graph_index) or
                 (if (s.sprite_anims.get(entry.graph_index)) |a| a.loaded == a.frames else false),
             // A splat cloud is ready once its model has produced its first point
@@ -4656,6 +4677,9 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                     // uploading the next one into its dynamic texture.
                     advanceVideo(s, vid);
                     sprite_texture = vid.texture;
+                } else if (s.meters.get(entry.graph_index)) |m| {
+                    // An audio meter draws the texture refreshMeters filled this frame.
+                    sprite_texture = m.texture;
                 } else if (s.ml_style_textures.get(entry.graph_index)) |tex| {
                     // A model that restyles the frame drives this sprite: its
                     // texture is the model's latest output image.
@@ -5568,6 +5592,7 @@ pub fn destroySession(session: *Session) void {
     session.sprite_textures.deinit(session.engine.gpa);
     session.text3d_meshes.deinit(session.engine.gpa);
     session.video_textures.deinit(session.engine.gpa);
+    session.meters.deinit(session.engine.gpa);
     session.sprite_rects.deinit(session.engine.gpa);
     session.sprite_rotations.deinit(session.engine.gpa);
     session.sprite_rotation_params.deinit(session.engine.gpa);
@@ -5717,6 +5742,7 @@ pub fn destroySession(session: *Session) void {
     if (session.audio_echo_ring.len > 0) session.engine.gpa.free(session.audio_echo_ring);
     if (session.audio_dereverb_ring.len > 0) session.engine.gpa.free(session.audio_dereverb_ring);
     if (session.voice_formant_chans.len > 0) session.engine.gpa.free(session.voice_formant_chans);
+    if (session.voice_separate_chans.len > 0) session.engine.gpa.free(session.voice_separate_chans);
     destroyDiffusionWorkers(session);
     session.diffusion_workers.deinit(session.engine.gpa);
     destroySplatWorkers(session);
@@ -7276,6 +7302,7 @@ pub export fn goss_session_submit_audio(session: ?*Session, samples: ?[*]const f
     if (frame_count == 0 or sample_rate == 0 or channels == 0 or channels > 8) return .invalid_argument;
     const slice = data[0 .. @as(usize, frame_count) * channels];
     const beat_before = s.audio.beat;
+    s.audio.sample_rate = sample_rate;
     s.audio.feed(slice, channels);
     // The onset pulse, published rather than left for a poller to catch between
     // frames: a beat lasts one hop and a poll at frame rate misses most of them.
@@ -10264,13 +10291,13 @@ pub export fn goss_session_submit_faces(session: ?*Session, faces: ?[*]const fac
     }
     const src = faces orelse return .invalid_argument;
     s.face_hold.clear();
-    const jump = face.smoothing.jumpFor(frameWidthOf(s));
+    const extent = frameWidthOf(s);
     var kept: u32 = 0;
     var i: u32 = 0;
     while (i < count and kept < face.max_faces) : (i += 1) {
         var f = src[i];
         if (f.landmark_count == 0 or f.presence < 0.5) continue;
-        s.face_submit_filters[kept].apply(&f.landmarks, f.timestamp_us, s.tracking_filter, jump);
+        s.face_submit_filters[kept].apply(&f.landmarks, f.timestamp_us, s.tracking_filter, extent);
         s.face_submit_blend_filters[kept].apply(&f.blendshapes, f.timestamp_us, s.tracking_filter, 0);
         s.face_submit_filters[kept].predict(&f.landmarks, s.tracking_filter);
         s.face_results[kept] = f;
@@ -10546,13 +10573,13 @@ pub export fn goss_session_submit_bodies(session: ?*Session, bodies: ?[*]const p
     }
     const src = bodies orelse return .invalid_argument;
     s.body_hold.clear();
-    const jump = face.smoothing.jumpFor(frameWidthOf(s));
+    const extent = frameWidthOf(s);
     var kept: u32 = 0;
     var i: u32 = 0;
     while (i < count and kept < pose.max_bodies) : (i += 1) {
         var b = src[i];
         if (b.landmark_count == 0 or b.presence < 0.5) continue;
-        s.body_submit_filters[kept].apply(&b.landmarks, b.timestamp_us, s.tracking_filter, jump);
+        s.body_submit_filters[kept].apply(&b.landmarks, b.timestamp_us, s.tracking_filter, extent);
         s.body_submit_filters[kept].predict(&b.landmarks, s.tracking_filter);
         s.body_results[kept] = b;
         kept += 1;
@@ -10587,7 +10614,7 @@ pub export fn goss_session_submit_hands(session: ?*Session, hands: ?*const hand.
         return .ok;
     };
     s.hand_hold.clear();
-    const jump = face.smoothing.jumpFor(frameWidthOf(s));
+    const extent = frameWidthOf(s);
     var out: hand.Result = std.mem.zeroes(hand.Result);
     out.frame_serial = src.frame_serial;
     out.timestamp_us = src.timestamp_us;
@@ -10595,7 +10622,7 @@ pub export fn goss_session_submit_hands(session: ?*Session, hands: ?*const hand.
     for (src.hands[0..@min(src.hand_count, hand.max_hands)]) |h| {
         if (h.presence < 0.5) continue;
         out.hands[kept] = h;
-        s.hand_submit_filters[kept].apply(&out.hands[kept].landmarks, src.timestamp_us, s.tracking_filter, jump);
+        s.hand_submit_filters[kept].apply(&out.hands[kept].landmarks, src.timestamp_us, s.tracking_filter, extent);
         s.hand_submit_filters[kept].predict(&out.hands[kept].landmarks, s.tracking_filter);
         kept += 1;
     }
@@ -12244,7 +12271,7 @@ pub export fn goss_session_set_face_landmarks(session: ?*Session, points: ?[*]co
     const p = points orelse return .invalid_argument;
     var flat: [face.landmark_count * 3]f32 = undefined;
     @memcpy(&flat, p[0 .. face.landmark_count * 3]);
-    s.web_face_filter.apply(&flat, sessionClockUs(s), s.tracking_filter, face.smoothing.jumpFor(frameWidthOf(s)));
+    s.web_face_filter.apply(&flat, sessionClockUs(s), s.tracking_filter, frameWidthOf(s));
     s.web_face_filter.predict(&flat, s.tracking_filter);
     var landmarks: [face.landmark_count]face.Landmark = undefined;
     for (&landmarks, 0..) |*landmark, at| {
@@ -12913,6 +12940,12 @@ fn destroySpriteState(session: *Session) void {
         session.engine.gpa.free(vid.rgba);
     }
     session.video_textures.clearRetainingCapacity();
+    var meter_it = session.meters.valueIterator();
+    while (meter_it.next()) |m| {
+        if (session.engine.renderer) |*r| r.destroyTexture(m.texture);
+        session.engine.gpa.free(m.bgra);
+    }
+    session.meters.clearRetainingCapacity();
     clearSpilledAssets(session);
     session.text3d_meshes.clearRetainingCapacity();
     session.sprite_textures.clearRetainingCapacity();
@@ -13861,16 +13894,22 @@ pub export fn goss_session_mix_output_audio(session: ?*Session, mic: ?[*]const f
         // neither the raw mic passes straight through.
         const mic_chunk: ?[]const f32 = blk: {
             const raw = if (mic_slice) |m| m[base .. base + span] else break :blk null;
-            if (s.audio_enhance_strength <= 0 and s.voice_pitch == 1 and s.voice_formant == 1 and s.voice_robot == 0 and s.audio_echo_strength <= 0 and s.audio_dereverb_strength <= 0) break :blk raw;
+            if (s.audio_enhance_strength <= 0 and s.voice_pitch == 1 and s.voice_formant == 1 and s.voice_robot == 0 and s.audio_echo_strength <= 0 and s.audio_dereverb_strength <= 0 and s.audio_agc_target <= 0 and s.voice_tune <= 0 and s.voice_separate == .off) break :blk raw;
             @memcpy(enhanced_buf[0..span], raw);
             if (s.audio_enhance_strength > 0) enhanceMic(s, enhanced_buf[0..span], n, channels);
             if (s.audio_dereverb_strength > 0) dereverbMic(s, enhanced_buf[0..span], n, channels, sample_rate);
             if (s.audio_echo_strength > 0) echoCancelMic(s, enhanced_buf[0..span], n, channels, sample_rate);
+            // Gain control after the cleanup so it levels the voice, not the noise
+            // the cleanup took out; separation before the voice shaping so the
+            // shifters work on the part that was kept.
+            if (s.audio_agc_target > 0) agcMic(s, enhanced_buf[0..span], n, channels);
+            if (s.voice_separate != .off) separateMic(s, enhanced_buf[0..span], n, channels);
+            if (s.voice_tune > 0) tuneMic(s, enhanced_buf[0..span], n, channels);
             // Formant first: it warps the vocal-tract envelope on the clean mic, then
             // the pitch shift rides on top, so formant alone stays pure and pairing
             // it with 1/pitch yields a natural, character-preserving pitch change.
             if (s.voice_formant != 1) formantShiftMic(s, enhanced_buf[0..span], n, channels);
-            if (s.voice_pitch != 1) voiceTransformMic(s, enhanced_buf[0..span], n, channels);
+            if (s.voice_pitch != 1 or s.voice_tune > 0) voiceTransformMic(s, enhanced_buf[0..span], n, channels);
             // Robot last: ring-modulating the shaped voice overlays the metallic
             // carrier for a full character conversion.
             if (s.voice_robot > 0) robotizeMic(s, enhanced_buf[0..span], n, channels, sample_rate);
@@ -15083,6 +15122,109 @@ fn refreshDynamicText(s: *Session) void {
     }
 }
 
+/// A meter.2d node's live display: a dynamic texture and the BGRA staging it
+/// is painted into each frame from the session's audio analysis.
+const MeterSprite = struct {
+    texture: render.TextureHandle,
+    bgra: []u8,
+    field: manifest.MeterField,
+};
+
+const meter_width: u16 = 256;
+const meter_height: u16 = 64;
+
+/// Creates every spliced meter.2d node's dynamic texture and staging once at
+/// activation, registering its rect in the sprite maps the draw reads; the
+/// per-frame paint then never allocates.
+fn createMeterTextures(session: *Session, gpa: std.mem.Allocator) !void {
+    const lens = if (session.active_lens) |*l| l else return;
+    if (session.engine.renderer == null) return;
+    const nodes = try lens.meterNodes(gpa, &session.lens_graph);
+    defer gpa.free(nodes);
+    for (nodes) |mn| {
+        const bgra = gpa.alloc(u8, @as(usize, meter_width) * meter_height * 4) catch {
+            noteOom(session, mn.graph_index);
+            continue;
+        };
+        @memset(bgra, 0);
+        const tex = render.Renderer.createDynamicBgraTexture(meter_width, meter_height);
+        render.Renderer.updateDynamicBgraTexture(sessionRenderer(session) orelse return, tex, meter_width, meter_height, bgra);
+        session.meters.put(gpa, mn.graph_index, .{ .texture = tex, .bgra = bgra, .field = mn.field }) catch {
+            if (session.engine.renderer) |*r| r.destroyTexture(tex);
+            gpa.free(bgra);
+            noteOom(session, mn.graph_index);
+            continue;
+        };
+        const f = mn.field;
+        session.sprite_rects.put(gpa, mn.graph_index, .{ f.x, f.y, f.w, f.h, f.opacity }) catch noteOom(session, mn.graph_index);
+        if (f.opacity_param.len > 0) session.sprite_opacity_params.put(gpa, mn.graph_index, f.opacity_param) catch noteOom(session, mn.graph_index);
+    }
+}
+
+/// Paints every meter from the audio analysis and uploads it, once per frame:
+/// bars from the spectrum (resampled to the bar count), a waveform polyline from
+/// the recent signal, or one level bar. Pixels off the drawing stay transparent.
+fn refreshMeters(s: *Session) void {
+    if (s.meters.count() == 0) return;
+    const r = sessionRenderer(s) orelse return;
+    var it = s.meters.valueIterator();
+    while (it.next()) |m| {
+        paintMeter(m, &s.audio);
+        render.Renderer.updateDynamicBgraTexture(r, m.texture, meter_width, meter_height, m.bgra);
+    }
+}
+
+fn meterPixel(bgra: []u8, x: usize, y: usize, rgb: [3]u8) void {
+    if (x >= meter_width or y >= meter_height) return;
+    const at = (y * meter_width + x) * 4;
+    bgra[at] = rgb[2];
+    bgra[at + 1] = rgb[1];
+    bgra[at + 2] = rgb[0];
+    bgra[at + 3] = 255;
+}
+
+fn paintMeter(m: *MeterSprite, audio: *const audio_analysis.Analysis) void {
+    @memset(m.bgra, 0);
+    const rgb: [3]u8 = .{ m.field.r, m.field.g, m.field.b };
+    const w: usize = meter_width;
+    const h: usize = meter_height;
+    switch (m.field.mode) {
+        .bars => {
+            const bars: usize = @max(@min(m.field.bars, 64), 1);
+            const slot = w / bars;
+            const gap: usize = if (slot > 4) slot / 8 else 0;
+            for (0..bars) |i| {
+                const band = i * audio_analysis.band_count / bars;
+                const level = std.math.clamp(audio.spectrum[band], 0.0, 1.0);
+                const top: usize = h - @as(usize, @intFromFloat(level * @as(f32, @floatFromInt(h))));
+                for (i * slot + gap..(i + 1) * slot - gap) |x| {
+                    for (top..h) |y| meterPixel(m.bgra, x, y, rgb);
+                }
+            }
+        },
+        .wave => {
+            var wave: [audio_analysis.wave_len]f32 = undefined;
+            audio.waveform(&wave);
+            const mid: f32 = @as(f32, @floatFromInt(h)) / 2.0;
+            var prev_y: usize = @intFromFloat(mid);
+            for (0..w) |x| {
+                const sample = std.math.clamp(wave[x * audio_analysis.wave_len / w], -1.0, 1.0);
+                const y: usize = @intFromFloat(std.math.clamp(mid - sample * (mid - 1), 0, @as(f32, @floatFromInt(h - 1))));
+                const lo = @min(y, prev_y);
+                const hi = @max(y, prev_y);
+                for (lo..hi + 1) |yy| meterPixel(m.bgra, x, yy, rgb);
+                prev_y = y;
+            }
+        },
+        .level => {
+            const filled: usize = @intFromFloat(std.math.clamp(audio.level, 0.0, 1.0) * @as(f32, @floatFromInt(w)));
+            for (0..filled) |x| {
+                for (h / 4..h - h / 4) |y| meterPixel(m.bgra, x, y, rgb);
+            }
+        },
+    }
+}
+
 /// Rasterizes every spliced text.2d node's string with the built-in font
 /// and uploads it as a texture, storing it and its rect in the same maps
 /// the sprite draw reads - so text draws through the sprite path with no
@@ -15780,10 +15922,20 @@ fn resolveAudioEnhance(session: *Session) void {
     for (session.voice_formant_chans) |*ch| ch.reset();
     session.voice_robot = 0;
     session.voice_robot_phase = 0;
+    session.audio_agc_target = 0;
+    session.audio_agc_gain = 1;
+    session.voice_tune = 0;
+    session.voice_scale = .chromatic;
+    session.voice_key = 0;
+    session.voice_tuner.reset();
+    session.voice_separate = .off;
+    session.voice_separate_strength = 1;
+    for (session.voice_separate_chans) |*ch| ch.reset();
     const lens = if (session.active_lens) |*l| l else return;
     for (lens.manifest.nodes) |node| {
         if (node.audio_enhance) |ae| {
             if (ae.strength > session.audio_enhance_strength) session.audio_enhance_strength = ae.strength;
+            if (ae.agc > 0) session.audio_agc_target = ae.agc;
             if (ae.echo > 0) {
                 session.audio_echo_strength = ae.echo;
                 session.audio_echo_ms = ae.echo_ms;
@@ -15797,6 +15949,19 @@ fn resolveAudioEnhance(session: *Session) void {
             session.voice_pitch = vt.pitch;
             session.voice_formant = vt.formant;
             session.voice_robot = vt.robot;
+            session.voice_tune = vt.tune;
+            session.voice_scale = switch (vt.scale) {
+                1 => .major,
+                2 => .minor,
+                else => .chromatic,
+            };
+            session.voice_key = @min(vt.key, 11);
+            session.voice_separate = switch (vt.separate) {
+                1 => .harmonic,
+                2 => .percussive,
+                else => .off,
+            };
+            session.voice_separate_strength = vt.separate_strength;
         }
     }
 }
@@ -15818,6 +15983,60 @@ fn enhanceMic(session: *Session, mic: []f32, frame_count: u32, channels: u32) vo
             var cleaned = session.audio_enhance_lp[c];
             if (@abs(cleaned) < gate) cleaned *= @abs(cleaned) / gate;
             mic[idx] = x + (cleaned - x) * strength;
+        }
+    }
+}
+
+/// Holds the outgoing mic at the lens's target level: the chunk's rms sets a
+/// wanted gain, the follower moves toward it (fast down, slow up, so a shout is
+/// caught and a pause does not pump), and the samples scale, clamped to full scale.
+fn agcMic(session: *Session, mic: []f32, frame_count: u32, channels: u32) void {
+    const target = session.audio_agc_target;
+    if (target <= 0 or frame_count == 0) return;
+    var energy: f32 = 0;
+    for (mic) |x| energy += x * x;
+    const rms = @sqrt(energy / @as(f32, @floatFromInt(mic.len)));
+    _ = channels;
+    // Below the noise floor nothing is levelled, so silence is not amplified.
+    const wanted: f32 = if (rms > 0.005) std.math.clamp(target / rms, 0.1, 16.0) else session.audio_agc_gain;
+    const rate: f32 = if (wanted < session.audio_agc_gain) 0.5 else 0.05;
+    session.audio_agc_gain += (wanted - session.audio_agc_gain) * rate;
+    for (mic) |*x| x.* = std.math.clamp(x.* * session.audio_agc_gain, -1.0, 1.0);
+}
+
+/// Feeds the chunk's mono downmix to the pitch detector, which keeps the
+/// correction ratio the voice shifter glides toward on every sample.
+fn tuneMic(session: *Session, mic: []f32, frame_count: u32, channels: u32) void {
+    if (session.voice_tune <= 0) return;
+    for (0..frame_count) |f| {
+        var mono: f32 = 0;
+        for (0..channels) |c| mono += mic[f * channels + c];
+        mono /= @floatFromInt(channels);
+        _ = session.voice_tuner.feed(mono, session.voice_scale, session.voice_key, session.voice_tune);
+    }
+}
+
+/// Keeps the harmonic or percussive part of one interleaved output chunk's
+/// microphone in place. The per-channel spectrogram state is allocated once on
+/// first use and freed at teardown; a failed allocation leaves the mic untouched.
+fn separateMic(session: *Session, mic: []f32, frame_count: u32, channels: u32) void {
+    const part = session.voice_separate;
+    if (part == .off) return;
+    const want = @min(channels, @as(u32, 8));
+    if (session.voice_separate_chans.len != want) {
+        const gpa = session.engine.gpa;
+        if (session.voice_separate_chans.len > 0) gpa.free(session.voice_separate_chans);
+        session.voice_separate_chans = gpa.alloc(separate.Channel, want) catch {
+            session.voice_separate_chans = &.{};
+            return;
+        };
+        for (session.voice_separate_chans) |*ch| ch.reset();
+    }
+    for (0..frame_count) |f| {
+        for (0..channels) |c| {
+            const ci = @min(c, session.voice_separate_chans.len - 1);
+            const idx = f * channels + c;
+            mic[idx] = separate.processSample(&session.voice_separate_chans[ci], mic[idx], part, session.voice_separate_strength);
         }
     }
 }
@@ -15901,11 +16120,15 @@ fn dereverbMic(session: *Session, mic: []f32, frame_count: u32, channels: u32, s
 /// power crossfade that hides the wrap. The delay state carries across chunks so
 /// the shift is continuous; a ratio of one is a passthrough.
 fn voiceTransformMic(session: *Session, mic: []f32, frame_count: u32, channels: u32) void {
-    const pitch = session.voice_pitch;
-    if (pitch == 1) return;
+    const base_pitch = session.voice_pitch;
+    const tuning = session.voice_tune > 0;
+    if (base_pitch == 1 and !tuning) return;
     const n: f32 = @floatFromInt(voice_delay_len);
     const half = voice_delay_len / 2;
     for (0..frame_count) |f| {
+        // The correction glides per sample on top of the authored ratio, so a
+        // tuned voice slides onto its note rather than stepping.
+        const pitch = base_pitch * (if (tuning) session.voice_tuner.step() else 1);
         // The two read taps lag the write head by phase and phase+half, each with
         // a half-sine gain so the pair sums to constant power across the sweep.
         const phase = session.voice_phase;
@@ -18024,6 +18247,7 @@ fn createLensResources(session: *Session, gpa: std.mem.Allocator, bundle_path: [
     try createSpriteLoaders(session, gpa, bundle_path);
     try createVideoLoaders(session, gpa, bundle_path);
     try createTextTextures(session, gpa);
+    try createMeterTextures(session, gpa);
     try createModelLoaders(session, gpa, bundle_path);
     // The heavy inference workers (ml.infer, diffusion, splat clouds) share one
     // per-session budget so a lens stacking many nets cannot oversubscribe the
@@ -19312,6 +19536,8 @@ pub export fn goss_session_tick_lens(session: ?*Session, dt_us: u32, signals: ?*
         live_signals.audio_level = s.audio.level;
         live_signals.audio_beat = s.audio.beat;
         live_signals.audio_beat_count = @floatFromInt(s.audio.beat_count);
+        comptime std.debug.assert(trigger.audio_band_count == audio_analysis.band_count);
+        live_signals.audio_bands = &s.audio.spectrum;
     }
     // The newest recognized speech, lowercased into a tick-scoped buffer, so a
     // voice.command trigger fires when its phrase is spoken. Only the text crosses.

@@ -1,0 +1,31 @@
+{
+  "glf": "1.0",
+  "id": "goss.reference.audio-meter",
+  "version": "1.0.0",
+  "display_name": "Spectrum Bars",
+  "engine_compat": ">=0.5",
+  "capabilities": ["audio_level"],
+  "parameters": [],
+  "nodes": [
+    {
+      "id": "meter",
+      "type": "meter.2d",
+      "inputs": {
+        "frame": "camera"
+      },
+      "params": {},
+      "meter": {
+        "mode": "bars",
+        "bars": 16,
+        "x": 0.05,
+        "y": 0.75,
+        "w": 0.9,
+        "h": 0.2,
+        "r": 80,
+        "g": 220,
+        "b": 255
+      }
+    }
+  ],
+  "triggers": []
+}

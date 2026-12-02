@@ -223,7 +223,7 @@ pub const Core = struct {
             result.presences[at] = presences[at];
         }
         const p = core.filter_params;
-        core.filter.apply(&result.landmarks, timestamp_us, p, smoothing.jumpFor(@floatFromInt(image.width)));
+        core.filter.apply(&result.landmarks, timestamp_us, p, @floatFromInt(image.width));
         core.held = result;
         core.has_held = true;
         core.filter.predict(&result.landmarks, p);

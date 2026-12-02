@@ -22013,8 +22013,8 @@ fn proveMorphBlend(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
 /// One gray NV12 frame at a given clock, the host-submitted stream's clock
 /// source, so the filter's hold and jump logic read a real session timestamp.
 fn submitClockFrame(session: *abi.Session, timestamp_us: i64) !void {
-    const w: u32 = 64;
-    const h: u32 = 48;
+    const w: u32 = 256;
+    const h: u32 = 192;
     var y: [w * h]u8 = @splat(128);
     var uv: [(w / 2) * (h / 2) * 2]u8 = @splat(128);
     const desc: abi.FrameDesc = .{ .width = @intCast(w), .height = @intCast(h), .pixel_format = 0, .color_standard = 0, .color_range = 1, .flags = 0, .timestamp_us = timestamp_us };
@@ -22052,13 +22052,13 @@ fn jitterVarianceThroughEngine(session: *abi.Session) !f64 {
         const jy = (@as(f32, @floatFromInt(seed >> 16)) / 65535.0 - 0.5) * 8.0;
         const clock: i64 = 1_000_000 + @as(i64, @intCast(n)) * 33_333;
         try submitClockFrame(session, clock);
-        const faces = [_]abi.FaceResult{jitteredFace(32.0 + jx, 24.0 + jy, clock)};
+        const faces = [_]abi.FaceResult{jitteredFace(128.0 + jx, 96.0 + jy, clock)};
         if (abi.goss_session_submit_faces(session, &faces, 1) != .ok) return error.SubmitFacesFailed;
         var back: abi.FaceResult = undefined;
         if (abi.goss_session_face_result_at(session, 0, &back) != .ok) return error.ReadBackFailed;
         if (n >= 20) {
-            const dx: f64 = back.landmarks[0] - 32.0;
-            const dy: f64 = back.landmarks[1] - 24.0;
+            const dx: f64 = back.landmarks[0] - 128.0;
+            const dy: f64 = back.landmarks[1] - 96.0;
             variance += dx * dx + dy * dy;
             counted += 1;
         }
@@ -22098,12 +22098,14 @@ fn proveTrackingFilter(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     const defaults = abi.TrackingFilter{};
     if (abi.goss_session_set_tracking_filter(session, &defaults) != .ok) return error.SetFilterFailed;
     try submitClockFrame(session, 20_000_000);
-    const faces = [_]abi.FaceResult{jitteredFace(32.0, 24.0, 20_000_000)};
+    const faces = [_]abi.FaceResult{jitteredFace(128.0, 96.0, 20_000_000)};
     if (abi.goss_session_submit_faces(session, &faces, 1) != .ok) return error.SubmitFacesFailed;
     try submitClockFrame(session, 20_050_000);
     if (abi.goss_session_submit_faces(session, null, 0) != .ok) return error.SubmitFacesFailed;
     var held: abi.FaceResult = undefined;
-    if (abi.goss_session_face_count(session) != 1 or abi.goss_session_face_result_at(session, 0, &held) != .ok) {
+    var held_count: u32 = 0;
+    _ = abi.goss_session_face_count(session, &held_count);
+    if (held_count != 1 or abi.goss_session_face_result_at(session, 0, &held) != .ok) {
         std.debug.print("conformance: FAIL tracking filter: a face withdrawn 50 ms ago is already gone\n", .{});
         return false;
     }
@@ -22113,12 +22115,241 @@ fn proveTrackingFilter(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     }
     try submitClockFrame(session, 20_400_000);
     if (abi.goss_session_submit_faces(session, null, 0) != .ok) return error.SubmitFacesFailed;
-    if (abi.goss_session_face_count(session) != 0) {
+    _ = abi.goss_session_face_count(session, &held_count);
+    if (held_count != 0) {
         std.debug.print("conformance: FAIL tracking filter: a face withdrawn 400 ms ago is still held\n", .{});
         return false;
     }
     std.debug.print("conformance: PROOF tracking filter: jitter variance {d:.3} filtered against {d:.3} raw, a withdrawn face held at presence {d:.2} then dropped\n", .{ on, off, held.presence });
     return true;
+}
+
+/// One hop of a mono tone at 48 kHz, so a proof feeds the analysis exactly what
+/// the engine's own hop reads.
+fn toneHop(out: *[512]f32, hz: f32, amplitude: f32, hop_index: usize) void {
+    for (out, 0..) |*v, i| {
+        const n = hop_index * 512 + i;
+        v.* = amplitude * @sin(2.0 * std.math.pi * hz * @as(f32, @floatFromInt(n)) / 48000.0);
+    }
+}
+
+fn feedTone(session: *abi.Session, hz: f32, amplitude: f32, hops: usize) !void {
+    var hop: [512]f32 = undefined;
+    for (0..hops) |h| {
+        toneHop(&hop, hz, amplitude, h);
+        if (abi.goss_session_submit_audio(session, &hop, 512, 48000, 1, @intCast(1_000_000 + h * 10_667)) != .ok) return error.SubmitAudioFailed;
+    }
+}
+
+/// Proves the spectrum signals through the lens grammar: a lens sets one
+/// parameter when the sub band is loud and another when the presence band is,
+/// a 100 Hz tone fires the first alone and a 3 kHz tone the second alone.
+fn proveAudioBands(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    _ = gpa;
+    const manifest_json =
+        \\{"glf":"1.0","id":"goss.conformance.audio-bands","version":"1.0.0","display_name":"Bands","engine_compat":">=0.5",
+        \\ "capabilities":["audio_level"],
+        \\ "parameters":[{"name":"low","type":"float","default":0,"min":0,"max":1},{"name":"high","type":"float","default":0,"min":0,"max":1}],
+        \\ "nodes":[],
+        \\ "triggers":[
+        \\  {"when":"audio.band('sub') > 0.3","action":{"kind":"param_set","target":"low","to":1}},
+        \\  {"when":"audio.spectrum(5) > 0.3","action":{"kind":"param_set","target":"high","to":1}}
+        \\ ]}
+    ;
+    const tones = [_]struct { hz: f32, low: f32, high: f32 }{ .{ .hz = 100, .low = 1, .high = 0 }, .{ .hz = 3000, .low = 0, .high = 1 } };
+    for (tones) |tone| {
+        const session = try abi.createSession(engine, .{ .frame_budget_us = 0, .reserved = 0 });
+        defer abi.destroySession(session);
+        if (abi.goss_session_activate_lens(session, manifest_json.ptr, manifest_json.len) != .ok) {
+            std.debug.print("conformance: FAIL audio bands lens activation\n", .{});
+            return false;
+        }
+        try feedTone(session, tone.hz, 0.9, 30);
+        var signals = std.mem.zeroes(abi.LensSignals);
+        if (abi.goss_session_tick_lens(session, 33_333, &signals) != .ok) return error.TickFailed;
+        var low: f32 = -1;
+        var high: f32 = -1;
+        _ = abi.goss_session_parameter_value(session, "low", 3, &low);
+        _ = abi.goss_session_parameter_value(session, "high", 4, &high);
+        if (low != tone.low or high != tone.high) {
+            std.debug.print("conformance: FAIL audio bands: a {d} Hz tone read low {d} high {d}\n", .{ tone.hz, low, high });
+            return false;
+        }
+    }
+    std.debug.print("conformance: PROOF audio bands: a 100 Hz tone fires the sub band alone and a 3 kHz tone the presence band alone\n", .{});
+    return true;
+}
+
+/// Mixes a mono mic through a lens in the engine's own chunk size, keeping one
+/// session so the processors carry their state across chunks the way a live
+/// stream does. The caller owns the i16 output.
+fn mixInChunks(gpa: std.mem.Allocator, engine: *abi.Engine, dir: []const u8, mic: []const f32) ![]i16 {
+    const session = try abi.createSession(engine, .{ .frame_budget_us = 0, .reserved = 0 });
+    defer abi.destroySession(session);
+    defer settle(engine);
+    if (abi.goss_session_activate_lens_from_directory(session, dir.ptr, dir.len) != .ok) return error.ActivationFailed;
+    const out = try gpa.alloc(i16, mic.len);
+    errdefer gpa.free(out);
+    var at: usize = 0;
+    while (at < mic.len) {
+        const n = @min(@as(usize, 512), mic.len - at);
+        if (abi.goss_session_mix_output_audio(session, mic[at..].ptr, out[at..].ptr, @intCast(n), 48_000, 1) != .ok) return error.MixFailed;
+        at += n;
+    }
+    return out;
+}
+
+fn tailRms(track: []const i16, tail: usize) f32 {
+    const start = if (track.len > tail) track.len - tail else 0;
+    var energy: f64 = 0;
+    for (track[start..]) |v| {
+        const f = @as(f64, @floatFromInt(v)) / 32768.0;
+        energy += f * f;
+    }
+    return @floatCast(@sqrt(energy / @as(f64, @floatFromInt(@max(track.len - start, 1)))));
+}
+
+/// The frequency of a tone from its zero crossings over the tail, in Hz.
+fn tailToneHz(track: []const i16, tail: usize) f32 {
+    const start = if (track.len > tail) track.len - tail else 0;
+    var crossings: usize = 0;
+    var i = start + 1;
+    while (i < track.len) : (i += 1) {
+        if ((track[i - 1] < 0) != (track[i] < 0)) crossings += 1;
+    }
+    return @as(f32, @floatFromInt(crossings)) / 2.0 * 48000.0 / @as(f32, @floatFromInt(track.len - start));
+}
+
+/// How far the loudest sample in the tail stands over its rms: a click on a tone
+/// stands tall, a tone alone stands at about one and a half.
+fn tailPeakOverRms(track: []const i16, tail: usize) f32 {
+    const start = if (track.len > tail) track.len - tail else 0;
+    var peak: f32 = 0;
+    for (track[start..]) |v| peak = @max(peak, @abs(@as(f32, @floatFromInt(v)) / 32768.0));
+    const rms = tailRms(track, tail);
+    return if (rms > 0) peak / rms else 0;
+}
+
+/// Proves the three mic processors through the mix output: gain control lifts a
+/// quiet tone and eases a loud one toward one level, tuning pulls a 450 Hz tone
+/// onto A440, and harmonic separation flattens the clicks riding on a tone.
+fn proveMicProcessing(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const seconds: usize = 2;
+    const len = 48_000 * seconds;
+    const mic = try gpa.alloc(f32, len);
+    defer gpa.free(mic);
+    const tail = 24_000;
+
+    for (mic, 0..) |*v, i| v.* = 0.02 * @sin(2.0 * std.math.pi * 220.0 * @as(f32, @floatFromInt(i)) / 48000.0);
+    const quiet = try mixInChunks(gpa, engine, ".lens-packages/mic-agc", mic);
+    defer gpa.free(quiet);
+    for (mic, 0..) |*v, i| v.* = 0.9 * @sin(2.0 * std.math.pi * 220.0 * @as(f32, @floatFromInt(i)) / 48000.0);
+    const loud = try mixInChunks(gpa, engine, ".lens-packages/mic-agc", mic);
+    defer gpa.free(loud);
+    const quiet_rms = tailRms(quiet, tail);
+    const loud_rms = tailRms(loud, tail);
+    if (!(quiet_rms > 0.15 and loud_rms < 0.5 and loud_rms > 0.15)) {
+        std.debug.print("conformance: FAIL agc: a quiet tone levelled to rms {d:.3} and a loud one to {d:.3}, the target being 0.3\n", .{ quiet_rms, loud_rms });
+        return false;
+    }
+
+    for (mic, 0..) |*v, i| v.* = 0.5 * @sin(2.0 * std.math.pi * 450.0 * @as(f32, @floatFromInt(i)) / 48000.0);
+    const tuned = try mixInChunks(gpa, engine, ".lens-packages/voice-tune", mic);
+    defer gpa.free(tuned);
+    const hz = tailToneHz(tuned, tail);
+    if (!(@abs(hz - 440.0) < 4.0)) {
+        std.debug.print("conformance: FAIL tune: a 450 Hz tone came out at {d:.1} Hz, not A440\n", .{hz});
+        return false;
+    }
+
+    for (mic, 0..) |*v, i| v.* = 0.4 * @sin(2.0 * std.math.pi * 440.0 * @as(f32, @floatFromInt(i)) / 48000.0);
+    var i: usize = 300;
+    while (i < len) : (i += 1500) mic[i] = 1.0;
+    const raw = try gpa.alloc(i16, len);
+    defer gpa.free(raw);
+    for (raw, mic) |*r, m| r.* = @intFromFloat(std.math.clamp(m, -1.0, 1.0) * 32767.0);
+    const kept = try mixInChunks(gpa, engine, ".lens-packages/voice-separate", mic);
+    defer gpa.free(kept);
+    const raw_peak = tailPeakOverRms(raw, tail);
+    const kept_peak = tailPeakOverRms(kept, tail);
+    if (!(kept_peak < raw_peak * 0.7)) {
+        std.debug.print("conformance: FAIL separate: clicks stood {d:.2} over the tone before and {d:.2} after keeping the harmonic part\n", .{ raw_peak, kept_peak });
+        return false;
+    }
+    std.debug.print("conformance: PROOF mic processing: agc levelled {d:.2} and {d:.2} to rms {d:.2} and {d:.2}, tune moved 450 Hz to {d:.1}, separation cut click prominence {d:.2} to {d:.2}\n", .{ 0.02, 0.9, quiet_rms, loud_rms, hz, raw_peak, kept_peak });
+    return true;
+}
+
+/// Proves a meter.2d node draws from the audio: over a flat gray frame the meter
+/// rect stays untouched in silence and fills with the lens's colour after a loud
+/// tone, while the frame outside the rect holds.
+fn proveMeterDraw(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const f = try gpa.alloc(u8, @as(usize, width) * height * 4);
+    defer gpa.free(f);
+    var p: usize = 0;
+    while (p + 4 <= f.len) : (p += 4) {
+        f[p + 0] = 128;
+        f[p + 1] = 128;
+        f[p + 2] = 128;
+        f[p + 3] = 255;
+    }
+    const frame: sampler.Frame = .{ .pixels = .{ .rgba8 = f }, .width = width, .height = height };
+    const planes = try rgbaToNv12(gpa, frame);
+    defer planes.deinit(gpa);
+
+    const dir = ".lens-packages/audio-meter";
+    const session = try abi.createSession(engine, .{ .frame_budget_us = 0, .reserved = 0 });
+    defer abi.destroySession(session);
+    defer settle(engine);
+    if (abi.goss_session_activate_lens_from_directory(session, dir.ptr, dir.len) != .ok) {
+        std.debug.print("conformance: FAIL audio-meter lens activation\n", .{});
+        return false;
+    }
+    const half_w = (planes.width + 1) / 2;
+    const desc: abi.FrameDesc = .{ .width = planes.width, .height = planes.height, .pixel_format = 0, .color_standard = 0, .color_range = 1, .flags = 0, .timestamp_us = 1000 };
+    for (0..6) |_| {
+        if (abi.goss_session_submit_frame_copy(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.SubmitFailed;
+        _ = abi.goss_engine_render_frame(engine, session);
+        c.glfwPollEvents();
+    }
+    var w: u32 = 0;
+    var h: u32 = 0;
+    const silent = try gpa.alloc(u8, @as(usize, width) * height * 4);
+    defer gpa.free(silent);
+    if (abi.goss_engine_capture_frame(engine, session, silent.ptr, silent.len, &w, &h) != .ok) return error.CaptureFailed;
+
+    try feedTone(session, 100.0, 0.9, 30);
+    for (0..3) |_| {
+        if (abi.goss_session_submit_frame_copy(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.SubmitFailed;
+        _ = abi.goss_engine_render_frame(engine, session);
+        c.glfwPollEvents();
+    }
+    const loud = try gpa.alloc(u8, @as(usize, width) * height * 4);
+    defer gpa.free(loud);
+    if (abi.goss_engine_capture_frame(engine, session, loud.ptr, loud.len, &w, &h) != .ok) return error.CaptureFailed;
+
+    // The meter rect is x 0.05..0.95, y 0.75..0.95 of the frame; the bars stand
+    // on its bottom edge, so the lowest rows inside it are where the colour lands.
+    const rect_changed = countDiffRegion(silent, loud, 20, 270, 380, 285);
+    const outside_changed = countDiffRegion(silent, loud, 0, 0, width, 200);
+    if (rect_changed == 0 or outside_changed != 0) {
+        std.debug.print("conformance: FAIL meter draw: {d} pixels changed in the meter rect and {d} outside it\n", .{ rect_changed, outside_changed });
+        return false;
+    }
+    std.debug.print("conformance: PROOF meter draw: a loud tone painted {d} pixels of the meter rect and none outside it\n", .{rect_changed});
+    return true;
+}
+
+/// Pixels that differ between two captures inside a rect, exclusive of x1 and y1.
+fn countDiffRegion(a: []const u8, b: []const u8, x0: usize, y0: usize, x1: usize, y1: usize) usize {
+    var changed: usize = 0;
+    for (y0..y1) |y| {
+        for (x0..x1) |x| {
+            const at = (y * width + x) * 4;
+            if (a[at] != b[at] or a[at + 1] != b[at + 1] or a[at + 2] != b[at + 2]) changed += 1;
+        }
+    }
+    return changed;
 }
 
 /// Captures the face-reenact avatar deformed by one injected source face. The
@@ -23700,7 +23931,14 @@ pub fn main(init_args: std.process.Init) !u8 {
     if (std.Io.Dir.cwd().readFileAlloc(harness_io, "zig-out/conf-only.txt", gpa, .limited(64)) catch null) |raw| {
         defer gpa.free(raw);
         const only = std.mem.trim(u8, raw, " \n\r\t");
-        if (std.mem.eql(u8, only, "ml-host-rail")) {
+        if (std.mem.eql(u8, only, "creative-engine")) {
+            // The creative-engine branch's proofs in one run: the tracking filter,
+            // the audio signals, the mic processing and the meter draw.
+            if (!try proveTrackingFilter(gpa, engine)) conformance_failures += 1;
+            if (!try proveAudioBands(gpa, engine)) conformance_failures += 1;
+            if (!try proveMicProcessing(gpa, engine)) conformance_failures += 1;
+            if (!try proveMeterDraw(gpa, engine)) conformance_failures += 1;
+        } else if (std.mem.eql(u8, only, "ml-host-rail")) {
             if (!try proveMlInputContract(gpa, engine)) conformance_failures += 1;
             if (!try proveMlHostRail(gpa, engine)) conformance_failures += 1;
             if (!try proveMlMaskEgress(gpa, engine)) conformance_failures += 1;
@@ -24177,6 +24415,12 @@ pub fn main(init_args: std.process.Init) !u8 {
     watchHold("vignette pass");
     if (!try proveTrackingFilter(gpa, engine)) conformance_failures += 1;
     watchHold("tracking filter");
+    if (!try proveAudioBands(gpa, engine)) conformance_failures += 1;
+    watchHold("audio bands");
+    if (!try proveMicProcessing(gpa, engine)) conformance_failures += 1;
+    watchHold("mic processing");
+    if (!try proveMeterDraw(gpa, engine)) conformance_failures += 1;
+    watchHold("meter draw");
     if (!try proveLowLight(gpa, engine)) conformance_failures += 1;
     watchHold("lowlight pass");
     if (!try proveUndistort(gpa, engine)) conformance_failures += 1;

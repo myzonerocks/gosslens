@@ -381,7 +381,7 @@ fn processFrame(tracking: *Tracking, frame: *const PendingFrame) void {
 /// landmarks by the prediction the host asked for.
 fn filterResult(tracking: *Tracking, result: *face.Result, frame_width: f32) void {
     const p = tracking.active_params;
-    tracking.landmark_filter.apply(&result.landmarks, result.timestamp_us, p, smoothing.jumpFor(frame_width));
+    tracking.landmark_filter.apply(&result.landmarks, result.timestamp_us, p, frame_width);
     tracking.blendshape_filter.apply(&result.blendshapes, result.timestamp_us, p, 0);
     tracking.held = result.*;
     tracking.has_held = true;

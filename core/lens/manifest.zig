@@ -1250,6 +1250,9 @@ pub const AudioEnhanceField = struct {
     /// so the reverberant tail thins. Zero leaves it off.
     dereverb: f32 = 0,
     dereverb_ms: f32 = 30,
+    /// Automatic gain control: the level (0..1 rms) the outgoing mic is held
+    /// at, a quiet speaker lifted and a loud one eased down. Zero leaves it off.
+    agc: f32 = 0,
 };
 
 /// A voice.transform node's real-time voice change in the output mix: `pitch`
@@ -1260,6 +1263,35 @@ pub const VoiceTransformField = struct {
     pitch: f32 = 1,
     formant: f32 = 1,
     robot: f32 = 0,
+    /// Pitch correction: `tune` (0..1) is how far the detected note is pulled to
+    /// the nearest note of `scale` (0 chromatic, 1 major, 2 minor) rooted at
+    /// `key` (0 C to 11 B). Zero leaves the pitch where it is.
+    tune: f32 = 0,
+    scale: u8 = 0,
+    key: u8 = 0,
+    /// Source separation: `separate` keeps the harmonic (1) or percussive (2) part
+    /// of the mic, by `separate_strength` (0..1); 0 is off.
+    separate: u8 = 0,
+    separate_strength: f32 = 1,
+};
+
+pub const MeterMode = enum(u8) { bars, wave, level };
+
+/// A meter.2d node draws the engine's audio analysis over the frame like a
+/// sprite: spectrum bars, a waveform, or one level bar, in its color at its rect.
+pub const MeterField = struct {
+    mode: MeterMode = .bars,
+    x: f32 = 0.05,
+    y: f32 = 0.8,
+    w: f32 = 0.9,
+    h: f32 = 0.15,
+    opacity: f32 = 1.0,
+    r: u8 = 255,
+    g: u8 = 255,
+    b: u8 = 255,
+    /// How many bars a bars meter draws (1..64), resampled over the spectrum.
+    bars: u32 = 8,
+    opacity_param: []const u8 = "",
 };
 
 /// Which range an ml.infer input plane is written in. It was a boolean that could say
@@ -1485,6 +1517,7 @@ pub const Node = struct {
     /// Set only on a text.2d node: the string, rect, opacity, and color it
     /// draws.
     text: ?TextField = null,
+    meter: ?MeterField = null,
     /// Set only on a video.texture node: the clip source, rect, opacity, and
     /// playback rate it decodes and draws at.
     video: ?VideoField = null,
@@ -3455,6 +3488,45 @@ fn parseNodes(arena: std.mem.Allocator, diags: *Diagnostics, path: *PathStack, a
         } else if (std.mem.eql(u8, node_type, "text.2d")) {
             try diags.add(path.slice(), "a text.2d node needs a text block", .{});
         }
+        var meter_field: ?MeterField = null;
+        if (getField(object, "meter")) |mv| {
+            const mmark = path.push("meter");
+            if (!std.mem.eql(u8, node_type, "meter.2d")) {
+                try diags.add(path.slice(), "meter is a meter.2d field, found it on '{s}'", .{node_type});
+            } else if (mv != .object) {
+                try diags.add(path.slice(), "meter must be an object", .{});
+            } else {
+                var field: MeterField = .{};
+                try rejectUnknownKeys(diags, path, "meter", mv.object, &.{ "b", "bars", "g", "h", "mode", "opacity", "opacity_param", "r", "w", "x", "y" });
+                if (getField(mv.object, "mode")) |v| {
+                    if (try expectString(diags, path, v)) |name| {
+                        if (std.mem.eql(u8, name, "bars")) {
+                            field.mode = .bars;
+                        } else if (std.mem.eql(u8, name, "wave")) {
+                            field.mode = .wave;
+                        } else if (std.mem.eql(u8, name, "level")) {
+                            field.mode = .level;
+                        } else try diags.add(path.slice(), "meter mode must be bars, wave, or level", .{});
+                    }
+                }
+                if (getField(mv.object, "x")) |v| field.x = @floatCast(numberOf(v) orelse field.x);
+                if (getField(mv.object, "y")) |v| field.y = @floatCast(numberOf(v) orelse field.y);
+                if (getField(mv.object, "w")) |v| field.w = @floatCast(numberOf(v) orelse field.w);
+                if (getField(mv.object, "h")) |v| field.h = @floatCast(numberOf(v) orelse field.h);
+                if (getField(mv.object, "opacity")) |v| field.opacity = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.opacity)), 0.0, 1.0);
+                if (getField(mv.object, "r")) |v| field.r = @intFromFloat(std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse 255)), 0, 255));
+                if (getField(mv.object, "g")) |v| field.g = @intFromFloat(std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse 255)), 0, 255));
+                if (getField(mv.object, "b")) |v| field.b = @intFromFloat(std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse 255)), 0, 255));
+                if (getField(mv.object, "bars")) |v| field.bars = @intFromFloat(std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse 8)), 1, 64));
+                if (getField(mv.object, "opacity_param")) |v| {
+                    if (try expectString(diags, path, v)) |s| field.opacity_param = try arena.dupe(u8, s);
+                }
+                meter_field = field;
+            }
+            path.pop(mmark);
+        } else if (std.mem.eql(u8, node_type, "meter.2d")) {
+            try diags.add(path.slice(), "a meter.2d node needs a meter block", .{});
+        }
         var video_field: ?VideoField = null;
         if (getField(object, "video")) |vv| {
             const vmark = path.push("video");
@@ -3964,7 +4036,8 @@ fn parseNodes(arena: std.mem.Allocator, diags: *Diagnostics, path: *PathStack, a
             var field: AudioEnhanceField = .{};
             if (getField(object, "enhance")) |ev| {
                 if (ev == .object) {
-                    try rejectUnknownKeys(diags, path, "enhance", ev.object, &.{ "dereverb", "dereverb_ms", "echo", "echo_ms", "strength" });
+                    try rejectUnknownKeys(diags, path, "enhance", ev.object, &.{ "agc", "dereverb", "dereverb_ms", "echo", "echo_ms", "strength" });
+                    if (getField(ev.object, "agc")) |v| field.agc = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.agc)), 0, 1);
                     if (getField(ev.object, "strength")) |v| field.strength = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.strength)), 0, 1);
                     if (getField(ev.object, "echo")) |v| field.echo = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.echo)), 0, 1);
                     if (getField(ev.object, "echo_ms")) |v| field.echo_ms = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.echo_ms)), 5, 60);
@@ -3979,7 +4052,32 @@ fn parseNodes(arena: std.mem.Allocator, diags: *Diagnostics, path: *PathStack, a
             var field: VoiceTransformField = .{};
             if (getField(object, "voice")) |vv| {
                 if (vv == .object) {
-                    try rejectUnknownKeys(diags, path, "voice", vv.object, &.{ "formant", "pitch", "robot" });
+                    try rejectUnknownKeys(diags, path, "voice", vv.object, &.{ "formant", "key", "pitch", "robot", "scale", "separate", "separate_strength", "tune" });
+                    if (getField(vv.object, "tune")) |v| field.tune = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.tune)), 0, 1);
+                    if (getField(vv.object, "key")) |v| field.key = @intFromFloat(std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse 0)), 0, 11));
+                    if (getField(vv.object, "scale")) |v| {
+                        if (try expectString(diags, path, v)) |name| {
+                            if (std.mem.eql(u8, name, "chromatic")) {
+                                field.scale = 0;
+                            } else if (std.mem.eql(u8, name, "major")) {
+                                field.scale = 1;
+                            } else if (std.mem.eql(u8, name, "minor")) {
+                                field.scale = 2;
+                            } else try diags.add(path.slice(), "voice scale must be chromatic, major, or minor", .{});
+                        }
+                    }
+                    if (getField(vv.object, "separate")) |v| {
+                        if (try expectString(diags, path, v)) |name| {
+                            if (std.mem.eql(u8, name, "off")) {
+                                field.separate = 0;
+                            } else if (std.mem.eql(u8, name, "harmonic")) {
+                                field.separate = 1;
+                            } else if (std.mem.eql(u8, name, "percussive")) {
+                                field.separate = 2;
+                            } else try diags.add(path.slice(), "voice separate must be off, harmonic, or percussive", .{});
+                        }
+                    }
+                    if (getField(vv.object, "separate_strength")) |v| field.separate_strength = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.separate_strength)), 0, 1);
                     if (getField(vv.object, "pitch")) |v| field.pitch = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.pitch)), 0.5, 2);
                     if (getField(vv.object, "formant")) |v| field.formant = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.formant)), 0.5, 2);
                     if (getField(vv.object, "robot")) |v| field.robot = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.robot)), 0, 2000);
@@ -4171,6 +4269,7 @@ fn parseNodes(arena: std.mem.Allocator, diags: *Diagnostics, path: *PathStack, a
             .layout = layout_field,
             .sprite = sprite_field,
             .text = text_field,
+            .meter = meter_field,
             .video = video_field,
             .script = script_source,
             .script_file = script_file,

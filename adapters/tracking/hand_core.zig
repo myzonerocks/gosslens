@@ -339,7 +339,7 @@ pub fn compute(core: *Core, image: sampler.Frame, timestamp_us: i64) void {
     result.frame_serial = core.serial + 1;
     result.timestamp_us = timestamp_us;
     const p = core.filter_params;
-    const jump = smoothing.jumpFor(@floatFromInt(image.width));
+    const extent: f32 = @floatFromInt(image.width);
     var slots: [hand.max_hands]u8 = @splat(0);
 
     for (&core.locks, 0..) |*maybe_lock, li| {
@@ -370,7 +370,7 @@ pub fn compute(core: *Core, image: sampler.Frame, timestamp_us: i64) void {
             slot.landmarks[at * 3 + 1] = landmark.y;
             slot.landmarks[at * 3 + 2] = landmark.z;
         }
-        core.filters[li].apply(&slot.landmarks, timestamp_us, p, jump);
+        core.filters[li].apply(&slot.landmarks, timestamp_us, p, extent);
         slots[result.hand_count] = @intCast(li);
         result.hand_count += 1;
     }

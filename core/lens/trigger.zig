@@ -66,12 +66,26 @@ pub const SignalKind = enum {
     face_emotion,
     hands_confidence,
     body_confidence,
+    audio_band,
 };
+
+/// The spectrum bands a lens reads by name with audio.band('name'), sub-bass
+/// first, or by index with audio.spectrum(i); the engine's analysis fills the
+/// same count in the same order.
+pub const audio_band_names = [_][]const u8{ "sub", "bass", "low_mid", "mid", "high_mid", "presence", "brilliance", "air" };
+pub const audio_band_count = audio_band_names.len;
+
+pub fn audioBandIndex(name: []const u8) ?u8 {
+    for (audio_band_names, 0..) |candidate, i| {
+        if (std.mem.eql(u8, candidate, name)) return @intCast(i);
+    }
+    return null;
+}
 
 fn signalIsBoolean(kind: SignalKind) bool {
     return switch (kind) {
         .face_present, .hands_present, .tap, .audio_beat, .event, .voice_command, .geo_in_region, .geo_named_region, .camera_focus, .camera_exposure, .looking_at_camera, .head_nod, .head_shake, .hand_gesture, .hand_custom_gesture, .hand_pinch, .body_present, .foot_present, .pet_present, .body_jump, .body_wave, .body_dance, .device_in_volume, .hand_in_region, .touch_double_tap, .touch_long_press, .touch_swipe, .touch_drag, .text_present, .text_matches, .text_changed => true,
-        .face_blendshape, .world_tracking_state, .audio_level, .audio_beat_count, .flash_risk, .pet_expression, .timer, .param, .camera_zoom, .gaze_x, .gaze_y, .head_tilt, .bone_angle, .touch_pinch, .touch_rotate, .pointer_x, .pointer_y, .counter, .face_confidence, .face_emotion, .hands_confidence, .body_confidence => false,
+        .face_blendshape, .world_tracking_state, .audio_level, .audio_beat_count, .flash_risk, .pet_expression, .timer, .param, .camera_zoom, .gaze_x, .gaze_y, .head_tilt, .bone_angle, .touch_pinch, .touch_rotate, .pointer_x, .pointer_y, .counter, .face_confidence, .face_emotion, .hands_confidence, .body_confidence, .audio_band => false,
     };
 }
 
@@ -90,6 +104,7 @@ pub const Signal = struct {
     kind: SignalKind,
     blendshape_index: u8 = 0,
     emotion_index: u8 = 0,
+    band_index: u8 = 0,
     gesture_index: u8 = 0,
     bone_index: u8 = 0,
     swipe_dir: u8 = 0,
@@ -252,6 +267,9 @@ pub const Signals = struct {
     face_confidence: f64 = 0,
     hands_confidence: f64 = 0,
     body_confidence: f64 = 0,
+    /// The spectrum band levels (0..1, sub-bass first) from the engine's audio
+    /// analysis, or null before any audio was submitted; every band reads zero then.
+    audio_bands: ?*const [audio_band_count]f32 = null,
 };
 
 pub fn evaluate(node: *const Node, signals: Signals) bool {
@@ -378,6 +396,7 @@ fn readNumber(s: Signal, signals: Signals) f64 {
         .hands_confidence => signals.hands_confidence,
         .body_confidence => signals.body_confidence,
         .face_emotion => face.emotionScore(signals.blendshapes, s.emotion_index),
+        .audio_band => if (signals.audio_bands) |b| b[s.band_index] else 0,
         else => unreachable,
     };
 }
@@ -677,6 +696,24 @@ const Parser = struct {
         }
     }
 
+    /// A call whose one argument is a whole number in `0..limit`, for a signal
+    /// indexed rather than named.
+    fn parseIndexCall(self: *Parser, limit: usize) error{ OutOfMemory, Compile }!u8 {
+        try self.expect(.lparen);
+        const n = switch (self.current) {
+            .number => |n| n,
+            else => {
+                return self.fail("expected a number argument", .{});
+            },
+        };
+        if (!(n >= 0 and n < @as(f64, @floatFromInt(limit))) or n != @trunc(n)) {
+            return self.fail("index out of range", .{});
+        }
+        try self.advance();
+        try self.expect(.rparen);
+        return @intFromFloat(n);
+    }
+
     fn parseCall(self: *Parser) error{ OutOfMemory, Compile }![]const u8 {
         try self.expect(.lparen);
         const s = switch (self.current) {
@@ -800,6 +837,16 @@ const Parser = struct {
         }
         if (std.mem.eql(u8, head, "audio") and std.mem.eql(u8, tail, "beat_count")) {
             return .{ .kind = .audio_beat_count };
+        }
+        if (std.mem.eql(u8, head, "audio") and std.mem.eql(u8, tail, "band")) {
+            const name = try self.parseCall();
+            const index = audioBandIndex(name) orelse {
+                return self.fail("unknown audio band '{s}'", .{name});
+            };
+            return .{ .kind = .audio_band, .band_index = index };
+        }
+        if (std.mem.eql(u8, head, "audio") and std.mem.eql(u8, tail, "spectrum")) {
+            return .{ .kind = .audio_band, .band_index = try self.parseIndexCall(audio_band_count) };
         }
         if (std.mem.eql(u8, head, "safety") and std.mem.eql(u8, tail, "flash_risk")) {
             return .{ .kind = .flash_risk };
@@ -1015,6 +1062,23 @@ test "a bare boolean signal compiles and evaluates" {
     defer expr.deinit();
     try t.expect(evaluate(expr.root, .{ .tap = true }));
     try t.expect(!evaluate(expr.root, .{ .tap = false }));
+}
+
+test "audio bands read by name or index and refuse an unknown band" {
+    var expr = try compileOk("audio.band('bass') > 0.5 && audio.spectrum(7) < 0.1");
+    defer expr.deinit();
+    var bands: [audio_band_count]f32 = @splat(0);
+    bands[1] = 0.8;
+    try t.expect(evaluate(expr.root, .{ .audio_bands = &bands }));
+    bands[7] = 0.5;
+    try t.expect(!evaluate(expr.root, .{ .audio_bands = &bands }));
+    try t.expect(!evaluate(expr.root, .{}));
+    const err = try compileFails("audio.band('treble') > 0.5");
+    defer t.allocator.free(err.message);
+    try t.expect(std.mem.indexOf(u8, err.message, "unknown audio band") != null);
+    const err2 = try compileFails("audio.spectrum(8) > 0.5");
+    defer t.allocator.free(err2.message);
+    try t.expect(std.mem.indexOf(u8, err2.message, "out of range") != null);
 }
 
 test "confidence signals read the tracker presence behind each stream" {

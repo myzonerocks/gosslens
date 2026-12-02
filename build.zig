@@ -353,7 +353,8 @@ pub fn build(b: *std.Build) void {
     abi_module.addImport("screen_capture", screenCaptureModule(b, target, optimize));
     abi_module.addImport("media_video", mediaVideoModule(b, target, optimize, null));
     abi_module.addImport("photo", photoModule(b, target, optimize, null));
-    abi_module.addImport("audio_analysis", audioAnalysisModule(b, target, optimize));
+    const fft_abi_module = fftModule(b, target, optimize);
+    abi_module.addImport("audio_analysis", audioAnalysisModule(b, target, optimize, fft_abi_module));
     abi_module.addImport("audio_mix", audioMixModule(b, target, optimize));
     abi_module.addImport("sfx", sfxModule(b, target, optimize));
     abi_module.addImport("music", musicModule(b, target, optimize));
@@ -361,8 +362,9 @@ pub fn build(b: *std.Build) void {
     abi_module.addImport("medialib", medialibModule(b, target, optimize));
     abi_module.addImport("qr", qrModule(b, target, optimize));
     abi_module.addImport("flash", flashModule(b, target, optimize));
-    const fft_abi_module = fftModule(b, target, optimize);
     abi_module.addImport("formant", formantModule(b, target, optimize, fft_abi_module));
+    abi_module.addImport("pitch", pitchModule(b, target, optimize));
+    abi_module.addImport("separate", separateModule(b, target, optimize, fft_abi_module));
     abi_module.addImport("fingerprint", fingerprintModule(b, target, optimize, fft_abi_module));
     abi_module.addImport("layout", compositeLayoutModule(b, target, optimize));
     abi_module.addImport("geo", geoModule(b, target, optimize));
@@ -560,7 +562,9 @@ pub fn build(b: *std.Build) void {
     const gif_tests = b.addTest(.{ .root_module = gifModule(b, target, optimize) });
     const jpeg_tests = b.addTest(.{ .root_module = jpegModule(b, target, optimize) });
     const color_tests = b.addTest(.{ .root_module = colorModule(b, target, optimize) });
-    const audio_analysis_tests = b.addTest(.{ .root_module = audioAnalysisModule(b, target, optimize) });
+    const audio_analysis_tests = b.addTest(.{ .root_module = audioAnalysisModule(b, target, optimize, fftModule(b, target, optimize)) });
+    const pitch_tests = b.addTest(.{ .root_module = pitchModule(b, target, optimize) });
+    const separate_tests = b.addTest(.{ .root_module = separateModule(b, target, optimize, fftModule(b, target, optimize)) });
     const audio_mix_tests = b.addTest(.{ .root_module = audioMixModule(b, target, optimize) });
     const sfx_tests = b.addTest(.{ .root_module = sfxModule(b, target, optimize) });
     const music_tests = b.addTest(.{ .root_module = musicModule(b, target, optimize) });
@@ -734,6 +738,8 @@ pub fn build(b: *std.Build) void {
     test_step.dependOn(&b.addRunArtifact(flash_tests).step);
     test_step.dependOn(&b.addRunArtifact(fft_tests).step);
     test_step.dependOn(&b.addRunArtifact(formant_tests).step);
+    test_step.dependOn(&b.addRunArtifact(pitch_tests).step);
+    test_step.dependOn(&b.addRunArtifact(separate_tests).step);
     test_step.dependOn(&b.addRunArtifact(fingerprint_tests).step);
     test_step.dependOn(&b.addRunArtifact(composite_layout_tests).step);
     test_step.dependOn(&b.addRunArtifact(geo_tests).step);
@@ -1100,7 +1106,8 @@ pub fn build(b: *std.Build) void {
         abi_tracking_module.addImport("screen_capture", screenCaptureModule(b, target, optimize));
         abi_tracking_module.addImport("media_video", mediaVideoModule(b, target, optimize, null));
         abi_tracking_module.addImport("photo", photoModule(b, target, optimize, null));
-        abi_tracking_module.addImport("audio_analysis", audioAnalysisModule(b, target, optimize));
+        const fft_abi_tracking_module = fftModule(b, target, optimize);
+        abi_tracking_module.addImport("audio_analysis", audioAnalysisModule(b, target, optimize, fft_abi_tracking_module));
         abi_tracking_module.addImport("audio_mix", audioMixModule(b, target, optimize));
         abi_tracking_module.addImport("sfx", sfxModule(b, target, optimize));
         abi_tracking_module.addImport("music", musicModule(b, target, optimize));
@@ -1108,8 +1115,9 @@ pub fn build(b: *std.Build) void {
         abi_tracking_module.addImport("medialib", medialibModule(b, target, optimize));
         abi_tracking_module.addImport("qr", qrModule(b, target, optimize));
         abi_tracking_module.addImport("flash", flashModule(b, target, optimize));
-        const fft_abi_tracking_module = fftModule(b, target, optimize);
         abi_tracking_module.addImport("formant", formantModule(b, target, optimize, fft_abi_tracking_module));
+        abi_tracking_module.addImport("pitch", pitchModule(b, target, optimize));
+        abi_tracking_module.addImport("separate", separateModule(b, target, optimize, fft_abi_tracking_module));
         abi_tracking_module.addImport("fingerprint", fingerprintModule(b, target, optimize, fft_abi_tracking_module));
         abi_tracking_module.addImport("layout", compositeLayoutModule(b, target, optimize));
         abi_tracking_module.addImport("geo", geoModule(b, target, optimize));
@@ -1384,7 +1392,8 @@ pub fn build(b: *std.Build) void {
         abi_wasm.addImport("screen_capture", screenCaptureModule(b, wasm_target, .small));
         abi_wasm.addImport("media_video", mediaVideoModule(b, wasm_target, .small, null));
         abi_wasm.addImport("photo", photoModule(b, wasm_target, .small, null));
-        abi_wasm.addImport("audio_analysis", audioAnalysisModule(b, wasm_target, .small));
+        const fft_abi_wasm = fftModule(b, wasm_target, .small);
+        abi_wasm.addImport("audio_analysis", audioAnalysisModule(b, wasm_target, .small, fft_abi_wasm));
         abi_wasm.addImport("audio_mix", audioMixModule(b, wasm_target, .small));
         abi_wasm.addImport("sfx", sfxModule(b, wasm_target, .small));
         abi_wasm.addImport("music", musicModule(b, wasm_target, .small));
@@ -1392,8 +1401,9 @@ pub fn build(b: *std.Build) void {
         abi_wasm.addImport("medialib", medialibModule(b, wasm_target, .small));
         abi_wasm.addImport("qr", qrModule(b, wasm_target, .small));
         abi_wasm.addImport("flash", flashModule(b, wasm_target, .small));
-        const fft_abi_wasm = fftModule(b, wasm_target, .small);
         abi_wasm.addImport("formant", formantModule(b, wasm_target, .small, fft_abi_wasm));
+        abi_wasm.addImport("pitch", pitchModule(b, wasm_target, .small));
+        abi_wasm.addImport("separate", separateModule(b, wasm_target, .small, fft_abi_wasm));
         abi_wasm.addImport("fingerprint", fingerprintModule(b, wasm_target, .small, fft_abi_wasm));
         abi_wasm.addImport("layout", compositeLayoutModule(b, wasm_target, .small));
         abi_wasm.addImport("geo", geoModule(b, wasm_target, .small));
@@ -1619,7 +1629,8 @@ pub fn build(b: *std.Build) void {
         abi_conformance_module.addImport("screen_capture", screenCaptureModule(b, target, optimize));
         abi_conformance_module.addImport("media_video", mediaVideoModule(b, target, optimize, null));
         abi_conformance_module.addImport("photo", photoModule(b, target, optimize, null));
-        abi_conformance_module.addImport("audio_analysis", audioAnalysisModule(b, target, optimize));
+        const fft_abi_conformance_module = fftModule(b, target, optimize);
+        abi_conformance_module.addImport("audio_analysis", audioAnalysisModule(b, target, optimize, fft_abi_conformance_module));
         abi_conformance_module.addImport("audio_mix", audioMixModule(b, target, optimize));
         abi_conformance_module.addImport("sfx", sfxModule(b, target, optimize));
         abi_conformance_module.addImport("music", musicModule(b, target, optimize));
@@ -1627,8 +1638,9 @@ pub fn build(b: *std.Build) void {
         abi_conformance_module.addImport("medialib", conformance_medialib_module);
         abi_conformance_module.addImport("qr", conformance_qr_module);
         abi_conformance_module.addImport("flash", flashModule(b, target, optimize));
-        const fft_abi_conformance_module = fftModule(b, target, optimize);
         abi_conformance_module.addImport("formant", formantModule(b, target, optimize, fft_abi_conformance_module));
+        abi_conformance_module.addImport("pitch", pitchModule(b, target, optimize));
+        abi_conformance_module.addImport("separate", separateModule(b, target, optimize, fft_abi_conformance_module));
         abi_conformance_module.addImport("fingerprint", fingerprintModule(b, target, optimize, fft_abi_conformance_module));
         abi_conformance_module.addImport("layout", compositeLayoutModule(b, target, optimize));
         abi_conformance_module.addImport("geo", geoModule(b, target, optimize));
@@ -2081,7 +2093,8 @@ fn addAndroidSlice(b: *std.Build, abi_target: AndroidAbi, sysroot: []const u8, o
     abi_android.addImport("perception", perceptionModule(b, android_target, optimize));
     abi_android.addImport("spatial", spatialModule(b, android_target, optimize, math_android));
     abi_android.addImport("navmesh", navmeshModule(b, android_target, optimize));
-    abi_android.addImport("audio_analysis", audioAnalysisModule(b, android_target, optimize));
+    const fft_abi_android = fftModule(b, android_target, optimize);
+    abi_android.addImport("audio_analysis", audioAnalysisModule(b, android_target, optimize, fft_abi_android));
     abi_android.addImport("audio_mix", audioMixModule(b, android_target, optimize));
     abi_android.addImport("sfx", sfxModule(b, android_target, optimize));
     abi_android.addImport("music", musicModule(b, android_target, optimize));
@@ -2093,8 +2106,9 @@ fn addAndroidSlice(b: *std.Build, abi_target: AndroidAbi, sysroot: []const u8, o
     abi_android.addImport("screen_capture", screenCaptureModule(b, android_target, optimize));
     abi_android.addImport("qr", qrModule(b, android_target, optimize));
     abi_android.addImport("flash", flashModule(b, android_target, optimize));
-    const fft_abi_android = fftModule(b, android_target, optimize);
     abi_android.addImport("formant", formantModule(b, android_target, optimize, fft_abi_android));
+    abi_android.addImport("pitch", pitchModule(b, android_target, optimize));
+    abi_android.addImport("separate", separateModule(b, android_target, optimize, fft_abi_android));
     abi_android.addImport("fingerprint", fingerprintModule(b, android_target, optimize, fft_abi_android));
     abi_android.addImport("layout", compositeLayoutModule(b, android_target, optimize));
     abi_android.addImport("geo", geoModule(b, android_target, optimize));
@@ -2367,8 +2381,10 @@ fn colorModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.bu
     return b.createModule(.{ .root_source_file = b.path("core/media/color.zig"), .target = target, .optimize = optimize });
 }
 
-fn audioAnalysisModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) *std.Build.Module {
-    return b.createModule(.{ .root_source_file = b.path("core/media/audio_analysis.zig"), .target = target, .optimize = optimize });
+fn audioAnalysisModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, fft_m: *std.Build.Module) *std.Build.Module {
+    const m = b.createModule(.{ .root_source_file = b.path("core/media/audio_analysis.zig"), .target = target, .optimize = optimize });
+    m.addImport("fft", fft_m);
+    return m;
 }
 
 fn audioMixModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) *std.Build.Module {
@@ -2409,6 +2425,16 @@ fn fftModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.buil
 
 fn formantModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, fft_m: *std.Build.Module) *std.Build.Module {
     const m = b.createModule(.{ .root_source_file = b.path("core/media/formant.zig"), .target = target, .optimize = optimize });
+    m.addImport("fft", fft_m);
+    return m;
+}
+
+fn pitchModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) *std.Build.Module {
+    return b.createModule(.{ .root_source_file = b.path("core/media/pitch.zig"), .target = target, .optimize = optimize });
+}
+
+fn separateModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, fft_m: *std.Build.Module) *std.Build.Module {
+    const m = b.createModule(.{ .root_source_file = b.path("core/media/separate.zig"), .target = target, .optimize = optimize });
     m.addImport("fft", fft_m);
     return m;
 }
@@ -4999,7 +5025,8 @@ fn addIosStepImpl(b: *std.Build, optimize: std.builtin.OptimizeMode, shaderc_exe
     abi_ios.addImport("screen_capture", screenCaptureModule(b, ios_target, optimize));
     abi_ios.addImport("media_video", mediaVideoModule(b, ios_target, optimize, null));
     abi_ios.addImport("photo", photoModule(b, ios_target, optimize, null));
-    abi_ios.addImport("audio_analysis", audioAnalysisModule(b, ios_target, optimize));
+    const fft_abi_ios = fftModule(b, ios_target, optimize);
+    abi_ios.addImport("audio_analysis", audioAnalysisModule(b, ios_target, optimize, fft_abi_ios));
     abi_ios.addImport("audio_mix", audioMixModule(b, ios_target, optimize));
     abi_ios.addImport("sfx", sfxModule(b, ios_target, optimize));
     abi_ios.addImport("music", musicModule(b, ios_target, optimize));
@@ -5007,8 +5034,9 @@ fn addIosStepImpl(b: *std.Build, optimize: std.builtin.OptimizeMode, shaderc_exe
     abi_ios.addImport("medialib", medialibModule(b, ios_target, optimize));
     abi_ios.addImport("qr", qrModule(b, ios_target, optimize));
     abi_ios.addImport("flash", flashModule(b, ios_target, optimize));
-    const fft_abi_ios = fftModule(b, ios_target, optimize);
     abi_ios.addImport("formant", formantModule(b, ios_target, optimize, fft_abi_ios));
+    abi_ios.addImport("pitch", pitchModule(b, ios_target, optimize));
+    abi_ios.addImport("separate", separateModule(b, ios_target, optimize, fft_abi_ios));
     abi_ios.addImport("fingerprint", fingerprintModule(b, ios_target, optimize, fft_abi_ios));
     abi_ios.addImport("layout", compositeLayoutModule(b, ios_target, optimize));
     abi_ios.addImport("geo", geoModule(b, ios_target, optimize));
@@ -5649,7 +5677,8 @@ fn addWasmEmscriptenStep(b: *std.Build, step: *std.Build.Step, shaderc_exe: ?*st
     abi_em.addImport("screen_capture", screenCaptureModule(b, em_target, .small));
     abi_em.addImport("media_video", mediaVideoModule(b, em_target, .small, null));
     abi_em.addImport("photo", photoModule(b, em_target, .small, null));
-    abi_em.addImport("audio_analysis", audioAnalysisModule(b, em_target, .small));
+    const fft_abi_em = fftModule(b, em_target, .small);
+    abi_em.addImport("audio_analysis", audioAnalysisModule(b, em_target, .small, fft_abi_em));
     abi_em.addImport("audio_mix", audioMixModule(b, em_target, .small));
     abi_em.addImport("sfx", sfxModule(b, em_target, .small));
     abi_em.addImport("music", musicModule(b, em_target, .small));
@@ -5657,8 +5686,9 @@ fn addWasmEmscriptenStep(b: *std.Build, step: *std.Build.Step, shaderc_exe: ?*st
     abi_em.addImport("medialib", medialibModule(b, em_target, .small));
     abi_em.addImport("qr", qrModule(b, em_target, .small));
     abi_em.addImport("flash", flashModule(b, em_target, .small));
-    const fft_abi_em = fftModule(b, em_target, .small);
     abi_em.addImport("formant", formantModule(b, em_target, .small, fft_abi_em));
+    abi_em.addImport("pitch", pitchModule(b, em_target, .small));
+    abi_em.addImport("separate", separateModule(b, em_target, .small, fft_abi_em));
     abi_em.addImport("fingerprint", fingerprintModule(b, em_target, .small, fft_abi_em));
     abi_em.addImport("layout", compositeLayoutModule(b, em_target, .small));
     abi_em.addImport("geo", geoModule(b, em_target, .small));

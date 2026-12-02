@@ -55,10 +55,8 @@ const reprime_gap_us: i64 = 1_000_000;
 
 /// A landmark stream that moves more than this fraction of the frame between
 /// two samples is a different subject in the slot, so the filter reprimes
-/// instead of gliding the old one across the frame. In the stream's own units.
-pub fn jumpFor(frame_extent: f32) f32 {
-    return frame_extent * 0.25;
-}
+/// instead of gliding the old one across the frame.
+const jump_fraction: f32 = 0.25;
 
 fn alphaFor(cutoff_hz: f32, dt_s: f32) f32 {
     const tau = 1.0 / (2.0 * std.math.pi * cutoff_hz);
@@ -80,10 +78,12 @@ pub fn Stream(comptime n: usize) type {
         }
 
         /// Filters `values` in place against the stream's history, then steps
-        /// the history to this sample. The first sample after a reset, a
-        /// backwards clock, a long gap, or a mean displacement past `max_jump`
-        /// (zero disables the jump check) passes through unchanged and primes.
-        pub fn apply(self: *Self, values: *[n]f32, timestamp_us: i64, p: Params, max_jump: f32) void {
+        /// the history to this sample. `extent` is the frame's width in the
+        /// stream's units: speed is read as frames per second so beta means the
+        /// same for pixels and for a unit range, and a mean displacement past a
+        /// quarter of it reprimes (zero: unit scale, no jump check). The first
+        /// sample after a reset, a backwards clock or a long gap primes too.
+        pub fn apply(self: *Self, values: *[n]f32, timestamp_us: i64, p: Params, extent: f32) void {
             if (p.enabled == 0) {
                 self.prime(values, timestamp_us);
                 return;
@@ -93,10 +93,11 @@ pub fn Stream(comptime n: usize) type {
                 self.prime(values, timestamp_us);
                 return;
             }
-            if (max_jump > 0 and self.displacement(values) > max_jump) {
+            if (extent > 0 and self.displacement(values) > extent * jump_fraction) {
                 self.prime(values, timestamp_us);
                 return;
             }
+            const unit: f32 = if (extent > 0) extent else 1;
             const dt: f32 = @as(f32, @floatFromInt(gap)) / 1_000_000.0;
             const a_d = alphaFor(p.derivative_cutoff_hz, dt);
             for (values, &self.x, &self.dx) |*v, *xp, *dxp| {
@@ -106,7 +107,7 @@ pub fn Stream(comptime n: usize) type {
                 }
                 const raw_dx = (v.* - xp.*) / dt;
                 const dx_hat = dxp.* + a_d * (raw_dx - dxp.*);
-                const cutoff = p.min_cutoff_hz + p.beta * @abs(dx_hat);
+                const cutoff = p.min_cutoff_hz + p.beta * @abs(dx_hat) / unit;
                 const a = alphaFor(cutoff, dt);
                 const x_hat = xp.* + a * (v.* - xp.*);
                 xp.* = x_hat;
@@ -275,14 +276,39 @@ test "a long gap, a backwards clock, or a jump reprimes instead of dragging" {
     v = .{0.0};
     s.apply(&v, 4_000_000, p, 0);
     try t.expectEqual(@as(f32, 0.0), v[0]);
-    // A leap past the jump threshold is a new subject, taken as it stands.
+    // A leap past a quarter of the extent is a new subject, taken as it stands.
     v = .{0.9};
-    s.apply(&v, 4_033_333, p, 0.5);
+    s.apply(&v, 4_033_333, p, 2.0);
     try t.expectEqual(@as(f32, 0.9), v[0]);
     v = .{0.95};
-    s.apply(&v, 4_066_666, p, 0.5);
+    s.apply(&v, 4_066_666, p, 2.0);
     try t.expect(v[0] < 0.95 and v[0] > 0.9);
-    try t.expectEqual(@as(f32, 320.0), jumpFor(1280.0));
+}
+
+test "speed is read in frames per second, so pixel streams smooth like unit ones" {
+    var unit = Stream(1){};
+    var pixels = Stream(1){};
+    const p = Params{};
+    var seed: u32 = 5;
+    var clock: i64 = 0;
+    var unit_var: f32 = 0;
+    var px_var: f32 = 0;
+    var n: usize = 0;
+    while (n < 200) : (n += 1) {
+        seed = seed *% 1664525 +% 1013904223;
+        const jitter = (@as(f32, @floatFromInt(seed >> 16)) / 65535.0 - 0.5) * 0.02;
+        clock += 33_333;
+        var a = [1]f32{0.5 + jitter};
+        var b = [1]f32{(0.5 + jitter) * 1280.0};
+        unit.apply(&a, clock, p, 1.0);
+        pixels.apply(&b, clock, p, 1280.0);
+        if (n >= 50) {
+            unit_var += (a[0] - 0.5) * (a[0] - 0.5);
+            const d = b[0] / 1280.0 - 0.5;
+            px_var += d * d;
+        }
+    }
+    try t.expectApproxEqRel(unit_var, px_var, 0.01);
 }
 
 test "a non-finite sample is replaced by the last filtered value" {

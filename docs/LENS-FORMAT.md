@@ -51,7 +51,9 @@ writes it, and the renderer reads it. Nothing else about a running lens changes.
 adds its own fields. The types group into a few families:
 
 - **Content**: a glTF model (`model.gltf`), a 2D sprite (`sprite.2d`), 2D text
-  (`text.2d`), a video texture (`video.texture`) - the things a lens draws.
+  (`text.2d`), a video texture (`video.texture`), an audio meter (`meter.2d`,
+  spectrum bars, a waveform or a level bar painted from the submitted audio) -
+  the things a lens draws.
 - **Image passes**: colour, blur, bloom, grade, relight, stylize, inpaint, and
   the rest of the `*.pass` family - full-frame effects composited in order.
 - **Model slots**: `ml.infer` and the ONNX/TFLite variants - a bring-your-own
@@ -105,6 +107,7 @@ subject instead of cutting out on one dropped frame:
 |---|---|
 | `face.confidence`, `hands.confidence`, `body.confidence` | the presence score behind each stream, 0..1, decaying through the engine's hold window after the subject is lost |
 | `face.emotion('happy')` | a 0..1 score for one expression class (neutral, happy, sad, surprised, angry) blended from the blendshapes that carry it |
+| `audio.band('bass')`, `audio.spectrum(i)` | one of eight spectrum bands as a 0..1 level, by name from `sub` to `air` or by index, so any parameter can ride any part of the sound |
 
 ## Coordinates and determinism
 

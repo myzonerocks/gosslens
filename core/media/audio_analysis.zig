@@ -3,10 +3,32 @@
 //! PCM so the same samples always produce the same signal values.
 
 const std = @import("std");
+const fft = @import("fft");
 
 /// Analysis window: level and beat update once per hop of this many
 /// samples, giving ~93 updates a second at 48 kHz - ample for triggers.
 pub const hop_size = 512;
+
+/// The spectrum a lens reads as audio.band('name') and audio.spectrum(i): eight
+/// octave-ish bands from sub-bass to air, each a 0..1 level with the same
+/// attack and release the overall level has. The upper edges in Hz; the last
+/// band runs to the Nyquist rate of whatever rate the host submits.
+pub const band_count = 8;
+pub const band_edges_hz = [band_count - 1]f32{ 150, 300, 600, 1200, 2400, 4800, 9600 };
+
+/// A short history of the mono signal, decimated, for a waveform display.
+pub const wave_len = 256;
+const wave_decimation = 8;
+
+const hann: [hop_size]f32 = blk: {
+    @setEvalBranchQuota(20000);
+    var w: [hop_size]f32 = undefined;
+    for (&w, 0..) |*v, i| {
+        const p = 2.0 * std.math.pi * @as(f64, @floatFromInt(i)) / @as(f64, @floatFromInt(hop_size));
+        v.* = @floatCast(0.5 - 0.5 * @cos(p));
+    }
+    break :blk w;
+};
 
 pub const Analysis = struct {
     /// Smoothed envelope in [0, 1]; attack rises fast, release decays
@@ -26,6 +48,15 @@ pub const Analysis = struct {
     /// A gated jaw-open envelope in [0, 1] for a talking avatar: it opens on
     /// voiced energy and closes on silence, so a mesh mouths the audio.
     jaw: f32 = 0,
+    /// The band levels in [0, 1], sub-bass first, following the overall level's
+    /// attack and release so an audio-reactive effect moves the way the meter does.
+    spectrum: [band_count]f32 = @splat(0),
+    /// The sample rate of the samples being fed, which places the band edges.
+    sample_rate: u32 = 48000,
+    /// The recent mono signal, one sample in every eight, newest at wave_at - 1.
+    wave: [wave_len]f32 = @splat(0),
+    wave_at: usize = 0,
+    wave_skip: usize = 0,
 
     // Running energy history for the onset comparison.
     history: [43]f32 = @splat(0),
@@ -59,6 +90,12 @@ pub const Analysis = struct {
             mono /= @floatFromInt(channels);
             analysis.carry[analysis.carry_len] = mono;
             analysis.carry_len += 1;
+            analysis.wave_skip += 1;
+            if (analysis.wave_skip == wave_decimation) {
+                analysis.wave_skip = 0;
+                analysis.wave[analysis.wave_at] = if (std.math.isFinite(mono)) mono else 0;
+                analysis.wave_at = (analysis.wave_at + 1) % wave_len;
+            }
             if (analysis.carry_len == hop_size) {
                 analysis.completeHop();
                 analysis.carry_len = 0;
@@ -102,6 +139,7 @@ pub const Analysis = struct {
         const coefficient: f32 = if (rms > analysis.level) attack else release;
         analysis.level += (rms - analysis.level) * coefficient;
         analysis.level = std.math.clamp(analysis.level, 0.0, 1.0);
+        analysis.updateSpectrum(energy > 0);
 
         // Onset: this hop's energy against the recent average, only
         // once the history holds real data and the signal is audible.
@@ -115,6 +153,40 @@ pub const Analysis = struct {
         analysis.history[analysis.history_at] = energy;
         analysis.history_at = (analysis.history_at + 1) % analysis.history.len;
         if (analysis.history_at == 0) analysis.history_filled = true;
+    }
+
+    /// One FFT of the Hann-windowed hop, summed into the bands by their edges
+    /// and scaled so a full-scale sine reads about one in its band, then eased
+    /// through the level's own attack and release. A silent hop decays every band.
+    fn updateSpectrum(analysis: *Analysis, audible: bool) void {
+        var targets: [band_count]f32 = @splat(0);
+        if (audible) {
+            var re: [hop_size]f32 = undefined;
+            var im: [hop_size]f32 = @splat(0);
+            for (0..hop_size) |i| re[i] = analysis.carry[i] * hann[i];
+            fft.transform(hop_size, &re, &im, false);
+            const bin_hz = @as(f32, @floatFromInt(analysis.sample_rate)) / @as(f32, @floatFromInt(hop_size));
+            var band: usize = 0;
+            var power: [band_count]f32 = @splat(0);
+            for (1..hop_size / 2 + 1) |k| {
+                const hz = @as(f32, @floatFromInt(k)) * bin_hz;
+                while (band < band_count - 1 and hz > band_edges_hz[band]) band += 1;
+                power[band] += re[k] * re[k] + im[k] * im[k];
+            }
+            // A Hann-windowed full-scale sine puts (N/4)^2 of power in its bin.
+            const full_scale = (@as(f32, @floatFromInt(hop_size)) / 4.0) * (@as(f32, @floatFromInt(hop_size)) / 4.0);
+            for (&targets, power) |*tgt, p| tgt.* = std.math.clamp(@sqrt(p / full_scale), 0.0, 1.0);
+        }
+        for (&analysis.spectrum, targets) |*s, tgt| {
+            const c: f32 = if (tgt > s.*) attack else release;
+            s.* += (tgt - s.*) * c;
+            s.* = std.math.clamp(s.*, 0.0, 1.0);
+        }
+    }
+
+    /// The waveform history oldest first, for a display, into `out`.
+    pub fn waveform(analysis: *const Analysis, out: *[wave_len]f32) void {
+        for (0..wave_len) |i| out[i] = analysis.wave[(analysis.wave_at + i) % wave_len];
     }
 };
 
@@ -196,6 +268,45 @@ test "the jaw opens on voiced audio, less on unvoiced, and closes on silence" {
     const silence: [hop_size]f32 = @splat(0);
     for (0..40) |_| open_mouth.feed(&silence, 1);
     try t.expect(open_mouth.jaw < 0.1);
+}
+
+test "the spectrum lands a low tone in the bass bands and a high tone up top" {
+    var low: Analysis = .{};
+    var high: Analysis = .{};
+    var low_tone: [hop_size]f32 = undefined;
+    var high_tone: [hop_size]f32 = undefined;
+    for (0..hop_size) |i| {
+        const ti = @as(f32, @floatFromInt(i)) / 48000.0;
+        low_tone[i] = 0.9 * @sin(2.0 * std.math.pi * 100.0 * ti);
+        high_tone[i] = 0.9 * @sin(2.0 * std.math.pi * 3000.0 * ti);
+    }
+    for (0..30) |_| {
+        low.feed(&low_tone, 1);
+        high.feed(&high_tone, 1);
+    }
+    try t.expect(low.spectrum[0] > 0.5);
+    try t.expect(low.spectrum[5] < 0.05);
+    try t.expect(high.spectrum[5] > 0.5);
+    try t.expect(high.spectrum[0] < 0.05);
+    // At a lower rate the same samples sit higher in frequency, so the 100 Hz
+    // tone at 48 kHz is a 50 Hz tone at 24 kHz and still reads in the sub band.
+    var slow: Analysis = .{ .sample_rate = 24000 };
+    for (0..30) |_| slow.feed(&low_tone, 1);
+    try t.expect(slow.spectrum[0] > 0.5);
+    const silence: [hop_size]f32 = @splat(0);
+    for (0..200) |_| low.feed(&silence, 1);
+    try t.expect(low.spectrum[0] < 0.01);
+}
+
+test "the waveform history holds the recent decimated signal oldest first" {
+    var analysis: Analysis = .{};
+    var ramp: [hop_size * 8]f32 = undefined;
+    for (&ramp, 0..) |*v, i| v.* = @as(f32, @floatFromInt(i)) / @as(f32, @floatFromInt(ramp.len));
+    analysis.feed(&ramp, 1);
+    var wave: [wave_len]f32 = undefined;
+    analysis.waveform(&wave);
+    try t.expect(wave[wave_len - 1] > wave[0]);
+    try t.expect(wave[wave_len - 1] > 0.9);
 }
 
 test "a non-finite audio sample does not poison the jaw envelope" {
