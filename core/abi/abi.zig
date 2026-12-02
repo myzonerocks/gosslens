@@ -1219,7 +1219,7 @@ pub const Session = struct {
     /// The light's shadow map when the lens casts shadows, made on the first lit
     /// draw that needs it, and whether a caster has cleared it this frame.
     shadow_map: ?render.Renderer.ShadowMap = null,
-    shadow_frame_cleared: bool = false,
+    shadow_binding: ?render.Renderer.ShadowBinding = null,
     /// RGBA staging a raw Bayer submit demosaics into, grown to the frame once.
     raw_scratch: []u8 = &.{},
     /// The diffusion restyle workers an active lens's diffusion nodes drive,
@@ -2818,6 +2818,154 @@ fn applyWebBeautyChain(r: *render.Renderer, s: *Session, next_view_id: *u8, widt
 /// default mask.
 /// A 3D draw's aspect: the whole capture's when tiling (the scene keeps
 /// its shape across the sub-frustum tiles), else the target rect's own.
+/// Source-frame pixels to the lit camera's world: the preview blit stretches the
+/// frame over a rect whose z=0 plane spans 4*tan(22.5) world units vertically.
+fn pixelToWorld(rect_aspect: f32, width: u16, height: u16) math.Mat4 {
+    const world_height: f32 = 1.6568542;
+    const sx = world_height * rect_aspect / @as(f32, @floatFromInt(width));
+    const sy = world_height / @as(f32, @floatFromInt(height));
+    return .{ .cols = .{
+        .{ sx, 0, 0, 0 },
+        .{ 0, -sy, 0, 0 },
+        .{ 0, 0, -sy, 0 },
+        .{ -0.5 * world_height * rect_aspect, 0.5 * world_height, 0, 1 },
+    } };
+}
+
+/// The face-anchored model matrix from the engine's own face worker, or null
+/// when no face is tracked well enough to carry it.
+fn trackedFaceMatrix(s: *Session, pixel_to_world: math.Mat4, base: math.Mat4) ?math.Mat4 {
+    const worker = s.face_tracking orelse return null;
+    var tracked: face.Result = undefined;
+    if (!tracking.readResult(worker, &tracked) or tracked.landmark_count == 0 or tracked.presence < 0.5) return null;
+    const head = face_geometry.estimateHeadPose(&tracked.landmarks) orelse return null;
+    return pixel_to_world.mul(head).mul(base);
+}
+
+/// The body-anchored model matrix from the engine's own pose worker, or null.
+fn trackedBodyMatrix(s: *Session, pixel_to_world: math.Mat4, base: math.Mat4) ?math.Mat4 {
+    const body = currentPose(s) orelse return null;
+    const bp = bodyAnchorPose(&body.landmarks) orelse return null;
+    return pixel_to_world.mul(bp).mul(base);
+}
+
+/// The matrix a model node draws its single lit or unlit mesh with this frame,
+/// resolved the way the chain resolves it (pose, controls, controller, physics,
+/// then a tracked face or body anchor), or null when the node draws another way:
+/// a world anchor, a skeleton, per-result instances, or an anchor with no target.
+fn staticModelMatrix(s: *Session, graph_index: graph.NodeIndex, loaded: LoadedModel, active_lens: ?*const runtime.Lens, width: u16, height: u16, rect_aspect: f32) ?math.Mat4 {
+    const elapsed_us = if (active_lens) |lens| lens.modelElapsedUs(graph_index) orelse 0 else 0;
+    const elapsed_seconds = @as(f32, @floatFromInt(elapsed_us)) / 1_000_000.0;
+    var m = modelPoseMatrix(loaded, elapsed_seconds, active_lens, graph_index);
+    if (s.model_controls.get(graph_index)) |mc| m = mc.matrix().mul(m);
+    if (s.model_controllers.get(graph_index)) |ctl| m = ctl.matrix().mul(m);
+    if (s.physics_bodies.get(graph_index)) |body_id| {
+        if (s.physics_world) |world| {
+            if (world.bodyPose(body_id)) |body_pose| {
+                m = .{ .cols = @bitCast(body_pose) };
+            } else |_| {}
+        }
+    }
+    if (s.model_world_anchors.contains(graph_index)) return null;
+    var without_target = false;
+    if (s.model_face_anchors.contains(graph_index)) {
+        if (s.face_count > 0) return null;
+        without_target = true;
+        if (trackedFaceMatrix(s, pixelToWorld(rect_aspect, width, height), m)) |fm| {
+            m = fm;
+            without_target = false;
+        }
+    }
+    if (s.model_body_anchors.contains(graph_index)) {
+        if (loaded.rig != null or s.body_count > 0) return null;
+        without_target = true;
+        if (trackedBodyMatrix(s, pixelToWorld(rect_aspect, width, height), m)) |bm| {
+            m = bm;
+            without_target = false;
+        }
+    }
+    if (s.model_skeleton_anchors.contains(graph_index)) return null;
+    return if (without_target) null else m;
+}
+
+/// A morphable mesh deforms its rest positions by the lens's bound morph
+/// weights and re-uploads once per frame; an unbound mesh keeps its rest shape.
+fn updateMorphs(r: *render.Renderer, s: *Session, graph_index: graph.NodeIndex, loaded: LoadedModel, active_lens: ?*const runtime.Lens) void {
+    if (loaded.morph_targets.len > 0 and loaded.morph_scratch.len > 0) {
+        if (active_lens) |lens| {
+            // An avatar retarget fills each named target from the live
+            // blendshapes, a talking avatar drives the jaw target from
+            // the audio envelope, and every other target reads its
+            // bound parameter as before.
+            const face_ready = s.face_count > 0 and s.face_results[0].presence >= 0.5;
+            const auto = loaded.auto_bind_blendshapes and face_ready;
+            const talk = loaded.audio_talk;
+            if (auto or talk or lens.bindsMorphWeights(graph_index)) {
+                const jaw_bs: i8 = if (face.blendshapeIndex("jawOpen")) |i| @intCast(i) else -1;
+                var weights: [max_morph_targets]f32 = undefined;
+                const n = @min(loaded.morph_targets.len, max_morph_targets);
+                for (0..n) |ti| {
+                    const bs: i8 = if (ti < loaded.morph_to_blendshape.len) loaded.morph_to_blendshape[ti] else -1;
+                    if (talk and bs >= 0 and bs == jaw_bs) {
+                        weights[ti] = s.audio.jaw;
+                    } else if (auto and bs >= 0) {
+                        weights[ti] = s.face_results[0].blendshapes[@intCast(bs)];
+                    } else {
+                        weights[ti] = lens.morphWeight(graph_index, ti);
+                    }
+                }
+                morphPositions(loaded.morph_scratch, loaded.morph_rest, loaded.morph_targets[0..n], weights[0..n]);
+                if (loaded.lit) {
+                    // Recompute normals from the freshly morphed positions and
+                    // re-upload them with the positions, so the lit shader shades
+                    // the deformed surface instead of a stale rest-pose normal.
+                    computeVertexNormalsInto(loaded.lit_normals, loaded.morph_scratch, loaded.lit_indices);
+                    r.updateLitModelMesh(loaded.mesh, loaded.morph_scratch, loaded.lit_normals);
+                } else {
+                    r.updateModelMesh(loaded.mesh, loaded.morph_scratch);
+                }
+            }
+        }
+    }
+}
+
+/// Every visible model node's frame prep before the chain draws: morph targets
+/// deform, and when the light casts shadows every lit static caster draws its
+/// depth into one shadow view, so each receiver reads every caster in the lens
+/// whatever order the nodes draw in.
+fn prepareModelNodes(r: *render.Renderer, s: *Session, chain_order: []const runtime.CompositePass, next_view_id: *u8, width: u16, height: u16, output_width: u16, output_height: u16, last_ready: ?graph.NodeIndex) void {
+    const active_lens: ?*const runtime.Lens = if (s.active_lens) |*lens| lens else null;
+    const light = if (active_lens) |l| l.manifest.light orelse manifest.Light{} else manifest.Light{};
+    var shadow_view: ?u8 = null;
+    for (chain_order) |entry| {
+        if (entry.kind != .model) continue;
+        if (s.active_lens) |*lens| {
+            if (lens.isNodeHidden(entry.graph_index)) continue;
+        }
+        if (s.particle_ribbon_meshes.contains(entry.graph_index) or s.fluid_sims.contains(entry.graph_index) or s.cloth_meshes.contains(entry.graph_index)) continue;
+        const loaded = s.model_meshes.get(entry.graph_index) orelse continue;
+        updateMorphs(r, s, entry.graph_index, loaded, active_lens);
+        if (!light.shadow or !loaded.lit) continue;
+        if (s.shadow_map == null) s.shadow_map = render.Renderer.createShadowMap(@intCast(@min(light.shadow_size, 2048))) catch null;
+        const sm = s.shadow_map orelse continue;
+        const is_final = last_ready != null and last_ready.? == entry.graph_index;
+        const rect_aspect = tiledAspect(s, if (is_final) output_width else width, if (is_final) output_height else height);
+        const m = staticModelMatrix(s, entry.graph_index, loaded, active_lens, width, height, rect_aspect) orelse continue;
+        if (shadow_view == null) {
+            shadow_view = next_view_id.*;
+            next_view_id.* += 1;
+            const light_vp = render.Renderer.lightViewProj(light.direction);
+            render.Renderer.beginShadowPass(shadow_view.?, sm, light_vp);
+            s.shadow_binding = .{
+                .texture = sm.texture,
+                .light_vp = light_vp,
+                .params = .{ light.shadow_strength, light.shadow_bias, light.shadow_softness / @as(f32, @floatFromInt(sm.size)), render.Renderer.shadowFlipY() },
+            };
+        }
+        r.drawShadowCaster(shadow_view.?, loaded.mesh, m);
+    }
+}
+
 fn tiledAspect(s: *Session, rect_w: u16, rect_h: u16) f32 {
     if (s.capture_tile != null and s.capture_aspect > 0) return s.capture_aspect;
     return @as(f32, @floatFromInt(rect_w)) / @as(f32, @floatFromInt(rect_h));
@@ -3217,12 +3365,13 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
     // The tile is set per final full-screen pass below; every source-res
     // intermediate draw and every non-capture frame renders untiled.
     r.tile = null;
-    s.shadow_frame_cleared = false;
+    s.shadow_binding = null;
     // Live text nodes (a clock, a countdown, a host-fed reading) re-rasterize
     // here when their value changed, before the chain reads their textures.
     refreshDynamicText(s);
     refreshMeters(s);
     var ready_count: usize = 0;
+    var last_ready: ?graph.NodeIndex = null;
     s.chain_total = @intCast(s.chain_order.len);
     for (s.chain_order) |entry| {
         // A node a hide or swap_subgraph action hid does not draw and is not
@@ -3373,7 +3522,10 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
             // set; until then it holds the frame through like any pending draw.
             .splat => if (splatWorkerFor(s, entry.graph_index)) |sw| (if (sw.reconstruction) s.recon_gaussians.items.len > 0 else (if (sw.worker) |w| ml_infer.hasPublished(w) else false)) else false,
         };
-        if (ready) ready_count += 1;
+        if (ready) {
+            ready_count += 1;
+            last_ready = entry.graph_index;
+        }
     }
     s.chain_ready = @intCast(ready_count);
     // The rung this frame runs at. At passthrough the chain is skipped and the
@@ -3481,6 +3633,8 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
         else
             applyBeautyCompositing(r, s, &next_view_id, width, height, rotation, mirror, input_texture);
     }
+
+    prepareModelNodes(r, s, chain_order, &next_view_id, width, height, output_width, output_height, last_ready);
 
     var drawn: usize = 0;
     var next_slot: usize = 1;
@@ -5282,45 +5436,6 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                 if (s.model_controls.get(entry.graph_index)) |mc| model_matrix = mc.matrix().mul(model_matrix);
                 // A character controller walks the model about its rest point.
                 if (s.model_controllers.get(entry.graph_index)) |ctl| model_matrix = ctl.matrix().mul(model_matrix);
-                // A morphable mesh deforms its rest positions by the lens's
-                // bound morph weights and re-uploads once, before any anchor
-                // path draws it; an unbound mesh keeps its rest shape.
-                if (loaded.morph_targets.len > 0 and loaded.morph_scratch.len > 0) {
-                    if (active_lens) |lens| {
-                        // An avatar retarget fills each named target from the live
-                        // blendshapes, a talking avatar drives the jaw target from
-                        // the audio envelope, and every other target reads its
-                        // bound parameter as before.
-                        const face_ready = s.face_count > 0 and s.face_results[0].presence >= 0.5;
-                        const auto = loaded.auto_bind_blendshapes and face_ready;
-                        const talk = loaded.audio_talk;
-                        if (auto or talk or lens.bindsMorphWeights(entry.graph_index)) {
-                            const jaw_bs: i8 = if (face.blendshapeIndex("jawOpen")) |i| @intCast(i) else -1;
-                            var weights: [max_morph_targets]f32 = undefined;
-                            const n = @min(loaded.morph_targets.len, max_morph_targets);
-                            for (0..n) |ti| {
-                                const bs: i8 = if (ti < loaded.morph_to_blendshape.len) loaded.morph_to_blendshape[ti] else -1;
-                                if (talk and bs >= 0 and bs == jaw_bs) {
-                                    weights[ti] = s.audio.jaw;
-                                } else if (auto and bs >= 0) {
-                                    weights[ti] = s.face_results[0].blendshapes[@intCast(bs)];
-                                } else {
-                                    weights[ti] = lens.morphWeight(entry.graph_index, ti);
-                                }
-                            }
-                            morphPositions(loaded.morph_scratch, loaded.morph_rest, loaded.morph_targets[0..n], weights[0..n]);
-                            if (loaded.lit) {
-                                // Recompute normals from the freshly morphed positions and
-                                // re-upload them with the positions, so the lit shader shades
-                                // the deformed surface instead of a stale rest-pose normal.
-                                computeVertexNormalsInto(loaded.lit_normals, loaded.morph_scratch, loaded.lit_indices);
-                                r.updateLitModelMesh(loaded.mesh, loaded.morph_scratch, loaded.lit_normals);
-                            } else {
-                                r.updateModelMesh(loaded.mesh, loaded.morph_scratch);
-                            }
-                        }
-                    }
-                }
                 if (s.physics_bodies.get(entry.graph_index)) |body_id| {
                     if (s.physics_world) |world| {
                         if (world.bodyPose(body_id)) |body_pose| {
@@ -5353,19 +5468,8 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                 }
                 var anchored_without_target = false;
                 if (s.model_face_anchors.get(entry.graph_index)) |bound_face_index| {
-                    // The head transform lands in source-frame pixels, stretched
-                    // by the preview blit to fill a rect whose z=0 plane spans
-                    // 4*tan(22.5) world units vertically.
-                    const world_height: f32 = 1.6568542;
                     const rect_aspect = tiledAspect(s, rect_width, rect_height);
-                    const sx = world_height * rect_aspect / @as(f32, @floatFromInt(width));
-                    const sy = world_height / @as(f32, @floatFromInt(height));
-                    const pixel_to_world: math.Mat4 = .{ .cols = .{
-                        .{ sx, 0, 0, 0 },
-                        .{ 0, -sy, 0, 0 },
-                        .{ 0, 0, -sy, 0 },
-                        .{ -0.5 * world_height * rect_aspect, 0.5 * world_height, 0, 1 },
-                    } };
+                    const pixel_to_world = pixelToWorld(rect_aspect, width, height);
                     const base_model_matrix = model_matrix;
                     if (s.face_count > 0) {
                         // The host's submitted faces drive one model per face:
@@ -5393,27 +5497,14 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                         continue;
                     }
                     anchored_without_target = true;
-                    if (s.face_tracking) |worker| {
-                        var tracked: face.Result = undefined;
-                        if (tracking.readResult(worker, &tracked) and tracked.landmark_count > 0 and tracked.presence >= 0.5) {
-                            if (face_geometry.estimateHeadPose(&tracked.landmarks)) |head| {
-                                model_matrix = pixel_to_world.mul(head).mul(base_model_matrix);
-                                anchored_without_target = false;
-                            }
-                        }
+                    if (trackedFaceMatrix(s, pixel_to_world, base_model_matrix)) |m| {
+                        model_matrix = m;
+                        anchored_without_target = false;
                     }
                 }
                 if (s.model_body_anchors.contains(entry.graph_index)) {
-                    const world_height: f32 = 1.6568542;
                     const rect_aspect = tiledAspect(s, rect_width, rect_height);
-                    const sx = world_height * rect_aspect / @as(f32, @floatFromInt(width));
-                    const sy = world_height / @as(f32, @floatFromInt(height));
-                    const pixel_to_world: math.Mat4 = .{ .cols = .{
-                        .{ sx, 0, 0, 0 },
-                        .{ 0, -sy, 0, 0 },
-                        .{ 0, 0, -sy, 0 },
-                        .{ -0.5 * world_height * rect_aspect, 0.5 * world_height, 0, 1 },
-                    } };
+                    const pixel_to_world = pixelToWorld(rect_aspect, width, height);
                     const base_model_matrix = model_matrix;
                     if (loaded.rig) |*rig| {
                         // A skinned mesh deforms per body via its joint
@@ -5443,7 +5534,7 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                                 computeVertexNormalsInto(rig.lit_normals, rig.skinned, rig.lit_indices);
                                 r.updateLitSkinnedMesh(rig.mesh, rig.skinned, rig.lit_normals);
                                 const light = if (active_lens) |l| l.manifest.light orelse manifest.Light{} else manifest.Light{};
-                                r.drawLitSkinnedMesh(mesh_view, rig.mesh, pixel_to_world.mul(anchor_full), loaded.base_color, lightParams(light), materialParams(loaded), tiledAspect(s, rect_width, rect_height));
+                                r.drawLitSkinnedMesh(mesh_view, rig.mesh, pixel_to_world.mul(anchor_full), loaded.base_color, lightParams(light), materialParams(loaded), tiledAspect(s, rect_width, rect_height), s.shadow_binding);
                             } else {
                                 r.updateSkinnedMesh(rig.mesh, rig.skinned);
                                 r.drawSkinnedMesh(mesh_view, rig.mesh, pixel_to_world.mul(anchor_full), loaded.base_color, tiledAspect(s, rect_width, rect_height));
@@ -5485,24 +5576,14 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                         continue;
                     }
                     anchored_without_target = true;
-                    if (currentPose(s)) |body| {
-                        if (bodyAnchorPose(&body.landmarks)) |bp| {
-                            model_matrix = pixel_to_world.mul(bp).mul(base_model_matrix);
-                            anchored_without_target = false;
-                        }
+                    if (trackedBodyMatrix(s, pixel_to_world, base_model_matrix)) |m| {
+                        model_matrix = m;
+                        anchored_without_target = false;
                     }
                 }
                 if (s.model_skeleton_anchors.contains(entry.graph_index)) {
-                    const world_height: f32 = 1.6568542;
                     const rect_aspect = tiledAspect(s, rect_width, rect_height);
-                    const sx = world_height * rect_aspect / @as(f32, @floatFromInt(width));
-                    const sy = world_height / @as(f32, @floatFromInt(height));
-                    const pixel_to_world: math.Mat4 = .{ .cols = .{
-                        .{ sx, 0, 0, 0 },
-                        .{ 0, -sy, 0, 0 },
-                        .{ 0, 0, -sy, 0 },
-                        .{ -0.5 * world_height * rect_aspect, 0.5 * world_height, 0, 1 },
-                    } };
+                    const pixel_to_world = pixelToWorld(rect_aspect, width, height);
                     const base_model_matrix = model_matrix;
                     var drawn_bone = false;
                     // One model per bone across every submitted body, or the
@@ -5546,26 +5627,7 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                     r.submitShaderPass(blit_view, r.passthroughProgram(), input_texture, r.default_mask_texture);
                 } else if (loaded.lit) {
                     const light = if (active_lens) |l| l.manifest.light orelse manifest.Light{} else manifest.Light{};
-                    // A shadowing light draws this model's depth into the map first,
-                    // clearing it on the frame's first caster, so every lit model
-                    // from here on is shaded by the casters before it in the chain.
-                    var shadow: ?render.Renderer.ShadowBinding = null;
-                    if (light.shadow) {
-                        if (s.shadow_map == null) s.shadow_map = render.Renderer.createShadowMap(@intCast(@min(light.shadow_size, 2048))) catch null;
-                        if (s.shadow_map) |sm| {
-                            const shadow_view = next_view_id;
-                            next_view_id += 1;
-                            const light_vp = render.Renderer.lightViewProj(light.direction);
-                            r.drawShadowCaster(shadow_view, sm, loaded.mesh, model_matrix, light_vp, !s.shadow_frame_cleared);
-                            s.shadow_frame_cleared = true;
-                            shadow = .{
-                                .texture = sm.texture,
-                                .light_vp = light_vp,
-                                .params = .{ light.shadow_strength, light.shadow_bias, light.shadow_softness / @as(f32, @floatFromInt(sm.size)), render.Renderer.shadowFlipY() },
-                            };
-                        }
-                    }
-                    r.submitLitModel(blit_view, mesh_view, input_texture, loaded.mesh, model_matrix, loaded.base_color, lightParams(light), materialParams(loaded), aspect_ratio, shadow);
+                    r.submitLitModel(blit_view, mesh_view, input_texture, loaded.mesh, model_matrix, loaded.base_color, lightParams(light), materialParams(loaded), aspect_ratio, s.shadow_binding);
                 } else {
                     r.submitModel(blit_view, mesh_view, input_texture, loaded.mesh, model_matrix, loaded.base_color, aspect_ratio);
                 }

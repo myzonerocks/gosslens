@@ -222,16 +222,16 @@ is opt-in. A morphing or skinned mesh lights too: it recomputes its vertex
 normals from the deformed positions each frame and re-uploads them with the
 positions through a lit dynamic buffer, so the shading tracks the deformation.
 
-The light casts shadows when the block sets `"shadow": true`: every lit static
-model draws its depth from the light's point of view into a shadow map
-(`shadow_size` texels a side, 256..2048, default 1024) before it is shaded, and
-every lit model shaded after it in the chain reads that map, so a model's shadow
-falls on the models drawn later (order the receivers after the casters, or set
-their `z_order`). `shadow_bias` (default 0.004) is the depth slack that keeps a
+The light casts shadows when the block sets `"shadow": true`: before the chain
+draws, every lit static model draws its depth from the light's point of view into
+one shadow map (`shadow_size` texels a side, 256..2048, default 1024), and every
+lit model, static or skinned, then reads that map as it is shaded, so each
+caster's shadow falls on every other lit model in the lens whatever order the
+nodes are declared or drawn in. `shadow_bias` (default 0.004) is the depth slack that keeps a
 surface from shadowing itself, `shadow_softness` (texels, default 1) the radius
 of the filter that softens the edge, and `shadow_strength` (0..1, default 1) how
 much of the direct light a shadowed surface loses; the ambient terms are never
-shadowed. The map is cleared on each frame's first caster and lives with the lens.
+shadowed. The map is cleared once per frame and lives with the lens.
 
 The lit program reads the glTF material's PBR factors: the metallic factor
 scales a Blinn-Phong specular highlight whose tightness follows the roughness

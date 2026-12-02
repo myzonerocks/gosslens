@@ -23,8 +23,8 @@ A release moves that section under its tag with the date, and the release notes 
   character `controller` with gravity and a jump event.
 
 - Four more post passes: `fxaa.pass` anti-aliasing, `grain.pass` film grain, `flare.pass` lens
-  flare and `volume.pass` smoke, fire and fog. A lens light with `shadow` set casts shadow maps
-  from its lit models onto the lit models drawn after them.
+  flare and `volume.pass` smoke, fire and fog. A lens light with `shadow` set draws every lit model's
+  depth into one shadow map before the chain, and every lit model is shaded by it.
 
 - `shape.2d` draws vector paths (lines, quadratic and cubic curves, non-zero or even-odd, filled
   and stroked) through the engine's own anti-aliased rasterizer, and `text.2d` loads any TrueType

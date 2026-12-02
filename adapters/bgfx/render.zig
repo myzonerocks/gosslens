@@ -3515,7 +3515,9 @@ pub const Renderer = struct {
 
     /// drawSkinnedMesh through the lit program: the same content camera, plus the
     /// light and material uniforms so the skinned surface shades by its normals.
-    pub fn drawLitSkinnedMesh(r: *Renderer, mesh_view: c.bgfx_view_id_t, mesh: SkinnedMesh, model_matrix: math.Mat4, base_color: [4]f32, light: [16]f32, material: [8]f32, aspect_ratio: f32) void {
+    /// Draws a skinned mesh through the lit program; it receives the frame's
+    /// shadow map like a static lit model.
+    pub fn drawLitSkinnedMesh(r: *Renderer, mesh_view: c.bgfx_view_id_t, mesh: SkinnedMesh, model_matrix: math.Mat4, base_color: [4]f32, light: [16]f32, material: [8]f32, aspect_ratio: f32, shadow: ?ShadowBinding) void {
         const eye: math.Vec3 = .{ 0.0, 0.0, 2.0 };
         const view = math.Mat4.lookAt(eye, .{ 0.0, 0.0, 0.0 }, .{ 0.0, 1.0, 0.0 });
         const proj = r.tiledProjection(math.Mat4.perspective(math.scalar.radians(45.0), aspect_ratio, 0.1, 10.0, .zero_to_one));
@@ -3528,6 +3530,7 @@ pub const Renderer = struct {
         c.bgfx_set_uniform(r.light_uniform, &light_params, 4);
         var material_params = material;
         c.bgfx_set_uniform(r.material_uniform, &material_params, 2);
+        r.bindShadow(shadow);
         c.bgfx_set_state(c.BGFX_STATE_WRITE_RGB | c.BGFX_STATE_WRITE_A, 0);
         c.bgfx_submit(mesh_view, r.model_lit_program, 0, c.BGFX_DISCARD_ALL);
     }
@@ -3944,15 +3947,19 @@ pub const Renderer = struct {
         return proj.mul(view);
     }
 
-    /// Draws one caster's light-space depth into the shadow map. The first
-    /// caster of a frame clears the map to the far plane; later ones depth-test
-    /// against it, so the nearest surface to the light wins.
-    pub fn drawShadowCaster(r: *Renderer, view_id: c.bgfx_view_id_t, sm: ShadowMap, mesh: ModelMesh, model_matrix: math.Mat4, light_vp: math.Mat4, clear: bool) void {
+    /// Points a view at the shadow map, cleared to the far plane, with the
+    /// light's view-projection; every caster of the frame submits into it.
+    pub fn beginShadowPass(view_id: c.bgfx_view_id_t, sm: ShadowMap, light_vp: math.Mat4) void {
         c.bgfx_set_view_frame_buffer(view_id, sm.framebuffer);
         c.bgfx_set_view_rect(view_id, 0, 0, sm.size, sm.size);
-        if (clear) c.bgfx_set_view_clear(view_id, c.BGFX_CLEAR_COLOR | c.BGFX_CLEAR_DEPTH, 0xffffffff, 1.0, 0) else c.bgfx_set_view_clear(view_id, c.BGFX_CLEAR_NONE, 0, 1.0, 0);
+        c.bgfx_set_view_clear(view_id, c.BGFX_CLEAR_COLOR | c.BGFX_CLEAR_DEPTH, 0xffffffff, 1.0, 0);
         const identity = math.Mat4.identity;
         c.bgfx_set_view_transform(view_id, &identity.cols, &light_vp.cols);
+    }
+
+    /// Draws one caster's light-space depth into the shadow view, depth-tested
+    /// so the surface nearest the light wins.
+    pub fn drawShadowCaster(r: *Renderer, view_id: c.bgfx_view_id_t, mesh: ModelMesh, model_matrix: math.Mat4) void {
         _ = c.bgfx_set_transform(&model_matrix.cols, 1);
         setModelVertexBuffer(mesh);
         c.bgfx_set_index_buffer(mesh.index_buffer, 0, mesh.index_count);

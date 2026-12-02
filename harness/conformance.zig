@@ -22735,6 +22735,17 @@ fn proveShadowMap(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     const shadowed_again = try cast_again.capture(gpa, engine);
     defer gpa.free(shadowed_again);
     cast_again.close(gpa, engine);
+    // The same scene with the ground declared before the sphere: the shadow
+    // pass runs before the chain, so the receiver's place in the order is moot.
+    var flat_reversed = try DrivenLens.open(gpa, engine, ".lens-packages/shadow-ground-reversed-flat");
+    const no_shadow_reversed = try flat_reversed.capture(gpa, engine);
+    defer gpa.free(no_shadow_reversed);
+    flat_reversed.close(gpa, engine);
+    var reversed = try DrivenLens.open(gpa, engine, ".lens-packages/shadow-ground-reversed");
+    const shadowed_reversed = try reversed.capture(gpa, engine);
+    defer gpa.free(shadowed_reversed);
+    reversed.close(gpa, engine);
+    const darker_reversed = countDarker(no_shadow_reversed, shadowed_reversed);
 
     // The light runs toward +x and down, so the shadow lands right of the sphere.
     var darker: usize = 0;
@@ -22747,12 +22758,24 @@ fn proveShadowMap(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
         if (a + 30 < b) brighter += 1;
     }
     const left_changed = countDiffRegion(no_shadow, shadowed, 0, 0, 80, height);
-    if (darker == 0 or brighter > darker / 10 or left_changed != 0 or !std.mem.eql(u8, shadowed, shadowed_again)) {
-        std.debug.print("conformance: FAIL shadow map: {d} pixels darker, {d} brighter, {d} changed on the far left, repeat identical {}\n", .{ darker, brighter, left_changed, std.mem.eql(u8, shadowed, shadowed_again) });
+    if (darker == 0 or brighter > darker / 10 or left_changed != 0 or !std.mem.eql(u8, shadowed, shadowed_again) or darker_reversed < darker / 2) {
+        std.debug.print("conformance: FAIL shadow map: {d} pixels darker, {d} brighter, {d} changed on the far left, repeat identical {}, {d} darker with the receiver declared first\n", .{ darker, brighter, left_changed, std.mem.eql(u8, shadowed, shadowed_again), darker_reversed });
         return false;
     }
-    std.debug.print("conformance: PROOF shadow map: the sphere's shadow darkened {d} ground pixels on the lit side, none on the far left, byte-identical on a repeat\n", .{darker});
+    std.debug.print("conformance: PROOF shadow map: the sphere's shadow darkened {d} ground pixels on the lit side, none on the far left, byte-identical on a repeat, and {d} with the ground declared before the sphere\n", .{ darker, darker_reversed });
     return true;
+}
+
+/// Pixels of `b` clearly darker than the same pixel of `a`.
+fn countDarker(a: []const u8, b: []const u8) usize {
+    var darker: usize = 0;
+    var i: usize = 0;
+    while (i + 4 <= a.len and i + 4 <= b.len) : (i += 4) {
+        const av: i32 = @as(i32, a[i]) + a[i + 1] + a[i + 2];
+        const bv: i32 = @as(i32, b[i]) + b[i + 1] + b[i + 2];
+        if (bv + 30 < av) darker += 1;
+    }
+    return darker;
 }
 
 /// Proves raw ingest and .cube grading through the public surface: a Bayer

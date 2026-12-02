@@ -932,14 +932,17 @@ pub const Renderer = struct {
         return math.Mat4.identity;
     }
 
-    pub fn drawShadowCaster(r: *Renderer, view_id: u16, sm: ShadowMap, mesh: ModelMesh, model_matrix: math.Mat4, light_vp: math.Mat4, clear: bool) void {
-        _ = r;
+    pub fn beginShadowPass(view_id: u16, sm: ShadowMap, light_vp: math.Mat4) void {
         _ = view_id;
         _ = sm;
+        _ = light_vp;
+    }
+
+    pub fn drawShadowCaster(r: *Renderer, view_id: u16, mesh: ModelMesh, model_matrix: math.Mat4) void {
+        _ = r;
+        _ = view_id;
         _ = mesh;
         _ = model_matrix;
-        _ = light_vp;
-        _ = clear;
     }
 
     pub fn submitLitModel(r: *Renderer, blit_view: u8, mesh_view: u8, input_texture: TextureHandle, mesh: ModelMesh, model_matrix: math.Mat4, base_color: [4]f32, light: [16]f32, material: [8]f32, aspect_ratio: f32, shadow: ?ShadowBinding) void {
@@ -1040,7 +1043,7 @@ pub const Renderer = struct {
         _ = aspect_ratio;
     }
 
-    pub fn drawLitSkinnedMesh(r: *Renderer, mesh_view: u8, mesh: SkinnedMesh, model_matrix: math.Mat4, base_color: [4]f32, light: [16]f32, material: [8]f32, aspect_ratio: f32) void {
+    pub fn drawLitSkinnedMesh(r: *Renderer, mesh_view: u8, mesh: SkinnedMesh, model_matrix: math.Mat4, base_color: [4]f32, light: [16]f32, material: [8]f32, aspect_ratio: f32, shadow: ?ShadowBinding) void {
         _ = r;
         _ = mesh_view;
         _ = mesh;
@@ -1049,6 +1052,7 @@ pub const Renderer = struct {
         _ = light;
         _ = material;
         _ = aspect_ratio;
+        _ = shadow;
     }
 
     pub fn uploadNv12(r: *Renderer, width: u16, height: u16, y: [*]const u8, y_stride: u32, uv: [*]const u8, uv_stride: u32) !Nv12Textures {
