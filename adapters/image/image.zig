@@ -6,6 +6,9 @@
 
 const std = @import("std");
 
+/// Raw Bayer demosaic, pure Zig, the one CPU path a mosaic frame takes to RGBA.
+pub const bayer = @import("bayer.zig");
+
 const c = @import("c");
 
 // libyuv's own header drags in libc headers zig's C translator cannot
@@ -297,4 +300,8 @@ pub fn yuv420ToBgra(kind: Yuv420, y: [*]const u8, src_stride_y: u32, uv: [*]cons
         },
     };
     if (rc != 0) return error.ConversionFailed;
+}
+
+test {
+    _ = bayer;
 }

@@ -80,7 +80,25 @@ Top level, all fields required unless marked optional:
 bundle whose range excludes the running engine fails validation closed
 before any node, shader, or asset is touched.
 
-Two optional fields group the nodes into scenes. `"scenes"` is an array of
+An optional `"components"` array imports other lenses into this one. Each entry
+is `{"id", "bundle", "params"}`: `bundle` names a directory under the parent's
+`components/` holding an ordinary lens bundle (its own `manifest.json`,
+`assets/`, `shaders/`, `sounds/`), `id` is the prefix every name the component
+declares takes in the parent (`<id>.<name>` for node ids, parameters, counters,
+timers, scenes and custom gestures), and `params` maps component parameters
+onto parent ones (`{"strength": "intensity"}` drives the component's `strength`
+from the parent's `intensity` and drops the component's own copy). Composition
+rewrites the component's node wiring, `$param` bindings, `_param` fields, clip
+and morph weight names, trigger expressions and action targets under the prefix
+and splices its nodes, parameters, triggers, scenes, gestures and capabilities
+into the parent; the component's assets are reached under the prefixed names
+and its sounds from its own directory. A component may not itself declare
+components. Composition happens when a bundle directory activates; an inline
+manifest carrying `components` fails validation, since it has no directory to
+resolve them from. The composed lens is one ordinary manifest, so every limit
+and every proof that holds for a lens holds for a composed one.
+
+Optional fields group the nodes into scenes. `"scenes"` is an array of
 `{"name", "nodes": [ids]}` (each id a declared node, an unknown one fails
 validation), and `"initial_scene"` names the one shown at activation. A
 `switch_scene` action (6.2) shows its scene's nodes and hides the nodes of
@@ -203,6 +221,17 @@ against the light); with none it stays flat unlit exactly as before, so lighting
 is opt-in. A morphing or skinned mesh lights too: it recomputes its vertex
 normals from the deformed positions each frame and re-uploads them with the
 positions through a lit dynamic buffer, so the shading tracks the deformation.
+
+The light casts shadows when the block sets `"shadow": true`: every lit static
+model draws its depth from the light's point of view into a shadow map
+(`shadow_size` texels a side, 256..2048, default 1024) before it is shaded, and
+every lit model shaded after it in the chain reads that map, so a model's shadow
+falls on the models drawn later (order the receivers after the casters, or set
+their `z_order`). `shadow_bias` (default 0.004) is the depth slack that keeps a
+surface from shadowing itself, `shadow_softness` (texels, default 1) the radius
+of the filter that softens the edge, and `shadow_strength` (0..1, default 1) how
+much of the direct light a shadowed surface loses; the ambient terms are never
+shadowed. The map is cleared on each frame's first caster and lives with the lens.
 
 The lit program reads the glTF material's PBR factors: the metallic factor
 scales a Blinn-Phong specular highlight whose tightness follows the roughness
@@ -1022,7 +1051,15 @@ draw, the same normalized rect and opacity a sprite takes, and an rgb color
 (three 0..1 numbers) for the glyphs. The engine rasterizes the string with a
 built-in font, so a text node ships no asset, and composites it into the rect
 like a sprite; it takes the same `"opacity_param"` for a parameter-driven
-fade. A newline in the `content` starts a new line, so a multi-line caption
+fade. A `"font"` names a TrueType font the bundle ships as
+`assets/<font>.ttf` and `"size"` (6..512, default 48) its pixel size per em:
+the engine reads the font's glyph outlines (simple and composite glyphs, cmap
+formats 4 and 12, horizontal metrics), lays the string out by its advances
+with a newline starting a new line, and fills the outlines through its own
+anti-aliased scanline rasterizer, so a lens carries any typeface it has the
+right to ship and a live `content_source` re-rasterizes in it each change.
+Fonts are read once at activation; a missing or unreadable font leaves the
+node without a texture, the standard capability degradation. A newline in the `content` starts a new line, so a multi-line caption
 fits the rect as several rows. The font covers space, digits, upper- and
 lowercase letters, and common punctuation; any other character draws blank.
 The text block also styles the glyphs: `"gradient"` (an rgb the glyphs fade
@@ -1060,6 +1097,22 @@ frame at a time, so playback stays O(1) per frame rather than reopening the
 file. `"fps": 0` holds the first frame; `"loop": false` holds the last frame at
 the end instead of rewinding. Targets without a hardware decoder play a
 deterministic synthetic clip so the node still runs.
+
+A `"shape.2d"` node draws vector graphics over the frame like a sprite. It
+carries a `"shape": {"path", "fill", "stroke", "stroke_width", "even_odd",
+"resolution", "x", "y", "w", "h", "opacity", "opacity_param", "rotation",
+"rotation_param"}` block. `path` is a string of absolute commands in the
+node's unit square (0..1, origin top-left): `M x y` moves, `L x y` lines,
+`Q cx cy x y` draws a quadratic curve, `C c1x c1y c2x c2y x y` a cubic, and
+`Z` closes the contour; several contours make one path, and `even_odd`
+(default false, non-zero winding) decides whether an inner contour is a hole.
+`fill` and `stroke` are rgba (four 0..1 numbers; a zero alpha skips that
+layer) and `stroke_width` (0..0.5 of the unit square) the band each contour is
+stroked with. The path rasterizes once at activation, anti-aliased, into a
+square texture of `resolution` pixels (16..1024, default 256) and draws at the
+sprite rect with the sprite's opacity, rotation and parameter overrides, so a
+lens ships icons, frames, badges and diagrams as resolution-independent paths
+with no image asset.
 
 A `"meter.2d"` node draws the engine's audio analysis over the frame like a
 sprite. It carries a `"meter": {"mode", "x", "y", "w", "h", "opacity",
@@ -1868,4 +1921,7 @@ values at fixed timestamps) is the remaining work. The validator CLI (`lenses/va
 every reference lens, and against a fuzz corpus of malformed manifests and
 malformed shader inputs, in CI. A fuzz-found crash or leak is a spec
 violation of section 8, filed and fixed before the next lens ships, not
-triaged as a lens-author error.
+triaged as a lens-author error. The table may ship instead as `assets/<id>.cube`, the text 3D lookup
+format grading tools export (`LUT_3D_SIZE` 2..128 with an optional domain): the
+engine reads it at activation and resamples it into the same tile grid, so a
+grade made in a colour tool drops into a lens unchanged.

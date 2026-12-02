@@ -51,9 +51,11 @@ writes it, and the renderer reads it. Nothing else about a running lens changes.
 adds its own fields. The types group into a few families:
 
 - **Content**: a glTF model (`model.gltf`), a 2D sprite (`sprite.2d`), 2D text
-  (`text.2d`), a video texture (`video.texture`), an audio meter (`meter.2d`,
-  spectrum bars, a waveform or a level bar painted from the submitted audio) -
-  the things a lens draws.
+  (`text.2d`, in the built-in font or any TrueType font the bundle ships), a
+  vector shape (`shape.2d`, a path of lines and curves filled and stroked), a
+  video texture (`video.texture`), an audio meter (`meter.2d`, spectrum bars, a
+  waveform or a level bar painted from the submitted audio) - the things a lens
+  draws.
 - **Image passes**: colour, blur, bloom, grade, relight, stylize, inpaint, and
   the rest of the `*.pass` family - full-frame effects composited in order.
 - **Model slots**: `ml.infer` and the ONNX/TFLite variants - a bring-your-own
@@ -110,6 +112,11 @@ subject instead of cutting out on one dropped frame:
 | `audio.band('bass')`, `audio.spectrum(i)` | one of eight spectrum bands as a 0..1 level, by name from `sub` to `air` or by index, so any parameter can ride any part of the sound |
 | `input.x`, `input.y` | the axis a joystick pad sprite's drag produces, -1..1, for a game lens whose character a `model.gltf` controller walks |
 | `scene.active('menu')` | which named scene a `switch_scene` action last showed |
+
+A lens imports other lenses as `components`: each entry names a bundle under
+the parent's `components/` directory and an id its names are prefixed with,
+and maps the component's parameters onto the parent's, so a reusable effect
+(a glow, a frame, a game widget) composes into any lens without copying it.
 
 A lens with several arrangements declares `scenes`, named groups of node ids
 with an `initial_scene`, and flips between them with a `switch_scene` action;

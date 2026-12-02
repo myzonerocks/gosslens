@@ -22658,6 +22658,251 @@ fn provePostPasses(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     return true;
 }
 
+fn rgbAt(shot: []const u8, x: usize, y: usize) [3]u8 {
+    const at = (y * width + x) * 4;
+    return .{ shot[at], shot[at + 1], shot[at + 2] };
+}
+
+/// Proves vector shapes and loaded fonts through the public surface: the star
+/// fills its arms and keeps its even-odd hole with the frame outside untouched,
+/// the stroked ring colours its band and not its centre, and a bundled TrueType
+/// font paints glyph pixels in its rect, byte-identical on a repeat.
+fn proveVectorAndFont(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    var control = try DrivenLens.open(gpa, engine, "zig-out/pass-control");
+    const plain = try control.capture(gpa, engine);
+    defer gpa.free(plain);
+    control.close(gpa, engine);
+
+    var star = try DrivenLens.open(gpa, engine, ".lens-packages/shape-vector");
+    const star_shot = try star.capture(gpa, engine);
+    defer gpa.free(star_shot);
+    star.close(gpa, engine);
+    // The star rect is x 0.3..0.7, y 0.2..0.8 of 400x300: the top arm runs down
+    // the rect's vertical axis from the tip, so (0.5, 0.2) of the rect is solid
+    // arm, and the even-odd hole sits at the rect centre.
+    const arm = rgbAt(star_shot, 200, 60 + 36);
+    const hole = rgbAt(star_shot, 200, 150);
+    const plain_hole = rgbAt(plain, 200, 150);
+    const outside = countDiffRegion(plain, star_shot, 0, 0, 100, height);
+    if (!(arm[0] > 200 and arm[2] < 100 and hole[0] == plain_hole[0] and hole[2] == plain_hole[2] and outside == 0)) {
+        std.debug.print("conformance: FAIL shape: arm rgb {d},{d},{d}, hole rgb {d},{d},{d} vs plain {d},{d},{d}, {d} pixels moved outside\n", .{ arm[0], arm[1], arm[2], hole[0], hole[1], hole[2], plain_hole[0], plain_hole[1], plain_hole[2], outside });
+        return false;
+    }
+
+    var ring = try DrivenLens.open(gpa, engine, ".lens-packages/shape-stroke");
+    const ring_shot = try ring.capture(gpa, engine);
+    defer gpa.free(ring_shot);
+    ring.close(gpa, engine);
+    // The ring's band runs through (0.5, 0.1) of its rect; its centre is clear.
+    const band = rgbAt(ring_shot, 200, 60 + 18);
+    const centre = rgbAt(ring_shot, 200, 150);
+    if (!(band[2] > 200 and band[0] < 120 and centre[0] == plain_hole[0])) {
+        std.debug.print("conformance: FAIL stroke: band rgb {d},{d},{d}, centre rgb {d},{d},{d}\n", .{ band[0], band[1], band[2], centre[0], centre[1], centre[2] });
+        return false;
+    }
+
+    var titled = try DrivenLens.open(gpa, engine, ".lens-packages/text-truetype");
+    const text_a = try titled.capture(gpa, engine);
+    defer gpa.free(text_a);
+    titled.close(gpa, engine);
+    var titled_again = try DrivenLens.open(gpa, engine, ".lens-packages/text-truetype");
+    const text_b = try titled_again.capture(gpa, engine);
+    defer gpa.free(text_b);
+    titled_again.close(gpa, engine);
+    const text_rect = countDiffRegion(plain, text_a, 40, 105, 360, 195);
+    const text_outside = countDiffRegion(plain, text_a, 0, 0, width, 100);
+    if (text_rect == 0 or text_outside != 0 or !std.mem.eql(u8, text_a, text_b)) {
+        std.debug.print("conformance: FAIL font: {d} glyph pixels in the rect, {d} outside, repeat identical {}\n", .{ text_rect, text_outside, std.mem.eql(u8, text_a, text_b) });
+        return false;
+    }
+    std.debug.print("conformance: PROOF vector and font: the star filled its arms and kept its hole, the ring stroked its band, and the loaded font painted {d} glyph pixels in its rect, byte-identical on a repeat\n", .{text_rect});
+    return true;
+}
+
+/// Proves the shadow map through the public surface: the same lit sphere over
+/// a lit ground, drawn with and without the light's shadow, darkens the ground
+/// only where the sphere blocks the light; the far-left ground stays
+/// byte-identical and the shadowed frame repeats exactly.
+fn proveShadowMap(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    var flat = try DrivenLens.open(gpa, engine, ".lens-packages/shadow-ground-flat");
+    const no_shadow = try flat.capture(gpa, engine);
+    defer gpa.free(no_shadow);
+    flat.close(gpa, engine);
+    var cast = try DrivenLens.open(gpa, engine, ".lens-packages/shadow-ground");
+    const shadowed = try cast.capture(gpa, engine);
+    defer gpa.free(shadowed);
+    cast.close(gpa, engine);
+    var cast_again = try DrivenLens.open(gpa, engine, ".lens-packages/shadow-ground");
+    const shadowed_again = try cast_again.capture(gpa, engine);
+    defer gpa.free(shadowed_again);
+    cast_again.close(gpa, engine);
+
+    // The light runs toward +x and down, so the shadow lands right of the sphere.
+    var darker: usize = 0;
+    var brighter: usize = 0;
+    var i: usize = 0;
+    while (i + 4 <= shadowed.len) : (i += 4) {
+        const a: i32 = @as(i32, no_shadow[i]) + no_shadow[i + 1] + no_shadow[i + 2];
+        const b: i32 = @as(i32, shadowed[i]) + shadowed[i + 1] + shadowed[i + 2];
+        if (b + 30 < a) darker += 1;
+        if (a + 30 < b) brighter += 1;
+    }
+    const left_changed = countDiffRegion(no_shadow, shadowed, 0, 0, 80, height);
+    if (darker == 0 or brighter > darker / 10 or left_changed != 0 or !std.mem.eql(u8, shadowed, shadowed_again)) {
+        std.debug.print("conformance: FAIL shadow map: {d} pixels darker, {d} brighter, {d} changed on the far left, repeat identical {}\n", .{ darker, brighter, left_changed, std.mem.eql(u8, shadowed, shadowed_again) });
+        return false;
+    }
+    std.debug.print("conformance: PROOF shadow map: the sphere's shadow darkened {d} ground pixels on the lit side, none on the far left, byte-identical on a repeat\n", .{darker});
+    return true;
+}
+
+/// Proves raw ingest and .cube grading through the public surface: a Bayer
+/// RGGB mosaic whose red cells are lit and the rest dark demosaics to a red
+/// frame, the same mosaic read as BGGR comes out blue, and a lut.pass with a
+/// two-step .cube that swaps red and blue turns that red frame blue.
+fn proveRawAndCube(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const mosaic = try gpa.alloc(u8, @as(usize, width) * height);
+    defer gpa.free(mosaic);
+    for (0..height) |y| {
+        for (0..width) |x| mosaic[y * width + x] = if ((x & 1) == 0 and (y & 1) == 0) 220 else 0;
+    }
+    const red_desc: abi.FrameDesc = .{ .width = @intCast(width), .height = @intCast(height), .pixel_format = 5, .color_standard = 1, .color_range = 1, .flags = 0, .timestamp_us = 1000 };
+    const blue_desc: abi.FrameDesc = .{ .width = @intCast(width), .height = @intCast(height), .pixel_format = 6, .color_standard = 1, .color_range = 1, .flags = 0, .timestamp_us = 1000 };
+
+    const RawShot = struct {
+        fn take(g: std.mem.Allocator, eng: *abi.Engine, dir: ?[]const u8, desc: *const abi.FrameDesc, raw: []const u8) ![]u8 {
+            const session = try abi.createSession(eng, .{ .frame_budget_us = 0, .reserved = 0 });
+            defer abi.destroySession(session);
+            defer settle(eng);
+            if (dir) |d| {
+                if (abi.goss_session_activate_lens_from_directory(session, d.ptr, d.len) != .ok) return error.ActivationFailed;
+            }
+            for (0..4) |_| {
+                if (abi.goss_session_submit_frame_rgba_copy(session, desc, raw.ptr, width) != .ok) return error.SubmitFailed;
+                _ = abi.goss_engine_render_frame(eng, session);
+                c.glfwPollEvents();
+            }
+            var w: u32 = 0;
+            var h: u32 = 0;
+            const shot = try g.alloc(u8, @as(usize, width) * height * 4);
+            errdefer g.free(shot);
+            if (abi.goss_engine_capture_frame(eng, session, shot.ptr, shot.len, &w, &h) != .ok) return error.CaptureFailed;
+            return shot;
+        }
+    };
+    const red = try RawShot.take(gpa, engine, null, &red_desc, mosaic);
+    defer gpa.free(red);
+    const blue = try RawShot.take(gpa, engine, null, &blue_desc, mosaic);
+    defer gpa.free(blue);
+    const swapped = try RawShot.take(gpa, engine, ".lens-packages/cube-grade", &red_desc, mosaic);
+    defer gpa.free(swapped);
+    const rp = rgbAt(red, width / 2, height / 2);
+    const bp = rgbAt(blue, width / 2, height / 2);
+    const sp = rgbAt(swapped, width / 2, height / 2);
+    if (!(rp[0] > 180 and rp[2] < 40 and bp[2] > 180 and bp[0] < 40 and sp[2] > 180 and sp[0] < 40)) {
+        std.debug.print("conformance: FAIL raw and cube: rggb centre {d},{d},{d}, bggr {d},{d},{d}, swapped {d},{d},{d}\n", .{ rp[0], rp[1], rp[2], bp[0], bp[1], bp[2], sp[0], sp[1], sp[2] });
+        return false;
+    }
+    std.debug.print("conformance: PROOF raw and cube: an RGGB mosaic demosaiced red ({d},{d},{d}), as BGGR blue ({d},{d},{d}), and the swap .cube graded the red frame blue ({d},{d},{d})\n", .{ rp[0], rp[1], rp[2], bp[0], bp[1], bp[2], sp[0], sp[1], sp[2] });
+    return true;
+}
+
+/// Proves lens composition through the public surface: a parent bundle draws
+/// its component's sprite from the staged asset, the parent's parameter drives
+/// the component's opacity through the mapping (the dim parent hides it), and
+/// the mapped parameter reads back only under the parent's name.
+fn proveComponents(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    var lit = try DrivenLens.open(gpa, engine, ".lens-packages/composed-kit");
+    const shown = try lit.capture(gpa, engine);
+    defer gpa.free(shown);
+    var intensity: f32 = -1;
+    _ = abi.goss_session_parameter_value(lit.session, "intensity", 9, &intensity);
+    var strength: f32 = -1;
+    const missing = abi.goss_session_parameter_value(lit.session, "glow.strength", 13, &strength);
+    lit.close(gpa, engine);
+    var dim = try DrivenLens.open(gpa, engine, ".lens-packages/composed-kit-dim");
+    const hidden = try dim.capture(gpa, engine);
+    defer gpa.free(hidden);
+    dim.close(gpa, engine);
+    const on = rgbAt(shown, width / 2, height / 2);
+    const off = rgbAt(hidden, width / 2, height / 2);
+    if (!(on[0] > 200 and on[2] < 100 and off[0] < 160 and off[0] > 90 and intensity == 1 and missing != .ok)) {
+        std.debug.print("conformance: FAIL components: lit centre {d},{d},{d}, dim centre {d},{d},{d}, intensity {d}, mapped parameter status {t}\n", .{ on[0], on[1], on[2], off[0], off[1], off[2], intensity, missing });
+        return false;
+    }
+    std.debug.print("conformance: PROOF components: the component's badge drew from its staged asset ({d},{d},{d}), the parent's intensity dimmed it to ({d},{d},{d}), and the mapped parameter lives only under the parent's name\n", .{ on[0], on[1], on[2], off[0], off[1], off[2] });
+    return true;
+}
+
+/// Renders a bundle over the pinned portrait corpus frame on a fresh session,
+/// settled, and returns the capture. The caller frees it.
+fn renderBundleOnce(gpa: std.mem.Allocator, engine: *abi.Engine, bundle: []const u8) ![]u8 {
+    const corpus = try loadCorpusFrame(gpa, corpus_path);
+    defer corpus.deinit();
+    const planes = try rgbaToNv12(gpa, corpus.frame);
+    defer planes.deinit(gpa);
+    const session = try abi.createSession(engine, .{ .frame_budget_us = 0, .reserved = 0 });
+    defer abi.destroySession(session);
+    defer settle(engine);
+    if (abi.goss_session_activate_lens_from_directory(session, bundle.ptr, bundle.len) != .ok) return error.ActivationFailed;
+    const half_w = (planes.width + 1) / 2;
+    var desc: abi.FrameDesc = .{ .width = planes.width, .height = planes.height, .pixel_format = 0, .color_standard = 0, .color_range = 1, .flags = 0, .timestamp_us = 1000 };
+    for (0..8) |_| {
+        desc.timestamp_us += 33_333;
+        if (abi.goss_session_submit_frame_copy(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.SubmitFailed;
+        _ = abi.goss_engine_render_frame(engine, session);
+        c.glfwPollEvents();
+    }
+    pumpUntilLoaded(engine, session);
+    for (0..4) |_| {
+        desc.timestamp_us += 33_333;
+        if (abi.goss_session_submit_frame_copy(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.SubmitFailed;
+        _ = abi.goss_engine_render_frame(engine, session);
+        c.glfwPollEvents();
+    }
+    var w: u32 = 0;
+    var h: u32 = 0;
+    const shot = try gpa.alloc(u8, @as(usize, width) * height * 4);
+    errdefer gpa.free(shot);
+    if (abi.goss_engine_capture_frame(engine, session, shot.ptr, shot.len, &w, &h) != .ok) return error.CaptureFailed;
+    return shot;
+}
+
+/// `--preview`: the bundle's settled frame written as a PNG.
+fn previewBundle(gpa: std.mem.Allocator, engine: *abi.Engine, bundle: []const u8, out: []const u8) !bool {
+    const shot = renderBundleOnce(gpa, engine, bundle) catch |err| {
+        std.debug.print("conformance: preview of {s} failed: {t}\n", .{ bundle, err });
+        return false;
+    };
+    defer gpa.free(shot);
+    var png_bytes: std.ArrayList(u8) = .empty;
+    defer png_bytes.deinit(gpa);
+    try png.encodeRgba(gpa, &png_bytes, shot, width, height);
+    try std.Io.Dir.cwd().writeFile(harness_io, .{ .sub_path = out, .data = png_bytes.items });
+    std.debug.print("conformance: preview {s} -> {s} ({d}x{d})\n", .{ bundle, out, width, height });
+    return true;
+}
+
+/// `--replay`: the bundle rendered twice on fresh sessions, the two frames
+/// hashed, and a verdict on whether they are byte-identical.
+fn replayBundle(gpa: std.mem.Allocator, engine: *abi.Engine, bundle: []const u8) !bool {
+    const first = renderBundleOnce(gpa, engine, bundle) catch |err| {
+        std.debug.print("conformance: replay of {s} failed: {t}\n", .{ bundle, err });
+        return false;
+    };
+    defer gpa.free(first);
+    const second = renderBundleOnce(gpa, engine, bundle) catch |err| {
+        std.debug.print("conformance: replay of {s} failed: {t}\n", .{ bundle, err });
+        return false;
+    };
+    defer gpa.free(second);
+    var digest: [32]u8 = undefined;
+    std.crypto.hash.sha2.Sha256.hash(first, &digest, .{});
+    const stable = std.mem.eql(u8, first, second);
+    std.debug.print("conformance: replay {s} sha256 {x} {s}\n", .{ bundle, &digest, if (stable) "stable" else "differs between runs" });
+    return stable;
+}
+
 /// Pixels that differ between two captures inside a rect, exclusive of x1 and y1.
 fn countDiffRegion(a: []const u8, b: []const u8, x0: usize, y0: usize, x1: usize, y1: usize) usize {
     var changed: usize = 0;
@@ -24124,6 +24369,12 @@ pub fn main(init_args: std.process.Init) !u8 {
     // The text rail alone, so a change to it is proven in a minute rather than
     // behind the whole suite, the same way the lifecycle proof owns the process.
     const text_mode = if (first_arg) |arg| std.mem.eql(u8, arg, "--text") else false;
+    // The authoring entry points the gosslens cli drives: render one bundle to a
+    // PNG, or render it twice and report whether the frames are byte-identical.
+    const preview_mode = if (first_arg) |arg| std.mem.eql(u8, arg, "--preview") else false;
+    const replay_mode = if (first_arg) |arg| std.mem.eql(u8, arg, "--replay") else false;
+    const mode_bundle = if (preview_mode or replay_mode) arg_it.next() else null;
+    const mode_out = if (preview_mode) arg_it.next() else null;
     const memory_mode = if (first_arg) |arg| std.mem.eql(u8, arg, "--memory") else false;
     const screen_mode = if (first_arg) |arg| std.mem.eql(u8, arg, "--screen") else false;
 
@@ -24179,6 +24430,21 @@ pub fn main(init_args: std.process.Init) !u8 {
         .height = height,
     };
     if (abi.goss_engine_init_renderer(engine, &renderer_desc) != .ok) return error.RendererInit;
+
+    if (preview_mode or replay_mode) {
+        const bundle = mode_bundle orelse {
+            std.debug.print("conformance: --preview <bundle> <out.png> | --replay <bundle>\n", .{});
+            return 2;
+        };
+        if (preview_mode) {
+            const out = mode_out orelse {
+                std.debug.print("conformance: --preview needs an output png path\n", .{});
+                return 2;
+            };
+            return if (try previewBundle(gpa, engine, bundle, out)) 0 else 1;
+        }
+        return if (try replayBundle(gpa, engine, bundle)) 0 else 1;
+    }
 
     if (golden_mode) {
         var signature: [golden_blocks * golden_blocks * 3]u8 = undefined;
@@ -24261,6 +24527,10 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveInfoParam(gpa, engine)) conformance_failures += 1;
             if (!try proveJoystickController(gpa, engine)) conformance_failures += 1;
             if (!try provePostPasses(gpa, engine)) conformance_failures += 1;
+            if (!try proveVectorAndFont(gpa, engine)) conformance_failures += 1;
+            if (!try proveShadowMap(gpa, engine)) conformance_failures += 1;
+            if (!try proveRawAndCube(gpa, engine)) conformance_failures += 1;
+            if (!try proveComponents(gpa, engine)) conformance_failures += 1;
         } else if (std.mem.eql(u8, only, "ml-host-rail")) {
             if (!try proveMlInputContract(gpa, engine)) conformance_failures += 1;
             if (!try proveMlHostRail(gpa, engine)) conformance_failures += 1;
@@ -24754,6 +25024,14 @@ pub fn main(init_args: std.process.Init) !u8 {
     watchHold("joystick controller");
     if (!try provePostPasses(gpa, engine)) conformance_failures += 1;
     watchHold("post passes");
+    if (!try proveVectorAndFont(gpa, engine)) conformance_failures += 1;
+    watchHold("vector and font");
+    if (!try proveShadowMap(gpa, engine)) conformance_failures += 1;
+    watchHold("shadow map");
+    if (!try proveRawAndCube(gpa, engine)) conformance_failures += 1;
+    watchHold("raw and cube");
+    if (!try proveComponents(gpa, engine)) conformance_failures += 1;
+    watchHold("components");
     if (!try proveLowLight(gpa, engine)) conformance_failures += 1;
     watchHold("lowlight pass");
     if (!try proveUndistort(gpa, engine)) conformance_failures += 1;

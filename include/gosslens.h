@@ -138,6 +138,17 @@ typedef enum goss_pixel_format {
     GOSS_PIXEL_I420 = 2,
     GOSS_PIXEL_BGRA8 = 3,
     GOSS_PIXEL_RGBA8 = 4,
+    /* Raw Bayer mosaics, one sample per pixel in the named 2x2 pattern order,
+     * 8-bit or 16-bit little-endian; the engine demosaics them on the CPU
+     * through its image adapter when submitted with goss_session_submit_frame_rgba_copy. */
+    GOSS_PIXEL_BAYER_RGGB8 = 5,
+    GOSS_PIXEL_BAYER_BGGR8 = 6,
+    GOSS_PIXEL_BAYER_GRBG8 = 7,
+    GOSS_PIXEL_BAYER_GBRG8 = 8,
+    GOSS_PIXEL_BAYER_RGGB16 = 9,
+    GOSS_PIXEL_BAYER_BGGR16 = 10,
+    GOSS_PIXEL_BAYER_GRBG16 = 11,
+    GOSS_PIXEL_BAYER_GBRG16 = 12,
 } goss_pixel_format;
 
 typedef enum goss_color_standard {
@@ -1291,7 +1302,9 @@ goss_status goss_session_set_segmentation_class_mask(goss_session *session, uint
  * a canvas or video element's own byte buffer, with no native GPU handle
  * behind it the way goss_session_submit_frame's zero-copy path needs. Same
  * shape as goss_session_submit_frame_copy, one interleaved plane instead
- * of NV12's two. */
+ * of NV12's two.
+ * A raw Bayer frame (GOSS_PIXEL_BAYER_*) goes through the same call with
+ * stride in bytes per mosaic row; the engine demosaics it into RGBA on the CPU. */
 goss_status goss_session_submit_frame_rgba_copy(goss_session *session, const goss_frame_desc *desc, const uint8_t *rgba, uint32_t stride);
 
 /* What an opened clip is and where it is, so a host scrubbing a timeline reads it

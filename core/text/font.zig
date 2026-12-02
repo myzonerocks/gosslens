@@ -5,6 +5,11 @@
 
 const std = @import("std");
 
+/// The vector rasterizer and the TrueType reader that share this module, so a
+/// lens draws paths and loaded fonts through the same text rail.
+pub const raster = @import("raster.zig");
+pub const ttf = @import("ttf.zig");
+
 pub const glyph_px = 8;
 
 /// Eight rows for `ch`, the high bit of each the leftmost column. Unknown
@@ -520,4 +525,9 @@ test "a bent baseline arcs the middle glyphs off the straight line" {
     defer t.allocator.free(bent.rgba);
     try t.expect(bent.height > straight.height);
     try t.expect(!(bent.width == straight.width and std.mem.eql(u8, bent.rgba, straight.rgba)));
+}
+
+test {
+    _ = raster;
+    _ = ttf;
 }

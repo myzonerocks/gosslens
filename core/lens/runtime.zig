@@ -37,7 +37,7 @@ pub const EffectSlot = enum(u3) {
     blush = 5,
 };
 
-pub const NodeType = enum { beauty_face, beauty_reshape, beauty_lipstick, beauty_blusher, shader_pass, lut_pass, blend_pass, blur_pass, grade_pass, dehaze_pass, relight_pass, glare_pass, vignette_pass, fxaa_pass, grain_pass, flare_pass, volume_pass, lowlight_pass, undistort_pass, awb_pass, stabilize_pass, zoom_pass, dereflect_pass, harmonize_pass, inpaint_pass, rolling_pass, parallax_pass, bloom_pass, dof_pass, fog_pass, outline_pass, occluder_pass, cutout_pass, tint_pass, smooth_pass, retouch_pass, matte_refine, stylize_pass, edge_pass, warp_pass, reshape_bank, reshape_body, trail_pass, ssr_pass, env_pass, model_gltf, mesh_face, mesh_lashes, paint_face, draw_board, layout_composite, sprite_2d, text_2d, video_texture, meter_2d, matte_hair, face_swap, splat_cloud };
+pub const NodeType = enum { beauty_face, beauty_reshape, beauty_lipstick, beauty_blusher, shader_pass, lut_pass, blend_pass, blur_pass, grade_pass, dehaze_pass, relight_pass, glare_pass, vignette_pass, fxaa_pass, grain_pass, flare_pass, volume_pass, lowlight_pass, undistort_pass, awb_pass, stabilize_pass, zoom_pass, dereflect_pass, harmonize_pass, inpaint_pass, rolling_pass, parallax_pass, bloom_pass, dof_pass, fog_pass, outline_pass, occluder_pass, cutout_pass, tint_pass, smooth_pass, retouch_pass, matte_refine, stylize_pass, edge_pass, warp_pass, reshape_bank, reshape_body, trail_pass, ssr_pass, env_pass, model_gltf, mesh_face, mesh_lashes, paint_face, draw_board, layout_composite, sprite_2d, text_2d, video_texture, meter_2d, shape_2d, matte_hair, face_swap, splat_cloud };
 
 fn parseNodeType(type_str: []const u8) ?NodeType {
     if (std.mem.eql(u8, type_str, "beauty.face")) return .beauty_face;
@@ -96,6 +96,7 @@ fn parseNodeType(type_str: []const u8) ?NodeType {
     if (std.mem.eql(u8, type_str, "sprite.2d")) return .sprite_2d;
     if (std.mem.eql(u8, type_str, "text.2d")) return .text_2d;
     if (std.mem.eql(u8, type_str, "meter.2d")) return .meter_2d;
+    if (std.mem.eql(u8, type_str, "shape.2d")) return .shape_2d;
     if (std.mem.eql(u8, type_str, "video.texture")) return .video_texture;
     if (std.mem.eql(u8, type_str, "splat.cloud")) return .splat_cloud;
     return null;
@@ -135,7 +136,7 @@ fn paramSlotsFor(node_type: NodeType) []const ParamSlot {
         },
         .beauty_lipstick => &.{.{ .name = "blend", .effect = .lipstick }},
         .beauty_blusher => &.{.{ .name = "blend", .effect = .blush }},
-        .shader_pass, .lut_pass, .blend_pass, .blur_pass, .grade_pass, .dehaze_pass, .relight_pass, .glare_pass, .vignette_pass, .fxaa_pass, .grain_pass, .flare_pass, .volume_pass, .lowlight_pass, .undistort_pass, .awb_pass, .stabilize_pass, .zoom_pass, .dereflect_pass, .harmonize_pass, .inpaint_pass, .rolling_pass, .parallax_pass, .bloom_pass, .dof_pass, .fog_pass, .outline_pass, .occluder_pass, .cutout_pass, .tint_pass, .smooth_pass, .retouch_pass, .matte_refine, .matte_hair, .stylize_pass, .edge_pass, .warp_pass, .reshape_bank, .reshape_body, .trail_pass, .ssr_pass, .env_pass, .model_gltf, .mesh_face, .mesh_lashes, .paint_face, .face_swap, .draw_board, .layout_composite, .sprite_2d, .text_2d, .video_texture, .meter_2d, .splat_cloud => &.{},
+        .shader_pass, .lut_pass, .blend_pass, .blur_pass, .grade_pass, .dehaze_pass, .relight_pass, .glare_pass, .vignette_pass, .fxaa_pass, .grain_pass, .flare_pass, .volume_pass, .lowlight_pass, .undistort_pass, .awb_pass, .stabilize_pass, .zoom_pass, .dereflect_pass, .harmonize_pass, .inpaint_pass, .rolling_pass, .parallax_pass, .bloom_pass, .dof_pass, .fog_pass, .outline_pass, .occluder_pass, .cutout_pass, .tint_pass, .smooth_pass, .retouch_pass, .matte_refine, .matte_hair, .stylize_pass, .edge_pass, .warp_pass, .reshape_bank, .reshape_body, .trail_pass, .ssr_pass, .env_pass, .model_gltf, .mesh_face, .mesh_lashes, .paint_face, .face_swap, .draw_board, .layout_composite, .sprite_2d, .text_2d, .video_texture, .meter_2d, .shape_2d, .splat_cloud => &.{},
     };
 }
 
@@ -304,6 +305,8 @@ const LensNode = struct {
     text: ?manifest.TextField = null,
     /// .meter_2d only: the audio display mode, rect, opacity, and color.
     meter: ?manifest.MeterField = null,
+    /// .shape_2d only: the vector path, fill, stroke and rect.
+    shape: ?manifest.ShapeField = null,
     /// .video_texture only: the clip source, rect, opacity, and playback rate
     /// the node decodes and draws at.
     video: ?manifest.VideoField = null,
@@ -534,7 +537,14 @@ pub const TextNode = struct {
     /// duration a "countdown" source counts down from.
     content_source: []const u8 = "",
     countdown_seconds: f32 = 0,
+    /// A bundled TrueType font (assets/<font>.ttf) and its pixel size; an empty
+    /// font draws the built-in bitmap glyphs.
+    font: []const u8 = "",
+    size: f32 = 48,
 };
+
+/// One shape.2d node ready for the caller to rasterize and draw.
+pub const ShapeNode = struct { graph_index: graph.NodeIndex, field: manifest.ShapeField };
 
 /// One meter.2d node ready for the caller to draw: which graph node it is and
 /// the display it rasterizes each frame from the engine's audio analysis.
@@ -1750,9 +1760,13 @@ pub const Lens = struct {
             const node = self.findNode(graph_index) orelse continue;
             if (node.node_type != .text_2d) continue;
             const tf = node.text orelse manifest.TextField{};
-            try out.append(gpa, .{ .graph_index = node.graph_index, .content = tf.content, .rect = .{ tf.x, tf.y, tf.w, tf.h }, .opacity = tf.opacity, .color = .{ tf.r, tf.g, tf.b }, .opacity_param = tf.opacity_param, .rotation = tf.rotation, .rotation_param = tf.rotation_param, .gradient = tf.gradient, .shadow = tf.shadow, .stroke = tf.stroke, .depth = tf.depth, .wrap = tf.wrap, .bend = tf.bend, .anchor_face = tf.anchor_face, .content_source = tf.content_source, .countdown_seconds = tf.countdown_seconds });
+            try out.append(gpa, .{ .graph_index = node.graph_index, .content = tf.content, .rect = .{ tf.x, tf.y, tf.w, tf.h }, .opacity = tf.opacity, .color = .{ tf.r, tf.g, tf.b }, .opacity_param = tf.opacity_param, .rotation = tf.rotation, .rotation_param = tf.rotation_param, .gradient = tf.gradient, .shadow = tf.shadow, .stroke = tf.stroke, .depth = tf.depth, .wrap = tf.wrap, .bend = tf.bend, .anchor_face = tf.anchor_face, .content_source = tf.content_source, .countdown_seconds = tf.countdown_seconds, .font = tf.font, .size = tf.size });
         }
         return out.toOwnedSlice(gpa);
+    }
+
+    pub fn shapeNodes(self: *const Lens, gpa: std.mem.Allocator, g: *graph.Graph) ![]ShapeNode {
+        return self.fieldPassNodes(ShapeNode, .shape_2d, "shape", gpa, g);
     }
 
     /// Every meter.2d node this lens spliced, in execution order.
@@ -1885,7 +1899,7 @@ pub const Lens = struct {
                 .paint_face => .paint,
                 .face_swap => .face_swap,
                 .draw_board => .draw_board,
-                .sprite_2d, .text_2d, .video_texture, .meter_2d => .sprite,
+                .sprite_2d, .text_2d, .video_texture, .meter_2d, .shape_2d => .sprite,
                 .splat_cloud => .splat,
                 else => continue,
             };
@@ -2276,6 +2290,7 @@ pub fn activate(gpa: std.mem.Allocator, g: *graph.Graph, camera_node: graph.Node
             .sprite = if (node_type == .sprite_2d) node.sprite else null,
             .text = if (node_type == .text_2d) node.text else null,
             .meter = if (node_type == .meter_2d) node.meter else null,
+            .shape = if (node_type == .shape_2d) node.shape else null,
             .video = if (node_type == .video_texture) node.video else null,
             .splat = if (node_type == .splat_cloud) node.splat else null,
             .grade = if (node_type == .grade_pass) node.grade else null,

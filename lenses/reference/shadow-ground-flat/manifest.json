@@ -1,0 +1,47 @@
+{
+  "glf": "1.0",
+  "id": "goss.reference.shadow-ground-flat",
+  "version": "1.0.0",
+  "display_name": "No Shadow",
+  "engine_compat": ">=0.5",
+  "capabilities": [],
+  "light": {
+    "direction": [
+      0.9,
+      -1.0,
+      0.0
+    ],
+    "color": [
+      1,
+      1,
+      1
+    ],
+    "intensity": 1.0,
+    "ambient": 0.25,
+    "shadow": false,
+    "shadow_size": 1024,
+    "shadow_bias": 0.004,
+    "shadow_softness": 1.0,
+    "shadow_strength": 1.0
+  },
+  "parameters": [],
+  "nodes": [
+    {
+      "id": "ball",
+      "type": "model.gltf",
+      "inputs": {
+        "frame": "camera"
+      },
+      "params": {}
+    },
+    {
+      "id": "ground",
+      "type": "model.gltf",
+      "inputs": {
+        "frame": "ball"
+      },
+      "params": {}
+    }
+  ],
+  "triggers": []
+}

@@ -445,6 +445,28 @@ pub fn build(b: *std.Build) void {
         .root_module = lens_validator_module,
     });
     b.installArtifact(lens_validator_exe);
+
+    // The gosslens command: the headless authoring workflow over the same
+    // validator and parser the engine uses. Its self test drives every
+    // subcommand on a scratch bundle, so a subcommand nobody can run fails here.
+    const cli_module = b.createModule(.{
+        .root_source_file = b.path("tools/gosslens_cli.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+    cli_module.addImport("validator", lens_validator_module);
+    cli_module.addImport("manifest", lens_manifest_module);
+    const cli_exe = b.addExecutable(.{
+        .name = "gosslens",
+        .root_module = cli_module,
+    });
+    b.installArtifact(cli_exe);
+    const cli_selftest = b.addRunArtifact(cli_exe);
+    cli_selftest.setCwd(b.path("."));
+    cli_selftest.addArgs(&.{ "selftest", "zig-out/cli-selftest" });
+    const cli_proof_step = b.step("cli-proof", "Drive the gosslens cli end to end on a scratch bundle");
+    cli_proof_step.dependOn(&cli_selftest.step);
+    ci_step.dependOn(&cli_selftest.step);
     const lens_validate_step = b.step("lens-validate", "Validate a .glens bundle (-- <bundle-path>)");
     const lens_validate_run = b.addRunArtifact(lens_validator_exe);
     lens_validate_run.setCwd(b.path("."));
@@ -739,6 +761,7 @@ pub fn build(b: *std.Build) void {
     test_step.dependOn(&b.addRunArtifact(fft_tests).step);
     test_step.dependOn(&b.addRunArtifact(formant_tests).step);
     test_step.dependOn(&b.addRunArtifact(pitch_tests).step);
+    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = cli_module })).step);
     test_step.dependOn(&b.addRunArtifact(separate_tests).step);
     test_step.dependOn(&b.addRunArtifact(fingerprint_tests).step);
     test_step.dependOn(&b.addRunArtifact(composite_layout_tests).step);
@@ -6018,6 +6041,7 @@ fn addShaderBlobs(b: *std.Build, shaderc_exe: *std.Build.Step.Compile, target: s
         .{ .name = "vs_lens_pass", .kind = "vertex", .source_dir = "lenses/shaders", .varyingdef = "lenses/shaders/varying.def.sc" },
         .{ .name = "vs_lens_pass_instanced", .kind = "vertex", .source_dir = "lenses/shaders", .varyingdef = "lenses/shaders/varying_instanced.def.sc" },
         .{ .name = "vs_model_lit", .kind = "vertex", .source_dir = "lenses/shaders", .varyingdef = "lenses/shaders/varying_model_lit.def.sc" },
+        .{ .name = "vs_shadow", .kind = "vertex", .source_dir = "lenses/shaders", .varyingdef = "lenses/shaders/varying_model_lit.def.sc" },
         // lut.pass's own fixed fragment shader - kit-authored like the
         // vertex contract above, not per-lens, so it compiles here once
         // rather than through the validator's per-lens shader stage.
@@ -6132,6 +6156,7 @@ fn addShaderBlobs(b: *std.Build, shaderc_exe: *std.Build.Step.Compile, target: s
         // shared vs_lens_pass.sc vertex contract, not its own stage.
         .{ .name = "fs_model", .kind = "fragment", .source_dir = "lenses/shaders", .varyingdef = "lenses/shaders/varying.def.sc" },
         .{ .name = "fs_model_lit", .kind = "fragment", .source_dir = "lenses/shaders", .varyingdef = "lenses/shaders/varying_model_lit.def.sc" },
+        .{ .name = "fs_shadow", .kind = "fragment", .source_dir = "lenses/shaders", .varyingdef = "lenses/shaders/varying_model_lit.def.sc" },
         // A camera-facing particle sprite: its own vertex stage expands each
         // centre into a quad corner, so it carries its own varying def (a
         // corner and life, not the shared texcoord).

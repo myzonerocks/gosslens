@@ -5,6 +5,9 @@
 
 const std = @import("std");
 
+/// The .cube lookup-table reader, resampled into the engine's LUT image.
+pub const lut = @import("lut.zig");
+
 /// The color spaces a capture can be tagged with. srgb is the default
 /// and needs no gamut tag beyond the sRGB marker.
 pub const Space = enum(u32) {
@@ -307,4 +310,8 @@ test "PNG chroma and gamma helpers tag wide gamut, skip sRGB" {
     // Red x of Display P3 is 0.680 -> 68000.
     try t.expectEqual(@as(u32, 68000), std.mem.readInt(u32, chrm[8..12], .big));
     try t.expectEqual(@as(u32, 45455), std.mem.readInt(u32, &gamma(.rec2020).?, .big));
+}
+
+test {
+    _ = lut;
 }

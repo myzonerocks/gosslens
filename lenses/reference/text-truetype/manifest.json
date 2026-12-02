@@ -1,0 +1,34 @@
+{
+  "glf": "1.0",
+  "id": "goss.reference.text-truetype",
+  "version": "1.0.0",
+  "display_name": "Loaded Font",
+  "engine_compat": ">=0.5",
+  "capabilities": [],
+  "parameters": [],
+  "triggers": [],
+  "nodes": [
+    {
+      "id": "title",
+      "type": "text.2d",
+      "inputs": {
+        "frame": "camera"
+      },
+      "params": {},
+      "text": {
+        "content": "GOSS 2026",
+        "x": 0.1,
+        "y": 0.35,
+        "w": 0.8,
+        "h": 0.3,
+        "color": [
+          1,
+          1,
+          1
+        ],
+        "font": "geometric",
+        "size": 96
+      }
+    }
+  ]
+}

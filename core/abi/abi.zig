@@ -664,6 +664,9 @@ const pixel_format_nv21: u32 = 1;
 const pixel_format_i420: u32 = 2;
 const pixel_format_bgra8: u32 = 3;
 const pixel_format_rgba8: u32 = 4;
+/// The raw Bayer formats: four 8-bit patterns then the same four at 16 bits.
+const pixel_format_bayer_first: u32 = 5;
+const pixel_format_bayer_last: u32 = 12;
 
 pub const Engine = struct {
     gpa: std.mem.Allocator,
@@ -1207,6 +1210,18 @@ pub const Session = struct {
     voice_separate_chans: []separate.Channel = &.{},
     /// The meter.2d nodes' live displays, one dynamic texture and staging each.
     meters: graph.NodeMap(MeterSprite) = .empty,
+    /// The TrueType fonts the active lens's text nodes name, loaded once at
+    /// activation and parsed over their own bytes; keyed by asset stem.
+    fonts: std.StringHashMapUnmanaged(LoadedFont) = .empty,
+    /// Sprite-path nodes whose texture carries its own alpha (vector shapes and
+    /// loaded-font text), composited by that alpha so their clear pixels show the frame.
+    sprite_alpha_sources: graph.NodeMap(void) = .empty,
+    /// The light's shadow map when the lens casts shadows, made on the first lit
+    /// draw that needs it, and whether a caster has cleared it this frame.
+    shadow_map: ?render.Renderer.ShadowMap = null,
+    shadow_frame_cleared: bool = false,
+    /// RGBA staging a raw Bayer submit demosaics into, grown to the frame once.
+    raw_scratch: []u8 = &.{},
     /// The diffusion restyle workers an active lens's diffusion nodes drive,
     /// each drawing its decoded frame through a sprite; built from the bundle at
     /// activation, fed the camera frame, uploaded to their sprite each render.
@@ -3202,6 +3217,7 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
     // The tile is set per final full-screen pass below; every source-res
     // intermediate draw and every non-capture frame renders untiled.
     r.tile = null;
+    s.shadow_frame_cleared = false;
     // Live text nodes (a clock, a countdown, a host-fed reading) re-rasterize
     // here when their value changed, before the chain reads their textures.
     refreshDynamicText(s);
@@ -4884,7 +4900,7 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                 }
                 // A cutout sprite composites by its own matte alpha so its clear
                 // regions show the frame; an opaque sprite fills flat by opacity.
-                const source_alpha = s.sprite_cutouts.contains(entry.graph_index);
+                const source_alpha = s.sprite_cutouts.contains(entry.graph_index) or s.sprite_alpha_sources.contains(entry.graph_index);
                 if (sprite_rotation != 0) {
                     // A turned sprite draws as a rotated quad over the full
                     // view; the axis-aligned rect path cannot rotate.
@@ -5530,7 +5546,26 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                     r.submitShaderPass(blit_view, r.passthroughProgram(), input_texture, r.default_mask_texture);
                 } else if (loaded.lit) {
                     const light = if (active_lens) |l| l.manifest.light orelse manifest.Light{} else manifest.Light{};
-                    r.submitLitModel(blit_view, mesh_view, input_texture, loaded.mesh, model_matrix, loaded.base_color, lightParams(light), materialParams(loaded), aspect_ratio);
+                    // A shadowing light draws this model's depth into the map first,
+                    // clearing it on the frame's first caster, so every lit model
+                    // from here on is shaded by the casters before it in the chain.
+                    var shadow: ?render.Renderer.ShadowBinding = null;
+                    if (light.shadow) {
+                        if (s.shadow_map == null) s.shadow_map = render.Renderer.createShadowMap(@intCast(@min(light.shadow_size, 2048))) catch null;
+                        if (s.shadow_map) |sm| {
+                            const shadow_view = next_view_id;
+                            next_view_id += 1;
+                            const light_vp = render.Renderer.lightViewProj(light.direction);
+                            r.drawShadowCaster(shadow_view, sm, loaded.mesh, model_matrix, light_vp, !s.shadow_frame_cleared);
+                            s.shadow_frame_cleared = true;
+                            shadow = .{
+                                .texture = sm.texture,
+                                .light_vp = light_vp,
+                                .params = .{ light.shadow_strength, light.shadow_bias, light.shadow_softness / @as(f32, @floatFromInt(sm.size)), render.Renderer.shadowFlipY() },
+                            };
+                        }
+                    }
+                    r.submitLitModel(blit_view, mesh_view, input_texture, loaded.mesh, model_matrix, loaded.base_color, lightParams(light), materialParams(loaded), aspect_ratio, shadow);
                 } else {
                     r.submitModel(blit_view, mesh_view, input_texture, loaded.mesh, model_matrix, loaded.base_color, aspect_ratio);
                 }
@@ -5674,6 +5709,10 @@ pub fn destroySession(session: *Session) void {
     session.text3d_meshes.deinit(session.engine.gpa);
     session.video_textures.deinit(session.engine.gpa);
     session.meters.deinit(session.engine.gpa);
+    session.sprite_alpha_sources.deinit(session.engine.gpa);
+    freeFonts(session);
+    session.fonts.deinit(session.engine.gpa);
+    if (session.raw_scratch.len > 0) session.engine.gpa.free(session.raw_scratch);
     session.sprite_rects.deinit(session.engine.gpa);
     session.sprite_rotations.deinit(session.engine.gpa);
     session.sprite_rotation_params.deinit(session.engine.gpa);
@@ -8946,15 +8985,40 @@ pub export fn goss_session_submit_frame_rgba_copy(session: ?*Session, desc: ?*co
     const d = desc orelse return .invalid_argument;
     const rgba_ptr = rgba orelse return .invalid_argument;
     if (!validDims(d.width, d.height)) return .invalid_argument;
-    if (d.pixel_format != pixel_format_bgra8 and d.pixel_format != pixel_format_rgba8) return .invalid_argument;
+    const is_bayer = d.pixel_format >= pixel_format_bayer_first and d.pixel_format <= pixel_format_bayer_last;
+    if (!is_bayer and d.pixel_format != pixel_format_bgra8 and d.pixel_format != pixel_format_rgba8) return .invalid_argument;
     const r = if (s.engine.renderer) |*r| r else return .renderer_unavailable;
 
     releaseCurrentFrame(s);
-    const format: u32 = if (d.pixel_format == pixel_format_bgra8) render.c.BGFX_TEXTURE_FORMAT_BGRA8 else render.c.BGFX_TEXTURE_FORMAT_RGBA8;
-    const texture = r.uploadRgba(@intCast(d.width), @intCast(d.height), format, rgba_ptr, stride) catch return .out_of_memory;
+    var pixels: [*]const u8 = rgba_ptr;
+    var pixel_stride = stride;
+    var format: u32 = if (d.pixel_format == pixel_format_bgra8) render.c.BGFX_TEXTURE_FORMAT_BGRA8 else render.c.BGFX_TEXTURE_FORMAT_RGBA8;
+    if (is_bayer) {
+        // A raw mosaic demosaics through the image adapter into the session's
+        // own RGBA staging, grown once to the frame and reused every submit.
+        const code = d.pixel_format - pixel_format_bayer_first;
+        const pattern: image.bayer.Pattern = @fromBackingInt(@intCast(@as(u8, @intCast(code % 4))));
+        const depth: image.bayer.Depth = if (code < 4) .bits8 else .bits16;
+        const bpp: usize = if (depth == .bits8) 1 else 2;
+        if (stride < @as(u32, d.width) * bpp) return .invalid_argument;
+        const need = @as(usize, d.width) * d.height * 4;
+        if (s.raw_scratch.len < need) {
+            if (s.raw_scratch.len > 0) s.engine.gpa.free(s.raw_scratch);
+            s.raw_scratch = s.engine.gpa.alloc(u8, need) catch {
+                s.raw_scratch = &.{};
+                return .out_of_memory;
+            };
+        }
+        const src_len = @as(usize, stride) * (d.height - 1) + @as(usize, d.width) * bpp;
+        image.bayer.toRgba(pattern, depth, rgba_ptr[0..src_len], stride, s.raw_scratch, @as(usize, d.width) * 4, d.width, d.height) catch return .invalid_argument;
+        pixels = s.raw_scratch.ptr;
+        pixel_stride = d.width * 4;
+        format = render.c.BGFX_TEXTURE_FORMAT_RGBA8;
+    }
+    const texture = r.uploadRgba(@intCast(d.width), @intCast(d.height), format, pixels, pixel_stride) catch return .out_of_memory;
     s.current = .{ .desc = d.*, .owns_textures = false, .preview = .{ .bgra = .{ .texture = texture } } };
     s.copied_frames += 1;
-    readText(s, rgba_ptr[0 .. @as(usize, stride) * d.height], d.width, d.height, stride, d.timestamp_us);
+    readText(s, pixels[0 .. @as(usize, pixel_stride) * d.height], d.width, d.height, pixel_stride, d.timestamp_us);
     return .ok;
 }
 
@@ -13043,6 +13107,12 @@ fn destroySpriteState(session: *Session) void {
         session.engine.gpa.free(m.bgra);
     }
     session.meters.clearRetainingCapacity();
+    session.sprite_alpha_sources.clearRetainingCapacity();
+    freeFonts(session);
+    if (session.shadow_map) |sm| {
+        if (session.engine.renderer != null) render.Renderer.destroyShadowMap(sm);
+        session.shadow_map = null;
+    }
     clearSpilledAssets(session);
     session.text3d_meshes.clearRetainingCapacity();
     session.sprite_textures.clearRetainingCapacity();
@@ -14551,11 +14621,36 @@ fn createLutLoaders(session: *Session, gpa: std.mem.Allocator, bundle_path: []co
     const luts = try lens.lutPassNodes(gpa, &session.lens_graph);
     defer gpa.free(luts);
     for (luts) |lut| {
+        // A .cube beside the node's stem is read and resampled synchronously
+        // into the tile-grid image the LUT shader samples; a PNG strip loads
+        // off-thread as before.
+        if (loadCubeLut(session, gpa, bundle_path, lut.lut_stem, lut.graph_index)) continue;
         const loader = startBundleAsset(asset.ImageLoader, session, gpa, bundle_path, "{s}.png", .{lut.lut_stem}) orelse continue;
         session.lut_loaders.put(gpa, lut.graph_index, loader) catch {
             loader.deinit();
         };
     }
+}
+
+/// Reads assets/<stem>.cube, resamples it into the LUT image and uploads it
+/// as the node's texture. False when there is no .cube, so the PNG path runs;
+/// a .cube that does not parse leaves the node without a texture.
+fn loadCubeLut(session: *Session, gpa: std.mem.Allocator, bundle_path: []const u8, stem: []const u8, graph_index: graph.NodeIndex) bool {
+    var name_buf: [512]u8 = undefined;
+    const name = std.fmt.bufPrint(&name_buf, "{s}.cube", .{stem}) catch return false;
+    const text = readBundleAsset(session, gpa, bundle_path, name, 8 << 20) orelse return false;
+    defer gpa.free(text);
+    const r = if (session.engine.renderer) |*rr| rr else return true;
+    var cube = color.lut.parse(gpa, text) catch {
+        std.log.info("gosslens: lut.pass {s}.cube is not a 3D cube the engine reads", .{stem});
+        return true;
+    };
+    defer cube.deinit(gpa);
+    const rgba = color.lut.toLutImage(gpa, &cube) catch return true;
+    defer gpa.free(rgba);
+    const texture = render.Renderer.createStaticTexture(@intCast(color.lut.image_side), @intCast(color.lut.image_side), rgba);
+    session.lut_textures.put(gpa, graph_index, texture) catch r.destroyTexture(texture);
+    return true;
 }
 
 /// Turns every LUT load that finished (or failed) since the last frame
@@ -14739,6 +14834,8 @@ const VideoPlayback = struct {
 const DynamicText = struct {
     source: []const u8,
     countdown_seconds: f32,
+    font: []const u8 = "",
+    size: f32 = 48,
     color: [3]u8,
     gradient: ?[3]u8,
     shadow: bool,
@@ -15244,7 +15341,9 @@ fn refreshDynamicText(s: *Session) void {
         const rich = dt.gradient != null or dt.shadow or dt.stroke != null or dt.bend != 0;
         const content = if (dt.wrap > 0) (font.wrap(gpa, draw, dt.wrap) catch draw) else draw;
         defer if (dt.wrap > 0 and content.ptr != draw.ptr) gpa.free(content);
-        const raster = if (rich)
+        const raster = if (dt.font.len > 0)
+            (rasterWithFont(s, gpa, dt.font, content, dt.size, .{ dt.color[0], dt.color[1], dt.color[2], 255 }) orelse continue)
+        else if (rich)
             font.rasterizeRich(gpa, content, 4, .{ dt.color[0], dt.color[1], dt.color[2], 255 }, dt.gradient, dt.shadow, dt.stroke, dt.bend) catch continue
         else
             font.rasterize(gpa, content, 4, .{ dt.color[0], dt.color[1], dt.color[2], 255 }) catch continue;
@@ -15259,6 +15358,171 @@ fn refreshDynamicText(s: *Session) void {
         @memcpy(dt.last_buf[0..n], str[0..n]);
         dt.last_len = n;
     }
+}
+
+/// A TrueType font a text node named: the bundle bytes it was parsed over,
+/// kept for the parse's lifetime.
+const LoadedFont = struct {
+    bytes: []u8,
+    font: font.ttf.Font,
+};
+
+const max_font_asset_bytes: usize = 16 << 20;
+
+/// The named font from the cache, loading and parsing assets/<stem>.ttf on
+/// first use; null when the asset is missing or not a TrueType font.
+fn loadFont(session: *Session, gpa: std.mem.Allocator, bundle_path: []const u8, stem: []const u8) ?*LoadedFont {
+    if (session.fonts.getPtr(stem)) |lf| return lf;
+    var name_buf: [512]u8 = undefined;
+    const name = std.fmt.bufPrint(&name_buf, "{s}.ttf", .{stem}) catch return null;
+    const bytes = readBundleAsset(session, gpa, bundle_path, name, max_font_asset_bytes) orelse return null;
+    const parsed = font.ttf.parse(bytes) catch {
+        std.log.info("gosslens: text.2d font {s} is not a TrueType font the engine reads", .{stem});
+        gpa.free(bytes);
+        return null;
+    };
+    const key = gpa.dupe(u8, stem) catch {
+        gpa.free(bytes);
+        return null;
+    };
+    session.fonts.put(gpa, key, .{ .bytes = bytes, .font = parsed }) catch {
+        gpa.free(key);
+        gpa.free(bytes);
+        return null;
+    };
+    return session.fonts.getPtr(stem);
+}
+
+fn freeFonts(session: *Session) void {
+    const gpa = session.engine.gpa;
+    var it = session.fonts.iterator();
+    while (it.next()) |e| {
+        gpa.free(e.value_ptr.bytes);
+        gpa.free(e.key_ptr.*);
+    }
+    session.fonts.clearRetainingCapacity();
+}
+
+/// Rasterizes text with a loaded font into the bitmap font's raster shape, so
+/// the texture path downstream is the same whichever font drew it.
+fn rasterWithFont(session: *Session, gpa: std.mem.Allocator, stem: []const u8, content: []const u8, size: f32, rgba: [4]u8) ?font.Raster {
+    const lf = session.fonts.getPtr(stem) orelse return null;
+    const r = font.ttf.rasterize(gpa, &lf.font, content, size, rgba) catch return null;
+    return .{ .rgba = r.rgba, .width = r.width, .height = r.height };
+}
+
+/// Rasterizes every spliced shape.2d node's path once at activation into a
+/// static texture at its resolution, fill then stroke, and registers it in the
+/// sprite maps the draw reads. A path the rasterizer refuses leaves the node
+/// without a texture, the standard capability degradation.
+fn createShapeTextures(session: *Session, gpa: std.mem.Allocator) !void {
+    const lens = if (session.active_lens) |*l| l else return;
+    const r = if (session.engine.renderer) |*rr| rr else return;
+    const shapes = try lens.shapeNodes(gpa, &session.lens_graph);
+    defer gpa.free(shapes);
+    for (shapes) |sh| {
+        const f = sh.field;
+        const side: u32 = @max(f.resolution, 16);
+        const rgba = rasterizeShape(gpa, f, side) catch continue;
+        defer gpa.free(rgba);
+        const texture = render.Renderer.createStaticTexture(@intCast(side), @intCast(side), rgba);
+        session.sprite_textures.put(gpa, sh.graph_index, texture) catch {
+            r.destroyTexture(texture);
+            continue;
+        };
+        session.sprite_rects.put(gpa, sh.graph_index, .{ f.x, f.y, f.w, f.h, f.opacity }) catch noteOom(session, sh.graph_index);
+        session.sprite_alpha_sources.put(gpa, sh.graph_index, {}) catch noteOom(session, sh.graph_index);
+        if (f.opacity_param.len > 0) session.sprite_opacity_params.put(gpa, sh.graph_index, f.opacity_param) catch noteOom(session, sh.graph_index);
+        if (f.rotation != 0) session.sprite_rotations.put(gpa, sh.graph_index, f.rotation) catch noteOom(session, sh.graph_index);
+        if (f.rotation_param.len > 0) session.sprite_rotation_params.put(gpa, sh.graph_index, f.rotation_param) catch noteOom(session, sh.graph_index);
+    }
+}
+
+fn colorBytes(c: [4]f32) [4]u8 {
+    return .{
+        @intFromFloat(std.math.clamp(c[0], 0, 1) * 255.0 + 0.5),
+        @intFromFloat(std.math.clamp(c[1], 0, 1) * 255.0 + 0.5),
+        @intFromFloat(std.math.clamp(c[2], 0, 1) * 255.0 + 0.5),
+        @intFromFloat(std.math.clamp(c[3], 0, 1) * 255.0 + 0.5),
+    };
+}
+
+/// Flattens a shape path into pixel-space contours at `side` pixels per unit,
+/// fills them by the shape's rule in its fill colour, then strokes each contour
+/// as an even-odd band between the contour and its outset. Caller frees the RGBA.
+fn rasterizeShape(gpa: std.mem.Allocator, f: manifest.ShapeField, side: u32) ![]u8 {
+    const vr = font.raster;
+    const scale: f32 = @floatFromInt(side);
+    var contours: std.ArrayList([]vr.Point) = .empty;
+    defer {
+        for (contours.items) |c| gpa.free(c);
+        contours.deinit(gpa);
+    }
+    var current: std.ArrayList(vr.Point) = .empty;
+    defer current.deinit(gpa);
+    var pen: vr.Point = .{ .x = 0, .y = 0 };
+    for (f.path) |cmd| {
+        switch (cmd.op) {
+            .move => {
+                if (current.items.len >= 3) try contours.append(gpa, try current.toOwnedSlice(gpa)) else current.clearRetainingCapacity();
+                pen = .{ .x = cmd.p[0] * scale, .y = cmd.p[1] * scale };
+                try current.append(gpa, pen);
+            },
+            .line => {
+                pen = .{ .x = cmd.p[0] * scale, .y = cmd.p[1] * scale };
+                try current.append(gpa, pen);
+            },
+            .quad => {
+                const end: vr.Point = .{ .x = cmd.p[2] * scale, .y = cmd.p[3] * scale };
+                try vr.flattenQuad(&current, gpa, pen, .{ .x = cmd.p[0] * scale, .y = cmd.p[1] * scale }, end);
+                pen = end;
+            },
+            .cubic => {
+                const end: vr.Point = .{ .x = cmd.p[4] * scale, .y = cmd.p[5] * scale };
+                try vr.flattenCubic(&current, gpa, pen, .{ .x = cmd.p[0] * scale, .y = cmd.p[1] * scale }, .{ .x = cmd.p[2] * scale, .y = cmd.p[3] * scale }, end);
+                pen = end;
+            },
+            .close => {
+                if (current.items.len >= 3) try contours.append(gpa, try current.toOwnedSlice(gpa)) else current.clearRetainingCapacity();
+                if (contours.items.len > 0) {
+                    const first = contours.items[contours.items.len - 1][0];
+                    pen = first;
+                }
+            },
+        }
+    }
+    if (current.items.len >= 3) try contours.append(gpa, try current.toOwnedSlice(gpa));
+    const rgba = try gpa.alloc(u8, @as(usize, side) * side * 4);
+    errdefer gpa.free(rgba);
+    @memset(rgba, 0);
+    const views = try gpa.alloc(vr.Contour, contours.items.len);
+    defer gpa.free(views);
+    for (contours.items, 0..) |c, i| views[i] = c;
+    if (f.fill[3] > 0) {
+        if (try vr.fill(gpa, views, side, side, if (f.even_odd) .even_odd else .non_zero)) |cov| {
+            var coverage = cov;
+            defer coverage.deinit(gpa);
+            vr.paint(coverage, rgba, colorBytes(f.fill));
+        }
+    }
+    if (f.stroke_width > 0 and f.stroke[3] > 0) {
+        const half = f.stroke_width * scale * 0.5;
+        for (contours.items) |c| {
+            var band: std.ArrayList(vr.Point) = .empty;
+            defer band.deinit(gpa);
+            try vr.outset(&band, gpa, c, half);
+            var inner: std.ArrayList(vr.Point) = .empty;
+            defer inner.deinit(gpa);
+            try vr.outset(&inner, gpa, c, -half);
+            const pair = [_]vr.Contour{ band.items, inner.items };
+            if (try vr.fill(gpa, &pair, side, side, .even_odd)) |cov| {
+                var coverage = cov;
+                defer coverage.deinit(gpa);
+                vr.paint(coverage, rgba, colorBytes(f.stroke));
+            }
+        }
+    }
+    return rgba;
 }
 
 /// A meter.2d node's live display: a dynamic texture and the BGRA staging it
@@ -15368,12 +15632,16 @@ fn paintMeter(m: *MeterSprite, audio: *const audio_analysis.Analysis) void {
 /// and uploads it as a texture, storing it and its rect in the same maps
 /// the sprite draw reads - so text draws through the sprite path with no
 /// async load, since rasterization is synchronous.
-fn createTextTextures(session: *Session, gpa: std.mem.Allocator) !void {
+fn createTextTextures(session: *Session, gpa: std.mem.Allocator, bundle_path: []const u8) !void {
     const lens = if (session.active_lens) |*l| l else return;
     const r = if (session.engine.renderer) |*rr| rr else return;
     const texts = try lens.textNodes(gpa, &session.lens_graph);
     defer gpa.free(texts);
     for (texts) |txt| {
+        if (txt.font.len > 0) {
+            _ = loadFont(session, gpa, bundle_path, txt.font);
+            session.sprite_alpha_sources.put(gpa, txt.graph_index, {}) catch noteOom(session, txt.graph_index);
+        }
         // Extruded text builds a 3D block mesh drawn through the model path,
         // instead of a flat sprite texture.
         if (txt.depth > 0) {
@@ -15397,7 +15665,9 @@ fn createTextTextures(session: *Session, gpa: std.mem.Allocator) !void {
         const content = if (txt.wrap > 0) (font.wrap(gpa, txt.content, txt.wrap) catch txt.content) else txt.content;
         defer if (txt.wrap > 0 and content.ptr != txt.content.ptr) gpa.free(content);
         const rich = txt.gradient != null or txt.shadow or txt.stroke != null or txt.bend != 0;
-        const raster = if (rich)
+        const raster = if (txt.font.len > 0)
+            (rasterWithFont(session, gpa, txt.font, content, txt.size, .{ txt.color[0], txt.color[1], txt.color[2], 255 }) orelse continue)
+        else if (rich)
             font.rasterizeRich(gpa, content, 4, .{ txt.color[0], txt.color[1], txt.color[2], 255 }, txt.gradient, txt.shadow, txt.stroke, txt.bend) catch continue
         else
             font.rasterize(gpa, content, 4, .{ txt.color[0], txt.color[1], txt.color[2], 255 }) catch continue;
@@ -15417,6 +15687,8 @@ fn createTextTextures(session: *Session, gpa: std.mem.Allocator) !void {
         if (txt.content_source.len > 0) session.dynamic_texts.put(gpa, txt.graph_index, .{
             .source = txt.content_source,
             .countdown_seconds = txt.countdown_seconds,
+            .font = txt.font,
+            .size = txt.size,
             .color = txt.color,
             .gradient = txt.gradient,
             .shadow = txt.shadow,
@@ -18388,8 +18660,9 @@ fn createLensResources(session: *Session, gpa: std.mem.Allocator, bundle_path: [
     try createFaceSwapLoaders(session, gpa, bundle_path);
     try createSpriteLoaders(session, gpa, bundle_path);
     try createVideoLoaders(session, gpa, bundle_path);
-    try createTextTextures(session, gpa);
+    try createTextTextures(session, gpa, bundle_path);
     try createMeterTextures(session, gpa);
+    try createShapeTextures(session, gpa);
     try createModelLoaders(session, gpa, bundle_path);
     // The heavy inference workers (ml.infer, diffusion, splat clouds) share one
     // per-session budget so a lens stacking many nets cannot oversubscribe the
@@ -18449,8 +18722,50 @@ fn activateLensFromDirectory(session: *Session, gpa: std.mem.Allocator, bundle_p
     defer gpa.free(manifest_path);
     const manifest_json = try std.Io.Dir.cwd().readFileAlloc(defaultIo(), manifest_path, gpa, .limited(manifest.max_manifest_bytes + 1));
     defer gpa.free(manifest_json);
-    try activateLens(session, gpa, manifest_json);
+    // A lens with components composes them into one manifest first, each
+    // component's files staged under its prefix so the composed nodes find them.
+    var arena = std.heap.ArenaAllocator.init(gpa);
+    defer arena.deinit();
+    const refs = manifest.component.list(arena.allocator(), manifest_json) catch return error.InvalidComponents;
+    if (refs.len == 0) {
+        try activateLens(session, gpa, manifest_json);
+    } else {
+        const sources = try arena.allocator().alloc([]const u8, refs.len);
+        for (refs, 0..) |ref, i| {
+            const comp_dir = try std.fmt.allocPrint(arena.allocator(), "{s}/components/{s}", .{ bundle_path, ref.bundle });
+            const comp_manifest = try std.fmt.allocPrint(arena.allocator(), "{s}/manifest.json", .{comp_dir});
+            sources[i] = std.Io.Dir.cwd().readFileAlloc(defaultIo(), comp_manifest, arena.allocator(), .limited(manifest.max_manifest_bytes + 1)) catch return error.InvalidComponents;
+            try stageComponentFiles(session, gpa, comp_dir, ref.id);
+        }
+        const composed = manifest.component.compose(arena.allocator(), manifest_json, refs, sources) catch return error.InvalidComponents;
+        try activateLens(session, gpa, composed);
+    }
     try createLensResources(session, gpa, bundle_path);
+}
+
+/// Stages a component bundle's assets and shaders under the component's prefix
+/// (`<id>.<file>` and `shaders/<id>.<file>`), the names the composed nodes read
+/// them by. Sounds stay files the mixer opens from the component's own directory.
+fn stageComponentFiles(session: *Session, gpa: std.mem.Allocator, comp_dir: []const u8, id: []const u8) !void {
+    const io = defaultIo();
+    for ([_][]const u8{ "assets", "shaders" }) |category| {
+        const dir_path = try std.fmt.allocPrint(gpa, "{s}/{s}", .{ comp_dir, category });
+        defer gpa.free(dir_path);
+        var dir = std.Io.Dir.cwd().openDir(io, dir_path, .{ .iterate = true }) catch continue;
+        defer dir.close(io);
+        var it = dir.iterate();
+        while (try it.next(io)) |entry| {
+            if (entry.kind != .file) continue;
+            const bytes = dir.readFileAlloc(io, entry.name, gpa, .limited(64 << 20)) catch continue;
+            defer gpa.free(bytes);
+            const key = if (std.mem.eql(u8, category, "assets"))
+                try std.fmt.allocPrint(gpa, "{s}.{s}", .{ id, entry.name })
+            else
+                try std.fmt.allocPrint(gpa, "{s}/{s}.{s}", .{ category, id, entry.name });
+            defer gpa.free(key);
+            try stageAsset(session, key, bytes);
+        }
+    }
 }
 
 pub export fn goss_session_activate_lens_from_directory(session: ?*Session, bundle_path: ?[*]const u8, bundle_path_len: usize) Status {

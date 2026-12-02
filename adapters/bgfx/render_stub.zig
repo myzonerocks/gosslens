@@ -912,7 +912,38 @@ pub const Renderer = struct {
         _ = aspect_ratio;
     }
 
-    pub fn submitLitModel(r: *Renderer, blit_view: u8, mesh_view: u8, input_texture: TextureHandle, mesh: ModelMesh, model_matrix: math.Mat4, base_color: [4]f32, light: [16]f32, material: [8]f32, aspect_ratio: f32) void {
+    pub const ShadowMap = struct { size: u16 = 0, texture: TextureHandle = .{} };
+    pub const ShadowBinding = struct { texture: TextureHandle, light_vp: math.Mat4, params: [4]f32 };
+
+    pub fn shadowFlipY() f32 {
+        return -0.5;
+    }
+
+    pub fn createShadowMap(size: u16) !ShadowMap {
+        return .{ .size = size };
+    }
+
+    pub fn destroyShadowMap(sm: ShadowMap) void {
+        _ = sm;
+    }
+
+    pub fn lightViewProj(direction: [3]f32) math.Mat4 {
+        _ = direction;
+        return math.Mat4.identity;
+    }
+
+    pub fn drawShadowCaster(r: *Renderer, view_id: u16, sm: ShadowMap, mesh: ModelMesh, model_matrix: math.Mat4, light_vp: math.Mat4, clear: bool) void {
+        _ = r;
+        _ = view_id;
+        _ = sm;
+        _ = mesh;
+        _ = model_matrix;
+        _ = light_vp;
+        _ = clear;
+    }
+
+    pub fn submitLitModel(r: *Renderer, blit_view: u8, mesh_view: u8, input_texture: TextureHandle, mesh: ModelMesh, model_matrix: math.Mat4, base_color: [4]f32, light: [16]f32, material: [8]f32, aspect_ratio: f32, shadow: ?ShadowBinding) void {
+        _ = shadow;
         _ = r;
         _ = blit_view;
         _ = mesh_view;
@@ -925,7 +956,8 @@ pub const Renderer = struct {
         _ = aspect_ratio;
     }
 
-    pub fn drawLitModelMesh(r: *Renderer, mesh_view: u8, mesh: ModelMesh, model_matrix: math.Mat4, base_color: [4]f32, light: [8]f32, material: [8]f32, aspect_ratio: f32) void {
+    pub fn drawLitModelMesh(r: *Renderer, mesh_view: u8, mesh: ModelMesh, model_matrix: math.Mat4, base_color: [4]f32, light: [8]f32, material: [8]f32, aspect_ratio: f32, shadow: ?ShadowBinding) void {
+        _ = shadow;
         _ = r;
         _ = mesh_view;
         _ = mesh;
