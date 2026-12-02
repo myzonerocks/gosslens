@@ -14,6 +14,9 @@
 const std = @import("std");
 const math = @import("math");
 
+/// The temporal filter every landmark pipeline runs its output through.
+pub const smoothing = @import("smoothing.zig");
+
 pub const Nv12 = struct {
     y: []const u8,
     y_stride: u32,
@@ -336,4 +339,8 @@ test "nv12 mid gray is neutral in both ranges" {
     sampleRegion(frame, .{ .center_x = 2, .center_y = 2, .side = 2, .rotation = 0 }, .unit, 1, &out);
     try t.expectApproxEqAbs(out[0], out[1], 0.01);
     try t.expectApproxEqAbs(out[1], out[2], 0.01);
+}
+
+test {
+    _ = smoothing;
 }

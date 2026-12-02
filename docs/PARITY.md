@@ -10,6 +10,7 @@ CaptureOutput, Events.
 | Live capture | demonstrated on device | built, no hardware yet | demonstrated in browser; the zero-copy texture ingress (submitFrameTexture, a page-made texture named through the exported GL table) wired 2026-09-09 and proven by the goss web camera across three browsers |
 | Preview render | demonstrated on device | built, no hardware yet | demonstrated in browser on the WebGL2 build; on the WebGPU build activation is a suspending call, since it creates shader programs and textures that reach Dawn's async device work, and the SDK awaits it rather than leaving the module unwound for the next render to reenter; the browser run on that build is the remaining proof |
 | Face tracking | demonstrated on device | built, no hardware yet | demonstrated in browser |
+| Temporal tracking filter (a one-euro low-pass per landmark on the face, hand and pose streams, a prediction ahead of the tracked frame, and a hold that carries a lost subject through a dropped frame with its presence decaying; tuned through setTrackingFilter, read by a lens as face.confidence, hands.confidence and body.confidence) | proven in the host harness: a jittered face reads back steadier with the filter on than off, and a withdrawn face stays present through the hold window and drops after it, through the public submit and read-back surface; the built-in workers run the same filter | built, the same core path, no hardware yet | built, the same core path on host-submitted faces, hands and bodies and on the wasm landmark feed |
 | Segmentation | proven in the host harness, multiclass with per-class lens channels | built, no hardware yet | demonstrated in browser, the sync segmentation core on the wasm tracking module, subject and per-class channels fed back through set_segmentation_mask and set_segmentation_class_mask |
 | Pose tracking | proven in the host harness | built, no hardware yet | demonstrated in browser, the pose pipeline on the wasm tracking module, read through a GossPoseTracker |
 | Hand tracking (landmarks, handedness, gestures) | proven in the host harness | built, no hardware yet | demonstrated in browser, the hand pipeline on the wasm tracking module, read through a GossHandTracker |
@@ -80,9 +81,16 @@ CaptureOutput, Events.
 | The MCP server (the engine as tools an agent calls, over JSON-RPC on stdio) | one static binary from this repository, shared by every platform that can run a process; a page reaches the same surface through the TypeScript SDK directly | the same binary | the TypeScript SDK is the page's equivalent, since a browser tab runs no stdio server |
 | Screens as a source (enumerate, open, step, and the coordinate mapping that puts a normalized point on a real pixel) | ScreenCaptureKit, which is also the desktop harness path, so the proof runs where the suite runs | MediaProjection: the consent dialog is the Activity's to show, so the SDK drives the grant through GossScreenCapture and feeds each ImageReader frame | getDisplayMedia through shareScreen, which is the browser's own picker and consent, with the surface kind read off the track |
 
-"Demonstrated" means executed on the real target through the public
-path; "built" means the code exists and compiles but no physical device
-has run it yet. Rows appear as capabilities land. World tracking always comes from the
+Every cell is at one of four levels, from the least to the most proven.
+"Designed" means the contract is written and no code is behind it yet; no
+row in this table sits there, because a row appears as capability lands.
+"Built" means the code exists, compiles for the target and carries its
+module tests, but no physical device or real browser has run it.
+"Proven in the host harness" means the conformance harness drives the
+capability end to end through the public surface on this machine, on the
+same core the devices ship. "Demonstrated" means executed on the real target
+through the public path: a physical phone or a real browser. A capability is
+advertised at the level it has reached and no higher. World tracking always comes from the
 platform, ARKit on iOS, ARCore on Android, WebXR in the browser, behind one
 core interface. A lens that wants world data falls back to a defined preview
 behavior when tracking is unavailable.

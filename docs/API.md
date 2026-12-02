@@ -328,6 +328,7 @@ TS; only the underlying worker differs by build.
 |---|---|---|
 | `goss_session_enable_face_tracking` | `enableFaceTracking(taskBundle, threads)` | native tracking path |
 | `goss_session_disable_face_tracking` | `disableFaceTracking()` | native tracking path |
+| `goss_session_set_tracking_filter` | `setTrackingFilter(filter)`, tunes the temporal filter every landmark stream runs through (one-euro cutoff and beta, prediction, hold window, on/off); applies to the built-in workers and to host-submitted faces, hands and bodies | all SDKs |
 | `goss_session_enable_hand_tracking` | `enableHandTracking(taskBundle, threads)` | native tracking path |
 | `goss_session_disable_hand_tracking` | `disableHandTracking()` | native tracking path |
 | `goss_session_enable_pose_tracking` | `enablePoseTracking(taskBundle, threads)` | native tracking path |

@@ -22010,6 +22010,117 @@ fn proveMorphBlend(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     return true;
 }
 
+/// One gray NV12 frame at a given clock, the host-submitted stream's clock
+/// source, so the filter's hold and jump logic read a real session timestamp.
+fn submitClockFrame(session: *abi.Session, timestamp_us: i64) !void {
+    const w: u32 = 64;
+    const h: u32 = 48;
+    var y: [w * h]u8 = @splat(128);
+    var uv: [(w / 2) * (h / 2) * 2]u8 = @splat(128);
+    const desc: abi.FrameDesc = .{ .width = @intCast(w), .height = @intCast(h), .pixel_format = 0, .color_standard = 0, .color_range = 1, .flags = 0, .timestamp_us = timestamp_us };
+    if (abi.goss_session_submit_frame_copy(session, &desc, &y, w, &uv, w) != .ok) return error.SubmitFailed;
+}
+
+/// One synthetic face whose every landmark sits at (x, y) in frame pixels, so
+/// a jittered sequence of them is a still face the tracker wobbles about.
+fn jitteredFace(x: f32, y: f32, timestamp_us: i64) abi.FaceResult {
+    var f = std.mem.zeroes(abi.FaceResult);
+    f.frame_serial = 1;
+    f.timestamp_us = timestamp_us;
+    f.presence = 0.95;
+    f.landmark_count = abi.face_landmark_count;
+    var i: usize = 0;
+    while (i < abi.face_landmark_count) : (i += 1) {
+        f.landmarks[i * 3] = x;
+        f.landmarks[i * 3 + 1] = y;
+        f.landmarks[i * 3 + 2] = 0;
+    }
+    return f;
+}
+
+/// Submits the same jittered still face over many frames and returns the
+/// variance of the landmark the engine reads back, about its true position.
+fn jitterVarianceThroughEngine(session: *abi.Session) !f64 {
+    var seed: u32 = 11;
+    var variance: f64 = 0;
+    var counted: usize = 0;
+    var n: usize = 0;
+    while (n < 60) : (n += 1) {
+        seed = seed *% 1664525 +% 1013904223;
+        const jx = (@as(f32, @floatFromInt(seed >> 16)) / 65535.0 - 0.5) * 8.0;
+        seed = seed *% 1664525 +% 1013904223;
+        const jy = (@as(f32, @floatFromInt(seed >> 16)) / 65535.0 - 0.5) * 8.0;
+        const clock: i64 = 1_000_000 + @as(i64, @intCast(n)) * 33_333;
+        try submitClockFrame(session, clock);
+        const faces = [_]abi.FaceResult{jitteredFace(32.0 + jx, 24.0 + jy, clock)};
+        if (abi.goss_session_submit_faces(session, &faces, 1) != .ok) return error.SubmitFacesFailed;
+        var back: abi.FaceResult = undefined;
+        if (abi.goss_session_face_result_at(session, 0, &back) != .ok) return error.ReadBackFailed;
+        if (n >= 20) {
+            const dx: f64 = back.landmarks[0] - 32.0;
+            const dy: f64 = back.landmarks[1] - 24.0;
+            variance += dx * dx + dy * dy;
+            counted += 1;
+        }
+    }
+    return variance / @as(f64, @floatFromInt(counted));
+}
+
+/// Proves the temporal filter through the public surface: a jittered still face
+/// reads back far steadier with the filter on than off, the op refuses a
+/// non-finite contract, and a withdrawn face stays present through the hold
+/// window with its presence decaying, then drops once the window has passed.
+fn proveTrackingFilter(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    _ = gpa;
+    const session = try abi.createSession(engine, .{ .frame_budget_us = 0, .reserved = 0 });
+    defer abi.destroySession(session);
+    defer settle(engine);
+
+    const on = try jitterVarianceThroughEngine(session);
+    if (abi.goss_session_submit_faces(session, null, 0) != .ok) return error.SubmitFacesFailed;
+    try submitClockFrame(session, 9_000_000);
+    if (abi.goss_session_submit_faces(session, null, 0) != .ok) return error.SubmitFacesFailed;
+    const off_filter = abi.TrackingFilter{ .enabled = 0 };
+    if (abi.goss_session_set_tracking_filter(session, &off_filter) != .ok) return error.SetFilterFailed;
+    const off = try jitterVarianceThroughEngine(session);
+    if (!(on * 4.0 < off)) {
+        std.debug.print("conformance: FAIL tracking filter: jitter variance on {d:.3} is not far below off {d:.3}\n", .{ on, off });
+        return false;
+    }
+    const bad = abi.TrackingFilter{ .beta = std.math.nan(f32) };
+    if (abi.goss_session_set_tracking_filter(session, &bad) != .invalid_argument) {
+        std.debug.print("conformance: FAIL tracking filter accepted a non-finite contract\n", .{});
+        return false;
+    }
+
+    // The hold: back on the defaults, a face submitted at t then withdrawn at
+    // t + 50 ms is still there with a lower presence, and gone at t + 400 ms.
+    const defaults = abi.TrackingFilter{};
+    if (abi.goss_session_set_tracking_filter(session, &defaults) != .ok) return error.SetFilterFailed;
+    try submitClockFrame(session, 20_000_000);
+    const faces = [_]abi.FaceResult{jitteredFace(32.0, 24.0, 20_000_000)};
+    if (abi.goss_session_submit_faces(session, &faces, 1) != .ok) return error.SubmitFacesFailed;
+    try submitClockFrame(session, 20_050_000);
+    if (abi.goss_session_submit_faces(session, null, 0) != .ok) return error.SubmitFacesFailed;
+    var held: abi.FaceResult = undefined;
+    if (abi.goss_session_face_count(session) != 1 or abi.goss_session_face_result_at(session, 0, &held) != .ok) {
+        std.debug.print("conformance: FAIL tracking filter: a face withdrawn 50 ms ago is already gone\n", .{});
+        return false;
+    }
+    if (!(held.presence < 0.95 and held.presence >= 0.5)) {
+        std.debug.print("conformance: FAIL tracking filter: held presence {d:.3} did not decay inside the tracked band\n", .{held.presence});
+        return false;
+    }
+    try submitClockFrame(session, 20_400_000);
+    if (abi.goss_session_submit_faces(session, null, 0) != .ok) return error.SubmitFacesFailed;
+    if (abi.goss_session_face_count(session) != 0) {
+        std.debug.print("conformance: FAIL tracking filter: a face withdrawn 400 ms ago is still held\n", .{});
+        return false;
+    }
+    std.debug.print("conformance: PROOF tracking filter: jitter variance {d:.3} filtered against {d:.3} raw, a withdrawn face held at presence {d:.2} then dropped\n", .{ on, off, held.presence });
+    return true;
+}
+
 /// Captures the face-reenact avatar deformed by one injected source face. The
 /// caller owns the returned RGBA; the source performance is held across the
 /// rendered frames since no tracker overwrites the submitted faces.
@@ -24064,6 +24175,8 @@ pub fn main(init_args: std.process.Init) !u8 {
     watchHold("glare pass");
     if (!try proveVignette(gpa, engine)) conformance_failures += 1;
     watchHold("vignette pass");
+    if (!try proveTrackingFilter(gpa, engine)) conformance_failures += 1;
+    watchHold("tracking filter");
     if (!try proveLowLight(gpa, engine)) conformance_failures += 1;
     watchHold("lowlight pass");
     if (!try proveUndistort(gpa, engine)) conformance_failures += 1;

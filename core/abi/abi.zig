@@ -123,6 +123,7 @@ const runtime = @import("runtime");
 pub const FaceResult = face.Result;
 pub const HandResult = hand.Result;
 pub const PoseResult = pose.Result;
+pub const TrackingFilter = face.smoothing.Params;
 
 /// Re-exported for the conformance harness, which reads a face result's raw
 /// landmarks and needs the same loops the face-part mattes fill.
@@ -158,7 +159,7 @@ pub const PerceptionSelect = perception.Select;
 /// Every struct that crosses the ABI. One left out is a layout the baseline never
 /// compares and a change the version cannot move, which is the one way a caller
 /// can still be handed a struct wider than the one it allocated.
-pub const abi_surface_types = .{ FrameDesc, Landmarks, EngineConfig, SessionConfig, RendererDesc, FramePlanes, FaceResult, HandResult, PoseResult, LensSignals, CameraControls, RecordingPolicy, CaptureUiIntent, CaptionSegment, CaptureGuidance, NodeReport, EngineReport, SessionReport, AnnotationDesc, CaptureConfig, ClipInfo, EgressConfig, EgressDecision, Event, Footprint, MediaCapabilities, Occupant, Placement, RecordingConfig, RecordingReport, ScreenSurface, SharedLandmark, TextEntry, WorldAnchor, WorldLight, WorldPlane, WorldState };
+pub const abi_surface_types = .{ FrameDesc, Landmarks, EngineConfig, SessionConfig, RendererDesc, FramePlanes, FaceResult, HandResult, PoseResult, LensSignals, CameraControls, RecordingPolicy, CaptureUiIntent, CaptionSegment, CaptureGuidance, NodeReport, EngineReport, SessionReport, AnnotationDesc, CaptureConfig, ClipInfo, EgressConfig, EgressDecision, Event, Footprint, MediaCapabilities, Occupant, Placement, RecordingConfig, RecordingReport, ScreenSurface, SharedLandmark, TextEntry, WorldAnchor, WorldLight, WorldPlane, WorldState, TrackingFilter };
 
 pub const abi_functions = [_][]const u8{
     "uint32_t goss_abi_version(void)",
@@ -360,6 +361,7 @@ pub const abi_functions = [_][]const u8{
     "void goss_engine_music_clear_references(goss_engine *engine)",
     "goss_status goss_engine_music_identify(goss_engine *engine, const float *samples, uint32_t frame_count, uint32_t sample_rate, uint32_t channels, uint32_t min_votes, uint32_t *out_track_id, uint32_t *out_votes)",
     "goss_status goss_engine_beat_map(goss_engine *engine, const float *samples, uint32_t frame_count, uint32_t sample_rate, uint32_t channels, int64_t *out_times_us, uint32_t capacity, uint32_t *out_count)",
+    "goss_status goss_session_set_tracking_filter(goss_session *session, const goss_tracking_filter *filter)",
     "goss_status goss_session_chain_report(goss_session *session, uint32_t *out_ready, uint32_t *out_total, uint32_t *out_beauty)",
     "goss_status goss_session_read_reconstruction(goss_session *session, float *out, uint32_t capacity, uint32_t *out_count)",
     "goss_status goss_session_write_reconstruction(goss_session *session, const float *gaussians, uint32_t count)",
@@ -1546,6 +1548,19 @@ pub const Session = struct {
     /// a platform's own tracker drives the same hand signals and joints.
     submitted_hands: hand.Result = std.mem.zeroes(hand.Result),
     has_submitted_hands: bool = false,
+    /// The temporal filter every landmark stream runs through. The workers
+    /// hold their own filter state; these are the host-submitted streams',
+    /// one per slot, plus the hold bookkeeping that carries a withdrawn
+    /// subject through the window with its presence decaying.
+    tracking_filter: TrackingFilter = .{},
+    face_submit_filters: [face.max_faces]face.smoothing.Stream(face.landmark_count * 3) = @splat(.{}),
+    face_submit_blend_filters: [face.max_faces]face.smoothing.Stream(face.blendshape_count) = @splat(.{}),
+    hand_submit_filters: [hand.max_hands]face.smoothing.Stream(hand.landmark_count * 3) = @splat(.{}),
+    body_submit_filters: [pose.max_bodies]face.smoothing.Stream(pose.landmark_count * 3) = @splat(.{}),
+    web_face_filter: face.smoothing.Stream(face.landmark_count * 3) = .{},
+    face_hold: SubmitHold = .{},
+    hand_hold: SubmitHold = .{},
+    body_hold: SubmitHold = .{},
     /// Keeps the lens-to-outgoing-track resampler continuous across
     /// goss_session_mix_output_audio calls when the outgoing rate differs
     /// from the mixer's 48 kHz.
@@ -9927,6 +9942,7 @@ pub export fn goss_session_enable_face_tracking(session: ?*Session, task_bytes: 
         error.InvalidBundle => return .invalid_argument,
         error.OutOfMemory => return .out_of_memory,
     };
+    if (s.face_tracking) |w| tracking.setFilter(w, s.tracking_filter);
     return .ok;
 }
 
@@ -9952,6 +9968,7 @@ pub export fn goss_session_enable_hand_tracking(session: ?*Session, task_bytes: 
         error.InvalidBundle => return .invalid_argument,
         error.OutOfMemory => return .out_of_memory,
     };
+    if (s.hand_tracking) |w| tracking.hand_worker.setFilter(w, s.tracking_filter);
     return .ok;
 }
 
@@ -9977,6 +9994,7 @@ pub export fn goss_session_enable_pose_tracking(session: ?*Session, task_bytes: 
         error.InvalidBundle => return .invalid_argument,
         error.OutOfMemory => return .out_of_memory,
     };
+    if (s.pose_tracking) |w| tracking.pose_worker.setFilter(w, s.tracking_filter);
     return .ok;
 }
 
@@ -10231,15 +10249,30 @@ pub export fn goss_session_face_result(session: ?*Session, out_result: ?*face.Re
 pub export fn goss_session_submit_faces(session: ?*Session, faces: ?[*]const face.Result, count: u32) Status {
     const s = session orelse return .invalid_argument;
     if (count == 0) {
+        if (s.face_count > 0) {
+            if (s.face_hold.step(s, s.face_results[0].presence)) |presence| {
+                const ahead = s.face_hold.ahead(s);
+                for (s.face_results[0..s.face_count], 0..) |*fr, i| {
+                    s.face_submit_filters[i].extrapolate(&fr.landmarks, ahead);
+                    fr.presence = presence;
+                }
+                return .ok;
+            }
+        }
         s.face_count = 0;
         return .ok;
     }
     const src = faces orelse return .invalid_argument;
+    s.face_hold.clear();
+    const jump = face.smoothing.jumpFor(frameWidthOf(s));
     var kept: u32 = 0;
     var i: u32 = 0;
     while (i < count and kept < face.max_faces) : (i += 1) {
-        const f = src[i];
+        var f = src[i];
         if (f.landmark_count == 0 or f.presence < 0.5) continue;
+        s.face_submit_filters[kept].apply(&f.landmarks, f.timestamp_us, s.tracking_filter, jump);
+        s.face_submit_blend_filters[kept].apply(&f.blendshapes, f.timestamp_us, s.tracking_filter, 0);
+        s.face_submit_filters[kept].predict(&f.landmarks, s.tracking_filter);
         s.face_results[kept] = f;
         kept += 1;
     }
@@ -10395,6 +10428,90 @@ pub export fn goss_session_face_result_at(session: ?*Session, index: u32, out_re
     return .ok;
 }
 
+/// Sets the temporal filter every landmark stream runs through, for the
+/// built-in workers from their next frame and for host-submitted results at
+/// once. Every field is clamped into its envelope; a non-finite value is refused.
+pub export fn goss_session_set_tracking_filter(session: ?*Session, filter: ?*const TrackingFilter) Status {
+    const s = session orelse return .invalid_argument;
+    const f = filter orelse return .invalid_argument;
+    if (!f.finite()) return .invalid_argument;
+    s.tracking_filter = f.normalized();
+    if (s.face_tracking) |w| tracking.setFilter(w, s.tracking_filter);
+    if (s.hand_tracking) |w| tracking.hand_worker.setFilter(w, s.tracking_filter);
+    if (s.pose_tracking) |w| tracking.pose_worker.setFilter(w, s.tracking_filter);
+    return .ok;
+}
+
+/// The session's clock for the host-submitted streams: the newest submitted
+/// frame's timestamp, zero before any frame.
+fn sessionClockUs(s: *const Session) i64 {
+    return if (s.current) |cf| cf.desc.timestamp_us else 0;
+}
+
+/// The frame width the jump threshold scales by, in the pixels the landmarks
+/// are in; a session with no frame yet reads a common camera width.
+fn frameWidthOf(s: *const Session) f32 {
+    return if (s.current) |cf| @floatFromInt(cf.desc.width) else 1280.0;
+}
+
+fn lowestHandPresence(hands: *const hand.Result) f32 {
+    var lowest: f32 = 1;
+    for (hands.hands[0..@min(hands.hand_count, hand.max_hands)]) |h| lowest = @min(lowest, h.presence);
+    return lowest;
+}
+
+/// The hold a host-submitted stream is carried through when the host submits
+/// nothing: it opens on the first empty submission at the session clock and
+/// decays the presence from there. With no frame yet, or a clock that does not
+/// advance between two empty submissions, the hold ends and the subject clears.
+const SubmitHold = struct {
+    holding: bool = false,
+    lost_us: i64 = 0,
+    lost_presence: f32 = 0,
+
+    fn clear(h: *SubmitHold) void {
+        h.holding = false;
+    }
+
+    /// The presence the held subject reports now, or null once the hold ends.
+    fn step(h: *SubmitHold, s: *const Session, presence_now: f32) ?f32 {
+        const now = sessionClockUs(s);
+        if (now == 0) {
+            h.holding = false;
+            return null;
+        }
+        if (!h.holding) {
+            h.holding = true;
+            h.lost_us = now;
+            h.lost_presence = presence_now;
+        } else if (now <= h.lost_us) {
+            h.holding = false;
+            return null;
+        }
+        const presence = face.smoothing.heldPresence(h.lost_presence, h.lost_us, now, s.tracking_filter, 0.5) orelse {
+            h.holding = false;
+            return null;
+        };
+        return presence;
+    }
+
+    /// How far past the last real submission the held landmarks extrapolate.
+    fn ahead(h: *const SubmitHold, s: *const Session) f32 {
+        return face.smoothing.secondsBetween(h.lost_us, sessionClockUs(s)) + s.tracking_filter.prediction_ms / 1000.0;
+    }
+};
+
+/// The presence behind the lens's face: the host-submitted faces first, then
+/// the worker, then the host's own flag on a build with neither.
+fn faceConfidence(s: *Session, host_has_face: bool) f64 {
+    if (s.face_count > 0) return s.face_results[0].presence;
+    if (s.face_tracking) |worker| {
+        var result: face.Result = undefined;
+        if (tracking.readResult(worker, &result) and result.landmark_count == face.landmark_count) return result.presence;
+    }
+    return if (host_has_face) 1 else 0;
+}
+
 /// Reads the stable track id of the index-th face, an integer that stays with
 /// the same person across frames even as the submission order shuffles, so a
 /// host can keep an effect on one face in a crowd. The ids are refreshed each
@@ -10413,16 +10530,30 @@ pub export fn goss_session_face_track_id(session: ?*Session, index: u32, out_id:
 pub export fn goss_session_submit_bodies(session: ?*Session, bodies: ?[*]const pose.Result, count: u32) Status {
     const s = session orelse return .invalid_argument;
     if (count == 0) {
+        if (s.body_count > 0) {
+            if (s.body_hold.step(s, s.body_results[0].presence)) |presence| {
+                const ahead = s.body_hold.ahead(s);
+                for (s.body_results[0..s.body_count], 0..) |*br, i| {
+                    s.body_submit_filters[i].extrapolate(&br.landmarks, ahead);
+                    br.presence = presence;
+                }
+                return .ok;
+            }
+        }
         if (s.body_count != 0) emit(s, .body_lost, 0, s.body_count, 0);
         s.body_count = 0;
         return .ok;
     }
     const src = bodies orelse return .invalid_argument;
+    s.body_hold.clear();
+    const jump = face.smoothing.jumpFor(frameWidthOf(s));
     var kept: u32 = 0;
     var i: u32 = 0;
     while (i < count and kept < pose.max_bodies) : (i += 1) {
-        const b = src[i];
+        var b = src[i];
         if (b.landmark_count == 0 or b.presence < 0.5) continue;
+        s.body_submit_filters[kept].apply(&b.landmarks, b.timestamp_us, s.tracking_filter, jump);
+        s.body_submit_filters[kept].predict(&b.landmarks, s.tracking_filter);
         s.body_results[kept] = b;
         kept += 1;
     }
@@ -10442,11 +10573,21 @@ pub export fn goss_session_submit_hands(session: ?*Session, hands: ?*const hand.
     const s = session orelse return .invalid_argument;
     const src = hands orelse {
         if (s.has_submitted_hands and s.submitted_hands.hand_count != 0) {
+            if (s.hand_hold.step(s, lowestHandPresence(&s.submitted_hands))) |presence| {
+                const ahead = s.hand_hold.ahead(s);
+                for (s.submitted_hands.hands[0..s.submitted_hands.hand_count], 0..) |*h, i| {
+                    s.hand_submit_filters[i].extrapolate(&h.landmarks, ahead);
+                    h.presence = presence;
+                }
+                return .ok;
+            }
             emit(s, .hand_lost, 0, s.submitted_hands.hand_count, 0);
         }
         s.has_submitted_hands = false;
         return .ok;
     };
+    s.hand_hold.clear();
+    const jump = face.smoothing.jumpFor(frameWidthOf(s));
     var out: hand.Result = std.mem.zeroes(hand.Result);
     out.frame_serial = src.frame_serial;
     out.timestamp_us = src.timestamp_us;
@@ -10454,6 +10595,8 @@ pub export fn goss_session_submit_hands(session: ?*Session, hands: ?*const hand.
     for (src.hands[0..@min(src.hand_count, hand.max_hands)]) |h| {
         if (h.presence < 0.5) continue;
         out.hands[kept] = h;
+        s.hand_submit_filters[kept].apply(&out.hands[kept].landmarks, src.timestamp_us, s.tracking_filter, jump);
+        s.hand_submit_filters[kept].predict(&out.hands[kept].landmarks, s.tracking_filter);
         kept += 1;
     }
     out.hand_count = kept;
@@ -12099,9 +12242,13 @@ pub export fn goss_session_set_face_landmarks(session: ?*Session, points: ?[*]co
     }
     if (point_count != face.landmark_count) return .invalid_argument;
     const p = points orelse return .invalid_argument;
+    var flat: [face.landmark_count * 3]f32 = undefined;
+    @memcpy(&flat, p[0 .. face.landmark_count * 3]);
+    s.web_face_filter.apply(&flat, sessionClockUs(s), s.tracking_filter, face.smoothing.jumpFor(frameWidthOf(s)));
+    s.web_face_filter.predict(&flat, s.tracking_filter);
     var landmarks: [face.landmark_count]face.Landmark = undefined;
     for (&landmarks, 0..) |*landmark, at| {
-        landmark.* = .{ .x = p[at * 3], .y = p[at * 3 + 1], .z = p[at * 3 + 2] };
+        landmark.* = .{ .x = flat[at * 3], .y = flat[at * 3 + 1], .z = flat[at * 3 + 2] };
     }
     s.web_face_landmarks = landmarks;
     return .ok;
@@ -19059,6 +19206,9 @@ pub export fn goss_session_tick_lens(session: ?*Session, dt_us: u32, signals: ?*
     live_signals.camera_focus = s.cam_focus_pulse;
     live_signals.camera_exposure = s.cam_exposure_pulse;
     live_signals.flash_risk = s.flash_risk;
+    // How sure each tracker is of its subject: the presence behind the stream,
+    // decaying through a hold, so a lens fades an effect out as a face is lost.
+    live_signals.face_confidence = faceConfidence(s, sig.has_face);
     // Screen gestures ride the touch stream the host fed since the last tick;
     // the recognizer resolves them here so only completed gestures and the
     // pointer position reach the lens, never the raw touches.
@@ -19097,6 +19247,7 @@ pub export fn goss_session_tick_lens(session: ?*Session, dt_us: u32, signals: ?*
         const region = s.active_lens.?.manifest.region2d;
         const gestures = s.active_lens.?.manifest.gestures;
         for (hands.hands[0..@min(hands.hand_count, hand.max_hands)]) |*h| {
+            live_signals.hands_confidence = @max(live_signals.hands_confidence, h.presence);
             if (h.gesture != 0 and live_signals.hand_gesture == 0) {
                 live_signals.hand_gesture = h.gesture;
                 // A gesture is a one-tick pulse, so it is published on the edge: a
@@ -19130,6 +19281,7 @@ pub export fn goss_session_tick_lens(session: ?*Session, dt_us: u32, signals: ?*
     s.body_clock_us += @as(i64, dt_us);
     if (currentPose(s)) |body| {
         live_signals.body_present = true;
+        live_signals.body_confidence = body.presence;
         // Feet are present when an ankle or foot landmark stays visible, so a
         // shoe try-on lens reacts to feet in frame.
         for ([_]usize{ 27, 28, 31, 32 }) |li| {

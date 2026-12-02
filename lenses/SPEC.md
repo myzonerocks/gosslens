@@ -1346,7 +1346,18 @@ The `when` field is not a scripting language; it is one production from a
 small closed grammar, parsed once at load time into a typed expression tree
 (no runtime parsing, no `eval`):
 
-- Signal reads: `face.blendshape('name')`, `face.present`, `hands.present`,
+- Signal reads: `face.blendshape('name')`, `face.present`, `face.confidence`
+  (how sure the tracker is of the face, 0..1: the presence score behind the
+  stream, decaying through the engine's hold window after the face is lost, so
+  a lens fades an effect out rather than cutting it; zero with no face),
+  `face.emotion('name')` (a 0..1 score for one expression class blended from
+  the blendshapes that carry it: `happy` from the smile, `sad` from the frown
+  and raised inner brows, `surprised` from the open jaw, raised brows and wide
+  eyes, `angry` from lowered brows, pressed lips and a sneer, and `neutral` as
+  what remains when none shows; an unknown name is a compile error; a lost face
+  scores zero on every class), `hands.present`, `hands.confidence` (the highest
+  presence among the tracked hands, 0..1), `body.confidence` (the tracked
+  body's presence, 0..1),
   `hands.gesture('name')` (true while a tracked hand shows the named canned
   gesture: None, Closed_Fist, Open_Palm, Pointing_Up, Thumb_Down, Thumb_Up,
   Victory, ILoveYou, or a custom gesture the lens declares in `gestures`, see

@@ -1427,6 +1427,16 @@ export interface GossCameraControls {
   mirrorSavePolicy: number;
 }
 
+/// The temporal filter every landmark stream runs through; the defaults are the engine's.
+export interface GossTrackingFilter {
+  minCutoffHz: number;
+  beta: number;
+  derivativeCutoffHz: number;
+  predictionMs: number;
+  holdMs: number;
+  enabled: number;
+}
+
 export interface GossRecordingPolicy {
   maxDurationMs: number;
   minClipMs: number;
@@ -2344,6 +2354,18 @@ export class GossSession {
   /// zero clears the gate.
   setGeoAccuracy(maxAccuracyM: number): void {
     this.mod.ccall("goss_session_set_geo_accuracy", "number", ["number", "number"], [this.handle, maxAccuracyM]);
+  }
+
+  /// Tunes the temporal filter every landmark stream runs through: cutoff and beta,
+  /// prediction ahead of the tracked frame, the hold a lost subject is carried through, on/off.
+  setTrackingFilter(f: GossTrackingFilter): void {
+    const ptr = this.mod.ccall("goss_alloc", "number", ["number"], [24]) as number;
+    const w = ptr >> 2;
+    this.mod.HEAPF32[w] = f.minCutoffHz; this.mod.HEAPF32[w + 1] = f.beta;
+    this.mod.HEAPF32[w + 2] = f.derivativeCutoffHz; this.mod.HEAPF32[w + 3] = f.predictionMs;
+    this.mod.HEAPF32[w + 4] = f.holdMs; this.mod.HEAP32[w + 5] = f.enabled;
+    this.mod.ccall("goss_session_set_tracking_filter", "number", ["number", "number"], [this.handle, ptr]);
+    this.mod.ccall("goss_free", null, ["number", "number"], [ptr, 24]);
   }
 
   /// Sets the color and half-width (normalized units) the next stroke opens with.

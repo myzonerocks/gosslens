@@ -10,6 +10,7 @@ const bundle = @import("bundle");
 const runtime = @import("runtime");
 const detector = @import("detector");
 const sampler = @import("sampler");
+const smoothing = sampler.smoothing;
 const face = @import("face");
 const tracker = @import("tracker");
 const graph = @import("graph");
@@ -62,6 +63,17 @@ pub const Tracking = struct {
     slot: graph.ResultSlot(face.Result) = .{},
     published: std.atomic.Value(u64) = .init(0),
     serial: u64 = 0,
+
+    /// The host's filter contract, written under the mutex; the worker copies
+    /// it into active_params when it takes a frame, so the frame path reads a
+    /// value only its own thread touches.
+    filter_params: smoothing.Params = .{},
+    active_params: smoothing.Params = .{},
+    landmark_filter: smoothing.Stream(face.landmark_count * 3) = .{},
+    blendshape_filter: smoothing.Stream(face.blendshape_count) = .{},
+    /// The last tracked result, carried through a dropped frame by the hold.
+    held: face.Result = std.mem.zeroes(face.Result),
+    has_held: bool = false,
 
     thread: ?std.Thread = null,
 };
@@ -257,6 +269,7 @@ fn workerMain(tracking: *Tracking) void {
             if (tracking.stop) return;
             std.mem.swap(PendingFrame, &frame, &tracking.pending);
             tracking.pending.fresh = false;
+            tracking.active_params = tracking.filter_params;
         }
         processFrame(tracking, &frame);
     }
@@ -359,10 +372,50 @@ fn processFrame(tracking: *Tracking, frame: *const PendingFrame) void {
         @memset(&result.blendshapes, 0);
     }
 
+    filterResult(tracking, &result, @floatFromInt(frame.width));
     publish(tracking, result);
 }
 
+/// Runs the landmarks and blendshapes through the temporal filter, keeps the
+/// filtered result as the hold's reference, then extrapolates the published
+/// landmarks by the prediction the host asked for.
+fn filterResult(tracking: *Tracking, result: *face.Result, frame_width: f32) void {
+    const p = tracking.active_params;
+    tracking.landmark_filter.apply(&result.landmarks, result.timestamp_us, p, smoothing.jumpFor(frame_width));
+    tracking.blendshape_filter.apply(&result.blendshapes, result.timestamp_us, p, 0);
+    tracking.held = result.*;
+    tracking.has_held = true;
+    tracking.landmark_filter.predict(&result.landmarks, p);
+}
+
+/// Sets the filter the worker applies from its next frame on. Any thread.
+pub fn setFilter(tracking: *Tracking, params: smoothing.Params) void {
+    const io = tracking.io_state.io();
+    tracking.mutex.lockUncancelable(io);
+    defer tracking.mutex.unlock(io);
+    tracking.filter_params = params;
+}
+
+/// A frame with no face: inside the hold window the last tracked face is
+/// published on its extrapolated pose with a decaying presence, so a dropped
+/// detection does not blink the effect; past it the empty result goes out
+/// and the filter forgets the subject.
 fn publishEmpty(tracking: *Tracking, timestamp_us: i64) void {
+    const p = tracking.active_params;
+    if (tracking.has_held) {
+        if (smoothing.heldPresence(tracking.held.presence, tracking.held.timestamp_us, timestamp_us, p, tracker.presence_floor)) |presence| {
+            var held = tracking.held;
+            tracking.landmark_filter.extrapolate(&held.landmarks, smoothing.secondsBetween(tracking.held.timestamp_us, timestamp_us) + p.prediction_ms / 1000.0);
+            held.presence = presence;
+            held.frame_serial = tracking.serial + 1;
+            held.timestamp_us = timestamp_us;
+            publish(tracking, held);
+            return;
+        }
+        tracking.has_held = false;
+        tracking.landmark_filter.reset();
+        tracking.blendshape_filter.reset();
+    }
     var result: face.Result = undefined;
     result.frame_serial = tracking.serial + 1;
     result.timestamp_us = timestamp_us;

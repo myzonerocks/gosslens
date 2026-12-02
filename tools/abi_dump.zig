@@ -28,7 +28,7 @@ const header_names = [abi_types.len][]const u8{
     "goss_placement",      "goss_recording_config",   "goss_recording_report",
     "goss_screen_surface", "goss_shared_landmark",    "goss_text_entry",
     "goss_world_anchor",   "goss_world_light",        "goss_world_plane",
-    "goss_world_state",
+    "goss_world_state",    "goss_tracking_filter",
 };
 
 const abi_functions = abi.abi_functions;

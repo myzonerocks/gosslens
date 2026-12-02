@@ -50,6 +50,11 @@ pub const hand_worker = struct {
         _ = uv_stride;
     }
 
+    pub fn setFilter(tracking: *HandTracking, params: face.smoothing.Params) void {
+        _ = tracking;
+        _ = params;
+    }
+
     pub fn readResult(tracking: *HandTracking, out: *hand.Result) bool {
         _ = tracking;
         _ = out;
@@ -90,6 +95,11 @@ pub fn submitNv12(
     _ = y_stride;
     _ = uv;
     _ = uv_stride;
+}
+
+pub fn setFilter(tracking: *Tracking, params: face.smoothing.Params) void {
+    _ = tracking;
+    _ = params;
 }
 
 pub fn readResult(tracking: *Tracking, out: *face.Result) bool {
@@ -133,6 +143,11 @@ pub const pose_worker = struct {
         _ = y_stride;
         _ = uv;
         _ = uv_stride;
+    }
+
+    pub fn setFilter(tracking: *PoseTracking, params: face.smoothing.Params) void {
+        _ = tracking;
+        _ = params;
     }
 
     pub fn readResult(tracking: *PoseTracking, out: *pose.Result) bool {

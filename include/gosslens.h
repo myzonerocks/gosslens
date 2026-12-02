@@ -33,7 +33,7 @@ extern "C" {
 #endif
 
 #define GOSS_ABI_MAJOR 0u
-#define GOSS_ABI_MINOR 176u
+#define GOSS_ABI_MINOR 183u
 #define GOSS_ABI_VERSION ((GOSS_ABI_MAJOR << 16) | GOSS_ABI_MINOR)
 
 /* Any-thread. Compare the high 16 bits against GOSS_ABI_MAJOR. */
@@ -849,10 +849,10 @@ goss_status goss_session_submit_avatar_source_rgba(goss_session *session, const 
  * Reports GOSS_AGAIN until the worker has published its first result. */
 goss_status goss_session_face_result(goss_session *session, goss_face_result *out_result);
 
-/* Graph thread. Submits the faces tracked this frame for the multi-face
- * path. count past GOSS_FACE_MAX is clamped; zero clears the path back to
- * the single tracker. Faces below the tracked presence or with no
- * landmarks drop, so the count only holds real faces. */
+/* Graph thread. Submits the faces tracked this frame for the multi-face path,
+ * through the tracking filter. count past GOSS_FACE_MAX is clamped; zero clears
+ * the path once the filter's hold (with frames in flight) has carried the last
+ * faces through its window. Faint faces and ones with no landmarks drop. */
 goss_status goss_session_submit_faces(goss_session *session, const goss_face_result *faces, uint32_t count);
 
 /* Graph thread. Writes how many faces the last goss_session_submit_faces
@@ -871,16 +871,34 @@ goss_status goss_session_face_result_at(goss_session *session, uint32_t index, g
  * reaches the face count. */
 goss_status goss_session_face_track_id(goss_session *session, uint32_t index, uint32_t *out_id);
 
+/* The temporal filter every landmark stream (built-in workers and submitted
+ * faces, hands and bodies alike) runs through: a one-euro low-pass per
+ * coordinate whose cutoff rises with speed, a prediction ahead of the tracked
+ * frame, and a hold that decays a lost subject's presence. Layout: 24 bytes. */
+typedef struct goss_tracking_filter {
+  float min_cutoff_hz;        /* default 1.0 */
+  float beta;                 /* default 5.0 */
+  float derivative_cutoff_hz; /* default 1.0 */
+  float prediction_ms;        /* default 0, clamped to [0, 200] */
+  float hold_ms;              /* default 150, clamped to [0, 2000] */
+  uint32_t enabled;           /* default 1 */
+} goss_tracking_filter;
+
+/* Any thread. Sets the session's tracking filter; every field is clamped into
+ * its envelope and a non-finite value is GOSS_ERROR_INVALID_ARGUMENT. A
+ * session starts with the defaults above. */
+goss_status goss_session_set_tracking_filter(goss_session *session, const goss_tracking_filter *filter);
+
 /* Graph thread. Submits the bodies tracked this frame for the multi-person
- * path. count past GOSS_BODY_MAX is clamped; zero clears the path. Bodies
- * below the tracked presence or with no landmarks drop. */
+ * path, through the tracking filter. count past GOSS_BODY_MAX is clamped; zero
+ * clears the path once the filter's hold has carried the last bodies through.
+ * Bodies below the tracked presence or with no landmarks drop. */
 goss_status goss_session_submit_bodies(goss_session *session, const goss_pose_result *bodies, uint32_t count);
 
 /* Graph thread. Submits the hands tracked this frame from the host's own
- * tracker, so hand signals, gestures, and joints work with no built-in
- * worker; host-submitted hands win over the worker while set. Hands past
- * GOSS_HAND_MAX or below the presence threshold drop; NULL clears the path
- * back to the built-in worker. */
+ * tracker, through the tracking filter; they win over the worker while set.
+ * Hands past GOSS_HAND_MAX or below the presence threshold drop; NULL clears
+ * the path once the filter's hold has carried the last hands through. */
 goss_status goss_session_submit_hands(goss_session *session, const goss_hand_result *hands);
 
 /* Graph thread. Writes how many bodies the last goss_session_submit_bodies
@@ -1851,6 +1869,7 @@ _Static_assert(sizeof(goss_renderer_desc) == (sizeof(void *) == 8 ? 16 : 12), "g
 _Static_assert(sizeof(goss_frame_planes) == 32, "goss_frame_planes layout is frozen");
 _Static_assert(sizeof(goss_lens_signals) == 232, "goss_lens_signals layout is frozen");
 _Static_assert(sizeof(goss_camera_controls) == 56, "goss_camera_controls layout is frozen");
+_Static_assert(sizeof(goss_tracking_filter) == 24, "goss_tracking_filter layout is frozen");
 _Static_assert(sizeof(goss_recording_policy) == 40, "goss_recording_policy layout is frozen");
 _Static_assert(sizeof(goss_capture_ui) == 40, "goss_capture_ui layout is frozen");
 _Static_assert(offsetof(goss_lens_signals, world_tracking_state) == 8, "goss_lens_signals layout is frozen");

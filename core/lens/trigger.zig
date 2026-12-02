@@ -62,12 +62,16 @@ pub const SignalKind = enum {
     text_present,
     text_matches,
     text_changed,
+    face_confidence,
+    face_emotion,
+    hands_confidence,
+    body_confidence,
 };
 
 fn signalIsBoolean(kind: SignalKind) bool {
     return switch (kind) {
         .face_present, .hands_present, .tap, .audio_beat, .event, .voice_command, .geo_in_region, .geo_named_region, .camera_focus, .camera_exposure, .looking_at_camera, .head_nod, .head_shake, .hand_gesture, .hand_custom_gesture, .hand_pinch, .body_present, .foot_present, .pet_present, .body_jump, .body_wave, .body_dance, .device_in_volume, .hand_in_region, .touch_double_tap, .touch_long_press, .touch_swipe, .touch_drag, .text_present, .text_matches, .text_changed => true,
-        .face_blendshape, .world_tracking_state, .audio_level, .audio_beat_count, .flash_risk, .pet_expression, .timer, .param, .camera_zoom, .gaze_x, .gaze_y, .head_tilt, .bone_angle, .touch_pinch, .touch_rotate, .pointer_x, .pointer_y, .counter => false,
+        .face_blendshape, .world_tracking_state, .audio_level, .audio_beat_count, .flash_risk, .pet_expression, .timer, .param, .camera_zoom, .gaze_x, .gaze_y, .head_tilt, .bone_angle, .touch_pinch, .touch_rotate, .pointer_x, .pointer_y, .counter, .face_confidence, .face_emotion, .hands_confidence, .body_confidence => false,
     };
 }
 
@@ -85,6 +89,7 @@ fn swipeDirIndex(name: []const u8) ?u8 {
 pub const Signal = struct {
     kind: SignalKind,
     blendshape_index: u8 = 0,
+    emotion_index: u8 = 0,
     gesture_index: u8 = 0,
     bone_index: u8 = 0,
     swipe_dir: u8 = 0,
@@ -241,6 +246,12 @@ pub const Signals = struct {
     /// lens reads where a tap or drag landed with pointer.x and pointer.y.
     pointer_x: f64 = 0,
     pointer_y: f64 = 0,
+    /// How sure each tracker is of its subject this tick, the presence score
+    /// behind the stream (0..1), decaying through a hold after the subject is
+    /// lost, so a lens fades an effect out rather than cutting it.
+    face_confidence: f64 = 0,
+    hands_confidence: f64 = 0,
+    body_confidence: f64 = 0,
 };
 
 pub fn evaluate(node: *const Node, signals: Signals) bool {
@@ -363,6 +374,10 @@ fn readNumber(s: Signal, signals: Signals) f64 {
         .touch_rotate => signals.touch_rotate,
         .pointer_x => signals.pointer_x,
         .pointer_y => signals.pointer_y,
+        .face_confidence => signals.face_confidence,
+        .hands_confidence => signals.hands_confidence,
+        .body_confidence => signals.body_confidence,
+        .face_emotion => face.emotionScore(signals.blendshapes, s.emotion_index),
         else => unreachable,
     };
 }
@@ -716,6 +731,14 @@ const Parser = struct {
 
         if (std.mem.eql(u8, head, "face")) {
             if (std.mem.eql(u8, tail, "present")) return .{ .kind = .face_present };
+            if (std.mem.eql(u8, tail, "confidence")) return .{ .kind = .face_confidence };
+            if (std.mem.eql(u8, tail, "emotion")) {
+                const name = try self.parseCall();
+                const index = face.emotionIndex(name) orelse {
+                    return self.fail("unknown emotion '{s}'", .{name});
+                };
+                return .{ .kind = .face_emotion, .emotion_index = index };
+            }
             if (std.mem.eql(u8, tail, "blendshape")) {
                 const name = try self.parseCall();
                 const index = face.blendshapeIndex(name) orelse {
@@ -744,6 +767,12 @@ const Parser = struct {
         }
         if (std.mem.eql(u8, head, "hands") and std.mem.eql(u8, tail, "pinch")) {
             return .{ .kind = .hand_pinch };
+        }
+        if (std.mem.eql(u8, head, "hands") and std.mem.eql(u8, tail, "confidence")) {
+            return .{ .kind = .hands_confidence };
+        }
+        if (std.mem.eql(u8, head, "body") and std.mem.eql(u8, tail, "confidence")) {
+            return .{ .kind = .body_confidence };
         }
         if (std.mem.eql(u8, head, "world") and std.mem.eql(u8, tail, "tracking_state")) {
             return .{ .kind = .world_tracking_state };
@@ -986,6 +1015,32 @@ test "a bare boolean signal compiles and evaluates" {
     defer expr.deinit();
     try t.expect(evaluate(expr.root, .{ .tap = true }));
     try t.expect(!evaluate(expr.root, .{ .tap = false }));
+}
+
+test "confidence signals read the tracker presence behind each stream" {
+    var expr = try compileOk("face.confidence > 0.7 && hands.confidence > 0.5 && body.confidence < 0.9");
+    defer expr.deinit();
+    try t.expect(evaluate(expr.root, .{ .face_confidence = 0.9, .hands_confidence = 0.6, .body_confidence = 0.2 }));
+    try t.expect(!evaluate(expr.root, .{ .face_confidence = 0.6, .hands_confidence = 0.6, .body_confidence = 0.2 }));
+    try t.expect(!evaluate(expr.root, .{}));
+}
+
+test "face.emotion scores a class off the blendshapes and refuses an unknown one" {
+    var expr = try compileOk("face.emotion('happy') > 0.5");
+    defer expr.deinit();
+    var shapes: [face.blendshape_count]f32 = @splat(0);
+    try t.expect(!evaluate(expr.root, .{ .blendshapes = &shapes }));
+    shapes[face.blendshapeIndex("mouthSmileLeft").?] = 0.8;
+    shapes[face.blendshapeIndex("mouthSmileRight").?] = 0.8;
+    try t.expect(evaluate(expr.root, .{ .blendshapes = &shapes }));
+    try t.expect(!evaluate(expr.root, .{}));
+    var neutral = try compileOk("face.emotion('neutral') > 0.9");
+    defer neutral.deinit();
+    shapes = @splat(0);
+    try t.expect(evaluate(neutral.root, .{ .blendshapes = &shapes }));
+    const err = try compileFails("face.emotion('bored') > 0.5");
+    defer t.allocator.free(err.message);
+    try t.expect(std.mem.indexOf(u8, err.message, "unknown emotion") != null);
 }
 
 test "a blendshape comparison resolves the real model index" {

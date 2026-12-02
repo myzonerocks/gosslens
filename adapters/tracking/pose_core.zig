@@ -8,6 +8,8 @@ const bundle = @import("bundle");
 const runtime = @import("runtime");
 const detector = @import("detector");
 const sampler = @import("sampler");
+const smoothing = sampler.smoothing;
+pub const smoothing_params_type = smoothing.Params;
 const pose = @import("pose");
 const graph = @import("graph");
 
@@ -56,6 +58,12 @@ pub const Core = struct {
     /// The region the last frame settled on, which the next frame tracks from
     /// instead of detecting again.
     lock: ?sampler.Region = null,
+    /// The filter the next compute applies, written by the thread that calls compute.
+    filter_params: smoothing.Params = .{},
+    filter: smoothing.Stream(pose.landmark_count * 3) = .{},
+    /// The last tracked body, carried through an empty frame by the hold.
+    held: pose.Result = std.mem.zeroes(pose.Result),
+    has_held: bool = false,
     slot: graph.ResultSlot(pose.Result) = .{},
     /// Whether a result has ever been published. A u32 because wasm32 has no
     /// 64-bit atomic, and a flag is all a reader needs: the sequence-locked slot
@@ -214,6 +222,11 @@ pub const Core = struct {
             result.visibilities[at] = visibilities[at];
             result.presences[at] = presences[at];
         }
+        const p = core.filter_params;
+        core.filter.apply(&result.landmarks, timestamp_us, p, smoothing.jumpFor(@floatFromInt(image.width)));
+        core.held = result;
+        core.has_held = true;
+        core.filter.predict(&result.landmarks, p);
         core.publish(result);
     }
 
@@ -225,7 +238,24 @@ pub const Core = struct {
         return true;
     }
 
+    /// A frame with no body: inside the hold window the last body goes out on
+    /// its extrapolated pose with a decaying presence; past it the empty
+    /// result publishes and the filter forgets the subject.
     fn publishEmpty(core: *Core, timestamp_us: i64) void {
+        const p = core.filter_params;
+        if (core.has_held) {
+            if (smoothing.heldPresence(core.held.presence, core.held.timestamp_us, timestamp_us, p, presence_floor)) |presence| {
+                var held = core.held;
+                core.filter.extrapolate(&held.landmarks, smoothing.secondsBetween(core.held.timestamp_us, timestamp_us) + p.prediction_ms / 1000.0);
+                held.presence = presence;
+                held.frame_serial = core.serial + 1;
+                held.timestamp_us = timestamp_us;
+                core.publish(held);
+                return;
+            }
+            core.has_held = false;
+            core.filter.reset();
+        }
         var result = std.mem.zeroes(pose.Result);
         result.frame_serial = core.serial + 1;
         result.timestamp_us = timestamp_us;

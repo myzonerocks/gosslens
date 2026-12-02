@@ -98,6 +98,14 @@ reacts to a sign rather than to a face:
 | `text.matches('exit')` | whether the reading contains a phrase, lowered on both sides so the case a sign is painted in does not matter |
 | `text.changed` | whether what the frame says differs from last tick, so a lens acts on a change rather than on every frame of the same sign |
 
+And how sure the engine is of what it tracks, so an effect fades with its
+subject instead of cutting out on one dropped frame:
+
+| Signal | Reads |
+|---|---|
+| `face.confidence`, `hands.confidence`, `body.confidence` | the presence score behind each stream, 0..1, decaying through the engine's hold window after the subject is lost |
+| `face.emotion('happy')` | a 0..1 score for one expression class (neutral, happy, sad, surprised, angry) blended from the blendshapes that carry it |
+
 ## Coordinates and determinism
 
 Screen-space values are normalized `0..1` with the origin at the top-left. World

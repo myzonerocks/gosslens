@@ -32,6 +32,8 @@ pub const PoseTracking = struct {
     frame_ready: std.Io.Condition = .init,
     pending: PendingFrame = .{},
     stop: bool = false,
+    /// The host's filter, copied into the core under the mutex per frame.
+    filter_params: core_mod.smoothing_params_type = .{},
 
     thread: ?std.Thread = null,
 };
@@ -118,6 +120,14 @@ pub fn submitNv12(
 
 /// Reads the latest published result. False until the worker has produced its
 /// first one.
+/// Sets the filter the worker applies from its next frame on. Any thread.
+pub fn setFilter(tracking: *PoseTracking, params: core_mod.smoothing_params_type) void {
+    const io = tracking.io_state.io();
+    tracking.mutex.lockUncancelable(io);
+    defer tracking.mutex.unlock(io);
+    tracking.filter_params = params;
+}
+
 pub fn readResult(tracking: *PoseTracking, out: *pose.Result) bool {
     return tracking.core.readResult(out);
 }
@@ -140,6 +150,7 @@ fn workerMain(tracking: *PoseTracking) void {
             if (tracking.stop) return;
             std.mem.swap(PendingFrame, &frame, &tracking.pending);
             tracking.pending.fresh = false;
+            tracking.core.filter_params = tracking.filter_params;
         }
         tracking.core.compute(.{
             .width = frame.width,
