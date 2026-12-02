@@ -1,0 +1,26 @@
+{
+  "glf": "1.0",
+  "id": "goss.reference.grain-still",
+  "version": "1.0.0",
+  "display_name": "Still Grain",
+  "engine_compat": ">=0.5",
+  "capabilities": [],
+  "parameters": [],
+  "nodes": [
+    {
+      "id": "grain",
+      "type": "grain.pass",
+      "inputs": {
+        "frame": "camera"
+      },
+      "params": {},
+      "grain": {
+        "amount": 0.35,
+        "size": 2,
+        "seed": 7,
+        "animated": false
+      }
+    }
+  ],
+  "triggers": []
+}

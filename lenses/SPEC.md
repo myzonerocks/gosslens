@@ -485,6 +485,37 @@ correcting a lens vignette; a negative strength sinks them for a stylistic one.
 Strength 0 leaves the frame untouched. Like `grade.pass` it ships no asset and is
 always ready.
 
+An `"fxaa.pass"` node anti-aliases the frame: a five-tap luma edge test leaves
+flat pixels alone (below `threshold`, 0.01..0.5, default 0.0625, of contrast) and
+blends an edge pixel toward its neighbours along the edge's direction by
+`strength` (0..1, default 1), so a hard diagonal softens into a smooth one at the
+cost of one pass. It carries an optional `"fxaa": {"strength", "threshold"}`
+block and ships no asset.
+
+A `"grain.pass"` node adds film grain: a hash over pixel cells of `size` pixels
+(1..8, default 2) at `amount` (0..1, default 0.1), seeded by `seed` and, with
+`animated` true (the default), stepped once per frame off the lens clock so the
+grain crawls the way film does yet stays deterministic in time; weighted toward
+the midtones where silver grain reads strongest. It carries an optional
+`"grain": {"amount", "size", "seed", "animated"}` block.
+
+A `"flare.pass"` node adds a lens flare from the frame's own bright spots: pixels
+over the luma `threshold` (default 0.8) are mirrored through the frame centre as
+up to six `ghosts` (default 4), each tinted warm to cool and fading toward the
+edge, with a horizontal `streak` (0..1, default 0.5) smearing them sideways, all
+added at `intensity` (default 0.6). A frame with nothing over the threshold is
+untouched. It carries an optional `"flare": {"threshold", "intensity",
+"ghosts", "streak"}` block.
+
+A `"volume.pass"` node composites a procedural volume inside a rect: a fractal
+noise field drifting upward at `speed` and shaped by `mode` (`smoke`, the
+default, `fire`, or `fog`) is blended over the frame at `density` (0..1) in
+`color` (fire takes its own gradient), inside `x`, `y`, `w`, `h` (normalized,
+the whole frame by default), and the frame outside the rect is untouched. Time
+is the lens clock, so the same lens draws the same frame on every platform. It
+carries an optional `"volume": {"mode", "x", "y", "w", "h", "density",
+"speed", "color"}` block.
+
 A `"lowlight.pass"` node is a night-mode lift post-effect. It carries a
 `"lowlight": {"strength", "denoise"}` block: a shadow-weighted blur of each
 pixel's neighbourhood damps the noise that lives in dark regions by `denoise`

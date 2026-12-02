@@ -37,7 +37,7 @@ pub const EffectSlot = enum(u3) {
     blush = 5,
 };
 
-pub const NodeType = enum { beauty_face, beauty_reshape, beauty_lipstick, beauty_blusher, shader_pass, lut_pass, blend_pass, blur_pass, grade_pass, dehaze_pass, relight_pass, glare_pass, vignette_pass, lowlight_pass, undistort_pass, awb_pass, stabilize_pass, zoom_pass, dereflect_pass, harmonize_pass, inpaint_pass, rolling_pass, parallax_pass, bloom_pass, dof_pass, fog_pass, outline_pass, occluder_pass, cutout_pass, tint_pass, smooth_pass, retouch_pass, matte_refine, stylize_pass, edge_pass, warp_pass, reshape_bank, reshape_body, trail_pass, ssr_pass, env_pass, model_gltf, mesh_face, mesh_lashes, paint_face, draw_board, layout_composite, sprite_2d, text_2d, video_texture, meter_2d, matte_hair, face_swap, splat_cloud };
+pub const NodeType = enum { beauty_face, beauty_reshape, beauty_lipstick, beauty_blusher, shader_pass, lut_pass, blend_pass, blur_pass, grade_pass, dehaze_pass, relight_pass, glare_pass, vignette_pass, fxaa_pass, grain_pass, flare_pass, volume_pass, lowlight_pass, undistort_pass, awb_pass, stabilize_pass, zoom_pass, dereflect_pass, harmonize_pass, inpaint_pass, rolling_pass, parallax_pass, bloom_pass, dof_pass, fog_pass, outline_pass, occluder_pass, cutout_pass, tint_pass, smooth_pass, retouch_pass, matte_refine, stylize_pass, edge_pass, warp_pass, reshape_bank, reshape_body, trail_pass, ssr_pass, env_pass, model_gltf, mesh_face, mesh_lashes, paint_face, draw_board, layout_composite, sprite_2d, text_2d, video_texture, meter_2d, matte_hair, face_swap, splat_cloud };
 
 fn parseNodeType(type_str: []const u8) ?NodeType {
     if (std.mem.eql(u8, type_str, "beauty.face")) return .beauty_face;
@@ -57,6 +57,10 @@ fn parseNodeType(type_str: []const u8) ?NodeType {
     if (std.mem.eql(u8, type_str, "relight.pass")) return .relight_pass;
     if (std.mem.eql(u8, type_str, "glare.pass")) return .glare_pass;
     if (std.mem.eql(u8, type_str, "vignette.pass")) return .vignette_pass;
+    if (std.mem.eql(u8, type_str, "fxaa.pass")) return .fxaa_pass;
+    if (std.mem.eql(u8, type_str, "grain.pass")) return .grain_pass;
+    if (std.mem.eql(u8, type_str, "flare.pass")) return .flare_pass;
+    if (std.mem.eql(u8, type_str, "volume.pass")) return .volume_pass;
     if (std.mem.eql(u8, type_str, "lowlight.pass")) return .lowlight_pass;
     if (std.mem.eql(u8, type_str, "undistort.pass")) return .undistort_pass;
     if (std.mem.eql(u8, type_str, "awb.pass")) return .awb_pass;
@@ -131,7 +135,7 @@ fn paramSlotsFor(node_type: NodeType) []const ParamSlot {
         },
         .beauty_lipstick => &.{.{ .name = "blend", .effect = .lipstick }},
         .beauty_blusher => &.{.{ .name = "blend", .effect = .blush }},
-        .shader_pass, .lut_pass, .blend_pass, .blur_pass, .grade_pass, .dehaze_pass, .relight_pass, .glare_pass, .vignette_pass, .lowlight_pass, .undistort_pass, .awb_pass, .stabilize_pass, .zoom_pass, .dereflect_pass, .harmonize_pass, .inpaint_pass, .rolling_pass, .parallax_pass, .bloom_pass, .dof_pass, .fog_pass, .outline_pass, .occluder_pass, .cutout_pass, .tint_pass, .smooth_pass, .retouch_pass, .matte_refine, .matte_hair, .stylize_pass, .edge_pass, .warp_pass, .reshape_bank, .reshape_body, .trail_pass, .ssr_pass, .env_pass, .model_gltf, .mesh_face, .mesh_lashes, .paint_face, .face_swap, .draw_board, .layout_composite, .sprite_2d, .text_2d, .video_texture, .meter_2d, .splat_cloud => &.{},
+        .shader_pass, .lut_pass, .blend_pass, .blur_pass, .grade_pass, .dehaze_pass, .relight_pass, .glare_pass, .vignette_pass, .fxaa_pass, .grain_pass, .flare_pass, .volume_pass, .lowlight_pass, .undistort_pass, .awb_pass, .stabilize_pass, .zoom_pass, .dereflect_pass, .harmonize_pass, .inpaint_pass, .rolling_pass, .parallax_pass, .bloom_pass, .dof_pass, .fog_pass, .outline_pass, .occluder_pass, .cutout_pass, .tint_pass, .smooth_pass, .retouch_pass, .matte_refine, .matte_hair, .stylize_pass, .edge_pass, .warp_pass, .reshape_bank, .reshape_body, .trail_pass, .ssr_pass, .env_pass, .model_gltf, .mesh_face, .mesh_lashes, .paint_face, .face_swap, .draw_board, .layout_composite, .sprite_2d, .text_2d, .video_texture, .meter_2d, .splat_cloud => &.{},
     };
 }
 
@@ -215,6 +219,10 @@ const LensNode = struct {
     glare: ?manifest.GlareField = null,
     /// .vignette_pass only: the node's radial luma-gain.
     vignette: ?manifest.VignetteField = null,
+    fxaa: ?manifest.FxaaField = null,
+    grain: ?manifest.GrainField = null,
+    flare: ?manifest.FlareField = null,
+    volume_fx: ?manifest.VolumeField = null,
     /// .lowlight_pass only: the node's shadow lift and denoise.
     lowlight: ?manifest.LowLightField = null,
     /// .undistort_pass only: the node's correction strength.
@@ -579,6 +587,13 @@ pub const GlarePassNode = struct {
     threshold: f32,
 };
 
+/// One fxaa, grain, flare or volume pass node ready for the caller to draw, each
+/// carrying its manifest field whole since the draw reads every part of it.
+pub const FxaaPassNode = struct { graph_index: graph.NodeIndex, field: manifest.FxaaField };
+pub const GrainPassNode = struct { graph_index: graph.NodeIndex, field: manifest.GrainField };
+pub const FlarePassNode = struct { graph_index: graph.NodeIndex, field: manifest.FlareField };
+pub const VolumePassNode = struct { graph_index: graph.NodeIndex, field: manifest.VolumeField };
+
 /// One vignette.pass node ready for the caller to draw - its radial gain
 /// strength and the radius inside which the frame is untouched.
 pub const VignettePassNode = struct {
@@ -830,7 +845,7 @@ pub const EnvPassNode = struct {
     image_stem: ?[]const u8,
 };
 
-pub const PassKind = enum { shader, lut, blend, blur, grade, dehaze, relight, glare, vignette, lowlight, undistort, awb, stabilize, zoom, dereflect, harmonize, inpaint, rolling, parallax, bloom, dof, fog, outline, occluder, cutout, tint, smooth, retouch, matte, stylize, edge, warp, reshape, body_reshape, trail, ssr, env, model, mesh, lashes, paint, draw_board, sprite, hair_matte, face_swap, splat };
+pub const PassKind = enum { shader, lut, blend, blur, grade, dehaze, relight, glare, vignette, fxaa, grain, flare, volume, lowlight, undistort, awb, stabilize, zoom, dereflect, harmonize, inpaint, rolling, parallax, bloom, dof, fog, outline, occluder, cutout, tint, smooth, retouch, matte, stylize, edge, warp, reshape, body_reshape, trail, ssr, env, model, mesh, lashes, paint, draw_board, sprite, hair_matte, face_swap, splat };
 
 /// One matte.hair source node ready for the caller to draw - which graph node
 /// it is, and its guided-filter parameters packed for the refine pass (radius,
@@ -1092,6 +1107,36 @@ pub const Lens = struct {
             if (node.node_type != .glare_pass) continue;
             const gl = node.glare orelse manifest.GlareField{};
             try out.append(gpa, .{ .graph_index = node.graph_index, .strength = gl.strength, .threshold = gl.threshold });
+        }
+        return out.toOwnedSlice(gpa);
+    }
+
+    pub fn fxaaPassNodes(self: *const Lens, gpa: std.mem.Allocator, g: *graph.Graph) ![]FxaaPassNode {
+        return self.fieldPassNodes(FxaaPassNode, .fxaa_pass, "fxaa", gpa, g);
+    }
+
+    pub fn grainPassNodes(self: *const Lens, gpa: std.mem.Allocator, g: *graph.Graph) ![]GrainPassNode {
+        return self.fieldPassNodes(GrainPassNode, .grain_pass, "grain", gpa, g);
+    }
+
+    pub fn flarePassNodes(self: *const Lens, gpa: std.mem.Allocator, g: *graph.Graph) ![]FlarePassNode {
+        return self.fieldPassNodes(FlarePassNode, .flare_pass, "flare", gpa, g);
+    }
+
+    pub fn volumePassNodes(self: *const Lens, gpa: std.mem.Allocator, g: *graph.Graph) ![]VolumePassNode {
+        return self.fieldPassNodes(VolumePassNode, .volume_pass, "volume_fx", gpa, g);
+    }
+
+    /// Every node of one type this lens spliced, in execution order, carrying
+    /// the named manifest field (its default when the manifest left it out).
+    fn fieldPassNodes(self: *const Lens, comptime T: type, comptime node_type: NodeType, comptime field_name: []const u8, gpa: std.mem.Allocator, g: *graph.Graph) ![]T {
+        const order = try g.executionOrder();
+        var out: std.ArrayList(T) = .empty;
+        errdefer out.deinit(gpa);
+        for (order) |graph_index| {
+            const node = self.findNode(graph_index) orelse continue;
+            if (node.node_type != node_type) continue;
+            try out.append(gpa, .{ .graph_index = node.graph_index, .field = @field(node, field_name) orelse .{} });
         }
         return out.toOwnedSlice(gpa);
     }
@@ -1801,6 +1846,10 @@ pub const Lens = struct {
                 .relight_pass => .relight,
                 .glare_pass => .glare,
                 .vignette_pass => .vignette,
+                .fxaa_pass => .fxaa,
+                .grain_pass => .grain,
+                .flare_pass => .flare,
+                .volume_pass => .volume,
                 .lowlight_pass => .lowlight,
                 .undistort_pass => .undistort,
                 .awb_pass => .awb,
@@ -2234,6 +2283,10 @@ pub fn activate(gpa: std.mem.Allocator, g: *graph.Graph, camera_node: graph.Node
             .relight = if (node_type == .relight_pass) node.relight else null,
             .glare = if (node_type == .glare_pass) node.glare else null,
             .vignette = if (node_type == .vignette_pass) node.vignette else null,
+            .fxaa = if (node_type == .fxaa_pass) node.fxaa else null,
+            .grain = if (node_type == .grain_pass) node.grain else null,
+            .flare = if (node_type == .flare_pass) node.flare else null,
+            .volume_fx = if (node_type == .volume_pass) node.volume_fx else null,
             .lowlight = if (node_type == .lowlight_pass) node.lowlight else null,
             .undistort = if (node_type == .undistort_pass) node.undistort else null,
             .awb = if (node_type == .awb_pass) node.awb else null,

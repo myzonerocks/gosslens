@@ -1778,6 +1778,10 @@ pub const Session = struct {
     /// The radial gain (strength, radius) of each spliced vignette.pass node,
     /// resolved once at activation.
     vignette_params: graph.NodeMap([2]f32) = .empty,
+    fxaa_params: graph.NodeMap(manifest.FxaaField) = .empty,
+    grain_params: graph.NodeMap(manifest.GrainField) = .empty,
+    flare_params: graph.NodeMap(manifest.FlareField) = .empty,
+    volume_params: graph.NodeMap(manifest.VolumeField) = .empty,
     /// The lift and denoise (strength, denoise) of each spliced lowlight.pass
     /// node, resolved once at activation.
     lowlight_params: graph.NodeMap([2]f32) = .empty,
@@ -3223,6 +3227,10 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
             .relight => s.relight_params.contains(entry.graph_index),
             .glare => s.glare_params.contains(entry.graph_index),
             .vignette => s.vignette_params.contains(entry.graph_index),
+            .fxaa => s.fxaa_params.contains(entry.graph_index),
+            .grain => s.grain_params.contains(entry.graph_index),
+            .flare => s.flare_params.contains(entry.graph_index),
+            .volume => s.volume_params.contains(entry.graph_index),
             .lowlight => s.lowlight_params.contains(entry.graph_index),
             .undistort => s.undistort_params.contains(entry.graph_index),
             .awb => s.awb_params.contains(entry.graph_index),
@@ -3613,6 +3621,74 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                 r.tile = if (is_final) s.capture_tile else null;
                 if (output) |target| render.Renderer.setViewTarget(view_id, target, if (is_final) output_width else width, if (is_final) output_height else height) else render.Renderer.setViewTarget(view_id, null, output_width, output_height);
                 r.submitVignettePass(view_id, input_texture, vp[0], vp[1]);
+                if (output) |target| {
+                    input_texture = target.texture;
+                    if (!is_final) next_slot += 1;
+                }
+            },
+            .fxaa => {
+                const fp = s.fxaa_params.get(entry.graph_index) orelse continue;
+                drawn += 1;
+                const view_id = next_view_id;
+                next_view_id += 1;
+                const is_final = drawn == ready_count;
+                const output = if (is_final) finalTarget(e, s) else targets[next_slot % 2];
+                r.tile = if (is_final) s.capture_tile else null;
+                if (output) |target| render.Renderer.setViewTarget(view_id, target, if (is_final) output_width else width, if (is_final) output_height else height) else render.Renderer.setViewTarget(view_id, null, output_width, output_height);
+                r.submitFxaaPass(view_id, input_texture, fp.strength, fp.threshold, 1.0 / @as(f32, @floatFromInt(width)), 1.0 / @as(f32, @floatFromInt(height)));
+                if (output) |target| {
+                    input_texture = target.texture;
+                    if (!is_final) next_slot += 1;
+                }
+            },
+            .grain => {
+                const gp = s.grain_params.get(entry.graph_index) orelse continue;
+                // An animated grain steps its seed once per rendered frame, so the
+                // pattern changes every frame yet replays the same for the same sequence.
+                const frame_index: f32 = if (gp.animated) @floatFromInt(s.frames_rendered % 100_000) else 0;
+                drawn += 1;
+                const view_id = next_view_id;
+                next_view_id += 1;
+                const is_final = drawn == ready_count;
+                const output = if (is_final) finalTarget(e, s) else targets[next_slot % 2];
+                r.tile = if (is_final) s.capture_tile else null;
+                if (output) |target| render.Renderer.setViewTarget(view_id, target, if (is_final) output_width else width, if (is_final) output_height else height) else render.Renderer.setViewTarget(view_id, null, output_width, output_height);
+                r.submitGrainPass(view_id, input_texture, gp.amount, gp.size, gp.seed + frame_index);
+                if (output) |target| {
+                    input_texture = target.texture;
+                    if (!is_final) next_slot += 1;
+                }
+            },
+            .flare => {
+                const flp = s.flare_params.get(entry.graph_index) orelse continue;
+                const flare_u = [4]f32{ flp.threshold, flp.intensity, flp.ghosts, flp.streak };
+                drawn += 1;
+                const view_id = next_view_id;
+                next_view_id += 1;
+                const is_final = drawn == ready_count;
+                const output = if (is_final) finalTarget(e, s) else targets[next_slot % 2];
+                r.tile = if (is_final) s.capture_tile else null;
+                if (output) |target| render.Renderer.setViewTarget(view_id, target, if (is_final) output_width else width, if (is_final) output_height else height) else render.Renderer.setViewTarget(view_id, null, output_width, output_height);
+                r.submitFlarePass(view_id, input_texture, &flare_u);
+                if (output) |target| {
+                    input_texture = target.texture;
+                    if (!is_final) next_slot += 1;
+                }
+            },
+            .volume => {
+                const vol = s.volume_params.get(entry.graph_index) orelse continue;
+                const seconds: f32 = @as(f32, @floatFromInt(if (s.active_lens) |*lens| lens.elapsedUs() else 0)) / 1_000_000.0;
+                const vol_rect = [4]f32{ vol.x, vol.y, vol.w, vol.h };
+                const vol_u = [4]f32{ vol.density, vol.speed, seconds, @floatFromInt(@backingInt(vol.mode)) };
+                const vol_c = [4]f32{ vol.color[0], vol.color[1], vol.color[2], 1 };
+                drawn += 1;
+                const view_id = next_view_id;
+                next_view_id += 1;
+                const is_final = drawn == ready_count;
+                const output = if (is_final) finalTarget(e, s) else targets[next_slot % 2];
+                r.tile = if (is_final) s.capture_tile else null;
+                if (output) |target| render.Renderer.setViewTarget(view_id, target, if (is_final) output_width else width, if (is_final) output_height else height) else render.Renderer.setViewTarget(view_id, null, output_width, output_height);
+                r.submitVolumePass(view_id, input_texture, &vol_rect, &vol_u, &vol_c);
                 if (output) |target| {
                     input_texture = target.texture;
                     if (!is_final) next_slot += 1;
@@ -5626,6 +5702,10 @@ pub fn destroySession(session: *Session) void {
     session.relight_params.deinit(session.engine.gpa);
     session.glare_params.deinit(session.engine.gpa);
     session.vignette_params.deinit(session.engine.gpa);
+    session.fxaa_params.deinit(session.engine.gpa);
+    session.grain_params.deinit(session.engine.gpa);
+    session.flare_params.deinit(session.engine.gpa);
+    session.volume_params.deinit(session.engine.gpa);
     session.lowlight_params.deinit(session.engine.gpa);
     session.undistort_params.deinit(session.engine.gpa);
     session.awb_params.deinit(session.engine.gpa);
@@ -12866,6 +12946,10 @@ fn destroyBlendState(session: *Session) void {
     session.relight_params.clearRetainingCapacity();
     session.glare_params.clearRetainingCapacity();
     session.vignette_params.clearRetainingCapacity();
+    session.fxaa_params.clearRetainingCapacity();
+    session.grain_params.clearRetainingCapacity();
+    session.flare_params.clearRetainingCapacity();
+    session.volume_params.clearRetainingCapacity();
     session.lowlight_params.clearRetainingCapacity();
     session.undistort_params.clearRetainingCapacity();
     session.awb_params.clearRetainingCapacity();
@@ -14077,6 +14161,24 @@ fn createVignetteParams(session: *Session, gpa: std.mem.Allocator) !void {
     for (nodes) |n| {
         session.vignette_params.put(gpa, n.graph_index, .{ n.strength, n.radius }) catch noteOom(session, n.graph_index);
     }
+}
+
+/// Resolves the fxaa, grain, flare and volume passes' fields into their
+/// session maps once at activation - the same shape as createVignetteParams.
+fn createFieldPassParams(session: *Session, gpa: std.mem.Allocator) !void {
+    const lens = if (session.active_lens) |*l| l else return;
+    const fx = try lens.fxaaPassNodes(gpa, &session.lens_graph);
+    defer gpa.free(fx);
+    for (fx) |n| session.fxaa_params.put(gpa, n.graph_index, n.field) catch noteOom(session, n.graph_index);
+    const gr = try lens.grainPassNodes(gpa, &session.lens_graph);
+    defer gpa.free(gr);
+    for (gr) |n| session.grain_params.put(gpa, n.graph_index, n.field) catch noteOom(session, n.graph_index);
+    const fl = try lens.flarePassNodes(gpa, &session.lens_graph);
+    defer gpa.free(fl);
+    for (fl) |n| session.flare_params.put(gpa, n.graph_index, n.field) catch noteOom(session, n.graph_index);
+    const vo = try lens.volumePassNodes(gpa, &session.lens_graph);
+    defer gpa.free(vo);
+    for (vo) |n| session.volume_params.put(gpa, n.graph_index, n.field) catch noteOom(session, n.graph_index);
 }
 
 /// Resolves every spliced lowlight.pass node's lift and denoise into
@@ -18304,6 +18406,7 @@ fn createLensResources(session: *Session, gpa: std.mem.Allocator, bundle_path: [
     try createRelightParams(session, gpa);
     try createGlareParams(session, gpa);
     try createVignetteParams(session, gpa);
+    try createFieldPassParams(session, gpa);
     try createLowLightParams(session, gpa);
     try createUndistortParams(session, gpa);
     try createAwbParams(session, gpa);

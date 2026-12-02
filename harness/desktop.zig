@@ -491,14 +491,12 @@ pub fn main(init_args: std.process.Init) !u8 {
                 _ = c.bgfx_set_transform(&math.Mat4.identity.cols, 1);
                 c.bgfx_set_transient_vertex_buffer(0, &chain_tvb, 0, 4);
                 c.bgfx_set_transient_index_buffer(&chain_tib, 0, 6);
-                // chain_target.texture is render.zig's own @cImport'd
-                // handle type - structurally identical to this file's,
-                // but a distinct Zig type since each @cImport is its own
-                // namespace. Same bgfx.h layout (one uint16_t), so a
-                // bitcast is exact, not a reinterpretation of anything.
-                c.bgfx_set_texture(0, scene.sampler_uniform, @bitCast(chain_target.texture), std.math.maxInt(u32));
+                // chain_target.texture is render.zig's own @cImport'd handle
+                // type, a distinct Zig type per @cImport over the same one
+                // uint16_t bgfx.h layout, so the handle is rebuilt field by field.
+                c.bgfx_set_texture(0, scene.sampler_uniform, .{ .idx = chain_target.texture.idx }, std.math.maxInt(u32));
                 c.bgfx_set_state(c.BGFX_STATE_WRITE_RGB | c.BGFX_STATE_WRITE_A, 0);
-                c.bgfx_submit(tint_view, @bitCast(shader_program), 0, c.BGFX_DISCARD_ALL);
+                c.bgfx_submit(tint_view, .{ .idx = shader_program.idx }, 0, c.BGFX_DISCARD_ALL);
             }
         }
 
@@ -530,10 +528,10 @@ pub fn main(init_args: std.process.Init) !u8 {
                 // Input on unit 0 (the same offscreen capture the tint
                 // pass already reads), the solid-magenta "LUT" on
                 // unit 1 - submitLutPass's own binding layout.
-                c.bgfx_set_texture(0, scene.sampler_uniform, @bitCast(chain_target.texture), std.math.maxInt(u32));
-                c.bgfx_set_texture(1, lut_sampler_uniform, @bitCast(lut_texture), std.math.maxInt(u32));
+                c.bgfx_set_texture(0, scene.sampler_uniform, .{ .idx = chain_target.texture.idx }, std.math.maxInt(u32));
+                c.bgfx_set_texture(1, lut_sampler_uniform, .{ .idx = lut_texture.idx }, std.math.maxInt(u32));
                 c.bgfx_set_state(c.BGFX_STATE_WRITE_RGB | c.BGFX_STATE_WRITE_A, 0);
-                c.bgfx_submit(lut_view, @bitCast(lut_program), 0, c.BGFX_DISCARD_ALL);
+                c.bgfx_submit(lut_view, .{ .idx = lut_program.idx }, 0, c.BGFX_DISCARD_ALL);
             }
         }
 
@@ -564,11 +562,11 @@ pub fn main(init_args: std.process.Init) !u8 {
                 // Input on unit 0 (ignored, since mask=0), solid-cyan
                 // background on unit 1, all-zero mask on unit 2 -
                 // submitBlendPass's own binding layout.
-                c.bgfx_set_texture(0, scene.sampler_uniform, @bitCast(chain_target.texture), std.math.maxInt(u32));
-                c.bgfx_set_texture(1, blend_background_uniform, @bitCast(blend_background_texture), std.math.maxInt(u32));
-                c.bgfx_set_texture(2, blend_mask_uniform, @bitCast(blend_mask_texture), std.math.maxInt(u32));
+                c.bgfx_set_texture(0, scene.sampler_uniform, .{ .idx = chain_target.texture.idx }, std.math.maxInt(u32));
+                c.bgfx_set_texture(1, blend_background_uniform, .{ .idx = blend_background_texture.idx }, std.math.maxInt(u32));
+                c.bgfx_set_texture(2, blend_mask_uniform, .{ .idx = blend_mask_texture.idx }, std.math.maxInt(u32));
                 c.bgfx_set_state(c.BGFX_STATE_WRITE_RGB | c.BGFX_STATE_WRITE_A, 0);
-                c.bgfx_submit(blend_view, @bitCast(blend_program), 0, c.BGFX_DISCARD_ALL);
+                c.bgfx_submit(blend_view, .{ .idx = blend_program.idx }, 0, c.BGFX_DISCARD_ALL);
             }
         }
 

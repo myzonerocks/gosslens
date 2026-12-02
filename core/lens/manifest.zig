@@ -339,6 +339,49 @@ pub const VignetteField = struct {
     radius: f32 = 0.5,
 };
 
+/// An fxaa.pass node's anti-aliasing: `strength` (0..1) how far an edge pixel
+/// blends toward its neighbours along the edge, `threshold` the luma contrast
+/// below which a pixel is left alone.
+pub const FxaaField = struct {
+    strength: f32 = 1,
+    threshold: f32 = 0.0625,
+};
+
+/// A grain.pass node's film grain: `amount` (0..1), the grain `size` in pixels
+/// (1..8), the hash `seed`, and whether the grain changes every frame.
+pub const GrainField = struct {
+    amount: f32 = 0.1,
+    size: f32 = 2,
+    seed: f32 = 1,
+    animated: bool = true,
+};
+
+/// A flare.pass node's lens flare: the luma `threshold` a spot must pass, the
+/// `intensity` of the ghosts, how many `ghosts` (0..6) mirror through the
+/// centre, and the `streak` strength of the horizontal smear.
+pub const FlareField = struct {
+    threshold: f32 = 0.8,
+    intensity: f32 = 0.6,
+    ghosts: f32 = 4,
+    streak: f32 = 0.5,
+};
+
+pub const VolumeMode = enum(u8) { smoke, fire, fog };
+
+/// A volume.pass node's procedural volume inside a rect: the `mode`, the rect
+/// in normalized frame coordinates, the `density` (0..1), the drift `speed`,
+/// and the `color` smoke and fog take.
+pub const VolumeField = struct {
+    mode: VolumeMode = .smoke,
+    x: f32 = 0,
+    y: f32 = 0,
+    w: f32 = 1,
+    h: f32 = 1,
+    density: f32 = 0.8,
+    speed: f32 = 0.3,
+    color: [3]f32 = .{ 0.8, 0.8, 0.8 },
+};
+
 pub const LowLightField = struct {
     /// A lowlight.pass node's night lift: `strength` (0..1) raises the shadows
     /// with a gamma curve while holding the highlights, and `denoise` (0..1)
@@ -1461,6 +1504,10 @@ pub const Node = struct {
     glare: ?GlareField = null,
     /// Set only on a vignette.pass node: its radial luma-gain.
     vignette: ?VignetteField = null,
+    fxaa: ?FxaaField = null,
+    grain: ?GrainField = null,
+    flare: ?FlareField = null,
+    volume_fx: ?VolumeField = null,
     /// Set only on a lowlight.pass node: its shadow lift and denoise.
     lowlight: ?LowLightField = null,
     /// Set only on an undistort.pass node: its correction strength.
@@ -2593,6 +2640,103 @@ fn parseNodes(arena: std.mem.Allocator, diags: *Diagnostics, path: *PathStack, a
                 vignette_field = field;
             }
             path.pop(vmark);
+        }
+        var fxaa_field: ?FxaaField = null;
+        if (getField(object, "fxaa")) |fv| {
+            const fmark = path.push("fxaa");
+            if (!std.mem.eql(u8, node_type, "fxaa.pass")) {
+                try diags.add(path.slice(), "fxaa is an fxaa.pass field, found it on '{s}'", .{node_type});
+            } else if (fv != .object) {
+                try diags.add(path.slice(), "fxaa must be an object", .{});
+            } else {
+                var field: FxaaField = .{};
+                try rejectUnknownKeys(diags, path, "fxaa", fv.object, &.{ "strength", "threshold" });
+                if (getField(fv.object, "strength")) |v| field.strength = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.strength)), 0, 1);
+                if (getField(fv.object, "threshold")) |v| field.threshold = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.threshold)), 0.01, 0.5);
+                fxaa_field = field;
+            }
+            path.pop(fmark);
+        } else if (std.mem.eql(u8, node_type, "fxaa.pass")) {
+            fxaa_field = .{};
+        }
+        var grain_field: ?GrainField = null;
+        if (getField(object, "grain")) |gv2| {
+            const gmark = path.push("grain");
+            if (!std.mem.eql(u8, node_type, "grain.pass")) {
+                try diags.add(path.slice(), "grain is a grain.pass field, found it on '{s}'", .{node_type});
+            } else if (gv2 != .object) {
+                try diags.add(path.slice(), "grain must be an object", .{});
+            } else {
+                var field: GrainField = .{};
+                try rejectUnknownKeys(diags, path, "grain", gv2.object, &.{ "amount", "animated", "seed", "size" });
+                if (getField(gv2.object, "amount")) |v| field.amount = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.amount)), 0, 1);
+                if (getField(gv2.object, "size")) |v| field.size = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.size)), 1, 8);
+                if (getField(gv2.object, "seed")) |v| field.seed = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.seed)), 0, 1e6);
+                if (getField(gv2.object, "animated")) |v| {
+                    if (v == .bool) field.animated = v.bool else try diags.add(path.slice(), "grain animated must be a boolean", .{});
+                }
+                grain_field = field;
+            }
+            path.pop(gmark);
+        } else if (std.mem.eql(u8, node_type, "grain.pass")) {
+            grain_field = .{};
+        }
+        var flare_field: ?FlareField = null;
+        if (getField(object, "flare")) |flv| {
+            const fmark = path.push("flare");
+            if (!std.mem.eql(u8, node_type, "flare.pass")) {
+                try diags.add(path.slice(), "flare is a flare.pass field, found it on '{s}'", .{node_type});
+            } else if (flv != .object) {
+                try diags.add(path.slice(), "flare must be an object", .{});
+            } else {
+                var field: FlareField = .{};
+                try rejectUnknownKeys(diags, path, "flare", flv.object, &.{ "ghosts", "intensity", "streak", "threshold" });
+                if (getField(flv.object, "threshold")) |v| field.threshold = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.threshold)), 0, 1);
+                if (getField(flv.object, "intensity")) |v| field.intensity = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.intensity)), 0, 4);
+                if (getField(flv.object, "ghosts")) |v| field.ghosts = @trunc(std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.ghosts)), 0, 6));
+                if (getField(flv.object, "streak")) |v| field.streak = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.streak)), 0, 1);
+                flare_field = field;
+            }
+            path.pop(fmark);
+        } else if (std.mem.eql(u8, node_type, "flare.pass")) {
+            flare_field = .{};
+        }
+        var volume_fx_field: ?VolumeField = null;
+        if (getField(object, "volume")) |vfv| {
+            const vmark2 = path.push("volume");
+            if (!std.mem.eql(u8, node_type, "volume.pass")) {
+                try diags.add(path.slice(), "volume is a volume.pass field, found it on '{s}'", .{node_type});
+            } else if (vfv != .object) {
+                try diags.add(path.slice(), "volume must be an object", .{});
+            } else {
+                var field: VolumeField = .{};
+                try rejectUnknownKeys(diags, path, "volume", vfv.object, &.{ "color", "density", "h", "mode", "speed", "w", "x", "y" });
+                if (getField(vfv.object, "mode")) |v| {
+                    if (try expectString(diags, path, v)) |name| {
+                        if (std.mem.eql(u8, name, "smoke")) {
+                            field.mode = .smoke;
+                        } else if (std.mem.eql(u8, name, "fire")) {
+                            field.mode = .fire;
+                        } else if (std.mem.eql(u8, name, "fog")) {
+                            field.mode = .fog;
+                        } else try diags.add(path.slice(), "volume mode must be smoke, fire, or fog", .{});
+                    }
+                }
+                if (getField(vfv.object, "x")) |v| field.x = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.x)), 0, 1);
+                if (getField(vfv.object, "y")) |v| field.y = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.y)), 0, 1);
+                if (getField(vfv.object, "w")) |v| field.w = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.w)), 0.01, 1);
+                if (getField(vfv.object, "h")) |v| field.h = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.h)), 0.01, 1);
+                if (getField(vfv.object, "density")) |v| field.density = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.density)), 0, 1);
+                if (getField(vfv.object, "speed")) |v| field.speed = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.speed)), 0, 10);
+                if (getField(vfv.object, "color")) |cv2| {
+                    if (!readVec3(cv2, &field.color)) try diags.add(path.slice(), "volume color must be three numbers", .{});
+                    for (&field.color) |*ch| ch.* = std.math.clamp(ch.*, 0, 1);
+                }
+                volume_fx_field = field;
+            }
+            path.pop(vmark2);
+        } else if (std.mem.eql(u8, node_type, "volume.pass")) {
+            volume_fx_field = .{};
         }
         var lowlight_field: ?LowLightField = null;
         if (getField(object, "lowlight")) |lv| {
@@ -4311,6 +4455,10 @@ fn parseNodes(arena: std.mem.Allocator, diags: *Diagnostics, path: *PathStack, a
             .relight = relight_field,
             .glare = glare_field,
             .vignette = vignette_field,
+            .fxaa = fxaa_field,
+            .grain = grain_field,
+            .flare = flare_field,
+            .volume_fx = volume_fx_field,
             .lowlight = lowlight_field,
             .undistort = undistort_field,
             .awb = awb_field,

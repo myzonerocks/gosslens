@@ -568,6 +568,41 @@ pub const Renderer = struct {
         _ = radius;
     }
 
+    pub fn submitFxaaPass(r: *Renderer, view_id: u16, input_texture: TextureHandle, strength: f32, threshold: f32, texel_w: f32, texel_h: f32) void {
+        _ = r;
+        _ = view_id;
+        _ = input_texture;
+        _ = strength;
+        _ = threshold;
+        _ = texel_w;
+        _ = texel_h;
+    }
+
+    pub fn submitGrainPass(r: *Renderer, view_id: u16, input_texture: TextureHandle, amount: f32, size: f32, seed: f32) void {
+        _ = r;
+        _ = view_id;
+        _ = input_texture;
+        _ = amount;
+        _ = size;
+        _ = seed;
+    }
+
+    pub fn submitFlarePass(r: *Renderer, view_id: u16, input_texture: TextureHandle, params: *const [4]f32) void {
+        _ = r;
+        _ = view_id;
+        _ = input_texture;
+        _ = params;
+    }
+
+    pub fn submitVolumePass(r: *Renderer, view_id: u16, input_texture: TextureHandle, rect: *const [4]f32, params: *const [4]f32, color: *const [4]f32) void {
+        _ = r;
+        _ = view_id;
+        _ = input_texture;
+        _ = rect;
+        _ = params;
+        _ = color;
+    }
+
     pub fn submitLowLightPass(r: *Renderer, view_id: u16, input_texture: TextureHandle, strength: f32, denoise: f32, texel_w: f32, texel_h: f32) void {
         _ = r;
         _ = view_id;

@@ -221,6 +221,16 @@ pub const Renderer = struct {
     glare_params_uniform: c.bgfx_uniform_handle_t,
     vignette_program: c.bgfx_program_handle_t,
     vignette_params_uniform: c.bgfx_uniform_handle_t,
+    fxaa_program: c.bgfx_program_handle_t,
+    fxaa_params_uniform: c.bgfx_uniform_handle_t,
+    grain_program: c.bgfx_program_handle_t,
+    grain_params_uniform: c.bgfx_uniform_handle_t,
+    flare_program: c.bgfx_program_handle_t,
+    flare_params_uniform: c.bgfx_uniform_handle_t,
+    volume_program: c.bgfx_program_handle_t,
+    volume_rect_uniform: c.bgfx_uniform_handle_t,
+    volume_params_uniform: c.bgfx_uniform_handle_t,
+    volume_color_uniform: c.bgfx_uniform_handle_t,
     lowlight_program: c.bgfx_program_handle_t,
     lowlight_params_uniform: c.bgfx_uniform_handle_t,
     undistort_program: c.bgfx_program_handle_t,
@@ -547,6 +557,10 @@ pub const Renderer = struct {
         const relight_program = try loadRelightProgram();
         const glare_program = try loadGlareProgram();
         const vignette_program = try loadVignetteProgram();
+        const fxaa_program = try loadPassProgram("fs_fxaa_pass");
+        const grain_program = try loadPassProgram("fs_grain_pass");
+        const flare_program = try loadPassProgram("fs_flare_pass");
+        const volume_program = try loadPassProgram("fs_volume_pass");
         const lowlight_program = try loadLowLightProgram();
         const undistort_program = try loadUndistortProgram();
         const awb_program = try loadAwbProgram();
@@ -677,6 +691,16 @@ pub const Renderer = struct {
             .glare_params_uniform = c.bgfx_create_uniform("u_glare", c.BGFX_UNIFORM_TYPE_VEC4, 1),
             .vignette_program = vignette_program,
             .vignette_params_uniform = c.bgfx_create_uniform("u_vignette", c.BGFX_UNIFORM_TYPE_VEC4, 1),
+            .fxaa_program = fxaa_program,
+            .fxaa_params_uniform = c.bgfx_create_uniform("u_fxaa", c.BGFX_UNIFORM_TYPE_VEC4, 1),
+            .grain_program = grain_program,
+            .grain_params_uniform = c.bgfx_create_uniform("u_grain", c.BGFX_UNIFORM_TYPE_VEC4, 1),
+            .flare_program = flare_program,
+            .flare_params_uniform = c.bgfx_create_uniform("u_flare", c.BGFX_UNIFORM_TYPE_VEC4, 1),
+            .volume_program = volume_program,
+            .volume_rect_uniform = c.bgfx_create_uniform("u_volume", c.BGFX_UNIFORM_TYPE_VEC4, 1),
+            .volume_params_uniform = c.bgfx_create_uniform("u_volumeB", c.BGFX_UNIFORM_TYPE_VEC4, 1),
+            .volume_color_uniform = c.bgfx_create_uniform("u_volumeC", c.BGFX_UNIFORM_TYPE_VEC4, 1),
             .lowlight_program = lowlight_program,
             .lowlight_params_uniform = c.bgfx_create_uniform("u_lowlight", c.BGFX_UNIFORM_TYPE_VEC4, 1),
             .undistort_program = undistort_program,
@@ -1096,6 +1120,18 @@ pub const Renderer = struct {
             c.BGFX_RENDERER_TYPE_VULKAN => loadProgram(blobs.vs_lens_pass_spirv, blobs.fs_glare_pass_spirv),
             c.BGFX_RENDERER_TYPE_OPENGLES => loadProgram(blobs.vs_lens_pass_essl, blobs.fs_glare_pass_essl),
             c.BGFX_RENDERER_TYPE_WEBGPU => loadProgram(blobs.vs_lens_pass_wgsl, blobs.fs_glare_pass_wgsl),
+            else => error.RendererUnsupported,
+        };
+    }
+
+    /// A full-screen pass program over the shared lens-pass vertex stage, by the
+    /// fragment shader's blob name, for the passes that carry one fixed program.
+    fn loadPassProgram(comptime fs_name: []const u8) !c.bgfx_program_handle_t {
+        return switch (c.bgfx_get_renderer_type()) {
+            c.BGFX_RENDERER_TYPE_METAL => loadProgram(blobs.vs_lens_pass_metal, @field(blobs, fs_name ++ "_metal")),
+            c.BGFX_RENDERER_TYPE_VULKAN => loadProgram(blobs.vs_lens_pass_spirv, @field(blobs, fs_name ++ "_spirv")),
+            c.BGFX_RENDERER_TYPE_OPENGLES => loadProgram(blobs.vs_lens_pass_essl, @field(blobs, fs_name ++ "_essl")),
+            c.BGFX_RENDERER_TYPE_WEBGPU => loadProgram(blobs.vs_lens_pass_wgsl, @field(blobs, fs_name ++ "_wgsl")),
             else => error.RendererUnsupported,
         };
     }
@@ -1663,6 +1699,16 @@ pub const Renderer = struct {
         c.bgfx_destroy_uniform(r.glare_params_uniform);
         c.bgfx_destroy_program(r.vignette_program);
         c.bgfx_destroy_uniform(r.vignette_params_uniform);
+        c.bgfx_destroy_program(r.fxaa_program);
+        c.bgfx_destroy_uniform(r.fxaa_params_uniform);
+        c.bgfx_destroy_program(r.grain_program);
+        c.bgfx_destroy_uniform(r.grain_params_uniform);
+        c.bgfx_destroy_program(r.flare_program);
+        c.bgfx_destroy_uniform(r.flare_params_uniform);
+        c.bgfx_destroy_program(r.volume_program);
+        c.bgfx_destroy_uniform(r.volume_rect_uniform);
+        c.bgfx_destroy_uniform(r.volume_params_uniform);
+        c.bgfx_destroy_uniform(r.volume_color_uniform);
         c.bgfx_destroy_program(r.lowlight_program);
         c.bgfx_destroy_uniform(r.lowlight_params_uniform);
         c.bgfx_destroy_program(r.undistort_program);
@@ -2706,6 +2752,54 @@ pub const Renderer = struct {
         c.bgfx_set_uniform(r.glare_params_uniform, &params, 1);
         c.bgfx_set_state(c.BGFX_STATE_WRITE_RGB | c.BGFX_STATE_WRITE_A, 0);
         c.bgfx_submit(view_id, r.glare_program, 0, c.BGFX_DISCARD_ALL);
+    }
+
+    /// Draws one fxaa.pass node: the frame on unit 0 and u_fxaa (strength,
+    /// threshold, texel w, texel h).
+    pub fn submitFxaaPass(r: *Renderer, view_id: c.bgfx_view_id_t, input_texture: c.bgfx_texture_handle_t, strength: f32, threshold: f32, texel_w: f32, texel_h: f32) void {
+        if (!r.setupFullScreenQuad(view_id, 0, false)) return;
+        c.bgfx_set_texture(0, r.tex_color, input_texture, std.math.maxInt(u32));
+        var params = [4]f32{ strength, threshold, texel_w, texel_h };
+        c.bgfx_set_uniform(r.fxaa_params_uniform, &params, 1);
+        c.bgfx_set_state(c.BGFX_STATE_WRITE_RGB | c.BGFX_STATE_WRITE_A, 0);
+        c.bgfx_submit(view_id, r.fxaa_program, 0, c.BGFX_DISCARD_ALL);
+    }
+
+    /// Draws one grain.pass node: the frame on unit 0 and u_grain (amount, cell
+    /// size in pixels, seed, 0).
+    pub fn submitGrainPass(r: *Renderer, view_id: c.bgfx_view_id_t, input_texture: c.bgfx_texture_handle_t, amount: f32, size: f32, seed: f32) void {
+        if (!r.setupFullScreenQuad(view_id, 0, false)) return;
+        c.bgfx_set_texture(0, r.tex_color, input_texture, std.math.maxInt(u32));
+        var params = [4]f32{ amount, size, seed, 0 };
+        c.bgfx_set_uniform(r.grain_params_uniform, &params, 1);
+        c.bgfx_set_state(c.BGFX_STATE_WRITE_RGB | c.BGFX_STATE_WRITE_A, 0);
+        c.bgfx_submit(view_id, r.grain_program, 0, c.BGFX_DISCARD_ALL);
+    }
+
+    /// Draws one flare.pass node: the frame on unit 0 and u_flare (threshold,
+    /// intensity, ghost count, streak).
+    pub fn submitFlarePass(r: *Renderer, view_id: c.bgfx_view_id_t, input_texture: c.bgfx_texture_handle_t, params_in: *const [4]f32) void {
+        if (!r.setupFullScreenQuad(view_id, 0, false)) return;
+        c.bgfx_set_texture(0, r.tex_color, input_texture, std.math.maxInt(u32));
+        var params = params_in.*;
+        c.bgfx_set_uniform(r.flare_params_uniform, &params, 1);
+        c.bgfx_set_state(c.BGFX_STATE_WRITE_RGB | c.BGFX_STATE_WRITE_A, 0);
+        c.bgfx_submit(view_id, r.flare_program, 0, c.BGFX_DISCARD_ALL);
+    }
+
+    /// Draws one volume.pass node: the frame on unit 0, u_volume the rect,
+    /// u_volumeB (density, speed, time, mode) and u_volumeC the colour.
+    pub fn submitVolumePass(r: *Renderer, view_id: c.bgfx_view_id_t, input_texture: c.bgfx_texture_handle_t, rect: *const [4]f32, params_in: *const [4]f32, color: *const [4]f32) void {
+        if (!r.setupFullScreenQuad(view_id, 0, false)) return;
+        c.bgfx_set_texture(0, r.tex_color, input_texture, std.math.maxInt(u32));
+        var rect_u = rect.*;
+        var params = params_in.*;
+        var col = color.*;
+        c.bgfx_set_uniform(r.volume_rect_uniform, &rect_u, 1);
+        c.bgfx_set_uniform(r.volume_params_uniform, &params, 1);
+        c.bgfx_set_uniform(r.volume_color_uniform, &col, 1);
+        c.bgfx_set_state(c.BGFX_STATE_WRITE_RGB | c.BGFX_STATE_WRITE_A, 0);
+        c.bgfx_submit(view_id, r.volume_program, 0, c.BGFX_DISCARD_ALL);
     }
 
     /// Draws one vignette.pass node as a full-screen pass into view_id: the frame

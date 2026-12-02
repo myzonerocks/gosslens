@@ -1,0 +1,26 @@
+{
+  "glf": "1.0",
+  "id": "goss.reference.flare-bright",
+  "version": "1.0.0",
+  "display_name": "Lens Flare",
+  "engine_compat": ">=0.5",
+  "capabilities": [],
+  "parameters": [],
+  "nodes": [
+    {
+      "id": "flare",
+      "type": "flare.pass",
+      "inputs": {
+        "frame": "camera"
+      },
+      "params": {},
+      "flare": {
+        "threshold": 0.7,
+        "intensity": 1.0,
+        "ghosts": 4,
+        "streak": 0.8
+      }
+    }
+  ],
+  "triggers": []
+}

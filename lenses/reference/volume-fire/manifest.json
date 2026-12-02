@@ -1,0 +1,29 @@
+{
+  "glf": "1.0",
+  "id": "goss.reference.volume-fire",
+  "version": "1.0.0",
+  "display_name": "Fire",
+  "engine_compat": ">=0.5",
+  "capabilities": [],
+  "parameters": [],
+  "nodes": [
+    {
+      "id": "fire",
+      "type": "volume.pass",
+      "inputs": {
+        "frame": "camera"
+      },
+      "params": {},
+      "volume": {
+        "mode": "fire",
+        "x": 0.3,
+        "y": 0.4,
+        "w": 0.4,
+        "h": 0.6,
+        "density": 1.0,
+        "speed": 0.6
+      }
+    }
+  ],
+  "triggers": []
+}

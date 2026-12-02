@@ -22520,6 +22520,144 @@ fn proveJoystickController(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     return true;
 }
 
+/// A frame with a hard diagonal edge, white above and black below, and one
+/// bright square on a dark field, as NV12 planes for the pass proofs.
+fn edgeFrame(gpa: std.mem.Allocator, spot: bool) !Nv12Copy {
+    const f = try gpa.alloc(u8, @as(usize, width) * height * 4);
+    defer gpa.free(f);
+    for (0..height) |y| {
+        for (0..width) |x| {
+            const at = (y * width + x) * 4;
+            var v: u8 = 20;
+            if (!spot) {
+                v = if (@as(usize, y) * width < @as(usize, x) * height) 230 else 20;
+            } else if (x >= 180 and x < 220 and y >= 130 and y < 170) {
+                v = 255;
+            }
+            f[at] = v;
+            f[at + 1] = v;
+            f[at + 2] = v;
+            f[at + 3] = 255;
+        }
+    }
+    const frame: sampler.Frame = .{ .pixels = .{ .rgba8 = f }, .width = width, .height = height };
+    return rgbaToNv12(gpa, frame);
+}
+
+/// The steepest step between neighbouring pixels across the diagonal edge,
+/// averaged over the rows: a hard edge steps the whole way in one pixel, an
+/// anti-aliased one spreads it over several, so its steepest step is smaller.
+fn edgeHardness(shot: []const u8) f64 {
+    var sum: f64 = 0;
+    var rows: usize = 0;
+    for (1..height - 1) |y| {
+        const x_edge = @as(usize, y) * width / height;
+        var x = if (x_edge > 3) x_edge - 3 else 0;
+        var steepest: f64 = 0;
+        while (x + 4 < width and x < x_edge + 3) : (x += 1) {
+            const a = shot[(y * width + x) * 4];
+            const b = shot[(y * width + x + 1) * 4];
+            steepest = @max(steepest, @abs(@as(f64, @floatFromInt(a)) - @as(f64, @floatFromInt(b))));
+        }
+        sum += steepest;
+        rows += 1;
+    }
+    return if (rows > 0) sum / @as(f64, @floatFromInt(rows)) else 0;
+}
+
+/// Proves the second set of post passes through the public surface: fxaa softens
+/// a hard diagonal where it leaves a flat frame alone, grain changes a flat frame
+/// the same way for the same seed and differently when animated, a flare lights
+/// the dark field around a bright spot and leaves an all-dark frame untouched, and
+/// a volume paints inside its rect and nothing outside it.
+fn provePostPasses(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const edge = try edgeFrame(gpa, false);
+    defer edge.deinit(gpa);
+    const spot = try edgeFrame(gpa, true);
+    defer spot.deinit(gpa);
+    const gray = blk: {
+        const f = try gpa.alloc(u8, @as(usize, width) * height * 4);
+        defer gpa.free(f);
+        @memset(f, 128);
+        var p: usize = 3;
+        while (p < f.len) : (p += 4) f[p] = 255;
+        const frame: sampler.Frame = .{ .pixels = .{ .rgba8 = f }, .width = width, .height = height };
+        break :blk try rgbaToNv12(gpa, frame);
+    };
+    defer gray.deinit(gpa);
+    // The control is a vignette at strength zero, a pass that leaves the frame as it is.
+    try std.Io.Dir.cwd().createDirPath(harness_io, "zig-out/pass-control");
+    try writeVignetteLens("zig-out/pass-control", 0.0, 0.3);
+    const control = "zig-out/pass-control";
+
+    // fxaa: the edge gets softer, the flat gray frame does not move.
+    const raw_edge = try captureDehazeShot(gpa, engine, control, edge);
+    defer gpa.free(raw_edge);
+    const aa_edge = try captureDehazeShot(gpa, engine, ".lens-packages/fxaa-edge", edge);
+    defer gpa.free(aa_edge);
+    const flat_before = try captureDehazeShot(gpa, engine, control, gray);
+    defer gpa.free(flat_before);
+    const flat_aa = try captureDehazeShot(gpa, engine, ".lens-packages/fxaa-edge", gray);
+    defer gpa.free(flat_aa);
+    const hard = edgeHardness(raw_edge);
+    const soft = edgeHardness(aa_edge);
+    if (!(soft < hard * 0.9) or countDiff(flat_before, flat_aa) != 0) {
+        std.debug.print("conformance: FAIL fxaa: edge hardness {d:.2} raw, {d:.2} filtered, {d} flat pixels moved\n", .{ hard, soft, countDiff(flat_before, flat_aa) });
+        return false;
+    }
+
+    // grain: a flat frame changes, the same seed twice is byte-identical for a
+    // still grain, and the animated grain differs from the still one at a later
+    // frame of the lens clock (the two lenses share seed and amount).
+    const still_a = try captureDehazeShot(gpa, engine, ".lens-packages/grain-still", gray);
+    defer gpa.free(still_a);
+    const still_b = try captureDehazeShot(gpa, engine, ".lens-packages/grain-still", gray);
+    defer gpa.free(still_b);
+    const moving = try captureDehazeShot(gpa, engine, ".lens-packages/grain-film", gray);
+    defer gpa.free(moving);
+    const grained = countDiff(flat_before, still_a);
+    if (grained == 0 or !std.mem.eql(u8, still_a, still_b) or std.mem.eql(u8, still_a, moving)) {
+        std.debug.print("conformance: FAIL grain: {d} pixels grained, repeat identical {}, animated differs {}\n", .{ grained, std.mem.eql(u8, still_a, still_b), !std.mem.eql(u8, still_a, moving) });
+        return false;
+    }
+
+    // flare: the dark field around a bright spot gains light; an all-dark frame
+    // (the edge frame's lower half is the field, so use gray at 20 instead) holds.
+    const spot_raw = try captureDehazeShot(gpa, engine, control, spot);
+    defer gpa.free(spot_raw);
+    const spot_flare = try captureDehazeShot(gpa, engine, ".lens-packages/flare-bright", spot);
+    defer gpa.free(spot_flare);
+    const dark_before = try captureDehazeShot(gpa, engine, control, edge);
+    defer gpa.free(dark_before);
+    const flare_sum_raw = sumBlock(spot_raw, 0, 0, 160, 120);
+    const flare_sum = sumBlock(spot_flare, 0, 0, 160, 120);
+    const dark_flare = try captureDehazeShot(gpa, engine, ".lens-packages/flare-bright", gray);
+    defer gpa.free(dark_flare);
+    if (!(flare_sum > flare_sum_raw) or countDiff(flat_before, dark_flare) != 0) {
+        std.debug.print("conformance: FAIL flare: field sum {d} raw, {d} with flare, {d} pixels moved on a frame with no bright spot\n", .{ flare_sum_raw, flare_sum, countDiff(flat_before, dark_flare) });
+        return false;
+    }
+
+    // volume: smoke inside the rect (x 0.1..0.6, y 0.1..0.9) changes pixels there and
+    // none outside it; the fog lens over the whole frame changes pixels everywhere.
+    const smoke = try captureDehazeShot(gpa, engine, ".lens-packages/volume-smoke", gray);
+    defer gpa.free(smoke);
+    const inside = countDiffRegion(flat_before, smoke, 44, 34, 236, 266);
+    const outside = countDiffRegion(flat_before, smoke, 260, 0, width, height);
+    const fire = try captureDehazeShot(gpa, engine, ".lens-packages/volume-fire", gray);
+    defer gpa.free(fire);
+    const fog = try captureDehazeShot(gpa, engine, ".lens-packages/volume-fog", gray);
+    defer gpa.free(fog);
+    const fire_changed = countDiff(flat_before, fire);
+    const fog_changed = countDiff(flat_before, fog);
+    if (inside == 0 or outside != 0 or fire_changed == 0 or fog_changed == 0) {
+        std.debug.print("conformance: FAIL volume: smoke changed {d} inside and {d} outside its rect, fire {d}, fog {d}\n", .{ inside, outside, fire_changed, fog_changed });
+        return false;
+    }
+    std.debug.print("conformance: PROOF post passes: fxaa softened the edge {d:.2} to {d:.2}, grain moved {d} pixels (still grain repeats, animated differs), the flare lit the field {d} to {d}, smoke painted {d} pixels inside its rect and none outside\n", .{ hard, soft, grained, flare_sum_raw, flare_sum, inside });
+    return true;
+}
+
 /// Pixels that differ between two captures inside a rect, exclusive of x1 and y1.
 fn countDiffRegion(a: []const u8, b: []const u8, x0: usize, y0: usize, x1: usize, y1: usize) usize {
     var changed: usize = 0;
@@ -24122,6 +24260,7 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveSceneSwitch(gpa, engine)) conformance_failures += 1;
             if (!try proveInfoParam(gpa, engine)) conformance_failures += 1;
             if (!try proveJoystickController(gpa, engine)) conformance_failures += 1;
+            if (!try provePostPasses(gpa, engine)) conformance_failures += 1;
         } else if (std.mem.eql(u8, only, "ml-host-rail")) {
             if (!try proveMlInputContract(gpa, engine)) conformance_failures += 1;
             if (!try proveMlHostRail(gpa, engine)) conformance_failures += 1;
@@ -24613,6 +24752,8 @@ pub fn main(init_args: std.process.Init) !u8 {
     watchHold("info param");
     if (!try proveJoystickController(gpa, engine)) conformance_failures += 1;
     watchHold("joystick controller");
+    if (!try provePostPasses(gpa, engine)) conformance_failures += 1;
+    watchHold("post passes");
     if (!try proveLowLight(gpa, engine)) conformance_failures += 1;
     watchHold("lowlight pass");
     if (!try proveUndistort(gpa, engine)) conformance_failures += 1;
