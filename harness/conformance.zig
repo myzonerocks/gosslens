@@ -135,6 +135,10 @@ const corpus_path = ".models/corpus/face_frontal_b.jpg";
 const face_bundle_path = ".models/face_landmarker.task";
 const body_corpus_path = ".models/corpus/body_standing.jpg";
 const pose_bundle_path = ".models/pose_landmarker_full.task";
+const pet_detector_path = ".models/pet_detector.tflite";
+const pet_pose_path = ".models/pet_pose.tflite";
+const pet_corpus_path = ".models/corpus/dog_playing.jpg";
+const no_pet_corpus_path = ".models/corpus/no_face_control.jpg";
 const hand_corpus_path = ".models/corpus/hand_raised.jpg";
 const hand_bundle_path = ".models/hand_landmarker.task";
 const multiclass_model_path = ".models/selfie_multiclass.tflite";
@@ -22778,6 +22782,111 @@ fn countDarker(a: []const u8, b: []const u8) usize {
     return darker;
 }
 
+/// Proves the built-in pet tracker end to end through the public surface: the
+/// pinned detector and keypoint pair find the dog in a public-domain photo,
+/// read a skeleton whose eyes sit above its paws inside the detector's box,
+/// answer a named joint, and the no-pet control frame reads empty.
+fn provePetTracking(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const session = try abi.createSession(engine, .{ .frame_budget_us = 0, .reserved = 0 });
+    defer abi.destroySession(session);
+    defer settle(engine);
+
+    const detector_bytes = try std.Io.Dir.cwd().readFileAlloc(harness_io, pet_detector_path, gpa, .limited(64 << 20));
+    defer gpa.free(detector_bytes);
+    const pose_bytes = try std.Io.Dir.cwd().readFileAlloc(harness_io, pet_pose_path, gpa, .limited(64 << 20));
+    defer gpa.free(pose_bytes);
+    if (abi.goss_session_enable_pet_tracking(session, detector_bytes.ptr, detector_bytes.len, pose_bytes.ptr, pose_bytes.len, 2) != .ok) {
+        std.debug.print("conformance: FAIL pet tracking enable\n", .{});
+        return false;
+    }
+    const corpus = try loadCorpusFrame(gpa, pet_corpus_path);
+    defer corpus.deinit();
+    const planes = try rgbaToNv12(gpa, corpus.frame);
+    defer planes.deinit(gpa);
+    const half_w = (planes.width + 1) / 2;
+    const desc: abi.FrameDesc = .{
+        .width = planes.width,
+        .height = planes.height,
+        .pixel_format = 0,
+        .color_standard = 0,
+        .color_range = 1,
+        .flags = 0,
+        .timestamp_us = 1000,
+    };
+    if (abi.goss_session_track_frame(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) {
+        return error.TrackFrameFailed;
+    }
+    var result: abi.PetResult = undefined;
+    var polls: usize = 0;
+    while (abi.goss_session_pet_result(session, &result) == .again or result.landmark_count == 0) {
+        std.Thread.yield() catch {};
+        if (g_watch) c.glfwPollEvents();
+        polls += 1;
+        if (polls > 100_000_000) return error.PetResultTimedOut;
+    }
+    if (result.kind != 2) {
+        std.debug.print("conformance: FAIL pet tracking: the dog read as kind {d}\n", .{result.kind});
+        return false;
+    }
+    var eye: [3]f32 = undefined;
+    var paw: [3]f32 = undefined;
+    if (abi.goss_session_pet_joint(session, 0, &eye) != .ok or abi.goss_session_pet_joint(session, 7, &paw) != .ok) {
+        std.debug.print("conformance: FAIL pet tracking: a named joint did not read\n", .{});
+        return false;
+    }
+    if (abi.goss_session_pet_joint(session, 99, &paw) != .invalid_argument) {
+        std.debug.print("conformance: FAIL pet tracking: an unknown joint was accepted\n", .{});
+        return false;
+    }
+    const fw: f32 = @floatFromInt(planes.width);
+    const fh: f32 = @floatFromInt(planes.height);
+    const nose_x = result.landmarks[2 * 3];
+    const nose_y = result.landmarks[2 * 3 + 1];
+    const inside_box = nose_x >= result.box[0] - 0.1 * fw and nose_x <= result.box[0] + result.box[2] + 0.1 * fw and nose_y >= result.box[1] - 0.1 * fh and nose_y <= result.box[1] + result.box[3] + 0.1 * fh;
+    const eyes_above_paws = eye[1] < paw[1];
+    if (!inside_box or !eyes_above_paws or result.presence < 0.3) {
+        std.debug.print("conformance: FAIL pet tracking: nose ({d:.0}, {d:.0}) box ({d:.0}, {d:.0}, {d:.0}, {d:.0}) eye y {d:.0} paw y {d:.0} presence {d:.2}\n", .{ nose_x, nose_y, result.box[0], result.box[1], result.box[2], result.box[3], eye[1], paw[1], result.presence });
+        return false;
+    }
+
+    // The control: a frame with no animal in it clears the tracker.
+    const control = try loadCorpusFrame(gpa, no_pet_corpus_path);
+    defer control.deinit();
+    const control_planes = try rgbaToNv12(gpa, control.frame);
+    defer control_planes.deinit(gpa);
+    var at: i64 = 2000;
+    var cleared = false;
+    while (at < 5_000_000) : (at += 100_000) {
+        const control_desc: abi.FrameDesc = .{
+            .width = control_planes.width,
+            .height = control_planes.height,
+            .pixel_format = 0,
+            .color_standard = 0,
+            .color_range = 1,
+            .flags = 0,
+            .timestamp_us = at,
+        };
+        if (abi.goss_session_track_frame(session, &control_desc, control_planes.y.ptr, control_planes.width, control_planes.uv.ptr, ((control_planes.width + 1) / 2) * 2) != .ok) return error.TrackFrameFailed;
+        var waited: usize = 0;
+        var seen: abi.PetResult = undefined;
+        while (abi.goss_session_pet_result(session, &seen) != .ok or seen.timestamp_us < at) {
+            std.Thread.yield() catch {};
+            waited += 1;
+            if (waited > 100_000_000) return error.PetResultTimedOut;
+        }
+        if (seen.landmark_count == 0) {
+            cleared = true;
+            break;
+        }
+    }
+    if (!cleared) {
+        std.debug.print("conformance: FAIL pet tracking: the no-pet control never cleared the tracker\n", .{});
+        return false;
+    }
+    std.debug.print("conformance: PROOF pet tracking: the dog was found (presence {d:.2}) with its nose inside the detector box and its eye above its paw, a named joint read, and the no-pet frame cleared it\n", .{result.presence});
+    return true;
+}
+
 /// Proves raw ingest and .cube grading through the public surface: a Bayer
 /// RGGB mosaic whose red cells are lit and the rest dark demosaics to a red
 /// frame, the same mosaic read as BGGR comes out blue, and a lut.pass with a
@@ -24553,6 +24662,8 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveShadowMap(gpa, engine)) conformance_failures += 1;
             if (!try proveRawAndCube(gpa, engine)) conformance_failures += 1;
             if (!try proveComponents(gpa, engine)) conformance_failures += 1;
+        } else if (std.mem.eql(u8, only, "pet-tracking")) {
+            if (!try provePetTracking(gpa, engine)) conformance_failures += 1;
         } else if (std.mem.eql(u8, only, "ml-host-rail")) {
             if (!try proveMlInputContract(gpa, engine)) conformance_failures += 1;
             if (!try proveMlHostRail(gpa, engine)) conformance_failures += 1;
@@ -24873,6 +24984,7 @@ pub fn main(init_args: std.process.Init) !u8 {
     if (!try proveFaceRegions(gpa, engine)) conformance_failures += 1;
     watchHold("face regions");
     if (!try proveBodyJoints(gpa, engine)) conformance_failures += 1;
+    if (!try provePetTracking(gpa, engine)) conformance_failures += 1;
     watchHold("body joints");
     if (!try proveHandJoints(gpa, engine)) conformance_failures += 1;
     watchHold("hand joints");

@@ -3,9 +3,11 @@ import {
   parseFaceResult,
   parseHandResult,
   parsePoseResult,
+  parsePetResult,
   GOSS_FACE_LANDMARK_COUNT,
   GOSS_FACE_BLENDSHAPE_COUNT,
   GOSS_POSE_LANDMARK_COUNT,
+  GOSS_PET_LANDMARK_COUNT,
   GOSS_HAND_LANDMARK_COUNT,
 } from "../src/tracking";
 
@@ -78,6 +80,32 @@ test("parseHandResult returns no hands for a zero count", () => {
   const r = parseHandResult(buffer, 0);
   expect(r.handCount).toBe(0);
   expect(r.hands.length).toBe(0);
+});
+
+test("parsePetResult reads the frozen goss_pet_result layout", () => {
+  const size = 48 + GOSS_PET_LANDMARK_COUNT * 4 * 4;
+  const buffer = new ArrayBuffer(size);
+  const view = new DataView(buffer);
+  view.setBigUint64(0, 3n, true);
+  view.setBigInt64(8, 999n, true);
+  view.setFloat32(16, 0.75, true);
+  view.setUint32(20, GOSS_PET_LANDMARK_COUNT, true);
+  view.setUint32(24, 2, true); // dog
+  view.setFloat32(32, 10, true); // box x
+  view.setFloat32(44, 80, true); // box height
+  view.setFloat32(48, 2.5, true); // first landmark x
+  view.setFloat32(48 + GOSS_PET_LANDMARK_COUNT * 3 * 4, 0.6, true); // first presence
+
+  const r = parsePetResult(buffer, 0);
+  expect(r.frameSerial).toBe(3n);
+  expect(r.timestampUs).toBe(999n);
+  expect(r.presence).toBeCloseTo(0.75);
+  expect(r.landmarkCount).toBe(GOSS_PET_LANDMARK_COUNT);
+  expect(r.kind).toBe(2);
+  expect(r.box[0]).toBe(10);
+  expect(r.box[3]).toBe(80);
+  expect(r.landmarks[0]).toBeCloseTo(2.5);
+  expect(r.presences[0]).toBeCloseTo(0.6);
 });
 
 test("parsePoseResult reads the frozen goss_pose_result layout", () => {

@@ -43,6 +43,18 @@
             .license = "Apache-2.0",
         },
         .{
+            .name = "pet_detector.tflite",
+            .url = "https://storage.googleapis.com/mediapipe-models/object_detector/efficientdet_lite0/float16/1/efficientdet_lite0.tflite",
+            .sha256 = "4b59100025bea1235a84c1038879a6cccc9f6c49f5e41144e91e74d99e780993",
+            .license = "Apache-2.0",
+        },
+        .{
+            .name = "pet_pose.tflite",
+            .url = "https://github.com/myzonerocks/gosslens/releases/download/models-pet-pose-1/pet_pose_ap10k_rtmpose_m_fp16.tflite",
+            .sha256 = "9c7d1aa74f708f68cb263d0a26e5cae8c2c75e66133468567449dd8dd646b721",
+            .license = "Apache-2.0",
+        },
+        .{
             .name = "canonical_face_model.obj",
             .url = "https://raw.githubusercontent.com/google-ai-edge/mediapipe/a908d668c730da128dfa8d9f6bd25d519d006692/mediapipe/modules/face_geometry/data/canonical_face_model.obj",
             .sha256 = "8bac80443397e113f41a8b565ea72c59390bc031d9defab289dba7bc0c54e618",
@@ -70,6 +82,12 @@
             .name = "corpus/body_standing.jpg",
             .url = "https://upload.wikimedia.org/wikipedia/commons/e/e7/Schirra_with_hands_on_hips.jpg",
             .sha256 = "d6f43830290d428125a885db5a1ba451ea8671d976487f8962ad0cab6c114421",
+            .license = "Public-domain-US-government",
+        },
+        .{
+            .name = "corpus/dog_playing.jpg",
+            .url = "https://upload.wikimedia.org/wikipedia/commons/7/76/Military_working_dog_Dak.jpg",
+            .sha256 = "6def44f20f2dcc9807f59b0ad4f532489be2601f45b6e9fec6b59be8a6e8743c",
             .license = "Public-domain-US-government",
         },
         .{

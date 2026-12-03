@@ -201,12 +201,18 @@ single tracked figure drives it).
 `"anchor": "skeleton"` draws the model once per bone of every tracked body,
 each instance spanning the two joints of the bone (scaled to its length and
 oriented along it), so the model tiles into a whole rig over the figure.
+`"anchor": "pet"` pins the model to the tracked pet's head: the runtime places
+it between the animal's eyes and nose, scaled by the eye distance and rolled
+with the eye line, so ears, glasses or a hat ride a cat or dog the way a
+face-anchored model rides a person. Without a tracked pet, or while its eyes
+and nose are not all confident, the node draws nothing.
 `"anchor": "world"` pins the model to the tracked world instead: model
 space is world meters at the first submitted world anchor (or the world
 origin without one), drawn from the platform camera's own pose and
 projection; while tracking is anything but full, the node draws
 nothing. `anchor` is rejected on every other node type, and `"face"`,
-`"body"`, `"skeleton"`, and `"world"` are the only anchors GLF 1.0 defines.
+`"body"`, `"pet"`, `"skeleton"`, and `"world"` are the only anchors GLF 1.0
+defines.
 
 A lens may declare a top-level `"light"` to shade its `model.gltf` nodes with a
 single directional light: `{"direction": [x, y, z], "color": [r, g, b],
@@ -1534,11 +1540,14 @@ onset hops), `audio.beat_count` (a monotonic count of onsets, for syncing to a
   completes), `body.dance` (true while rhythmic whole-body motion lasts),
   `foot.present` (true while an ankle or foot landmark stays visible, so a shoe
   try-on lens reacts to feet in frame; a foot/ankle skeleton anchor places the
-  content), `pet.present` (true while a pet is tracked) and `pet.expression` (the
-  pet's expression strength 0..1), both fed from a bring-your-own pet model in an
-  ml.infer node that writes the reserved `pet_present` and `pet_expression`
-  parameters - any OSS, commercial, or custom pet model plugs in and its
-  keypoints drive placement through the ml.infer parameter bindings,
+  content), `pet.present` (true while the pet tracker holds a cat or dog),
+  `pet.kind('cat')` / `pet.kind('dog')` (which animal), `pet.confidence` (the
+  tracker's presence score 0..1) and `pet.head_tilt` (the roll of the animal's
+  eye line in radians), all fed from the built-in pet tracker; `pet.expression`
+  (an expression strength 0..1) is the one pet signal a lens supplies itself, from
+  a pet face model in an ml.infer node writing the reserved `pet_expression`
+  parameter, since the built-in tracker reads the animal's body (a lens with no
+  pet tracker may also write `pet_present` the same way),
   `timer('name')` (seconds since the
   timer's last reset, see actions below), `device.in_volume` (true while the
   tracked device is inside the lens's `volume` region, see below),

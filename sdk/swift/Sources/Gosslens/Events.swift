@@ -228,6 +228,45 @@ public final class GossPoseResult {
     }
 }
 
+/// One reusable pet tracking readout: which animal, the detector's box, and
+/// the 17-point animal skeleton with a score per point.
+public final class GossPetResult {
+    public static let landmarkCount = Int(GOSS_PET_LANDMARK_COUNT)
+
+    public private(set) var frameSerial: UInt64 = 0
+    public private(set) var timestampUs: Int64 = 0
+    public private(set) var presence: Float = 0
+    public private(set) var landmarkCount: Int = 0
+    /// GOSS_PET_NONE, GOSS_PET_CAT or GOSS_PET_DOG.
+    public private(set) var kind: UInt32 = 0
+    /// x, y, width, height in frame pixels.
+    public private(set) var box: [Float] = [0, 0, 0, 0]
+    public private(set) var landmarks: [Float]
+    public private(set) var presences: [Float]
+
+    var raw = goss_pet_result()
+
+    public init() {
+        landmarks = [Float](repeating: 0, count: Self.landmarkCount * 3)
+        presences = [Float](repeating: 0, count: Self.landmarkCount)
+    }
+
+    func parse() {
+        frameSerial = raw.frame_serial
+        timestampUs = raw.timestamp_us
+        presence = raw.presence
+        landmarkCount = Int(raw.landmark_count)
+        kind = raw.kind
+        box = [raw.box.0, raw.box.1, raw.box.2, raw.box.3]
+        withUnsafeBytes(of: raw.landmarks) { source in
+            landmarks.withUnsafeMutableBytes { $0.copyMemory(from: source) }
+        }
+        withUnsafeBytes(of: raw.presences) { source in
+            presences.withUnsafeMutableBytes { $0.copyMemory(from: source) }
+        }
+    }
+}
+
 /// Tracking/telemetry readouts, reached directly off GossSession rather
 /// than their own handle type.
 extension GossSession {
@@ -658,6 +697,25 @@ extension GossSession {
         try checked(goss_session_pose_result(handle, &result.raw))
         result.parse()
     }
+
+    /// Fills result with the newest pet tracking output. Throws .again
+    /// until the pet worker has published its first result.
+    public func petResult(_ result: GossPetResult) throws {
+        try checked(goss_session_pet_result(handle, &result.raw))
+        result.parse()
+    }
+
+    /// The tracked pet's named point (x, y in frame pixels, z zero), so a
+    /// lens pins content to an eye, the nose, or a paw. Throws .again with
+    /// no tracked pet.
+    public func petJoint(_ joint: UInt32) throws -> [Float] {
+        var xyz: [Float] = [0, 0, 0]
+        try xyz.withUnsafeMutableBufferPointer { buffer in
+            try checked(goss_session_pet_joint(handle, joint, buffer.baseAddress))
+        }
+        return xyz
+    }
+
 
     /// Fills matrix with the column-major head transform - canonical
     /// metric space into frame pixels. Throws .again until a face is

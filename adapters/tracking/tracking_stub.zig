@@ -6,6 +6,7 @@ const std = @import("std");
 const face = @import("face");
 const hand = @import("hand");
 const pose = @import("pose");
+const pet = @import("pet");
 const math = @import("math");
 
 pub const supported = false;
@@ -151,6 +152,56 @@ pub const pose_worker = struct {
     }
 
     pub fn readResult(tracking: *PoseTracking, out: *pose.Result) bool {
+        _ = tracking;
+        _ = out;
+        return false;
+    }
+};
+
+/// The pet worker's refusing twin, same surface as the real one.
+pub const pet_worker = struct {
+    pub const PetTracking = struct {};
+
+    pub fn create(gpa: std.mem.Allocator, detector_bytes: []const u8, landmarks_bytes: []const u8, threads: i32) CreateError!*PetTracking {
+        _ = gpa;
+        _ = detector_bytes;
+        _ = landmarks_bytes;
+        _ = threads;
+        return error.Unsupported;
+    }
+
+    pub fn destroy(tracking: *PetTracking) void {
+        _ = tracking;
+    }
+
+    pub fn submitNv12(
+        tracking: *PetTracking,
+        width: u32,
+        height: u32,
+        timestamp_us: i64,
+        conversion: math.color.Conversion,
+        y: [*]const u8,
+        y_stride: u32,
+        uv: [*]const u8,
+        uv_stride: u32,
+    ) void {
+        _ = tracking;
+        _ = width;
+        _ = height;
+        _ = timestamp_us;
+        _ = conversion;
+        _ = y;
+        _ = y_stride;
+        _ = uv;
+        _ = uv_stride;
+    }
+
+    pub fn setFilter(tracking: *PetTracking, params: face.smoothing.Params) void {
+        _ = tracking;
+        _ = params;
+    }
+
+    pub fn readResult(tracking: *PetTracking, out: *pet.Result) bool {
         _ = tracking;
         _ = out;
         return false;

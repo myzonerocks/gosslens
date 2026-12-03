@@ -189,6 +189,21 @@ public final class GossSession: @unchecked Sendable {
         goss_session_disable_pose_tracking(handle)
     }
 
+    /// Stands the pet tracking worker up from the two raw models fetch-models
+    /// installs: the object detector that finds a cat or dog and the animal
+    /// keypoint model that reads its crop; one 17-point pet publishes per frame.
+    public func enablePetTracking(detector: Data, landmarks: Data, threads: Int32) throws {
+        try detector.withUnsafeBytes { d in
+            try landmarks.withUnsafeBytes { l in
+                try checked(goss_session_enable_pet_tracking(handle, d.bindMemory(to: UInt8.self).baseAddress, d.count, l.bindMemory(to: UInt8.self).baseAddress, l.count, threads))
+            }
+        }
+    }
+
+    public func disablePetTracking() {
+        goss_session_disable_pet_tracking(handle)
+    }
+
     /// Upper-body pose mode. While enabled, the tracked pose reports only the
     /// upper body; the lower-body joints (knees down) read absent.
     public func setPoseUpperBody(_ enabled: Bool) throws {

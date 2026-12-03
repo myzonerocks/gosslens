@@ -139,6 +139,7 @@ up from its own task bundle and runs off the frames you already submit:
 try session.enableFaceTracking(taskBundle: faceTaskData, threads: 2)
 try session.enableHandTracking(taskBundle: gestureTaskData, threads: 2)
 try session.enablePoseTracking(taskBundle: poseTaskData, threads: 2)
+try session.enablePetTracking(detector: petDetectorData, landmarks: petPoseData, threads: 2)
 ```
 
 Hand tracking publishes up to two hands, scoring the canned gesture classes when

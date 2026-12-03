@@ -832,6 +832,28 @@ object Gosslens {
         resultBuffer: ByteBuffer,
     ): Int
 
+    internal external fun nativeEnablePetTracking(
+        session: Long,
+        detectorBuffer: ByteBuffer,
+        detectorLen: Int,
+        landmarksBuffer: ByteBuffer,
+        landmarksLen: Int,
+        threads: Int,
+    ): Int
+
+    internal external fun nativeDisablePetTracking(session: Long)
+
+    internal external fun nativePetResult(
+        session: Long,
+        resultBuffer: ByteBuffer,
+    ): Int
+
+    internal external fun nativePetJoint(
+        session: Long,
+        joint: Int,
+        outBuffer: ByteBuffer,
+    ): Int
+
     internal external fun nativeFacePose(
         session: Long,
         matrixBuffer: ByteBuffer,
@@ -1731,6 +1753,11 @@ object Gosslens {
     const val HAND_RESULT_BYTES = 560
     const val POSE_LANDMARK_COUNT = 33
     const val POSE_RESULT_BYTES = 688
+    const val PET_LANDMARK_COUNT = 17
+    const val PET_RESULT_BYTES = 320
+    const val PET_NONE = 0
+    const val PET_CAT = 1
+    const val PET_DOG = 2
     const val GESTURE_NONE = 0
     const val GESTURE_CLOSED_FIST = 1
     const val GESTURE_OPEN_PALM = 2
@@ -3069,6 +3096,49 @@ class GossPoseResult {
     }
 }
 
+/** One reusable pet tracking readout: which animal, the detector's box, and
+ * the 17-point animal skeleton with a score per point. The buffer mirrors the
+ * frozen C layout; parse() lifts the fields without allocating per frame. */
+class GossPetResult {
+    internal val buffer: ByteBuffer =
+        ByteBuffer.allocateDirect(Gosslens.PET_RESULT_BYTES).order(java.nio.ByteOrder.nativeOrder())
+
+    var frameSerial: Long = 0
+        private set
+    var timestampUs: Long = 0
+        private set
+    var presence: Float = 0f
+        private set
+    var landmarkCount: Int = 0
+        private set
+
+    /** PET_NONE, PET_CAT or PET_DOG. */
+    var kind: Int = 0
+        private set
+
+    /** x, y, width, height in frame pixels. */
+    val box = FloatArray(4)
+
+    /** x, y frame pixels and z, three floats per landmark. */
+    val landmarks = FloatArray(Gosslens.PET_LANDMARK_COUNT * 3)
+    val presences = FloatArray(Gosslens.PET_LANDMARK_COUNT)
+
+    internal fun parse() {
+        buffer.rewind()
+        frameSerial = buffer.long
+        timestampUs = buffer.long
+        presence = buffer.float
+        landmarkCount = buffer.int
+        kind = buffer.int
+        buffer.int
+        buffer.asFloatBuffer().let { floats ->
+            floats.get(box)
+            floats.get(landmarks)
+            floats.get(presences)
+        }
+    }
+}
+
 /** Per-preview runtime. Every call and the teardown dereference engine
  * state, so the session holds its engine strongly: the engine cannot be
  * collected while a session is live, which keeps nativeSessionDestroy
@@ -3260,6 +3330,37 @@ class GossSession private constructor(
         if (status != 0) return false
         result.parse()
         return true
+    }
+
+    /** Stands the pet tracking worker up from the two raw models fetch-models
+     * installs: the object detector that finds a cat or dog and the animal
+     * keypoint model that reads its crop; one 17-point pet publishes per frame. */
+    fun enablePetTracking(
+        detector: ByteBuffer,
+        landmarks: ByteBuffer,
+        threads: Int,
+    ): Boolean = Gosslens.nativeEnablePetTracking(handle, detector, detector.remaining(), landmarks, landmarks.remaining(), threads) == 0
+
+    fun disablePetTracking() = Gosslens.nativeDisablePetTracking(handle)
+
+    /** Fills [result] with the newest pet tracking output; false until the
+     * worker publishes its first result. */
+    fun petResult(result: GossPetResult): Boolean {
+        val status = Gosslens.nativePetResult(handle, result.buffer)
+        if (status != 0) return false
+        result.parse()
+        return true
+    }
+
+    private val petJointBuffer: ByteBuffer =
+        ByteBuffer.allocateDirect(3 * 4).order(java.nio.ByteOrder.nativeOrder())
+
+    /** The tracked pet's named point (x, y in frame pixels, z zero), or null
+     * with no tracked pet or an unknown joint. */
+    fun petJoint(joint: Int): FloatArray? {
+        if (Gosslens.nativePetJoint(handle, joint, petJointBuffer) != 0) return null
+        petJointBuffer.rewind()
+        return FloatArray(3) { petJointBuffer.getFloat(it * 4) }
     }
 
     private val facePoseBuffer: ByteBuffer =

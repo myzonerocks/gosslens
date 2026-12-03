@@ -240,12 +240,16 @@ a `.task` bundle and publishes a reusable result you read back per frame:
 ```kotlin
 session.enableHandTracking(handTask, threads = 2)
 session.enablePoseTracking(poseTask, threads = 2)
+session.enablePetTracking(petDetector, petPose, threads = 2)
 
 val hands = GossHandResult()
 if (session.handResult(hands)) { /* hands.handCount, landmarks, gestures */ }
 
 val pose = GossPoseResult()
 if (session.poseResult(pose)) { /* pose.landmarkCount, pose.landmarks */ }
+
+val pet = GossPetResult()
+if (session.petResult(pet)) { /* pet.kind (cat or dog), pet.box, pet.landmarks */ }
 ```
 
 A `gesture_recognizer.task` bundle additionally scores each hand's canned gesture

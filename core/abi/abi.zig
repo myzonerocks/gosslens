@@ -71,6 +71,7 @@ const sph = @import("sph");
 const video = @import("media_video");
 const hand = @import("hand");
 const pose = @import("pose");
+const pet = @import("pet");
 const beauty = @import("beauty");
 const manifest = @import("manifest");
 const trigger = @import("trigger");
@@ -125,6 +126,7 @@ const runtime = @import("runtime");
 pub const FaceResult = face.Result;
 pub const HandResult = hand.Result;
 pub const PoseResult = pose.Result;
+pub const PetResult = pet.Result;
 pub const TrackingFilter = face.smoothing.Params;
 
 /// Re-exported for the conformance harness, which reads a face result's raw
@@ -161,7 +163,7 @@ pub const PerceptionSelect = perception.Select;
 /// Every struct that crosses the ABI. One left out is a layout the baseline never
 /// compares and a change the version cannot move, which is the one way a caller
 /// can still be handed a struct wider than the one it allocated.
-pub const abi_surface_types = .{ FrameDesc, Landmarks, EngineConfig, SessionConfig, RendererDesc, FramePlanes, FaceResult, HandResult, PoseResult, LensSignals, CameraControls, RecordingPolicy, CaptureUiIntent, CaptionSegment, CaptureGuidance, NodeReport, EngineReport, SessionReport, AnnotationDesc, CaptureConfig, ClipInfo, EgressConfig, EgressDecision, Event, Footprint, MediaCapabilities, Occupant, Placement, RecordingConfig, RecordingReport, ScreenSurface, SharedLandmark, TextEntry, WorldAnchor, WorldLight, WorldPlane, WorldState, TrackingFilter };
+pub const abi_surface_types = .{ FrameDesc, Landmarks, EngineConfig, SessionConfig, RendererDesc, FramePlanes, FaceResult, HandResult, PoseResult, PetResult, LensSignals, CameraControls, RecordingPolicy, CaptureUiIntent, CaptionSegment, CaptureGuidance, NodeReport, EngineReport, SessionReport, AnnotationDesc, CaptureConfig, ClipInfo, EgressConfig, EgressDecision, Event, Footprint, MediaCapabilities, Occupant, Placement, RecordingConfig, RecordingReport, ScreenSurface, SharedLandmark, TextEntry, WorldAnchor, WorldLight, WorldPlane, WorldState, TrackingFilter };
 
 pub const abi_functions = [_][]const u8{
     "uint32_t goss_abi_version(void)",
@@ -401,6 +403,10 @@ pub const abi_functions = [_][]const u8{
     "goss_status goss_session_memory_save_sealed(goss_session *session, const uint8_t *key, const uint8_t *nonce, uint8_t *out, size_t capacity, size_t *out_len)",
     "goss_status goss_session_memory_load_sealed(goss_session *session, const uint8_t *key, const uint8_t *bytes, size_t len)",
     "uint32_t goss_perception_select_all(void)",
+    "goss_status goss_session_enable_pet_tracking(goss_session *session, const uint8_t *detector_bytes, size_t detector_len, const uint8_t *landmarks_bytes, size_t landmarks_len, int32_t threads)",
+    "void goss_session_disable_pet_tracking(goss_session *session)",
+    "goss_status goss_session_pet_result(goss_session *session, goss_pet_result *out_result)",
+    "goss_status goss_session_pet_joint(goss_session *session, uint32_t joint, float *out_xyz)",
 };
 
 // The minor advances from the surface, never by hand: a new op lengthens
@@ -1089,6 +1095,7 @@ pub const Session = struct {
     face_tracking: ?*tracking.Tracking = null,
     hand_tracking: ?*tracking.hand_worker.HandTracking = null,
     pose_tracking: ?*tracking.pose_worker.PoseTracking = null,
+    pet_tracking: ?*tracking.pet_worker.PetTracking = null,
     /// While set, the tracked pose reports only the upper body: the lower-body
     /// joints (knees down) read absent, for selfie framing with the legs out.
     pose_upper_body: bool = false,
@@ -1982,6 +1989,7 @@ pub const Session = struct {
     /// (-1 draws on every submitted face, a non-negative index only that one).
     model_face_anchors: graph.NodeMap(i32) = .empty,
     model_body_anchors: graph.NodeMap(void) = .empty,
+    model_pet_anchors: graph.NodeMap(void) = .empty,
     model_skeleton_anchors: graph.NodeMap(void) = .empty,
     /// model.gltf nodes anchored to the tracked world, by graph index.
     model_world_anchors: graph.NodeMap(void) = .empty,
@@ -2881,6 +2889,13 @@ fn staticModelMatrix(s: *Session, graph_index: graph.NodeIndex, loaded: LoadedMo
         without_target = true;
         if (trackedBodyMatrix(s, pixelToWorld(rect_aspect, width, height), m)) |bm| {
             m = bm;
+            without_target = false;
+        }
+    }
+    if (s.model_pet_anchors.contains(graph_index)) {
+        without_target = true;
+        if (trackedPetMatrix(s, pixelToWorld(rect_aspect, width, height), m)) |pm| {
+            m = pm;
             without_target = false;
         }
     }
@@ -5869,6 +5884,7 @@ pub fn destroySession(session: *Session) void {
     session.face_swap_params.deinit(session.engine.gpa);
     session.model_face_anchors.deinit(session.engine.gpa);
     session.model_body_anchors.deinit(session.engine.gpa);
+    session.model_pet_anchors.deinit(session.engine.gpa);
     session.model_skeleton_anchors.deinit(session.engine.gpa);
     session.model_world_anchors.deinit(session.engine.gpa);
     clearNav(session);
@@ -5915,6 +5931,8 @@ pub fn destroySession(session: *Session) void {
     session.hand_tracking = null;
     if (session.pose_tracking) |worker| tracking.pose_worker.destroy(worker);
     session.pose_tracking = null;
+    if (session.pet_tracking) |worker| tracking.pet_worker.destroy(worker);
+    session.pet_tracking = null;
     if (session.segmentation_worker) |worker| segmentation.destroy(worker);
     session.segmentation_worker = null;
     if (session.scene_worker) |worker| segmentation.destroy(worker);
@@ -10092,6 +10110,7 @@ pub const AnalysisCounts = struct {
     face: u64 = 0,
     hand: u64 = 0,
     pose: u64 = 0,
+    pet: u64 = 0,
     segmentation: u64 = 0,
     ml: u64 = 0,
 };
@@ -10243,6 +10262,34 @@ pub export fn goss_session_disable_pose_tracking(session: ?*Session) void {
     s.pose_tracking = null;
 }
 
+/// Stands the pet tracking worker up from the two raw models: the object
+/// detector that finds a cat or dog and the animal keypoint model that reads
+/// its crop. Both byte ranges are copied; the caller may release them on
+/// return. Builds without the inference stack report unsupported.
+pub export fn goss_session_enable_pet_tracking(session: ?*Session, detector_bytes: ?[*]const u8, detector_len: usize, landmarks_bytes: ?[*]const u8, landmarks_len: usize, threads: i32) Status {
+    const s = session orelse return .invalid_argument;
+    if (!s.scope.allowsVerb(.enable_tracking)) return .out_of_scope;
+    const detector_model = detector_bytes orelse return .invalid_argument;
+    const landmarks_model = landmarks_bytes orelse return .invalid_argument;
+    if (detector_len == 0 or landmarks_len == 0) return .invalid_argument;
+    if (!modelAllowed(s, detector_model[0..detector_len]) or !modelAllowed(s, landmarks_model[0..landmarks_len])) return .invalid_argument;
+    if (s.pet_tracking != null) return .ok;
+    const worker_threads = if (threads <= 0) 2 else threads;
+    s.pet_tracking = tracking.pet_worker.create(s.engine.gpa, detector_model[0..detector_len], landmarks_model[0..landmarks_len], worker_threads) catch |err| switch (err) {
+        error.Unsupported => return .unsupported,
+        error.InvalidBundle => return .invalid_argument,
+        error.OutOfMemory => return .out_of_memory,
+    };
+    if (s.pet_tracking) |w| tracking.pet_worker.setFilter(w, s.tracking_filter);
+    return .ok;
+}
+
+pub export fn goss_session_disable_pet_tracking(session: ?*Session) void {
+    const s = session orelse return;
+    if (s.pet_tracking) |worker| tracking.pet_worker.destroy(worker);
+    s.pet_tracking = null;
+}
+
 /// Stands the segmentation worker up from a raw model (selfie or hair
 /// segmenter, not bundled the way face_landmarker.task is). The model
 /// bytes are copied; the caller may release them on return. On platforms
@@ -10321,7 +10368,7 @@ pub export fn goss_session_track_frame(session: ?*Session, desc: ?*const FrameDe
     const d = desc orelse return .invalid_argument;
     const y_plane = y orelse return .invalid_argument;
     const uv_plane = uv orelse return .invalid_argument;
-    if (s.face_tracking == null and s.hand_tracking == null and s.pose_tracking == null and s.segmentation_worker == null and s.scene_worker == null and s.ml_workers.items.len == 0 and s.temporal_workers.items.len == 0 and s.audio_workers.items.len == 0 and s.diffusion_workers.items.len == 0 and s.splat_workers.items.len == 0) return .again;
+    if (s.face_tracking == null and s.hand_tracking == null and s.pose_tracking == null and s.pet_tracking == null and s.segmentation_worker == null and s.scene_worker == null and s.ml_workers.items.len == 0 and s.temporal_workers.items.len == 0 and s.audio_workers.items.len == 0 and s.diffusion_workers.items.len == 0 and s.splat_workers.items.len == 0) return .again;
     if (d.pixel_format != pixel_format_nv12) return .invalid_argument;
     if (!validDims(d.width, d.height)) return .invalid_argument;
     if (y_stride < d.width or uv_stride < ((d.width + 1) / 2) * 2) return .invalid_argument;
@@ -10353,6 +10400,12 @@ pub export fn goss_session_track_frame(session: ?*Session, desc: ?*const FrameDe
         if (s.pose_tracking) |worker| {
             s.analysis_submits.pose += 1;
             tracking.pose_worker.submitNv12(worker, d.width, d.height, d.timestamp_us, conversion, y_plane, y_stride, uv_plane, uv_stride);
+        }
+    }
+    if (graph.DegradePlan.runs(plan.pet_stride, at)) {
+        if (s.pet_tracking) |worker| {
+            s.analysis_submits.pet += 1;
+            tracking.pet_worker.submitNv12(worker, d.width, d.height, d.timestamp_us, conversion, y_plane, y_stride, uv_plane, uv_stride);
         }
     }
     if (graph.DegradePlan.runs(plan.segmentation_stride, at)) {
@@ -10678,6 +10731,7 @@ pub export fn goss_session_set_tracking_filter(session: ?*Session, filter: ?*con
     if (s.face_tracking) |w| tracking.setFilter(w, s.tracking_filter);
     if (s.hand_tracking) |w| tracking.hand_worker.setFilter(w, s.tracking_filter);
     if (s.pose_tracking) |w| tracking.pose_worker.setFilter(w, s.tracking_filter);
+    if (s.pet_tracking) |w| tracking.pet_worker.setFilter(w, s.tracking_filter);
     return .ok;
 }
 
@@ -12313,6 +12367,28 @@ pub export fn goss_session_pose_result(session: ?*Session, out_result: ?*pose.Re
     return .ok;
 }
 
+/// Reads the newest pet tracking result: again until the worker has
+/// published, and a zero landmark count once it has and no pet is in frame.
+pub export fn goss_session_pet_result(session: ?*Session, out_result: ?*pet.Result) Status {
+    const s = session orelse return .invalid_argument;
+    const out = out_result orelse return .invalid_argument;
+    const worker = s.pet_tracking orelse return .again;
+    if (!tracking.pet_worker.readResult(worker, out)) return .again;
+    return .ok;
+}
+
+/// Writes the tracked pet's named point (x, y in frame pixels, z zero) into
+/// out_xyz, so a lens pins content to an eye, the nose, or a paw.
+/// invalid_argument on an unknown joint; again with no tracked pet.
+pub export fn goss_session_pet_joint(session: ?*Session, joint: u32, out_xyz: ?*[3]f32) Status {
+    const s = session orelse return .invalid_argument;
+    const out = out_xyz orelse return .invalid_argument;
+    const j = pet.Joint.fromU32(joint) orelse return .invalid_argument;
+    const result = currentPet(s) orelse return .again;
+    out.* = pet.jointPoint(&result.landmarks, j);
+    return .ok;
+}
+
 /// Writes the tracked body's named skeleton joint point (x, y in frame
 /// pixels, z in the same scale) into out_xyz, so a lens pins content to a
 /// shoulder, a wrist, or a knee. Host-submitted bodies win over the worker.
@@ -13209,6 +13285,7 @@ fn destroySpriteState(session: *Session) void {
 fn destroyMeshFaceState(session: *Session) void {
     session.model_face_anchors.clearRetainingCapacity();
     session.model_body_anchors.clearRetainingCapacity();
+    session.model_pet_anchors.clearRetainingCapacity();
     session.model_skeleton_anchors.clearRetainingCapacity();
     session.model_world_anchors.clearRetainingCapacity();
     if (session.engine.renderer) |*r| {
@@ -18188,6 +18265,9 @@ fn createModelLoaders(session: *Session, gpa: std.mem.Allocator, bundle_path: []
         if (model.body_anchor) {
             session.model_body_anchors.put(gpa, model.graph_index, {}) catch noteOom(session, model.graph_index);
         }
+        if (model.pet_anchor) {
+            session.model_pet_anchors.put(gpa, model.graph_index, {}) catch noteOom(session, model.graph_index);
+        }
         if (model.skeleton_anchor) {
             session.model_skeleton_anchors.put(gpa, model.graph_index, {}) catch noteOom(session, model.graph_index);
         }
@@ -19139,6 +19219,33 @@ fn currentHeadPose(s: *Session) ?math.Mat4 {
 }
 
 /// The newest tracked pose landmarks, or null with no body.
+/// The tracked pet this frame, or null with no worker, no result yet, or an
+/// empty frame.
+fn currentPet(s: *Session) ?pet.Result {
+    const worker = s.pet_tracking orelse return null;
+    var result: pet.Result = undefined;
+    if (!tracking.pet_worker.readResult(worker, &result)) return null;
+    if (result.landmark_count == 0 or result.presence <= 0) return null;
+    return result;
+}
+
+/// The pet-anchored model matrix from the tracked head: between the eyes and
+/// the nose, scaled by the eye distance and rolled with the eye line, or null.
+fn trackedPetMatrix(s: *Session, pixel_to_world: math.Mat4, base: math.Mat4) ?math.Mat4 {
+    const result = currentPet(s) orelse return null;
+    const head = pet.headAnchor(&result.landmarks, &result.presences) orelse return null;
+    const c = @cos(head.roll);
+    const sn = @sin(head.roll);
+    const sc = head.scale;
+    const pose_px: math.Mat4 = .{ .cols = .{
+        .{ c * sc, sn * sc, 0, 0 },
+        .{ -sn * sc, c * sc, 0, 0 },
+        .{ 0, 0, sc, 0 },
+        .{ head.center_x, head.center_y, 0, 1 },
+    } };
+    return pixel_to_world.mul(pose_px).mul(base);
+}
+
 fn currentPose(s: *Session) ?pose.Result {
     const worker = s.pose_tracking orelse return null;
     var result: pose.Result = undefined;
@@ -20185,11 +20292,20 @@ pub export fn goss_session_tick_lens(session: ?*Session, dt_us: u32, signals: ?*
     // Each model's latest inference lands in its bound parameters first, so a
     // script may read or override it and the effects see this tick's result.
     pollMlOutputs(s);
-    // A bring-your-own pet model's ml.infer node writes the reserved
-    // pet_present/pet_expression parameters; surface them as first-class pet
-    // signals so a lens reacts to a pet in frame and its expression.
+    // The pet worker feeds presence, kind, confidence and head tilt. A lens
+    // without the worker may still run its own pet model in an ml.infer node
+    // and write the reserved pet_present parameter; pet_expression is always
+    // that model's, since the built-in tracker reads the body, not the face.
+    if (currentPet(s)) |tracked| {
+        live_signals.pet_present = true;
+        live_signals.pet_kind = @intCast(tracked.kind);
+        live_signals.pet_confidence = tracked.presence;
+        if (pet.headAnchor(&tracked.landmarks, &tracked.presences)) |head| live_signals.pet_head_tilt = head.roll;
+    }
     if (s.active_lens) |*lens| {
-        if (lens.paramValue("pet_present")) |v| live_signals.pet_present = v >= 0.5;
+        if (s.pet_tracking == null) {
+            if (lens.paramValue("pet_present")) |v| live_signals.pet_present = v >= 0.5;
+        }
         if (lens.paramValue("pet_expression")) |v| live_signals.pet_expression = v;
     }
     pollAudioInfer(s);

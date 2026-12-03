@@ -5,6 +5,14 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- Pet tracking is built in: an object detector finds a cat or dog and an animal keypoint model
+  reads its crop into a 17-point skeleton (eyes, nose, neck, tail root, three points per leg),
+  through the same temporal filter and hold as every other stream. Both models are fetched and
+  pinned like the rest. `goss_session_enable_pet_tracking`, `goss_session_pet_result` and
+  `goss_session_pet_joint` on every SDK, a `GossPetTracker` on the web tracking module, a
+  `"pet"` model anchor that rides the animal's head, and `pet.kind('dog')`, `pet.confidence`
+  and `pet.head_tilt` beside `pet.present` in the trigger grammar.
+
 - Every landmark stream runs through a temporal filter: a one-euro low-pass per coordinate on
   the face, hand and pose workers and on host-submitted faces, hands and bodies, a prediction
   ahead of the tracked frame, and a hold that carries a lost subject through a dropped frame with

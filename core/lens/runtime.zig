@@ -186,6 +186,7 @@ const LensNode = struct {
     /// envelope, so it mouths speech.
     talk: bool = false,
     body_anchor: bool = false,
+    pet_anchor: bool = false,
     skeleton_anchor: bool = false,
     world_anchor: bool = false,
     physics: ?manifest.PhysicsBody = null,
@@ -364,6 +365,7 @@ pub const ModelNode = struct {
     retarget: bool = false,
     talk: bool = false,
     body_anchor: bool = false,
+    pet_anchor: bool = false,
     skeleton_anchor: bool = false,
     world_anchor: bool = false,
     physics: ?manifest.PhysicsBody = null,
@@ -1650,7 +1652,7 @@ pub const Lens = struct {
         for (order) |graph_index| {
             const node = self.findNode(graph_index) orelse continue;
             if (node.node_type != .model_gltf) continue;
-            try out.append(gpa, .{ .graph_index = node.graph_index, .model_stem = node.asset_stem.?, .node_id = node.asset_stem.?, .face_anchor = node.face_anchor, .face_index = node.face_index, .retarget = node.retarget, .talk = node.talk, .body_anchor = node.body_anchor, .skeleton_anchor = node.skeleton_anchor, .world_anchor = node.world_anchor, .physics = node.physics, .cloth = node.cloth, .balloon = node.balloon, .hair = node.hair, .particles = node.particles, .control = node.control, .controller = node.controller });
+            try out.append(gpa, .{ .graph_index = node.graph_index, .model_stem = node.asset_stem.?, .node_id = node.asset_stem.?, .face_anchor = node.face_anchor, .face_index = node.face_index, .retarget = node.retarget, .talk = node.talk, .body_anchor = node.body_anchor, .pet_anchor = node.pet_anchor, .skeleton_anchor = node.skeleton_anchor, .world_anchor = node.world_anchor, .physics = node.physics, .cloth = node.cloth, .balloon = node.balloon, .hair = node.hair, .particles = node.particles, .control = node.control, .controller = node.controller });
         }
         return out.toOwnedSlice(gpa);
     }
@@ -2274,6 +2276,7 @@ pub fn activate(gpa: std.mem.Allocator, g: *graph.Graph, camera_node: graph.Node
             .retarget = node_type == .model_gltf and node.retarget,
             .talk = node_type == .model_gltf and node.talk,
             .body_anchor = node_type == .model_gltf and node.body_anchor,
+            .pet_anchor = node_type == .model_gltf and node.pet_anchor,
             .skeleton_anchor = node_type == .model_gltf and node.skeleton_anchor,
             .world_anchor = node_type == .model_gltf and node.world_anchor,
             .physics = if (node_type == .model_gltf) node.physics else null,

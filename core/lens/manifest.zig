@@ -1523,6 +1523,8 @@ pub const Node = struct {
     talk: bool = false,
     /// True when a model.gltf node anchors to every tracked body.
     body_anchor: bool = false,
+    /// True when a model.gltf node anchors to the tracked pet's head.
+    pet_anchor: bool = false,
     /// True when a model.gltf node draws once per bone of every tracked body.
     skeleton_anchor: bool = false,
     /// True when a model.gltf node anchors to the tracked world.
@@ -2483,6 +2485,7 @@ fn parseNodes(arena: std.mem.Allocator, diags: *Diagnostics, path: *PathStack, a
 
         var face_anchor = false;
         var body_anchor = false;
+        var pet_anchor = false;
         var skeleton_anchor = false;
         var world_anchor = false;
         var model_control: ?ModelControl = null;
@@ -4261,6 +4264,8 @@ fn parseNodes(arena: std.mem.Allocator, diags: *Diagnostics, path: *PathStack, a
                     face_anchor = true;
                 } else if (std.mem.eql(u8, anchor_name, "body")) {
                     body_anchor = true;
+                } else if (std.mem.eql(u8, anchor_name, "pet")) {
+                    pet_anchor = true;
                 } else if (std.mem.eql(u8, anchor_name, "skeleton")) {
                     skeleton_anchor = true;
                 } else if (std.mem.eql(u8, anchor_name, "world")) {
@@ -4584,6 +4589,7 @@ fn parseNodes(arena: std.mem.Allocator, diags: *Diagnostics, path: *PathStack, a
             .diffusion = diffusion_field,
             .splat = splat_field,
             .body_anchor = body_anchor,
+            .pet_anchor = pet_anchor,
             .skeleton_anchor = skeleton_anchor,
             .world_anchor = world_anchor,
             .physics = physics_body,
