@@ -1226,6 +1226,7 @@ pub fn build(b: *std.Build) void {
                 .{ .name = "bundle", .module = bundle_module },
                 .{ .name = "sampler", .module = sampler_module },
                 .{ .name = "abi", .module = abi_tracking_module },
+                .{ .name = "tracking", .module = tracking_real_module },
             },
         });
         if (host_asset) |am| bench_module.addImport("image", am.image);

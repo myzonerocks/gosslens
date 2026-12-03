@@ -15,7 +15,10 @@ A release moves that section under its tag with the date, and the release notes 
 - A tracking benchmark lane: `zig build bench` runs the face, hand, pose, pet and object
   trackers over pinned, attributed subsets of public datasets and reports accuracy and latency
   per tracker against floors, so a regression in a model, a decode or a filter fails a lane
-  instead of a feeling. The conformance suite also renders a lens set through every frame size
+  instead of a feeling. Each tracker is scored on what it can be asked for: the largest person,
+  face and two hands in a frame, and persons the detector's input can resolve; face and hand
+  recall at selfie range carries the floor, while recall over every annotated size is reported
+  beside it so the short-range detectors' reach stays visible. The conformance suite also renders a lens set through every frame size
   and aspect a camera hands over, every rotation and both mirror states, each cell repeatable.
 
 - Object tracking is built in: the pinned object detector runs over the frame, its boxes are

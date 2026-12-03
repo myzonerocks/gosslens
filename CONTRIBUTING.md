@@ -80,6 +80,7 @@ zig build conformance -Doptimize=ReleaseFast   # iterate here: the model proofs 
 zig build conformance          # run a reference lens through the ABI twice, proving bit-stable output
 zig build conformance -- --watch  # the same run, holding and labelling each proof's render on screen
 zig build conformance -- --golden # print the cross-target golden signature for lenses/cross-target-golden.txt
+zig build bench                # every built-in tracker over the pinned dataset subsets, scored against floors
 ```
 
 Iterate at `ReleaseFast`. The suite builds `Debug` by default and the model proofs
