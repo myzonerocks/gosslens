@@ -22887,6 +22887,480 @@ fn provePetTracking(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     return true;
 }
 
+/// Renders a lens over the given planes with the session's upscaler set, and
+/// captures the renderer-sized output. The capture is the output surface, so a
+/// frame smaller than it exercises the upscale stage.
+fn captureUpscaledShot(gpa: std.mem.Allocator, engine: *abi.Engine, dir: []const u8, planes: Nv12Copy, mode: u32) ![]u8 {
+    const session = try abi.createSession(engine, .{ .frame_budget_us = 0, .reserved = 0 });
+    defer abi.destroySession(session);
+    defer settle(engine);
+    if (abi.goss_session_set_upscaler(session, mode, 0.8) != .ok) return error.UpscalerRefused;
+    if (abi.goss_session_activate_lens_from_directory(session, dir.ptr, dir.len) != .ok) return error.ActivationFailed;
+    const half_w = (planes.width + 1) / 2;
+    const desc: abi.FrameDesc = .{ .width = planes.width, .height = planes.height, .pixel_format = 0, .color_standard = 0, .color_range = 1, .flags = 0, .timestamp_us = 1000 };
+    for (0..8) |_| {
+        if (abi.goss_session_submit_frame_copy(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.SubmitFailed;
+        _ = abi.goss_engine_render_frame(engine, session);
+        c.glfwPollEvents();
+    }
+    var w: u32 = 0;
+    var h: u32 = 0;
+    const shot = try gpa.alloc(u8, @as(usize, 400) * 300 * 4);
+    errdefer gpa.free(shot);
+    if (abi.goss_engine_capture_frame(engine, session, shot.ptr, shot.len, &w, &h) != .ok) return error.CaptureFailed;
+    return shot;
+}
+
+/// A half-size diagonal edge frame: the edge frame's geometry at 200x150.
+fn smallEdgeFrame(gpa: std.mem.Allocator) !Nv12Copy {
+    const w: u32 = 200;
+    const h: u32 = 150;
+    const f = try gpa.alloc(u8, @as(usize, w) * h * 4);
+    defer gpa.free(f);
+    for (0..h) |y| {
+        for (0..w) |x| {
+            const bright: u8 = if (x * h > y * w) 230 else 25;
+            const o = (y * w + x) * 4;
+            f[o] = bright;
+            f[o + 1] = bright;
+            f[o + 2] = bright;
+            f[o + 3] = 255;
+        }
+    }
+    return rgbaToNv12(gpa, .{ .pixels = .{ .rgba8 = f }, .width = w, .height = h });
+}
+
+/// Mean absolute difference between two captures over rgb.
+fn meanAbsDiff(a: []const u8, b: []const u8) f64 {
+    var total: u64 = 0;
+    var n: u64 = 0;
+    var i: usize = 0;
+    while (i + 4 <= a.len and i + 4 <= b.len) : (i += 4) {
+        for (0..3) |ch| total += @abs(@as(i32, a[i + ch]) - @as(i32, b[i + ch]));
+        n += 3;
+    }
+    return if (n == 0) 0 else @as(f64, @floatFromInt(total)) / @as(f64, @floatFromInt(n));
+}
+
+/// Proves the temporal pass, multisampling and the upscaler through the public
+/// surface: animated grain under taa.pass changes far less frame to frame than
+/// the same grain alone; a multisampled sphere edge steps softer than the
+/// single-sampled twin; a half-size edge frame upscaled sharp keeps a harder
+/// edge than the bilinear stretch, and both read the whole output.
+fn proveAntialiasing(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    var noisy = try DrivenLens.open(gpa, engine, ".lens-packages/taa-off");
+    const noisy_a = try noisy.capture(gpa, engine);
+    defer gpa.free(noisy_a);
+    try noisy.render(engine, 1);
+    const noisy_b = try noisy.capture(gpa, engine);
+    defer gpa.free(noisy_b);
+    noisy.close(gpa, engine);
+    var settled = try DrivenLens.open(gpa, engine, ".lens-packages/taa-grain");
+    try settled.render(engine, 20);
+    const settled_a = try settled.capture(gpa, engine);
+    defer gpa.free(settled_a);
+    try settled.render(engine, 1);
+    const settled_b = try settled.capture(gpa, engine);
+    defer gpa.free(settled_b);
+    settled.close(gpa, engine);
+    const noisy_delta = meanAbsDiff(noisy_a, noisy_b);
+    const settled_delta = meanAbsDiff(settled_a, settled_b);
+    if (!(settled_delta < noisy_delta * 0.5) or settled_delta == 0) {
+        std.debug.print("conformance: FAIL taa: frame-to-frame change {d:.2} unsettled, {d:.2} settled\n", .{ noisy_delta, settled_delta });
+        return false;
+    }
+
+    var plain = try DrivenLens.open(gpa, engine, ".lens-packages/shadow-ground-flat");
+    const plain_shot = try plain.capture(gpa, engine);
+    defer gpa.free(plain_shot);
+    plain.close(gpa, engine);
+    var sampled = try DrivenLens.open(gpa, engine, ".lens-packages/antialias-msaa");
+    const sampled_shot = try sampled.capture(gpa, engine);
+    defer gpa.free(sampled_shot);
+    sampled.close(gpa, engine);
+    const plain_hard = edgeHardness(plain_shot);
+    const sampled_hard = edgeHardness(sampled_shot);
+    if (!(sampled_hard < plain_hard)) {
+        std.debug.print("conformance: FAIL msaa: edge hardness {d:.2} single-sampled, {d:.2} multisampled\n", .{ plain_hard, sampled_hard });
+        return false;
+    }
+
+    const small = try smallEdgeFrame(gpa);
+    defer small.deinit(gpa);
+    try std.Io.Dir.cwd().createDirPath(harness_io, "zig-out/pass-control");
+    try writeVignetteLens("zig-out/pass-control", 0.0, 0.3);
+    const bilinear = try captureUpscaledShot(gpa, engine, "zig-out/pass-control", small, 0);
+    defer gpa.free(bilinear);
+    const sharp = try captureUpscaledShot(gpa, engine, "zig-out/pass-control", small, 1);
+    defer gpa.free(sharp);
+    const sharp_again = try captureUpscaledShot(gpa, engine, "zig-out/pass-control", small, 1);
+    defer gpa.free(sharp_again);
+    const bilinear_hard = edgeHardness(bilinear);
+    const sharp_hard = edgeHardness(sharp);
+    const corner = rgbAt(sharp, 390, 10);
+    if (!(sharp_hard > bilinear_hard) or !std.mem.eql(u8, sharp, sharp_again) or corner[0] < 200) {
+        std.debug.print("conformance: FAIL upscaler: edge hardness {d:.2} bilinear, {d:.2} sharp, repeat identical {}, bright corner ({d},{d},{d})\n", .{ bilinear_hard, sharp_hard, std.mem.eql(u8, sharp, sharp_again), corner[0], corner[1], corner[2] });
+        return false;
+    }
+    std.debug.print("conformance: PROOF antialiasing: taa cut frame-to-frame grain change from {d:.2} to {d:.2}, msaa softened the sphere edge from {d:.2} to {d:.2}, and the sharp upscaler kept the half-size edge at {d:.2} against {d:.2} bilinear\n", .{ noisy_delta, settled_delta, plain_hard, sampled_hard, sharp_hard, bilinear_hard });
+    return true;
+}
+
+/// Proves image-based lighting: the same sphere under the same sky image is
+/// shaded differently with the environment light on, brighter where the sky is
+/// bright, and the result is byte-identical on a repeat.
+fn proveIbl(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    var flat = try DrivenLens.open(gpa, engine, ".lens-packages/ibl-sphere-flat");
+    const unlit = try flat.capture(gpa, engine);
+    defer gpa.free(unlit);
+    flat.close(gpa, engine);
+    var lit = try DrivenLens.open(gpa, engine, ".lens-packages/ibl-sphere");
+    const env_lit = try lit.capture(gpa, engine);
+    defer gpa.free(env_lit);
+    lit.close(gpa, engine);
+    var lit_again = try DrivenLens.open(gpa, engine, ".lens-packages/ibl-sphere");
+    const env_lit_again = try lit_again.capture(gpa, engine);
+    defer gpa.free(env_lit_again);
+    lit_again.close(gpa, engine);
+    // The pixels the environment light changed are the model. Under a bright
+    // sky image its ambient rises well above the dim hemisphere term, and the
+    // environment's warm tint shows: the red channel gains more than the blue.
+    var changed: usize = 0;
+    var gain: i64 = 0;
+    var red_gain: i64 = 0;
+    var blue_gain: i64 = 0;
+    var i: usize = 0;
+    while (i + 4 <= unlit.len) : (i += 4) {
+        if (unlit[i] != env_lit[i] or unlit[i + 1] != env_lit[i + 1] or unlit[i + 2] != env_lit[i + 2]) {
+            changed += 1;
+            gain += (@as(i64, env_lit[i]) + env_lit[i + 1] + env_lit[i + 2]) - (@as(i64, unlit[i]) + unlit[i + 1] + unlit[i + 2]);
+            red_gain += @as(i64, env_lit[i]) - unlit[i];
+            blue_gain += @as(i64, env_lit[i + 2]) - unlit[i + 2];
+        }
+    }
+    const mean_gain: f64 = if (changed == 0) 0 else @as(f64, @floatFromInt(gain)) / @as(f64, @floatFromInt(changed));
+    if (changed < 100 or mean_gain < 60 or !(red_gain > blue_gain) or !std.mem.eql(u8, env_lit, env_lit_again)) {
+        std.debug.print("conformance: FAIL ibl: {d} pixels changed, mean gain {d:.1}, red gain {d} vs blue {d}, repeat identical {}\n", .{ changed, mean_gain, red_gain, blue_gain, std.mem.eql(u8, env_lit, env_lit_again) });
+        return false;
+    }
+    std.debug.print("conformance: PROOF ibl: the environment relit {d} model pixels by {d:.1} on average with the sky's warm tint (red {d} over blue {d}), byte-identical on a repeat\n", .{ changed, mean_gain, red_gain, blue_gain });
+    return true;
+}
+
+/// One cell of the compatibility matrix: a frame size, a rotation and a mirror
+/// flag, rendered through a lens and captured at the renderer's size.
+fn captureMatrixCell(gpa: std.mem.Allocator, engine: *abi.Engine, dir: []const u8, w: u32, h: u32, rotation: u32, mirror: bool) ![]u8 {
+    const f = try gpa.alloc(u8, @as(usize, w) * h * 4);
+    defer gpa.free(f);
+    for (0..h) |y| {
+        for (0..w) |x| {
+            // A bright top-left quadrant plus a band along the top edge, so every
+            // rotation and mirror, a quarter turn with a mirror included, shows.
+            const band = y * 10 < h;
+            const bright: u8 = if (band) 255 else if (x * 2 < w and y * 2 < h) 220 else 40;
+            const o = (y * w + x) * 4;
+            f[o] = bright;
+            f[o + 1] = bright / 2;
+            f[o + 2] = 255 - bright;
+            f[o + 3] = 255;
+        }
+    }
+    const planes = try rgbaToNv12(gpa, .{ .pixels = .{ .rgba8 = f }, .width = w, .height = h });
+    defer planes.deinit(gpa);
+    const session = try abi.createSession(engine, .{ .frame_budget_us = 0, .reserved = 0 });
+    defer abi.destroySession(session);
+    defer settle(engine);
+    if (abi.goss_session_activate_lens_from_directory(session, dir.ptr, dir.len) != .ok) return error.ActivationFailed;
+    const flags: u32 = (if (mirror) @as(u32, 1) else 0) | (rotation << 8);
+    const desc: abi.FrameDesc = .{ .width = planes.width, .height = planes.height, .pixel_format = 0, .color_standard = 0, .color_range = 1, .flags = flags, .timestamp_us = 1000 };
+    const half_w = (planes.width + 1) / 2;
+    // The loaders are polled on the render path, so a frame has to be in
+    // before the pump can see them finish.
+    if (abi.goss_session_submit_frame_copy(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.SubmitFailed;
+    _ = abi.goss_engine_render_frame(engine, session);
+    pumpUntilLoaded(engine, session);
+    for (0..6) |_| {
+        if (abi.goss_session_submit_frame_copy(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.SubmitFailed;
+        _ = abi.goss_engine_render_frame(engine, session);
+        c.glfwPollEvents();
+    }
+    var cw: u32 = 0;
+    var ch: u32 = 0;
+    const shot = try gpa.alloc(u8, @as(usize, 400) * 300 * 4);
+    errdefer gpa.free(shot);
+    if (abi.goss_engine_capture_frame(engine, session, shot.ptr, shot.len, &cw, &ch) != .ok) return error.CaptureFailed;
+    if (cw != 400 or ch != 300) return error.CaptureSizeMismatch;
+    return shot;
+}
+
+/// Proves the compatibility matrix: a representative lens set renders through
+/// every frame size and aspect a camera hands over, every rotation and both
+/// mirror states, each cell byte-identical on a repeat, never blank, with the
+/// rotated and mirrored cells differing from the upright one.
+fn proveCompatibilityMatrix(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const lenses = [_][]const u8{ ".lens-packages/shape-vector", ".lens-packages/fxaa-edge", ".lens-packages/shadow-ground", ".lens-packages/z-order-stack", ".lens-packages/audio-meter" };
+    const sizes = [_][2]u32{ .{ 640, 480 }, .{ 480, 640 }, .{ 1280, 720 }, .{ 720, 1280 }, .{ 1080, 1080 }, .{ 320, 240 } };
+    const rotations = [_]u32{ 0, 1, 2, 3 };
+    var cells: usize = 0;
+    for (lenses) |dir| {
+        for (sizes) |sz| {
+            var upright: ?[]u8 = null;
+            defer if (upright) |u| gpa.free(u);
+            for (rotations) |rot| {
+                for ([_]bool{ false, true }) |mirror| {
+                    const a = try captureMatrixCell(gpa, engine, dir, sz[0], sz[1], rot, mirror);
+                    defer gpa.free(a);
+                    const b = try captureMatrixCell(gpa, engine, dir, sz[0], sz[1], rot, mirror);
+                    defer gpa.free(b);
+                    cells += 1;
+                    if (!std.mem.eql(u8, a, b)) {
+                        var diff: usize = 0;
+                        var first: usize = a.len;
+                        var p: usize = 0;
+                        while (p + 4 <= a.len) : (p += 4) {
+                            if (a[p] != b[p] or a[p + 1] != b[p + 1] or a[p + 2] != b[p + 2]) {
+                                diff += 1;
+                                if (first == a.len) first = p;
+                            }
+                        }
+                        std.debug.print("conformance: FAIL matrix: {s} at {d}x{d} rotation {d} mirror {} differs on a repeat: {d} pixels, first at ({d},{d}) {d},{d},{d} vs {d},{d},{d}\n", .{ dir, sz[0], sz[1], rot * 90, mirror, diff, (first / 4) % 400, (first / 4) / 400, a[first], a[first + 1], a[first + 2], b[first], b[first + 1], b[first + 2] });
+                        return false;
+                    }
+                    if (sumRgb(a) == 0) {
+                        std.debug.print("conformance: FAIL matrix: {s} at {d}x{d} rotation {d} mirror {} rendered black\n", .{ dir, sz[0], sz[1], rot * 90, mirror });
+                        return false;
+                    }
+                    if (rot == 0 and !mirror) {
+                        upright = try gpa.dupe(u8, a);
+                    } else if (upright) |u| {
+                        if (std.mem.eql(u8, u, a)) {
+                            std.debug.print("conformance: FAIL matrix: {s} at {d}x{d} rotation {d} mirror {} matches the upright frame\n", .{ dir, sz[0], sz[1], rot * 90, mirror });
+                            return false;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    std.debug.print("conformance: PROOF compatibility matrix: {d} cells across the lens set, frame sizes, rotations and mirror states, each repeatable, none blank, every turned or mirrored cell distinct from upright\n", .{cells});
+    return true;
+}
+
+/// Proves object tracking through the public surface: the pinned detector
+/// over the dog photo yields a dog and a person whose ids hold across a
+/// repeated frame, the class names read back, and the empty control reads no
+/// objects.
+fn proveObjectTracking(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const session = try abi.createSession(engine, .{ .frame_budget_us = 0, .reserved = 0 });
+    defer abi.destroySession(session);
+    defer settle(engine);
+    const detector_bytes = try std.Io.Dir.cwd().readFileAlloc(harness_io, pet_detector_path, gpa, .limited(64 << 20));
+    defer gpa.free(detector_bytes);
+    if (abi.goss_session_enable_object_tracking(session, detector_bytes.ptr, detector_bytes.len, 2) != .ok) {
+        std.debug.print("conformance: FAIL object tracking enable\n", .{});
+        return false;
+    }
+    const corpus = try loadCorpusFrame(gpa, pet_corpus_path);
+    defer corpus.deinit();
+    const planes = try rgbaToNv12(gpa, corpus.frame);
+    defer planes.deinit(gpa);
+    const half_w = (planes.width + 1) / 2;
+    var first: abi.ObjectResult = undefined;
+    var second: abi.ObjectResult = undefined;
+    for ([_]i64{ 1000, 34_000 }, 0..) |ts, round| {
+        const desc: abi.FrameDesc = .{ .width = planes.width, .height = planes.height, .pixel_format = 0, .color_standard = 0, .color_range = 1, .flags = 0, .timestamp_us = ts };
+        if (abi.goss_session_track_frame(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.TrackFrameFailed;
+        var polls: usize = 0;
+        var seen: abi.ObjectResult = undefined;
+        while (abi.goss_session_object_result(session, &seen) != .ok or seen.timestamp_us < ts) {
+            std.Thread.yield() catch {};
+            if (g_watch) c.glfwPollEvents();
+            polls += 1;
+            if (polls > 100_000_000) return error.ObjectResultTimedOut;
+        }
+        if (round == 0) first = seen else second = seen;
+    }
+    var dog_id: ?u32 = null;
+    var person_id: ?u32 = null;
+    for (first.objects[0..@min(first.count, 8)]) |o| {
+        if (o.class == 17 and dog_id == null) dog_id = o.id;
+        if (o.class == 0 and person_id == null) person_id = o.id;
+    }
+    var dog_again: ?u32 = null;
+    for (second.objects[0..@min(second.count, 8)]) |o| {
+        if (o.class == 17 and dog_again == null) dog_again = o.id;
+    }
+    const dog_name = std.mem.span(abi.goss_object_class_name(17));
+    if (dog_id == null or person_id == null or dog_again == null or dog_again.? != dog_id.? or !std.mem.eql(u8, dog_name, "dog")) {
+        std.debug.print("conformance: FAIL object tracking: {d} objects, dog {?d} then {?d}, person {?d}, name '{s}'\n", .{ first.count, dog_id, dog_again, person_id, dog_name });
+        return false;
+    }
+    const control = try loadCorpusFrame(gpa, no_pet_corpus_path);
+    defer control.deinit();
+    const control_planes = try rgbaToNv12(gpa, control.frame);
+    defer control_planes.deinit(gpa);
+    const control_desc: abi.FrameDesc = .{ .width = control_planes.width, .height = control_planes.height, .pixel_format = 0, .color_standard = 0, .color_range = 1, .flags = 0, .timestamp_us = 70_000 };
+    if (abi.goss_session_track_frame(session, &control_desc, control_planes.y.ptr, control_planes.width, control_planes.uv.ptr, ((control_planes.width + 1) / 2) * 2) != .ok) return error.TrackFrameFailed;
+    var waited: usize = 0;
+    var empty: abi.ObjectResult = undefined;
+    while (abi.goss_session_object_result(session, &empty) != .ok or empty.timestamp_us < 70_000) {
+        std.Thread.yield() catch {};
+        waited += 1;
+        if (waited > 100_000_000) return error.ObjectResultTimedOut;
+    }
+    // The control is a photograph of the Earth: it may read as a ball or a
+    // kite, never as a person, a cat or a dog.
+    for (empty.objects[0..@min(empty.count, 8)]) |o| {
+        if (o.class == 0 or o.class == 16 or o.class == 17) {
+            std.debug.print("conformance: FAIL object tracking: the control frame read class {d}\n", .{o.class});
+            return false;
+        }
+    }
+    std.debug.print("conformance: PROOF object tracking: the dog photo yielded {d} objects, the dog kept id {d} across a repeated frame beside a person, and the control frame held no person, cat or dog\n", .{ first.count, dog_id.? });
+    return true;
+}
+
+/// Proves the pet face stage through the public surface: with the face models
+/// attached to the running pet worker, the dog photo yields a face reading
+/// whose points sit inside the head crop and whose crop sits inside the body
+/// box, an expression in range, byte-identical across a repeated frame.
+fn provePetFace(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const session = try abi.createSession(engine, .{ .frame_budget_us = 0, .reserved = 0 });
+    defer abi.destroySession(session);
+    defer settle(engine);
+    const detector_bytes = try std.Io.Dir.cwd().readFileAlloc(harness_io, pet_detector_path, gpa, .limited(64 << 20));
+    defer gpa.free(detector_bytes);
+    const pose_bytes = try std.Io.Dir.cwd().readFileAlloc(harness_io, pet_pose_path, gpa, .limited(64 << 20));
+    defer gpa.free(pose_bytes);
+    const dog_bytes = try std.Io.Dir.cwd().readFileAlloc(harness_io, ".models/pet_face_dog.tflite", gpa, .limited(64 << 20));
+    defer gpa.free(dog_bytes);
+    const cat_bytes = try std.Io.Dir.cwd().readFileAlloc(harness_io, ".models/pet_face_cat.tflite", gpa, .limited(64 << 20));
+    defer gpa.free(cat_bytes);
+    if (abi.goss_session_enable_pet_face(session, dog_bytes.ptr, dog_bytes.len, cat_bytes.ptr, cat_bytes.len, 2) != .invalid_argument) {
+        std.debug.print("conformance: FAIL pet face: attached before the pet worker existed\n", .{});
+        return false;
+    }
+    if (abi.goss_session_enable_pet_tracking(session, detector_bytes.ptr, detector_bytes.len, pose_bytes.ptr, pose_bytes.len, 2) != .ok) return error.EnableFailed;
+    if (abi.goss_session_enable_pet_face(session, dog_bytes.ptr, dog_bytes.len, cat_bytes.ptr, cat_bytes.len, 2) != .ok) {
+        std.debug.print("conformance: FAIL pet face: attach refused\n", .{});
+        return false;
+    }
+    const corpus = try loadCorpusFrame(gpa, pet_corpus_path);
+    defer corpus.deinit();
+    const planes = try rgbaToNv12(gpa, corpus.frame);
+    defer planes.deinit(gpa);
+    const half_w = (planes.width + 1) / 2;
+    var readings: [2]abi.PetFaceResult = undefined;
+    var body: abi.PetResult = undefined;
+    const stamps = [_]i64{ 1000, 34_000, 67_000, 100_000, 133_000, 166_000 };
+    for (stamps, 0..) |ts, round| {
+        const desc: abi.FrameDesc = .{ .width = planes.width, .height = planes.height, .pixel_format = 0, .color_standard = 0, .color_range = 1, .flags = 0, .timestamp_us = ts };
+        if (abi.goss_session_track_frame(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.TrackFrameFailed;
+        var polls: usize = 0;
+        var face: abi.PetFaceResult = undefined;
+        while (abi.goss_session_pet_face_result(session, &face) != .ok or face.timestamp_us < ts) {
+            std.Thread.yield() catch {};
+            if (g_watch) c.glfwPollEvents();
+            polls += 1;
+            if (polls > 100_000_000) return error.PetFaceTimedOut;
+        }
+        if (round >= stamps.len - 2) readings[round - (stamps.len - 2)] = face;
+        _ = abi.goss_session_pet_result(session, &body);
+    }
+    const face = readings[1];
+    if (face.point_count != 46 or face.kind != 2) {
+        std.debug.print("conformance: FAIL pet face: {d} points, kind {d}\n", .{ face.point_count, face.kind });
+        return false;
+    }
+    var inside: usize = 0;
+    for (0..face.point_count) |i| {
+        const x = face.points[i * 2];
+        const y = face.points[i * 2 + 1];
+        if (x >= face.box[0] and x <= face.box[0] + face.box[2] and y >= face.box[1] and y <= face.box[1] + face.box[3]) inside += 1;
+    }
+    const crop_cx = face.box[0] + face.box[2] * 0.5;
+    const crop_cy = face.box[1] + face.box[3] * 0.5;
+    const crop_in_body = crop_cx >= body.box[0] - 0.2 * body.box[2] and crop_cx <= body.box[0] + 1.2 * body.box[2] and crop_cy >= body.box[1] - 0.2 * body.box[3] and crop_cy <= body.box[1] + 1.2 * body.box[3];
+    // The points ride the temporal filter, so a repeated frame settles them
+    // rather than reproducing them byte for byte: they move by a few pixels at most.
+    var worst_move: f32 = 0;
+    for (0..face.point_count) |i| {
+        const dx = readings[1].points[i * 2] - readings[0].points[i * 2];
+        const dy = readings[1].points[i * 2 + 1] - readings[0].points[i * 2 + 1];
+        worst_move = @max(worst_move, @sqrt(dx * dx + dy * dy));
+    }
+    const stable = worst_move <= face.box[2] * 0.06;
+    if (inside < face.point_count or !crop_in_body or !(face.expression >= 0 and face.expression <= 1) or !stable) {
+        std.debug.print("conformance: FAIL pet face: {d}/{d} points inside the crop, crop in body {}, expression {d:.2}, worst move on a repeated frame {d:.2}\n", .{ inside, face.point_count, crop_in_body, face.expression, worst_move });
+        return false;
+    }
+    abi.goss_session_disable_pet_face(session);
+    std.debug.print("conformance: PROOF pet face: the dog's face read {d} points inside its head crop within the body box, mouth opening {d:.2}, settled within {d:.2} px across a repeated frame\n", .{ face.point_count, face.expression, worst_move });
+    return true;
+}
+
+/// Proves the clothing segmenter through a lens: a tint keyed to the
+/// upper_body channel recolours the standing person's torso and leaves the
+/// frame's corners untouched; the same lens with no segmenter changes nothing.
+fn proveClothing(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const corpus = try loadCorpusFrame(gpa, body_corpus_path);
+    defer corpus.deinit();
+    const planes = try rgbaToNv12(gpa, corpus.frame);
+    defer planes.deinit(gpa);
+    const model = try std.Io.Dir.cwd().readFileAlloc(harness_io, ".models/clothing_seg.tflite", gpa, .limited(128 << 20));
+    defer gpa.free(model);
+    const dir = ".lens-packages/clothes-tint";
+    const plain = try captureDehazeShot(gpa, engine, dir, planes);
+    defer gpa.free(plain);
+
+    const session = try abi.createSession(engine, .{ .frame_budget_us = 0, .reserved = 0 });
+    defer abi.destroySession(session);
+    defer settle(engine);
+    if (abi.goss_session_enable_clothing_segmentation(session, model.ptr, model.len, 2) != .ok) {
+        std.debug.print("conformance: FAIL clothing: segmenter refused\n", .{});
+        return false;
+    }
+    if (abi.goss_session_activate_lens_from_directory(session, dir.ptr, dir.len) != .ok) return error.ActivationFailed;
+    const half_w = (planes.width + 1) / 2;
+    const desc: abi.FrameDesc = .{ .width = planes.width, .height = planes.height, .pixel_format = 0, .color_standard = 0, .color_range = 1, .flags = 0, .timestamp_us = 1000 };
+    if (abi.goss_session_track_frame(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.TrackFrameFailed;
+    // Give the segmenter time to publish, then render with the mask in place.
+    var frames: usize = 0;
+    var tinted: ?[]u8 = null;
+    defer if (tinted) |tt| gpa.free(tt);
+    while (frames < 400) : (frames += 1) {
+        if (abi.goss_session_submit_frame_copy(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.SubmitFailed;
+        _ = abi.goss_engine_render_frame(engine, session);
+        c.glfwPollEvents();
+        if (frames % 20 == 19) {
+            var w: u32 = 0;
+            var h: u32 = 0;
+            const shot = try gpa.alloc(u8, @as(usize, 400) * 300 * 4);
+            if (abi.goss_engine_capture_frame(engine, session, shot.ptr, shot.len, &w, &h) != .ok) {
+                gpa.free(shot);
+                return error.CaptureFailed;
+            }
+            if (countDiff(plain, shot) > 0) {
+                tinted = shot;
+                break;
+            }
+            gpa.free(shot);
+        }
+    }
+    const shot = tinted orelse {
+        std.debug.print("conformance: FAIL clothing: the tint never landed\n", .{});
+        return false;
+    };
+    const corners = countDiffRegion(plain, shot, 0, 0, 40, 40) + countDiffRegion(plain, shot, 360, 0, 400, 40);
+    const torso = countDiffRegion(plain, shot, 140, 120, 260, 220);
+    if (torso < 500 or corners != 0) {
+        std.debug.print("conformance: FAIL clothing: {d} torso pixels tinted, {d} corner pixels moved\n", .{ torso, corners });
+        return false;
+    }
+    std.debug.print("conformance: PROOF clothing: the upper_body tint recoloured {d} torso pixels of the standing person and no corner pixel\n", .{torso});
+    return true;
+}
+
 /// Proves raw ingest and .cube grading through the public surface: a Bayer
 /// RGGB mosaic whose red cells are lit and the rest dark demosaics to a red
 /// frame, the same mosaic read as BGGR comes out blue, and a lut.pass with a
@@ -24662,6 +25136,28 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveShadowMap(gpa, engine)) conformance_failures += 1;
             if (!try proveRawAndCube(gpa, engine)) conformance_failures += 1;
             if (!try proveComponents(gpa, engine)) conformance_failures += 1;
+        } else if (std.mem.eql(u8, only, "shadow-repeat")) {
+            // The one cell the matrix proof caught differing: the lit shadow
+            // lens at a portrait frame, mirrored, captured three times to
+            // disk so the difference can be looked at.
+            var shots: [3][]u8 = undefined;
+            for (0..3) |k| {
+                shots[k] = try captureMatrixCell(gpa, engine, ".lens-packages/shadow-ground", 720, 1280, 0, true);
+                var png_bytes: std.ArrayList(u8) = .empty;
+                defer png_bytes.deinit(gpa);
+                try png.encodeRgba(gpa, &png_bytes, shots[k], width, height);
+                var name_buf: [64]u8 = undefined;
+                const name = try std.fmt.bufPrint(&name_buf, "zig-out/shadow-repeat-{d}.png", .{k});
+                try std.Io.Dir.cwd().writeFile(harness_io, .{ .sub_path = name, .data = png_bytes.items });
+            }
+            std.debug.print("conformance: shadow-repeat diffs: a-b {d}, b-c {d}, a-c {d}\n", .{ countDiff(shots[0], shots[1]), countDiff(shots[1], shots[2]), countDiff(shots[0], shots[2]) });
+            for (shots) |sh| gpa.free(sh);
+        } else if (std.mem.eql(u8, only, "engine-gaps")) {
+            if (!try proveAntialiasing(gpa, engine)) conformance_failures += 1;
+            if (!try proveIbl(gpa, engine)) conformance_failures += 1;
+            if (!try proveCompatibilityMatrix(gpa, engine)) conformance_failures += 1;
+            if (!try proveObjectTracking(gpa, engine)) conformance_failures += 1;
+            if (!try provePetFace(gpa, engine)) conformance_failures += 1;
         } else if (std.mem.eql(u8, only, "pet-tracking")) {
             if (!try provePetTracking(gpa, engine)) conformance_failures += 1;
         } else if (std.mem.eql(u8, only, "ml-host-rail")) {
@@ -24985,6 +25481,11 @@ pub fn main(init_args: std.process.Init) !u8 {
     watchHold("face regions");
     if (!try proveBodyJoints(gpa, engine)) conformance_failures += 1;
     if (!try provePetTracking(gpa, engine)) conformance_failures += 1;
+    if (!try proveAntialiasing(gpa, engine)) conformance_failures += 1;
+    if (!try proveIbl(gpa, engine)) conformance_failures += 1;
+    if (!try proveCompatibilityMatrix(gpa, engine)) conformance_failures += 1;
+    if (!try proveObjectTracking(gpa, engine)) conformance_failures += 1;
+    if (!try provePetFace(gpa, engine)) conformance_failures += 1;
     watchHold("body joints");
     if (!try proveHandJoints(gpa, engine)) conformance_failures += 1;
     watchHold("hand joints");

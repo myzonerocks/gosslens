@@ -1,0 +1,50 @@
+{
+  "glf": "1.0",
+  "id": "goss.reference.ibl-sphere",
+  "version": "1.0.0",
+  "display_name": "Environment Lit Sphere",
+  "engine_compat": ">=0.5",
+  "capabilities": [
+    "segmentation"
+  ],
+  "light": {
+    "direction": [
+      0,
+      0,
+      -1
+    ],
+    "color": [
+      1,
+      1,
+      1
+    ],
+    "intensity": 0.2,
+    "ambient": 0.05,
+    "ibl": true,
+    "ibl_strength": 1.0,
+    "ibl_env": "sky"
+  },
+  "parameters": [],
+  "nodes": [
+    {
+      "id": "sky",
+      "type": "env.pass",
+      "inputs": {
+        "frame": "camera"
+      },
+      "params": {},
+      "env": {
+        "intensity": 1.0
+      }
+    },
+    {
+      "id": "ball",
+      "type": "model.gltf",
+      "inputs": {
+        "frame": "sky"
+      },
+      "params": {}
+    }
+  ],
+  "triggers": []
+}

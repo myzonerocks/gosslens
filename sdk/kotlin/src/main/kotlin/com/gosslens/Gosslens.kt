@@ -848,10 +848,61 @@ object Gosslens {
         resultBuffer: ByteBuffer,
     ): Int
 
+    internal external fun nativeEnablePetFace(
+        session: Long,
+        dogBuffer: ByteBuffer,
+        dogLen: Int,
+        catBuffer: ByteBuffer,
+        catLen: Int,
+        threads: Int,
+    ): Int
+
+    internal external fun nativeDisablePetFace(session: Long)
+
+    internal external fun nativePetFaceResult(
+        session: Long,
+        resultBuffer: ByteBuffer,
+    ): Int
+
     internal external fun nativePetJoint(
         session: Long,
         joint: Int,
         outBuffer: ByteBuffer,
+    ): Int
+
+    internal external fun nativeEnableObjectTracking(
+        session: Long,
+        modelBuffer: ByteBuffer,
+        modelLen: Int,
+        threads: Int,
+    ): Int
+
+    internal external fun nativeDisableObjectTracking(session: Long)
+
+    internal external fun nativeObjectResult(
+        session: Long,
+        resultBuffer: ByteBuffer,
+    ): Int
+
+    internal external fun nativeObjectClassName(
+        classIndex: Int,
+        outBuffer: ByteBuffer,
+        capacity: Int,
+    ): Int
+
+    internal external fun nativeEnableClothingSegmentation(
+        session: Long,
+        modelBuffer: ByteBuffer,
+        modelLen: Int,
+        threads: Int,
+    ): Int
+
+    internal external fun nativeDisableClothingSegmentation(session: Long)
+
+    internal external fun nativeSetUpscaler(
+        session: Long,
+        mode: Int,
+        sharpness: Float,
     ): Int
 
     internal external fun nativeFacePose(
@@ -1755,6 +1806,12 @@ object Gosslens {
     const val POSE_RESULT_BYTES = 688
     const val PET_LANDMARK_COUNT = 17
     const val PET_RESULT_BYTES = 320
+    const val UPSCALE_BILINEAR = 0
+    const val UPSCALE_SHARP = 1
+    const val OBJECT_MAX = 8
+    const val OBJECT_RESULT_BYTES = 280
+    const val PET_FACE_MAX_POINTS = 48
+    const val PET_FACE_RESULT_BYTES = 432
     const val PET_NONE = 0
     const val PET_CAT = 1
     const val PET_DOG = 2
@@ -3139,6 +3196,94 @@ class GossPetResult {
     }
 }
 
+/** One reusable pet face readout: the face points in the scheme's order, the
+ * crop they came from, and the mouth opening as [expression]. */
+class GossPetFaceResult {
+    internal val buffer: ByteBuffer =
+        ByteBuffer.allocateDirect(Gosslens.PET_FACE_RESULT_BYTES).order(java.nio.ByteOrder.nativeOrder())
+
+    var frameSerial: Long = 0
+        private set
+    var timestampUs: Long = 0
+        private set
+    var kind: Int = 0
+        private set
+    var pointCount: Int = 0
+        private set
+    var presence: Float = 0f
+        private set
+    var expression: Float = 0f
+        private set
+    val box = FloatArray(4)
+    val points = FloatArray(Gosslens.PET_FACE_MAX_POINTS * 2)
+
+    internal fun parse() {
+        buffer.rewind()
+        frameSerial = buffer.long
+        timestampUs = buffer.long
+        kind = buffer.int
+        pointCount = buffer.int
+        presence = buffer.float
+        expression = buffer.float
+        buffer.asFloatBuffer().let { floats ->
+            floats.get(box)
+            floats.get(points)
+        }
+    }
+}
+
+/** One tracked object: a persistent id, the detector class, its score and its
+ * box as x, y, width, height in frame pixels. */
+class GossObject(
+    val id: Int,
+    val classIndex: Int,
+    val score: Float,
+    val box: FloatArray,
+) {
+    /** The detector's label for the class. */
+    val className: String
+        get() {
+            val buffer = ByteBuffer.allocateDirect(32)
+            val n = Gosslens.nativeObjectClassName(classIndex, buffer, 32)
+            val bytes = ByteArray(n)
+            buffer.rewind()
+            buffer.get(bytes)
+            return String(bytes, Charsets.UTF_8)
+        }
+}
+
+/** One reusable object tracking readout: the objects in frame this tick. The
+ * buffer mirrors the frozen C layout. */
+class GossObjectResult {
+    internal val buffer: ByteBuffer =
+        ByteBuffer.allocateDirect(Gosslens.OBJECT_RESULT_BYTES).order(java.nio.ByteOrder.nativeOrder())
+
+    var frameSerial: Long = 0
+        private set
+    var timestampUs: Long = 0
+        private set
+    var objects: List<GossObject> = emptyList()
+        private set
+
+    internal fun parse() {
+        buffer.rewind()
+        frameSerial = buffer.long
+        timestampUs = buffer.long
+        val count = minOf(buffer.int, Gosslens.OBJECT_MAX)
+        buffer.int
+        val list = ArrayList<GossObject>(count)
+        for (i in 0 until count) {
+            val id = buffer.int
+            val cls = buffer.int
+            val score = buffer.float
+            buffer.float
+            val box = FloatArray(4) { buffer.float }
+            list.add(GossObject(id, cls, score, box))
+        }
+        objects = list
+    }
+}
+
 /** Per-preview runtime. Every call and the teardown dereference engine
  * state, so the session holds its engine strongly: the engine cannot be
  * collected while a session is live, which keeps nativeSessionDestroy
@@ -3342,6 +3487,59 @@ class GossSession private constructor(
     ): Boolean = Gosslens.nativeEnablePetTracking(handle, detector, detector.remaining(), landmarks, landmarks.remaining(), threads) == 0
 
     fun disablePetTracking() = Gosslens.nativeDisablePetTracking(handle)
+
+    /** Attaches the pet face stage to the running pet worker from the two raw
+     * face landmark models fetch-models installs (dog, then cat). */
+    fun enablePetFace(
+        dog: ByteBuffer,
+        cat: ByteBuffer,
+        threads: Int,
+    ): Boolean = Gosslens.nativeEnablePetFace(handle, dog, dog.remaining(), cat, cat.remaining(), threads) == 0
+
+    fun disablePetFace() = Gosslens.nativeDisablePetFace(handle)
+
+    /** Fills [result] with the newest pet face output; false until the face
+     * stage publishes its first result. */
+    fun petFaceResult(result: GossPetFaceResult): Boolean {
+        val status = Gosslens.nativePetFaceResult(handle, result.buffer)
+        if (status != 0) return false
+        result.parse()
+        return true
+    }
+
+    /** Stands the object tracking worker up from the raw object detector
+     * fetch-models installs; the objects in frame publish per frame with
+     * persistent ids. */
+    fun enableObjectTracking(
+        detector: ByteBuffer,
+        threads: Int,
+    ): Boolean = Gosslens.nativeEnableObjectTracking(handle, detector, detector.remaining(), threads) == 0
+
+    fun disableObjectTracking() = Gosslens.nativeDisableObjectTracking(handle)
+
+    /** Stands the clothing segmenter up from the raw model fetch-models
+     * installs; the upper_body, lower_body and dress mask channels fill for
+     * any lens that keys them. */
+    fun enableClothingSegmentation(
+        model: ByteBuffer,
+        threads: Int,
+    ): Boolean = Gosslens.nativeEnableClothingSegmentation(handle, model, model.remaining(), threads) == 0
+
+    fun disableClothingSegmentation() = Gosslens.nativeDisableClothingSegmentation(handle)
+
+    /** Fills [result] with the newest object tracking output; false until the
+     * worker publishes its first result. */
+    fun objectResult(result: GossObjectResult): Boolean {
+        val status = Gosslens.nativeObjectResult(handle, result.buffer)
+        if (status != 0) return false
+        result.parse()
+        return true
+    }
+
+    /** The upscaler for frames smaller than the output surface: UPSCALE_BILINEAR
+     * (the default) or UPSCALE_SHARP, a Catmull-Rom resample with a
+     * contrast-adaptive sharpen of [sharpness] (0..1) as the chain's last stage. */
+    fun setUpscaler(mode: Int, sharpness: Float): Boolean = Gosslens.nativeSetUpscaler(handle, mode, sharpness) == 0
 
     /** Fills [result] with the newest pet tracking output; false until the
      * worker publishes its first result. */

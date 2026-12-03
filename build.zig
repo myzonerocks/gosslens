@@ -321,6 +321,8 @@ pub fn build(b: *std.Build) void {
     const hand_core_module = tracking_cores.hand;
     const pose_core_module = tracking_cores.pose;
     const pet_core_module = tracking_cores.pet;
+    const pet_face_core_module = tracking_cores.pet_face;
+    const object_core_module = tracking_cores.object;
     const face_mesh_topology_module = tracking_cores.face_mesh_topology;
     const face_geometry_core_module = tracking_cores.face_geometry;
     const tracker_module = tracking_cores.tracker;
@@ -339,6 +341,8 @@ pub fn build(b: *std.Build) void {
     abi_module.addImport("hand", hand_core_module);
     abi_module.addImport("pose", pose_core_module);
     abi_module.addImport("pet", pet_core_module);
+    abi_module.addImport("pet_face", pet_face_core_module);
+    abi_module.addImport("object", object_core_module);
     abi_module.addImport("face_geometry", face_geometry_core_module);
     abi_module.addImport("png", pngModule(b, target, optimize));
     abi_module.addImport("gif", gifModule(b, target, optimize));
@@ -382,7 +386,7 @@ pub fn build(b: *std.Build) void {
     abi_module.addImport("audio_playback", audioPlaybackModule(b, target, optimize, have_miniaudio));
     abi_module.addImport("particles", particlesModule(b, target, optimize));
     abi_module.addImport("sph", sphModule(b, target, optimize));
-    abi_module.addImport("tracking", trackingStubModule(b, target, optimize, face_module, hand_core_module, pose_core_module, pet_core_module, math_module));
+    abi_module.addImport("tracking", trackingStubModule(b, target, optimize, face_module, hand_core_module, pose_core_module, pet_core_module, pet_face_core_module, object_core_module, math_module));
     abi_module.addImport("segmentation", segmentationStubModule(b, target, optimize, math_module));
     const stub_ml_tensor_host = mlTensorModule(b, target, optimize);
     {
@@ -406,7 +410,7 @@ pub fn build(b: *std.Build) void {
         .root_source_file = b.path("core/lens/trigger.zig"),
         .target = target,
         .optimize = optimize,
-        .imports = &.{ .{ .name = "face", .module = face_module }, .{ .name = "hand", .module = hand_core_module }, .{ .name = "pose", .module = pose_core_module }, .{ .name = "pet", .module = pet_core_module } },
+        .imports = &.{ .{ .name = "face", .module = face_module }, .{ .name = "hand", .module = hand_core_module }, .{ .name = "pose", .module = pose_core_module }, .{ .name = "pet", .module = pet_core_module }, .{ .name = "object", .module = object_core_module } },
     });
     const lens_animation_module = b.createModule(.{
         .root_source_file = b.path("core/lens/animation.zig"),
@@ -566,6 +570,8 @@ pub fn build(b: *std.Build) void {
     const face_tests = b.addTest(.{ .root_module = face_module });
     const pose_tests = b.addTest(.{ .root_module = pose_core_module });
     const pet_tests = b.addTest(.{ .root_module = pet_core_module });
+    const pet_face_tests = b.addTest(.{ .root_module = pet_face_core_module });
+    const object_tests = b.addTest(.{ .root_module = object_core_module });
     const face_mesh_topology_tests = b.addTest(.{ .root_module = face_mesh_topology_module });
     const lash_mesh_tests = b.addTest(.{ .root_module = b.createModule(.{ .root_source_file = b.path("core/tracking/lash_mesh.zig"), .target = target, .optimize = optimize }) });
     const gesture_tests = b.addTest(.{ .root_module = b.createModule(.{ .root_source_file = b.path("core/input/gesture.zig"), .target = target, .optimize = optimize }) });
@@ -729,6 +735,8 @@ pub fn build(b: *std.Build) void {
     test_step.dependOn(&b.addRunArtifact(face_tests).step);
     test_step.dependOn(&b.addRunArtifact(pose_tests).step);
     test_step.dependOn(&b.addRunArtifact(pet_tests).step);
+    test_step.dependOn(&b.addRunArtifact(pet_face_tests).step);
+    test_step.dependOn(&b.addRunArtifact(object_tests).step);
     test_step.dependOn(&b.addRunArtifact(face_mesh_topology_tests).step);
     test_step.dependOn(&b.addRunArtifact(lash_mesh_tests).step);
     test_step.dependOn(&b.addRunArtifact(gesture_tests).step);
@@ -983,6 +991,7 @@ pub fn build(b: *std.Build) void {
     // The tracking harness stands the face pipeline up on the host: model
     // bundle in, engines interrogated, decode exercised end to end.
     const tracking_step = b.step("tracking-harness", "Build and run the tracking harness (face pipeline on host)");
+    const bench_step = b.step("bench", "Run every built-in tracker over the pinned dataset subsets and hold accuracy and latency to floors");
     if (have_inference_stack and flatc_exe != null) {
         const runtime_module = b.createModule(.{
             .root_source_file = b.path("adapters/tracking/runtime.zig"),
@@ -1033,6 +1042,8 @@ pub fn build(b: *std.Build) void {
                 .{ .name = "hand", .module = hand_core_module },
                 .{ .name = "pose", .module = pose_core_module },
                 .{ .name = "pet", .module = pet_core_module },
+                .{ .name = "pet_face", .module = pet_face_core_module },
+                .{ .name = "object", .module = object_core_module },
                 .{ .name = "face_geometry", .module = face_geometry_core_module },
                 .{ .name = "tracker", .module = tracker_module },
                 .{ .name = "graph", .module = graph_module },
@@ -1106,6 +1117,8 @@ pub fn build(b: *std.Build) void {
                 .{ .name = "hand", .module = hand_core_module },
                 .{ .name = "pose", .module = pose_core_module },
                 .{ .name = "pet", .module = pet_core_module },
+                .{ .name = "pet_face", .module = pet_face_core_module },
+                .{ .name = "object", .module = object_core_module },
                 .{ .name = "face_geometry", .module = face_geometry_core_module },
                 .{ .name = "tracking", .module = tracking_real_module },
                 .{ .name = "segmentation", .module = segmentation_module },
@@ -1184,6 +1197,8 @@ pub fn build(b: *std.Build) void {
                 .{ .name = "hand", .module = hand_core_module },
                 .{ .name = "pose", .module = pose_core_module },
                 .{ .name = "pet", .module = pet_core_module },
+                .{ .name = "pet_face", .module = pet_face_core_module },
+                .{ .name = "object", .module = object_core_module },
                 .{ .name = "face_geometry", .module = face_geometry_core_module },
                 .{ .name = "tracker", .module = tracker_module },
                 .{ .name = "math", .module = math_module },
@@ -1200,6 +1215,27 @@ pub fn build(b: *std.Build) void {
         const run_tracking = b.addRunArtifact(tracking_exe);
         run_tracking.setCwd(b.path("."));
         tracking_step.dependOn(&run_tracking.step);
+
+        // The tracking benchmark lane: every built-in tracker over the pinned
+        // dataset subsets through the public ABI, scored and timed against floors.
+        const bench_module = b.createModule(.{
+            .root_source_file = b.path("harness/bench.zig"),
+            .target = target,
+            .optimize = optimize,
+            .imports = &.{
+                .{ .name = "bundle", .module = bundle_module },
+                .{ .name = "sampler", .module = sampler_module },
+                .{ .name = "abi", .module = abi_tracking_module },
+            },
+        });
+        if (host_asset) |am| bench_module.addImport("image", am.image);
+        bench_module.addIncludePath(b.path(".vendor/gpupixel/third_party/stb/include/stb"));
+        attachC(b, bench_module, "stb", "harness/stb_c.h");
+        addHostInferenceLibs(b, bench_module, target, optimize, flatc_exe.?);
+        const bench_exe = b.addExecutable(.{ .name = "gosslens-bench", .root_module = bench_module });
+        const run_bench = b.addRunArtifact(bench_exe);
+        run_bench.setCwd(b.path("."));
+        bench_step.dependOn(&run_bench.step);
 
         // The native-heap lane's binary, on the same real adapters: the lifecycle
         // scenario over an abi that carries live tflite inference, segmentation,
@@ -1228,6 +1264,7 @@ pub fn build(b: *std.Build) void {
         // under the platform leak checker and the sanitizer by the leak lane.
     } else {
         tracking_step.dependOn(&b.addFail("inference vendors are not synced; run: zig build vendor-sync").step);
+        bench_step.dependOn(&b.addFail("inference vendors are not synced; run: zig build vendor-sync").step);
     }
 
     // The web tracking module: the same pipeline compiled to a wasi module
@@ -1315,6 +1352,20 @@ pub fn build(b: *std.Build) void {
                 .{ .name = "runtime", .module = runtime_wasi },
                 .{ .name = "sampler", .module = cores_wasi.sampler },
                 .{ .name = "pet", .module = cores_wasi.pet },
+                .{ .name = "pet_face", .module = cores_wasi.pet_face },
+                .{ .name = "pet_face", .module = cores_wasi.pet_face },
+                .{ .name = "graph", .module = graph_wasi_cores },
+            },
+        });
+        const object_core_wasi = b.createModule(.{
+            .root_source_file = b.path("adapters/tracking/object_core.zig"),
+            .target = wasi_target,
+            .optimize = wasi_optimize,
+            .imports = &.{
+                .{ .name = "runtime", .module = runtime_wasi },
+                .{ .name = "sampler", .module = cores_wasi.sampler },
+                .{ .name = "pet", .module = cores_wasi.pet },
+                .{ .name = "object", .module = cores_wasi.object },
                 .{ .name = "graph", .module = graph_wasi_cores },
             },
         });
@@ -1348,6 +1399,10 @@ pub fn build(b: *std.Build) void {
                 .{ .name = "pose_core", .module = pose_core_wasi },
                 .{ .name = "pet_core", .module = pet_core_wasi },
                 .{ .name = "pet", .module = cores_wasi.pet },
+                .{ .name = "pet_face", .module = cores_wasi.pet_face },
+                .{ .name = "pet_face", .module = cores_wasi.pet_face },
+                .{ .name = "object_core", .module = object_core_wasi },
+                .{ .name = "object", .module = cores_wasi.object },
                 .{ .name = "hand_core", .module = hand_core_wasi },
             },
         });
@@ -1420,6 +1475,8 @@ pub fn build(b: *std.Build) void {
         abi_wasm.addImport("hand", tracking_cores_wasm.hand);
         abi_wasm.addImport("pose", tracking_cores_wasm.pose);
         abi_wasm.addImport("pet", tracking_cores_wasm.pet);
+        abi_wasm.addImport("pet_face", tracking_cores_wasm.pet_face);
+        abi_wasm.addImport("object", tracking_cores_wasm.object);
         abi_wasm.addImport("face_geometry", tracking_cores_wasm.face_geometry);
         abi_wasm.addImport("png", pngModule(b, wasm_target, .small));
         abi_wasm.addImport("gif", gifModule(b, wasm_target, .small));
@@ -1467,7 +1524,7 @@ pub fn build(b: *std.Build) void {
             .optimize = .small,
             .imports = &.{.{ .name = "face", .module = tracking_cores_wasm.face }},
         }));
-        abi_wasm.addImport("tracking", trackingStubModule(b, wasm_target, .small, tracking_cores_wasm.face, tracking_cores_wasm.hand, tracking_cores_wasm.pose, tracking_cores_wasm.pet, math_wasm));
+        abi_wasm.addImport("tracking", trackingStubModule(b, wasm_target, .small, tracking_cores_wasm.face, tracking_cores_wasm.hand, tracking_cores_wasm.pose, tracking_cores_wasm.pet, tracking_cores_wasm.pet_face, tracking_cores_wasm.object, math_wasm));
         abi_wasm.addImport("segmentation", segmentationStubModule(b, wasm_target, .small, math_wasm));
         const stub_ml_tensor_wasm = mlTensorModule(b, wasm_target, .small);
         const sync_chain_wasm = syncMlChain(b, wasm_target, .small, tracking_cores_wasm.sampler);
@@ -1488,7 +1545,7 @@ pub fn build(b: *std.Build) void {
             .root_source_file = b.path("core/lens/trigger.zig"),
             .target = wasm_target,
             .optimize = .small,
-            .imports = &.{ .{ .name = "face", .module = tracking_cores_wasm.face }, .{ .name = "hand", .module = tracking_cores_wasm.hand }, .{ .name = "pose", .module = tracking_cores_wasm.pose }, .{ .name = "pet", .module = tracking_cores_wasm.pet } },
+            .imports = &.{ .{ .name = "face", .module = tracking_cores_wasm.face }, .{ .name = "hand", .module = tracking_cores_wasm.hand }, .{ .name = "pose", .module = tracking_cores_wasm.pose }, .{ .name = "pet", .module = tracking_cores_wasm.pet }, .{ .name = "object", .module = tracking_cores_wasm.object } },
         });
         const lens_animation_wasm = b.createModule(.{
             .root_source_file = b.path("core/lens/animation.zig"),
@@ -1647,6 +1704,8 @@ pub fn build(b: *std.Build) void {
                 .{ .name = "hand", .module = hand_core_module },
                 .{ .name = "pose", .module = pose_core_module },
                 .{ .name = "pet", .module = pet_core_module },
+                .{ .name = "pet_face", .module = pet_face_core_module },
+                .{ .name = "object", .module = object_core_module },
                 .{ .name = "face_geometry", .module = face_geometry_core_module },
                 .{ .name = "manifest", .module = lens_manifest_module },
                 .{ .name = "trigger", .module = lens_trigger_module },
@@ -1747,6 +1806,8 @@ pub fn build(b: *std.Build) void {
                     .{ .name = "hand", .module = hand_core_module },
                     .{ .name = "pose", .module = pose_core_module },
                     .{ .name = "pet", .module = pet_core_module },
+                    .{ .name = "pet_face", .module = pet_face_core_module },
+                    .{ .name = "object", .module = object_core_module },
                     .{ .name = "face_geometry", .module = face_geometry_core_module },
                     .{ .name = "tracker", .module = tracker_module },
                     .{ .name = "graph", .module = graph_module },
@@ -1815,7 +1876,7 @@ pub fn build(b: *std.Build) void {
             abi_conformance_module.addImport("diffusion", diffusion_conformance);
             abi_conformance_module.addImport("beauty", beauty_conformance);
         } else {
-            abi_conformance_module.addImport("tracking", trackingStubModule(b, target, optimize, face_module, hand_core_module, pose_core_module, pet_core_module, math_module));
+            abi_conformance_module.addImport("tracking", trackingStubModule(b, target, optimize, face_module, hand_core_module, pose_core_module, pet_core_module, pet_face_core_module, object_core_module, math_module));
             abi_conformance_module.addImport("segmentation", segmentationStubModule(b, target, optimize, math_module));
             const stub_ml_tensor_conf = mlTensorModule(b, target, optimize);
             {
@@ -2130,6 +2191,8 @@ fn addAndroidSlice(b: *std.Build, abi_target: AndroidAbi, sysroot: []const u8, o
     abi_android.addImport("hand", tracking_cores_android.hand);
     abi_android.addImport("pose", tracking_cores_android.pose);
     abi_android.addImport("pet", tracking_cores_android.pet);
+    abi_android.addImport("pet_face", tracking_cores_android.pet_face);
+    abi_android.addImport("object", tracking_cores_android.object);
     abi_android.addImport("face_geometry", tracking_cores_android.face_geometry);
     abi_android.addImport("png", pngModule(b, android_target, optimize));
     abi_android.addImport("gif", gifModule(b, android_target, optimize));
@@ -2179,7 +2242,7 @@ fn addAndroidSlice(b: *std.Build, abi_target: AndroidAbi, sysroot: []const u8, o
         .root_source_file = b.path("core/lens/trigger.zig"),
         .target = android_target,
         .optimize = optimize,
-        .imports = &.{ .{ .name = "face", .module = tracking_cores_android.face }, .{ .name = "hand", .module = tracking_cores_android.hand }, .{ .name = "pose", .module = tracking_cores_android.pose }, .{ .name = "pet", .module = tracking_cores_android.pet } },
+        .imports = &.{ .{ .name = "face", .module = tracking_cores_android.face }, .{ .name = "hand", .module = tracking_cores_android.hand }, .{ .name = "pose", .module = tracking_cores_android.pose }, .{ .name = "pet", .module = tracking_cores_android.pet }, .{ .name = "object", .module = tracking_cores_android.object } },
     });
     const lens_animation_android = b.createModule(.{
         .root_source_file = b.path("core/lens/animation.zig"),
@@ -2231,6 +2294,8 @@ fn addAndroidSlice(b: *std.Build, abi_target: AndroidAbi, sysroot: []const u8, o
                 .{ .name = "hand", .module = tracking_cores_android.hand },
                 .{ .name = "pose", .module = tracking_cores_android.pose },
                 .{ .name = "pet", .module = tracking_cores_android.pet },
+                .{ .name = "pet_face", .module = tracking_cores_android.pet_face },
+                .{ .name = "object", .module = tracking_cores_android.object },
                 .{ .name = "tracker", .module = tracking_cores_android.tracker },
                 .{ .name = "graph", .module = graph_android },
                 .{ .name = "math", .module = math_android },
@@ -2321,7 +2386,7 @@ fn addAndroidSlice(b: *std.Build, abi_target: AndroidAbi, sysroot: []const u8, o
         });
         abi_android.addImport("beauty", beauty_android_module);
     } else {
-        abi_android.addImport("tracking", trackingStubModule(b, android_target, optimize, tracking_cores_android.face, tracking_cores_android.hand, tracking_cores_android.pose, tracking_cores_android.pet, math_android));
+        abi_android.addImport("tracking", trackingStubModule(b, android_target, optimize, tracking_cores_android.face, tracking_cores_android.hand, tracking_cores_android.pose, tracking_cores_android.pet, tracking_cores_android.pet_face, tracking_cores_android.object, math_android));
         abi_android.addImport("segmentation", segmentationStubModule(b, android_target, optimize, math_android));
         const stub_ml_tensor_android = mlTensorModule(b, android_target, optimize);
         {
@@ -2403,6 +2468,8 @@ const TrackingCoreModules = struct {
     hand: *std.Build.Module,
     pose: *std.Build.Module,
     pet: *std.Build.Module,
+    pet_face: *std.Build.Module,
+    object: *std.Build.Module,
     face_mesh_topology: *std.Build.Module,
     face_geometry: *std.Build.Module,
     tracker: *std.Build.Module,
@@ -3042,6 +3109,18 @@ fn trackingCoreModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize
         .optimize = optimize,
         .imports = &.{.{ .name = "sampler", .module = sampler_module }},
     });
+    const pet_face_module = b.createModule(.{
+        .root_source_file = b.path("core/tracking/pet_face.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{ .{ .name = "sampler", .module = sampler_module }, .{ .name = "pet", .module = pet_module } },
+    });
+    const object_module = b.createModule(.{
+        .root_source_file = b.path("core/tracking/object.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{ .{ .name = "sampler", .module = sampler_module }, .{ .name = "pet", .module = pet_module } },
+    });
     const face_mesh_topology_module = b.createModule(.{
         .root_source_file = b.path("core/tracking/face_mesh_topology.zig"),
         .target = target,
@@ -3070,6 +3149,8 @@ fn trackingCoreModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize
         .hand = hand_module,
         .pose = pose_module,
         .pet = pet_module,
+        .pet_face = pet_face_module,
+        .object = object_module,
         .face_mesh_topology = face_mesh_topology_module,
         .face_geometry = face_geometry_module,
         .tracker = tracker_module,
@@ -3173,7 +3254,7 @@ fn beautyStubModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: s
     });
 }
 
-fn trackingStubModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, face_module: *std.Build.Module, hand_module: *std.Build.Module, pose_module: *std.Build.Module, pet_module: *std.Build.Module, math_module: *std.Build.Module) *std.Build.Module {
+fn trackingStubModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, face_module: *std.Build.Module, hand_module: *std.Build.Module, pose_module: *std.Build.Module, pet_module: *std.Build.Module, pet_face_module: *std.Build.Module, object_module: *std.Build.Module, math_module: *std.Build.Module) *std.Build.Module {
     return b.createModule(.{
         .root_source_file = b.path("adapters/tracking/tracking_stub.zig"),
         .target = target,
@@ -3183,6 +3264,8 @@ fn trackingStubModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize:
             .{ .name = "hand", .module = hand_module },
             .{ .name = "pose", .module = pose_module },
             .{ .name = "pet", .module = pet_module },
+            .{ .name = "pet_face", .module = pet_face_module },
+            .{ .name = "object", .module = object_module },
             .{ .name = "math", .module = math_module },
         },
     });
@@ -5067,6 +5150,8 @@ fn addIosStepImpl(b: *std.Build, optimize: std.builtin.OptimizeMode, shaderc_exe
     abi_ios.addImport("hand", tracking_cores_ios.hand);
     abi_ios.addImport("pose", tracking_cores_ios.pose);
     abi_ios.addImport("pet", tracking_cores_ios.pet);
+    abi_ios.addImport("pet_face", tracking_cores_ios.pet_face);
+    abi_ios.addImport("object", tracking_cores_ios.object);
     abi_ios.addImport("face_geometry", tracking_cores_ios.face_geometry);
     abi_ios.addImport("png", pngModule(b, ios_target, optimize));
     abi_ios.addImport("gif", gifModule(b, ios_target, optimize));
@@ -5124,7 +5209,7 @@ fn addIosStepImpl(b: *std.Build, optimize: std.builtin.OptimizeMode, shaderc_exe
         .root_source_file = b.path("core/lens/trigger.zig"),
         .target = ios_target,
         .optimize = optimize,
-        .imports = &.{ .{ .name = "face", .module = tracking_cores_ios.face }, .{ .name = "hand", .module = tracking_cores_ios.hand }, .{ .name = "pose", .module = tracking_cores_ios.pose }, .{ .name = "pet", .module = tracking_cores_ios.pet } },
+        .imports = &.{ .{ .name = "face", .module = tracking_cores_ios.face }, .{ .name = "hand", .module = tracking_cores_ios.hand }, .{ .name = "pose", .module = tracking_cores_ios.pose }, .{ .name = "pet", .module = tracking_cores_ios.pet }, .{ .name = "object", .module = tracking_cores_ios.object } },
     });
     const lens_animation_ios = b.createModule(.{
         .root_source_file = b.path("core/lens/animation.zig"),
@@ -5175,6 +5260,8 @@ fn addIosStepImpl(b: *std.Build, optimize: std.builtin.OptimizeMode, shaderc_exe
                 .{ .name = "hand", .module = tracking_cores_ios.hand },
                 .{ .name = "pose", .module = tracking_cores_ios.pose },
                 .{ .name = "pet", .module = tracking_cores_ios.pet },
+                .{ .name = "pet_face", .module = tracking_cores_ios.pet_face },
+                .{ .name = "object", .module = tracking_cores_ios.object },
                 .{ .name = "tracker", .module = tracking_cores_ios.tracker },
                 .{ .name = "graph", .module = graph_ios },
                 .{ .name = "math", .module = math_ios },
@@ -5287,7 +5374,7 @@ fn addIosStepImpl(b: *std.Build, optimize: std.builtin.OptimizeMode, shaderc_exe
         // Both device and simulator: the demo links -langle on either SDK.
         inference_libs.append(b.allocator, buildAngleLib(b, ios_target, optimize)) catch @panic("oom");
     } else {
-        abi_ios.addImport("tracking", trackingStubModule(b, ios_target, optimize, tracking_cores_ios.face, tracking_cores_ios.hand, tracking_cores_ios.pose, tracking_cores_ios.pet, math_ios));
+        abi_ios.addImport("tracking", trackingStubModule(b, ios_target, optimize, tracking_cores_ios.face, tracking_cores_ios.hand, tracking_cores_ios.pose, tracking_cores_ios.pet, tracking_cores_ios.pet_face, tracking_cores_ios.object, math_ios));
         abi_ios.addImport("segmentation", segmentationStubModule(b, ios_target, optimize, math_ios));
         const stub_ml_tensor_ios = mlTensorModule(b, ios_target, optimize);
         const stub_ml_infer_ios = mlInferOnnxModule(b, ios_target, optimize, math_ios, stub_ml_tensor_ios, tracking_cores_ios.sampler);
@@ -5721,6 +5808,8 @@ fn addWasmEmscriptenStep(b: *std.Build, step: *std.Build.Step, shaderc_exe: ?*st
     abi_em.addImport("hand", tracking_cores_em.hand);
     abi_em.addImport("pose", tracking_cores_em.pose);
     abi_em.addImport("pet", tracking_cores_em.pet);
+    abi_em.addImport("pet_face", tracking_cores_em.pet_face);
+    abi_em.addImport("object", tracking_cores_em.object);
     abi_em.addImport("face_geometry", tracking_cores_em.face_geometry);
     abi_em.addImport("png", pngModule(b, em_target, .small));
     abi_em.addImport("gif", gifModule(b, em_target, .small));
@@ -5762,7 +5851,7 @@ fn addWasmEmscriptenStep(b: *std.Build, step: *std.Build.Step, shaderc_exe: ?*st
     abi_em.addImport("audio_playback", audioPlaybackModule(b, em_target, .small, true));
     abi_em.addImport("particles", particlesModule(b, em_target, .small));
     abi_em.addImport("sph", sphModule(b, em_target, .small));
-    abi_em.addImport("tracking", trackingStubModule(b, em_target, .small, tracking_cores_em.face, tracking_cores_em.hand, tracking_cores_em.pose, tracking_cores_em.pet, math_em));
+    abi_em.addImport("tracking", trackingStubModule(b, em_target, .small, tracking_cores_em.face, tracking_cores_em.hand, tracking_cores_em.pose, tracking_cores_em.pet, tracking_cores_em.pet_face, tracking_cores_em.object, math_em));
     abi_em.addImport("segmentation", segmentationStubModule(b, em_target, .small, math_em));
     const stub_ml_tensor_em = mlTensorModule(b, em_target, .small);
     const sync_chain_em = syncMlChain(b, em_target, .small, tracking_cores_em.sampler);
@@ -5788,7 +5877,7 @@ fn addWasmEmscriptenStep(b: *std.Build, step: *std.Build.Step, shaderc_exe: ?*st
         .root_source_file = b.path("core/lens/trigger.zig"),
         .target = em_target,
         .optimize = .small,
-        .imports = &.{ .{ .name = "face", .module = tracking_cores_em.face }, .{ .name = "hand", .module = tracking_cores_em.hand }, .{ .name = "pose", .module = tracking_cores_em.pose }, .{ .name = "pet", .module = tracking_cores_em.pet } },
+        .imports = &.{ .{ .name = "face", .module = tracking_cores_em.face }, .{ .name = "hand", .module = tracking_cores_em.hand }, .{ .name = "pose", .module = tracking_cores_em.pose }, .{ .name = "pet", .module = tracking_cores_em.pet }, .{ .name = "object", .module = tracking_cores_em.object } },
     });
     const lens_animation_em = b.createModule(.{ .root_source_file = b.path("core/lens/animation.zig"), .target = em_target, .optimize = .small });
     const lens_runtime_em = b.createModule(.{
@@ -6136,6 +6225,8 @@ fn addShaderBlobs(b: *std.Build, shaderc_exe: *std.Build.Step.Compile, target: s
         .{ .name = "fs_glare_pass", .kind = "fragment", .source_dir = "lenses/shaders", .varyingdef = "lenses/shaders/varying.def.sc" },
         .{ .name = "fs_vignette_pass", .kind = "fragment", .source_dir = "lenses/shaders", .varyingdef = "lenses/shaders/varying.def.sc" },
         .{ .name = "fs_fxaa_pass", .kind = "fragment", .source_dir = "lenses/shaders", .varyingdef = "lenses/shaders/varying.def.sc" },
+        .{ .name = "fs_taa_pass", .kind = "fragment", .source_dir = "lenses/shaders", .varyingdef = "lenses/shaders/varying.def.sc" },
+        .{ .name = "fs_upscale_pass", .kind = "fragment", .source_dir = "lenses/shaders", .varyingdef = "lenses/shaders/varying.def.sc" },
         .{ .name = "fs_grain_pass", .kind = "fragment", .source_dir = "lenses/shaders", .varyingdef = "lenses/shaders/varying.def.sc" },
         .{ .name = "fs_flare_pass", .kind = "fragment", .source_dir = "lenses/shaders", .varyingdef = "lenses/shaders/varying.def.sc" },
         .{ .name = "fs_volume_pass", .kind = "fragment", .source_dir = "lenses/shaders", .varyingdef = "lenses/shaders/varying.def.sc" },

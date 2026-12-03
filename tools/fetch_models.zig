@@ -46,9 +46,10 @@ const Fetch = struct {
     }
 
     fn licenseAllowed(license: []const u8) bool {
-        // Models and corpus imagery may only enter under terms that allow
-        // redistribution without conditions we cannot meet in a fetch.
-        for ([_][]const u8{ "Apache-2.0", "MIT", "BSD-3-Clause", "Public-domain-US-government" }) |allowed| {
+        // Permissive terms, attribution terms (met by third_party/MODEL-LICENSES.md),
+        // and the non-commercial exceptions that record names there. A term not
+        // listed is refused before a byte is fetched.
+        for ([_][]const u8{ "Apache-2.0", "MIT", "BSD-3-Clause", "Public-domain-US-government", "CC-BY-4.0", "CC-BY-NC-4.0-exception" }) |allowed| {
             if (std.mem.eql(u8, license, allowed)) return true;
         }
         return false;
@@ -145,7 +146,10 @@ pub fn main(init: std.process.Init) !u8 {
 test "the license allowlist admits exactly the shipped terms" {
     try std.testing.expect(Fetch.licenseAllowed("Apache-2.0"));
     try std.testing.expect(Fetch.licenseAllowed("Public-domain-US-government"));
-    try std.testing.expect(!Fetch.licenseAllowed("CC-BY-4.0"));
+    try std.testing.expect(Fetch.licenseAllowed("CC-BY-4.0"));
+    try std.testing.expect(Fetch.licenseAllowed("CC-BY-NC-4.0-exception"));
+    try std.testing.expect(!Fetch.licenseAllowed("CC-BY-NC-4.0"));
+    try std.testing.expect(!Fetch.licenseAllowed("GPL-3.0"));
     try std.testing.expect(!Fetch.licenseAllowed(""));
 }
 

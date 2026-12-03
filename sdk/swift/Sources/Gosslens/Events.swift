@@ -267,6 +267,80 @@ public final class GossPetResult {
     }
 }
 
+/// One reusable pet face readout: the face points in the scheme's order, the
+/// crop they came from, and the mouth opening as `expression`.
+public final class GossPetFaceResult {
+    public static let maxPoints = Int(GOSS_PET_FACE_MAX_POINTS)
+
+    public private(set) var frameSerial: UInt64 = 0
+    public private(set) var timestampUs: Int64 = 0
+    public private(set) var kind: UInt32 = 0
+    public private(set) var pointCount: Int = 0
+    public private(set) var presence: Float = 0
+    public private(set) var expression: Float = 0
+    public private(set) var box: [Float] = [0, 0, 0, 0]
+    public private(set) var points: [Float]
+
+    var raw = goss_pet_face_result()
+
+    public init() {
+        points = [Float](repeating: 0, count: Self.maxPoints * 2)
+    }
+
+    func parse() {
+        frameSerial = raw.frame_serial
+        timestampUs = raw.timestamp_us
+        kind = raw.kind
+        pointCount = Int(raw.point_count)
+        presence = raw.presence
+        expression = raw.expression
+        box = [raw.box.0, raw.box.1, raw.box.2, raw.box.3]
+        withUnsafeBytes(of: raw.points) { source in
+            points.withUnsafeMutableBytes { $0.copyMemory(from: source) }
+        }
+    }
+}
+
+/// One tracked object: a persistent id, the detector class, its score and
+/// its box as x, y, width, height in frame pixels.
+public struct GossObject {
+    public let id: UInt32
+    public let classIndex: UInt32
+    public let score: Float
+    public let box: [Float]
+
+    /// The detector's label for the class.
+    public var className: String { String(cString: goss_object_class_name(classIndex)) }
+}
+
+/// One reusable object tracking readout: the objects in frame this tick.
+public final class GossObjectResult {
+    public static let maxObjects = Int(GOSS_OBJECT_MAX)
+
+    public private(set) var frameSerial: UInt64 = 0
+    public private(set) var timestampUs: Int64 = 0
+    public private(set) var objects: [GossObject] = []
+
+    var raw = goss_object_result()
+
+    public init() {}
+
+    func parse() {
+        frameSerial = raw.frame_serial
+        timestampUs = raw.timestamp_us
+        var list: [GossObject] = []
+        let count = min(Int(raw.count), Self.maxObjects)
+        withUnsafeBytes(of: raw.objects) { bytes in
+            let stride = MemoryLayout<goss_object>.stride
+            for i in 0..<count {
+                let o = bytes.load(fromByteOffset: i * stride, as: goss_object.self)
+                list.append(GossObject(id: o.id, classIndex: o.class_index, score: o.score, box: [o.box.0, o.box.1, o.box.2, o.box.3]))
+            }
+        }
+        objects = list
+    }
+}
+
 /// Tracking/telemetry readouts, reached directly off GossSession rather
 /// than their own handle type.
 extension GossSession {
@@ -702,6 +776,20 @@ extension GossSession {
     /// until the pet worker has published its first result.
     public func petResult(_ result: GossPetResult) throws {
         try checked(goss_session_pet_result(handle, &result.raw))
+        result.parse()
+    }
+
+    /// Fills result with the newest pet face output. Throws .again until the
+    /// face stage has published its first result.
+    public func petFaceResult(_ result: GossPetFaceResult) throws {
+        try checked(goss_session_pet_face_result(handle, &result.raw))
+        result.parse()
+    }
+
+    /// Fills result with the newest object tracking output. Throws .again
+    /// until the object worker has published its first result.
+    public func objectResult(_ result: GossObjectResult) throws {
+        try checked(goss_session_object_result(handle, &result.raw))
         result.parse()
     }
 

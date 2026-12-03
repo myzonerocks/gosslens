@@ -1,0 +1,32 @@
+{
+  "glf": "1.0",
+  "id": "goss.reference.clothes-tint",
+  "version": "1.0.0",
+  "display_name": "Clothes Tint",
+  "engine_compat": ">=0.5",
+  "capabilities": [
+    "segmentation"
+  ],
+  "parameters": [],
+  "nodes": [
+    {
+      "id": "top",
+      "type": "tint.pass",
+      "inputs": {
+        "frame": "camera"
+      },
+      "params": {},
+      "tint": {
+        "color": [
+          0.9,
+          0.1,
+          0.6
+        ],
+        "opacity": 0.8,
+        "mask": "upper_body",
+        "blend": "multiply"
+      }
+    }
+  ],
+  "triggers": []
+}

@@ -6,6 +6,7 @@
 const std = @import("std");
 const sampler = @import("sampler");
 const pet = @import("pet");
+const pet_face = @import("pet_face");
 const math = @import("math");
 const core_mod = @import("pet_core.zig");
 
@@ -34,6 +35,10 @@ pub const PetTracking = struct {
     stop: bool = false,
     /// The host's filter, copied into the core under the mutex per frame.
     filter_params: core_mod.smoothing_params_type = .{},
+    /// A face stage built on the caller's thread, installed by the worker
+    /// between frames; `face_change` marks a detach when it carries null.
+    pending_face: ?Core.FaceStage = null,
+    face_change: bool = false,
 
     thread: ?std.Thread = null,
 };
@@ -70,6 +75,7 @@ pub fn destroy(tracking: *PetTracking) void {
     if (tracking.thread) |thread| thread.join();
 
     const gpa = tracking.gpa;
+    if (tracking.pending_face) |*stage| stage.deinit(gpa);
     tracking.pending.y.deinit(gpa);
     tracking.pending.uv.deinit(gpa);
     tracking.core.deinit();
@@ -132,6 +138,31 @@ pub fn readResult(tracking: *PetTracking, out: *pet.Result) bool {
     return tracking.core.readResult(out);
 }
 
+/// Builds the face stage here and hands it to the worker, which installs it
+/// before its next frame. Any thread.
+pub fn attachFace(tracking: *PetTracking, dog_model: []const u8, cat_model: []const u8, threads: i32) CreateError!void {
+    const stage = try Core.FaceStage.init(tracking.gpa, dog_model, cat_model, threads);
+    const io = tracking.io_state.io();
+    tracking.mutex.lockUncancelable(io);
+    defer tracking.mutex.unlock(io);
+    if (tracking.pending_face) |*old| old.deinit(tracking.gpa);
+    tracking.pending_face = stage;
+    tracking.face_change = true;
+}
+
+pub fn detachFace(tracking: *PetTracking) void {
+    const io = tracking.io_state.io();
+    tracking.mutex.lockUncancelable(io);
+    defer tracking.mutex.unlock(io);
+    if (tracking.pending_face) |*old| old.deinit(tracking.gpa);
+    tracking.pending_face = null;
+    tracking.face_change = true;
+}
+
+pub fn readFace(tracking: *PetTracking, out: *pet_face.Result) bool {
+    return tracking.core.readFace(out);
+}
+
 fn workerMain(tracking: *PetTracking) void {
     var frame: PendingFrame = .{};
     defer {
@@ -151,6 +182,11 @@ fn workerMain(tracking: *PetTracking) void {
             std.mem.swap(PendingFrame, &frame, &tracking.pending);
             tracking.pending.fresh = false;
             tracking.core.filter_params = tracking.filter_params;
+            if (tracking.face_change) {
+                if (tracking.pending_face) |stage| tracking.core.attachFace(stage) else tracking.core.detachFace();
+                tracking.pending_face = null;
+                tracking.face_change = false;
+            }
         }
         tracking.core.compute(.{
             .width = frame.width,

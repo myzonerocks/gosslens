@@ -1,0 +1,58 @@
+{
+  "glf": "1.0",
+  "id": "goss.reference.object-tag",
+  "version": "1.0.0",
+  "display_name": "Object Tag",
+  "engine_compat": ">=0.5",
+  "capabilities": [],
+  "parameters": [
+    {
+      "name": "seen",
+      "type": "float",
+      "default": 0,
+      "min": 0,
+      "max": 1
+    }
+  ],
+  "nodes": [
+    {
+      "id": "tag",
+      "type": "text.2d",
+      "inputs": {
+        "frame": "camera"
+      },
+      "params": {},
+      "text": {
+        "content": "DOG",
+        "x": 0.1,
+        "y": 0.1,
+        "w": 0.5,
+        "h": 0.2,
+        "color": [
+          1,
+          1,
+          0
+        ],
+        "opacity_param": "seen"
+      }
+    }
+  ],
+  "triggers": [
+    {
+      "when": "object.present('dog')",
+      "action": {
+        "kind": "param_set",
+        "target": "seen",
+        "to": 1
+      }
+    },
+    {
+      "when": "object.count == 0",
+      "action": {
+        "kind": "param_set",
+        "target": "seen",
+        "to": 0
+      }
+    }
+  ]
+}

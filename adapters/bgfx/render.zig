@@ -223,6 +223,13 @@ pub const Renderer = struct {
     vignette_params_uniform: c.bgfx_uniform_handle_t,
     fxaa_program: c.bgfx_program_handle_t,
     fxaa_params_uniform: c.bgfx_uniform_handle_t,
+    taa_program: c.bgfx_program_handle_t,
+    taa_params_uniform: c.bgfx_uniform_handle_t,
+    upscale_program: c.bgfx_program_handle_t,
+    upscale_params_uniform: c.bgfx_uniform_handle_t,
+    sh_uniform: c.bgfx_uniform_handle_t,
+    ibl_params_uniform: c.bgfx_uniform_handle_t,
+    tex_env: c.bgfx_uniform_handle_t,
     grain_program: c.bgfx_program_handle_t,
     grain_params_uniform: c.bgfx_uniform_handle_t,
     flare_program: c.bgfx_program_handle_t,
@@ -562,6 +569,8 @@ pub const Renderer = struct {
         const glare_program = try loadGlareProgram();
         const vignette_program = try loadVignetteProgram();
         const fxaa_program = try loadPassProgram("fs_fxaa_pass");
+        const taa_program = try loadPassProgram("fs_taa_pass");
+        const upscale_program = try loadPassProgram("fs_upscale_pass");
         const grain_program = try loadPassProgram("fs_grain_pass");
         const flare_program = try loadPassProgram("fs_flare_pass");
         const volume_program = try loadPassProgram("fs_volume_pass");
@@ -698,6 +707,13 @@ pub const Renderer = struct {
             .vignette_params_uniform = c.bgfx_create_uniform("u_vignette", c.BGFX_UNIFORM_TYPE_VEC4, 1),
             .fxaa_program = fxaa_program,
             .fxaa_params_uniform = c.bgfx_create_uniform("u_fxaa", c.BGFX_UNIFORM_TYPE_VEC4, 1),
+            .taa_program = taa_program,
+            .taa_params_uniform = c.bgfx_create_uniform("u_taa", c.BGFX_UNIFORM_TYPE_VEC4, 1),
+            .upscale_program = upscale_program,
+            .upscale_params_uniform = c.bgfx_create_uniform("u_upscale", c.BGFX_UNIFORM_TYPE_VEC4, 1),
+            .sh_uniform = c.bgfx_create_uniform("u_sh", c.BGFX_UNIFORM_TYPE_VEC4, 7),
+            .ibl_params_uniform = c.bgfx_create_uniform("u_env", c.BGFX_UNIFORM_TYPE_VEC4, 1),
+            .tex_env = c.bgfx_create_uniform("s_env", c.BGFX_UNIFORM_TYPE_SAMPLER, 1),
             .grain_program = grain_program,
             .grain_params_uniform = c.bgfx_create_uniform("u_grain", c.BGFX_UNIFORM_TYPE_VEC4, 1),
             .flare_program = flare_program,
@@ -1645,7 +1661,7 @@ pub const Renderer = struct {
         c.bgfx_destroy_uniform(r.tex_prev);
         c.bgfx_destroy_uniform(r.trail_uniform);
         c.bgfx_destroy_uniform(r.ssr_uniform);
-        c.bgfx_destroy_uniform(r.env_params_uniform);
+        c.bgfx_destroy_uniform(r.ibl_params_uniform);
         c.bgfx_destroy_uniform(r.env_top_uniform);
         c.bgfx_destroy_uniform(r.env_bottom_uniform);
         c.bgfx_destroy_uniform(r.env_rot_uniform);
@@ -1721,6 +1737,13 @@ pub const Renderer = struct {
         c.bgfx_destroy_uniform(r.vignette_params_uniform);
         c.bgfx_destroy_program(r.fxaa_program);
         c.bgfx_destroy_uniform(r.fxaa_params_uniform);
+        c.bgfx_destroy_program(r.taa_program);
+        c.bgfx_destroy_uniform(r.taa_params_uniform);
+        c.bgfx_destroy_program(r.upscale_program);
+        c.bgfx_destroy_uniform(r.upscale_params_uniform);
+        c.bgfx_destroy_uniform(r.sh_uniform);
+        c.bgfx_destroy_uniform(r.env_params_uniform);
+        c.bgfx_destroy_uniform(r.tex_env);
         c.bgfx_destroy_program(r.grain_program);
         c.bgfx_destroy_uniform(r.grain_params_uniform);
         c.bgfx_destroy_program(r.flare_program);
@@ -2277,6 +2300,24 @@ pub const Renderer = struct {
         return .{ .framebuffer = framebuffer, .texture = texture };
     }
 
+    /// A multisampled chain target: geometry drawn into it resolves at the end
+    /// of its view, so the texture a later pass samples is already smooth.
+    /// `samples` is 2, 4 or 8; anything else makes a plain target. Falls back to
+    /// the plain target where the backend refuses the sample count.
+    pub fn createOffscreenTargetMsaa(width: u16, height: u16, hdr: bool, samples: u8) !OffscreenTarget {
+        const msaa_flag: u64 = switch (samples) {
+            2 => c.BGFX_TEXTURE_RT_MSAA_X2,
+            4 => c.BGFX_TEXTURE_RT_MSAA_X4,
+            8 => c.BGFX_TEXTURE_RT_MSAA_X8,
+            else => return if (hdr) createOffscreenTargetHdr(width, height) else createOffscreenTarget(width, height),
+        };
+        const format: c.bgfx_texture_format_t = if (hdr) c.BGFX_TEXTURE_FORMAT_RGBA16F else c.BGFX_TEXTURE_FORMAT_RGBA8;
+        const framebuffer = c.bgfx_create_frame_buffer(width, height, format, msaa_flag | c.BGFX_SAMPLER_U_CLAMP | c.BGFX_SAMPLER_V_CLAMP);
+        if (framebuffer.idx == invalid_handle) return if (hdr) createOffscreenTargetHdr(width, height) else createOffscreenTarget(width, height);
+        const texture = c.bgfx_get_texture(framebuffer, 0);
+        return .{ .framebuffer = framebuffer, .texture = texture };
+    }
+
     pub fn destroyOffscreenTarget(target: OffscreenTarget) void {
         if (target.framebuffer.idx != invalid_handle) c.bgfx_destroy_frame_buffer(target.framebuffer);
     }
@@ -2787,6 +2828,31 @@ pub const Renderer = struct {
         c.bgfx_set_uniform(r.fxaa_params_uniform, &params, 1);
         c.bgfx_set_state(c.BGFX_STATE_WRITE_RGB | c.BGFX_STATE_WRITE_A, 0);
         c.bgfx_submit(view_id, r.fxaa_program, 0, c.BGFX_DISCARD_ALL);
+    }
+
+    /// Draws one taa.pass node: the frame on unit 0, the node's history on unit
+    /// 1, u_taa (blend, clamp, texel w, texel h). The view's target becomes the
+    /// next frame's history.
+    pub fn submitTaaPass(r: *Renderer, view_id: c.bgfx_view_id_t, input_texture: c.bgfx_texture_handle_t, history_texture: c.bgfx_texture_handle_t, blend: f32, clamp_history: bool, texel_w: f32, texel_h: f32) void {
+        if (!r.setupFullScreenQuad(view_id, 0, false)) return;
+        c.bgfx_set_texture(0, r.tex_color, input_texture, std.math.maxInt(u32));
+        c.bgfx_set_texture(1, r.tex_background, history_texture, std.math.maxInt(u32));
+        var params = [4]f32{ blend, if (clamp_history) 1.0 else 0.0, texel_w, texel_h };
+        c.bgfx_set_uniform(r.taa_params_uniform, &params, 1);
+        c.bgfx_set_state(c.BGFX_STATE_WRITE_RGB | c.BGFX_STATE_WRITE_A, 0);
+        c.bgfx_submit(view_id, r.taa_program, 0, c.BGFX_DISCARD_ALL);
+    }
+
+    /// Draws the session's upscaler as the chain's last stage: the frame on
+    /// unit 0 resampled into a larger view, u_upscale (source texel w, texel h,
+    /// sharpness, 0).
+    pub fn submitUpscalePass(r: *Renderer, view_id: c.bgfx_view_id_t, input_texture: c.bgfx_texture_handle_t, source_w: f32, source_h: f32, sharpness: f32) void {
+        if (!r.setupFullScreenQuad(view_id, 0, false)) return;
+        c.bgfx_set_texture(0, r.tex_color, input_texture, std.math.maxInt(u32));
+        var params = [4]f32{ 1.0 / source_w, 1.0 / source_h, sharpness, 0 };
+        c.bgfx_set_uniform(r.upscale_params_uniform, &params, 1);
+        c.bgfx_set_state(c.BGFX_STATE_WRITE_RGB | c.BGFX_STATE_WRITE_A, 0);
+        c.bgfx_submit(view_id, r.upscale_program, 0, c.BGFX_DISCARD_ALL);
     }
 
     /// Draws one grain.pass node: the frame on unit 0 and u_grain (amount, cell
@@ -3517,7 +3583,7 @@ pub const Renderer = struct {
     /// light and material uniforms so the skinned surface shades by its normals.
     /// Draws a skinned mesh through the lit program; it receives the frame's
     /// shadow map like a static lit model.
-    pub fn drawLitSkinnedMesh(r: *Renderer, mesh_view: c.bgfx_view_id_t, mesh: SkinnedMesh, model_matrix: math.Mat4, base_color: [4]f32, light: [16]f32, material: [8]f32, aspect_ratio: f32, shadow: ?ShadowBinding) void {
+    pub fn drawLitSkinnedMesh(r: *Renderer, mesh_view: c.bgfx_view_id_t, mesh: SkinnedMesh, model_matrix: math.Mat4, base_color: [4]f32, light: [16]f32, material: [8]f32, aspect_ratio: f32, shadow: ?ShadowBinding, env: ?EnvBinding) void {
         const eye: math.Vec3 = .{ 0.0, 0.0, 2.0 };
         const view = math.Mat4.lookAt(eye, .{ 0.0, 0.0, 0.0 }, .{ 0.0, 1.0, 0.0 });
         const proj = r.tiledProjection(math.Mat4.perspective(math.scalar.radians(45.0), aspect_ratio, 0.1, 10.0, .zero_to_one));
@@ -3531,6 +3597,7 @@ pub const Renderer = struct {
         var material_params = material;
         c.bgfx_set_uniform(r.material_uniform, &material_params, 2);
         r.bindShadow(shadow);
+        r.bindEnv(env);
         c.bgfx_set_state(c.BGFX_STATE_WRITE_RGB | c.BGFX_STATE_WRITE_A, 0);
         c.bgfx_submit(mesh_view, r.model_lit_program, 0, c.BGFX_DISCARD_ALL);
     }
@@ -3893,6 +3960,15 @@ pub const Renderer = struct {
         size: u16,
     };
 
+    /// What a lit draw needs for image-based lighting: the environment's mip
+    /// chain, its irradiance as nine spherical-harmonic coefficients per channel
+    /// (packed into seven vec4), and (strength, mip count, 0, 0).
+    pub const EnvBinding = struct {
+        texture: c.bgfx_texture_handle_t,
+        sh: [28]f32,
+        params: [4]f32,
+    };
+
     /// What a lit draw needs to read a shadow map: the map, the light's
     /// view-projection it was drawn with, and (strength, bias, filter texel, y flip).
     pub const ShadowBinding = struct {
@@ -3972,14 +4048,14 @@ pub const Renderer = struct {
     /// world light direction and intensity, then its color and the ambient term;
     /// `material` is two vec4s: the emissive color and metallic, then roughness;
     /// `shadow` binds the light's shadow map when the lens casts one.
-    pub fn submitLitModel(r: *Renderer, blit_view: c.bgfx_view_id_t, mesh_view: c.bgfx_view_id_t, input_texture: c.bgfx_texture_handle_t, mesh: ModelMesh, model_matrix: math.Mat4, base_color: [4]f32, light: [16]f32, material: [8]f32, aspect_ratio: f32, shadow: ?ShadowBinding) void {
+    pub fn submitLitModel(r: *Renderer, blit_view: c.bgfx_view_id_t, mesh_view: c.bgfx_view_id_t, input_texture: c.bgfx_texture_handle_t, mesh: ModelMesh, model_matrix: math.Mat4, base_color: [4]f32, light: [16]f32, material: [8]f32, aspect_ratio: f32, shadow: ?ShadowBinding, env: ?EnvBinding) void {
         r.submitShaderPass(blit_view, r.passthroughProgram(), input_texture, r.default_mask_texture);
-        r.drawLitModelMesh(mesh_view, mesh, model_matrix, base_color, light, material, aspect_ratio, shadow);
+        r.drawLitModelMesh(mesh_view, mesh, model_matrix, base_color, light, material, aspect_ratio, shadow, env);
     }
 
     /// The mesh half of submitLitModel, without the frame blit, mirroring
     /// drawModelMesh for the multi-node fan-out.
-    pub fn drawLitModelMesh(r: *Renderer, mesh_view: c.bgfx_view_id_t, mesh: ModelMesh, model_matrix: math.Mat4, base_color: [4]f32, light: [16]f32, material: [8]f32, aspect_ratio: f32, shadow: ?ShadowBinding) void {
+    pub fn drawLitModelMesh(r: *Renderer, mesh_view: c.bgfx_view_id_t, mesh: ModelMesh, model_matrix: math.Mat4, base_color: [4]f32, light: [16]f32, material: [8]f32, aspect_ratio: f32, shadow: ?ShadowBinding, env: ?EnvBinding) void {
         const eye: math.Vec3 = .{ 0.0, 0.0, 2.0 };
         const view = math.Mat4.lookAt(eye, .{ 0.0, 0.0, 0.0 }, .{ 0.0, 1.0, 0.0 });
         const proj = r.tiledProjection(math.Mat4.perspective(math.scalar.radians(45.0), aspect_ratio, 0.1, 10.0, .zero_to_one));
@@ -3993,8 +4069,65 @@ pub const Renderer = struct {
         var material_params = material;
         c.bgfx_set_uniform(r.material_uniform, &material_params, 2);
         r.bindShadow(shadow);
+        r.bindEnv(env);
         c.bgfx_set_state(c.BGFX_STATE_WRITE_RGB | c.BGFX_STATE_WRITE_A, 0);
         c.bgfx_submit(mesh_view, r.model_lit_program, 0, c.BGFX_DISCARD_ALL);
+    }
+
+    /// Sets the environment uniforms and sampler for a lit draw, or a zero
+    /// strength with the default mask bound so the sampler is never empty.
+    fn bindEnv(r: *Renderer, env: ?EnvBinding) void {
+        if (env) |eb| {
+            var sh = eb.sh;
+            c.bgfx_set_uniform(r.sh_uniform, &sh, 7);
+            var params = eb.params;
+            c.bgfx_set_uniform(r.ibl_params_uniform, &params, 1);
+            c.bgfx_set_texture(2, r.tex_env, eb.texture, std.math.maxInt(u32));
+        } else {
+            var zero: [28]f32 = @splat(0);
+            c.bgfx_set_uniform(r.sh_uniform, &zero, 7);
+            var off = [4]f32{ 0, 0, 0, 0 };
+            c.bgfx_set_uniform(r.ibl_params_uniform, &off, 1);
+            c.bgfx_set_texture(2, r.tex_env, r.default_mask_texture, std.math.maxInt(u32));
+        }
+    }
+
+    /// An environment image as a mip chain for image-based lighting: level
+    /// zero is the equirect itself, each level below a 2x2 box filter of the
+    /// one above, so a rougher surface samples a blurrier environment. Returns
+    /// the texture and its level count.
+    pub fn createEnvTexture(gpa: std.mem.Allocator, width: u16, height: u16, rgba: []const u8) !struct { texture: TextureHandle, mips: u8 } {
+        const handle = c.bgfx_create_texture_2d(width, height, true, 1, c.BGFX_TEXTURE_FORMAT_RGBA8, c.BGFX_SAMPLER_V_CLAMP, null, 0);
+        if (handle.idx == invalid_handle) return error.TextureCreate;
+        c.bgfx_update_texture_2d(handle, 0, 0, 0, 0, width, height, c.bgfx_copy(rgba.ptr, @intCast(rgba.len)), std.math.maxInt(u16));
+        var level_w: u16 = width;
+        var level_h: u16 = height;
+        var current = try gpa.dupe(u8, rgba);
+        defer gpa.free(current);
+        var mip: u8 = 1;
+        while (level_w > 1 or level_h > 1) : (mip += 1) {
+            const next_w: u16 = @max(1, level_w / 2);
+            const next_h: u16 = @max(1, level_h / 2);
+            const next = try gpa.alloc(u8, @as(usize, next_w) * next_h * 4);
+            for (0..next_h) |y| {
+                for (0..next_w) |x| {
+                    const x0 = @min(x * 2, level_w - 1);
+                    const x1 = @min(x * 2 + 1, level_w - 1);
+                    const y0 = @min(y * 2, level_h - 1);
+                    const y1 = @min(y * 2 + 1, level_h - 1);
+                    for (0..4) |ch| {
+                        const sum: u32 = @as(u32, current[(y0 * level_w + x0) * 4 + ch]) + current[(y0 * level_w + x1) * 4 + ch] + current[(y1 * level_w + x0) * 4 + ch] + current[(y1 * level_w + x1) * 4 + ch];
+                        next[(y * next_w + x) * 4 + ch] = @intCast((sum + 2) / 4);
+                    }
+                }
+            }
+            c.bgfx_update_texture_2d(handle, 0, mip, 0, 0, next_w, next_h, c.bgfx_copy(next.ptr, @intCast(next.len)), std.math.maxInt(u16));
+            gpa.free(current);
+            current = next;
+            level_w = next_w;
+            level_h = next_h;
+        }
+        return .{ .texture = handle, .mips = mip };
     }
 
     /// Sets the shadow uniforms and sampler for a lit draw: the binding's map,

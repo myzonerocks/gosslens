@@ -940,6 +940,34 @@ typedef struct goss_pet_result {
 #define GOSS_PET_JOINT_RIGHT_KNEE 15u
 #define GOSS_PET_JOINT_RIGHT_BACK_PAW 16u
 
+/* One pet face result: the animal's face points in frame pixels (46 for a
+ * dog in the DogFLW order, 48 for a cat in the CatFLW order), the crop they
+ * were read from as x, y, width, height, and the mouth opening relative to
+ * the eye distance as `expression` (0 closed to 1 wide). A zero point_count
+ * means no face was read this frame. Layout: 432 bytes, static-asserted. */
+#define GOSS_PET_FACE_MAX_POINTS 48u
+typedef struct goss_pet_face_result {
+    uint64_t frame_serial;
+    int64_t timestamp_us;
+    uint32_t kind;
+    uint32_t point_count;
+    float presence;
+    float expression;
+    float box[4];
+    float points[GOSS_PET_FACE_MAX_POINTS * 2];
+} goss_pet_face_result;
+
+/* Graph thread. Attaches the pet face stage to the running pet worker from
+ * the two raw face landmark models fetch-models installs (dog, then cat);
+ * GOSS_ERROR_INVALID_ARGUMENT until the pet worker is enabled. The bytes are
+ * copied. */
+goss_status goss_session_enable_pet_face(goss_session *session, const uint8_t *dog_bytes, size_t dog_len, const uint8_t *cat_bytes, size_t cat_len, int32_t threads);
+void goss_session_disable_pet_face(goss_session *session);
+
+/* Graph thread. Reads the newest pet face result; GOSS_AGAIN until the face
+ * stage has published its first result. */
+goss_status goss_session_pet_face_result(goss_session *session, goss_pet_face_result *out_result);
+
 /* Graph thread. Stands the pet tracking worker up from two raw models: the
  * object detector that finds a cat or dog and the animal keypoint model that
  * reads its crop (the pinned pair fetch-models installs). Both byte ranges
@@ -956,6 +984,63 @@ goss_status goss_session_pet_result(goss_session *session, goss_pet_result *out_
  * z zero) into out_xyz. GOSS_ERROR_INVALID_ARGUMENT on an unknown joint;
  * GOSS_AGAIN with no tracked pet. */
 goss_status goss_session_pet_joint(goss_session *session, uint32_t joint, float *out_xyz);
+
+/* Any thread. The session's upscaler for frames smaller than the output
+ * surface: GOSS_UPSCALE_BILINEAR (the default, the plain stretch every pass
+ * already does) or GOSS_UPSCALE_SHARP, a 16-tap Catmull-Rom resample with a
+ * contrast-adaptive sharpen of `sharpness` (0..1) as the chain's last stage.
+ * A frame already at or above the output size is unaffected. */
+#define GOSS_UPSCALE_BILINEAR 0u
+#define GOSS_UPSCALE_SHARP 1u
+goss_status goss_session_set_upscaler(goss_session *session, uint32_t mode, float sharpness);
+
+/* One tracked object: a persistent id that holds while the object stays in
+ * frame, its class in the detector's label list (person 0, cat 16, dog 17,
+ * and the rest of the common-object set), its score, and its box as x, y,
+ * width, height in frame pixels. Layout: 32 bytes. */
+typedef struct goss_object {
+    uint32_t id;
+    uint32_t class_index;
+    float score;
+    float reserved;
+    float box[4];
+} goss_object;
+
+/* One object tracking result: up to GOSS_OBJECT_MAX objects this frame, the
+ * most confident first. A zero count means nothing in frame scored above the
+ * threshold. Layout: 280 bytes, static-asserted below. */
+#define GOSS_OBJECT_MAX 8u
+typedef struct goss_object_result {
+    uint64_t frame_serial;
+    int64_t timestamp_us;
+    uint32_t count;
+    uint32_t reserved;
+    goss_object objects[GOSS_OBJECT_MAX];
+} goss_object_result;
+
+/* Graph thread. Stands the object tracking worker up from the raw object
+ * detector fetch-models installs (the same detector the pet tracker uses). The
+ * bytes are copied; the caller may release them on return. Builds without the
+ * inference stack report GOSS_UNSUPPORTED. */
+goss_status goss_session_enable_object_tracking(goss_session *session, const uint8_t *model_bytes, size_t model_len, int32_t threads);
+void goss_session_disable_object_tracking(goss_session *session);
+
+/* Graph thread. Reads the newest object tracking result into caller memory;
+ * GOSS_AGAIN until the worker has published its first result. */
+goss_status goss_session_object_result(goss_session *session, goss_object_result *out_result);
+
+/* The detector's label for a class index, as a NUL-terminated string in
+ * engine memory that lives for the process; an empty string for an unused
+ * index. */
+const char *goss_object_class_name(uint32_t class_index);
+
+/* Graph thread. Stands the clothing segmenter up from the raw model
+ * fetch-models installs; while it runs the upper_body, lower_body and dress
+ * mask channels fill for any lens that keys them. The bytes are copied; the
+ * caller may release them on return. Builds without the inference stack
+ * report GOSS_UNSUPPORTED. */
+goss_status goss_session_enable_clothing_segmentation(goss_session *session, const uint8_t *model_bytes, size_t model_len, int32_t threads);
+void goss_session_disable_clothing_segmentation(goss_session *session);
 
 /* Graph thread. Submits the bodies tracked this frame for the multi-person
  * path, through the tracking filter. count past GOSS_BODY_MAX is clamped; zero
@@ -1941,6 +2026,11 @@ _Static_assert(sizeof(goss_lens_signals) == 232, "goss_lens_signals layout is fr
 _Static_assert(sizeof(goss_camera_controls) == 56, "goss_camera_controls layout is frozen");
 _Static_assert(sizeof(goss_tracking_filter) == 24, "goss_tracking_filter layout is frozen");
 _Static_assert(sizeof(goss_pet_result) == 320, "goss_pet_result layout is frozen");
+_Static_assert(sizeof(goss_pet_face_result) == 432, "goss_pet_face_result layout is frozen");
+_Static_assert(offsetof(goss_pet_face_result, points) == 48, "goss_pet_face_result layout is frozen");
+_Static_assert(sizeof(goss_object) == 32, "goss_object layout is frozen");
+_Static_assert(sizeof(goss_object_result) == 280, "goss_object_result layout is frozen");
+_Static_assert(offsetof(goss_object_result, objects) == 24, "goss_object_result layout is frozen");
 _Static_assert(offsetof(goss_pet_result, landmarks) == 48, "goss_pet_result layout is frozen");
 _Static_assert(sizeof(goss_recording_policy) == 40, "goss_recording_policy layout is frozen");
 _Static_assert(sizeof(goss_capture_ui) == 40, "goss_capture_ui layout is frozen");

@@ -393,10 +393,43 @@ export interface GossPetResult {
   presences: Float32Array;
 }
 
+export const GOSS_PET_FACE_MAX_POINTS = 48;
+
+/** The pet face stage's readout: the face points in the scheme's order, the
+ * crop they came from, and the mouth opening as `expression`. */
+export interface GossPetFaceResult {
+  frameSerial: bigint;
+  timestampUs: bigint;
+  kind: number;
+  pointCount: number;
+  presence: number;
+  expression: number;
+  box: Float32Array;
+  points: Float32Array;
+}
+
+/// Parses the frozen goss_pet_face_result layout.
+export function parsePetFaceResult(buffer: ArrayBuffer, ptr: number): GossPetFaceResult {
+  const view = new DataView(buffer, ptr);
+  return {
+    frameSerial: view.getBigUint64(0, true),
+    timestampUs: view.getBigInt64(8, true),
+    kind: view.getUint32(16, true),
+    pointCount: view.getUint32(20, true),
+    presence: view.getFloat32(24, true),
+    expression: view.getFloat32(28, true),
+    box: new Float32Array(buffer, ptr + 32, 4).slice(),
+    points: new Float32Array(buffer, ptr + 48, GOSS_PET_FACE_MAX_POINTS * 2).slice(),
+  };
+}
+
 interface PetExports {
   memory: WebAssembly.Memory;
   goss_tracking_alloc(size: number): number;
   goss_tracking_free(ptr: number, size: number): void;
+  goss_pet_face_result_size(): number;
+  goss_pet_face_attach(instance: number, dogPtr: number, dogLen: number, catPtr: number, catLen: number): number;
+  goss_pet_face_result(instance: number, out: number): number;
   goss_pet_result_size(): number;
   goss_pet_create(detectorPtr: number, detectorLen: number, landmarksPtr: number, landmarksLen: number): number;
   goss_pet_destroy(instance: number): void;
@@ -480,10 +513,138 @@ export class GossPetTracker {
     return parsePetResult(this.exports.memory.buffer, this.resultPtr);
   }
 
+  /// Attaches the face stage from the two raw face landmark models (dog, then cat).
+  attachFace(dog: Uint8Array, cat: Uint8Array): void {
+    const dogPtr = this.exports.goss_tracking_alloc(dog.length);
+    const catPtr = this.exports.goss_tracking_alloc(cat.length);
+    if (dogPtr === 0 || catPtr === 0) throw new Error("pet module allocation failed");
+    new Uint8Array(this.exports.memory.buffer, dogPtr, dog.length).set(dog);
+    new Uint8Array(this.exports.memory.buffer, catPtr, cat.length).set(cat);
+    const status = this.exports.goss_pet_face_attach(this.instance, dogPtr, dog.length, catPtr, cat.length);
+    this.exports.goss_tracking_free(dogPtr, dog.length);
+    this.exports.goss_tracking_free(catPtr, cat.length);
+    if (status !== 0) throw new Error("pet face models rejected");
+  }
+
+  /// The face stage's latest result, or null until it has published.
+  latestFace(): GossPetFaceResult | null {
+    const size = this.exports.goss_pet_face_result_size();
+    const ptr = this.exports.goss_tracking_alloc(size);
+    if (ptr === 0) throw new Error("pet module allocation failed");
+    const status = this.exports.goss_pet_face_result(this.instance, ptr);
+    const out = status === 0 ? parsePetFaceResult(this.exports.memory.buffer, ptr) : null;
+    this.exports.goss_tracking_free(ptr, size);
+    return out;
+  }
+
   destroy(): void {
     this.exports.goss_pet_destroy(this.instance);
     if (this.framePtr !== 0) this.exports.goss_tracking_free(this.framePtr, this.frameCapacity);
     this.exports.goss_tracking_free(this.resultPtr, this.exports.goss_pet_result_size());
+  }
+}
+
+export const GOSS_OBJECT_MAX = 8;
+const OBJECT_STRIDE = 32;
+
+/** One tracked object: a persistent id, the detector class, its score and
+ * its box as x, y, width, height in frame pixels. */
+export interface GossObject {
+  id: number;
+  classIndex: number;
+  score: number;
+  box: Float32Array;
+}
+
+export interface GossObjectResult {
+  frameSerial: bigint;
+  timestampUs: bigint;
+  objects: GossObject[];
+}
+
+interface ObjectExports {
+  memory: WebAssembly.Memory;
+  goss_tracking_alloc(size: number): number;
+  goss_tracking_free(ptr: number, size: number): void;
+  goss_object_result_size(): number;
+  goss_object_create(modelPtr: number, modelLen: number): number;
+  goss_object_destroy(instance: number): void;
+  goss_object_process(instance: number, rgba: number, width: number, height: number, timestampUs: bigint): number;
+  goss_object_result(instance: number, out: number): number;
+}
+
+/// Parses the frozen goss_object_result layout: the header, then up to eight
+/// 32-byte objects of which `count` are live.
+export function parseObjectResult(buffer: ArrayBuffer, ptr: number): GossObjectResult {
+  const view = new DataView(buffer, ptr);
+  const count = Math.min(view.getUint32(16, true), GOSS_OBJECT_MAX);
+  const objects: GossObject[] = [];
+  for (let i = 0; i < count; i++) {
+    const base = 24 + i * OBJECT_STRIDE;
+    objects.push({
+      id: view.getUint32(base, true),
+      classIndex: view.getUint32(base + 4, true),
+      score: view.getFloat32(base + 8, true),
+      box: new Float32Array(buffer, ptr + base + 16, 4).slice(),
+    });
+  }
+  return { frameSerial: view.getBigUint64(0, true), timestampUs: view.getBigInt64(8, true), objects };
+}
+
+/// The web object tracker: the wasm module's object pipeline, run in a Worker.
+/// The raw object detector in, the objects in frame with persistent ids out.
+export class GossObjectTracker {
+  private constructor(
+    private exports: ObjectExports,
+    private instance: number,
+    private resultPtr: number,
+    private framePtr: number,
+    private frameCapacity: number,
+  ) {}
+
+  static async create(moduleBytes: ArrayBuffer, detector: Uint8Array): Promise<GossObjectTracker> {
+    let memory: WebAssembly.Memory | undefined;
+    const { instance } = await WebAssembly.instantiate(moduleBytes, {
+      wasi_snapshot_preview1: totalWasi(() => memory!),
+    });
+    const exports = instance.exports as unknown as ObjectExports;
+    memory = exports.memory;
+    const modelPtr = exports.goss_tracking_alloc(detector.length);
+    if (modelPtr === 0) throw new Error("object module allocation failed");
+    new Uint8Array(exports.memory.buffer, modelPtr, detector.length).set(detector);
+    const handle = exports.goss_object_create(modelPtr, detector.length);
+    exports.goss_tracking_free(modelPtr, detector.length);
+    if (handle === 0) throw new Error("object detector rejected");
+    const resultPtr = exports.goss_tracking_alloc(exports.goss_object_result_size());
+    if (resultPtr === 0) throw new Error("object module allocation failed");
+    return new GossObjectTracker(exports, handle, resultPtr, 0, 0);
+  }
+
+  process(rgba: Uint8Array, width: number, height: number, timestampUs: bigint): GossObjectResult | null {
+    const needed = width * height * 4;
+    if (rgba.length < needed) throw new Error("frame shorter than its dimensions");
+    if (this.frameCapacity < needed) {
+      if (this.framePtr !== 0) this.exports.goss_tracking_free(this.framePtr, this.frameCapacity);
+      this.framePtr = this.exports.goss_tracking_alloc(needed);
+      if (this.framePtr === 0) throw new Error("object module allocation failed");
+      this.frameCapacity = needed;
+    }
+    new Uint8Array(this.exports.memory.buffer, this.framePtr, needed).set(rgba.subarray(0, needed));
+    if (this.exports.goss_object_process(this.instance, this.framePtr, width, height, timestampUs) !== 0) {
+      throw new Error("object process refused the frame");
+    }
+    return this.latest();
+  }
+
+  latest(): GossObjectResult | null {
+    if (this.exports.goss_object_result(this.instance, this.resultPtr) !== 0) return null;
+    return parseObjectResult(this.exports.memory.buffer, this.resultPtr);
+  }
+
+  destroy(): void {
+    this.exports.goss_object_destroy(this.instance);
+    if (this.framePtr !== 0) this.exports.goss_tracking_free(this.framePtr, this.frameCapacity);
+    this.exports.goss_tracking_free(this.resultPtr, this.exports.goss_object_result_size());
   }
 }
 

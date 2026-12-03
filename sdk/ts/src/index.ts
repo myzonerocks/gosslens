@@ -291,6 +291,10 @@ export const GOSS_POSE_LANDMARK_COUNT = 33;
 export const GOSS_BODY_MAX = 4;
 const POSE_RESULT_BYTES = 688;
 const PET_RESULT_BYTES = 320;
+const PET_FACE_RESULT_BYTES = 432;
+export const GOSS_PET_FACE_MAX_POINTS = 48;
+const OBJECT_RESULT_BYTES = 280;
+export const GOSS_OBJECT_MAX = 8;
 export const GOSS_PET_LANDMARK_COUNT = 17;
 
 /// A body handed to submitBodies for the multi-person path. landmarks are
@@ -328,6 +332,28 @@ export interface GossPetOut {
   box: Float32Array;
   landmarks: Float32Array;
   presences: Float32Array;
+}
+
+/// One tracked object from the in-engine object tracker: a persistent id, the
+/// detector class, its score and its box as x, y, width, height in frame pixels.
+export interface GossObjectOut {
+  id: number;
+  classIndex: number;
+  score: number;
+  box: Float32Array;
+}
+
+/// The in-engine pet face stage's readout: the face points in the scheme's
+/// order, the crop they came from, and the mouth opening as `expression`.
+export interface GossPetFaceOut {
+  frameSerial: bigint;
+  timestampUs: bigint;
+  kind: number;
+  pointCount: number;
+  presence: number;
+  expression: number;
+  box: Float32Array;
+  points: Float32Array;
 }
 
 /// A named point on the tracked pet, for petJoint.
@@ -3318,6 +3344,92 @@ export class GossSession {
     this.mod.ccall("goss_session_disable_pet_tracking", null, ["number"], [this.handle]);
   }
 
+  /// The upscaler for frames smaller than the output surface: 0 bilinear (the
+  /// default) or 1 sharp, a Catmull-Rom resample with a contrast-adaptive
+  /// sharpen of `sharpness` (0..1) as the chain's last stage.
+  setUpscaler(mode: number, sharpness: number): void {
+    this.mod.ccall("goss_session_set_upscaler", "number", ["number", "number", "number"], [this.handle, mode, sharpness]);
+  }
+
+  /// Enables the in-engine object tracker from the raw object detector
+  /// fetch-models installs; the objects in frame publish with persistent ids.
+  enableObjectTracking(detector: Uint8Array, threads: number): void {
+    this.enableTracker("goss_session_enable_object_tracking", detector, threads);
+  }
+
+  /// Tears the in-engine object tracker down.
+  disableObjectTracking(): void {
+    this.mod.ccall("goss_session_disable_object_tracking", null, ["number"], [this.handle]);
+  }
+
+  /// Enables the in-engine clothing segmenter from the raw model fetch-models
+  /// installs; the upper_body, lower_body and dress mask channels fill for any
+  /// lens that keys them.
+  enableClothingSegmentation(model: Uint8Array, threads: number): void {
+    this.enableTracker("goss_session_enable_clothing_segmentation", model, threads);
+  }
+
+  /// Tears the in-engine clothing segmenter down.
+  disableClothingSegmentation(): void {
+    this.mod.ccall("goss_session_disable_clothing_segmentation", null, ["number"], [this.handle]);
+  }
+
+  /// Reads the in-engine object tracker's result, or null until it has published.
+  objectResult(): { frameSerial: bigint; timestampUs: bigint; objects: GossObjectOut[] } | null {
+    const ptr = this.scratch(OBJECT_RESULT_BYTES);
+    if (this.mod.ccall("goss_session_object_result", "number", ["number", "number"], [this.handle, ptr]) !== 0) return null;
+    const dv = new DataView(this.mod.HEAPU8.buffer, ptr, OBJECT_RESULT_BYTES);
+    const count = Math.min(dv.getUint32(16, true), GOSS_OBJECT_MAX);
+    const objects: GossObjectOut[] = [];
+    for (let i = 0; i < count; i++) {
+      const base = 24 + i * 32;
+      const w = (ptr + base + 16) >> 2;
+      objects.push({ id: dv.getUint32(base, true), classIndex: dv.getUint32(base + 4, true), score: dv.getFloat32(base + 8, true), box: this.mod.HEAPF32.slice(w, w + 4) });
+    }
+    return { frameSerial: dv.getBigUint64(0, true), timestampUs: dv.getBigInt64(8, true), objects };
+  }
+
+  /// The detector's label for an object class index.
+  objectClassName(classIndex: number): string {
+    return this.mod.ccall("goss_object_class_name", "string", ["number"], [classIndex]) as string;
+  }
+
+  /// Attaches the pet face stage to the running pet tracker from the two raw
+  /// face landmark models fetch-models installs (dog, then cat).
+  enablePetFace(dog: Uint8Array, cat: Uint8Array, threads: number): void {
+    const dptr = dog.length > 0 ? (this.mod.ccall("goss_alloc", "number", ["number"], [dog.length]) as number) : 0;
+    if (dptr) this.mod.HEAPU8.set(dog, dptr);
+    const cptr = cat.length > 0 ? (this.mod.ccall("goss_alloc", "number", ["number"], [cat.length]) as number) : 0;
+    if (cptr) this.mod.HEAPU8.set(cat, cptr);
+    this.mod.ccall("goss_session_enable_pet_face", "number", ["number", "number", "number", "number", "number", "number"], [this.handle, dptr, dog.length, cptr, cat.length, threads]);
+    if (dptr) this.mod.ccall("goss_free", null, ["number", "number"], [dptr, dog.length]);
+    if (cptr) this.mod.ccall("goss_free", null, ["number", "number"], [cptr, cat.length]);
+  }
+
+  /// Detaches the pet face stage.
+  disablePetFace(): void {
+    this.mod.ccall("goss_session_disable_pet_face", null, ["number"], [this.handle]);
+  }
+
+  /// Reads the pet face stage's result, or null until it has published.
+  petFaceResult(): GossPetFaceOut | null {
+    const ptr = this.scratch(PET_FACE_RESULT_BYTES);
+    if (this.mod.ccall("goss_session_pet_face_result", "number", ["number", "number"], [this.handle, ptr]) !== 0) return null;
+    const dv = new DataView(this.mod.HEAPU8.buffer, ptr, PET_FACE_RESULT_BYTES);
+    const boxStart = (ptr + 32) >> 2;
+    const ptStart = (ptr + 48) >> 2;
+    return {
+      frameSerial: dv.getBigUint64(0, true),
+      timestampUs: dv.getBigInt64(8, true),
+      kind: dv.getUint32(16, true),
+      pointCount: dv.getUint32(20, true),
+      presence: dv.getFloat32(24, true),
+      expression: dv.getFloat32(28, true),
+      box: this.mod.HEAPF32.slice(boxStart, boxStart + 4),
+      points: this.mod.HEAPF32.slice(ptStart, ptStart + GOSS_PET_FACE_MAX_POINTS * 2),
+    };
+  }
+
   /// Reads the in-engine pet tracker's result, or null until it has published.
   petResult(): GossPetOut | null {
     const ptr = this.scratch(PET_RESULT_BYTES);
@@ -4582,7 +4694,7 @@ export { GossMicInput } from "./mic-input.js";
 export { GossVideoTexture } from "./video-texture.js";
 // The trackers the tracking module runs, so a page reaches them through the one package entry
 // the way the Swift and Kotlin SDKs carry theirs.
-export { GossFaceTracker, GossHandTracker, GossPoseTracker, GossPetTracker, GossSegmenter, GOSS_FACE_BLENDSHAPE_COUNT, GOSS_MAX_HANDS, GOSS_PET_NONE, GOSS_PET_CAT, GOSS_PET_DOG } from "./tracking.js";
-export type { GossFaceResult, GossHand, GossHandResult, GossPoseResult, GossPetResult } from "./tracking.js";
+export { GossFaceTracker, GossHandTracker, GossPoseTracker, GossPetTracker, GossObjectTracker, GossSegmenter, GOSS_FACE_BLENDSHAPE_COUNT, GOSS_MAX_HANDS, GOSS_PET_NONE, GOSS_PET_CAT, GOSS_PET_DOG } from "./tracking.js";
+export type { GossFaceResult, GossHand, GossHandResult, GossPoseResult, GossPetResult, GossPetFaceResult, GossObjectResult, GossObject } from "./tracking.js";
 
 export { shareScreen, type GossScreenShare, type GossDisplaySurface } from "./screen-capture.js";

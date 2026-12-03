@@ -23,6 +23,7 @@ pub const supported = true;
 pub const hand_worker = @import("hand_tracking.zig");
 pub const pose_worker = @import("pose_tracking.zig");
 pub const pet_worker = @import("pet_tracking.zig");
+pub const object_worker = @import("object_tracking.zig");
 
 pub const CreateError = error{ Unsupported, InvalidBundle, OutOfMemory };
 
