@@ -5124,7 +5124,7 @@ fn addIosStepImpl(b: *std.Build, optimize: std.builtin.OptimizeMode, shaderc_exe
         .root_source_file = b.path("core/lens/trigger.zig"),
         .target = ios_target,
         .optimize = optimize,
-        .imports = &.{ .{ .name = "face", .module = tracking_cores_ios.face }, .{ .name = "hand", .module = tracking_cores_ios.hand }, .{ .name = "pose", .module = tracking_cores_ios.pose } },
+        .imports = &.{ .{ .name = "face", .module = tracking_cores_ios.face }, .{ .name = "hand", .module = tracking_cores_ios.hand }, .{ .name = "pose", .module = tracking_cores_ios.pose }, .{ .name = "pet", .module = tracking_cores_ios.pet } },
     });
     const lens_animation_ios = b.createModule(.{
         .root_source_file = b.path("core/lens/animation.zig"),
@@ -5788,7 +5788,7 @@ fn addWasmEmscriptenStep(b: *std.Build, step: *std.Build.Step, shaderc_exe: ?*st
         .root_source_file = b.path("core/lens/trigger.zig"),
         .target = em_target,
         .optimize = .small,
-        .imports = &.{ .{ .name = "face", .module = tracking_cores_em.face }, .{ .name = "hand", .module = tracking_cores_em.hand }, .{ .name = "pose", .module = tracking_cores_em.pose } },
+        .imports = &.{ .{ .name = "face", .module = tracking_cores_em.face }, .{ .name = "hand", .module = tracking_cores_em.hand }, .{ .name = "pose", .module = tracking_cores_em.pose }, .{ .name = "pet", .module = tracking_cores_em.pet } },
     });
     const lens_animation_em = b.createModule(.{ .root_source_file = b.path("core/lens/animation.zig"), .target = em_target, .optimize = .small });
     const lens_runtime_em = b.createModule(.{
