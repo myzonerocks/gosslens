@@ -500,6 +500,7 @@ interface EngineModule {
   HEAPU32: Uint32Array;
   HEAPF32: Float32Array;
   HEAPF64: Float64Array;
+  ccall(name: string, returnType: "string", argTypes: string[], args: unknown[]): string;
   ccall(name: string, returnType: string | null, argTypes: string[], args: unknown[]): number;
   ccall(name: string, returnType: string | null, argTypes: string[], args: unknown[], opts: { async: true }): Promise<number>;
   getValue(ptr: number, type: string): number;
@@ -3391,7 +3392,7 @@ export class GossSession {
 
   /// The detector's label for an object class index.
   objectClassName(classIndex: number): string {
-    return this.mod.ccall("goss_object_class_name", "string", ["number"], [classIndex]) as string;
+    return this.mod.ccall("goss_object_class_name", "string", ["number"], [classIndex]);
   }
 
   /// Attaches the pet face stage to the running pet tracker from the two raw
