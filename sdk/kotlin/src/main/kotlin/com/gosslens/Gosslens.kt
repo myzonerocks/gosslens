@@ -3539,7 +3539,10 @@ class GossSession private constructor(
     /** The upscaler for frames smaller than the output surface: UPSCALE_BILINEAR
      * (the default) or UPSCALE_SHARP, a Catmull-Rom resample with a
      * contrast-adaptive sharpen of [sharpness] (0..1) as the chain's last stage. */
-    fun setUpscaler(mode: Int, sharpness: Float): Boolean = Gosslens.nativeSetUpscaler(handle, mode, sharpness) == 0
+    fun setUpscaler(
+        mode: Int,
+        sharpness: Float,
+    ): Boolean = Gosslens.nativeSetUpscaler(handle, mode, sharpness) == 0
 
     /** Fills [result] with the newest pet tracking output; false until the
      * worker publishes its first result. */

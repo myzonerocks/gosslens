@@ -68,13 +68,13 @@
         },
         .{
             .name = "bench/coco-val-subset.zip",
-            .url = "https://github.com/myzonerocks/gosslens/releases/download/models-pet-pose-1/bench-coco-val-subset.zip",
+            .url = "https://github.com/myzonerocks/gosslens/releases/download/models-pet-pose-1/coco-val-subset.zip",
             .sha256 = "8b2690cadd97da6c16e1ee4365c5aa8f3cbbda88363a8801f67cf601043893e8",
             .license = "CC-BY-4.0",
         },
         .{
             .name = "bench/ap10k-val-subset.zip",
-            .url = "https://github.com/myzonerocks/gosslens/releases/download/models-pet-pose-1/bench-ap10k-val-subset.zip",
+            .url = "https://github.com/myzonerocks/gosslens/releases/download/models-pet-pose-1/ap10k-val-subset.zip",
             .sha256 = "27f26fcde5e8663d40513d4322f9137f1422c3aac93c4e37b4d043143962d8f3",
             .license = "CC-BY-4.0",
         },
