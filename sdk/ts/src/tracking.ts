@@ -374,6 +374,119 @@ export class GossPoseTracker {
   }
 }
 
+export const GOSS_PET_LANDMARK_COUNT = 17;
+export const GOSS_PET_NONE = 0;
+export const GOSS_PET_CAT = 1;
+export const GOSS_PET_DOG = 2;
+
+export interface GossPetResult {
+  frameSerial: bigint;
+  timestampUs: bigint;
+  presence: number;
+  landmarkCount: number;
+  /** GOSS_PET_NONE, GOSS_PET_CAT or GOSS_PET_DOG. */
+  kind: number;
+  /** x, y, width, height in frame pixels. */
+  box: Float32Array;
+  /** x, y frame pixels and z (zero), three floats per landmark. */
+  landmarks: Float32Array;
+  presences: Float32Array;
+}
+
+interface PetExports {
+  memory: WebAssembly.Memory;
+  goss_tracking_alloc(size: number): number;
+  goss_tracking_free(ptr: number, size: number): void;
+  goss_pet_result_size(): number;
+  goss_pet_create(detectorPtr: number, detectorLen: number, landmarksPtr: number, landmarksLen: number): number;
+  goss_pet_destroy(instance: number): void;
+  goss_pet_process(instance: number, rgba: number, width: number, height: number, timestampUs: bigint): number;
+  goss_pet_result(instance: number, out: number): number;
+}
+
+/// Parses the frozen goss_pet_result layout: the header, the kind, the box,
+/// then the 17-point landmark floats and the per-point scores.
+export function parsePetResult(buffer: ArrayBuffer, ptr: number): GossPetResult {
+  const view = new DataView(buffer, ptr);
+  return {
+    frameSerial: view.getBigUint64(0, true),
+    timestampUs: view.getBigInt64(8, true),
+    presence: view.getFloat32(16, true),
+    landmarkCount: view.getUint32(20, true),
+    kind: view.getUint32(24, true),
+    box: new Float32Array(buffer, ptr + 32, 4).slice(),
+    landmarks: new Float32Array(buffer, ptr + 48, GOSS_PET_LANDMARK_COUNT * 3).slice(),
+    presences: new Float32Array(buffer, ptr + 48 + GOSS_PET_LANDMARK_COUNT * 3 * 4, GOSS_PET_LANDMARK_COUNT).slice(),
+  };
+}
+
+/// The web pet tracker: the wasm module's pet pipeline, run in a Worker. The
+/// two raw models in (the object detector and the animal keypoint model), the
+/// 17-point pet result out per frame.
+export class GossPetTracker {
+  private constructor(
+    private exports: PetExports,
+    private instance: number,
+    private resultPtr: number,
+    private framePtr: number,
+    private frameCapacity: number,
+  ) {}
+
+  static async create(moduleBytes: ArrayBuffer, detector: Uint8Array, landmarks: Uint8Array): Promise<GossPetTracker> {
+    let memory: WebAssembly.Memory | undefined;
+    const { instance } = await WebAssembly.instantiate(moduleBytes, {
+      wasi_snapshot_preview1: totalWasi(() => memory!),
+    });
+    const exports = instance.exports as unknown as PetExports;
+    memory = exports.memory;
+
+    const detectorPtr = exports.goss_tracking_alloc(detector.length);
+    if (detectorPtr === 0) throw new Error("pet module allocation failed");
+    new Uint8Array(exports.memory.buffer, detectorPtr, detector.length).set(detector);
+    const landmarksPtr = exports.goss_tracking_alloc(landmarks.length);
+    if (landmarksPtr === 0) {
+      exports.goss_tracking_free(detectorPtr, detector.length);
+      throw new Error("pet module allocation failed");
+    }
+    new Uint8Array(exports.memory.buffer, landmarksPtr, landmarks.length).set(landmarks);
+    const handle = exports.goss_pet_create(detectorPtr, detector.length, landmarksPtr, landmarks.length);
+    exports.goss_tracking_free(detectorPtr, detector.length);
+    exports.goss_tracking_free(landmarksPtr, landmarks.length);
+    if (handle === 0) throw new Error("pet models rejected");
+
+    const resultPtr = exports.goss_tracking_alloc(exports.goss_pet_result_size());
+    if (resultPtr === 0) throw new Error("pet module allocation failed");
+    return new GossPetTracker(exports, handle, resultPtr, 0, 0);
+  }
+
+  process(rgba: Uint8Array, width: number, height: number, timestampUs: bigint): GossPetResult | null {
+    const needed = width * height * 4;
+    if (rgba.length < needed) throw new Error("frame shorter than its dimensions");
+    if (this.frameCapacity < needed) {
+      if (this.framePtr !== 0) this.exports.goss_tracking_free(this.framePtr, this.frameCapacity);
+      this.framePtr = this.exports.goss_tracking_alloc(needed);
+      if (this.framePtr === 0) throw new Error("pet module allocation failed");
+      this.frameCapacity = needed;
+    }
+    new Uint8Array(this.exports.memory.buffer, this.framePtr, needed).set(rgba.subarray(0, needed));
+    if (this.exports.goss_pet_process(this.instance, this.framePtr, width, height, timestampUs) !== 0) {
+      throw new Error("pet process refused the frame");
+    }
+    return this.latest();
+  }
+
+  latest(): GossPetResult | null {
+    if (this.exports.goss_pet_result(this.instance, this.resultPtr) !== 0) return null;
+    return parsePetResult(this.exports.memory.buffer, this.resultPtr);
+  }
+
+  destroy(): void {
+    this.exports.goss_pet_destroy(this.instance);
+    if (this.framePtr !== 0) this.exports.goss_tracking_free(this.framePtr, this.frameCapacity);
+    this.exports.goss_tracking_free(this.resultPtr, this.exports.goss_pet_result_size());
+  }
+}
+
 export const GOSS_HAND_LANDMARK_COUNT = 21;
 export const GOSS_MAX_HANDS = 2;
 const HAND_STRIDE = 16 + GOSS_HAND_LANDMARK_COUNT * 3 * 4; // one GossHand, bytes

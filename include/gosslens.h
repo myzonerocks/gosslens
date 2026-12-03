@@ -900,6 +900,63 @@ typedef struct goss_tracking_filter {
  * session starts with the defaults above. */
 goss_status goss_session_set_tracking_filter(goss_session *session, const goss_tracking_filter *filter);
 
+/* One pet tracking result: a 17-point animal skeleton (eyes, nose, neck, tail
+ * root, and three points per leg) in frame pixels with z zero, a zero-to-one
+ * score per point, which animal was found, and the detector's box as x, y,
+ * width, height in frame pixels. A zero landmark_count means the frame held
+ * no pet. Layout: 320 bytes, static-asserted below. */
+#define GOSS_PET_LANDMARK_COUNT 17u
+#define GOSS_PET_NONE 0u
+#define GOSS_PET_CAT 1u
+#define GOSS_PET_DOG 2u
+typedef struct goss_pet_result {
+    uint64_t frame_serial;
+    int64_t timestamp_us;
+    float presence;
+    uint32_t landmark_count;
+    uint32_t kind;
+    uint32_t reserved;
+    float box[4];
+    float landmarks[GOSS_PET_LANDMARK_COUNT * 3];
+    float presences[GOSS_PET_LANDMARK_COUNT];
+} goss_pet_result;
+
+/* Named points on the tracked pet, in landmark order. */
+#define GOSS_PET_JOINT_LEFT_EYE 0u
+#define GOSS_PET_JOINT_RIGHT_EYE 1u
+#define GOSS_PET_JOINT_NOSE 2u
+#define GOSS_PET_JOINT_NECK 3u
+#define GOSS_PET_JOINT_TAIL 4u
+#define GOSS_PET_JOINT_LEFT_SHOULDER 5u
+#define GOSS_PET_JOINT_LEFT_ELBOW 6u
+#define GOSS_PET_JOINT_LEFT_FRONT_PAW 7u
+#define GOSS_PET_JOINT_RIGHT_SHOULDER 8u
+#define GOSS_PET_JOINT_RIGHT_ELBOW 9u
+#define GOSS_PET_JOINT_RIGHT_FRONT_PAW 10u
+#define GOSS_PET_JOINT_LEFT_HIP 11u
+#define GOSS_PET_JOINT_LEFT_KNEE 12u
+#define GOSS_PET_JOINT_LEFT_BACK_PAW 13u
+#define GOSS_PET_JOINT_RIGHT_HIP 14u
+#define GOSS_PET_JOINT_RIGHT_KNEE 15u
+#define GOSS_PET_JOINT_RIGHT_BACK_PAW 16u
+
+/* Graph thread. Stands the pet tracking worker up from two raw models: the
+ * object detector that finds a cat or dog and the animal keypoint model that
+ * reads its crop (the pinned pair fetch-models installs). Both byte ranges
+ * are copied; the caller may release them on return. Builds without the
+ * inference stack report GOSS_UNSUPPORTED. */
+goss_status goss_session_enable_pet_tracking(goss_session *session, const uint8_t *detector_bytes, size_t detector_len, const uint8_t *landmarks_bytes, size_t landmarks_len, int32_t threads);
+void goss_session_disable_pet_tracking(goss_session *session);
+
+/* Graph thread. Reads the newest pet tracking result into caller memory;
+ * GOSS_AGAIN until the worker has published its first result. */
+goss_status goss_session_pet_result(goss_session *session, goss_pet_result *out_result);
+
+/* Graph thread. Writes the tracked pet's named point (x, y in frame pixels,
+ * z zero) into out_xyz. GOSS_ERROR_INVALID_ARGUMENT on an unknown joint;
+ * GOSS_AGAIN with no tracked pet. */
+goss_status goss_session_pet_joint(goss_session *session, uint32_t joint, float *out_xyz);
+
 /* Graph thread. Submits the bodies tracked this frame for the multi-person
  * path, through the tracking filter. count past GOSS_BODY_MAX is clamped; zero
  * clears the path once the filter's hold has carried the last bodies through.
@@ -1883,6 +1940,8 @@ _Static_assert(sizeof(goss_frame_planes) == 32, "goss_frame_planes layout is fro
 _Static_assert(sizeof(goss_lens_signals) == 232, "goss_lens_signals layout is frozen");
 _Static_assert(sizeof(goss_camera_controls) == 56, "goss_camera_controls layout is frozen");
 _Static_assert(sizeof(goss_tracking_filter) == 24, "goss_tracking_filter layout is frozen");
+_Static_assert(sizeof(goss_pet_result) == 320, "goss_pet_result layout is frozen");
+_Static_assert(offsetof(goss_pet_result, landmarks) == 48, "goss_pet_result layout is frozen");
 _Static_assert(sizeof(goss_recording_policy) == 40, "goss_recording_policy layout is frozen");
 _Static_assert(sizeof(goss_capture_ui) == 40, "goss_capture_ui layout is frozen");
 _Static_assert(offsetof(goss_lens_signals, world_tracking_state) == 8, "goss_lens_signals layout is frozen");

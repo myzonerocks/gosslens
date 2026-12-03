@@ -9,6 +9,7 @@ const std = @import("std");
 const face = @import("face");
 const hand = @import("hand");
 const pose = @import("pose");
+const pet = @import("pet");
 
 pub const max_depth = 8;
 
@@ -44,6 +45,9 @@ pub const SignalKind = enum {
     foot_present,
     pet_present,
     pet_expression,
+    pet_kind,
+    pet_head_tilt,
+    pet_confidence,
     bone_angle,
     body_jump,
     body_wave,
@@ -87,8 +91,8 @@ pub fn audioBandIndex(name: []const u8) ?u8 {
 
 fn signalIsBoolean(kind: SignalKind) bool {
     return switch (kind) {
-        .face_present, .hands_present, .tap, .audio_beat, .event, .voice_command, .geo_in_region, .geo_named_region, .camera_focus, .camera_exposure, .looking_at_camera, .head_nod, .head_shake, .hand_gesture, .hand_custom_gesture, .hand_pinch, .body_present, .foot_present, .pet_present, .body_jump, .body_wave, .body_dance, .device_in_volume, .hand_in_region, .touch_double_tap, .touch_long_press, .touch_swipe, .touch_drag, .text_present, .text_matches, .text_changed, .scene_active => true,
-        .face_blendshape, .world_tracking_state, .audio_level, .audio_beat_count, .flash_risk, .pet_expression, .timer, .param, .camera_zoom, .gaze_x, .gaze_y, .head_tilt, .bone_angle, .touch_pinch, .touch_rotate, .pointer_x, .pointer_y, .counter, .face_confidence, .face_emotion, .hands_confidence, .body_confidence, .audio_band, .input_x, .input_y => false,
+        .face_present, .hands_present, .tap, .audio_beat, .event, .voice_command, .geo_in_region, .geo_named_region, .camera_focus, .camera_exposure, .looking_at_camera, .head_nod, .head_shake, .hand_gesture, .hand_custom_gesture, .hand_pinch, .body_present, .foot_present, .pet_present, .pet_kind, .body_jump, .body_wave, .body_dance, .device_in_volume, .hand_in_region, .touch_double_tap, .touch_long_press, .touch_swipe, .touch_drag, .text_present, .text_matches, .text_changed, .scene_active => true,
+        .face_blendshape, .world_tracking_state, .audio_level, .audio_beat_count, .flash_risk, .pet_expression, .pet_head_tilt, .pet_confidence, .timer, .param, .camera_zoom, .gaze_x, .gaze_y, .head_tilt, .bone_angle, .touch_pinch, .touch_rotate, .pointer_x, .pointer_y, .counter, .face_confidence, .face_emotion, .hands_confidence, .body_confidence, .audio_band, .input_x, .input_y => false,
     };
 }
 
@@ -107,6 +111,7 @@ pub const Signal = struct {
     kind: SignalKind,
     blendshape_index: u8 = 0,
     emotion_index: u8 = 0,
+    kind_index: u8 = 0,
     band_index: u8 = 0,
     gesture_index: u8 = 0,
     bone_index: u8 = 0,
@@ -233,10 +238,14 @@ pub const Signals = struct {
     /// True while a foot is tracked, engine-fed at tick from the pose worker's
     /// ankle and foot landmark visibility, so a lens reacts to feet in frame.
     foot_present: bool = false,
-    /// True while a pet is tracked and the pet's expression strength (0..1),
-    /// engine-fed at tick from a bring-your-own pet model's ml.infer outputs
-    /// (the reserved `pet_present`/`pet_expression` parameters).
+    /// The pet worker's readout at tick: a pet in frame, which animal (1 cat,
+    /// 2 dog), its presence score and the roll of its eye line in radians.
     pet_present: bool = false,
+    pet_kind: u8 = 0,
+    pet_confidence: f64 = 0,
+    pet_head_tilt: f64 = 0,
+    /// The pet's expression strength (0..1): a bring-your-own pet face model's
+    /// ml.infer output, written to the reserved `pet_expression` parameter.
     pet_expression: f64 = 0,
     /// Each tracked bone's current bend angle in radians, engine-fed at tick
     /// from the pose landmarks, or null with no body. A lens compares one by
@@ -362,6 +371,7 @@ fn readBool(s: Signal, signals: Signals) bool {
         .body_present => signals.body_present,
         .foot_present => signals.foot_present,
         .pet_present => signals.pet_present,
+        .pet_kind => signals.pet_kind == s.kind_index,
         .body_jump => signals.body_jump,
         .body_wave => signals.body_wave,
         .body_dance => signals.body_dance,
@@ -382,6 +392,8 @@ fn readNumber(s: Signal, signals: Signals) f64 {
         .audio_beat_count => signals.audio_beat_count,
         .flash_risk => signals.flash_risk,
         .pet_expression => signals.pet_expression,
+        .pet_head_tilt => signals.pet_head_tilt,
+        .pet_confidence => signals.pet_confidence,
         .timer => blk: {
             for (signals.timers) |tv| {
                 if (std.mem.eql(u8, tv.name, s.timer_name)) break :blk tv.seconds;
@@ -921,6 +933,19 @@ const Parser = struct {
         if (std.mem.eql(u8, head, "pet") and std.mem.eql(u8, tail, "expression")) {
             return .{ .kind = .pet_expression };
         }
+        if (std.mem.eql(u8, head, "pet") and std.mem.eql(u8, tail, "kind")) {
+            const name = try self.parseCall();
+            const kind = pet.kindFromName(name) orelse {
+                return self.fail("unknown pet kind '{s}'", .{name});
+            };
+            return .{ .kind = .pet_kind, .kind_index = @intCast(@backingInt(kind)) };
+        }
+        if (std.mem.eql(u8, head, "pet") and std.mem.eql(u8, tail, "head_tilt")) {
+            return .{ .kind = .pet_head_tilt };
+        }
+        if (std.mem.eql(u8, head, "pet") and std.mem.eql(u8, tail, "confidence")) {
+            return .{ .kind = .pet_confidence };
+        }
         if (std.mem.eql(u8, head, "body") and std.mem.eql(u8, tail, "bone_angle")) {
             const name = try self.parseCall();
             const index = pose.boneIndex(name) orelse {
@@ -1233,6 +1258,20 @@ test "foot.present reads the fed foot presence" {
     defer expr.deinit();
     try t.expect(!evaluate(expr.root, .{}));
     try t.expect(evaluate(expr.root, .{ .foot_present = true }));
+}
+
+test "pet.kind, pet.head_tilt and pet.confidence read the pet worker's signals" {
+    var dog = try compileOk("pet.kind('dog')");
+    defer dog.deinit();
+    try t.expect(evaluate(dog.root, .{ .pet_present = true, .pet_kind = 2 }));
+    try t.expect(!evaluate(dog.root, .{ .pet_present = true, .pet_kind = 1 }));
+    var tilted = try compileOk("pet.head_tilt > 0.2 && pet.confidence > 0.5");
+    defer tilted.deinit();
+    try t.expect(evaluate(tilted.root, .{ .pet_head_tilt = 0.4, .pet_confidence = 0.8 }));
+    try t.expect(!evaluate(tilted.root, .{ .pet_head_tilt = 0.4, .pet_confidence = 0.2 }));
+    const err = try compileFails("pet.kind('hamster')");
+    defer t.allocator.free(err.message);
+    try t.expect(std.mem.indexOf(u8, err.message, "unknown pet kind") != null);
 }
 
 test "pet.present and pet.expression read the fed pet signals" {

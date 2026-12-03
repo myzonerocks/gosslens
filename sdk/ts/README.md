@@ -243,23 +243,27 @@ bytes and a model bundle and runs inference synchronously inside the worker:
 
 ```typescript
 // tracking-worker.ts
-import { GossFaceTracker, GossHandTracker, GossPoseTracker } from "@myzonerocks/gosslens";
+import { GossFaceTracker, GossHandTracker, GossPoseTracker, GossPetTracker } from "@myzonerocks/gosslens";
 
 const moduleBytes = await (await fetch(trackingWasmUrl)).arrayBuffer();
 const face = await GossFaceTracker.create(moduleBytes, faceTaskBytes);
 const hands = await GossHandTracker.create(moduleBytes, gestureTaskBytes);
 const pose = await GossPoseTracker.create(moduleBytes, poseTaskBytes);
+const pet = await GossPetTracker.create(moduleBytes, petDetectorBytes, petPoseBytes);
 // per frame, on RGBA pixels from the camera canvas:
 const faceResult = face.process(rgba, width, height, timestampUs);
 const handResult = hands.process(rgba, width, height, timestampUs);
 const poseResult = pose.process(rgba, width, height, timestampUs);
+const petResult = pet.process(rgba, width, height, timestampUs);
 ```
 
 Standing a tracker up is the web equivalent of the native SDKs' enable calls:
 this build runs no internal engine tracker, so you run the pipeline you need and
 feed its result back. `GossHandTracker` returns up to two hands, each with 21
 landmarks, a handedness score, and a canned gesture when the gesture bundle is
-loaded; `GossPoseTracker` returns the 33-point skeleton.
+loaded; `GossPoseTracker` returns the 33-point skeleton; `GossPetTracker` takes
+the two raw pet models (the object detector and the animal keypoint model) and
+returns which animal it found, its box, and the 17-point animal skeleton.
 [`demo/tracking-worker.ts`](demo/tracking-worker.ts) is the reference worker, and
 [`demo/track-worker.ts`](demo/track-worker.ts) stands all four pipelines up over
 still images.

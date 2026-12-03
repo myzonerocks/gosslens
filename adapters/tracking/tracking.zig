@@ -22,6 +22,7 @@ pub const supported = true;
 /// the export layer reaches them through this module too.
 pub const hand_worker = @import("hand_tracking.zig");
 pub const pose_worker = @import("pose_tracking.zig");
+pub const pet_worker = @import("pet_tracking.zig");
 
 pub const CreateError = error{ Unsupported, InvalidBundle, OutOfMemory };
 

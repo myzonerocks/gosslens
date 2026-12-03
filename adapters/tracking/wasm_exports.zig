@@ -11,9 +11,11 @@ const sampler = @import("sampler");
 const face = @import("face");
 const tracker = @import("tracker");
 const pose = @import("pose");
+const pet = @import("pet");
 const hand = @import("hand");
 const segmentation_core = @import("segmentation_core");
 const pose_core = @import("pose_core");
+const pet_core = @import("pet_core");
 const hand_core = @import("hand_core");
 
 const gpa = std.heap.wasm_allocator;
@@ -360,6 +362,45 @@ pub export fn goss_pose_result(core: ?*pose_core.Core, out: ?[*]u8) i32 {
     var result: pose.Result = undefined;
     if (!c.readResult(&result)) return status_again;
     @memcpy(destination[0..@sizeOf(pose.Result)], std.mem.asBytes(&result));
+    return status_ok;
+}
+
+pub export fn goss_pet_result_size() usize {
+    return @sizeOf(pet.Result);
+}
+
+/// The pet pipeline from its two raw models: the object detector and the
+/// animal keypoint model, the same pair the native tiers load.
+pub export fn goss_pet_create(detector_ptr: ?[*]const u8, detector_len: usize, landmarks_ptr: ?[*]const u8, landmarks_len: usize) ?*pet_core.Core {
+    const detector_model = detector_ptr orelse return null;
+    const landmarks_model = landmarks_ptr orelse return null;
+    if (detector_len == 0 or landmarks_len == 0) return null;
+    return pet_core.Core.init(gpa, detector_model[0..detector_len], landmarks_model[0..landmarks_len], 1) catch null;
+}
+
+pub export fn goss_pet_destroy(core: ?*pet_core.Core) void {
+    const c = core orelse return;
+    c.deinit();
+}
+
+pub export fn goss_pet_process(core: ?*pet_core.Core, rgba: ?[*]const u8, width: u32, height: u32, timestamp_us: i64) i32 {
+    const c = core orelse return status_invalid;
+    const pixels = rgba orelse return status_invalid;
+    if (width == 0 or width > 65535 or height == 0 or height > 65535) return status_invalid;
+    c.compute(.{
+        .width = width,
+        .height = height,
+        .pixels = .{ .rgba8 = pixels[0 .. @as(usize, width) * height * 4] },
+    }, timestamp_us);
+    return status_ok;
+}
+
+pub export fn goss_pet_result(core: ?*pet_core.Core, out: ?[*]u8) i32 {
+    const c = core orelse return status_invalid;
+    const destination = out orelse return status_invalid;
+    var result: pet.Result = undefined;
+    if (!c.readResult(&result)) return status_again;
+    @memcpy(destination[0..@sizeOf(pet.Result)], std.mem.asBytes(&result));
     return status_ok;
 }
 

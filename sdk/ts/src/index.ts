@@ -290,6 +290,8 @@ export interface GossFaceOut {
 export const GOSS_POSE_LANDMARK_COUNT = 33;
 export const GOSS_BODY_MAX = 4;
 const POSE_RESULT_BYTES = 688;
+const PET_RESULT_BYTES = 320;
+export const GOSS_PET_LANDMARK_COUNT = 17;
 
 /// A body handed to submitBodies for the multi-person path. landmarks are
 /// frame pixels, GOSS_POSE_LANDMARK_COUNT * 3 floats; presence defaults to 1
@@ -312,6 +314,41 @@ export interface GossPoseOut {
   landmarks: Float32Array;
   visibilities: Float32Array;
   presences: Float32Array;
+}
+
+/// The in-engine pet tracker's readout: which animal (0 none, 1 cat, 2 dog),
+/// the detector's box as x, y, width, height in frame pixels, and the 17-point
+/// animal skeleton with a score per point.
+export interface GossPetOut {
+  frameSerial: bigint;
+  timestampUs: bigint;
+  presence: number;
+  landmarkCount: number;
+  kind: number;
+  box: Float32Array;
+  landmarks: Float32Array;
+  presences: Float32Array;
+}
+
+/// A named point on the tracked pet, for petJoint.
+export enum GossPetJoint {
+  LeftEye = 0,
+  RightEye = 1,
+  Nose = 2,
+  Neck = 3,
+  Tail = 4,
+  LeftShoulder = 5,
+  LeftElbow = 6,
+  LeftFrontPaw = 7,
+  RightShoulder = 8,
+  RightElbow = 9,
+  RightFrontPaw = 10,
+  LeftHip = 11,
+  LeftKnee = 12,
+  LeftBackPaw = 13,
+  RightHip = 14,
+  RightKnee = 15,
+  RightBackPaw = 16,
 }
 
 export const GOSS_HAND_LANDMARK_COUNT = 21;
@@ -3263,6 +3300,59 @@ export class GossSession {
     this.mod.ccall("goss_session_disable_pose_tracking", null, ["number"], [this.handle]);
   }
 
+  /// Enables the in-engine pet tracker from the two raw models fetch-models
+  /// installs: the object detector that finds a cat or dog and the animal
+  /// keypoint model that reads its crop.
+  enablePetTracking(detector: Uint8Array, landmarks: Uint8Array, threads: number): void {
+    const dptr = detector.length > 0 ? (this.mod.ccall("goss_alloc", "number", ["number"], [detector.length]) as number) : 0;
+    if (dptr) this.mod.HEAPU8.set(detector, dptr);
+    const lptr = landmarks.length > 0 ? (this.mod.ccall("goss_alloc", "number", ["number"], [landmarks.length]) as number) : 0;
+    if (lptr) this.mod.HEAPU8.set(landmarks, lptr);
+    this.mod.ccall("goss_session_enable_pet_tracking", "number", ["number", "number", "number", "number", "number", "number"], [this.handle, dptr, detector.length, lptr, landmarks.length, threads]);
+    if (dptr) this.mod.ccall("goss_free", null, ["number", "number"], [dptr, detector.length]);
+    if (lptr) this.mod.ccall("goss_free", null, ["number", "number"], [lptr, landmarks.length]);
+  }
+
+  /// Tears the in-engine pet tracker down.
+  disablePetTracking(): void {
+    this.mod.ccall("goss_session_disable_pet_tracking", null, ["number"], [this.handle]);
+  }
+
+  /// Reads the in-engine pet tracker's result, or null until it has published.
+  petResult(): GossPetOut | null {
+    const ptr = this.scratch(PET_RESULT_BYTES);
+    if (this.mod.ccall("goss_session_pet_result", "number", ["number", "number"], [this.handle, ptr]) !== 0) return null;
+    const dv = new DataView(this.mod.HEAPU8.buffer, ptr, PET_RESULT_BYTES);
+    const boxStart = (ptr + 32) >> 2;
+    const lmStart = (ptr + 48) >> 2;
+    const presStart = lmStart + GOSS_PET_LANDMARK_COUNT * 3;
+    return {
+      frameSerial: dv.getBigUint64(0, true),
+      timestampUs: dv.getBigInt64(8, true),
+      presence: dv.getFloat32(16, true),
+      landmarkCount: dv.getUint32(20, true),
+      kind: dv.getUint32(24, true),
+      box: this.mod.HEAPF32.slice(boxStart, boxStart + 4),
+      landmarks: this.mod.HEAPF32.slice(lmStart, presStart),
+      presences: this.mod.HEAPF32.slice(presStart, presStart + GOSS_PET_LANDMARK_COUNT),
+    };
+  }
+
+  /// The tracked pet's named point (x, y in frame pixels, z zero), or null
+  /// with no tracked pet.
+  petJoint(joint: GossPetJoint): [number, number, number] | null {
+    const ptr = this.mod.ccall("goss_alloc", "number", ["number"], [12]) as number;
+    const status = this.mod.ccall("goss_session_pet_joint", "number", ["number", "number", "number"], [this.handle, joint, ptr]) as number;
+    if (status !== 0) {
+      this.mod.ccall("goss_free", null, ["number", "number"], [ptr, 12]);
+      return null;
+    }
+    const w = ptr >> 2;
+    const out: [number, number, number] = [this.mod.HEAPF32[w], this.mod.HEAPF32[w + 1], this.mod.HEAPF32[w + 2]];
+    this.mod.ccall("goss_free", null, ["number", "number"], [ptr, 12]);
+    return out;
+  }
+
   /// Turns the in-engine beauty pass on. resourcePath points at the gpupixel
   /// resource directory the native build ships; on web it is unused, so an
   /// empty string is fine. A build without the beauty stack leaves it off.
@@ -4492,7 +4582,7 @@ export { GossMicInput } from "./mic-input.js";
 export { GossVideoTexture } from "./video-texture.js";
 // The trackers the tracking module runs, so a page reaches them through the one package entry
 // the way the Swift and Kotlin SDKs carry theirs.
-export { GossFaceTracker, GossHandTracker, GossPoseTracker, GossSegmenter, GOSS_FACE_BLENDSHAPE_COUNT, GOSS_MAX_HANDS } from "./tracking.js";
-export type { GossFaceResult, GossHand, GossHandResult, GossPoseResult } from "./tracking.js";
+export { GossFaceTracker, GossHandTracker, GossPoseTracker, GossPetTracker, GossSegmenter, GOSS_FACE_BLENDSHAPE_COUNT, GOSS_MAX_HANDS, GOSS_PET_NONE, GOSS_PET_CAT, GOSS_PET_DOG } from "./tracking.js";
+export type { GossFaceResult, GossHand, GossHandResult, GossPoseResult, GossPetResult } from "./tracking.js";
 
 export { shareScreen, type GossScreenShare, type GossDisplaySurface } from "./screen-capture.js";

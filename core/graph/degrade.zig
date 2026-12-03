@@ -34,6 +34,7 @@ pub const Plan = struct {
     face_stride: u8,
     hand_stride: u8,
     pose_stride: u8,
+    pet_stride: u8,
     segmentation_stride: u8,
     ml_stride: u8,
     beauty: Beauty,
@@ -58,11 +59,11 @@ pub const Plan = struct {
 /// degrade (a zero mask) is already a defined, tested behaviour.
 pub fn planFor(level: Level) Plan {
     return switch (level) {
-        .full => .{ .face_stride = 1, .hand_stride = 1, .pose_stride = 1, .segmentation_stride = 1, .ml_stride = 1, .beauty = .full, .effects = .full },
-        .reduced_ml_cadence => .{ .face_stride = 2, .hand_stride = 2, .pose_stride = 2, .segmentation_stride = 2, .ml_stride = 2, .beauty = .full, .effects = .full },
-        .segmentation_off => .{ .face_stride = 2, .hand_stride = 2, .pose_stride = 2, .segmentation_stride = 0, .ml_stride = 3, .beauty = .full, .effects = .full },
-        .beauty_simplified => .{ .face_stride = 3, .hand_stride = 3, .pose_stride = 3, .segmentation_stride = 0, .ml_stride = 4, .beauty = .core, .effects = .full },
-        .passthrough => .{ .face_stride = 0, .hand_stride = 0, .pose_stride = 0, .segmentation_stride = 0, .ml_stride = 0, .beauty = .off, .effects = .off },
+        .full => .{ .face_stride = 1, .hand_stride = 1, .pose_stride = 1, .pet_stride = 1, .segmentation_stride = 1, .ml_stride = 1, .beauty = .full, .effects = .full },
+        .reduced_ml_cadence => .{ .face_stride = 2, .hand_stride = 2, .pose_stride = 2, .pet_stride = 2, .segmentation_stride = 2, .ml_stride = 2, .beauty = .full, .effects = .full },
+        .segmentation_off => .{ .face_stride = 2, .hand_stride = 2, .pose_stride = 2, .pet_stride = 2, .segmentation_stride = 0, .ml_stride = 3, .beauty = .full, .effects = .full },
+        .beauty_simplified => .{ .face_stride = 3, .hand_stride = 3, .pose_stride = 3, .pet_stride = 3, .segmentation_stride = 0, .ml_stride = 4, .beauty = .core, .effects = .full },
+        .passthrough => .{ .face_stride = 0, .hand_stride = 0, .pose_stride = 0, .pet_stride = 0, .segmentation_stride = 0, .ml_stride = 0, .beauty = .off, .effects = .off },
     };
 }
 

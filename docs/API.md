@@ -341,6 +341,10 @@ TS; only the underlying worker differs by build.
 | `goss_session_hand_result` | `handResult(result)` | native tracking path |
 | `goss_session_hand_joint` | `handJoint(joint, handIndex)`, the handIndex-th tracked hand's named joint point (x, y in frame pixels, z in the same scale) so a lens pins content to a fingertip or the wrist; see the `GOSS_HAND_JOINT_*` points (palm is the middle knuckle) | native tracking path |
 | `goss_session_pose_result` | `poseResult(result)` | native tracking path |
+| `goss_session_enable_pet_tracking` | `enablePetTracking(detector, landmarks, threads)`, stands the pet worker up from the raw models fetch-models installs: the object detector that finds a cat or dog and the animal keypoint model that reads its crop | native tracking path |
+| `goss_session_disable_pet_tracking` | `disablePetTracking()` | native tracking path |
+| `goss_session_pet_result` | `petResult(result)`, the tracked pet: its kind (cat or dog), the detector box, and the 17-point animal skeleton with a score per point | native tracking path |
+| `goss_session_pet_joint` | `petJoint(joint)`, the tracked pet's named point (an eye, the nose, the neck, the tail root, a shoulder, elbow or paw) in frame pixels | native tracking path |
 | `goss_session_body_joint` | `bodyJoint(joint)`, the tracked body's named skeleton joint point (x, y in frame pixels, z in the same scale) so a lens pins content to a shoulder, a wrist, or a knee; see the `GOSS_BODY_JOINT_*` points (head, left/right shoulder, elbow, wrist, hip, knee, ankle) | native tracking path |
 | `goss_session_face_pose` | `facePose(matrix)`, filling a caller-owned 16-float column-major array | native tracking path |
 | `goss_session_submit_faces` | `submitFaces(faces, count)`, submits the faces tracked this frame for the multi-face path; count past `GOSS_FACE_MAX` clamps, zero clears back to the single tracker, and a face-anchored model fans out to every submitted face | native tracking path |
@@ -526,7 +530,7 @@ wasm module (`gosslens_tracking.wasm`, built by `zig build tracking-wasm`),
 not through the frozen C ABI - wasm has no threads here, so the main engine
 module can't host the tracking worker the native targets run in-process. The
 face exports below are their own small contract, wrapped by the web SDK's
-`GossFaceTracker`; the same module adds `goss_pose_*`, `goss_hand_*`, and
+`GossFaceTracker`; the same module adds `goss_pose_*`, `goss_pet_*`, `goss_hand_*`, and
 `goss_segmentation_*` exports wrapped by `GossPoseTracker`, `GossHandTracker`,
 and `GossSegmenter`:
 

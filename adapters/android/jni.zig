@@ -1385,6 +1385,33 @@ export fn Java_com_gosslens_Gosslens_nativePoseResult(env: *JniEnv, cls: jobject
     return @backingInt(abi.goss_session_pose_result(sessionFromHandle(session), result));
 }
 
+export fn Java_com_gosslens_Gosslens_nativeEnablePetTracking(env: *JniEnv, cls: jobject, session: i64, detector_buffer: jobject, detector_len: i32, landmarks_buffer: jobject, landmarks_len: i32, threads: i32) i32 {
+    _ = cls;
+    const detector = getDirectBufferAddress(env, detector_buffer) orelse return @backingInt(abi.Status.invalid_argument);
+    const landmarks = getDirectBufferAddress(env, landmarks_buffer) orelse return @backingInt(abi.Status.invalid_argument);
+    return @backingInt(abi.goss_session_enable_pet_tracking(sessionFromHandle(session), detector, @intCast(@max(detector_len, 0)), landmarks, @intCast(@max(landmarks_len, 0)), threads));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeDisablePetTracking(env: *JniEnv, cls: jobject, session: i64) void {
+    _ = env;
+    _ = cls;
+    abi.goss_session_disable_pet_tracking(sessionFromHandle(session));
+}
+
+export fn Java_com_gosslens_Gosslens_nativePetResult(env: *JniEnv, cls: jobject, session: i64, result_buffer: jobject) i32 {
+    _ = cls;
+    const bytes = getDirectBufferAddress(env, result_buffer) orelse return @backingInt(abi.Status.invalid_argument);
+    const result: *abi.PetResult = @ptrCast(@alignCast(bytes));
+    return @backingInt(abi.goss_session_pet_result(sessionFromHandle(session), result));
+}
+
+export fn Java_com_gosslens_Gosslens_nativePetJoint(env: *JniEnv, cls: jobject, session: i64, joint: i32, out_buffer: jobject) i32 {
+    _ = cls;
+    const bytes = getDirectBufferAddress(env, out_buffer) orelse return @backingInt(abi.Status.invalid_argument);
+    const xyz: *[3]f32 = @ptrCast(@alignCast(bytes));
+    return @backingInt(abi.goss_session_pet_joint(sessionFromHandle(session), @intCast(@max(joint, 0)), xyz));
+}
+
 export fn Java_com_gosslens_Gosslens_nativeFacePose(env: *JniEnv, cls: jobject, session: i64, matrix_buffer: jobject) i32 {
     _ = cls;
     const bytes = getDirectBufferAddress(env, matrix_buffer) orelse return @backingInt(abi.Status.invalid_argument);

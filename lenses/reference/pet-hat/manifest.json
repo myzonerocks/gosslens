@@ -1,0 +1,46 @@
+{
+  "glf": "1.0",
+  "id": "goss.reference.pet-hat",
+  "version": "1.0.0",
+  "display_name": "Pet Hat",
+  "engine_compat": ">=0.5",
+  "capabilities": [],
+  "parameters": [
+    {
+      "name": "glow",
+      "type": "float",
+      "default": 0,
+      "min": 0,
+      "max": 1
+    }
+  ],
+  "nodes": [
+    {
+      "id": "hat",
+      "type": "model.gltf",
+      "inputs": {
+        "frame": "camera"
+      },
+      "anchor": "pet",
+      "params": {}
+    }
+  ],
+  "triggers": [
+    {
+      "when": "pet.kind('dog')",
+      "action": {
+        "kind": "param_set",
+        "target": "glow",
+        "to": 1
+      }
+    },
+    {
+      "when": "pet.confidence < 0.3",
+      "action": {
+        "kind": "param_set",
+        "target": "glow",
+        "to": 0
+      }
+    }
+  ]
+}
