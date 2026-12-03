@@ -6544,7 +6544,12 @@ test "scene classes append at the frozen mask-channel tail" {
     try t.expectEqual(lid_outer_channel, maskChannelIndex("lid_outer").?);
     try t.expectEqual(lid_crease_channel, maskChannelIndex("lid_crease").?);
     try t.expectEqual(saliency_channel, maskChannelIndex("saliency").?);
-    try t.expectEqual(@as(usize, 31), mask_channels.len);
+    // The garment channels append after saliency; nothing before them moves.
+    try t.expectEqual(@as(?u8, 31), maskChannelIndex("upper_body"));
+    try t.expectEqual(upper_body_channel, maskChannelIndex("upper_body").?);
+    try t.expectEqual(lower_body_channel, maskChannelIndex("lower_body").?);
+    try t.expectEqual(dress_channel, maskChannelIndex("dress").?);
+    try t.expectEqual(@as(usize, 34), mask_channels.len);
 }
 
 /// The on-device prompt-to-lens compiler: it turns a short text prompt into a
