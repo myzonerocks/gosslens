@@ -11,8 +11,8 @@ pub const Error = error{ OutOfMemory, Truncated };
 /// shows up as a difference, and a field nobody wrote cannot hide behind a
 /// getter that recomputes it.
 pub const Run = struct {
-    snapshots: std.ArrayListUnmanaged([]const u8) = .empty,
-    events: std.ArrayListUnmanaged([]const u8) = .empty,
+    snapshots: std.ArrayList([]const u8) = .empty,
+    events: std.ArrayList([]const u8) = .empty,
     arena: std.heap.ArenaAllocator,
 
     pub fn init(gpa: std.mem.Allocator) Run {

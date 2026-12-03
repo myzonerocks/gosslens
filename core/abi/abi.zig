@@ -688,16 +688,16 @@ pub const Engine = struct {
     bgfx_bytes_at_frame_start: u64 = 0,
     /// Every target the texture pool ever created, destroyed once at engine
     /// teardown rather than by whichever session held a slot last.
-    pooled_targets: std.ArrayListUnmanaged(render.Renderer.OffscreenTarget) = .empty,
+    pooled_targets: std.ArrayList(render.Renderer.OffscreenTarget) = .empty,
     /// Slots held for the frame being drawn, given back at its end. A
     /// capability target is scratch within a frame, so two capabilities that
     /// never appear in one lens share a target instead of each keeping its own.
-    held_slots: std.ArrayListUnmanaged(HeldSlot) = .empty,
+    held_slots: std.ArrayList(HeldSlot) = .empty,
     /// Every readback texture the staging pool ever created, and the slot the
     /// capture path is holding. Unlike a scratch target this hold spans calls:
     /// capture keeps its surface until the size changes, and a host alternating
     /// two capture sizes then reuses both instead of recreating each time.
-    pooled_readbacks: std.ArrayListUnmanaged(render.TextureHandle) = .empty,
+    pooled_readbacks: std.ArrayList(render.TextureHandle) = .empty,
     capture_staging_slot: ?HeldSlot = null,
     renderer: ?render.Renderer = null,
     /// Ping-pong offscreen targets a shader.pass chain renders through:
@@ -788,7 +788,7 @@ pub const Engine = struct {
     /// destroying the engine destroys these first, so a host that forgets
     /// a session gets a clean teardown instead of a leak, and a session
     /// can never outlive the engine state it dereferences.
-    sessions: std.ArrayListUnmanaged(*Session) = .empty,
+    sessions: std.ArrayList(*Session) = .empty,
     /// The platform window reference behind the renderer surface, held
     /// per engine so instances never alias. The binding that acquired it
     /// (Android's JNI layer) owns storing and releasing it; the core only
@@ -983,7 +983,7 @@ pub const Session = struct {
     pending_glb_colliders: graph.NodeMap(PendingGlbCollider) = .empty,
     /// Dynamic bodies a pointer can grab, the currently grabbed one (driven
     /// kinematically to grab_target each tick), and where it is being dragged.
-    grabbable_bodies: std.ArrayListUnmanaged(u32) = .empty,
+    grabbable_bodies: std.ArrayList(u32) = .empty,
     grab_body: ?u32 = null,
     grab_target: [3]f32 = .{ 0, 0, 0 },
     /// A kinematic collider the engine drives to the tracked head each physics
@@ -991,7 +991,7 @@ pub const Session = struct {
     head_collider_body: ?u32 = null,
     /// Static colliders added live by a pointer, each its body id and where it
     /// sits, so an erase pass can remove the ones near a point.
-    live_colliders: std.ArrayListUnmanaged(struct { id: u32, pos: [3]f32 }) = .empty,
+    live_colliders: std.ArrayList(struct { id: u32, pos: [3]f32 }) = .empty,
     /// Cloth nodes: the solver body and the dynamic render mesh, by
     /// graph index. Cloth replaces the glb mesh with a simulated grid.
     cloth_bodies: graph.NodeMap(u32) = .empty,
@@ -1037,7 +1037,7 @@ pub const Session = struct {
     analysis_submits: AnalysisCounts = .{},
     /// Per-node diagnostics for the active lens: which nodes are not doing what
     /// the manifest asked, and why. Cleared when a lens is activated or dropped.
-    node_reports: std.ArrayListUnmanaged(NodeReport) = .empty,
+    node_reports: std.ArrayList(NodeReport) = .empty,
     /// Diagnostics that could not even be recorded, so a caller can tell an
     /// empty report from an unmeasured one.
     node_reports_lost: u32 = 0,
@@ -1101,15 +1101,15 @@ pub const Session = struct {
     /// The bring-your-own model workers an active lens's ml.infer nodes drive,
     /// each holding its output-to-parameter bindings; built from the bundle at
     /// activation, fed the camera frame, read into params each tick.
-    ml_workers: std.ArrayListUnmanaged(MlWorker) = .empty,
+    ml_workers: std.ArrayList(MlWorker) = .empty,
     /// The multi-frame fusion workers an active lens's temporal.fuse nodes drive,
     /// each holding an N-frame ring; built at activation, fed the camera frame (or
     /// a submitted bracket), their fused image drawn through a sprite.
-    temporal_workers: std.ArrayListUnmanaged(TemporalWorker) = .empty,
+    temporal_workers: std.ArrayList(TemporalWorker) = .empty,
     /// The audio inference workers an active lens's audio.infer nodes drive, each
     /// holding its output-to-parameter bindings; built at activation, fed a
     /// window of the microphone ring, read into params each tick.
-    audio_workers: std.ArrayListUnmanaged(AudioWorker) = .empty,
+    audio_workers: std.ArrayList(AudioWorker) = .empty,
     /// What the frame says, and the pipeline that read it. The store is bounded
     /// and copies its text, so an entry outlives the frame that produced it.
     text_pipeline: ?*text_infer.Pipeline = null,
@@ -1120,7 +1120,7 @@ pub const Session = struct {
     scope: perception_mod.scope.Scope = .all,
     /// The screens this session is capturing. A slot freed by a close is reused,
     /// so opening and closing screens in a loop does not grow the table.
-    screens: std.ArrayListUnmanaged(?ScreenSlot) = .empty,
+    screens: std.ArrayList(?ScreenSlot) = .empty,
     text_store: TextStore = .{},
     /// The whole reading lowered once per tick, so a text.matches trigger is
     /// case-insensitive without lowering per trigger.
@@ -1225,14 +1225,14 @@ pub const Session = struct {
     /// The diffusion restyle workers an active lens's diffusion nodes drive,
     /// each drawing its decoded frame through a sprite; built from the bundle at
     /// activation, fed the camera frame, uploaded to their sprite each render.
-    diffusion_workers: std.ArrayListUnmanaged(DiffusionWorker) = .empty,
-    splat_workers: std.ArrayListUnmanaged(SplatWorker) = .empty,
+    diffusion_workers: std.ArrayList(DiffusionWorker) = .empty,
+    splat_workers: std.ArrayList(SplatWorker) = .empty,
     /// Guided-capture scan state: the world poses captured so far, a bitset of
     /// covered target viewpoints, and the deterministic gaussian set reconstructed
     /// by back-projecting each captured view's depth. Bounded, freed at teardown.
-    capture_poses: std.ArrayListUnmanaged([16]f32) = .empty,
+    capture_poses: std.ArrayList([16]f32) = .empty,
     capture_covered: u32 = 0,
-    recon_gaussians: std.ArrayListUnmanaged(f32) = .empty,
+    recon_gaussians: std.ArrayList(f32) = .empty,
     /// Monotonic timestamp for still images fed to the segmenter through
     /// goss_session_submit_segmentation_image, so each submit orders after the
     /// last the way successive camera frames do.
@@ -1520,7 +1520,7 @@ pub const Session = struct {
     /// frames the graph consumes exactly as it consumes the camera's, so a lens
     /// cannot tell them apart and a clip can drive a session with no camera at
     /// all, which is what "video" in the North Star meant and did not do.
-    clips: std.ArrayListUnmanaged(?Clip) = .empty,
+    clips: std.ArrayList(?Clip) = .empty,
     /// The binary record the json projection reads, grown once and reused so a
     /// poll every frame allocates nothing after the first.
     perception_scratch: []u8 = &.{},
@@ -16866,7 +16866,7 @@ fn loadCaptionLabels(session: *Session, gpa: std.mem.Allocator, bundle_path: []c
     defer gpa.free(rel);
     const bytes = readBundleAsset(session, gpa, bundle_path, rel, 64 * 1024) orelse return null;
     defer gpa.free(bytes);
-    var lines: std.ArrayListUnmanaged([]u8) = .empty;
+    var lines: std.ArrayList([]u8) = .empty;
     var it = std.mem.splitScalar(u8, bytes, '\n');
     while (it.next()) |raw| {
         const line = if (raw.len > 0 and raw[raw.len - 1] == '\r') raw[0 .. raw.len - 1] else raw;
