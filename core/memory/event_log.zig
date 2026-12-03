@@ -34,8 +34,8 @@ pub const Log = struct {
     gpa: std.mem.Allocator,
     retention: Retention,
 
-    records: std.ArrayListUnmanaged(Record) = .empty,
-    arena: std.ArrayListUnmanaged(u8) = .empty,
+    records: std.ArrayList(Record) = .empty,
+    arena: std.ArrayList(u8) = .empty,
     /// Where the live payload bytes begin, so retiring a record reclaims its
     /// bytes without moving what is still live.
     arena_base: usize = 0,

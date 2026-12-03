@@ -50,6 +50,8 @@ const qr = @import("qr");
 const medialib = @import("medialib");
 const flash = @import("flash");
 const formant = @import("formant");
+const pitch_mod = @import("pitch");
+const separate = @import("separate");
 const fingerprint = @import("fingerprint");
 const comp = @import("layout");
 const geo = @import("geo");
@@ -123,6 +125,7 @@ const runtime = @import("runtime");
 pub const FaceResult = face.Result;
 pub const HandResult = hand.Result;
 pub const PoseResult = pose.Result;
+pub const TrackingFilter = face.smoothing.Params;
 
 /// Re-exported for the conformance harness, which reads a face result's raw
 /// landmarks and needs the same loops the face-part mattes fill.
@@ -158,7 +161,7 @@ pub const PerceptionSelect = perception.Select;
 /// Every struct that crosses the ABI. One left out is a layout the baseline never
 /// compares and a change the version cannot move, which is the one way a caller
 /// can still be handed a struct wider than the one it allocated.
-pub const abi_surface_types = .{ FrameDesc, Landmarks, EngineConfig, SessionConfig, RendererDesc, FramePlanes, FaceResult, HandResult, PoseResult, LensSignals, CameraControls, RecordingPolicy, CaptureUiIntent, CaptionSegment, CaptureGuidance, NodeReport, EngineReport, SessionReport, AnnotationDesc, CaptureConfig, ClipInfo, EgressConfig, EgressDecision, Event, Footprint, MediaCapabilities, Occupant, Placement, RecordingConfig, RecordingReport, ScreenSurface, SharedLandmark, TextEntry, WorldAnchor, WorldLight, WorldPlane, WorldState };
+pub const abi_surface_types = .{ FrameDesc, Landmarks, EngineConfig, SessionConfig, RendererDesc, FramePlanes, FaceResult, HandResult, PoseResult, LensSignals, CameraControls, RecordingPolicy, CaptureUiIntent, CaptionSegment, CaptureGuidance, NodeReport, EngineReport, SessionReport, AnnotationDesc, CaptureConfig, ClipInfo, EgressConfig, EgressDecision, Event, Footprint, MediaCapabilities, Occupant, Placement, RecordingConfig, RecordingReport, ScreenSurface, SharedLandmark, TextEntry, WorldAnchor, WorldLight, WorldPlane, WorldState, TrackingFilter };
 
 pub const abi_functions = [_][]const u8{
     "uint32_t goss_abi_version(void)",
@@ -360,6 +363,7 @@ pub const abi_functions = [_][]const u8{
     "void goss_engine_music_clear_references(goss_engine *engine)",
     "goss_status goss_engine_music_identify(goss_engine *engine, const float *samples, uint32_t frame_count, uint32_t sample_rate, uint32_t channels, uint32_t min_votes, uint32_t *out_track_id, uint32_t *out_votes)",
     "goss_status goss_engine_beat_map(goss_engine *engine, const float *samples, uint32_t frame_count, uint32_t sample_rate, uint32_t channels, int64_t *out_times_us, uint32_t capacity, uint32_t *out_count)",
+    "goss_status goss_session_set_tracking_filter(goss_session *session, const goss_tracking_filter *filter)",
     "goss_status goss_session_chain_report(goss_session *session, uint32_t *out_ready, uint32_t *out_total, uint32_t *out_beauty)",
     "goss_status goss_session_read_reconstruction(goss_session *session, float *out, uint32_t capacity, uint32_t *out_count)",
     "goss_status goss_session_write_reconstruction(goss_session *session, const float *gaussians, uint32_t count)",
@@ -660,6 +664,9 @@ const pixel_format_nv21: u32 = 1;
 const pixel_format_i420: u32 = 2;
 const pixel_format_bgra8: u32 = 3;
 const pixel_format_rgba8: u32 = 4;
+/// The raw Bayer formats: four 8-bit patterns then the same four at 16 bits.
+const pixel_format_bayer_first: u32 = 5;
+const pixel_format_bayer_last: u32 = 12;
 
 pub const Engine = struct {
     gpa: std.mem.Allocator,
@@ -681,16 +688,16 @@ pub const Engine = struct {
     bgfx_bytes_at_frame_start: u64 = 0,
     /// Every target the texture pool ever created, destroyed once at engine
     /// teardown rather than by whichever session held a slot last.
-    pooled_targets: std.ArrayListUnmanaged(render.Renderer.OffscreenTarget) = .empty,
+    pooled_targets: std.ArrayList(render.Renderer.OffscreenTarget) = .empty,
     /// Slots held for the frame being drawn, given back at its end. A
     /// capability target is scratch within a frame, so two capabilities that
     /// never appear in one lens share a target instead of each keeping its own.
-    held_slots: std.ArrayListUnmanaged(HeldSlot) = .empty,
+    held_slots: std.ArrayList(HeldSlot) = .empty,
     /// Every readback texture the staging pool ever created, and the slot the
     /// capture path is holding. Unlike a scratch target this hold spans calls:
     /// capture keeps its surface until the size changes, and a host alternating
     /// two capture sizes then reuses both instead of recreating each time.
-    pooled_readbacks: std.ArrayListUnmanaged(render.TextureHandle) = .empty,
+    pooled_readbacks: std.ArrayList(render.TextureHandle) = .empty,
     capture_staging_slot: ?HeldSlot = null,
     renderer: ?render.Renderer = null,
     /// Ping-pong offscreen targets a shader.pass chain renders through:
@@ -781,7 +788,7 @@ pub const Engine = struct {
     /// destroying the engine destroys these first, so a host that forgets
     /// a session gets a clean teardown instead of a leak, and a session
     /// can never outlive the engine state it dereferences.
-    sessions: std.ArrayListUnmanaged(*Session) = .empty,
+    sessions: std.ArrayList(*Session) = .empty,
     /// The platform window reference behind the renderer surface, held
     /// per engine so instances never alias. The binding that acquired it
     /// (Android's JNI layer) owns storing and releasing it; the core only
@@ -976,7 +983,7 @@ pub const Session = struct {
     pending_glb_colliders: graph.NodeMap(PendingGlbCollider) = .empty,
     /// Dynamic bodies a pointer can grab, the currently grabbed one (driven
     /// kinematically to grab_target each tick), and where it is being dragged.
-    grabbable_bodies: std.ArrayListUnmanaged(u32) = .empty,
+    grabbable_bodies: std.ArrayList(u32) = .empty,
     grab_body: ?u32 = null,
     grab_target: [3]f32 = .{ 0, 0, 0 },
     /// A kinematic collider the engine drives to the tracked head each physics
@@ -984,7 +991,7 @@ pub const Session = struct {
     head_collider_body: ?u32 = null,
     /// Static colliders added live by a pointer, each its body id and where it
     /// sits, so an erase pass can remove the ones near a point.
-    live_colliders: std.ArrayListUnmanaged(struct { id: u32, pos: [3]f32 }) = .empty,
+    live_colliders: std.ArrayList(struct { id: u32, pos: [3]f32 }) = .empty,
     /// Cloth nodes: the solver body and the dynamic render mesh, by
     /// graph index. Cloth replaces the glb mesh with a simulated grid.
     cloth_bodies: graph.NodeMap(u32) = .empty,
@@ -1030,7 +1037,7 @@ pub const Session = struct {
     analysis_submits: AnalysisCounts = .{},
     /// Per-node diagnostics for the active lens: which nodes are not doing what
     /// the manifest asked, and why. Cleared when a lens is activated or dropped.
-    node_reports: std.ArrayListUnmanaged(NodeReport) = .empty,
+    node_reports: std.ArrayList(NodeReport) = .empty,
     /// Diagnostics that could not even be recorded, so a caller can tell an
     /// empty report from an unmeasured one.
     node_reports_lost: u32 = 0,
@@ -1094,15 +1101,15 @@ pub const Session = struct {
     /// The bring-your-own model workers an active lens's ml.infer nodes drive,
     /// each holding its output-to-parameter bindings; built from the bundle at
     /// activation, fed the camera frame, read into params each tick.
-    ml_workers: std.ArrayListUnmanaged(MlWorker) = .empty,
+    ml_workers: std.ArrayList(MlWorker) = .empty,
     /// The multi-frame fusion workers an active lens's temporal.fuse nodes drive,
     /// each holding an N-frame ring; built at activation, fed the camera frame (or
     /// a submitted bracket), their fused image drawn through a sprite.
-    temporal_workers: std.ArrayListUnmanaged(TemporalWorker) = .empty,
+    temporal_workers: std.ArrayList(TemporalWorker) = .empty,
     /// The audio inference workers an active lens's audio.infer nodes drive, each
     /// holding its output-to-parameter bindings; built at activation, fed a
     /// window of the microphone ring, read into params each tick.
-    audio_workers: std.ArrayListUnmanaged(AudioWorker) = .empty,
+    audio_workers: std.ArrayList(AudioWorker) = .empty,
     /// What the frame says, and the pipeline that read it. The store is bounded
     /// and copies its text, so an entry outlives the frame that produced it.
     text_pipeline: ?*text_infer.Pipeline = null,
@@ -1113,7 +1120,7 @@ pub const Session = struct {
     scope: perception_mod.scope.Scope = .all,
     /// The screens this session is capturing. A slot freed by a close is reused,
     /// so opening and closing screens in a loop does not grow the table.
-    screens: std.ArrayListUnmanaged(?ScreenSlot) = .empty,
+    screens: std.ArrayList(?ScreenSlot) = .empty,
     text_store: TextStore = .{},
     /// The whole reading lowered once per tick, so a text.matches trigger is
     /// case-insensitive without lowering per trigger.
@@ -1186,17 +1193,46 @@ pub const Session = struct {
     /// phase carried across chunks so the carrier stays continuous.
     voice_robot: f32 = 0,
     voice_robot_phase: f32 = 0,
+    /// Automatic gain control on the outgoing mic: the target rms and the
+    /// gain the follower currently applies.
+    audio_agc_target: f32 = 0,
+    audio_agc_gain: f32 = 1,
+    /// Pitch correction: how far toward the scale note, which scale and key,
+    /// and the detector that follows the voice.
+    voice_tune: f32 = 0,
+    voice_scale: pitch_mod.Scale = .chromatic,
+    voice_key: u8 = 0,
+    voice_tuner: pitch_mod.Tuner = .{},
+    /// Harmonic/percussive separation of the outgoing mic, with the per-channel
+    /// spectrogram state allocated on first use and freed at teardown.
+    voice_separate: separate.Part = .off,
+    voice_separate_strength: f32 = 1,
+    voice_separate_chans: []separate.Channel = &.{},
+    /// The meter.2d nodes' live displays, one dynamic texture and staging each.
+    meters: graph.NodeMap(MeterSprite) = .empty,
+    /// The TrueType fonts the active lens's text nodes name, loaded once at
+    /// activation and parsed over their own bytes; keyed by asset stem.
+    fonts: std.StringHashMapUnmanaged(LoadedFont) = .empty,
+    /// Sprite-path nodes whose texture carries its own alpha (vector shapes and
+    /// loaded-font text), composited by that alpha so their clear pixels show the frame.
+    sprite_alpha_sources: graph.NodeMap(void) = .empty,
+    /// The light's shadow map when the lens casts shadows, made on the first lit
+    /// draw that needs it, and whether a caster has cleared it this frame.
+    shadow_map: ?render.Renderer.ShadowMap = null,
+    shadow_binding: ?render.Renderer.ShadowBinding = null,
+    /// RGBA staging a raw Bayer submit demosaics into, grown to the frame once.
+    raw_scratch: []u8 = &.{},
     /// The diffusion restyle workers an active lens's diffusion nodes drive,
     /// each drawing its decoded frame through a sprite; built from the bundle at
     /// activation, fed the camera frame, uploaded to their sprite each render.
-    diffusion_workers: std.ArrayListUnmanaged(DiffusionWorker) = .empty,
-    splat_workers: std.ArrayListUnmanaged(SplatWorker) = .empty,
+    diffusion_workers: std.ArrayList(DiffusionWorker) = .empty,
+    splat_workers: std.ArrayList(SplatWorker) = .empty,
     /// Guided-capture scan state: the world poses captured so far, a bitset of
     /// covered target viewpoints, and the deterministic gaussian set reconstructed
     /// by back-projecting each captured view's depth. Bounded, freed at teardown.
-    capture_poses: std.ArrayListUnmanaged([16]f32) = .empty,
+    capture_poses: std.ArrayList([16]f32) = .empty,
     capture_covered: u32 = 0,
-    recon_gaussians: std.ArrayListUnmanaged(f32) = .empty,
+    recon_gaussians: std.ArrayList(f32) = .empty,
     /// Monotonic timestamp for still images fed to the segmenter through
     /// goss_session_submit_segmentation_image, so each submit orders after the
     /// last the way successive camera frames do.
@@ -1484,7 +1520,7 @@ pub const Session = struct {
     /// frames the graph consumes exactly as it consumes the camera's, so a lens
     /// cannot tell them apart and a clip can drive a session with no camera at
     /// all, which is what "video" in the North Star meant and did not do.
-    clips: std.ArrayListUnmanaged(?Clip) = .empty,
+    clips: std.ArrayList(?Clip) = .empty,
     /// The binary record the json projection reads, grown once and reused so a
     /// poll every frame allocates nothing after the first.
     perception_scratch: []u8 = &.{},
@@ -1546,6 +1582,19 @@ pub const Session = struct {
     /// a platform's own tracker drives the same hand signals and joints.
     submitted_hands: hand.Result = std.mem.zeroes(hand.Result),
     has_submitted_hands: bool = false,
+    /// The temporal filter every landmark stream runs through. The workers
+    /// hold their own filter state; these are the host-submitted streams',
+    /// one per slot, plus the hold bookkeeping that carries a withdrawn
+    /// subject through the window with its presence decaying.
+    tracking_filter: TrackingFilter = .{},
+    face_submit_filters: [face.max_faces]face.smoothing.Stream(face.landmark_count * 3) = @splat(.{}),
+    face_submit_blend_filters: [face.max_faces]face.smoothing.Stream(face.blendshape_count) = @splat(.{}),
+    hand_submit_filters: [hand.max_hands]face.smoothing.Stream(hand.landmark_count * 3) = @splat(.{}),
+    body_submit_filters: [pose.max_bodies]face.smoothing.Stream(pose.landmark_count * 3) = @splat(.{}),
+    web_face_filter: face.smoothing.Stream(face.landmark_count * 3) = .{},
+    face_hold: SubmitHold = .{},
+    hand_hold: SubmitHold = .{},
+    body_hold: SubmitHold = .{},
     /// Keeps the lens-to-outgoing-track resampler continuous across
     /// goss_session_mix_output_audio calls when the outgoing rate differs
     /// from the mixer's 48 kHz.
@@ -1744,6 +1793,10 @@ pub const Session = struct {
     /// The radial gain (strength, radius) of each spliced vignette.pass node,
     /// resolved once at activation.
     vignette_params: graph.NodeMap([2]f32) = .empty,
+    fxaa_params: graph.NodeMap(manifest.FxaaField) = .empty,
+    grain_params: graph.NodeMap(manifest.GrainField) = .empty,
+    flare_params: graph.NodeMap(manifest.FlareField) = .empty,
+    volume_params: graph.NodeMap(manifest.VolumeField) = .empty,
     /// The lift and denoise (strength, denoise) of each spliced lowlight.pass
     /// node, resolved once at activation.
     lowlight_params: graph.NodeMap([2]f32) = .empty,
@@ -1917,6 +1970,9 @@ pub const Session = struct {
     /// A model.gltf node's live turntable control, when it declares one, so the
     /// gestures orbit, dolly and roll it each tick.
     model_controls: graph.NodeMap(ModelControlState) = .empty,
+    model_controllers: graph.NodeMap(ModelController) = .empty,
+    /// The joystick axis the last tick's pad drag produced, zero at rest.
+    input_axis: [2]f32 = .{ 0, 0 },
     /// An animated sprite's frame state, when it declares frames > 1: the
     /// per-frame loads in flight, the textures they land in, and the rate
     /// the draw cycles them at off the lens clock.
@@ -2762,6 +2818,154 @@ fn applyWebBeautyChain(r: *render.Renderer, s: *Session, next_view_id: *u8, widt
 /// default mask.
 /// A 3D draw's aspect: the whole capture's when tiling (the scene keeps
 /// its shape across the sub-frustum tiles), else the target rect's own.
+/// Source-frame pixels to the lit camera's world: the preview blit stretches the
+/// frame over a rect whose z=0 plane spans 4*tan(22.5) world units vertically.
+fn pixelToWorld(rect_aspect: f32, width: u16, height: u16) math.Mat4 {
+    const world_height: f32 = 1.6568542;
+    const sx = world_height * rect_aspect / @as(f32, @floatFromInt(width));
+    const sy = world_height / @as(f32, @floatFromInt(height));
+    return .{ .cols = .{
+        .{ sx, 0, 0, 0 },
+        .{ 0, -sy, 0, 0 },
+        .{ 0, 0, -sy, 0 },
+        .{ -0.5 * world_height * rect_aspect, 0.5 * world_height, 0, 1 },
+    } };
+}
+
+/// The face-anchored model matrix from the engine's own face worker, or null
+/// when no face is tracked well enough to carry it.
+fn trackedFaceMatrix(s: *Session, pixel_to_world: math.Mat4, base: math.Mat4) ?math.Mat4 {
+    const worker = s.face_tracking orelse return null;
+    var tracked: face.Result = undefined;
+    if (!tracking.readResult(worker, &tracked) or tracked.landmark_count == 0 or tracked.presence < 0.5) return null;
+    const head = face_geometry.estimateHeadPose(&tracked.landmarks) orelse return null;
+    return pixel_to_world.mul(head).mul(base);
+}
+
+/// The body-anchored model matrix from the engine's own pose worker, or null.
+fn trackedBodyMatrix(s: *Session, pixel_to_world: math.Mat4, base: math.Mat4) ?math.Mat4 {
+    const body = currentPose(s) orelse return null;
+    const bp = bodyAnchorPose(&body.landmarks) orelse return null;
+    return pixel_to_world.mul(bp).mul(base);
+}
+
+/// The matrix a model node draws its single lit or unlit mesh with this frame,
+/// resolved the way the chain resolves it (pose, controls, controller, physics,
+/// then a tracked face or body anchor), or null when the node draws another way:
+/// a world anchor, a skeleton, per-result instances, or an anchor with no target.
+fn staticModelMatrix(s: *Session, graph_index: graph.NodeIndex, loaded: LoadedModel, active_lens: ?*const runtime.Lens, width: u16, height: u16, rect_aspect: f32) ?math.Mat4 {
+    const elapsed_us = if (active_lens) |lens| lens.modelElapsedUs(graph_index) orelse 0 else 0;
+    const elapsed_seconds = @as(f32, @floatFromInt(elapsed_us)) / 1_000_000.0;
+    var m = modelPoseMatrix(loaded, elapsed_seconds, active_lens, graph_index);
+    if (s.model_controls.get(graph_index)) |mc| m = mc.matrix().mul(m);
+    if (s.model_controllers.get(graph_index)) |ctl| m = ctl.matrix().mul(m);
+    if (s.physics_bodies.get(graph_index)) |body_id| {
+        if (s.physics_world) |world| {
+            if (world.bodyPose(body_id)) |body_pose| {
+                m = .{ .cols = @bitCast(body_pose) };
+            } else |_| {}
+        }
+    }
+    if (s.model_world_anchors.contains(graph_index)) return null;
+    var without_target = false;
+    if (s.model_face_anchors.contains(graph_index)) {
+        if (s.face_count > 0) return null;
+        without_target = true;
+        if (trackedFaceMatrix(s, pixelToWorld(rect_aspect, width, height), m)) |fm| {
+            m = fm;
+            without_target = false;
+        }
+    }
+    if (s.model_body_anchors.contains(graph_index)) {
+        if (loaded.rig != null or s.body_count > 0) return null;
+        without_target = true;
+        if (trackedBodyMatrix(s, pixelToWorld(rect_aspect, width, height), m)) |bm| {
+            m = bm;
+            without_target = false;
+        }
+    }
+    if (s.model_skeleton_anchors.contains(graph_index)) return null;
+    return if (without_target) null else m;
+}
+
+/// A morphable mesh deforms its rest positions by the lens's bound morph
+/// weights and re-uploads once per frame; an unbound mesh keeps its rest shape.
+fn updateMorphs(r: *render.Renderer, s: *Session, graph_index: graph.NodeIndex, loaded: LoadedModel, active_lens: ?*const runtime.Lens) void {
+    if (loaded.morph_targets.len > 0 and loaded.morph_scratch.len > 0) {
+        if (active_lens) |lens| {
+            // An avatar retarget fills each named target from the live
+            // blendshapes, a talking avatar drives the jaw target from
+            // the audio envelope, and every other target reads its
+            // bound parameter as before.
+            const face_ready = s.face_count > 0 and s.face_results[0].presence >= 0.5;
+            const auto = loaded.auto_bind_blendshapes and face_ready;
+            const talk = loaded.audio_talk;
+            if (auto or talk or lens.bindsMorphWeights(graph_index)) {
+                const jaw_bs: i8 = if (face.blendshapeIndex("jawOpen")) |i| @intCast(i) else -1;
+                var weights: [max_morph_targets]f32 = undefined;
+                const n = @min(loaded.morph_targets.len, max_morph_targets);
+                for (0..n) |ti| {
+                    const bs: i8 = if (ti < loaded.morph_to_blendshape.len) loaded.morph_to_blendshape[ti] else -1;
+                    if (talk and bs >= 0 and bs == jaw_bs) {
+                        weights[ti] = s.audio.jaw;
+                    } else if (auto and bs >= 0) {
+                        weights[ti] = s.face_results[0].blendshapes[@intCast(bs)];
+                    } else {
+                        weights[ti] = lens.morphWeight(graph_index, ti);
+                    }
+                }
+                morphPositions(loaded.morph_scratch, loaded.morph_rest, loaded.morph_targets[0..n], weights[0..n]);
+                if (loaded.lit) {
+                    // Recompute normals from the freshly morphed positions and
+                    // re-upload them with the positions, so the lit shader shades
+                    // the deformed surface instead of a stale rest-pose normal.
+                    computeVertexNormalsInto(loaded.lit_normals, loaded.morph_scratch, loaded.lit_indices);
+                    r.updateLitModelMesh(loaded.mesh, loaded.morph_scratch, loaded.lit_normals);
+                } else {
+                    r.updateModelMesh(loaded.mesh, loaded.morph_scratch);
+                }
+            }
+        }
+    }
+}
+
+/// Every visible model node's frame prep before the chain draws: morph targets
+/// deform, and when the light casts shadows every lit static caster draws its
+/// depth into one shadow view, so each receiver reads every caster in the lens
+/// whatever order the nodes draw in.
+fn prepareModelNodes(r: *render.Renderer, s: *Session, chain_order: []const runtime.CompositePass, next_view_id: *u8, width: u16, height: u16, output_width: u16, output_height: u16, last_ready: ?graph.NodeIndex) void {
+    const active_lens: ?*const runtime.Lens = if (s.active_lens) |*lens| lens else null;
+    const light = if (active_lens) |l| l.manifest.light orelse manifest.Light{} else manifest.Light{};
+    var shadow_view: ?u8 = null;
+    for (chain_order) |entry| {
+        if (entry.kind != .model) continue;
+        if (s.active_lens) |*lens| {
+            if (lens.isNodeHidden(entry.graph_index)) continue;
+        }
+        if (s.particle_ribbon_meshes.contains(entry.graph_index) or s.fluid_sims.contains(entry.graph_index) or s.cloth_meshes.contains(entry.graph_index)) continue;
+        const loaded = s.model_meshes.get(entry.graph_index) orelse continue;
+        updateMorphs(r, s, entry.graph_index, loaded, active_lens);
+        if (!light.shadow or !loaded.lit) continue;
+        if (s.shadow_map == null) s.shadow_map = render.Renderer.createShadowMap(@intCast(@min(light.shadow_size, 2048))) catch null;
+        const sm = s.shadow_map orelse continue;
+        const is_final = last_ready != null and last_ready.? == entry.graph_index;
+        const rect_aspect = tiledAspect(s, if (is_final) output_width else width, if (is_final) output_height else height);
+        const m = staticModelMatrix(s, entry.graph_index, loaded, active_lens, width, height, rect_aspect) orelse continue;
+        if (shadow_view == null) {
+            shadow_view = next_view_id.*;
+            next_view_id.* += 1;
+            const light_vp = render.Renderer.lightViewProj(light.direction);
+            render.Renderer.beginShadowPass(shadow_view.?, sm, light_vp);
+            s.shadow_binding = .{
+                .texture = sm.texture,
+                .light_vp = light_vp,
+                .params = .{ light.shadow_strength, light.shadow_bias, light.shadow_softness / @as(f32, @floatFromInt(sm.size)), render.Renderer.shadowFlipY() },
+            };
+        }
+        r.drawShadowCaster(shadow_view.?, loaded.mesh, m);
+    }
+}
+
 fn tiledAspect(s: *Session, rect_w: u16, rect_h: u16) f32 {
     if (s.capture_tile != null and s.capture_aspect > 0) return s.capture_aspect;
     return @as(f32, @floatFromInt(rect_w)) / @as(f32, @floatFromInt(rect_h));
@@ -3161,10 +3365,13 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
     // The tile is set per final full-screen pass below; every source-res
     // intermediate draw and every non-capture frame renders untiled.
     r.tile = null;
+    s.shadow_binding = null;
     // Live text nodes (a clock, a countdown, a host-fed reading) re-rasterize
     // here when their value changed, before the chain reads their textures.
     refreshDynamicText(s);
+    refreshMeters(s);
     var ready_count: usize = 0;
+    var last_ready: ?graph.NodeIndex = null;
     s.chain_total = @intCast(s.chain_order.len);
     for (s.chain_order) |entry| {
         // A node a hide or swap_subgraph action hid does not draw and is not
@@ -3185,6 +3392,10 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
             .relight => s.relight_params.contains(entry.graph_index),
             .glare => s.glare_params.contains(entry.graph_index),
             .vignette => s.vignette_params.contains(entry.graph_index),
+            .fxaa => s.fxaa_params.contains(entry.graph_index),
+            .grain => s.grain_params.contains(entry.graph_index),
+            .flare => s.flare_params.contains(entry.graph_index),
+            .volume => s.volume_params.contains(entry.graph_index),
             .lowlight => s.lowlight_params.contains(entry.graph_index),
             .undistort => s.undistort_params.contains(entry.graph_index),
             .awb => s.awb_params.contains(entry.graph_index),
@@ -3304,13 +3515,17 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
             // through, never blocking the chain.
             .sprite => s.sprite_textures.contains(entry.graph_index) or s.text3d_meshes.contains(entry.graph_index) or
                 s.video_textures.contains(entry.graph_index) or s.ml_style_textures.contains(entry.graph_index) or
+                s.meters.contains(entry.graph_index) or
                 s.sprite_cutouts.contains(entry.graph_index) or
                 (if (s.sprite_anims.get(entry.graph_index)) |a| a.loaded == a.frames else false),
             // A splat cloud is ready once its model has produced its first point
             // set; until then it holds the frame through like any pending draw.
             .splat => if (splatWorkerFor(s, entry.graph_index)) |sw| (if (sw.reconstruction) s.recon_gaussians.items.len > 0 else (if (sw.worker) |w| ml_infer.hasPublished(w) else false)) else false,
         };
-        if (ready) ready_count += 1;
+        if (ready) {
+            ready_count += 1;
+            last_ready = entry.graph_index;
+        }
     }
     s.chain_ready = @intCast(ready_count);
     // The rung this frame runs at. At passthrough the chain is skipped and the
@@ -3418,6 +3633,8 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
         else
             applyBeautyCompositing(r, s, &next_view_id, width, height, rotation, mirror, input_texture);
     }
+
+    prepareModelNodes(r, s, chain_order, &next_view_id, width, height, output_width, output_height, last_ready);
 
     var drawn: usize = 0;
     var next_slot: usize = 1;
@@ -3574,6 +3791,74 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                 r.tile = if (is_final) s.capture_tile else null;
                 if (output) |target| render.Renderer.setViewTarget(view_id, target, if (is_final) output_width else width, if (is_final) output_height else height) else render.Renderer.setViewTarget(view_id, null, output_width, output_height);
                 r.submitVignettePass(view_id, input_texture, vp[0], vp[1]);
+                if (output) |target| {
+                    input_texture = target.texture;
+                    if (!is_final) next_slot += 1;
+                }
+            },
+            .fxaa => {
+                const fp = s.fxaa_params.get(entry.graph_index) orelse continue;
+                drawn += 1;
+                const view_id = next_view_id;
+                next_view_id += 1;
+                const is_final = drawn == ready_count;
+                const output = if (is_final) finalTarget(e, s) else targets[next_slot % 2];
+                r.tile = if (is_final) s.capture_tile else null;
+                if (output) |target| render.Renderer.setViewTarget(view_id, target, if (is_final) output_width else width, if (is_final) output_height else height) else render.Renderer.setViewTarget(view_id, null, output_width, output_height);
+                r.submitFxaaPass(view_id, input_texture, fp.strength, fp.threshold, 1.0 / @as(f32, @floatFromInt(width)), 1.0 / @as(f32, @floatFromInt(height)));
+                if (output) |target| {
+                    input_texture = target.texture;
+                    if (!is_final) next_slot += 1;
+                }
+            },
+            .grain => {
+                const gp = s.grain_params.get(entry.graph_index) orelse continue;
+                // An animated grain steps its seed once per rendered frame, so the
+                // pattern changes every frame yet replays the same for the same sequence.
+                const frame_index: f32 = if (gp.animated) @floatFromInt(s.frames_rendered % 100_000) else 0;
+                drawn += 1;
+                const view_id = next_view_id;
+                next_view_id += 1;
+                const is_final = drawn == ready_count;
+                const output = if (is_final) finalTarget(e, s) else targets[next_slot % 2];
+                r.tile = if (is_final) s.capture_tile else null;
+                if (output) |target| render.Renderer.setViewTarget(view_id, target, if (is_final) output_width else width, if (is_final) output_height else height) else render.Renderer.setViewTarget(view_id, null, output_width, output_height);
+                r.submitGrainPass(view_id, input_texture, gp.amount, gp.size, gp.seed + frame_index);
+                if (output) |target| {
+                    input_texture = target.texture;
+                    if (!is_final) next_slot += 1;
+                }
+            },
+            .flare => {
+                const flp = s.flare_params.get(entry.graph_index) orelse continue;
+                const flare_u = [4]f32{ flp.threshold, flp.intensity, flp.ghosts, flp.streak };
+                drawn += 1;
+                const view_id = next_view_id;
+                next_view_id += 1;
+                const is_final = drawn == ready_count;
+                const output = if (is_final) finalTarget(e, s) else targets[next_slot % 2];
+                r.tile = if (is_final) s.capture_tile else null;
+                if (output) |target| render.Renderer.setViewTarget(view_id, target, if (is_final) output_width else width, if (is_final) output_height else height) else render.Renderer.setViewTarget(view_id, null, output_width, output_height);
+                r.submitFlarePass(view_id, input_texture, &flare_u);
+                if (output) |target| {
+                    input_texture = target.texture;
+                    if (!is_final) next_slot += 1;
+                }
+            },
+            .volume => {
+                const vol = s.volume_params.get(entry.graph_index) orelse continue;
+                const seconds: f32 = @as(f32, @floatFromInt(if (s.active_lens) |*lens| lens.elapsedUs() else 0)) / 1_000_000.0;
+                const vol_rect = [4]f32{ vol.x, vol.y, vol.w, vol.h };
+                const vol_u = [4]f32{ vol.density, vol.speed, seconds, @floatFromInt(@backingInt(vol.mode)) };
+                const vol_c = [4]f32{ vol.color[0], vol.color[1], vol.color[2], 1 };
+                drawn += 1;
+                const view_id = next_view_id;
+                next_view_id += 1;
+                const is_final = drawn == ready_count;
+                const output = if (is_final) finalTarget(e, s) else targets[next_slot % 2];
+                r.tile = if (is_final) s.capture_tile else null;
+                if (output) |target| render.Renderer.setViewTarget(view_id, target, if (is_final) output_width else width, if (is_final) output_height else height) else render.Renderer.setViewTarget(view_id, null, output_width, output_height);
+                r.submitVolumePass(view_id, input_texture, &vol_rect, &vol_u, &vol_c);
                 if (output) |target| {
                     input_texture = target.texture;
                     if (!is_final) next_slot += 1;
@@ -4641,6 +4926,9 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                     // uploading the next one into its dynamic texture.
                     advanceVideo(s, vid);
                     sprite_texture = vid.texture;
+                } else if (s.meters.get(entry.graph_index)) |m| {
+                    // An audio meter draws the texture refreshMeters filled this frame.
+                    sprite_texture = m.texture;
                 } else if (s.ml_style_textures.get(entry.graph_index)) |tex| {
                     // A model that restyles the frame drives this sprite: its
                     // texture is the model's latest output image.
@@ -4766,7 +5054,7 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                 }
                 // A cutout sprite composites by its own matte alpha so its clear
                 // regions show the frame; an opaque sprite fills flat by opacity.
-                const source_alpha = s.sprite_cutouts.contains(entry.graph_index);
+                const source_alpha = s.sprite_cutouts.contains(entry.graph_index) or s.sprite_alpha_sources.contains(entry.graph_index);
                 if (sprite_rotation != 0) {
                     // A turned sprite draws as a rotated quad over the full
                     // view; the axis-aligned rect path cannot rotate.
@@ -5146,45 +5434,8 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                 // A turntable control orbits, dollies and rolls the model, in
                 // its own local frame before any anchor places it in the scene.
                 if (s.model_controls.get(entry.graph_index)) |mc| model_matrix = mc.matrix().mul(model_matrix);
-                // A morphable mesh deforms its rest positions by the lens's
-                // bound morph weights and re-uploads once, before any anchor
-                // path draws it; an unbound mesh keeps its rest shape.
-                if (loaded.morph_targets.len > 0 and loaded.morph_scratch.len > 0) {
-                    if (active_lens) |lens| {
-                        // An avatar retarget fills each named target from the live
-                        // blendshapes, a talking avatar drives the jaw target from
-                        // the audio envelope, and every other target reads its
-                        // bound parameter as before.
-                        const face_ready = s.face_count > 0 and s.face_results[0].presence >= 0.5;
-                        const auto = loaded.auto_bind_blendshapes and face_ready;
-                        const talk = loaded.audio_talk;
-                        if (auto or talk or lens.bindsMorphWeights(entry.graph_index)) {
-                            const jaw_bs: i8 = if (face.blendshapeIndex("jawOpen")) |i| @intCast(i) else -1;
-                            var weights: [max_morph_targets]f32 = undefined;
-                            const n = @min(loaded.morph_targets.len, max_morph_targets);
-                            for (0..n) |ti| {
-                                const bs: i8 = if (ti < loaded.morph_to_blendshape.len) loaded.morph_to_blendshape[ti] else -1;
-                                if (talk and bs >= 0 and bs == jaw_bs) {
-                                    weights[ti] = s.audio.jaw;
-                                } else if (auto and bs >= 0) {
-                                    weights[ti] = s.face_results[0].blendshapes[@intCast(bs)];
-                                } else {
-                                    weights[ti] = lens.morphWeight(entry.graph_index, ti);
-                                }
-                            }
-                            morphPositions(loaded.morph_scratch, loaded.morph_rest, loaded.morph_targets[0..n], weights[0..n]);
-                            if (loaded.lit) {
-                                // Recompute normals from the freshly morphed positions and
-                                // re-upload them with the positions, so the lit shader shades
-                                // the deformed surface instead of a stale rest-pose normal.
-                                computeVertexNormalsInto(loaded.lit_normals, loaded.morph_scratch, loaded.lit_indices);
-                                r.updateLitModelMesh(loaded.mesh, loaded.morph_scratch, loaded.lit_normals);
-                            } else {
-                                r.updateModelMesh(loaded.mesh, loaded.morph_scratch);
-                            }
-                        }
-                    }
-                }
+                // A character controller walks the model about its rest point.
+                if (s.model_controllers.get(entry.graph_index)) |ctl| model_matrix = ctl.matrix().mul(model_matrix);
                 if (s.physics_bodies.get(entry.graph_index)) |body_id| {
                     if (s.physics_world) |world| {
                         if (world.bodyPose(body_id)) |body_pose| {
@@ -5217,19 +5468,8 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                 }
                 var anchored_without_target = false;
                 if (s.model_face_anchors.get(entry.graph_index)) |bound_face_index| {
-                    // The head transform lands in source-frame pixels, stretched
-                    // by the preview blit to fill a rect whose z=0 plane spans
-                    // 4*tan(22.5) world units vertically.
-                    const world_height: f32 = 1.6568542;
                     const rect_aspect = tiledAspect(s, rect_width, rect_height);
-                    const sx = world_height * rect_aspect / @as(f32, @floatFromInt(width));
-                    const sy = world_height / @as(f32, @floatFromInt(height));
-                    const pixel_to_world: math.Mat4 = .{ .cols = .{
-                        .{ sx, 0, 0, 0 },
-                        .{ 0, -sy, 0, 0 },
-                        .{ 0, 0, -sy, 0 },
-                        .{ -0.5 * world_height * rect_aspect, 0.5 * world_height, 0, 1 },
-                    } };
+                    const pixel_to_world = pixelToWorld(rect_aspect, width, height);
                     const base_model_matrix = model_matrix;
                     if (s.face_count > 0) {
                         // The host's submitted faces drive one model per face:
@@ -5257,27 +5497,14 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                         continue;
                     }
                     anchored_without_target = true;
-                    if (s.face_tracking) |worker| {
-                        var tracked: face.Result = undefined;
-                        if (tracking.readResult(worker, &tracked) and tracked.landmark_count > 0 and tracked.presence >= 0.5) {
-                            if (face_geometry.estimateHeadPose(&tracked.landmarks)) |head| {
-                                model_matrix = pixel_to_world.mul(head).mul(base_model_matrix);
-                                anchored_without_target = false;
-                            }
-                        }
+                    if (trackedFaceMatrix(s, pixel_to_world, base_model_matrix)) |m| {
+                        model_matrix = m;
+                        anchored_without_target = false;
                     }
                 }
                 if (s.model_body_anchors.contains(entry.graph_index)) {
-                    const world_height: f32 = 1.6568542;
                     const rect_aspect = tiledAspect(s, rect_width, rect_height);
-                    const sx = world_height * rect_aspect / @as(f32, @floatFromInt(width));
-                    const sy = world_height / @as(f32, @floatFromInt(height));
-                    const pixel_to_world: math.Mat4 = .{ .cols = .{
-                        .{ sx, 0, 0, 0 },
-                        .{ 0, -sy, 0, 0 },
-                        .{ 0, 0, -sy, 0 },
-                        .{ -0.5 * world_height * rect_aspect, 0.5 * world_height, 0, 1 },
-                    } };
+                    const pixel_to_world = pixelToWorld(rect_aspect, width, height);
                     const base_model_matrix = model_matrix;
                     if (loaded.rig) |*rig| {
                         // A skinned mesh deforms per body via its joint
@@ -5307,7 +5534,7 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                                 computeVertexNormalsInto(rig.lit_normals, rig.skinned, rig.lit_indices);
                                 r.updateLitSkinnedMesh(rig.mesh, rig.skinned, rig.lit_normals);
                                 const light = if (active_lens) |l| l.manifest.light orelse manifest.Light{} else manifest.Light{};
-                                r.drawLitSkinnedMesh(mesh_view, rig.mesh, pixel_to_world.mul(anchor_full), loaded.base_color, lightParams(light), materialParams(loaded), tiledAspect(s, rect_width, rect_height));
+                                r.drawLitSkinnedMesh(mesh_view, rig.mesh, pixel_to_world.mul(anchor_full), loaded.base_color, lightParams(light), materialParams(loaded), tiledAspect(s, rect_width, rect_height), s.shadow_binding);
                             } else {
                                 r.updateSkinnedMesh(rig.mesh, rig.skinned);
                                 r.drawSkinnedMesh(mesh_view, rig.mesh, pixel_to_world.mul(anchor_full), loaded.base_color, tiledAspect(s, rect_width, rect_height));
@@ -5349,24 +5576,14 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                         continue;
                     }
                     anchored_without_target = true;
-                    if (currentPose(s)) |body| {
-                        if (bodyAnchorPose(&body.landmarks)) |bp| {
-                            model_matrix = pixel_to_world.mul(bp).mul(base_model_matrix);
-                            anchored_without_target = false;
-                        }
+                    if (trackedBodyMatrix(s, pixel_to_world, base_model_matrix)) |m| {
+                        model_matrix = m;
+                        anchored_without_target = false;
                     }
                 }
                 if (s.model_skeleton_anchors.contains(entry.graph_index)) {
-                    const world_height: f32 = 1.6568542;
                     const rect_aspect = tiledAspect(s, rect_width, rect_height);
-                    const sx = world_height * rect_aspect / @as(f32, @floatFromInt(width));
-                    const sy = world_height / @as(f32, @floatFromInt(height));
-                    const pixel_to_world: math.Mat4 = .{ .cols = .{
-                        .{ sx, 0, 0, 0 },
-                        .{ 0, -sy, 0, 0 },
-                        .{ 0, 0, -sy, 0 },
-                        .{ -0.5 * world_height * rect_aspect, 0.5 * world_height, 0, 1 },
-                    } };
+                    const pixel_to_world = pixelToWorld(rect_aspect, width, height);
                     const base_model_matrix = model_matrix;
                     var drawn_bone = false;
                     // One model per bone across every submitted body, or the
@@ -5410,7 +5627,7 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                     r.submitShaderPass(blit_view, r.passthroughProgram(), input_texture, r.default_mask_texture);
                 } else if (loaded.lit) {
                     const light = if (active_lens) |l| l.manifest.light orelse manifest.Light{} else manifest.Light{};
-                    r.submitLitModel(blit_view, mesh_view, input_texture, loaded.mesh, model_matrix, loaded.base_color, lightParams(light), materialParams(loaded), aspect_ratio);
+                    r.submitLitModel(blit_view, mesh_view, input_texture, loaded.mesh, model_matrix, loaded.base_color, lightParams(light), materialParams(loaded), aspect_ratio, s.shadow_binding);
                 } else {
                     r.submitModel(blit_view, mesh_view, input_texture, loaded.mesh, model_matrix, loaded.base_color, aspect_ratio);
                 }
@@ -5553,6 +5770,11 @@ pub fn destroySession(session: *Session) void {
     session.sprite_textures.deinit(session.engine.gpa);
     session.text3d_meshes.deinit(session.engine.gpa);
     session.video_textures.deinit(session.engine.gpa);
+    session.meters.deinit(session.engine.gpa);
+    session.sprite_alpha_sources.deinit(session.engine.gpa);
+    freeFonts(session);
+    session.fonts.deinit(session.engine.gpa);
+    if (session.raw_scratch.len > 0) session.engine.gpa.free(session.raw_scratch);
     session.sprite_rects.deinit(session.engine.gpa);
     session.sprite_rotations.deinit(session.engine.gpa);
     session.sprite_rotation_params.deinit(session.engine.gpa);
@@ -5573,6 +5795,7 @@ pub fn destroySession(session: *Session) void {
     session.sprite_masks.deinit(session.engine.gpa);
     session.sprite_mask_strength_params.deinit(session.engine.gpa);
     session.model_controls.deinit(session.engine.gpa);
+    session.model_controllers.deinit(session.engine.gpa);
     session.sprite_anims.deinit(session.engine.gpa);
     session.grade_params.deinit(session.engine.gpa);
     session.grade_masks.deinit(session.engine.gpa);
@@ -5580,6 +5803,10 @@ pub fn destroySession(session: *Session) void {
     session.relight_params.deinit(session.engine.gpa);
     session.glare_params.deinit(session.engine.gpa);
     session.vignette_params.deinit(session.engine.gpa);
+    session.fxaa_params.deinit(session.engine.gpa);
+    session.grain_params.deinit(session.engine.gpa);
+    session.flare_params.deinit(session.engine.gpa);
+    session.volume_params.deinit(session.engine.gpa);
     session.lowlight_params.deinit(session.engine.gpa);
     session.undistort_params.deinit(session.engine.gpa);
     session.awb_params.deinit(session.engine.gpa);
@@ -5702,6 +5929,7 @@ pub fn destroySession(session: *Session) void {
     if (session.audio_echo_ring.len > 0) session.engine.gpa.free(session.audio_echo_ring);
     if (session.audio_dereverb_ring.len > 0) session.engine.gpa.free(session.audio_dereverb_ring);
     if (session.voice_formant_chans.len > 0) session.engine.gpa.free(session.voice_formant_chans);
+    if (session.voice_separate_chans.len > 0) session.engine.gpa.free(session.voice_separate_chans);
     destroyDiffusionWorkers(session);
     session.diffusion_workers.deinit(session.engine.gpa);
     destroySplatWorkers(session);
@@ -7261,6 +7489,7 @@ pub export fn goss_session_submit_audio(session: ?*Session, samples: ?[*]const f
     if (frame_count == 0 or sample_rate == 0 or channels == 0 or channels > 8) return .invalid_argument;
     const slice = data[0 .. @as(usize, frame_count) * channels];
     const beat_before = s.audio.beat;
+    s.audio.sample_rate = sample_rate;
     s.audio.feed(slice, channels);
     // The onset pulse, published rather than left for a poller to catch between
     // frames: a beat lasts one hop and a poll at frame rate misses most of them.
@@ -8818,15 +9047,40 @@ pub export fn goss_session_submit_frame_rgba_copy(session: ?*Session, desc: ?*co
     const d = desc orelse return .invalid_argument;
     const rgba_ptr = rgba orelse return .invalid_argument;
     if (!validDims(d.width, d.height)) return .invalid_argument;
-    if (d.pixel_format != pixel_format_bgra8 and d.pixel_format != pixel_format_rgba8) return .invalid_argument;
+    const is_bayer = d.pixel_format >= pixel_format_bayer_first and d.pixel_format <= pixel_format_bayer_last;
+    if (!is_bayer and d.pixel_format != pixel_format_bgra8 and d.pixel_format != pixel_format_rgba8) return .invalid_argument;
     const r = if (s.engine.renderer) |*r| r else return .renderer_unavailable;
 
     releaseCurrentFrame(s);
-    const format: u32 = if (d.pixel_format == pixel_format_bgra8) render.c.BGFX_TEXTURE_FORMAT_BGRA8 else render.c.BGFX_TEXTURE_FORMAT_RGBA8;
-    const texture = r.uploadRgba(@intCast(d.width), @intCast(d.height), format, rgba_ptr, stride) catch return .out_of_memory;
+    var pixels: [*]const u8 = rgba_ptr;
+    var pixel_stride = stride;
+    var format: u32 = if (d.pixel_format == pixel_format_bgra8) render.c.BGFX_TEXTURE_FORMAT_BGRA8 else render.c.BGFX_TEXTURE_FORMAT_RGBA8;
+    if (is_bayer) {
+        // A raw mosaic demosaics through the image adapter into the session's
+        // own RGBA staging, grown once to the frame and reused every submit.
+        const code = d.pixel_format - pixel_format_bayer_first;
+        const pattern: image.bayer.Pattern = @fromBackingInt(@intCast(@as(u8, @intCast(code % 4))));
+        const depth: image.bayer.Depth = if (code < 4) .bits8 else .bits16;
+        const bpp: usize = if (depth == .bits8) 1 else 2;
+        if (stride < @as(u32, d.width) * bpp) return .invalid_argument;
+        const need = @as(usize, d.width) * d.height * 4;
+        if (s.raw_scratch.len < need) {
+            if (s.raw_scratch.len > 0) s.engine.gpa.free(s.raw_scratch);
+            s.raw_scratch = s.engine.gpa.alloc(u8, need) catch {
+                s.raw_scratch = &.{};
+                return .out_of_memory;
+            };
+        }
+        const src_len = @as(usize, stride) * (d.height - 1) + @as(usize, d.width) * bpp;
+        image.bayer.toRgba(pattern, depth, rgba_ptr[0..src_len], stride, s.raw_scratch, @as(usize, d.width) * 4, d.width, d.height) catch return .invalid_argument;
+        pixels = s.raw_scratch.ptr;
+        pixel_stride = d.width * 4;
+        format = render.c.BGFX_TEXTURE_FORMAT_RGBA8;
+    }
+    const texture = r.uploadRgba(@intCast(d.width), @intCast(d.height), format, pixels, pixel_stride) catch return .out_of_memory;
     s.current = .{ .desc = d.*, .owns_textures = false, .preview = .{ .bgra = .{ .texture = texture } } };
     s.copied_frames += 1;
-    readText(s, rgba_ptr[0 .. @as(usize, stride) * d.height], d.width, d.height, stride, d.timestamp_us);
+    readText(s, pixels[0 .. @as(usize, pixel_stride) * d.height], d.width, d.height, pixel_stride, d.timestamp_us);
     return .ok;
 }
 
@@ -9927,6 +10181,7 @@ pub export fn goss_session_enable_face_tracking(session: ?*Session, task_bytes: 
         error.InvalidBundle => return .invalid_argument,
         error.OutOfMemory => return .out_of_memory,
     };
+    if (s.face_tracking) |w| tracking.setFilter(w, s.tracking_filter);
     return .ok;
 }
 
@@ -9952,6 +10207,7 @@ pub export fn goss_session_enable_hand_tracking(session: ?*Session, task_bytes: 
         error.InvalidBundle => return .invalid_argument,
         error.OutOfMemory => return .out_of_memory,
     };
+    if (s.hand_tracking) |w| tracking.hand_worker.setFilter(w, s.tracking_filter);
     return .ok;
 }
 
@@ -9977,6 +10233,7 @@ pub export fn goss_session_enable_pose_tracking(session: ?*Session, task_bytes: 
         error.InvalidBundle => return .invalid_argument,
         error.OutOfMemory => return .out_of_memory,
     };
+    if (s.pose_tracking) |w| tracking.pose_worker.setFilter(w, s.tracking_filter);
     return .ok;
 }
 
@@ -10231,15 +10488,30 @@ pub export fn goss_session_face_result(session: ?*Session, out_result: ?*face.Re
 pub export fn goss_session_submit_faces(session: ?*Session, faces: ?[*]const face.Result, count: u32) Status {
     const s = session orelse return .invalid_argument;
     if (count == 0) {
+        if (s.face_count > 0) {
+            if (s.face_hold.step(s, s.face_results[0].presence)) |presence| {
+                const ahead = s.face_hold.ahead(s);
+                for (s.face_results[0..s.face_count], 0..) |*fr, i| {
+                    s.face_submit_filters[i].extrapolate(&fr.landmarks, ahead);
+                    fr.presence = presence;
+                }
+                return .ok;
+            }
+        }
         s.face_count = 0;
         return .ok;
     }
     const src = faces orelse return .invalid_argument;
+    s.face_hold.clear(s);
+    const extent = frameWidthOf(s);
     var kept: u32 = 0;
     var i: u32 = 0;
     while (i < count and kept < face.max_faces) : (i += 1) {
-        const f = src[i];
+        var f = src[i];
         if (f.landmark_count == 0 or f.presence < 0.5) continue;
+        s.face_submit_filters[kept].apply(&f.landmarks, f.timestamp_us, s.tracking_filter, extent);
+        s.face_submit_blend_filters[kept].apply(&f.blendshapes, f.timestamp_us, s.tracking_filter, 0);
+        s.face_submit_filters[kept].predict(&f.landmarks, s.tracking_filter);
         s.face_results[kept] = f;
         kept += 1;
     }
@@ -10395,6 +10667,97 @@ pub export fn goss_session_face_result_at(session: ?*Session, index: u32, out_re
     return .ok;
 }
 
+/// Sets the temporal filter every landmark stream runs through, for the
+/// built-in workers from their next frame and for host-submitted results at
+/// once. Every field is clamped into its envelope; a non-finite value is refused.
+pub export fn goss_session_set_tracking_filter(session: ?*Session, filter: ?*const TrackingFilter) Status {
+    const s = session orelse return .invalid_argument;
+    const f = filter orelse return .invalid_argument;
+    if (!f.finite()) return .invalid_argument;
+    s.tracking_filter = f.normalized();
+    if (s.face_tracking) |w| tracking.setFilter(w, s.tracking_filter);
+    if (s.hand_tracking) |w| tracking.hand_worker.setFilter(w, s.tracking_filter);
+    if (s.pose_tracking) |w| tracking.pose_worker.setFilter(w, s.tracking_filter);
+    return .ok;
+}
+
+/// The session's clock for the host-submitted streams: the newest submitted
+/// frame's timestamp, zero before any frame.
+fn sessionClockUs(s: *const Session) i64 {
+    return if (s.current) |cf| cf.desc.timestamp_us else 0;
+}
+
+/// The frame width the jump threshold scales by, in the pixels the landmarks
+/// are in; a session with no frame yet reads a common camera width.
+fn frameWidthOf(s: *const Session) f32 {
+    return if (s.current) |cf| @floatFromInt(cf.desc.width) else 1280.0;
+}
+
+fn lowestHandPresence(hands: *const hand.Result) f32 {
+    var lowest: f32 = 1;
+    for (hands.hands[0..@min(hands.hand_count, hand.max_hands)]) |h| lowest = @min(lowest, h.presence);
+    return lowest;
+}
+
+/// The hold a host-submitted stream is carried through when the host submits
+/// nothing: it opens on the first empty submission at the session clock and
+/// decays the presence from there. With no frame yet, or a clock that does not
+/// advance between two empty submissions, the hold ends and the subject clears.
+const SubmitHold = struct {
+    holding: bool = false,
+    lost_us: i64 = 0,
+    lost_presence: f32 = 0,
+    /// The session clock at the last real submission, where the decay starts.
+    seen_us: i64 = 0,
+    stepped_us: i64 = 0,
+
+    /// A real submission arrived: the hold is off and this is the moment a
+    /// later loss decays from.
+    fn clear(h: *SubmitHold, s: *const Session) void {
+        h.holding = false;
+        h.seen_us = sessionClockUs(s);
+    }
+
+    /// The presence the held subject reports now, or null once the hold ends.
+    fn step(h: *SubmitHold, s: *const Session, presence_now: f32) ?f32 {
+        const now = sessionClockUs(s);
+        if (now == 0) {
+            h.holding = false;
+            return null;
+        }
+        if (!h.holding) {
+            h.holding = true;
+            h.lost_us = if (h.seen_us != 0) h.seen_us else now;
+            h.lost_presence = presence_now;
+        } else if (now <= h.stepped_us) {
+            h.holding = false;
+            return null;
+        }
+        h.stepped_us = now;
+        const presence = face.smoothing.heldPresence(h.lost_presence, h.lost_us, now, s.tracking_filter, 0.5) orelse {
+            h.holding = false;
+            return null;
+        };
+        return presence;
+    }
+
+    /// How far past the last real submission the held landmarks extrapolate.
+    fn ahead(h: *const SubmitHold, s: *const Session) f32 {
+        return face.smoothing.secondsBetween(h.lost_us, sessionClockUs(s)) + s.tracking_filter.prediction_ms / 1000.0;
+    }
+};
+
+/// The presence behind the lens's face: the host-submitted faces first, then
+/// the worker, then the host's own flag on a build with neither.
+fn faceConfidence(s: *Session, host_has_face: bool) f64 {
+    if (s.face_count > 0) return s.face_results[0].presence;
+    if (s.face_tracking) |worker| {
+        var result: face.Result = undefined;
+        if (tracking.readResult(worker, &result) and result.landmark_count == face.landmark_count) return result.presence;
+    }
+    return if (host_has_face) 1 else 0;
+}
+
 /// Reads the stable track id of the index-th face, an integer that stays with
 /// the same person across frames even as the submission order shuffles, so a
 /// host can keep an effect on one face in a crowd. The ids are refreshed each
@@ -10413,16 +10776,30 @@ pub export fn goss_session_face_track_id(session: ?*Session, index: u32, out_id:
 pub export fn goss_session_submit_bodies(session: ?*Session, bodies: ?[*]const pose.Result, count: u32) Status {
     const s = session orelse return .invalid_argument;
     if (count == 0) {
+        if (s.body_count > 0) {
+            if (s.body_hold.step(s, s.body_results[0].presence)) |presence| {
+                const ahead = s.body_hold.ahead(s);
+                for (s.body_results[0..s.body_count], 0..) |*br, i| {
+                    s.body_submit_filters[i].extrapolate(&br.landmarks, ahead);
+                    br.presence = presence;
+                }
+                return .ok;
+            }
+        }
         if (s.body_count != 0) emit(s, .body_lost, 0, s.body_count, 0);
         s.body_count = 0;
         return .ok;
     }
     const src = bodies orelse return .invalid_argument;
+    s.body_hold.clear(s);
+    const extent = frameWidthOf(s);
     var kept: u32 = 0;
     var i: u32 = 0;
     while (i < count and kept < pose.max_bodies) : (i += 1) {
-        const b = src[i];
+        var b = src[i];
         if (b.landmark_count == 0 or b.presence < 0.5) continue;
+        s.body_submit_filters[kept].apply(&b.landmarks, b.timestamp_us, s.tracking_filter, extent);
+        s.body_submit_filters[kept].predict(&b.landmarks, s.tracking_filter);
         s.body_results[kept] = b;
         kept += 1;
     }
@@ -10442,11 +10819,21 @@ pub export fn goss_session_submit_hands(session: ?*Session, hands: ?*const hand.
     const s = session orelse return .invalid_argument;
     const src = hands orelse {
         if (s.has_submitted_hands and s.submitted_hands.hand_count != 0) {
+            if (s.hand_hold.step(s, lowestHandPresence(&s.submitted_hands))) |presence| {
+                const ahead = s.hand_hold.ahead(s);
+                for (s.submitted_hands.hands[0..s.submitted_hands.hand_count], 0..) |*h, i| {
+                    s.hand_submit_filters[i].extrapolate(&h.landmarks, ahead);
+                    h.presence = presence;
+                }
+                return .ok;
+            }
             emit(s, .hand_lost, 0, s.submitted_hands.hand_count, 0);
         }
         s.has_submitted_hands = false;
         return .ok;
     };
+    s.hand_hold.clear(s);
+    const extent = frameWidthOf(s);
     var out: hand.Result = std.mem.zeroes(hand.Result);
     out.frame_serial = src.frame_serial;
     out.timestamp_us = src.timestamp_us;
@@ -10454,6 +10841,8 @@ pub export fn goss_session_submit_hands(session: ?*Session, hands: ?*const hand.
     for (src.hands[0..@min(src.hand_count, hand.max_hands)]) |h| {
         if (h.presence < 0.5) continue;
         out.hands[kept] = h;
+        s.hand_submit_filters[kept].apply(&out.hands[kept].landmarks, src.timestamp_us, s.tracking_filter, extent);
+        s.hand_submit_filters[kept].predict(&out.hands[kept].landmarks, s.tracking_filter);
         kept += 1;
     }
     out.hand_count = kept;
@@ -12099,9 +12488,13 @@ pub export fn goss_session_set_face_landmarks(session: ?*Session, points: ?[*]co
     }
     if (point_count != face.landmark_count) return .invalid_argument;
     const p = points orelse return .invalid_argument;
+    var flat: [face.landmark_count * 3]f32 = undefined;
+    @memcpy(&flat, p[0 .. face.landmark_count * 3]);
+    s.web_face_filter.apply(&flat, sessionClockUs(s), s.tracking_filter, frameWidthOf(s));
+    s.web_face_filter.predict(&flat, s.tracking_filter);
     var landmarks: [face.landmark_count]face.Landmark = undefined;
     for (&landmarks, 0..) |*landmark, at| {
-        landmark.* = .{ .x = p[at * 3], .y = p[at * 3 + 1], .z = p[at * 3 + 2] };
+        landmark.* = .{ .x = flat[at * 3], .y = flat[at * 3 + 1], .z = flat[at * 3 + 2] };
     }
     s.web_face_landmarks = landmarks;
     return .ok;
@@ -12679,6 +13072,10 @@ fn destroyBlendState(session: *Session) void {
     session.relight_params.clearRetainingCapacity();
     session.glare_params.clearRetainingCapacity();
     session.vignette_params.clearRetainingCapacity();
+    session.fxaa_params.clearRetainingCapacity();
+    session.grain_params.clearRetainingCapacity();
+    session.flare_params.clearRetainingCapacity();
+    session.volume_params.clearRetainingCapacity();
     session.lowlight_params.clearRetainingCapacity();
     session.undistort_params.clearRetainingCapacity();
     session.awb_params.clearRetainingCapacity();
@@ -12766,6 +13163,18 @@ fn destroySpriteState(session: *Session) void {
         session.engine.gpa.free(vid.rgba);
     }
     session.video_textures.clearRetainingCapacity();
+    var meter_it = session.meters.valueIterator();
+    while (meter_it.next()) |m| {
+        if (session.engine.renderer) |*r| r.destroyTexture(m.texture);
+        session.engine.gpa.free(m.bgra);
+    }
+    session.meters.clearRetainingCapacity();
+    session.sprite_alpha_sources.clearRetainingCapacity();
+    freeFonts(session);
+    if (session.shadow_map) |sm| {
+        if (session.engine.renderer != null) render.Renderer.destroyShadowMap(sm);
+        session.shadow_map = null;
+    }
     clearSpilledAssets(session);
     session.text3d_meshes.clearRetainingCapacity();
     session.sprite_textures.clearRetainingCapacity();
@@ -12783,6 +13192,8 @@ fn destroySpriteState(session: *Session) void {
     session.sprite_masks.clearRetainingCapacity();
     session.sprite_mask_strength_params.clearRetainingCapacity();
     session.model_controls.clearRetainingCapacity();
+    session.model_controllers.clearRetainingCapacity();
+    session.input_axis = .{ 0, 0 };
     var anim_it = session.sprite_anims.valueIterator();
     while (anim_it.next()) |anim| {
         for (anim.loaders) |maybe| if (maybe) |l| l.deinit();
@@ -13714,16 +14125,22 @@ pub export fn goss_session_mix_output_audio(session: ?*Session, mic: ?[*]const f
         // neither the raw mic passes straight through.
         const mic_chunk: ?[]const f32 = blk: {
             const raw = if (mic_slice) |m| m[base .. base + span] else break :blk null;
-            if (s.audio_enhance_strength <= 0 and s.voice_pitch == 1 and s.voice_formant == 1 and s.voice_robot == 0 and s.audio_echo_strength <= 0 and s.audio_dereverb_strength <= 0) break :blk raw;
+            if (s.audio_enhance_strength <= 0 and s.voice_pitch == 1 and s.voice_formant == 1 and s.voice_robot == 0 and s.audio_echo_strength <= 0 and s.audio_dereverb_strength <= 0 and s.audio_agc_target <= 0 and s.voice_tune <= 0 and s.voice_separate == .off) break :blk raw;
             @memcpy(enhanced_buf[0..span], raw);
             if (s.audio_enhance_strength > 0) enhanceMic(s, enhanced_buf[0..span], n, channels);
             if (s.audio_dereverb_strength > 0) dereverbMic(s, enhanced_buf[0..span], n, channels, sample_rate);
             if (s.audio_echo_strength > 0) echoCancelMic(s, enhanced_buf[0..span], n, channels, sample_rate);
+            // Gain control after the cleanup so it levels the voice, not the noise
+            // the cleanup took out; separation before the voice shaping so the
+            // shifters work on the part that was kept.
+            if (s.audio_agc_target > 0) agcMic(s, enhanced_buf[0..span], n, channels);
+            if (s.voice_separate != .off) separateMic(s, enhanced_buf[0..span], n, channels);
+            if (s.voice_tune > 0) tuneMic(s, enhanced_buf[0..span], n, channels);
             // Formant first: it warps the vocal-tract envelope on the clean mic, then
             // the pitch shift rides on top, so formant alone stays pure and pairing
             // it with 1/pitch yields a natural, character-preserving pitch change.
             if (s.voice_formant != 1) formantShiftMic(s, enhanced_buf[0..span], n, channels);
-            if (s.voice_pitch != 1) voiceTransformMic(s, enhanced_buf[0..span], n, channels);
+            if (s.voice_pitch != 1 or s.voice_tune > 0) voiceTransformMic(s, enhanced_buf[0..span], n, channels);
             // Robot last: ring-modulating the shaped voice overlays the metallic
             // carrier for a full character conversion.
             if (s.voice_robot > 0) robotizeMic(s, enhanced_buf[0..span], n, channels, sample_rate);
@@ -13876,6 +14293,24 @@ fn createVignetteParams(session: *Session, gpa: std.mem.Allocator) !void {
     for (nodes) |n| {
         session.vignette_params.put(gpa, n.graph_index, .{ n.strength, n.radius }) catch noteOom(session, n.graph_index);
     }
+}
+
+/// Resolves the fxaa, grain, flare and volume passes' fields into their
+/// session maps once at activation - the same shape as createVignetteParams.
+fn createFieldPassParams(session: *Session, gpa: std.mem.Allocator) !void {
+    const lens = if (session.active_lens) |*l| l else return;
+    const fx = try lens.fxaaPassNodes(gpa, &session.lens_graph);
+    defer gpa.free(fx);
+    for (fx) |n| session.fxaa_params.put(gpa, n.graph_index, n.field) catch noteOom(session, n.graph_index);
+    const gr = try lens.grainPassNodes(gpa, &session.lens_graph);
+    defer gpa.free(gr);
+    for (gr) |n| session.grain_params.put(gpa, n.graph_index, n.field) catch noteOom(session, n.graph_index);
+    const fl = try lens.flarePassNodes(gpa, &session.lens_graph);
+    defer gpa.free(fl);
+    for (fl) |n| session.flare_params.put(gpa, n.graph_index, n.field) catch noteOom(session, n.graph_index);
+    const vo = try lens.volumePassNodes(gpa, &session.lens_graph);
+    defer gpa.free(vo);
+    for (vo) |n| session.volume_params.put(gpa, n.graph_index, n.field) catch noteOom(session, n.graph_index);
 }
 
 /// Resolves every spliced lowlight.pass node's lift and denoise into
@@ -14248,11 +14683,36 @@ fn createLutLoaders(session: *Session, gpa: std.mem.Allocator, bundle_path: []co
     const luts = try lens.lutPassNodes(gpa, &session.lens_graph);
     defer gpa.free(luts);
     for (luts) |lut| {
+        // A .cube beside the node's stem is read and resampled synchronously
+        // into the tile-grid image the LUT shader samples; a PNG strip loads
+        // off-thread as before.
+        if (loadCubeLut(session, gpa, bundle_path, lut.lut_stem, lut.graph_index)) continue;
         const loader = startBundleAsset(asset.ImageLoader, session, gpa, bundle_path, "{s}.png", .{lut.lut_stem}) orelse continue;
         session.lut_loaders.put(gpa, lut.graph_index, loader) catch {
             loader.deinit();
         };
     }
+}
+
+/// Reads assets/<stem>.cube, resamples it into the LUT image and uploads it
+/// as the node's texture. False when there is no .cube, so the PNG path runs;
+/// a .cube that does not parse leaves the node without a texture.
+fn loadCubeLut(session: *Session, gpa: std.mem.Allocator, bundle_path: []const u8, stem: []const u8, graph_index: graph.NodeIndex) bool {
+    var name_buf: [512]u8 = undefined;
+    const name = std.fmt.bufPrint(&name_buf, "{s}.cube", .{stem}) catch return false;
+    const text = readBundleAsset(session, gpa, bundle_path, name, 8 << 20) orelse return false;
+    defer gpa.free(text);
+    const r = if (session.engine.renderer) |*rr| rr else return true;
+    var cube = color.lut.parse(gpa, text) catch {
+        std.log.info("gosslens: lut.pass {s}.cube is not a 3D cube the engine reads", .{stem});
+        return true;
+    };
+    defer cube.deinit(gpa);
+    const rgba = color.lut.toLutImage(gpa, &cube) catch return true;
+    defer gpa.free(rgba);
+    const texture = render.Renderer.createStaticTexture(@intCast(color.lut.image_side), @intCast(color.lut.image_side), rgba);
+    session.lut_textures.put(gpa, graph_index, texture) catch r.destroyTexture(texture);
+    return true;
 }
 
 /// Turns every LUT load that finished (or failed) since the last frame
@@ -14436,6 +14896,8 @@ const VideoPlayback = struct {
 const DynamicText = struct {
     source: []const u8,
     countdown_seconds: f32,
+    font: []const u8 = "",
+    size: f32 = 48,
     color: [3]u8,
     gradient: ?[3]u8,
     shadow: bool,
@@ -14506,6 +14968,9 @@ const SpriteInteraction = struct {
     rotating: bool = false,
     rot_at_start: f32 = 0,
     carousel_index: f32 = 0,
+    /// A joystick drag in progress, so the axis follows the finger wherever it
+    /// goes once it started on the pad.
+    stick_active: bool = false,
 
     /// The current rect after the offset and centre scale, for the draw and
     /// for hit-testing a tap.
@@ -14527,6 +14992,23 @@ const SpriteInteraction = struct {
         const r = self.rect();
         var res: InteractionResult = .{};
         if (self.cfg.tap_event.len > 0 and sig.tap and inRect(px, py, r)) res.tap_event = self.cfg.tap_event;
+        if (self.cfg.joystick) {
+            // The axis is the finger's offset from the pad's centre over its half
+            // size, clamped to the unit square; a lifted finger centres the stick.
+            if (sig.touch_drag) {
+                if (!self.stick_active and inRect(start_x, start_y, r)) self.stick_active = true;
+                if (self.stick_active) {
+                    const cx = r[0] + r[2] * 0.5;
+                    const cy = r[1] + r[3] * 0.5;
+                    const hx = @max(r[2] * 0.5, 1e-4);
+                    const hy = @max(r[3] * 0.5, 1e-4);
+                    res.joystick = .{ std.math.clamp((px - cx) / hx, -1.0, 1.0), std.math.clamp((py - cy) / hy, -1.0, 1.0) };
+                }
+            } else {
+                self.stick_active = false;
+                res.joystick = .{ 0, 0 };
+            }
+        }
         if (self.cfg.slider_param.len > 0) {
             res.slider = self.updateSlider(sig, start_x, start_y, r);
         } else if (self.cfg.drag) {
@@ -14602,6 +15084,8 @@ const SpriteInteraction = struct {
 };
 
 const InteractionResult = struct {
+    /// The joystick axis this tick (x right, y down, -1..1), when the sprite is a pad.
+    joystick: ?[2]f32 = null,
     tap_event: ?[]const u8 = null,
     slider: ?f32 = null,
     carousel: ?f32 = null,
@@ -14919,7 +15403,9 @@ fn refreshDynamicText(s: *Session) void {
         const rich = dt.gradient != null or dt.shadow or dt.stroke != null or dt.bend != 0;
         const content = if (dt.wrap > 0) (font.wrap(gpa, draw, dt.wrap) catch draw) else draw;
         defer if (dt.wrap > 0 and content.ptr != draw.ptr) gpa.free(content);
-        const raster = if (rich)
+        const raster = if (dt.font.len > 0)
+            (rasterWithFont(s, gpa, dt.font, content, dt.size, .{ dt.color[0], dt.color[1], dt.color[2], 255 }) orelse continue)
+        else if (rich)
             font.rasterizeRich(gpa, content, 4, .{ dt.color[0], dt.color[1], dt.color[2], 255 }, dt.gradient, dt.shadow, dt.stroke, dt.bend) catch continue
         else
             font.rasterize(gpa, content, 4, .{ dt.color[0], dt.color[1], dt.color[2], 255 }) catch continue;
@@ -14936,16 +15422,288 @@ fn refreshDynamicText(s: *Session) void {
     }
 }
 
+/// A TrueType font a text node named: the bundle bytes it was parsed over,
+/// kept for the parse's lifetime.
+const LoadedFont = struct {
+    bytes: []u8,
+    font: font.ttf.Font,
+};
+
+const max_font_asset_bytes: usize = 16 << 20;
+
+/// The named font from the cache, loading and parsing assets/<stem>.ttf on
+/// first use; null when the asset is missing or not a TrueType font.
+fn loadFont(session: *Session, gpa: std.mem.Allocator, bundle_path: []const u8, stem: []const u8) ?*LoadedFont {
+    if (session.fonts.getPtr(stem)) |lf| return lf;
+    var name_buf: [512]u8 = undefined;
+    const name = std.fmt.bufPrint(&name_buf, "{s}.ttf", .{stem}) catch return null;
+    const bytes = readBundleAsset(session, gpa, bundle_path, name, max_font_asset_bytes) orelse return null;
+    const parsed = font.ttf.parse(bytes) catch {
+        std.log.info("gosslens: text.2d font {s} is not a TrueType font the engine reads", .{stem});
+        gpa.free(bytes);
+        return null;
+    };
+    const key = gpa.dupe(u8, stem) catch {
+        gpa.free(bytes);
+        return null;
+    };
+    session.fonts.put(gpa, key, .{ .bytes = bytes, .font = parsed }) catch {
+        gpa.free(key);
+        gpa.free(bytes);
+        return null;
+    };
+    return session.fonts.getPtr(stem);
+}
+
+fn freeFonts(session: *Session) void {
+    const gpa = session.engine.gpa;
+    var it = session.fonts.iterator();
+    while (it.next()) |e| {
+        gpa.free(e.value_ptr.bytes);
+        gpa.free(e.key_ptr.*);
+    }
+    session.fonts.clearRetainingCapacity();
+}
+
+/// Rasterizes text with a loaded font into the bitmap font's raster shape, so
+/// the texture path downstream is the same whichever font drew it.
+fn rasterWithFont(session: *Session, gpa: std.mem.Allocator, stem: []const u8, content: []const u8, size: f32, rgba: [4]u8) ?font.Raster {
+    const lf = session.fonts.getPtr(stem) orelse return null;
+    const r = font.ttf.rasterize(gpa, &lf.font, content, size, rgba) catch return null;
+    return .{ .rgba = r.rgba, .width = r.width, .height = r.height };
+}
+
+/// Rasterizes every spliced shape.2d node's path once at activation into a
+/// static texture at its resolution, fill then stroke, and registers it in the
+/// sprite maps the draw reads. A path the rasterizer refuses leaves the node
+/// without a texture, the standard capability degradation.
+fn createShapeTextures(session: *Session, gpa: std.mem.Allocator) !void {
+    const lens = if (session.active_lens) |*l| l else return;
+    const r = if (session.engine.renderer) |*rr| rr else return;
+    const shapes = try lens.shapeNodes(gpa, &session.lens_graph);
+    defer gpa.free(shapes);
+    for (shapes) |sh| {
+        const f = sh.field;
+        const side: u32 = @max(f.resolution, 16);
+        const rgba = rasterizeShape(gpa, f, side) catch continue;
+        defer gpa.free(rgba);
+        const texture = render.Renderer.createStaticTexture(@intCast(side), @intCast(side), rgba);
+        session.sprite_textures.put(gpa, sh.graph_index, texture) catch {
+            r.destroyTexture(texture);
+            continue;
+        };
+        session.sprite_rects.put(gpa, sh.graph_index, .{ f.x, f.y, f.w, f.h, f.opacity }) catch noteOom(session, sh.graph_index);
+        session.sprite_alpha_sources.put(gpa, sh.graph_index, {}) catch noteOom(session, sh.graph_index);
+        if (f.opacity_param.len > 0) session.sprite_opacity_params.put(gpa, sh.graph_index, f.opacity_param) catch noteOom(session, sh.graph_index);
+        if (f.rotation != 0) session.sprite_rotations.put(gpa, sh.graph_index, f.rotation) catch noteOom(session, sh.graph_index);
+        if (f.rotation_param.len > 0) session.sprite_rotation_params.put(gpa, sh.graph_index, f.rotation_param) catch noteOom(session, sh.graph_index);
+    }
+}
+
+fn colorBytes(c: [4]f32) [4]u8 {
+    return .{
+        @intFromFloat(std.math.clamp(c[0], 0, 1) * 255.0 + 0.5),
+        @intFromFloat(std.math.clamp(c[1], 0, 1) * 255.0 + 0.5),
+        @intFromFloat(std.math.clamp(c[2], 0, 1) * 255.0 + 0.5),
+        @intFromFloat(std.math.clamp(c[3], 0, 1) * 255.0 + 0.5),
+    };
+}
+
+/// Flattens a shape path into pixel-space contours at `side` pixels per unit,
+/// fills them by the shape's rule in its fill colour, then strokes each contour
+/// as an even-odd band between the contour and its outset. Caller frees the RGBA.
+fn rasterizeShape(gpa: std.mem.Allocator, f: manifest.ShapeField, side: u32) ![]u8 {
+    const vr = font.raster;
+    const scale: f32 = @floatFromInt(side);
+    var contours: std.ArrayList([]vr.Point) = .empty;
+    defer {
+        for (contours.items) |c| gpa.free(c);
+        contours.deinit(gpa);
+    }
+    var current: std.ArrayList(vr.Point) = .empty;
+    defer current.deinit(gpa);
+    var pen: vr.Point = .{ .x = 0, .y = 0 };
+    for (f.path) |cmd| {
+        switch (cmd.op) {
+            .move => {
+                if (current.items.len >= 3) try contours.append(gpa, try current.toOwnedSlice(gpa)) else current.clearRetainingCapacity();
+                pen = .{ .x = cmd.p[0] * scale, .y = cmd.p[1] * scale };
+                try current.append(gpa, pen);
+            },
+            .line => {
+                pen = .{ .x = cmd.p[0] * scale, .y = cmd.p[1] * scale };
+                try current.append(gpa, pen);
+            },
+            .quad => {
+                const end: vr.Point = .{ .x = cmd.p[2] * scale, .y = cmd.p[3] * scale };
+                try vr.flattenQuad(&current, gpa, pen, .{ .x = cmd.p[0] * scale, .y = cmd.p[1] * scale }, end);
+                pen = end;
+            },
+            .cubic => {
+                const end: vr.Point = .{ .x = cmd.p[4] * scale, .y = cmd.p[5] * scale };
+                try vr.flattenCubic(&current, gpa, pen, .{ .x = cmd.p[0] * scale, .y = cmd.p[1] * scale }, .{ .x = cmd.p[2] * scale, .y = cmd.p[3] * scale }, end);
+                pen = end;
+            },
+            .close => {
+                if (current.items.len >= 3) try contours.append(gpa, try current.toOwnedSlice(gpa)) else current.clearRetainingCapacity();
+                if (contours.items.len > 0) {
+                    const first = contours.items[contours.items.len - 1][0];
+                    pen = first;
+                }
+            },
+        }
+    }
+    if (current.items.len >= 3) try contours.append(gpa, try current.toOwnedSlice(gpa));
+    const rgba = try gpa.alloc(u8, @as(usize, side) * side * 4);
+    errdefer gpa.free(rgba);
+    @memset(rgba, 0);
+    const views = try gpa.alloc(vr.Contour, contours.items.len);
+    defer gpa.free(views);
+    for (contours.items, 0..) |c, i| views[i] = c;
+    if (f.fill[3] > 0) {
+        if (try vr.fill(gpa, views, side, side, if (f.even_odd) .even_odd else .non_zero)) |cov| {
+            var coverage = cov;
+            defer coverage.deinit(gpa);
+            vr.paint(coverage, rgba, colorBytes(f.fill));
+        }
+    }
+    if (f.stroke_width > 0 and f.stroke[3] > 0) {
+        const half = f.stroke_width * scale * 0.5;
+        for (contours.items) |c| {
+            var band: std.ArrayList(vr.Point) = .empty;
+            defer band.deinit(gpa);
+            try vr.outset(&band, gpa, c, half);
+            var inner: std.ArrayList(vr.Point) = .empty;
+            defer inner.deinit(gpa);
+            try vr.outset(&inner, gpa, c, -half);
+            const pair = [_]vr.Contour{ band.items, inner.items };
+            if (try vr.fill(gpa, &pair, side, side, .even_odd)) |cov| {
+                var coverage = cov;
+                defer coverage.deinit(gpa);
+                vr.paint(coverage, rgba, colorBytes(f.stroke));
+            }
+        }
+    }
+    return rgba;
+}
+
+/// A meter.2d node's live display: a dynamic texture and the BGRA staging it
+/// is painted into each frame from the session's audio analysis.
+const MeterSprite = struct {
+    texture: render.TextureHandle,
+    bgra: []u8,
+    field: manifest.MeterField,
+};
+
+const meter_width: u16 = 256;
+const meter_height: u16 = 64;
+
+/// Creates every spliced meter.2d node's dynamic texture and staging once at
+/// activation, registering its rect in the sprite maps the draw reads; the
+/// per-frame paint then never allocates.
+fn createMeterTextures(session: *Session, gpa: std.mem.Allocator) !void {
+    const lens = if (session.active_lens) |*l| l else return;
+    if (session.engine.renderer == null) return;
+    const nodes = try lens.meterNodes(gpa, &session.lens_graph);
+    defer gpa.free(nodes);
+    for (nodes) |mn| {
+        const bgra = gpa.alloc(u8, @as(usize, meter_width) * meter_height * 4) catch {
+            noteOom(session, mn.graph_index);
+            continue;
+        };
+        @memset(bgra, 0);
+        const tex = render.Renderer.createDynamicBgraTexture(meter_width, meter_height);
+        render.Renderer.updateDynamicBgraTexture(sessionRenderer(session) orelse return, tex, meter_width, meter_height, bgra);
+        session.meters.put(gpa, mn.graph_index, .{ .texture = tex, .bgra = bgra, .field = mn.field }) catch {
+            if (session.engine.renderer) |*r| r.destroyTexture(tex);
+            gpa.free(bgra);
+            noteOom(session, mn.graph_index);
+            continue;
+        };
+        const f = mn.field;
+        session.sprite_rects.put(gpa, mn.graph_index, .{ f.x, f.y, f.w, f.h, f.opacity }) catch noteOom(session, mn.graph_index);
+        if (f.opacity_param.len > 0) session.sprite_opacity_params.put(gpa, mn.graph_index, f.opacity_param) catch noteOom(session, mn.graph_index);
+    }
+}
+
+/// Paints every meter from the audio analysis and uploads it, once per frame:
+/// bars from the spectrum (resampled to the bar count), a waveform polyline from
+/// the recent signal, or one level bar. Pixels off the drawing stay transparent.
+fn refreshMeters(s: *Session) void {
+    if (s.meters.count() == 0) return;
+    const r = sessionRenderer(s) orelse return;
+    var it = s.meters.valueIterator();
+    while (it.next()) |m| {
+        paintMeter(m, &s.audio);
+        render.Renderer.updateDynamicBgraTexture(r, m.texture, meter_width, meter_height, m.bgra);
+    }
+}
+
+fn meterPixel(bgra: []u8, x: usize, y: usize, rgb: [3]u8) void {
+    if (x >= meter_width or y >= meter_height) return;
+    const at = (y * meter_width + x) * 4;
+    bgra[at] = rgb[2];
+    bgra[at + 1] = rgb[1];
+    bgra[at + 2] = rgb[0];
+    bgra[at + 3] = 255;
+}
+
+fn paintMeter(m: *MeterSprite, audio: *const audio_analysis.Analysis) void {
+    @memset(m.bgra, 0);
+    const rgb: [3]u8 = .{ m.field.r, m.field.g, m.field.b };
+    const w: usize = meter_width;
+    const h: usize = meter_height;
+    switch (m.field.mode) {
+        .bars => {
+            const bars: usize = @max(@min(m.field.bars, 64), 1);
+            const slot = w / bars;
+            const gap: usize = if (slot > 4) slot / 8 else 0;
+            for (0..bars) |i| {
+                const band = i * audio_analysis.band_count / bars;
+                const level = std.math.clamp(audio.spectrum[band], 0.0, 1.0);
+                const top: usize = h - @as(usize, @intFromFloat(level * @as(f32, @floatFromInt(h))));
+                for (i * slot + gap..(i + 1) * slot - gap) |x| {
+                    for (top..h) |y| meterPixel(m.bgra, x, y, rgb);
+                }
+            }
+        },
+        .wave => {
+            var wave: [audio_analysis.wave_len]f32 = undefined;
+            audio.waveform(&wave);
+            const mid: f32 = @as(f32, @floatFromInt(h)) / 2.0;
+            var prev_y: usize = @intFromFloat(mid);
+            for (0..w) |x| {
+                const sample = std.math.clamp(wave[x * audio_analysis.wave_len / w], -1.0, 1.0);
+                const y: usize = @intFromFloat(std.math.clamp(mid - sample * (mid - 1), 0, @as(f32, @floatFromInt(h - 1))));
+                const lo = @min(y, prev_y);
+                const hi = @max(y, prev_y);
+                for (lo..hi + 1) |yy| meterPixel(m.bgra, x, yy, rgb);
+                prev_y = y;
+            }
+        },
+        .level => {
+            const filled: usize = @intFromFloat(std.math.clamp(audio.level, 0.0, 1.0) * @as(f32, @floatFromInt(w)));
+            for (0..filled) |x| {
+                for (h / 4..h - h / 4) |y| meterPixel(m.bgra, x, y, rgb);
+            }
+        },
+    }
+}
+
 /// Rasterizes every spliced text.2d node's string with the built-in font
 /// and uploads it as a texture, storing it and its rect in the same maps
 /// the sprite draw reads - so text draws through the sprite path with no
 /// async load, since rasterization is synchronous.
-fn createTextTextures(session: *Session, gpa: std.mem.Allocator) !void {
+fn createTextTextures(session: *Session, gpa: std.mem.Allocator, bundle_path: []const u8) !void {
     const lens = if (session.active_lens) |*l| l else return;
     const r = if (session.engine.renderer) |*rr| rr else return;
     const texts = try lens.textNodes(gpa, &session.lens_graph);
     defer gpa.free(texts);
     for (texts) |txt| {
+        if (txt.font.len > 0) {
+            _ = loadFont(session, gpa, bundle_path, txt.font);
+            session.sprite_alpha_sources.put(gpa, txt.graph_index, {}) catch noteOom(session, txt.graph_index);
+        }
         // Extruded text builds a 3D block mesh drawn through the model path,
         // instead of a flat sprite texture.
         if (txt.depth > 0) {
@@ -14969,7 +15727,9 @@ fn createTextTextures(session: *Session, gpa: std.mem.Allocator) !void {
         const content = if (txt.wrap > 0) (font.wrap(gpa, txt.content, txt.wrap) catch txt.content) else txt.content;
         defer if (txt.wrap > 0 and content.ptr != txt.content.ptr) gpa.free(content);
         const rich = txt.gradient != null or txt.shadow or txt.stroke != null or txt.bend != 0;
-        const raster = if (rich)
+        const raster = if (txt.font.len > 0)
+            (rasterWithFont(session, gpa, txt.font, content, txt.size, .{ txt.color[0], txt.color[1], txt.color[2], 255 }) orelse continue)
+        else if (rich)
             font.rasterizeRich(gpa, content, 4, .{ txt.color[0], txt.color[1], txt.color[2], 255 }, txt.gradient, txt.shadow, txt.stroke, txt.bend) catch continue
         else
             font.rasterize(gpa, content, 4, .{ txt.color[0], txt.color[1], txt.color[2], 255 }) catch continue;
@@ -14989,6 +15749,8 @@ fn createTextTextures(session: *Session, gpa: std.mem.Allocator) !void {
         if (txt.content_source.len > 0) session.dynamic_texts.put(gpa, txt.graph_index, .{
             .source = txt.content_source,
             .countdown_seconds = txt.countdown_seconds,
+            .font = txt.font,
+            .size = txt.size,
             .color = txt.color,
             .gradient = txt.gradient,
             .shadow = txt.shadow,
@@ -15633,10 +16395,20 @@ fn resolveAudioEnhance(session: *Session) void {
     for (session.voice_formant_chans) |*ch| ch.reset();
     session.voice_robot = 0;
     session.voice_robot_phase = 0;
+    session.audio_agc_target = 0;
+    session.audio_agc_gain = 1;
+    session.voice_tune = 0;
+    session.voice_scale = .chromatic;
+    session.voice_key = 0;
+    session.voice_tuner.reset();
+    session.voice_separate = .off;
+    session.voice_separate_strength = 1;
+    for (session.voice_separate_chans) |*ch| ch.reset();
     const lens = if (session.active_lens) |*l| l else return;
     for (lens.manifest.nodes) |node| {
         if (node.audio_enhance) |ae| {
             if (ae.strength > session.audio_enhance_strength) session.audio_enhance_strength = ae.strength;
+            if (ae.agc > 0) session.audio_agc_target = ae.agc;
             if (ae.echo > 0) {
                 session.audio_echo_strength = ae.echo;
                 session.audio_echo_ms = ae.echo_ms;
@@ -15650,6 +16422,19 @@ fn resolveAudioEnhance(session: *Session) void {
             session.voice_pitch = vt.pitch;
             session.voice_formant = vt.formant;
             session.voice_robot = vt.robot;
+            session.voice_tune = vt.tune;
+            session.voice_scale = switch (vt.scale) {
+                1 => .major,
+                2 => .minor,
+                else => .chromatic,
+            };
+            session.voice_key = @min(vt.key, 11);
+            session.voice_separate = switch (vt.separate) {
+                1 => .harmonic,
+                2 => .percussive,
+                else => .off,
+            };
+            session.voice_separate_strength = vt.separate_strength;
         }
     }
 }
@@ -15671,6 +16456,60 @@ fn enhanceMic(session: *Session, mic: []f32, frame_count: u32, channels: u32) vo
             var cleaned = session.audio_enhance_lp[c];
             if (@abs(cleaned) < gate) cleaned *= @abs(cleaned) / gate;
             mic[idx] = x + (cleaned - x) * strength;
+        }
+    }
+}
+
+/// Holds the outgoing mic at the lens's target level: the chunk's rms sets a
+/// wanted gain, the follower moves toward it (fast down, slow up, so a shout is
+/// caught and a pause does not pump), and the samples scale, clamped to full scale.
+fn agcMic(session: *Session, mic: []f32, frame_count: u32, channels: u32) void {
+    const target = session.audio_agc_target;
+    if (target <= 0 or frame_count == 0) return;
+    var energy: f32 = 0;
+    for (mic) |x| energy += x * x;
+    const rms = @sqrt(energy / @as(f32, @floatFromInt(mic.len)));
+    _ = channels;
+    // Below the noise floor nothing is levelled, so silence is not amplified.
+    const wanted: f32 = if (rms > 0.005) std.math.clamp(target / rms, 0.1, 16.0) else session.audio_agc_gain;
+    const rate: f32 = if (wanted < session.audio_agc_gain) 0.5 else 0.05;
+    session.audio_agc_gain += (wanted - session.audio_agc_gain) * rate;
+    for (mic) |*x| x.* = std.math.clamp(x.* * session.audio_agc_gain, -1.0, 1.0);
+}
+
+/// Feeds the chunk's mono downmix to the pitch detector, which keeps the
+/// correction ratio the voice shifter glides toward on every sample.
+fn tuneMic(session: *Session, mic: []f32, frame_count: u32, channels: u32) void {
+    if (session.voice_tune <= 0) return;
+    for (0..frame_count) |f| {
+        var mono: f32 = 0;
+        for (0..channels) |c| mono += mic[f * channels + c];
+        mono /= @floatFromInt(channels);
+        _ = session.voice_tuner.feed(mono, session.voice_scale, session.voice_key, session.voice_tune);
+    }
+}
+
+/// Keeps the harmonic or percussive part of one interleaved output chunk's
+/// microphone in place. The per-channel spectrogram state is allocated once on
+/// first use and freed at teardown; a failed allocation leaves the mic untouched.
+fn separateMic(session: *Session, mic: []f32, frame_count: u32, channels: u32) void {
+    const part = session.voice_separate;
+    if (part == .off) return;
+    const want = @min(channels, @as(u32, 8));
+    if (session.voice_separate_chans.len != want) {
+        const gpa = session.engine.gpa;
+        if (session.voice_separate_chans.len > 0) gpa.free(session.voice_separate_chans);
+        session.voice_separate_chans = gpa.alloc(separate.Channel, want) catch {
+            session.voice_separate_chans = &.{};
+            return;
+        };
+        for (session.voice_separate_chans) |*ch| ch.reset();
+    }
+    for (0..frame_count) |f| {
+        for (0..channels) |c| {
+            const ci = @min(c, session.voice_separate_chans.len - 1);
+            const idx = f * channels + c;
+            mic[idx] = separate.processSample(&session.voice_separate_chans[ci], mic[idx], part, session.voice_separate_strength);
         }
     }
 }
@@ -15754,11 +16593,15 @@ fn dereverbMic(session: *Session, mic: []f32, frame_count: u32, channels: u32, s
 /// power crossfade that hides the wrap. The delay state carries across chunks so
 /// the shift is continuous; a ratio of one is a passthrough.
 fn voiceTransformMic(session: *Session, mic: []f32, frame_count: u32, channels: u32) void {
-    const pitch = session.voice_pitch;
-    if (pitch == 1) return;
+    const base_pitch = session.voice_pitch;
+    const tuning = session.voice_tune > 0;
+    if (base_pitch == 1 and !tuning) return;
     const n: f32 = @floatFromInt(voice_delay_len);
     const half = voice_delay_len / 2;
     for (0..frame_count) |f| {
+        // The correction glides per sample on top of the authored ratio, so a
+        // tuned voice slides onto its note rather than stepping.
+        const pitch = base_pitch * (if (tuning) session.voice_tuner.step() else 1);
         // The two read taps lag the write head by phase and phase+half, each with
         // a half-sine gain so the pair sums to constant power across the sweep.
         const phase = session.voice_phase;
@@ -16023,7 +16866,7 @@ fn loadCaptionLabels(session: *Session, gpa: std.mem.Allocator, bundle_path: []c
     defer gpa.free(rel);
     const bytes = readBundleAsset(session, gpa, bundle_path, rel, 64 * 1024) orelse return null;
     defer gpa.free(bytes);
-    var lines: std.ArrayListUnmanaged([]u8) = .empty;
+    var lines: std.ArrayList([]u8) = .empty;
     var it = std.mem.splitScalar(u8, bytes, '\n');
     while (it.next()) |raw| {
         const line = if (raw.len > 0 and raw[raw.len - 1] == '\r') raw[0 .. raw.len - 1] else raw;
@@ -17354,6 +18197,9 @@ fn createModelLoaders(session: *Session, gpa: std.mem.Allocator, bundle_path: []
         if (model.control) |c| {
             if (c.any()) session.model_controls.put(gpa, model.graph_index, .{ .cfg = c }) catch noteOom(session, model.graph_index);
         }
+        if (model.controller) |cf| {
+            session.model_controllers.put(gpa, model.graph_index, .{ .cfg = cf }) catch noteOom(session, model.graph_index);
+        }
         if (model.particles) |pf| {
             if (session.engine.renderer) |*r| {
                 if (pf.sph) {
@@ -17876,7 +18722,9 @@ fn createLensResources(session: *Session, gpa: std.mem.Allocator, bundle_path: [
     try createFaceSwapLoaders(session, gpa, bundle_path);
     try createSpriteLoaders(session, gpa, bundle_path);
     try createVideoLoaders(session, gpa, bundle_path);
-    try createTextTextures(session, gpa);
+    try createTextTextures(session, gpa, bundle_path);
+    try createMeterTextures(session, gpa);
+    try createShapeTextures(session, gpa);
     try createModelLoaders(session, gpa, bundle_path);
     // The heavy inference workers (ml.infer, diffusion, splat clouds) share one
     // per-session budget so a lens stacking many nets cannot oversubscribe the
@@ -17893,6 +18741,7 @@ fn createLensResources(session: *Session, gpa: std.mem.Allocator, bundle_path: [
     try createRelightParams(session, gpa);
     try createGlareParams(session, gpa);
     try createVignetteParams(session, gpa);
+    try createFieldPassParams(session, gpa);
     try createLowLightParams(session, gpa);
     try createUndistortParams(session, gpa);
     try createAwbParams(session, gpa);
@@ -17935,8 +18784,50 @@ fn activateLensFromDirectory(session: *Session, gpa: std.mem.Allocator, bundle_p
     defer gpa.free(manifest_path);
     const manifest_json = try std.Io.Dir.cwd().readFileAlloc(defaultIo(), manifest_path, gpa, .limited(manifest.max_manifest_bytes + 1));
     defer gpa.free(manifest_json);
-    try activateLens(session, gpa, manifest_json);
+    // A lens with components composes them into one manifest first, each
+    // component's files staged under its prefix so the composed nodes find them.
+    var arena = std.heap.ArenaAllocator.init(gpa);
+    defer arena.deinit();
+    const refs = manifest.component.list(arena.allocator(), manifest_json) catch return error.InvalidComponents;
+    if (refs.len == 0) {
+        try activateLens(session, gpa, manifest_json);
+    } else {
+        const sources = try arena.allocator().alloc([]const u8, refs.len);
+        for (refs, 0..) |ref, i| {
+            const comp_dir = try std.fmt.allocPrint(arena.allocator(), "{s}/components/{s}", .{ bundle_path, ref.bundle });
+            const comp_manifest = try std.fmt.allocPrint(arena.allocator(), "{s}/manifest.json", .{comp_dir});
+            sources[i] = std.Io.Dir.cwd().readFileAlloc(defaultIo(), comp_manifest, arena.allocator(), .limited(manifest.max_manifest_bytes + 1)) catch return error.InvalidComponents;
+            try stageComponentFiles(session, gpa, comp_dir, ref.id);
+        }
+        const composed = manifest.component.compose(arena.allocator(), manifest_json, refs, sources) catch return error.InvalidComponents;
+        try activateLens(session, gpa, composed);
+    }
     try createLensResources(session, gpa, bundle_path);
+}
+
+/// Stages a component bundle's assets and shaders under the component's prefix
+/// (`<id>.<file>` and `shaders/<id>.<file>`), the names the composed nodes read
+/// them by. Sounds stay files the mixer opens from the component's own directory.
+fn stageComponentFiles(session: *Session, gpa: std.mem.Allocator, comp_dir: []const u8, id: []const u8) !void {
+    const io = defaultIo();
+    for ([_][]const u8{ "assets", "shaders" }) |category| {
+        const dir_path = try std.fmt.allocPrint(gpa, "{s}/{s}", .{ comp_dir, category });
+        defer gpa.free(dir_path);
+        var dir = std.Io.Dir.cwd().openDir(io, dir_path, .{ .iterate = true }) catch continue;
+        defer dir.close(io);
+        var it = dir.iterate();
+        while (try it.next(io)) |entry| {
+            if (entry.kind != .file) continue;
+            const bytes = dir.readFileAlloc(io, entry.name, gpa, .limited(64 << 20)) catch continue;
+            defer gpa.free(bytes);
+            const key = if (std.mem.eql(u8, category, "assets"))
+                try std.fmt.allocPrint(gpa, "{s}.{s}", .{ id, entry.name })
+            else
+                try std.fmt.allocPrint(gpa, "{s}/{s}.{s}", .{ category, id, entry.name });
+            defer gpa.free(key);
+            try stageAsset(session, key, bytes);
+        }
+    }
 }
 
 pub export fn goss_session_activate_lens_from_directory(session: ?*Session, bundle_path: ?[*]const u8, bundle_path_len: usize) Status {
@@ -18074,6 +18965,71 @@ fn updateSpriteInteractions(s: *Session, signals: *const trigger.Signals, start_
         if (res.tap_event) |name| pushEvent(s, name);
         if (res.slider) |v| lens.setParam(cfg.slider_param, v);
         if (res.carousel) |idx| lens.setParam(cfg.carousel_param, idx);
+        if (res.joystick) |axis| s.input_axis = axis;
+    }
+}
+
+/// Writes every parameter bound to a host info key from that key's latest
+/// value, when it parses as a number, so live data the app feeds drives any
+/// effect without a script. O(bound parameters) with one hash lookup each.
+fn applyInfoParams(s: *Session) void {
+    const lens = if (s.active_lens) |*l| l else return;
+    for (lens.manifest.parameters) |p| {
+        if (p.info_source.len == 0) continue;
+        const text = s.info_values.get(p.info_source) orelse continue;
+        const v = std.fmt.parseFloat(f32, std.mem.trim(u8, text, " \t")) catch continue;
+        if (!std.math.isFinite(v)) continue;
+        lens.setParam(p.name, v);
+    }
+}
+
+/// A model.gltf character controller's state: where the model stands relative
+/// to its rest point, its vertical speed, and whether it is on the floor.
+const ModelController = struct {
+    cfg: manifest.ControllerField,
+    pos: [3]f32 = .{ 0, 0, 0 },
+    vel_y: f32 = 0,
+    grounded: bool = true,
+
+    /// Steps the controller by one tick: the joystick axis drives x and z at
+    /// the configured speed, gravity pulls toward the floor, a jump event
+    /// launches from the ground, and the bounds clamp the walk.
+    fn update(self: *ModelController, dt: f32, input_x: f32, input_y: f32, jump: bool) void {
+        const b = self.cfg.bounds;
+        self.pos[0] = std.math.clamp(self.pos[0] + input_x * self.cfg.speed * dt, -b, b);
+        self.pos[2] = std.math.clamp(self.pos[2] + input_y * self.cfg.speed * dt, -b, b);
+        if (jump and self.grounded) {
+            self.vel_y = self.cfg.jump_speed;
+            self.grounded = false;
+        }
+        if (!self.grounded) {
+            self.vel_y -= self.cfg.gravity * dt;
+            self.pos[1] += self.vel_y * dt;
+            if (self.pos[1] <= self.cfg.floor) {
+                self.pos[1] = self.cfg.floor;
+                self.vel_y = 0;
+                self.grounded = true;
+            }
+        }
+    }
+
+    fn matrix(self: ModelController) math.Mat4 {
+        return math.Mat4.translation(.{ self.pos[0], self.pos[1], self.pos[2] });
+    }
+};
+
+/// Steps every controller off this tick's joystick axis and fired events.
+fn updateModelControllers(s: *Session, dt_us: u32, signals: *const trigger.Signals) void {
+    const dt = @as(f32, @floatFromInt(@min(dt_us, 100_000))) / 1_000_000.0;
+    var it = s.model_controllers.valueIterator();
+    while (it.next()) |mc| {
+        var jump = false;
+        if (mc.cfg.jump_event.len > 0) {
+            for (signals.events) |name| {
+                if (std.mem.eql(u8, name, mc.cfg.jump_event)) jump = true;
+            }
+        }
+        mc.update(dt, @floatCast(signals.input_x), @floatCast(signals.input_y), jump);
     }
 }
 
@@ -19059,6 +20015,9 @@ pub export fn goss_session_tick_lens(session: ?*Session, dt_us: u32, signals: ?*
     live_signals.camera_focus = s.cam_focus_pulse;
     live_signals.camera_exposure = s.cam_exposure_pulse;
     live_signals.flash_risk = s.flash_risk;
+    // How sure each tracker is of its subject: the presence behind the stream,
+    // decaying through a hold, so a lens fades an effect out as a face is lost.
+    live_signals.face_confidence = faceConfidence(s, sig.has_face);
     // Screen gestures ride the touch stream the host fed since the last tick;
     // the recognizer resolves them here so only completed gestures and the
     // pointer position reach the lens, never the raw touches.
@@ -19075,6 +20034,8 @@ pub export fn goss_session_tick_lens(session: ?*Session, dt_us: u32, signals: ?*
     // Interactive sprites consume the same gestures: a drag moves one, a pinch
     // scales it, and a tap on one queues its event alongside the host events.
     updateSpriteInteractions(s, &live_signals, g.start_x, g.start_y);
+    live_signals.input_x = s.input_axis[0];
+    live_signals.input_y = s.input_axis[1];
     // Controlled models turntable off the same gestures: orbit, dolly and roll.
     var mc_it = s.model_controls.valueIterator();
     while (mc_it.next()) |mc| mc.update(&live_signals);
@@ -19097,6 +20058,7 @@ pub export fn goss_session_tick_lens(session: ?*Session, dt_us: u32, signals: ?*
         const region = s.active_lens.?.manifest.region2d;
         const gestures = s.active_lens.?.manifest.gestures;
         for (hands.hands[0..@min(hands.hand_count, hand.max_hands)]) |*h| {
+            live_signals.hands_confidence = @max(live_signals.hands_confidence, h.presence);
             if (h.gesture != 0 and live_signals.hand_gesture == 0) {
                 live_signals.hand_gesture = h.gesture;
                 // A gesture is a one-tick pulse, so it is published on the edge: a
@@ -19130,6 +20092,7 @@ pub export fn goss_session_tick_lens(session: ?*Session, dt_us: u32, signals: ?*
     s.body_clock_us += @as(i64, dt_us);
     if (currentPose(s)) |body| {
         live_signals.body_present = true;
+        live_signals.body_confidence = body.presence;
         // Feet are present when an ankle or foot landmark stays visible, so a
         // shoe try-on lens reacts to feet in frame.
         for ([_]usize{ 27, 28, 31, 32 }) |li| {
@@ -19160,6 +20123,8 @@ pub export fn goss_session_tick_lens(session: ?*Session, dt_us: u32, signals: ?*
         live_signals.audio_level = s.audio.level;
         live_signals.audio_beat = s.audio.beat;
         live_signals.audio_beat_count = @floatFromInt(s.audio.beat_count);
+        comptime std.debug.assert(trigger.audio_band_count == audio_analysis.band_count);
+        live_signals.audio_bands = &s.audio.spectrum;
     }
     // The newest recognized speech, lowercased into a tick-scoped buffer, so a
     // voice.command trigger fires when its phrase is spoken. Only the text crosses.
@@ -19212,6 +20177,11 @@ pub export fn goss_session_tick_lens(session: ?*Session, dt_us: u32, signals: ?*
     var event_view: [max_pending_events][]const u8 = undefined;
     for (0..s.pending_event_count) |i| event_view[i] = s.pending_event_buf[i][0..s.pending_event_len[i]];
     live_signals.events = event_view[0..s.pending_event_count];
+    // Character controllers walk off the joystick axis and jump on their event.
+    updateModelControllers(s, dt_us, &live_signals);
+    // Live host data lands in its bound parameters before scripts and triggers read them.
+    applyInfoParams(s);
+    if (s.active_lens) |*lens| live_signals.active_scene = lens.active_scene;
     // Each model's latest inference lands in its bound parameters first, so a
     // script may read or override it and the effects see this tick's result.
     pollMlOutputs(s);

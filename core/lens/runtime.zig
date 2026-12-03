@@ -37,7 +37,7 @@ pub const EffectSlot = enum(u3) {
     blush = 5,
 };
 
-pub const NodeType = enum { beauty_face, beauty_reshape, beauty_lipstick, beauty_blusher, shader_pass, lut_pass, blend_pass, blur_pass, grade_pass, dehaze_pass, relight_pass, glare_pass, vignette_pass, lowlight_pass, undistort_pass, awb_pass, stabilize_pass, zoom_pass, dereflect_pass, harmonize_pass, inpaint_pass, rolling_pass, parallax_pass, bloom_pass, dof_pass, fog_pass, outline_pass, occluder_pass, cutout_pass, tint_pass, smooth_pass, retouch_pass, matte_refine, stylize_pass, edge_pass, warp_pass, reshape_bank, reshape_body, trail_pass, ssr_pass, env_pass, model_gltf, mesh_face, mesh_lashes, paint_face, draw_board, layout_composite, sprite_2d, text_2d, video_texture, matte_hair, face_swap, splat_cloud };
+pub const NodeType = enum { beauty_face, beauty_reshape, beauty_lipstick, beauty_blusher, shader_pass, lut_pass, blend_pass, blur_pass, grade_pass, dehaze_pass, relight_pass, glare_pass, vignette_pass, fxaa_pass, grain_pass, flare_pass, volume_pass, lowlight_pass, undistort_pass, awb_pass, stabilize_pass, zoom_pass, dereflect_pass, harmonize_pass, inpaint_pass, rolling_pass, parallax_pass, bloom_pass, dof_pass, fog_pass, outline_pass, occluder_pass, cutout_pass, tint_pass, smooth_pass, retouch_pass, matte_refine, stylize_pass, edge_pass, warp_pass, reshape_bank, reshape_body, trail_pass, ssr_pass, env_pass, model_gltf, mesh_face, mesh_lashes, paint_face, draw_board, layout_composite, sprite_2d, text_2d, video_texture, meter_2d, shape_2d, matte_hair, face_swap, splat_cloud };
 
 fn parseNodeType(type_str: []const u8) ?NodeType {
     if (std.mem.eql(u8, type_str, "beauty.face")) return .beauty_face;
@@ -57,6 +57,10 @@ fn parseNodeType(type_str: []const u8) ?NodeType {
     if (std.mem.eql(u8, type_str, "relight.pass")) return .relight_pass;
     if (std.mem.eql(u8, type_str, "glare.pass")) return .glare_pass;
     if (std.mem.eql(u8, type_str, "vignette.pass")) return .vignette_pass;
+    if (std.mem.eql(u8, type_str, "fxaa.pass")) return .fxaa_pass;
+    if (std.mem.eql(u8, type_str, "grain.pass")) return .grain_pass;
+    if (std.mem.eql(u8, type_str, "flare.pass")) return .flare_pass;
+    if (std.mem.eql(u8, type_str, "volume.pass")) return .volume_pass;
     if (std.mem.eql(u8, type_str, "lowlight.pass")) return .lowlight_pass;
     if (std.mem.eql(u8, type_str, "undistort.pass")) return .undistort_pass;
     if (std.mem.eql(u8, type_str, "awb.pass")) return .awb_pass;
@@ -91,6 +95,8 @@ fn parseNodeType(type_str: []const u8) ?NodeType {
     if (std.mem.eql(u8, type_str, "layout.composite")) return .layout_composite;
     if (std.mem.eql(u8, type_str, "sprite.2d")) return .sprite_2d;
     if (std.mem.eql(u8, type_str, "text.2d")) return .text_2d;
+    if (std.mem.eql(u8, type_str, "meter.2d")) return .meter_2d;
+    if (std.mem.eql(u8, type_str, "shape.2d")) return .shape_2d;
     if (std.mem.eql(u8, type_str, "video.texture")) return .video_texture;
     if (std.mem.eql(u8, type_str, "splat.cloud")) return .splat_cloud;
     return null;
@@ -130,7 +136,7 @@ fn paramSlotsFor(node_type: NodeType) []const ParamSlot {
         },
         .beauty_lipstick => &.{.{ .name = "blend", .effect = .lipstick }},
         .beauty_blusher => &.{.{ .name = "blend", .effect = .blush }},
-        .shader_pass, .lut_pass, .blend_pass, .blur_pass, .grade_pass, .dehaze_pass, .relight_pass, .glare_pass, .vignette_pass, .lowlight_pass, .undistort_pass, .awb_pass, .stabilize_pass, .zoom_pass, .dereflect_pass, .harmonize_pass, .inpaint_pass, .rolling_pass, .parallax_pass, .bloom_pass, .dof_pass, .fog_pass, .outline_pass, .occluder_pass, .cutout_pass, .tint_pass, .smooth_pass, .retouch_pass, .matte_refine, .matte_hair, .stylize_pass, .edge_pass, .warp_pass, .reshape_bank, .reshape_body, .trail_pass, .ssr_pass, .env_pass, .model_gltf, .mesh_face, .mesh_lashes, .paint_face, .face_swap, .draw_board, .layout_composite, .sprite_2d, .text_2d, .video_texture, .splat_cloud => &.{},
+        .shader_pass, .lut_pass, .blend_pass, .blur_pass, .grade_pass, .dehaze_pass, .relight_pass, .glare_pass, .vignette_pass, .fxaa_pass, .grain_pass, .flare_pass, .volume_pass, .lowlight_pass, .undistort_pass, .awb_pass, .stabilize_pass, .zoom_pass, .dereflect_pass, .harmonize_pass, .inpaint_pass, .rolling_pass, .parallax_pass, .bloom_pass, .dof_pass, .fog_pass, .outline_pass, .occluder_pass, .cutout_pass, .tint_pass, .smooth_pass, .retouch_pass, .matte_refine, .matte_hair, .stylize_pass, .edge_pass, .warp_pass, .reshape_bank, .reshape_body, .trail_pass, .ssr_pass, .env_pass, .model_gltf, .mesh_face, .mesh_lashes, .paint_face, .face_swap, .draw_board, .layout_composite, .sprite_2d, .text_2d, .video_texture, .meter_2d, .shape_2d, .splat_cloud => &.{},
     };
 }
 
@@ -144,6 +150,8 @@ const effect_slot_count = 6;
 const LensNode = struct {
     graph_index: graph.NodeIndex,
     node_type: NodeType,
+    /// Draw order among the content nodes, from the manifest; passes ignore it.
+    z_order: i32 = 0,
     /// The lens-format node id, a slice into the retained manifest arena, so a
     /// show/hide/swap_subgraph action can resolve its target to this draw node.
     node_id: []const u8 = "",
@@ -187,6 +195,7 @@ const LensNode = struct {
     particles: ?manifest.ParticleField = null,
     /// .model_gltf only: the turntable gesture control, when the node declares one.
     control: ?manifest.ModelControl = null,
+    controller: ?manifest.ControllerField = null,
     /// .model_gltf only: a parameter name per animation clip whose live
     /// value is that clip's blend weight; empty plays the first clip.
     /// Slices into the retained manifest arena, not separately owned.
@@ -211,6 +220,10 @@ const LensNode = struct {
     glare: ?manifest.GlareField = null,
     /// .vignette_pass only: the node's radial luma-gain.
     vignette: ?manifest.VignetteField = null,
+    fxaa: ?manifest.FxaaField = null,
+    grain: ?manifest.GrainField = null,
+    flare: ?manifest.FlareField = null,
+    volume_fx: ?manifest.VolumeField = null,
     /// .lowlight_pass only: the node's shadow lift and denoise.
     lowlight: ?manifest.LowLightField = null,
     /// .undistort_pass only: the node's correction strength.
@@ -290,6 +303,10 @@ const LensNode = struct {
     sprite: ?manifest.SpriteField = null,
     /// .text_2d only: the string, rect, opacity, and color the node draws.
     text: ?manifest.TextField = null,
+    /// .meter_2d only: the audio display mode, rect, opacity, and color.
+    meter: ?manifest.MeterField = null,
+    /// .shape_2d only: the vector path, fill, stroke and rect.
+    shape: ?manifest.ShapeField = null,
     /// .video_texture only: the clip source, rect, opacity, and playback rate
     /// the node decodes and draws at.
     video: ?manifest.VideoField = null,
@@ -355,6 +372,7 @@ pub const ModelNode = struct {
     hair: ?manifest.HairField = null,
     particles: ?manifest.ParticleField = null,
     control: ?manifest.ModelControl = null,
+    controller: ?manifest.ControllerField = null,
 };
 
 /// One mesh.face node ready for the caller to load and draw - which
@@ -519,6 +537,20 @@ pub const TextNode = struct {
     /// duration a "countdown" source counts down from.
     content_source: []const u8 = "",
     countdown_seconds: f32 = 0,
+    /// A bundled TrueType font (assets/<font>.ttf) and its pixel size; an empty
+    /// font draws the built-in bitmap glyphs.
+    font: []const u8 = "",
+    size: f32 = 48,
+};
+
+/// One shape.2d node ready for the caller to rasterize and draw.
+pub const ShapeNode = struct { graph_index: graph.NodeIndex, field: manifest.ShapeField };
+
+/// One meter.2d node ready for the caller to draw: which graph node it is and
+/// the display it rasterizes each frame from the engine's audio analysis.
+pub const MeterNode = struct {
+    graph_index: graph.NodeIndex,
+    field: manifest.MeterField,
 };
 
 pub const VideoNode = struct {
@@ -564,6 +596,13 @@ pub const GlarePassNode = struct {
     strength: f32,
     threshold: f32,
 };
+
+/// One fxaa, grain, flare or volume pass node ready for the caller to draw, each
+/// carrying its manifest field whole since the draw reads every part of it.
+pub const FxaaPassNode = struct { graph_index: graph.NodeIndex, field: manifest.FxaaField };
+pub const GrainPassNode = struct { graph_index: graph.NodeIndex, field: manifest.GrainField };
+pub const FlarePassNode = struct { graph_index: graph.NodeIndex, field: manifest.FlareField };
+pub const VolumePassNode = struct { graph_index: graph.NodeIndex, field: manifest.VolumeField };
 
 /// One vignette.pass node ready for the caller to draw - its radial gain
 /// strength and the radius inside which the frame is untouched.
@@ -816,7 +855,7 @@ pub const EnvPassNode = struct {
     image_stem: ?[]const u8,
 };
 
-pub const PassKind = enum { shader, lut, blend, blur, grade, dehaze, relight, glare, vignette, lowlight, undistort, awb, stabilize, zoom, dereflect, harmonize, inpaint, rolling, parallax, bloom, dof, fog, outline, occluder, cutout, tint, smooth, retouch, matte, stylize, edge, warp, reshape, body_reshape, trail, ssr, env, model, mesh, lashes, paint, draw_board, sprite, hair_matte, face_swap, splat };
+pub const PassKind = enum { shader, lut, blend, blur, grade, dehaze, relight, glare, vignette, fxaa, grain, flare, volume, lowlight, undistort, awb, stabilize, zoom, dereflect, harmonize, inpaint, rolling, parallax, bloom, dof, fog, outline, occluder, cutout, tint, smooth, retouch, matte, stylize, edge, warp, reshape, body_reshape, trail, ssr, env, model, mesh, lashes, paint, draw_board, sprite, hair_matte, face_swap, splat };
 
 /// One matte.hair source node ready for the caller to draw - which graph node
 /// it is, and its guided-filter parameters packed for the refine pass (radius,
@@ -890,6 +929,9 @@ pub const Lens = struct {
     /// previous swap made active. swap_active tracks that last-shown node.
     node_hidden: []bool,
     swap_active: ?graph.NodeIndex = null,
+    /// The scene a switch_scene action last showed, a slice into the manifest
+    /// arena; the initial scene before any action, empty with no scenes.
+    active_scene: []const u8 = "",
     /// Every distinct timer('name') this lens's triggers reference,
     /// each name individually owned (not a slice into a compiled
     /// trigger's own arena, so freeing timer_names never depends on
@@ -1075,6 +1117,36 @@ pub const Lens = struct {
             if (node.node_type != .glare_pass) continue;
             const gl = node.glare orelse manifest.GlareField{};
             try out.append(gpa, .{ .graph_index = node.graph_index, .strength = gl.strength, .threshold = gl.threshold });
+        }
+        return out.toOwnedSlice(gpa);
+    }
+
+    pub fn fxaaPassNodes(self: *const Lens, gpa: std.mem.Allocator, g: *graph.Graph) ![]FxaaPassNode {
+        return self.fieldPassNodes(FxaaPassNode, .fxaa_pass, "fxaa", gpa, g);
+    }
+
+    pub fn grainPassNodes(self: *const Lens, gpa: std.mem.Allocator, g: *graph.Graph) ![]GrainPassNode {
+        return self.fieldPassNodes(GrainPassNode, .grain_pass, "grain", gpa, g);
+    }
+
+    pub fn flarePassNodes(self: *const Lens, gpa: std.mem.Allocator, g: *graph.Graph) ![]FlarePassNode {
+        return self.fieldPassNodes(FlarePassNode, .flare_pass, "flare", gpa, g);
+    }
+
+    pub fn volumePassNodes(self: *const Lens, gpa: std.mem.Allocator, g: *graph.Graph) ![]VolumePassNode {
+        return self.fieldPassNodes(VolumePassNode, .volume_pass, "volume_fx", gpa, g);
+    }
+
+    /// Every node of one type this lens spliced, in execution order, carrying
+    /// the named manifest field (its default when the manifest left it out).
+    fn fieldPassNodes(self: *const Lens, comptime T: type, comptime node_type: NodeType, comptime field_name: []const u8, gpa: std.mem.Allocator, g: *graph.Graph) ![]T {
+        const order = try g.executionOrder();
+        var out: std.ArrayList(T) = .empty;
+        errdefer out.deinit(gpa);
+        for (order) |graph_index| {
+            const node = self.findNode(graph_index) orelse continue;
+            if (node.node_type != node_type) continue;
+            try out.append(gpa, .{ .graph_index = node.graph_index, .field = @field(node, field_name) orelse .{} });
         }
         return out.toOwnedSlice(gpa);
     }
@@ -1578,7 +1650,7 @@ pub const Lens = struct {
         for (order) |graph_index| {
             const node = self.findNode(graph_index) orelse continue;
             if (node.node_type != .model_gltf) continue;
-            try out.append(gpa, .{ .graph_index = node.graph_index, .model_stem = node.asset_stem.?, .node_id = node.asset_stem.?, .face_anchor = node.face_anchor, .face_index = node.face_index, .retarget = node.retarget, .talk = node.talk, .body_anchor = node.body_anchor, .skeleton_anchor = node.skeleton_anchor, .world_anchor = node.world_anchor, .physics = node.physics, .cloth = node.cloth, .balloon = node.balloon, .hair = node.hair, .particles = node.particles, .control = node.control });
+            try out.append(gpa, .{ .graph_index = node.graph_index, .model_stem = node.asset_stem.?, .node_id = node.asset_stem.?, .face_anchor = node.face_anchor, .face_index = node.face_index, .retarget = node.retarget, .talk = node.talk, .body_anchor = node.body_anchor, .skeleton_anchor = node.skeleton_anchor, .world_anchor = node.world_anchor, .physics = node.physics, .cloth = node.cloth, .balloon = node.balloon, .hair = node.hair, .particles = node.particles, .control = node.control, .controller = node.controller });
         }
         return out.toOwnedSlice(gpa);
     }
@@ -1688,7 +1760,24 @@ pub const Lens = struct {
             const node = self.findNode(graph_index) orelse continue;
             if (node.node_type != .text_2d) continue;
             const tf = node.text orelse manifest.TextField{};
-            try out.append(gpa, .{ .graph_index = node.graph_index, .content = tf.content, .rect = .{ tf.x, tf.y, tf.w, tf.h }, .opacity = tf.opacity, .color = .{ tf.r, tf.g, tf.b }, .opacity_param = tf.opacity_param, .rotation = tf.rotation, .rotation_param = tf.rotation_param, .gradient = tf.gradient, .shadow = tf.shadow, .stroke = tf.stroke, .depth = tf.depth, .wrap = tf.wrap, .bend = tf.bend, .anchor_face = tf.anchor_face, .content_source = tf.content_source, .countdown_seconds = tf.countdown_seconds });
+            try out.append(gpa, .{ .graph_index = node.graph_index, .content = tf.content, .rect = .{ tf.x, tf.y, tf.w, tf.h }, .opacity = tf.opacity, .color = .{ tf.r, tf.g, tf.b }, .opacity_param = tf.opacity_param, .rotation = tf.rotation, .rotation_param = tf.rotation_param, .gradient = tf.gradient, .shadow = tf.shadow, .stroke = tf.stroke, .depth = tf.depth, .wrap = tf.wrap, .bend = tf.bend, .anchor_face = tf.anchor_face, .content_source = tf.content_source, .countdown_seconds = tf.countdown_seconds, .font = tf.font, .size = tf.size });
+        }
+        return out.toOwnedSlice(gpa);
+    }
+
+    pub fn shapeNodes(self: *const Lens, gpa: std.mem.Allocator, g: *graph.Graph) ![]ShapeNode {
+        return self.fieldPassNodes(ShapeNode, .shape_2d, "shape", gpa, g);
+    }
+
+    /// Every meter.2d node this lens spliced, in execution order.
+    pub fn meterNodes(self: *const Lens, gpa: std.mem.Allocator, g: *graph.Graph) ![]MeterNode {
+        const order = try g.executionOrder();
+        var out: std.ArrayList(MeterNode) = .empty;
+        errdefer out.deinit(gpa);
+        for (order) |graph_index| {
+            const node = self.findNode(graph_index) orelse continue;
+            if (node.node_type != .meter_2d) continue;
+            try out.append(gpa, .{ .graph_index = node.graph_index, .field = node.meter orelse manifest.MeterField{} });
         }
         return out.toOwnedSlice(gpa);
     }
@@ -1706,12 +1795,56 @@ pub const Lens = struct {
         return out.toOwnedSlice(gpa);
     }
 
+    /// Whether a pass draws content over the frame (a sprite, a model, a
+    /// mesh) rather than transforming the frame itself; only these reorder by z.
+    fn isContentDraw(kind: PassKind) bool {
+        return switch (kind) {
+            .model, .mesh, .lashes, .paint, .draw_board, .sprite, .face_swap, .splat => true,
+            else => false,
+        };
+    }
+
     /// Every shader.pass, lut.pass, blend.pass, and model.gltf node
     /// this lens spliced, in one real execution-order sequence - the
     /// actual draw order for a chain that mixes any of the four kinds,
     /// which the per-kind accessors alone cannot express since each
-    /// only ever sees its own kind.
+    /// only ever sees its own kind. Content draws then reorder among
+    /// themselves by z_order, stable, so a later node with a lower z
+    /// draws under an earlier one while the passes keep their flow.
     pub fn compositePassNodes(self: *const Lens, gpa: std.mem.Allocator, g: *graph.Graph) ![]CompositePass {
+        const out_slice = try self.compositePassNodesInOrder(gpa, g);
+        errdefer gpa.free(out_slice);
+        // With every z at zero there is nothing to move; otherwise gather the
+        // content slots and sort just those by z, writing them back in place.
+        var any_z = false;
+        for (out_slice) |entry| {
+            if (!isContentDraw(entry.kind)) continue;
+            const node = self.findNode(entry.graph_index) orelse continue;
+            if (node.z_order != 0) any_z = true;
+        }
+        if (!any_z) return out_slice;
+        var slots: std.ArrayList(usize) = .empty;
+        defer slots.deinit(gpa);
+        for (out_slice, 0..) |entry, i| {
+            if (isContentDraw(entry.kind)) try slots.append(gpa, i);
+        }
+        const Keyed = struct { z: i32, pass: CompositePass };
+        const keyed = try gpa.alloc(Keyed, slots.items.len);
+        defer gpa.free(keyed);
+        for (slots.items, 0..) |slot, i| {
+            const node = self.findNode(out_slice[slot].graph_index);
+            keyed[i] = .{ .z = if (node) |nd| nd.z_order else 0, .pass = out_slice[slot] };
+        }
+        std.sort.insertion(Keyed, keyed, {}, struct {
+            fn lessThan(_: void, a: Keyed, b: Keyed) bool {
+                return a.z < b.z;
+            }
+        }.lessThan);
+        for (slots.items, 0..) |slot, i| out_slice[slot] = keyed[i].pass;
+        return out_slice;
+    }
+
+    fn compositePassNodesInOrder(self: *const Lens, gpa: std.mem.Allocator, g: *graph.Graph) ![]CompositePass {
         const order = try g.executionOrder();
         var out: std.ArrayList(CompositePass) = .empty;
         errdefer out.deinit(gpa);
@@ -1727,6 +1860,10 @@ pub const Lens = struct {
                 .relight_pass => .relight,
                 .glare_pass => .glare,
                 .vignette_pass => .vignette,
+                .fxaa_pass => .fxaa,
+                .grain_pass => .grain,
+                .flare_pass => .flare,
+                .volume_pass => .volume,
                 .lowlight_pass => .lowlight,
                 .undistort_pass => .undistort,
                 .awb_pass => .awb,
@@ -1762,7 +1899,7 @@ pub const Lens = struct {
                 .paint_face => .paint,
                 .face_swap => .face_swap,
                 .draw_board => .draw_board,
-                .sprite_2d, .text_2d, .video_texture => .sprite,
+                .sprite_2d, .text_2d, .video_texture, .meter_2d, .shape_2d => .sprite,
                 .splat_cloud => .splat,
                 else => continue,
             };
@@ -1985,6 +2122,23 @@ pub const Lens = struct {
 
     /// Whether a draw node is currently hidden by a hide or swap_subgraph action,
     /// read by the composite chain to skip its draw.
+    /// Shows every node of the named scene and hides every node that belongs
+    /// only to other scenes; nodes in no scene are left as they are. An unknown
+    /// name changes nothing. O(scenes x nodes), an edit-time cost.
+    pub fn applyScene(self: *Lens, name: []const u8) void {
+        var found: ?manifest.Scene = null;
+        for (self.manifest.scenes) |sc| {
+            if (std.mem.eql(u8, sc.name, name)) found = sc;
+        }
+        const target = found orelse return;
+        for (self.manifest.scenes) |sc| {
+            if (std.mem.eql(u8, sc.name, name)) continue;
+            for (sc.nodes) |id| self.setHiddenByName(id, true);
+        }
+        for (target.nodes) |id| self.setHiddenByName(id, false);
+        self.active_scene = target.name;
+    }
+
     pub fn isNodeHidden(self: *const Lens, graph_index: graph.NodeIndex) bool {
         for (self.nodes, self.node_hidden) |node, hidden| {
             if (node.graph_index == graph_index) return hidden;
@@ -2106,6 +2260,7 @@ pub fn activate(gpa: std.mem.Allocator, g: *graph.Graph, camera_node: graph.Node
         nodes[spliced_count] = .{
             .graph_index = graph_index,
             .node_type = node_type,
+            .z_order = node.z_order,
             .node_id = node.id,
             .asset_stem = switch (node_type) {
                 .shader_pass, .lut_pass, .blend_pass, .env_pass, .model_gltf, .mesh_face, .paint_face, .face_swap, .sprite_2d => node.id,
@@ -2127,12 +2282,15 @@ pub fn activate(gpa: std.mem.Allocator, g: *graph.Graph, camera_node: graph.Node
             .hair = if (node_type == .model_gltf) node.hair else null,
             .particles = if (node_type == .model_gltf) node.particles else null,
             .control = if (node_type == .model_gltf) node.control else null,
+            .controller = if (node_type == .model_gltf) node.controller else null,
             .clip_weights = if (node_type == .model_gltf) node.clip_weights else &.{},
             .clip_range = if (node_type == .model_gltf) node.clip_range else null,
             .path = if (node_type == .model_gltf) node.path else null,
             .morph_weights = if (node_type == .model_gltf) node.morph_weights else &.{},
             .sprite = if (node_type == .sprite_2d) node.sprite else null,
             .text = if (node_type == .text_2d) node.text else null,
+            .meter = if (node_type == .meter_2d) node.meter else null,
+            .shape = if (node_type == .shape_2d) node.shape else null,
             .video = if (node_type == .video_texture) node.video else null,
             .splat = if (node_type == .splat_cloud) node.splat else null,
             .grade = if (node_type == .grade_pass) node.grade else null,
@@ -2140,6 +2298,10 @@ pub fn activate(gpa: std.mem.Allocator, g: *graph.Graph, camera_node: graph.Node
             .relight = if (node_type == .relight_pass) node.relight else null,
             .glare = if (node_type == .glare_pass) node.glare else null,
             .vignette = if (node_type == .vignette_pass) node.vignette else null,
+            .fxaa = if (node_type == .fxaa_pass) node.fxaa else null,
+            .grain = if (node_type == .grain_pass) node.grain else null,
+            .flare = if (node_type == .flare_pass) node.flare else null,
+            .volume_fx = if (node_type == .volume_pass) node.volume_fx else null,
             .lowlight = if (node_type == .lowlight_pass) node.lowlight else null,
             .undistort = if (node_type == .undistort_pass) node.undistort else null,
             .awb = if (node_type == .awb_pass) node.awb else null,
@@ -2277,7 +2439,7 @@ pub fn activate(gpa: std.mem.Allocator, g: *graph.Graph, camera_node: graph.Node
     }
     const counter_names_owned = try counter_names.toOwnedSlice(gpa);
 
-    return .{
+    var lens: Lens = .{
         .gpa = gpa,
         .manifest = lens_manifest,
         .compiled_triggers = compiled_triggers,
@@ -2300,6 +2462,9 @@ pub fn activate(gpa: std.mem.Allocator, g: *graph.Graph, camera_node: graph.Node
         .logic_graphs = logic_graphs,
         .tick_param_snapshot = tick_param_snapshot,
     };
+    // The initial scene is up from the first tick, the other scenes hidden.
+    if (lens_manifest.initial_scene.len > 0) lens.applyScene(lens_manifest.initial_scene);
+    return lens;
 }
 
 /// Resolves a logic op name to its enum, accepting the friendly aliases const,
@@ -2588,6 +2753,7 @@ fn applyAction(lens: *Lens, action: manifest.Action, touched_params: []bool) voi
         },
         .show => lens.setHiddenByName(action.target, false),
         .hide => lens.setHiddenByName(action.target, true),
+        .switch_scene => lens.applyScene(action.target),
         .swap_subgraph => {
             // Exclusive show: reveal the target and hide whichever node the last
             // swap made active, so the action switches between mutually exclusive

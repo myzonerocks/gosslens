@@ -1,0 +1,20 @@
+{
+  "glf": "1.0",
+  "id": "goss.reference.cube-grade",
+  "version": "1.0.0",
+  "display_name": "Cube Grade",
+  "engine_compat": ">=0.5",
+  "capabilities": [],
+  "parameters": [],
+  "nodes": [
+    {
+      "id": "swap",
+      "type": "lut.pass",
+      "inputs": {
+        "frame": "camera"
+      },
+      "params": {}
+    }
+  ],
+  "triggers": []
+}

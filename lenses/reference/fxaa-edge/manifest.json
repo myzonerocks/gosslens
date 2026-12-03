@@ -1,0 +1,24 @@
+{
+  "glf": "1.0",
+  "id": "goss.reference.fxaa-edge",
+  "version": "1.0.0",
+  "display_name": "Edge Smooth",
+  "engine_compat": ">=0.5",
+  "capabilities": [],
+  "parameters": [],
+  "nodes": [
+    {
+      "id": "aa",
+      "type": "fxaa.pass",
+      "inputs": {
+        "frame": "camera"
+      },
+      "params": {},
+      "fxaa": {
+        "strength": 1.0,
+        "threshold": 0.0625
+      }
+    }
+  ],
+  "triggers": []
+}

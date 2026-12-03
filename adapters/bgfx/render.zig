@@ -221,6 +221,16 @@ pub const Renderer = struct {
     glare_params_uniform: c.bgfx_uniform_handle_t,
     vignette_program: c.bgfx_program_handle_t,
     vignette_params_uniform: c.bgfx_uniform_handle_t,
+    fxaa_program: c.bgfx_program_handle_t,
+    fxaa_params_uniform: c.bgfx_uniform_handle_t,
+    grain_program: c.bgfx_program_handle_t,
+    grain_params_uniform: c.bgfx_uniform_handle_t,
+    flare_program: c.bgfx_program_handle_t,
+    flare_params_uniform: c.bgfx_uniform_handle_t,
+    volume_program: c.bgfx_program_handle_t,
+    volume_rect_uniform: c.bgfx_uniform_handle_t,
+    volume_params_uniform: c.bgfx_uniform_handle_t,
+    volume_color_uniform: c.bgfx_uniform_handle_t,
     lowlight_program: c.bgfx_program_handle_t,
     lowlight_params_uniform: c.bgfx_uniform_handle_t,
     undistort_program: c.bgfx_program_handle_t,
@@ -258,6 +268,10 @@ pub const Renderer = struct {
     lash_program: c.bgfx_program_handle_t,
     model_program: c.bgfx_program_handle_t,
     model_lit_program: c.bgfx_program_handle_t,
+    shadow_program: c.bgfx_program_handle_t,
+    shadow_uniform: c.bgfx_uniform_handle_t,
+    light_vp_uniform: c.bgfx_uniform_handle_t,
+    tex_shadow: c.bgfx_uniform_handle_t,
     model_instanced_program: c.bgfx_program_handle_t,
     billboard_program: c.bgfx_program_handle_t,
     splat_program: c.bgfx_program_handle_t,
@@ -547,6 +561,10 @@ pub const Renderer = struct {
         const relight_program = try loadRelightProgram();
         const glare_program = try loadGlareProgram();
         const vignette_program = try loadVignetteProgram();
+        const fxaa_program = try loadPassProgram("fs_fxaa_pass");
+        const grain_program = try loadPassProgram("fs_grain_pass");
+        const flare_program = try loadPassProgram("fs_flare_pass");
+        const volume_program = try loadPassProgram("fs_volume_pass");
         const lowlight_program = try loadLowLightProgram();
         const undistort_program = try loadUndistortProgram();
         const awb_program = try loadAwbProgram();
@@ -571,6 +589,7 @@ pub const Renderer = struct {
         const lash_program = try loadLashProgram();
         const model_program = try loadModelProgram();
         const model_lit_program = try loadModelLitProgram();
+        const shadow_program = try loadShadowProgram();
         const model_instanced_program = try loadModelInstancedProgram();
         const billboard_program = try loadBillboardProgram();
         const splat_program = try loadSplatProgram();
@@ -677,6 +696,16 @@ pub const Renderer = struct {
             .glare_params_uniform = c.bgfx_create_uniform("u_glare", c.BGFX_UNIFORM_TYPE_VEC4, 1),
             .vignette_program = vignette_program,
             .vignette_params_uniform = c.bgfx_create_uniform("u_vignette", c.BGFX_UNIFORM_TYPE_VEC4, 1),
+            .fxaa_program = fxaa_program,
+            .fxaa_params_uniform = c.bgfx_create_uniform("u_fxaa", c.BGFX_UNIFORM_TYPE_VEC4, 1),
+            .grain_program = grain_program,
+            .grain_params_uniform = c.bgfx_create_uniform("u_grain", c.BGFX_UNIFORM_TYPE_VEC4, 1),
+            .flare_program = flare_program,
+            .flare_params_uniform = c.bgfx_create_uniform("u_flare", c.BGFX_UNIFORM_TYPE_VEC4, 1),
+            .volume_program = volume_program,
+            .volume_rect_uniform = c.bgfx_create_uniform("u_volume", c.BGFX_UNIFORM_TYPE_VEC4, 1),
+            .volume_params_uniform = c.bgfx_create_uniform("u_volumeB", c.BGFX_UNIFORM_TYPE_VEC4, 1),
+            .volume_color_uniform = c.bgfx_create_uniform("u_volumeC", c.BGFX_UNIFORM_TYPE_VEC4, 1),
             .lowlight_program = lowlight_program,
             .lowlight_params_uniform = c.bgfx_create_uniform("u_lowlight", c.BGFX_UNIFORM_TYPE_VEC4, 1),
             .undistort_program = undistort_program,
@@ -714,6 +743,10 @@ pub const Renderer = struct {
             .lash_program = lash_program,
             .model_program = model_program,
             .model_lit_program = model_lit_program,
+            .shadow_program = shadow_program,
+            .shadow_uniform = c.bgfx_create_uniform("u_shadow", c.BGFX_UNIFORM_TYPE_VEC4, 1),
+            .light_vp_uniform = c.bgfx_create_uniform("u_lightViewProj", c.BGFX_UNIFORM_TYPE_MAT4, 1),
+            .tex_shadow = c.bgfx_create_uniform("s_shadow", c.BGFX_UNIFORM_TYPE_SAMPLER, 1),
             .model_instanced_program = model_instanced_program,
             .billboard_program = billboard_program,
             .splat_program = splat_program,
@@ -1096,6 +1129,29 @@ pub const Renderer = struct {
             c.BGFX_RENDERER_TYPE_VULKAN => loadProgram(blobs.vs_lens_pass_spirv, blobs.fs_glare_pass_spirv),
             c.BGFX_RENDERER_TYPE_OPENGLES => loadProgram(blobs.vs_lens_pass_essl, blobs.fs_glare_pass_essl),
             c.BGFX_RENDERER_TYPE_WEBGPU => loadProgram(blobs.vs_lens_pass_wgsl, blobs.fs_glare_pass_wgsl),
+            else => error.RendererUnsupported,
+        };
+    }
+
+    /// A full-screen pass program over the shared lens-pass vertex stage, by the
+    /// fragment shader's blob name, for the passes that carry one fixed program.
+    fn loadPassProgram(comptime fs_name: []const u8) !c.bgfx_program_handle_t {
+        return switch (c.bgfx_get_renderer_type()) {
+            c.BGFX_RENDERER_TYPE_METAL => loadProgram(blobs.vs_lens_pass_metal, @field(blobs, fs_name ++ "_metal")),
+            c.BGFX_RENDERER_TYPE_VULKAN => loadProgram(blobs.vs_lens_pass_spirv, @field(blobs, fs_name ++ "_spirv")),
+            c.BGFX_RENDERER_TYPE_OPENGLES => loadProgram(blobs.vs_lens_pass_essl, @field(blobs, fs_name ++ "_essl")),
+            c.BGFX_RENDERER_TYPE_WEBGPU => loadProgram(blobs.vs_lens_pass_wgsl, @field(blobs, fs_name ++ "_wgsl")),
+            else => error.RendererUnsupported,
+        };
+    }
+
+    /// The shadow-map program: the model's light-space depth into a float target.
+    fn loadShadowProgram() !c.bgfx_program_handle_t {
+        return switch (c.bgfx_get_renderer_type()) {
+            c.BGFX_RENDERER_TYPE_METAL => loadProgram(blobs.vs_shadow_metal, blobs.fs_shadow_metal),
+            c.BGFX_RENDERER_TYPE_VULKAN => loadProgram(blobs.vs_shadow_spirv, blobs.fs_shadow_spirv),
+            c.BGFX_RENDERER_TYPE_OPENGLES => loadProgram(blobs.vs_shadow_essl, blobs.fs_shadow_essl),
+            c.BGFX_RENDERER_TYPE_WEBGPU => loadProgram(blobs.vs_shadow_wgsl, blobs.fs_shadow_wgsl),
             else => error.RendererUnsupported,
         };
     }
@@ -1663,6 +1719,16 @@ pub const Renderer = struct {
         c.bgfx_destroy_uniform(r.glare_params_uniform);
         c.bgfx_destroy_program(r.vignette_program);
         c.bgfx_destroy_uniform(r.vignette_params_uniform);
+        c.bgfx_destroy_program(r.fxaa_program);
+        c.bgfx_destroy_uniform(r.fxaa_params_uniform);
+        c.bgfx_destroy_program(r.grain_program);
+        c.bgfx_destroy_uniform(r.grain_params_uniform);
+        c.bgfx_destroy_program(r.flare_program);
+        c.bgfx_destroy_uniform(r.flare_params_uniform);
+        c.bgfx_destroy_program(r.volume_program);
+        c.bgfx_destroy_uniform(r.volume_rect_uniform);
+        c.bgfx_destroy_uniform(r.volume_params_uniform);
+        c.bgfx_destroy_uniform(r.volume_color_uniform);
         c.bgfx_destroy_program(r.lowlight_program);
         c.bgfx_destroy_uniform(r.lowlight_params_uniform);
         c.bgfx_destroy_program(r.undistort_program);
@@ -1700,6 +1766,10 @@ pub const Renderer = struct {
         c.bgfx_destroy_program(r.lash_program);
         c.bgfx_destroy_program(r.model_program);
         c.bgfx_destroy_program(r.model_lit_program);
+        c.bgfx_destroy_program(r.shadow_program);
+        c.bgfx_destroy_uniform(r.shadow_uniform);
+        c.bgfx_destroy_uniform(r.light_vp_uniform);
+        c.bgfx_destroy_uniform(r.tex_shadow);
         c.bgfx_destroy_program(r.model_instanced_program);
         c.bgfx_destroy_program(r.billboard_program);
         c.bgfx_destroy_program(r.splat_program);
@@ -2708,6 +2778,54 @@ pub const Renderer = struct {
         c.bgfx_submit(view_id, r.glare_program, 0, c.BGFX_DISCARD_ALL);
     }
 
+    /// Draws one fxaa.pass node: the frame on unit 0 and u_fxaa (strength,
+    /// threshold, texel w, texel h).
+    pub fn submitFxaaPass(r: *Renderer, view_id: c.bgfx_view_id_t, input_texture: c.bgfx_texture_handle_t, strength: f32, threshold: f32, texel_w: f32, texel_h: f32) void {
+        if (!r.setupFullScreenQuad(view_id, 0, false)) return;
+        c.bgfx_set_texture(0, r.tex_color, input_texture, std.math.maxInt(u32));
+        var params = [4]f32{ strength, threshold, texel_w, texel_h };
+        c.bgfx_set_uniform(r.fxaa_params_uniform, &params, 1);
+        c.bgfx_set_state(c.BGFX_STATE_WRITE_RGB | c.BGFX_STATE_WRITE_A, 0);
+        c.bgfx_submit(view_id, r.fxaa_program, 0, c.BGFX_DISCARD_ALL);
+    }
+
+    /// Draws one grain.pass node: the frame on unit 0 and u_grain (amount, cell
+    /// size in pixels, seed, 0).
+    pub fn submitGrainPass(r: *Renderer, view_id: c.bgfx_view_id_t, input_texture: c.bgfx_texture_handle_t, amount: f32, size: f32, seed: f32) void {
+        if (!r.setupFullScreenQuad(view_id, 0, false)) return;
+        c.bgfx_set_texture(0, r.tex_color, input_texture, std.math.maxInt(u32));
+        var params = [4]f32{ amount, size, seed, 0 };
+        c.bgfx_set_uniform(r.grain_params_uniform, &params, 1);
+        c.bgfx_set_state(c.BGFX_STATE_WRITE_RGB | c.BGFX_STATE_WRITE_A, 0);
+        c.bgfx_submit(view_id, r.grain_program, 0, c.BGFX_DISCARD_ALL);
+    }
+
+    /// Draws one flare.pass node: the frame on unit 0 and u_flare (threshold,
+    /// intensity, ghost count, streak).
+    pub fn submitFlarePass(r: *Renderer, view_id: c.bgfx_view_id_t, input_texture: c.bgfx_texture_handle_t, params_in: *const [4]f32) void {
+        if (!r.setupFullScreenQuad(view_id, 0, false)) return;
+        c.bgfx_set_texture(0, r.tex_color, input_texture, std.math.maxInt(u32));
+        var params = params_in.*;
+        c.bgfx_set_uniform(r.flare_params_uniform, &params, 1);
+        c.bgfx_set_state(c.BGFX_STATE_WRITE_RGB | c.BGFX_STATE_WRITE_A, 0);
+        c.bgfx_submit(view_id, r.flare_program, 0, c.BGFX_DISCARD_ALL);
+    }
+
+    /// Draws one volume.pass node: the frame on unit 0, u_volume the rect,
+    /// u_volumeB (density, speed, time, mode) and u_volumeC the colour.
+    pub fn submitVolumePass(r: *Renderer, view_id: c.bgfx_view_id_t, input_texture: c.bgfx_texture_handle_t, rect: *const [4]f32, params_in: *const [4]f32, color: *const [4]f32) void {
+        if (!r.setupFullScreenQuad(view_id, 0, false)) return;
+        c.bgfx_set_texture(0, r.tex_color, input_texture, std.math.maxInt(u32));
+        var rect_u = rect.*;
+        var params = params_in.*;
+        var col = color.*;
+        c.bgfx_set_uniform(r.volume_rect_uniform, &rect_u, 1);
+        c.bgfx_set_uniform(r.volume_params_uniform, &params, 1);
+        c.bgfx_set_uniform(r.volume_color_uniform, &col, 1);
+        c.bgfx_set_state(c.BGFX_STATE_WRITE_RGB | c.BGFX_STATE_WRITE_A, 0);
+        c.bgfx_submit(view_id, r.volume_program, 0, c.BGFX_DISCARD_ALL);
+    }
+
     /// Draws one vignette.pass node as a full-screen pass into view_id: the frame
     /// on unit 0 and u_vignette (strength, radius, 0, 0), the one fixed
     /// vignette_program every node shares.
@@ -3397,7 +3515,9 @@ pub const Renderer = struct {
 
     /// drawSkinnedMesh through the lit program: the same content camera, plus the
     /// light and material uniforms so the skinned surface shades by its normals.
-    pub fn drawLitSkinnedMesh(r: *Renderer, mesh_view: c.bgfx_view_id_t, mesh: SkinnedMesh, model_matrix: math.Mat4, base_color: [4]f32, light: [16]f32, material: [8]f32, aspect_ratio: f32) void {
+    /// Draws a skinned mesh through the lit program; it receives the frame's
+    /// shadow map like a static lit model.
+    pub fn drawLitSkinnedMesh(r: *Renderer, mesh_view: c.bgfx_view_id_t, mesh: SkinnedMesh, model_matrix: math.Mat4, base_color: [4]f32, light: [16]f32, material: [8]f32, aspect_ratio: f32, shadow: ?ShadowBinding) void {
         const eye: math.Vec3 = .{ 0.0, 0.0, 2.0 };
         const view = math.Mat4.lookAt(eye, .{ 0.0, 0.0, 0.0 }, .{ 0.0, 1.0, 0.0 });
         const proj = r.tiledProjection(math.Mat4.perspective(math.scalar.radians(45.0), aspect_ratio, 0.1, 10.0, .zero_to_one));
@@ -3410,6 +3530,7 @@ pub const Renderer = struct {
         c.bgfx_set_uniform(r.light_uniform, &light_params, 4);
         var material_params = material;
         c.bgfx_set_uniform(r.material_uniform, &material_params, 2);
+        r.bindShadow(shadow);
         c.bgfx_set_state(c.BGFX_STATE_WRITE_RGB | c.BGFX_STATE_WRITE_A, 0);
         c.bgfx_submit(mesh_view, r.model_lit_program, 0, c.BGFX_DISCARD_ALL);
     }
@@ -3764,18 +3885,101 @@ pub const Renderer = struct {
         c.bgfx_submit(mesh_view, r.model_program, 0, c.BGFX_DISCARD_ALL);
     }
 
+    /// The light's shadow map: a float depth target the casters draw their
+    /// light-space depth into, sampled by every lit draw that follows.
+    pub const ShadowMap = struct {
+        framebuffer: c.bgfx_frame_buffer_handle_t,
+        texture: c.bgfx_texture_handle_t,
+        size: u16,
+    };
+
+    /// What a lit draw needs to read a shadow map: the map, the light's
+    /// view-projection it was drawn with, and (strength, bias, filter texel, y flip).
+    pub const ShadowBinding = struct {
+        texture: c.bgfx_texture_handle_t,
+        light_vp: math.Mat4,
+        params: [4]f32,
+    };
+
+    /// The y flip a sampled render target needs on this backend: bgfx reads a
+    /// target's rows bottom-up where the origin is bottom-left (OpenGL), top-down
+    /// elsewhere, and a shadow lookup derived from clip space has to match.
+    pub fn shadowFlipY() f32 {
+        const caps = c.bgfx_get_caps();
+        return if (caps.*.originBottomLeft) 0.5 else -0.5;
+    }
+
+    pub fn createShadowMap(size: u16) !ShadowMap {
+        const rt_flags = c.BGFX_TEXTURE_RT | c.BGFX_SAMPLER_U_CLAMP | c.BGFX_SAMPLER_V_CLAMP;
+        const color = c.bgfx_create_texture_2d(size, size, false, 1, c.BGFX_TEXTURE_FORMAT_R32F, rt_flags, null, 0);
+        if (color.idx == invalid_handle) return error.FrameBufferCreate;
+        const depth = c.bgfx_create_texture_2d(size, size, false, 1, c.BGFX_TEXTURE_FORMAT_D24, c.BGFX_TEXTURE_RT_WRITE_ONLY, null, 0);
+        if (depth.idx == invalid_handle) {
+            c.bgfx_destroy_texture(color);
+            return error.FrameBufferCreate;
+        }
+        var handles = [2]c.bgfx_texture_handle_t{ color, depth };
+        // The framebuffer owns both textures, so one destroy releases all three.
+        const framebuffer = c.bgfx_create_frame_buffer_from_handles(2, &handles, true);
+        if (framebuffer.idx == invalid_handle) {
+            c.bgfx_destroy_texture(color);
+            c.bgfx_destroy_texture(depth);
+            return error.FrameBufferCreate;
+        }
+        return .{ .framebuffer = framebuffer, .texture = color, .size = size };
+    }
+
+    pub fn destroyShadowMap(sm: ShadowMap) void {
+        c.bgfx_destroy_frame_buffer(sm.framebuffer);
+    }
+
+    /// The light's orthographic view-projection over the model volume the lit
+    /// camera frames: looking along `direction` from six units out, a six-unit
+    /// box, so every model within the lit scene's reach lands in the map.
+    pub fn lightViewProj(direction: [3]f32) math.Mat4 {
+        const raw: math.Vec3 = .{ direction[0], direction[1], direction[2] };
+        var d = math.vec.normalizeOrZero(raw);
+        if (d[0] == 0 and d[1] == 0 and d[2] == 0) d = .{ 0, 0, -1 };
+        const eye: math.Vec3 = .{ -d[0] * 6.0, -d[1] * 6.0, -d[2] * 6.0 };
+        const up: math.Vec3 = if (@abs(d[1]) > 0.95) .{ 1.0, 0.0, 0.0 } else .{ 0.0, 1.0, 0.0 };
+        const view = math.Mat4.lookAt(eye, .{ 0.0, 0.0, 0.0 }, up);
+        const proj = math.Mat4.ortho(-3.0, 3.0, -3.0, 3.0, 0.1, 12.0, .zero_to_one);
+        return proj.mul(view);
+    }
+
+    /// Points a view at the shadow map, cleared to the far plane, with the
+    /// light's view-projection; every caster of the frame submits into it.
+    pub fn beginShadowPass(view_id: c.bgfx_view_id_t, sm: ShadowMap, light_vp: math.Mat4) void {
+        c.bgfx_set_view_frame_buffer(view_id, sm.framebuffer);
+        c.bgfx_set_view_rect(view_id, 0, 0, sm.size, sm.size);
+        c.bgfx_set_view_clear(view_id, c.BGFX_CLEAR_COLOR | c.BGFX_CLEAR_DEPTH, 0xffffffff, 1.0, 0);
+        const identity = math.Mat4.identity;
+        c.bgfx_set_view_transform(view_id, &identity.cols, &light_vp.cols);
+    }
+
+    /// Draws one caster's light-space depth into the shadow view, depth-tested
+    /// so the surface nearest the light wins.
+    pub fn drawShadowCaster(r: *Renderer, view_id: c.bgfx_view_id_t, mesh: ModelMesh, model_matrix: math.Mat4) void {
+        _ = c.bgfx_set_transform(&model_matrix.cols, 1);
+        setModelVertexBuffer(mesh);
+        c.bgfx_set_index_buffer(mesh.index_buffer, 0, mesh.index_count);
+        c.bgfx_set_state(c.BGFX_STATE_WRITE_R | c.BGFX_STATE_WRITE_Z | c.BGFX_STATE_DEPTH_TEST_LESS, 0);
+        c.bgfx_submit(view_id, r.shadow_program, 0, c.BGFX_DISCARD_ALL);
+    }
+
     /// submitModel's lit twin: blits the frame, then draws a normal-carrying
     /// mesh through the directional-light program. `light` is two vec4s: the
     /// world light direction and intensity, then its color and the ambient term;
-    /// `material` is two vec4s: the emissive color and metallic, then roughness.
-    pub fn submitLitModel(r: *Renderer, blit_view: c.bgfx_view_id_t, mesh_view: c.bgfx_view_id_t, input_texture: c.bgfx_texture_handle_t, mesh: ModelMesh, model_matrix: math.Mat4, base_color: [4]f32, light: [16]f32, material: [8]f32, aspect_ratio: f32) void {
+    /// `material` is two vec4s: the emissive color and metallic, then roughness;
+    /// `shadow` binds the light's shadow map when the lens casts one.
+    pub fn submitLitModel(r: *Renderer, blit_view: c.bgfx_view_id_t, mesh_view: c.bgfx_view_id_t, input_texture: c.bgfx_texture_handle_t, mesh: ModelMesh, model_matrix: math.Mat4, base_color: [4]f32, light: [16]f32, material: [8]f32, aspect_ratio: f32, shadow: ?ShadowBinding) void {
         r.submitShaderPass(blit_view, r.passthroughProgram(), input_texture, r.default_mask_texture);
-        r.drawLitModelMesh(mesh_view, mesh, model_matrix, base_color, light, material, aspect_ratio);
+        r.drawLitModelMesh(mesh_view, mesh, model_matrix, base_color, light, material, aspect_ratio, shadow);
     }
 
     /// The mesh half of submitLitModel, without the frame blit, mirroring
     /// drawModelMesh for the multi-node fan-out.
-    pub fn drawLitModelMesh(r: *Renderer, mesh_view: c.bgfx_view_id_t, mesh: ModelMesh, model_matrix: math.Mat4, base_color: [4]f32, light: [16]f32, material: [8]f32, aspect_ratio: f32) void {
+    pub fn drawLitModelMesh(r: *Renderer, mesh_view: c.bgfx_view_id_t, mesh: ModelMesh, model_matrix: math.Mat4, base_color: [4]f32, light: [16]f32, material: [8]f32, aspect_ratio: f32, shadow: ?ShadowBinding) void {
         const eye: math.Vec3 = .{ 0.0, 0.0, 2.0 };
         const view = math.Mat4.lookAt(eye, .{ 0.0, 0.0, 0.0 }, .{ 0.0, 1.0, 0.0 });
         const proj = r.tiledProjection(math.Mat4.perspective(math.scalar.radians(45.0), aspect_ratio, 0.1, 10.0, .zero_to_one));
@@ -3788,8 +3992,27 @@ pub const Renderer = struct {
         c.bgfx_set_uniform(r.light_uniform, &light_params, 4);
         var material_params = material;
         c.bgfx_set_uniform(r.material_uniform, &material_params, 2);
+        r.bindShadow(shadow);
         c.bgfx_set_state(c.BGFX_STATE_WRITE_RGB | c.BGFX_STATE_WRITE_A, 0);
         c.bgfx_submit(mesh_view, r.model_lit_program, 0, c.BGFX_DISCARD_ALL);
+    }
+
+    /// Sets the shadow uniforms and sampler for a lit draw: the binding's map,
+    /// or a zero strength with the default mask bound so the sampler is never empty.
+    fn bindShadow(r: *Renderer, shadow: ?ShadowBinding) void {
+        if (shadow) |sb| {
+            var vp = sb.light_vp;
+            c.bgfx_set_uniform(r.light_vp_uniform, &vp.cols, 1);
+            var params = sb.params;
+            c.bgfx_set_uniform(r.shadow_uniform, &params, 1);
+            c.bgfx_set_texture(1, r.tex_shadow, sb.texture, std.math.maxInt(u32));
+        } else {
+            var identity = math.Mat4.identity;
+            c.bgfx_set_uniform(r.light_vp_uniform, &identity.cols, 1);
+            var off = [4]f32{ 0, 0, 0, 0 };
+            c.bgfx_set_uniform(r.shadow_uniform, &off, 1);
+            c.bgfx_set_texture(1, r.tex_shadow, r.default_mask_texture, std.math.maxInt(u32));
+        }
     }
 
     /// Draws mesh-mode particles: blits the frame once, then draws the shared

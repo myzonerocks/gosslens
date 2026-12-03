@@ -82,7 +82,7 @@ fn toCanonicalMono(gpa: std.mem.Allocator, samples: []const f32, frame_count: u3
 
 /// Picks the constellation peaks from canonical mono audio: one strong local peak
 /// per log band per frame, above the frame's mean magnitude. Appends to `peaks`.
-fn pickPeaks(mono: []const f32, peaks: *std.ArrayListUnmanaged(Peak), gpa: std.mem.Allocator) !void {
+fn pickPeaks(mono: []const f32, peaks: *std.ArrayList(Peak), gpa: std.mem.Allocator) !void {
     if (mono.len < fft_size) return;
     const frames = (mono.len - fft_size) / hop + 1;
     var re: [fft_size]f32 = undefined;
@@ -136,11 +136,11 @@ pub fn fingerprint(gpa: std.mem.Allocator, samples: []const f32, frame_count: u3
     const mono = try toCanonicalMono(gpa, samples, frame_count, sample_rate, channels);
     defer gpa.free(mono);
 
-    var peaks: std.ArrayListUnmanaged(Peak) = .empty;
+    var peaks: std.ArrayList(Peak) = .empty;
     defer peaks.deinit(gpa);
     try pickPeaks(mono, &peaks, gpa);
 
-    var marks: std.ArrayListUnmanaged(Landmark) = .empty;
+    var marks: std.ArrayList(Landmark) = .empty;
     errdefer marks.deinit(gpa);
     const p = peaks.items;
     for (p, 0..) |anchor, i| {
@@ -162,7 +162,7 @@ pub fn fingerprint(gpa: std.mem.Allocator, samples: []const f32, frame_count: u3
 /// votes the time offset it shares - O(Q log M) over Q query and M catalog marks.
 pub const Database = struct {
     gpa: std.mem.Allocator,
-    entries: std.ArrayListUnmanaged(Entry) = .empty,
+    entries: std.ArrayList(Entry) = .empty,
     sorted: bool = true,
 
     const Entry = struct { hash: u32, track: u32, t: u32 };

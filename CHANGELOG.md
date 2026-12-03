@@ -5,6 +5,44 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- Every landmark stream runs through a temporal filter: a one-euro low-pass per coordinate on
+  the face, hand and pose workers and on host-submitted faces, hands and bodies, a prediction
+  ahead of the tracked frame, and a hold that carries a lost subject through a dropped frame with
+  its presence decaying. `goss_session_set_tracking_filter` tunes it on every SDK, and a lens reads
+  `face.confidence`, `hands.confidence`, `body.confidence` and `face.emotion('name')`.
+
+- Audio is an input to the whole graph: eight spectrum bands as `audio.band('name')` and
+  `audio.spectrum(i)`, a `meter.2d` node painting bars, a waveform or the level, and on the
+  outgoing microphone automatic gain control (`audio.enhance` `agc`), scale-snapped pitch
+  correction and harmonic/percussive separation (`voice.transform` `tune`, `scale`, `key`,
+  `separate`).
+
+- A lens gets scenes (`scenes`, `initial_scene`, `switch_scene`, `scene.active`), a draw order
+  over its content nodes (`z_order`), live host data bound into parameters (`info_source`), a
+  virtual joystick (`interaction.joystick` feeding `input.x` and `input.y`) and a `model.gltf`
+  character `controller` with gravity and a jump event.
+
+- Four more post passes: `fxaa.pass` anti-aliasing, `grain.pass` film grain, `flare.pass` lens
+  flare and `volume.pass` smoke, fire and fog. A lens light with `shadow` set draws every lit model's
+  depth into one shadow map before the chain, and every lit model is shaded by it.
+
+- `shape.2d` draws vector paths (lines, quadratic and cubic curves, non-zero or even-odd, filled
+  and stroked) through the engine's own anti-aliased rasterizer, and `text.2d` loads any TrueType
+  font the bundle ships (`font`, `size`) through the engine's own reader.
+
+- A lens imports other lenses as `components`, each under an id prefix with its parameters mapped
+  onto the parent's, composed into one manifest when the bundle activates and validated the same
+  way.
+
+- Raw Bayer frames (`GOSS_PIXEL_BAYER_*`, four patterns at 8 or 16 bits) submit through
+  `goss_session_submit_frame_rgba_copy` and demosaic in the image adapter; `lut.pass` reads a
+  `.cube` table beside its stem.
+
+- The `gosslens` command ([docs/CLI.md](docs/CLI.md)): new, inspect, validate, pack, keygen, sign,
+  verify, preview and test, the headless authoring workflow, with a self test under `zig build ci`.
+
+- The desktop harness builds its bgfx handles field by field, which the pinned toolchain requires.
+
 - The kotlin demo app builds where it is not a developer's own machine. Android 17 numbers its
   platform with a minor version, so the package is android-37.0 and the name without it resolves
   to nothing; every machine that had not already installed the platform asked for the wrong one.

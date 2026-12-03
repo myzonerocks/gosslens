@@ -43,14 +43,14 @@ pub const Index = struct {
     dim: usize,
     opts: Options,
 
-    vectors: std.ArrayListUnmanaged(f32) = .empty,
-    nodes: std.ArrayListUnmanaged(Node) = .empty,
+    vectors: std.ArrayList(f32) = .empty,
+    nodes: std.ArrayList(Node) = .empty,
     /// Neighbour lists, one slice per node per layer, flattened: layer zero
     /// holds 2*connections and the rest hold connections.
-    links: std.ArrayListUnmanaged(u32) = .empty,
-    link_counts: std.ArrayListUnmanaged(u16) = .empty,
+    links: std.ArrayList(u32) = .empty,
+    link_counts: std.ArrayList(u16) = .empty,
     /// Where each node's layer-zero links begin; the upper layers follow.
-    link_offsets: std.ArrayListUnmanaged(usize) = .empty,
+    link_offsets: std.ArrayList(usize) = .empty,
 
     entry: ?u32 = null,
     top_layer: u8 = 0,
@@ -58,10 +58,10 @@ pub const Index = struct {
     prng: std.Random.DefaultPrng,
 
     /// Scratch the search reuses, so a query after the first allocates nothing.
-    visited: std.ArrayListUnmanaged(u32) = .empty,
+    visited: std.ArrayList(u32) = .empty,
     visited_epoch: u32 = 0,
-    candidates: std.ArrayListUnmanaged(Match) = .empty,
-    results: std.ArrayListUnmanaged(Match) = .empty,
+    candidates: std.ArrayList(Match) = .empty,
+    results: std.ArrayList(Match) = .empty,
 
     pub fn init(gpa: std.mem.Allocator, dim: usize, opts: Options) Error!Index {
         if (dim == 0) return error.DimensionMismatch;

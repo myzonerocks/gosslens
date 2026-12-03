@@ -6,6 +6,9 @@
 //! stopping at the first one, so a lens author sees every problem at once.
 
 const std = @import("std");
+
+/// Lens composition: components spliced into a parent before this parser reads it.
+pub const component = @import("component.zig");
 const material = @import("material");
 
 /// The highest tracked-face count a face_index binding may name, mirroring the
@@ -46,6 +49,9 @@ pub const Parameter = struct {
     default: ParamValue,
     min: f32 = 0,
     max: f32 = 0,
+    /// A host info key (goss_session_set_info) whose latest numeric value is
+    /// written into this parameter each tick, so live data drives any effect.
+    info_source: []const u8 = "",
 };
 
 pub const ParamBinding = union(enum) {
@@ -334,6 +340,49 @@ pub const VignetteField = struct {
     /// inside which the frame is untouched) out to the corner.
     strength: f32 = 0.5,
     radius: f32 = 0.5,
+};
+
+/// An fxaa.pass node's anti-aliasing: `strength` (0..1) how far an edge pixel
+/// blends toward its neighbours along the edge, `threshold` the luma contrast
+/// below which a pixel is left alone.
+pub const FxaaField = struct {
+    strength: f32 = 1,
+    threshold: f32 = 0.0625,
+};
+
+/// A grain.pass node's film grain: `amount` (0..1), the grain `size` in pixels
+/// (1..8), the hash `seed`, and whether the grain changes every frame.
+pub const GrainField = struct {
+    amount: f32 = 0.1,
+    size: f32 = 2,
+    seed: f32 = 1,
+    animated: bool = true,
+};
+
+/// A flare.pass node's lens flare: the luma `threshold` a spot must pass, the
+/// `intensity` of the ghosts, how many `ghosts` (0..6) mirror through the
+/// centre, and the `streak` strength of the horizontal smear.
+pub const FlareField = struct {
+    threshold: f32 = 0.8,
+    intensity: f32 = 0.6,
+    ghosts: f32 = 4,
+    streak: f32 = 0.5,
+};
+
+pub const VolumeMode = enum(u8) { smoke, fire, fog };
+
+/// A volume.pass node's procedural volume inside a rect: the `mode`, the rect
+/// in normalized frame coordinates, the `density` (0..1), the drift `speed`,
+/// and the `color` smoke and fog take.
+pub const VolumeField = struct {
+    mode: VolumeMode = .smoke,
+    x: f32 = 0,
+    y: f32 = 0,
+    w: f32 = 1,
+    h: f32 = 1,
+    density: f32 = 0.8,
+    speed: f32 = 0.3,
+    color: [3]f32 = .{ 0.8, 0.8, 0.8 },
 };
 
 pub const LowLightField = struct {
@@ -807,6 +856,9 @@ pub const Interaction = struct {
     drag: bool = false,
     pinch: bool = false,
     rotate: bool = false,
+    /// A virtual joystick: a drag that starts on the sprite reads as a 2D axis
+    /// (input.x, input.y in -1..1) from the sprite's centre, back to zero on release.
+    joystick: bool = false,
     tap_event: []const u8 = "",
     slider_param: []const u8 = "",
     slider_vertical: bool = false,
@@ -816,7 +868,7 @@ pub const Interaction = struct {
     carousel_count: u32 = 0,
 
     pub fn any(self: Interaction) bool {
-        return self.drag or self.pinch or self.rotate or self.tap_event.len > 0 or
+        return self.drag or self.pinch or self.rotate or self.joystick or self.tap_event.len > 0 or
             self.slider_param.len > 0 or self.carousel_param.len > 0;
     }
 };
@@ -954,7 +1006,80 @@ pub const TextField = struct {
     /// The duration a "countdown" content_source counts down from, in seconds;
     /// the text formats the remaining time off the lens clock.
     countdown_seconds: f32 = 0,
+    /// A TrueType font the bundle ships as assets/<font>.ttf, rasterized at
+    /// `size` pixels per em; empty draws the built-in bitmap font.
+    font: []const u8 = "",
+    size: f32 = 48,
 };
+
+pub const PathOp = enum(u8) { move, line, quad, cubic, close };
+
+/// One command of a shape.2d path, absolute coordinates in the node's unit
+/// square (0..1, origin top-left): move and line use p[0..2], quad p[0..4]
+/// (control then end), cubic p[0..6] (two controls then end), close none.
+pub const PathCmd = struct {
+    op: PathOp,
+    p: [6]f32 = @splat(0),
+};
+
+pub const max_path_cmds = 4096;
+
+/// A shape.2d node's vector drawing: a path in the unit square filled with
+/// `fill` (rgba 0..1) by `even_odd` or non-zero winding, stroked `stroke_width`
+/// (in unit-square units) wide in `stroke`, rasterized once at `resolution`
+/// pixels on its longest side and drawn at the sprite rect.
+pub const ShapeField = struct {
+    path: []const PathCmd = &.{},
+    fill: [4]f32 = .{ 1, 1, 1, 1 },
+    stroke: [4]f32 = .{ 0, 0, 0, 0 },
+    stroke_width: f32 = 0,
+    even_odd: bool = false,
+    resolution: u32 = 256,
+    x: f32 = 0,
+    y: f32 = 0,
+    w: f32 = 1,
+    h: f32 = 1,
+    opacity: f32 = 1,
+    opacity_param: []const u8 = "",
+    rotation: f32 = 0,
+    rotation_param: []const u8 = "",
+};
+
+/// Parses a path string of absolute commands, `M x y`, `L x y`, `Q cx cy x y`,
+/// `C c1x c1y c2x c2y x y` and `Z`, separated by spaces or commas; a number
+/// out of -4..5 or a malformed command fails the whole path.
+fn parsePath(arena: std.mem.Allocator, source: []const u8) ?[]const PathCmd {
+    var out: std.ArrayList(PathCmd) = .empty;
+    var it = std.mem.tokenizeAny(u8, source, " ,\t\n\r");
+    while (it.next()) |tok| {
+        if (tok.len != 1) return null;
+        const op: PathOp = switch (tok[0]) {
+            'M' => .move,
+            'L' => .line,
+            'Q' => .quad,
+            'C' => .cubic,
+            'Z' => .close,
+            else => return null,
+        };
+        const argc: usize = switch (op) {
+            .move, .line => 2,
+            .quad => 4,
+            .cubic => 6,
+            .close => 0,
+        };
+        var cmd: PathCmd = .{ .op = op };
+        for (0..argc) |i| {
+            const num = it.next() orelse return null;
+            const v = std.fmt.parseFloat(f32, num) catch return null;
+            if (!(v >= -4 and v <= 5)) return null;
+            cmd.p[i] = v;
+        }
+        if (out.items.len >= max_path_cmds) return null;
+        out.append(arena, cmd) catch return null;
+    }
+    if (out.items.len == 0) return null;
+    return out.toOwnedSlice(arena) catch null;
+}
 
 pub const VideoField = struct {
     /// A video.texture node's clip, decoded off the platform's hardware
@@ -1049,6 +1174,28 @@ pub const ModelControl = struct {
         return self.orbit or self.dolly or self.roll;
     }
 };
+
+/// A model.gltf character controller: the joystick axis (input.x, input.y)
+/// moves the model at `speed` units a second in its own x and z, gravity pulls
+/// it toward `floor`, a host or lens event named `jump_event` launches it at
+/// `jump_speed`, and `bounds` keeps it within that distance of its rest point.
+pub const ControllerField = struct {
+    speed: f32 = 1,
+    gravity: f32 = 9.8,
+    jump_speed: f32 = 3,
+    jump_event: []const u8 = "",
+    floor: f32 = 0,
+    bounds: f32 = 5,
+};
+
+/// A named set of node ids a switch_scene action shows together, hiding the
+/// nodes of every other scene, so a lens flips between whole arrangements.
+pub const Scene = struct {
+    name: []const u8,
+    nodes: []const []const u8,
+};
+
+pub const max_scenes = 32;
 
 /// One node of a logic.graph, stored raw for the runtime to compile. op is the
 /// operation name; a, b and c are either a wired input (a_ref names an earlier
@@ -1250,6 +1397,9 @@ pub const AudioEnhanceField = struct {
     /// so the reverberant tail thins. Zero leaves it off.
     dereverb: f32 = 0,
     dereverb_ms: f32 = 30,
+    /// Automatic gain control: the level (0..1 rms) the outgoing mic is held
+    /// at, a quiet speaker lifted and a loud one eased down. Zero leaves it off.
+    agc: f32 = 0,
 };
 
 /// A voice.transform node's real-time voice change in the output mix: `pitch`
@@ -1260,6 +1410,35 @@ pub const VoiceTransformField = struct {
     pitch: f32 = 1,
     formant: f32 = 1,
     robot: f32 = 0,
+    /// Pitch correction: `tune` (0..1) is how far the detected note is pulled to
+    /// the nearest note of `scale` (0 chromatic, 1 major, 2 minor) rooted at
+    /// `key` (0 C to 11 B). Zero leaves the pitch where it is.
+    tune: f32 = 0,
+    scale: u8 = 0,
+    key: u8 = 0,
+    /// Source separation: `separate` keeps the harmonic (1) or percussive (2) part
+    /// of the mic, by `separate_strength` (0..1); 0 is off.
+    separate: u8 = 0,
+    separate_strength: f32 = 1,
+};
+
+pub const MeterMode = enum(u8) { bars, wave, level };
+
+/// A meter.2d node draws the engine's audio analysis over the frame like a
+/// sprite: spectrum bars, a waveform, or one level bar, in its color at its rect.
+pub const MeterField = struct {
+    mode: MeterMode = .bars,
+    x: f32 = 0.05,
+    y: f32 = 0.8,
+    w: f32 = 0.9,
+    h: f32 = 0.15,
+    opacity: f32 = 1.0,
+    r: u8 = 255,
+    g: u8 = 255,
+    b: u8 = 255,
+    /// How many bars a bars meter draws (1..64), resampled over the spectrum.
+    bars: u32 = 8,
+    opacity_param: []const u8 = "",
 };
 
 /// Which range an ml.infer input plane is written in. It was a boolean that could say
@@ -1401,6 +1580,10 @@ pub const Node = struct {
     glare: ?GlareField = null,
     /// Set only on a vignette.pass node: its radial luma-gain.
     vignette: ?VignetteField = null,
+    fxaa: ?FxaaField = null,
+    grain: ?GrainField = null,
+    flare: ?FlareField = null,
+    volume_fx: ?VolumeField = null,
     /// Set only on a lowlight.pass node: its shadow lift and denoise.
     lowlight: ?LowLightField = null,
     /// Set only on an undistort.pass node: its correction strength.
@@ -1485,6 +1668,12 @@ pub const Node = struct {
     /// Set only on a text.2d node: the string, rect, opacity, and color it
     /// draws.
     text: ?TextField = null,
+    meter: ?MeterField = null,
+    shape: ?ShapeField = null,
+    controller: ?ControllerField = null,
+    /// Draw order among the content nodes: a higher z draws later, over a lower
+    /// one, whatever the node order; the image passes keep their data-flow order.
+    z_order: i32 = 0,
     /// Set only on a video.texture node: the clip source, rect, opacity, and
     /// playback rate it decodes and draws at.
     video: ?VideoField = null,
@@ -1513,6 +1702,8 @@ pub const ActionKind = enum {
     set_counter,
     /// Device haptic: target names the style, to is the 0..1 intensity.
     haptic,
+    /// Shows the scene named by target and hides every other scene's nodes.
+    switch_scene,
 };
 
 pub const Curve = enum { linear, ease_in_quad, ease_out_quad, ease_in_out_quad, ease_in_out_cubic, ease_in_out_sine, spring };
@@ -1620,6 +1811,15 @@ pub const Light = struct {
     ambient: f32 = 0.1,
     sky: [3]f32 = .{ 1, 1, 1 },
     ground: [3]f32 = .{ 1, 1, 1 },
+    /// Shadow mapping from the light: `shadow` turns it on, `shadow_size` is
+    /// the depth map's side in texels, `shadow_bias` the depth slack that keeps
+    /// a surface from shadowing itself, `shadow_softness` the filter radius in
+    /// texels, and `shadow_strength` how dark a shadowed surface's light goes.
+    shadow: bool = false,
+    shadow_size: u32 = 1024,
+    shadow_bias: f32 = 0.004,
+    shadow_softness: f32 = 1,
+    shadow_strength: f32 = 1,
 };
 
 /// A model.gltf node's navigation path: the model walks its waypoints in order
@@ -1645,6 +1845,10 @@ pub const Manifest = struct {
     volume: ?Volume = null,
     region2d: ?Region2d = null,
     gestures: []const GestureDef = &.{},
+    /// Named node groups a switch_scene action flips between, and the one shown
+    /// at activation (empty shows every node, the way a lens with no scenes does).
+    scenes: []const Scene = &.{},
+    initial_scene: []const u8 = "",
     /// Opt-in high-dynamic-range compositing: the color chain's intermediate
     /// targets carry half-float precision (16F where the backend renders it,
     /// 8-bit otherwise) and grade passes keep values above 1.0 through the
@@ -1722,6 +1926,17 @@ fn jsonDepth(value: std.json.Value) usize {
         },
         else => 0,
     };
+}
+
+/// Four numbers into `out`, each clamped to 0..1; false unless the value is an
+/// array of exactly four numbers.
+fn readVec4Clamped(value: std.json.Value, out: *[4]f32) bool {
+    if (value != .array or value.array.items.len != 4) return false;
+    for (value.array.items, 0..) |item, i| {
+        const n = numberOf(item) orelse return false;
+        out[i] = std.math.clamp(@as(f32, @floatCast(n)), 0, 1);
+    }
+    return true;
 }
 
 fn readVec3(value: std.json.Value, out: *[3]f32) bool {
@@ -2111,12 +2326,20 @@ fn parseParameters(arena: std.mem.Allocator, diags: *Diagnostics, path: *PathSta
             }
         }
 
+        var info_source: []const u8 = "";
+        if (getField(object, "info_source")) |v| {
+            const info_mark = path.push("info_source");
+            if (try expectString(diags, path, v)) |src| info_source = try arena.dupe(u8, src);
+            path.pop(info_mark);
+        }
+
         try out.append(arena, .{
             .name = try arena.dupe(u8, name),
             .type = param_type,
             .default = default,
             .min = min,
             .max = max,
+            .info_source = info_source,
         });
     }
     return try out.toOwnedSlice(arena);
@@ -2514,6 +2737,103 @@ fn parseNodes(arena: std.mem.Allocator, diags: *Diagnostics, path: *PathStack, a
                 vignette_field = field;
             }
             path.pop(vmark);
+        }
+        var fxaa_field: ?FxaaField = null;
+        if (getField(object, "fxaa")) |fv| {
+            const fmark = path.push("fxaa");
+            if (!std.mem.eql(u8, node_type, "fxaa.pass")) {
+                try diags.add(path.slice(), "fxaa is an fxaa.pass field, found it on '{s}'", .{node_type});
+            } else if (fv != .object) {
+                try diags.add(path.slice(), "fxaa must be an object", .{});
+            } else {
+                var field: FxaaField = .{};
+                try rejectUnknownKeys(diags, path, "fxaa", fv.object, &.{ "strength", "threshold" });
+                if (getField(fv.object, "strength")) |v| field.strength = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.strength)), 0, 1);
+                if (getField(fv.object, "threshold")) |v| field.threshold = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.threshold)), 0.01, 0.5);
+                fxaa_field = field;
+            }
+            path.pop(fmark);
+        } else if (std.mem.eql(u8, node_type, "fxaa.pass")) {
+            fxaa_field = .{};
+        }
+        var grain_field: ?GrainField = null;
+        if (getField(object, "grain")) |gv2| {
+            const gmark = path.push("grain");
+            if (!std.mem.eql(u8, node_type, "grain.pass")) {
+                try diags.add(path.slice(), "grain is a grain.pass field, found it on '{s}'", .{node_type});
+            } else if (gv2 != .object) {
+                try diags.add(path.slice(), "grain must be an object", .{});
+            } else {
+                var field: GrainField = .{};
+                try rejectUnknownKeys(diags, path, "grain", gv2.object, &.{ "amount", "animated", "seed", "size" });
+                if (getField(gv2.object, "amount")) |v| field.amount = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.amount)), 0, 1);
+                if (getField(gv2.object, "size")) |v| field.size = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.size)), 1, 8);
+                if (getField(gv2.object, "seed")) |v| field.seed = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.seed)), 0, 1e6);
+                if (getField(gv2.object, "animated")) |v| {
+                    if (v == .bool) field.animated = v.bool else try diags.add(path.slice(), "grain animated must be a boolean", .{});
+                }
+                grain_field = field;
+            }
+            path.pop(gmark);
+        } else if (std.mem.eql(u8, node_type, "grain.pass")) {
+            grain_field = .{};
+        }
+        var flare_field: ?FlareField = null;
+        if (getField(object, "flare")) |flv| {
+            const fmark = path.push("flare");
+            if (!std.mem.eql(u8, node_type, "flare.pass")) {
+                try diags.add(path.slice(), "flare is a flare.pass field, found it on '{s}'", .{node_type});
+            } else if (flv != .object) {
+                try diags.add(path.slice(), "flare must be an object", .{});
+            } else {
+                var field: FlareField = .{};
+                try rejectUnknownKeys(diags, path, "flare", flv.object, &.{ "ghosts", "intensity", "streak", "threshold" });
+                if (getField(flv.object, "threshold")) |v| field.threshold = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.threshold)), 0, 1);
+                if (getField(flv.object, "intensity")) |v| field.intensity = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.intensity)), 0, 4);
+                if (getField(flv.object, "ghosts")) |v| field.ghosts = @trunc(std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.ghosts)), 0, 6));
+                if (getField(flv.object, "streak")) |v| field.streak = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.streak)), 0, 1);
+                flare_field = field;
+            }
+            path.pop(fmark);
+        } else if (std.mem.eql(u8, node_type, "flare.pass")) {
+            flare_field = .{};
+        }
+        var volume_fx_field: ?VolumeField = null;
+        if (getField(object, "volume")) |vfv| {
+            const vmark2 = path.push("volume");
+            if (!std.mem.eql(u8, node_type, "volume.pass")) {
+                try diags.add(path.slice(), "volume is a volume.pass field, found it on '{s}'", .{node_type});
+            } else if (vfv != .object) {
+                try diags.add(path.slice(), "volume must be an object", .{});
+            } else {
+                var field: VolumeField = .{};
+                try rejectUnknownKeys(diags, path, "volume", vfv.object, &.{ "color", "density", "h", "mode", "speed", "w", "x", "y" });
+                if (getField(vfv.object, "mode")) |v| {
+                    if (try expectString(diags, path, v)) |name| {
+                        if (std.mem.eql(u8, name, "smoke")) {
+                            field.mode = .smoke;
+                        } else if (std.mem.eql(u8, name, "fire")) {
+                            field.mode = .fire;
+                        } else if (std.mem.eql(u8, name, "fog")) {
+                            field.mode = .fog;
+                        } else try diags.add(path.slice(), "volume mode must be smoke, fire, or fog", .{});
+                    }
+                }
+                if (getField(vfv.object, "x")) |v| field.x = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.x)), 0, 1);
+                if (getField(vfv.object, "y")) |v| field.y = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.y)), 0, 1);
+                if (getField(vfv.object, "w")) |v| field.w = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.w)), 0.01, 1);
+                if (getField(vfv.object, "h")) |v| field.h = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.h)), 0.01, 1);
+                if (getField(vfv.object, "density")) |v| field.density = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.density)), 0, 1);
+                if (getField(vfv.object, "speed")) |v| field.speed = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.speed)), 0, 10);
+                if (getField(vfv.object, "color")) |cv2| {
+                    if (!readVec3(cv2, &field.color)) try diags.add(path.slice(), "volume color must be three numbers", .{});
+                    for (&field.color) |*ch| ch.* = std.math.clamp(ch.*, 0, 1);
+                }
+                volume_fx_field = field;
+            }
+            path.pop(vmark2);
+        } else if (std.mem.eql(u8, node_type, "volume.pass")) {
+            volume_fx_field = .{};
         }
         var lowlight_field: ?LowLightField = null;
         if (getField(object, "lowlight")) |lv| {
@@ -3339,7 +3659,7 @@ fn parseNodes(arena: std.mem.Allocator, diags: *Diagnostics, path: *PathStack, a
                     if (iv == .object) {
                         var it: Interaction = .{};
                         try rejectUnknownKeys(diags, path, "sprite interaction", iv.object, &.{
-                            "drag",            "pinch",      "rotate",     "tap_event",      "slider_param",
+                            "drag",            "joystick",   "pinch",      "rotate",         "tap_event",      "slider_param",
                             "slider_vertical", "slider_min", "slider_max", "carousel_param", "carousel_count",
                         });
                         if (getField(iv.object, "drag")) |b| {
@@ -3350,6 +3670,9 @@ fn parseNodes(arena: std.mem.Allocator, diags: *Diagnostics, path: *PathStack, a
                         }
                         if (getField(iv.object, "rotate")) |b| {
                             if (try expectBool(diags, path, "sprite interaction", "rotate", b)) |v| it.rotate = v;
+                        }
+                        if (getField(iv.object, "joystick")) |b| {
+                            if (try expectBool(diags, path, "sprite interaction", "joystick", b)) |v| it.joystick = v;
                         }
                         if (getField(iv.object, "tap_event")) |v| {
                             if (try expectString(diags, path, v)) |s| it.tap_event = try arena.dupe(u8, s);
@@ -3445,6 +3768,10 @@ fn parseNodes(arena: std.mem.Allocator, diags: *Diagnostics, path: *PathStack, a
                         field.anchor_face = @intCast(v.integer);
                     } else try diags.add(path.slice(), "text anchor_face must be a face landmark index 0..{d}", .{face_landmark_count - 1});
                 }
+                if (getField(tv.object, "font")) |v| {
+                    if (try expectString(diags, path, v)) |s| field.font = try arena.dupe(u8, s);
+                }
+                if (getField(tv.object, "size")) |v| field.size = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.size)), 6, 512);
                 if (getField(tv.object, "content_source")) |v| {
                     if (try expectString(diags, path, v)) |s| field.content_source = try arena.dupe(u8, s);
                 }
@@ -3454,6 +3781,89 @@ fn parseNodes(arena: std.mem.Allocator, diags: *Diagnostics, path: *PathStack, a
             path.pop(tmark);
         } else if (std.mem.eql(u8, node_type, "text.2d")) {
             try diags.add(path.slice(), "a text.2d node needs a text block", .{});
+        }
+        var shape_field: ?ShapeField = null;
+        if (getField(object, "shape")) |shv| {
+            const smark = path.push("shape");
+            if (!std.mem.eql(u8, node_type, "shape.2d")) {
+                try diags.add(path.slice(), "shape is a shape.2d field, found it on '{s}'", .{node_type});
+            } else if (shv != .object) {
+                try diags.add(path.slice(), "shape must be an object", .{});
+            } else {
+                var field: ShapeField = .{};
+                try rejectUnknownKeys(diags, path, "shape", shv.object, &.{ "even_odd", "fill", "h", "opacity", "opacity_param", "path", "resolution", "rotation", "rotation_param", "stroke", "stroke_width", "w", "x", "y" });
+                if (getField(shv.object, "path")) |v| {
+                    if (try expectString(diags, path, v)) |src| {
+                        if (parsePath(arena, src)) |cmds| field.path = cmds else try diags.add(path.slice(), "shape path must be absolute M, L, Q, C and Z commands with numbers in -4..5", .{});
+                    }
+                } else try diags.add(path.slice(), "a shape.2d node needs a path", .{});
+                if (getField(shv.object, "fill")) |v| {
+                    if (!readVec4Clamped(v, &field.fill)) try diags.add(path.slice(), "shape fill must be four numbers 0..1", .{});
+                }
+                if (getField(shv.object, "stroke")) |v| {
+                    if (!readVec4Clamped(v, &field.stroke)) try diags.add(path.slice(), "shape stroke must be four numbers 0..1", .{});
+                }
+                if (getField(shv.object, "stroke_width")) |v| field.stroke_width = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.stroke_width)), 0, 0.5);
+                if (getField(shv.object, "even_odd")) |v| {
+                    if (v == .bool) field.even_odd = v.bool else try diags.add(path.slice(), "shape even_odd must be a boolean", .{});
+                }
+                if (getField(shv.object, "resolution")) |v| field.resolution = @intFromFloat(std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse 256)), 16, 1024));
+                if (getField(shv.object, "x")) |v| field.x = @floatCast(numberOf(v) orelse field.x);
+                if (getField(shv.object, "y")) |v| field.y = @floatCast(numberOf(v) orelse field.y);
+                if (getField(shv.object, "w")) |v| field.w = @floatCast(numberOf(v) orelse field.w);
+                if (getField(shv.object, "h")) |v| field.h = @floatCast(numberOf(v) orelse field.h);
+                if (getField(shv.object, "opacity")) |v| field.opacity = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.opacity)), 0, 1);
+                if (getField(shv.object, "rotation")) |v| field.rotation = @floatCast(numberOf(v) orelse field.rotation);
+                if (getField(shv.object, "opacity_param")) |v| {
+                    if (try expectString(diags, path, v)) |s| field.opacity_param = try arena.dupe(u8, s);
+                }
+                if (getField(shv.object, "rotation_param")) |v| {
+                    if (try expectString(diags, path, v)) |s| field.rotation_param = try arena.dupe(u8, s);
+                }
+                shape_field = field;
+            }
+            path.pop(smark);
+        } else if (std.mem.eql(u8, node_type, "shape.2d")) {
+            try diags.add(path.slice(), "a shape.2d node needs a shape block", .{});
+        }
+        var meter_field: ?MeterField = null;
+        if (getField(object, "meter")) |mv| {
+            const mmark = path.push("meter");
+            if (!std.mem.eql(u8, node_type, "meter.2d")) {
+                try diags.add(path.slice(), "meter is a meter.2d field, found it on '{s}'", .{node_type});
+            } else if (mv != .object) {
+                try diags.add(path.slice(), "meter must be an object", .{});
+            } else {
+                var field: MeterField = .{};
+                try rejectUnknownKeys(diags, path, "meter", mv.object, &.{ "b", "bars", "g", "h", "mode", "opacity", "opacity_param", "r", "w", "x", "y" });
+                if (getField(mv.object, "mode")) |v| {
+                    if (try expectString(diags, path, v)) |name| {
+                        if (std.mem.eql(u8, name, "bars")) {
+                            field.mode = .bars;
+                        } else if (std.mem.eql(u8, name, "wave")) {
+                            field.mode = .wave;
+                        } else if (std.mem.eql(u8, name, "level")) {
+                            field.mode = .level;
+                        } else try diags.add(path.slice(), "meter mode must be bars, wave, or level", .{});
+                    }
+                }
+                if (getField(mv.object, "x")) |v| field.x = @floatCast(numberOf(v) orelse field.x);
+                if (getField(mv.object, "y")) |v| field.y = @floatCast(numberOf(v) orelse field.y);
+                if (getField(mv.object, "w")) |v| field.w = @floatCast(numberOf(v) orelse field.w);
+                if (getField(mv.object, "h")) |v| field.h = @floatCast(numberOf(v) orelse field.h);
+                if (getField(mv.object, "opacity")) |v| field.opacity = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.opacity)), 0.0, 1.0);
+                if (getField(mv.object, "r")) |v| field.r = @intFromFloat(std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse 255)), 0, 255));
+                if (getField(mv.object, "g")) |v| field.g = @intFromFloat(std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse 255)), 0, 255));
+                if (getField(mv.object, "b")) |v| field.b = @intFromFloat(std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse 255)), 0, 255));
+                if (getField(mv.object, "bars")) |v| field.bars = @intFromFloat(std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse 8)), 1, 64));
+                if (getField(mv.object, "opacity_param")) |v| {
+                    if (try expectString(diags, path, v)) |s| field.opacity_param = try arena.dupe(u8, s);
+                }
+                meter_field = field;
+            }
+            path.pop(mmark);
+        } else if (std.mem.eql(u8, node_type, "meter.2d")) {
+            try diags.add(path.slice(), "a meter.2d node needs a meter block", .{});
         }
         var video_field: ?VideoField = null;
         if (getField(object, "video")) |vv| {
@@ -3885,6 +4295,35 @@ fn parseNodes(arena: std.mem.Allocator, diags: *Diagnostics, path: *PathStack, a
                 optional = ov.bool;
             } else try diags.add(path.slice(), "optional must be a boolean", .{});
         }
+        var z_order: i32 = 0;
+        if (getField(object, "z_order")) |zv| {
+            const z = numberOf(zv) orelse std.math.nan(f64);
+            if (z >= -1000 and z <= 1000 and z == @trunc(z)) {
+                z_order = @intFromFloat(z);
+            } else try diags.add(path.slice(), "z_order must be a whole number from -1000 to 1000", .{});
+        }
+        var controller_field: ?ControllerField = null;
+        if (getField(object, "controller")) |cv| {
+            const cmark = path.push("controller");
+            if (!std.mem.eql(u8, node_type, "model.gltf")) {
+                try diags.add(path.slice(), "controller is a model.gltf field, found it on '{s}'", .{node_type});
+            } else if (cv != .object) {
+                try diags.add(path.slice(), "controller must be an object", .{});
+            } else {
+                var field: ControllerField = .{};
+                try rejectUnknownKeys(diags, path, "controller", cv.object, &.{ "bounds", "floor", "gravity", "jump_event", "jump_speed", "speed" });
+                if (getField(cv.object, "speed")) |v| field.speed = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.speed)), 0, 100);
+                if (getField(cv.object, "gravity")) |v| field.gravity = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.gravity)), 0, 1000);
+                if (getField(cv.object, "jump_speed")) |v| field.jump_speed = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.jump_speed)), 0, 100);
+                if (getField(cv.object, "floor")) |v| field.floor = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.floor)), -1000, 1000);
+                if (getField(cv.object, "bounds")) |v| field.bounds = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.bounds)), 0, 1000);
+                if (getField(cv.object, "jump_event")) |v| {
+                    if (try expectString(diags, path, v)) |s| field.jump_event = try arena.dupe(u8, s);
+                }
+                controller_field = field;
+            }
+            path.pop(cmark);
+        }
         var talk = false;
         if (getField(object, "talk")) |tv| {
             if (!std.mem.eql(u8, node_type, "model.gltf")) {
@@ -3964,7 +4403,8 @@ fn parseNodes(arena: std.mem.Allocator, diags: *Diagnostics, path: *PathStack, a
             var field: AudioEnhanceField = .{};
             if (getField(object, "enhance")) |ev| {
                 if (ev == .object) {
-                    try rejectUnknownKeys(diags, path, "enhance", ev.object, &.{ "dereverb", "dereverb_ms", "echo", "echo_ms", "strength" });
+                    try rejectUnknownKeys(diags, path, "enhance", ev.object, &.{ "agc", "dereverb", "dereverb_ms", "echo", "echo_ms", "strength" });
+                    if (getField(ev.object, "agc")) |v| field.agc = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.agc)), 0, 1);
                     if (getField(ev.object, "strength")) |v| field.strength = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.strength)), 0, 1);
                     if (getField(ev.object, "echo")) |v| field.echo = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.echo)), 0, 1);
                     if (getField(ev.object, "echo_ms")) |v| field.echo_ms = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.echo_ms)), 5, 60);
@@ -3979,7 +4419,32 @@ fn parseNodes(arena: std.mem.Allocator, diags: *Diagnostics, path: *PathStack, a
             var field: VoiceTransformField = .{};
             if (getField(object, "voice")) |vv| {
                 if (vv == .object) {
-                    try rejectUnknownKeys(diags, path, "voice", vv.object, &.{ "formant", "pitch", "robot" });
+                    try rejectUnknownKeys(diags, path, "voice", vv.object, &.{ "formant", "key", "pitch", "robot", "scale", "separate", "separate_strength", "tune" });
+                    if (getField(vv.object, "tune")) |v| field.tune = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.tune)), 0, 1);
+                    if (getField(vv.object, "key")) |v| field.key = @intFromFloat(std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse 0)), 0, 11));
+                    if (getField(vv.object, "scale")) |v| {
+                        if (try expectString(diags, path, v)) |name| {
+                            if (std.mem.eql(u8, name, "chromatic")) {
+                                field.scale = 0;
+                            } else if (std.mem.eql(u8, name, "major")) {
+                                field.scale = 1;
+                            } else if (std.mem.eql(u8, name, "minor")) {
+                                field.scale = 2;
+                            } else try diags.add(path.slice(), "voice scale must be chromatic, major, or minor", .{});
+                        }
+                    }
+                    if (getField(vv.object, "separate")) |v| {
+                        if (try expectString(diags, path, v)) |name| {
+                            if (std.mem.eql(u8, name, "off")) {
+                                field.separate = 0;
+                            } else if (std.mem.eql(u8, name, "harmonic")) {
+                                field.separate = 1;
+                            } else if (std.mem.eql(u8, name, "percussive")) {
+                                field.separate = 2;
+                            } else try diags.add(path.slice(), "voice separate must be off, harmonic, or percussive", .{});
+                        }
+                    }
+                    if (getField(vv.object, "separate_strength")) |v| field.separate_strength = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.separate_strength)), 0, 1);
                     if (getField(vv.object, "pitch")) |v| field.pitch = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.pitch)), 0.5, 2);
                     if (getField(vv.object, "formant")) |v| field.formant = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.formant)), 0.5, 2);
                     if (getField(vv.object, "robot")) |v| field.robot = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.robot)), 0, 2000);
@@ -4135,6 +4600,10 @@ fn parseNodes(arena: std.mem.Allocator, diags: *Diagnostics, path: *PathStack, a
             .relight = relight_field,
             .glare = glare_field,
             .vignette = vignette_field,
+            .fxaa = fxaa_field,
+            .grain = grain_field,
+            .flare = flare_field,
+            .volume_fx = volume_fx_field,
             .lowlight = lowlight_field,
             .undistort = undistort_field,
             .awb = awb_field,
@@ -4171,6 +4640,10 @@ fn parseNodes(arena: std.mem.Allocator, diags: *Diagnostics, path: *PathStack, a
             .layout = layout_field,
             .sprite = sprite_field,
             .text = text_field,
+            .meter = meter_field,
+            .shape = shape_field,
+            .controller = controller_field,
+            .z_order = z_order,
             .video = video_field,
             .script = script_source,
             .script_file = script_file,
@@ -4866,6 +5339,11 @@ pub fn parse(gpa: std.mem.Allocator, diags: *Diagnostics, source: []const u8) er
     }
     {
         const mark = path.push("nodes");
+        if (getField(root, "components") != null) {
+            const cmark = path.push("components");
+            try diags.add(path.slice(), "components resolve only when the lens activates from a bundle directory, which composes them first", .{});
+            path.pop(cmark);
+        }
         if (try expectArray(diags, &path, getField(root, "nodes"))) |array| {
             manifest.nodes = try parseNodes(arena, diags, &path, array) orelse &.{};
         }
@@ -4898,6 +5376,13 @@ pub fn parse(gpa: std.mem.Allocator, diags: *Diagnostics, source: []const u8) er
                 if (!readVec3(col, &light.color)) try diags.add(path.slice(), "light color must be three numbers", .{});
             }
             if (getField(lv.object, "intensity")) |v| light.intensity = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse light.intensity)), 0.0, 64.0);
+            if (getField(lv.object, "shadow")) |v| {
+                if (v == .bool) light.shadow = v.bool else try diags.add(path.slice(), "light shadow must be a boolean", .{});
+            }
+            if (getField(lv.object, "shadow_size")) |v| light.shadow_size = @intFromFloat(std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse 1024)), 256, 2048));
+            if (getField(lv.object, "shadow_bias")) |v| light.shadow_bias = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse light.shadow_bias)), 0.0, 0.05);
+            if (getField(lv.object, "shadow_softness")) |v| light.shadow_softness = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse light.shadow_softness)), 0.0, 4.0);
+            if (getField(lv.object, "shadow_strength")) |v| light.shadow_strength = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse light.shadow_strength)), 0.0, 1.0);
             if (getField(lv.object, "ambient")) |v| light.ambient = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse light.ambient)), 0.0, 1.0);
             if (getField(lv.object, "sky")) |v| {
                 if (!readVec3(v, &light.sky)) try diags.add(path.slice(), "light sky must be three numbers", .{});
@@ -4948,6 +5433,58 @@ pub fn parse(gpa: std.mem.Allocator, diags: *Diagnostics, source: []const u8) er
             } else {
                 manifest.region2d = reg;
             }
+        }
+        path.pop(mark);
+    }
+
+    if (getField(root, "scenes")) |sv| {
+        const mark = path.push("scenes");
+        if (sv != .array) {
+            try diags.add(path.slice(), "scenes must be an array", .{});
+        } else if (sv.array.items.len > max_scenes) {
+            try diags.add(path.slice(), "at most {d} scenes", .{max_scenes});
+        } else {
+            var scenes: std.ArrayList(Scene) = .empty;
+            for (sv.array.items, 0..) |item, i| {
+                const imark = path.pushIndex(i);
+                defer path.pop(imark);
+                const object = try expectObject(diags, &path, item) orelse continue;
+                const name = try expectString(diags, &path, getField(object, "name")) orelse continue;
+                const list = getField(object, "nodes") orelse {
+                    try diags.add(path.slice(), "a scene needs a nodes array", .{});
+                    continue;
+                };
+                if (list != .array) {
+                    try diags.add(path.slice(), "scene nodes must be an array", .{});
+                    continue;
+                }
+                var ids: std.ArrayList([]const u8) = .empty;
+                for (list.array.items) |idv| {
+                    const id = try expectString(diags, &path, idv) orelse continue;
+                    var known = false;
+                    for (manifest.nodes) |node| {
+                        if (std.mem.eql(u8, node.id, id)) known = true;
+                    }
+                    if (!known) {
+                        try diags.add(path.slice(), "scene names unknown node id '{s}'", .{id});
+                        continue;
+                    }
+                    try ids.append(arena, try arena.dupe(u8, id));
+                }
+                try scenes.append(arena, .{ .name = try arena.dupe(u8, name), .nodes = try ids.toOwnedSlice(arena) });
+            }
+            manifest.scenes = try scenes.toOwnedSlice(arena);
+        }
+        path.pop(mark);
+    }
+    if (getField(root, "initial_scene")) |iv| {
+        const mark = path.push("initial_scene");
+        if (try expectString(diags, &path, iv)) |name| {
+            var known = false;
+            for (manifest.scenes) |sc| {
+                if (std.mem.eql(u8, sc.name, name)) known = true;
+            }
+            if (known) manifest.initial_scene = try arena.dupe(u8, name) else try diags.add(path.slice(), "initial_scene names unknown scene '{s}'", .{name});
         }
         path.pop(mark);
     }
@@ -5069,6 +5606,13 @@ fn crossReference(diags: *Diagnostics, path: *PathStack, arena: std.mem.Allocato
         }
         if (needs_node and !node_ids.contains(trigger.action.target)) {
             try diags.add(path.slice(), "targets unknown node id '{s}'", .{trigger.action.target});
+        }
+        if (trigger.action.kind == .switch_scene) {
+            var known = false;
+            for (manifest.scenes) |sc| {
+                if (std.mem.eql(u8, sc.name, trigger.action.target)) known = true;
+            }
+            if (!known) try diags.add(path.slice(), "switch_scene targets unknown scene '{s}'", .{trigger.action.target});
         }
         path.pop(action_mark);
         path.pop(trigger_mark);
@@ -6262,4 +6806,8 @@ test "the manifest parser survives deterministic mutation fuzzing without crashi
         };
         if (parsed) |*mani| mani.deinit();
     }
+}
+
+test {
+    _ = component;
 }

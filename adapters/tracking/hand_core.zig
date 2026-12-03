@@ -8,6 +8,8 @@ const bundle = @import("bundle");
 const runtime = @import("runtime");
 const detector = @import("detector");
 const sampler = @import("sampler");
+const smoothing = sampler.smoothing;
+pub const smoothing_params_type = smoothing.Params;
 const hand = @import("hand");
 const graph = @import("graph");
 
@@ -50,6 +52,17 @@ pub const Core = struct {
     /// below is what makes the value itself safe to read across threads.
     published: std.atomic.Value(u32) = .init(0),
     serial: u64 = 0,
+
+    /// The filter the next compute applies, written by the thread that calls
+    /// compute (the worker copies the host's value in under its mutex).
+    filter_params: smoothing.Params = .{},
+    /// One filter per lock slot, so a hand keeps its history while it holds its slot.
+    filters: [hand.max_hands]smoothing.Stream(hand.landmark_count * 3) = @splat(.{}),
+    /// The last frame with hands, and which lock slot each of its hands came
+    /// from, carried through an empty frame by the hold.
+    held: hand.Result = std.mem.zeroes(hand.Result),
+    held_slots: [hand.max_hands]u8 = @splat(0),
+    has_held: bool = false,
 };
 
 fn engineInputSide(engine: *const runtime.Engine) ?u32 {
@@ -206,6 +219,13 @@ pub fn deinit(core: *Core) void {
 }
 
 /// The latest published result. False until the first frame has computed.
+/// The weakest presence among the held hands, the one the hold decays from.
+fn heldPresenceOf(held: *const hand.Result) f32 {
+    var lowest: f32 = 1;
+    for (held.hands[0..@min(held.hand_count, hand.max_hands)]) |h| lowest = @min(lowest, h.presence);
+    return lowest;
+}
+
 pub fn readResult(core: *Core, out: *hand.Result) bool {
     if (core.published.load(.acquire) == 0) return false;
     const published = core.slot.latest() orelse return false;
@@ -318,8 +338,11 @@ pub fn compute(core: *Core, image: sampler.Frame, timestamp_us: i64) void {
     var result: hand.Result = std.mem.zeroes(hand.Result);
     result.frame_serial = core.serial + 1;
     result.timestamp_us = timestamp_us;
+    const p = core.filter_params;
+    const extent: f32 = @floatFromInt(image.width);
+    var slots: [hand.max_hands]u8 = @splat(0);
 
-    for (&core.locks) |*maybe_lock| {
+    for (&core.locks, 0..) |*maybe_lock, li| {
         const crop = maybe_lock.* orelse continue;
         sampler.sampleRegion(image, crop, .unit, core.landmark_side, core.landmark_tensor);
         core.landmarks_engine.writeInput(0, std.mem.sliceAsBytes(core.landmark_tensor)) catch continue;
@@ -347,7 +370,34 @@ pub fn compute(core: *Core, image: sampler.Frame, timestamp_us: i64) void {
             slot.landmarks[at * 3 + 1] = landmark.y;
             slot.landmarks[at * 3 + 2] = landmark.z;
         }
+        core.filters[li].apply(&slot.landmarks, timestamp_us, p, extent);
+        slots[result.hand_count] = @intCast(li);
         result.hand_count += 1;
+    }
+
+    if (result.hand_count > 0) {
+        core.held = result;
+        core.held_slots = slots;
+        core.has_held = true;
+        for (result.hands[0..result.hand_count], slots[0..result.hand_count]) |*h, li| core.filters[li].predict(&h.landmarks, p);
+    } else if (core.has_held) {
+        // Inside the hold window the last hands go out on their extrapolated
+        // poses with a decaying presence; past it the empty frame publishes
+        // and every slot's filter forgets its hand.
+        if (smoothing.heldPresence(heldPresenceOf(&core.held), core.held.timestamp_us, timestamp_us, p, presence_floor)) |presence| {
+            var held = core.held;
+            const ahead = smoothing.secondsBetween(core.held.timestamp_us, timestamp_us) + p.prediction_ms / 1000.0;
+            for (held.hands[0..held.hand_count], core.held_slots[0..held.hand_count]) |*h, li| {
+                core.filters[li].extrapolate(&h.landmarks, ahead);
+                h.presence = presence;
+            }
+            held.frame_serial = result.frame_serial;
+            held.timestamp_us = timestamp_us;
+            result = held;
+        } else {
+            core.has_held = false;
+            for (&core.filters) |*f| f.reset();
+        }
     }
 
     core.serial = result.frame_serial;

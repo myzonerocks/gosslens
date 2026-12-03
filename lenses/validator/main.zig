@@ -28,14 +28,14 @@ const max_asset_bytes: u64 = 32 * 1024 * 1024;
 const max_sound_bytes: u64 = 16 * 1024 * 1024;
 const max_manifest_bytes: u64 = manifest.max_manifest_bytes;
 
-const permitted_top_level = [_][]const u8{ "shaders", "assets", "sounds" };
+const permitted_top_level = [_][]const u8{ "shaders", "assets", "sounds", "components" };
 const shader_extensions = [_][]const u8{".glsl"};
 // A bring-your-own model rides assets/ like any other file the runtime reads from there, and
 // under the same 32MB per-file bound the loader itself enforces.
 /// `.claim` is provenance rather than content: one word beside a lookup strip
 /// saying what the look does, which the asset stage holds the pixels to. It ships
 /// with the bundle so the claim travels wherever the asset does.
-const asset_extensions = [_][]const u8{ ".gltf", ".glb", ".png", ".gif", ".mp4", ".onnx", ".tflite", ".claim" };
+const asset_extensions = [_][]const u8{ ".gltf", ".glb", ".png", ".gif", ".mp4", ".onnx", ".tflite", ".ttf", ".cube", ".claim" };
 const sound_extensions = [_][]const u8{ ".wav", ".mp3", ".flac", ".ogg" };
 
 fn hasAnyExtension(name: []const u8, extensions: []const []const u8) bool {
@@ -88,6 +88,13 @@ fn walkCategory(
 /// from walking the real directory tree, never from a string a manifest
 /// supplied.
 fn validateBundle(io: std.Io, gpa: std.mem.Allocator, diags: *manifest.Diagnostics, bundle_path: []const u8) !bool {
+    return validateBundleAt(io, gpa, diags, bundle_path, 0);
+}
+
+/// A bundle and, at depth zero, every component bundle under its components/
+/// directory; a component carrying components of its own is refused, the way
+/// the composer refuses it.
+fn validateBundleAt(io: std.Io, gpa: std.mem.Allocator, diags: *manifest.Diagnostics, bundle_path: []const u8, depth: u32) !bool {
     var bundle_dir = std.Io.Dir.cwd().openDir(io, bundle_path, .{ .iterate = true }) catch |err| {
         try diags.add("", "cannot open bundle directory '{s}': {t}", .{ bundle_path, err });
         return false;
@@ -112,9 +119,23 @@ fn validateBundle(io: std.Io, gpa: std.mem.Allocator, diags: *manifest.Diagnosti
         }
         if (!recognized or entry.kind != .directory) {
             const path = try std.fmt.allocPrint(diags.arena, "/{s}", .{entry.name});
-            try diags.add(path, "not a permitted bundle entry (only manifest.json, shaders/, assets/, sounds/)", .{});
+            try diags.add(path, "not a permitted bundle entry (only manifest.json, shaders/, assets/, sounds/, components/)", .{});
         }
     }
+    if (bundle_dir.openDir(io, "components", .{ .iterate = true })) |components_dir_const| {
+        var components_dir = components_dir_const;
+        defer components_dir.close(io);
+        if (depth > 0) {
+            try diags.add("/components", "a component may not carry components of its own", .{});
+        } else {
+            var comps = components_dir.iterate();
+            while (try comps.next(io)) |entry| {
+                if (entry.kind != .directory) continue;
+                const sub = try std.fmt.allocPrint(diags.arena, "{s}/components/{s}", .{ bundle_path, entry.name });
+                _ = try validateBundleAt(io, gpa, diags, sub, depth + 1);
+            }
+        }
+    } else |_| {}
 
     try walkCategory(io, gpa, diags, bundle_dir, "shaders", max_shader_bytes, &shader_extensions, &total_bytes);
     try walkCategory(io, gpa, diags, bundle_dir, "assets", max_asset_bytes, &asset_extensions, &total_bytes);
@@ -343,8 +364,12 @@ fn requireLookupClaims(io: std.Io, gpa: std.mem.Allocator, diags: *manifest.Diag
         var path_buf: [256]u8 = undefined;
         const claim_path = std.fmt.bufPrint(&path_buf, "assets/{s}.claim", .{node.id}) catch continue;
         const bytes = bundle_dir.readFileAlloc(io, claim_path, gpa, .limited(1 << 10)) catch {
-            const diag_path = try std.fmt.allocPrint(diags.arena, "/assets/{s}.png", .{node.id});
-            try diags.add(diag_path, "is a lookup strip with no .claim beside it saying what the look does", .{});
+            // The table is a PNG strip or a .cube; name whichever one is there.
+            var cube_buf: [256]u8 = undefined;
+            const cube_path = std.fmt.bufPrint(&cube_buf, "assets/{s}.cube", .{node.id}) catch continue;
+            const is_cube = if (bundle_dir.statFile(io, cube_path, .{})) |_| true else |_| false;
+            const diag_path = try std.fmt.allocPrint(diags.arena, "/assets/{s}.{s}", .{ node.id, if (is_cube) "cube" else "png" });
+            try diags.add(diag_path, "is a lookup table with no .claim beside it saying what the look does", .{});
             ok = false;
             continue;
         };
@@ -531,7 +556,16 @@ pub fn main(init: std.process.Init) !u8 {
         std.debug.print("lens_validator: usage: lens_validator <bundle-path> [--package <output-dir>]\n", .{});
         return 2;
     };
+    return run(io, gpa, path, package_dir);
+}
 
+/// Validates one bundle (and packages it when `package_dir` is set), reporting
+/// as the command does; the exit code the command would return. The gosslens
+/// cli drives this entry, so one validator answers both.
+pub fn run(io: std.Io, gpa: std.mem.Allocator, path: []const u8, package_dir: ?[]const u8) !u8 {
+    var arena_state = std.heap.ArenaAllocator.init(gpa);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
     var diags = manifest.Diagnostics{ .arena = arena };
 
     if (!try validateBundle(io, gpa, &diags, path)) {
@@ -540,7 +574,31 @@ pub fn main(init: std.process.Init) !u8 {
     }
 
     const manifest_path = try std.fs.path.join(arena, &.{ path, "manifest.json" });
-    const source = try std.Io.Dir.cwd().readFileAlloc(io, manifest_path, arena, .limited(max_manifest_bytes + 1));
+    const raw_source = try std.Io.Dir.cwd().readFileAlloc(io, manifest_path, arena, .limited(max_manifest_bytes + 1));
+    // A lens with components is validated as the composed manifest the engine
+    // activates, read from the same component directories.
+    const refs = manifest.component.list(arena, raw_source) catch {
+        try diags.add("/components", "components must be an array of {{id, bundle, params}} entries", .{});
+        try report(io, path, diags.list.items, false);
+        return 1;
+    };
+    var source = raw_source;
+    if (refs.len > 0) {
+        const sources = try arena.alloc([]const u8, refs.len);
+        for (refs, 0..) |ref, i| {
+            const comp_manifest = try std.fmt.allocPrint(arena, "{s}/components/{s}/manifest.json", .{ path, ref.bundle });
+            sources[i] = std.Io.Dir.cwd().readFileAlloc(io, comp_manifest, arena, .limited(max_manifest_bytes + 1)) catch {
+                try diags.add("/components", "component '{s}' has no manifest.json under components/{s}", .{ ref.id, ref.bundle });
+                try report(io, path, diags.list.items, false);
+                return 1;
+            };
+        }
+        source = manifest.component.compose(arena, raw_source, refs, sources) catch |err| {
+            try diags.add("/components", "composition failed: {t}", .{err});
+            try report(io, path, diags.list.items, false);
+            return 1;
+        };
+    }
 
     var lens = try manifest.parse(gpa, &diags, source) orelse {
         try report(io, path, diags.list.items, false);

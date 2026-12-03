@@ -51,7 +51,11 @@ writes it, and the renderer reads it. Nothing else about a running lens changes.
 adds its own fields. The types group into a few families:
 
 - **Content**: a glTF model (`model.gltf`), a 2D sprite (`sprite.2d`), 2D text
-  (`text.2d`), a video texture (`video.texture`) - the things a lens draws.
+  (`text.2d`, in the built-in font or any TrueType font the bundle ships), a
+  vector shape (`shape.2d`, a path of lines and curves filled and stroked), a
+  video texture (`video.texture`), an audio meter (`meter.2d`, spectrum bars, a
+  waveform or a level bar painted from the submitted audio) - the things a lens
+  draws.
 - **Image passes**: colour, blur, bloom, grade, relight, stylize, inpaint, and
   the rest of the `*.pass` family - full-frame effects composited in order.
 - **Model slots**: `ml.infer` and the ONNX/TFLite variants - a bring-your-own
@@ -97,6 +101,29 @@ reacts to a sign rather than to a face:
 | `text.present` | whether the frame says anything at all |
 | `text.matches('exit')` | whether the reading contains a phrase, lowered on both sides so the case a sign is painted in does not matter |
 | `text.changed` | whether what the frame says differs from last tick, so a lens acts on a change rather than on every frame of the same sign |
+
+And how sure the engine is of what it tracks, so an effect fades with its
+subject instead of cutting out on one dropped frame:
+
+| Signal | Reads |
+|---|---|
+| `face.confidence`, `hands.confidence`, `body.confidence` | the presence score behind each stream, 0..1, decaying through the engine's hold window after the subject is lost |
+| `face.emotion('happy')` | a 0..1 score for one expression class (neutral, happy, sad, surprised, angry) blended from the blendshapes that carry it |
+| `audio.band('bass')`, `audio.spectrum(i)` | one of eight spectrum bands as a 0..1 level, by name from `sub` to `air` or by index, so any parameter can ride any part of the sound |
+| `input.x`, `input.y` | the axis a joystick pad sprite's drag produces, -1..1, for a game lens whose character a `model.gltf` controller walks |
+| `scene.active('menu')` | which named scene a `switch_scene` action last showed |
+
+A lens imports other lenses as `components`: each entry names a bundle under
+the parent's `components/` directory and an id its names are prefixed with,
+and maps the component's parameters onto the parent's, so a reusable effect
+(a glow, a frame, a game widget) composes into any lens without copying it.
+
+A lens with several arrangements declares `scenes`, named groups of node ids
+with an `initial_scene`, and flips between them with a `switch_scene` action;
+a `z_order` on a content node draws it over or under its neighbours whatever
+the declared order; and a parameter with an `info_source` takes the host's
+latest value for that key each tick, so a score or a gift count the app feeds
+drives any effect with no script.
 
 ## Coordinates and determinism
 

@@ -1366,6 +1366,11 @@ object Gosslens {
         maxAccuracyM: Float,
     ): Int
 
+    internal external fun nativeSetTrackingFilter(
+        session: Long,
+        buffer: ByteBuffer,
+    ): Int
+
     internal external fun nativeBrushSetStyle(
         session: Long,
         r: Float,
@@ -1862,6 +1867,16 @@ data class GossCameraControls(
     val zoomFactor: Float = 1f,
     val maxZoomFactor: Float = 0f,
     val mirrorSavePolicy: Int = 0,
+)
+
+/** The temporal filter every landmark stream runs through; the defaults are the engine's. */
+data class GossTrackingFilter(
+    val minCutoffHz: Float = 1f,
+    val beta: Float = 5f,
+    val derivativeCutoffHz: Float = 1f,
+    val predictionMs: Float = 0f,
+    val holdMs: Float = 150f,
+    val enabled: Int = 1,
 )
 
 data class GossRecordingPolicy(
@@ -4800,6 +4815,20 @@ class GossSession private constructor(
 
     /** Sets the worst fix accuracy (meters) that still counts as inside a region; zero clears the gate. */
     fun setGeoAccuracy(maxAccuracyM: Float): Boolean = Gosslens.nativeSetGeoAccuracy(handle, maxAccuracyM) == 0
+
+    /** Tunes the temporal filter every landmark stream runs through: cutoff and beta,
+     * prediction ahead of the tracked frame, the hold a lost subject is carried through, on/off. */
+    fun setTrackingFilter(f: GossTrackingFilter): Boolean {
+        val buf = ByteBuffer.allocateDirect(24).order(ByteOrder.nativeOrder())
+        buf.putFloat(f.minCutoffHz)
+        buf.putFloat(f.beta)
+        buf.putFloat(f.derivativeCutoffHz)
+        buf.putFloat(f.predictionMs)
+        buf.putFloat(f.holdMs)
+        buf.putInt(f.enabled)
+        buf.rewind()
+        return Gosslens.nativeSetTrackingFilter(handle, buf) == 0
+    }
 
     /** Sets the color and half-width (normalized units) the next stroke opens with. */
     fun setBrushStyle(

@@ -1,0 +1,30 @@
+{
+  "glf": "1.0",
+  "id": "goss.reference.volume-fog",
+  "version": "1.0.0",
+  "display_name": "Fog",
+  "engine_compat": ">=0.5",
+  "capabilities": [],
+  "parameters": [],
+  "nodes": [
+    {
+      "id": "fog",
+      "type": "volume.pass",
+      "inputs": {
+        "frame": "camera"
+      },
+      "params": {},
+      "volume": {
+        "mode": "fog",
+        "density": 0.6,
+        "speed": 0.1,
+        "color": [
+          0.9,
+          0.9,
+          0.95
+        ]
+      }
+    }
+  ],
+  "triggers": []
+}

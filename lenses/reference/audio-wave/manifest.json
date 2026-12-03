@@ -1,0 +1,30 @@
+{
+  "glf": "1.0",
+  "id": "goss.reference.audio-wave",
+  "version": "1.0.0",
+  "display_name": "Waveform",
+  "engine_compat": ">=0.5",
+  "capabilities": ["audio_level"],
+  "parameters": [],
+  "nodes": [
+    {
+      "id": "wave",
+      "type": "meter.2d",
+      "inputs": {
+        "frame": "camera"
+      },
+      "params": {},
+      "meter": {
+        "mode": "wave",
+        "x": 0.05,
+        "y": 0.4,
+        "w": 0.9,
+        "h": 0.2,
+        "r": 255,
+        "g": 200,
+        "b": 60
+      }
+    }
+  ],
+  "triggers": []
+}

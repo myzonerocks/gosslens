@@ -1,0 +1,24 @@
+{
+  "glf": "1.0",
+  "id": "goss.reference.voice-separate",
+  "version": "1.0.0",
+  "display_name": "Harmonic Voice",
+  "engine_compat": ">=0.5",
+  "capabilities": ["audio_level"],
+  "parameters": [],
+  "nodes": [
+    {
+      "id": "separate",
+      "type": "voice.transform",
+      "inputs": {
+        "frame": "camera"
+      },
+      "params": {},
+      "voice": {
+        "separate": "harmonic",
+        "separate_strength": 1.0
+      }
+    }
+  ],
+  "triggers": []
+}

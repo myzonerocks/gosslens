@@ -357,6 +357,14 @@ session.setGeofence(latitude, longitude, radiusM = 150.0)
 `clearGeofence` drops the gate. Membership drives the lens grammar's
 `geo.in_region` trigger.
 
+`setTrackingFilter` tunes the temporal filter every landmark stream runs
+through before it is published: the one-euro cutoff and beta, a prediction
+ahead of the tracked frame, and the hold that carries a lost face, hand or
+body through a dropped frame with its presence decaying. It applies to the
+built-in workers and to results the app submits itself, and a lens reads the
+result as the `face.confidence`, `hands.confidence` and `body.confidence`
+signals.
+
 ## Brush
 
 Freehand strokes composite over the frame. Open a stroke, push normalized points,

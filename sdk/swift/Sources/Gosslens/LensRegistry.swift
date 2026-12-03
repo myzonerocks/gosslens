@@ -370,6 +370,14 @@ extension GossSession {
         try checked(goss_session_set_geo_accuracy(handle, maxAccuracyM))
     }
 
+    /// Tunes the temporal filter every landmark stream runs through: the one-euro
+    /// cutoff and beta, the prediction ahead of the tracked frame, the hold a lost
+    /// subject is carried through, and on/off. A session starts on the engine defaults.
+    public func setTrackingFilter(_ filter: goss_tracking_filter) throws {
+        var f = filter
+        try checked(goss_session_set_tracking_filter(handle, &f))
+    }
+
     /// Sets the color and half-width (normalized units) the next stroke opens with.
     public func setBrushStyle(red: Float, green: Float, blue: Float, alpha: Float, width: Float) throws {
         try checked(goss_session_brush_set_style(handle, red, green, blue, alpha, width))

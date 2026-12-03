@@ -1,0 +1,25 @@
+{
+  "glf": "1.0",
+  "id": "goss.reference.voice-tune",
+  "version": "1.0.0",
+  "display_name": "Tuned Voice",
+  "engine_compat": ">=0.5",
+  "capabilities": ["audio_level"],
+  "parameters": [],
+  "nodes": [
+    {
+      "id": "tune",
+      "type": "voice.transform",
+      "inputs": {
+        "frame": "camera"
+      },
+      "params": {},
+      "voice": {
+        "tune": 1.0,
+        "scale": "chromatic",
+        "key": 0
+      }
+    }
+  ],
+  "triggers": []
+}

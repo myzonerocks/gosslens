@@ -2075,6 +2075,12 @@ export fn Java_com_gosslens_Gosslens_nativeSetGeoAccuracy(env: *JniEnv, cls: job
     return @backingInt(abi.goss_session_set_geo_accuracy(sessionFromHandle(session), max_accuracy_m));
 }
 
+export fn Java_com_gosslens_Gosslens_nativeSetTrackingFilter(env: *JniEnv, cls: jobject, session: i64, buffer: jobject) i32 {
+    _ = cls;
+    const bytes = getDirectBufferAddress(env, buffer) orelse return @backingInt(abi.Status.invalid_argument);
+    return @backingInt(abi.goss_session_set_tracking_filter(sessionFromHandle(session), @ptrCast(@alignCast(bytes))));
+}
+
 export fn Java_com_gosslens_Gosslens_nativeBrushSetStyle(env: *JniEnv, cls: jobject, session: i64, r: f32, g: f32, b: f32, a: f32, width: f32) i32 {
     _ = env;
     _ = cls;

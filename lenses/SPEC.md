@@ -80,6 +80,32 @@ Top level, all fields required unless marked optional:
 bundle whose range excludes the running engine fails validation closed
 before any node, shader, or asset is touched.
 
+An optional `"components"` array imports other lenses into this one. Each entry
+is `{"id", "bundle", "params"}`: `bundle` names a directory under the parent's
+`components/` holding an ordinary lens bundle (its own `manifest.json`,
+`assets/`, `shaders/`, `sounds/`), `id` is the prefix every name the component
+declares takes in the parent (`<id>.<name>` for node ids, parameters, counters,
+timers, scenes and custom gestures), and `params` maps component parameters
+onto parent ones (`{"strength": "intensity"}` drives the component's `strength`
+from the parent's `intensity` and drops the component's own copy). Composition
+rewrites the component's node wiring, `$param` bindings, `_param` fields, clip
+and morph weight names, trigger expressions and action targets under the prefix
+and splices its nodes, parameters, triggers, scenes, gestures and capabilities
+into the parent; the component's assets are reached under the prefixed names
+and its sounds from its own directory. A component may not itself declare
+components. Composition happens when a bundle directory activates; an inline
+manifest carrying `components` fails validation, since it has no directory to
+resolve them from. The composed lens is one ordinary manifest, so every limit
+and every proof that holds for a lens holds for a composed one.
+
+Optional fields group the nodes into scenes. `"scenes"` is an array of
+`{"name", "nodes": [ids]}` (each id a declared node, an unknown one fails
+validation), and `"initial_scene"` names the one shown at activation. A
+`switch_scene` action (6.2) shows its scene's nodes and hides the nodes of
+every other scene; nodes in no scene are untouched, so a lens keeps a
+background or a HUD up across its scenes. `scene.active('name')` (6.1) reads
+which scene is up. With no scenes every node shows, as before.
+
 ## 3. Capabilities
 
 A lens declares the inputs it needs so the runtime can decide, before
@@ -109,12 +135,18 @@ drive:
   "name": "smooth_amount",
   "type": "float",           // float | bool | int | color
   "default": 0.5,
-  "min": 0.0, "max": 1.0     // required for float and int, ignored otherwise
+  "min": 0.0, "max": 1.0,    // required for float and int, ignored otherwise
+  "info_source": "score"     // optional: a host info key that drives the value
 }
 ```
 
-A parameter changes at runtime three ways: a trigger ramp or set, a host
-app write, or a script node (section 5). A parameter's value flows into node
+A parameter changes at runtime four ways: a trigger ramp or set, a host
+app write, a script node (section 5), or a host info binding: with
+`info_source` set, the latest value the app wrote under that key through
+`goss_session_set_info` is parsed as a number each tick and written into the
+parameter (clamped like any write), so live data, a score, a gift count, a
+sensor reading, drives any effect with no script; a value that is not a
+number leaves the parameter where it was. A parameter's value flows into node
 inputs and shader uniforms by name binding declared in the node's `params`
 map (section 5). Out-of-range values from any of them are clamped, never
 rejected at runtime (rejection is a load-time validation concern; a running
@@ -190,6 +222,17 @@ is opt-in. A morphing or skinned mesh lights too: it recomputes its vertex
 normals from the deformed positions each frame and re-uploads them with the
 positions through a lit dynamic buffer, so the shading tracks the deformation.
 
+The light casts shadows when the block sets `"shadow": true`: before the chain
+draws, every lit static model draws its depth from the light's point of view into
+one shadow map (`shadow_size` texels a side, 256..2048, default 1024), and every
+lit model, static or skinned, then reads that map as it is shaded, so each
+caster's shadow falls on every other lit model in the lens whatever order the
+nodes are declared or drawn in. `shadow_bias` (default 0.004) is the depth slack that keeps a
+surface from shadowing itself, `shadow_softness` (texels, default 1) the radius
+of the filter that softens the edge, and `shadow_strength` (0..1, default 1) how
+much of the direct light a shadowed surface loses; the ambient terms are never
+shadowed. The map is cleared once per frame and lives with the lens.
+
 The lit program reads the glTF material's PBR factors: the metallic factor
 scales a Blinn-Phong specular highlight whose tightness follows the roughness
 factor and whose tint runs from white (dielectric) toward the base color
@@ -261,6 +304,22 @@ adding a stylize node after it: a `stylize.pass` in `toon`, `sketch`, `emboss`
 or `crosshatch` mode restyles the avatar, and a diffusion restyle masked to the
 face channel repaints it, both while the avatar keeps tracking the driving
 expression. Style and liveness compose, so a stylized avatar is still live.
+
+Every node may carry `"z_order"`, a whole number from -1000 to 1000 (default
+0). Among the content nodes (sprites, text, video and meter textures, models,
+face meshes, lashes, face paint, face swap, the draw board and splat clouds) a
+higher z draws later, over a lower one, whatever order the nodes are declared
+in; the image passes keep their data-flow order and ignore it. Equal z keeps
+the declared order, so a lens with no z draws exactly as before.
+
+A `model.gltf` node may add `"controller": {"speed", "gravity", "jump_speed",
+"jump_event", "floor", "bounds"}`, a character controller: the joystick axis
+(`input.x`, `input.y`, from a sprite's `joystick` interaction) moves the model
+at `speed` units a second in its own x and z, gravity (`gravity`, default 9.8)
+pulls it to `floor` (default 0), a host or lens event named `jump_event`
+launches it upward at `jump_speed` while it stands on the floor, and `bounds`
+(default 5) keeps the walk within that distance of its rest point. The
+translation applies in the model's local frame before any anchor places it.
 
 A `model.gltf` node may add `"control": {"orbit", "dolly", "roll"}`, a
 turntable the recognized gestures steer: `orbit` spins the model with a drag
@@ -454,6 +513,37 @@ frame is untouched) out to the corner, and that falloff scales the gain
 correcting a lens vignette; a negative strength sinks them for a stylistic one.
 Strength 0 leaves the frame untouched. Like `grade.pass` it ships no asset and is
 always ready.
+
+An `"fxaa.pass"` node anti-aliases the frame: a five-tap luma edge test leaves
+flat pixels alone (below `threshold`, 0.01..0.5, default 0.0625, of contrast) and
+blends an edge pixel toward its neighbours along the edge's direction by
+`strength` (0..1, default 1), so a hard diagonal softens into a smooth one at the
+cost of one pass. It carries an optional `"fxaa": {"strength", "threshold"}`
+block and ships no asset.
+
+A `"grain.pass"` node adds film grain: a hash over pixel cells of `size` pixels
+(1..8, default 2) at `amount` (0..1, default 0.1), seeded by `seed` and, with
+`animated` true (the default), stepped once per frame off the lens clock so the
+grain crawls the way film does yet stays deterministic in time; weighted toward
+the midtones where silver grain reads strongest. It carries an optional
+`"grain": {"amount", "size", "seed", "animated"}` block.
+
+A `"flare.pass"` node adds a lens flare from the frame's own bright spots: pixels
+over the luma `threshold` (default 0.8) are mirrored through the frame centre as
+up to six `ghosts` (default 4), each tinted warm to cool and fading toward the
+edge, with a horizontal `streak` (0..1, default 0.5) smearing them sideways, all
+added at `intensity` (default 0.6). A frame with nothing over the threshold is
+untouched. It carries an optional `"flare": {"threshold", "intensity",
+"ghosts", "streak"}` block.
+
+A `"volume.pass"` node composites a procedural volume inside a rect: a fractal
+noise field drifting upward at `speed` and shaped by `mode` (`smoke`, the
+default, `fire`, or `fog`) is blended over the frame at `density` (0..1) in
+`color` (fire takes its own gradient), inside `x`, `y`, `w`, `h` (normalized,
+the whole frame by default), and the frame outside the rect is untouched. Time
+is the lens clock, so the same lens draws the same frame on every platform. It
+carries an optional `"volume": {"mode", "x", "y", "w", "h", "density",
+"speed", "color"}` block.
 
 A `"lowlight.pass"` node is a night-mode lift post-effect. It carries a
 `"lowlight": {"strength", "denoise"}` block: a shadow-weighted blur of each
@@ -944,6 +1034,12 @@ The same block composes screen UI. A tap event makes the sprite a button. With
 `"slider_param"` the sprite becomes a slider handle: a drag runs it along a
 track from `"slider_min"` to `"slider_max"` (normalized, `"slider_vertical"`
 for a vertical track) and writes its 0..1 position to that parameter each tick.
+With `"joystick": true` the sprite is a virtual joystick pad: a drag that starts
+on it reads as a 2D axis, the finger's offset from the pad's centre over its half
+size clamped to -1..1 (x right, y down), published as the `input.x` and `input.y`
+signals and fed to any `model.gltf` controller; lifting the finger centres the
+stick at zero. The pad itself does not move.
+
 With `"carousel_param"` and `"carousel_count"` a swipe steps an index parameter
 over the item count, so a swipe left advances and a swipe right goes back. The
 parameters drive the rest of the lens, so a slider fades an effect or a
@@ -955,7 +1051,15 @@ draw, the same normalized rect and opacity a sprite takes, and an rgb color
 (three 0..1 numbers) for the glyphs. The engine rasterizes the string with a
 built-in font, so a text node ships no asset, and composites it into the rect
 like a sprite; it takes the same `"opacity_param"` for a parameter-driven
-fade. A newline in the `content` starts a new line, so a multi-line caption
+fade. A `"font"` names a TrueType font the bundle ships as
+`assets/<font>.ttf` and `"size"` (6..512, default 48) its pixel size per em:
+the engine reads the font's glyph outlines (simple and composite glyphs, cmap
+formats 4 and 12, horizontal metrics), lays the string out by its advances
+with a newline starting a new line, and fills the outlines through its own
+anti-aliased scanline rasterizer, so a lens carries any typeface it has the
+right to ship and a live `content_source` re-rasterizes in it each change.
+Fonts are read once at activation; a missing or unreadable font leaves the
+node without a texture, the standard capability degradation. A newline in the `content` starts a new line, so a multi-line caption
 fits the rect as several rows. The font covers space, digits, upper- and
 lowercase letters, and common punctuation; any other character draws blank.
 The text block also styles the glyphs: `"gradient"` (an rgb the glyphs fade
@@ -993,6 +1097,33 @@ frame at a time, so playback stays O(1) per frame rather than reopening the
 file. `"fps": 0` holds the first frame; `"loop": false` holds the last frame at
 the end instead of rewinding. Targets without a hardware decoder play a
 deterministic synthetic clip so the node still runs.
+
+A `"shape.2d"` node draws vector graphics over the frame like a sprite. It
+carries a `"shape": {"path", "fill", "stroke", "stroke_width", "even_odd",
+"resolution", "x", "y", "w", "h", "opacity", "opacity_param", "rotation",
+"rotation_param"}` block. `path` is a string of absolute commands in the
+node's unit square (0..1, origin top-left): `M x y` moves, `L x y` lines,
+`Q cx cy x y` draws a quadratic curve, `C c1x c1y c2x c2y x y` a cubic, and
+`Z` closes the contour; several contours make one path, and `even_odd`
+(default false, non-zero winding) decides whether an inner contour is a hole.
+`fill` and `stroke` are rgba (four 0..1 numbers; a zero alpha skips that
+layer) and `stroke_width` (0..0.5 of the unit square) the band each contour is
+stroked with. The path rasterizes once at activation, anti-aliased, into a
+square texture of `resolution` pixels (16..1024, default 256) and draws at the
+sprite rect with the sprite's opacity, rotation and parameter overrides, so a
+lens ships icons, frames, badges and diagrams as resolution-independent paths
+with no image asset.
+
+A `"meter.2d"` node draws the engine's audio analysis over the frame like a
+sprite. It carries a `"meter": {"mode", "x", "y", "w", "h", "opacity",
+"opacity_param", "r", "g", "b", "bars"}` block: `mode` is `bars` (the spectrum
+as upright bars, `bars` of them from 1 to 64 resampled over the eight bands),
+`wave` (the recent signal as a waveform polyline) or `level` (one horizontal
+bar at the overall level); the rect, opacity and `opacity_param` are a sprite's,
+and `r`, `g`, `b` is the drawing colour. The display is painted every frame from
+the audio the host submits through `goss_session_submit_audio`, into one dynamic
+texture the node owns, so a lens shows its listener what it hears with no asset
+and no model; with no audio submitted it draws nothing.
 
 A `"splat.cloud"` node draws 3D geometry a bundled model lifts from a frame.
 It carries a `"splat": {"model", "source", "draw", "point", "r", "g", "b",
@@ -1202,7 +1333,11 @@ of a room's dominant feedback-comb reflection, so the reverberant tail thins.
 `echo` (0..1, default 0) then runs echo cancellation: an inverse comb
 subtracts `echo` of the enhanced signal delayed by `echo_ms` milliseconds (5..60,
 default 40), so a room echo or acoustic feedback repeating at that delay is
-removed. Zero on any stage leaves it off. It needs no model.
+removed. `agc` (0..1, default 0) adds automatic gain control: the outgoing mic is
+held at that rms level, a quiet speaker lifted and a loud one eased down, fast on
+the way down and slow on the way up so a shout is caught and a pause does not
+pump, with nothing lifted below the noise floor. Zero on any stage leaves it off.
+It needs no model.
 
 A `"voice.transform"` node changes the outgoing voice. It draws nothing and
 carries a `"voice": {"pitch", "formant"}` block, each 0.5..2 and default 1. The
@@ -1217,8 +1352,16 @@ larger below 1 and smaller above 1 without its pitch moving. Set formant to
 The `robot` field (a carrier frequency in Hz, 0 to 2000, default 0 off) ring
 modulates the shaped voice by a sine at that rate, folding it into carrier-plus-
 and-minus sidebands for a robotic conversion on top of the pitch and formant. A
-ratio of one on pitch and formant with robot off is a passthrough. It needs no
-model.
+ratio of one on pitch and formant with robot off is a passthrough. `tune` (0..1,
+default 0) adds pitch correction: a normalized autocorrelation finds the voice's
+fundamental, the nearest note of `scale` (`chromatic`, `major` or `minor`, rooted
+at `key`, 0 for C to 11 for B) is the target, and the shifter glides the voice
+onto it by the `tune` fraction of the distance, so 1 snaps hard and 0.5 leans.
+`separate` (`off`, `harmonic` or `percussive`, default off) keeps one part of the
+mic by `separate_strength` (0..1): a short-time spectrogram is median filtered
+along time for what persists and along frequency for what spans the band, the two
+make a soft mask, and the chosen part resynthesizes, so a voice drops the clicks
+riding on it or a beat drops the hum under it. It needs no model.
 
 An `ml.infer` node may also carry a `"mask"` block, `{"tensor", "channel"}`,
 that binds a whole output tensor as a segmentation mask. The tensor is read as
@@ -1346,7 +1489,18 @@ The `when` field is not a scripting language; it is one production from a
 small closed grammar, parsed once at load time into a typed expression tree
 (no runtime parsing, no `eval`):
 
-- Signal reads: `face.blendshape('name')`, `face.present`, `hands.present`,
+- Signal reads: `face.blendshape('name')`, `face.present`, `face.confidence`
+  (how sure the tracker is of the face, 0..1: the presence score behind the
+  stream, decaying through the engine's hold window after the face is lost, so
+  a lens fades an effect out rather than cutting it; zero with no face),
+  `face.emotion('name')` (a 0..1 score for one expression class blended from
+  the blendshapes that carry it: `happy` from the smile, `sad` from the frown
+  and raised inner brows, `surprised` from the open jaw, raised brows and wide
+  eyes, `angry` from lowered brows, pressed lips and a sneer, and `neutral` as
+  what remains when none shows; an unknown name is a compile error; a lost face
+  scores zero on every class), `hands.present`, `hands.confidence` (the highest
+  presence among the tracked hands, 0..1), `body.confidence` (the tracked
+  body's presence, 0..1),
   `hands.gesture('name')` (true while a tracked hand shows the named canned
   gesture: None, Closed_Fist, Open_Palm, Pointing_Up, Thumb_Down, Thumb_Up,
   Victory, ILoveYou, or a custom gesture the lens declares in `gestures`, see
@@ -1354,7 +1508,11 @@ small closed grammar, parsed once at load time into a typed expression tree
   while a tracked hand's thumb and index tips are closed together),
   `world.tracking_state`, `audio.level`, `audio.beat` (true exactly on
 onset hops), `audio.beat_count` (a monotonic count of onsets, for syncing to a
-  beat number), `safety.flash_risk` (0..1, the engine's photosensitivity risk
+  beat number), `audio.band('name')` (one of eight spectrum bands as a 0..1
+  level, sub-bass first: `sub`, `bass`, `low_mid`, `mid`, `high_mid`, `presence`,
+  `brilliance`, `air`, following the overall level's attack and release, so any
+  parameter rides any part of the spectrum; an unknown name is a compile error)
+  and `audio.spectrum(i)` (the same bands by index, 0 to 7), `safety.flash_risk` (0..1, the engine's photosensitivity risk
   from the frame's light-dark flashing rate over the last second, so a lens gates
   or softens a strobing effect when `safety.flash_risk > 0.5`),
   `voice.command('phrase')` (true for the tick the on-device
@@ -1392,6 +1550,9 @@ onset hops), `audio.beat_count` (a monotonic count of onsets, for syncing to a
   finger slides), `touch.pinch` (the two-finger spread over the spread at
   gesture start, one at rest), `touch.rotate` (two-finger twist in radians),
   `pointer.x` / `pointer.y` (the primary finger's last position, 0 to 1),
+  `input.x` / `input.y` (the joystick axis a pad sprite's drag produces, -1 to
+  1, zero at rest), `scene.active('name')` (true while the named scene is the
+  one a switch_scene action, or the initial scene, last showed),
   `counter('name')` (a persistent counter's value, stepped by the counter
   actions below), `param('name')`.
 - Comparisons: `>`, `<`, `>=`, `<=`, `==`, `!=` between a signal and a
@@ -1452,7 +1613,9 @@ its id: a hidden node's pass is skipped in the composite chain so the frame
 passes through it, and `show` restores it. `swap_subgraph` switches between
 mutually exclusive variants named by their draw-node ids: it shows its target and
 hides whichever node the previous swap on this lens made active, so a trigger
-flips the lens between alternate draws. The change takes effect the tick the
+flips the lens between alternate draws. `switch_scene` shows every node of the
+scene named by `target` (section 2) and hides the nodes of every other scene,
+leaving nodes in no scene as they are. The change takes effect the tick the
 action fires.
 
 ### 6.3 Parameter animation
@@ -1758,4 +1921,7 @@ values at fixed timestamps) is the remaining work. The validator CLI (`lenses/va
 every reference lens, and against a fuzz corpus of malformed manifests and
 malformed shader inputs, in CI. A fuzz-found crash or leak is a spec
 violation of section 8, filed and fixed before the next lens ships, not
-triaged as a lens-author error.
+triaged as a lens-author error. The table may ship instead as `assets/<id>.cube`, the text 3D lookup
+format grading tools export (`LUT_3D_SIZE` 2..128 with an optional domain): the
+engine reads it at activation and resamples it into the same tile grid, so a
+grade made in a colour tool drops into a lens unchanged.

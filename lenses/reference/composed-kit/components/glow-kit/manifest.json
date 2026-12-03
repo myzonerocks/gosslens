@@ -1,0 +1,35 @@
+{
+  "glf": "1.0",
+  "id": "goss.reference.glow-kit",
+  "version": "1.0.0",
+  "display_name": "Glow Kit",
+  "engine_compat": ">=0.5",
+  "capabilities": [],
+  "parameters": [
+    {
+      "name": "strength",
+      "type": "float",
+      "default": 0.0,
+      "min": 0,
+      "max": 1
+    }
+  ],
+  "nodes": [
+    {
+      "id": "badge",
+      "type": "sprite.2d",
+      "inputs": {
+        "frame": "camera"
+      },
+      "params": {},
+      "sprite": {
+        "x": 0.4,
+        "y": 0.4,
+        "w": 0.2,
+        "h": 0.2,
+        "opacity_param": "strength"
+      }
+    }
+  ],
+  "triggers": []
+}

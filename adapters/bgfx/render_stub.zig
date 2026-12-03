@@ -568,6 +568,41 @@ pub const Renderer = struct {
         _ = radius;
     }
 
+    pub fn submitFxaaPass(r: *Renderer, view_id: u16, input_texture: TextureHandle, strength: f32, threshold: f32, texel_w: f32, texel_h: f32) void {
+        _ = r;
+        _ = view_id;
+        _ = input_texture;
+        _ = strength;
+        _ = threshold;
+        _ = texel_w;
+        _ = texel_h;
+    }
+
+    pub fn submitGrainPass(r: *Renderer, view_id: u16, input_texture: TextureHandle, amount: f32, size: f32, seed: f32) void {
+        _ = r;
+        _ = view_id;
+        _ = input_texture;
+        _ = amount;
+        _ = size;
+        _ = seed;
+    }
+
+    pub fn submitFlarePass(r: *Renderer, view_id: u16, input_texture: TextureHandle, params: *const [4]f32) void {
+        _ = r;
+        _ = view_id;
+        _ = input_texture;
+        _ = params;
+    }
+
+    pub fn submitVolumePass(r: *Renderer, view_id: u16, input_texture: TextureHandle, rect: *const [4]f32, params: *const [4]f32, color: *const [4]f32) void {
+        _ = r;
+        _ = view_id;
+        _ = input_texture;
+        _ = rect;
+        _ = params;
+        _ = color;
+    }
+
     pub fn submitLowLightPass(r: *Renderer, view_id: u16, input_texture: TextureHandle, strength: f32, denoise: f32, texel_w: f32, texel_h: f32) void {
         _ = r;
         _ = view_id;
@@ -877,7 +912,41 @@ pub const Renderer = struct {
         _ = aspect_ratio;
     }
 
-    pub fn submitLitModel(r: *Renderer, blit_view: u8, mesh_view: u8, input_texture: TextureHandle, mesh: ModelMesh, model_matrix: math.Mat4, base_color: [4]f32, light: [16]f32, material: [8]f32, aspect_ratio: f32) void {
+    pub const ShadowMap = struct { size: u16 = 0, texture: TextureHandle = .{} };
+    pub const ShadowBinding = struct { texture: TextureHandle, light_vp: math.Mat4, params: [4]f32 };
+
+    pub fn shadowFlipY() f32 {
+        return -0.5;
+    }
+
+    pub fn createShadowMap(size: u16) !ShadowMap {
+        return .{ .size = size };
+    }
+
+    pub fn destroyShadowMap(sm: ShadowMap) void {
+        _ = sm;
+    }
+
+    pub fn lightViewProj(direction: [3]f32) math.Mat4 {
+        _ = direction;
+        return math.Mat4.identity;
+    }
+
+    pub fn beginShadowPass(view_id: u16, sm: ShadowMap, light_vp: math.Mat4) void {
+        _ = view_id;
+        _ = sm;
+        _ = light_vp;
+    }
+
+    pub fn drawShadowCaster(r: *Renderer, view_id: u16, mesh: ModelMesh, model_matrix: math.Mat4) void {
+        _ = r;
+        _ = view_id;
+        _ = mesh;
+        _ = model_matrix;
+    }
+
+    pub fn submitLitModel(r: *Renderer, blit_view: u8, mesh_view: u8, input_texture: TextureHandle, mesh: ModelMesh, model_matrix: math.Mat4, base_color: [4]f32, light: [16]f32, material: [8]f32, aspect_ratio: f32, shadow: ?ShadowBinding) void {
+        _ = shadow;
         _ = r;
         _ = blit_view;
         _ = mesh_view;
@@ -890,7 +959,8 @@ pub const Renderer = struct {
         _ = aspect_ratio;
     }
 
-    pub fn drawLitModelMesh(r: *Renderer, mesh_view: u8, mesh: ModelMesh, model_matrix: math.Mat4, base_color: [4]f32, light: [8]f32, material: [8]f32, aspect_ratio: f32) void {
+    pub fn drawLitModelMesh(r: *Renderer, mesh_view: u8, mesh: ModelMesh, model_matrix: math.Mat4, base_color: [4]f32, light: [8]f32, material: [8]f32, aspect_ratio: f32, shadow: ?ShadowBinding) void {
+        _ = shadow;
         _ = r;
         _ = mesh_view;
         _ = mesh;
@@ -973,7 +1043,7 @@ pub const Renderer = struct {
         _ = aspect_ratio;
     }
 
-    pub fn drawLitSkinnedMesh(r: *Renderer, mesh_view: u8, mesh: SkinnedMesh, model_matrix: math.Mat4, base_color: [4]f32, light: [16]f32, material: [8]f32, aspect_ratio: f32) void {
+    pub fn drawLitSkinnedMesh(r: *Renderer, mesh_view: u8, mesh: SkinnedMesh, model_matrix: math.Mat4, base_color: [4]f32, light: [16]f32, material: [8]f32, aspect_ratio: f32, shadow: ?ShadowBinding) void {
         _ = r;
         _ = mesh_view;
         _ = mesh;
@@ -982,6 +1052,7 @@ pub const Renderer = struct {
         _ = light;
         _ = material;
         _ = aspect_ratio;
+        _ = shadow;
     }
 
     pub fn uploadNv12(r: *Renderer, width: u16, height: u16, y: [*]const u8, y_stride: u32, uv: [*]const u8, uv_stride: u32) !Nv12Textures {

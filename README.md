@@ -100,6 +100,8 @@ render-loop steps live in each platform's guide above.
 - [MCP.md](docs/MCP.md), the engine as tools a model calls
 - [PARITY.md](docs/PARITY.md), what is proven on which platform
 - [ROADMAP.md](docs/ROADMAP.md) and [CHANGELOG.md](CHANGELOG.md)
+- [CLI.md](docs/CLI.md), the `gosslens` command: the headless authoring workflow
+  from scaffold to signed archive and rendered preview
 
 ## On device
 

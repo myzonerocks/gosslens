@@ -9,6 +9,8 @@ const std = @import("std");
 const sampler = @import("sampler");
 const detector = @import("detector");
 
+pub const smoothing = sampler.smoothing;
+
 pub const landmark_count = 478;
 pub const blendshape_count = 52;
 
@@ -47,6 +49,62 @@ pub fn blendshapeIndex(name: []const u8) ?u8 {
         if (std.mem.eql(u8, candidate, name)) return @intCast(i);
     }
     return null;
+}
+
+/// The expression classes a lens reads as `face.emotion('name')`, each a 0..1
+/// score blended from the blendshapes that carry it: a smile is happy, a frown
+/// with raised inner brows is sad, a dropped jaw with wide eyes is surprised,
+/// lowered brows with pressed lips is angry, and neutral is what remains.
+pub const emotion_names = [_][]const u8{ "neutral", "happy", "sad", "surprised", "angry" };
+pub const emotion_count = emotion_names.len;
+
+pub fn emotionIndex(name: []const u8) ?u8 {
+    for (emotion_names, 0..) |candidate, i| {
+        if (std.mem.eql(u8, candidate, name)) return @intCast(i);
+    }
+    return null;
+}
+
+const bs_smile_l = blendshapeIndex("mouthSmileLeft").?;
+const bs_smile_r = blendshapeIndex("mouthSmileRight").?;
+const bs_frown_l = blendshapeIndex("mouthFrownLeft").?;
+const bs_frown_r = blendshapeIndex("mouthFrownRight").?;
+const bs_brow_inner_up = blendshapeIndex("browInnerUp").?;
+const bs_jaw_open = blendshapeIndex("jawOpen").?;
+const bs_eye_wide_l = blendshapeIndex("eyeWideLeft").?;
+const bs_eye_wide_r = blendshapeIndex("eyeWideRight").?;
+const bs_brow_down_l = blendshapeIndex("browDownLeft").?;
+const bs_brow_down_r = blendshapeIndex("browDownRight").?;
+const bs_press_l = blendshapeIndex("mouthPressLeft").?;
+const bs_press_r = blendshapeIndex("mouthPressRight").?;
+const bs_sneer_l = blendshapeIndex("noseSneerLeft").?;
+const bs_sneer_r = blendshapeIndex("noseSneerRight").?;
+
+fn pair(bs: *const [blendshape_count]f32, a: usize, b: usize) f32 {
+    return 0.5 * (bs[a] + bs[b]);
+}
+
+/// Scores every emotion class from one blendshape vector, in emotion_names
+/// order, each clamped to 0..1. Allocation-free and deterministic.
+pub fn emotionScores(bs: *const [blendshape_count]f32, out: *[emotion_count]f32) void {
+    const happy = pair(bs, bs_smile_l, bs_smile_r);
+    const sad = 0.6 * pair(bs, bs_frown_l, bs_frown_r) + 0.4 * bs[bs_brow_inner_up];
+    const surprised = 0.4 * bs[bs_jaw_open] + 0.3 * bs[bs_brow_inner_up] + 0.3 * pair(bs, bs_eye_wide_l, bs_eye_wide_r);
+    const angry = 0.6 * pair(bs, bs_brow_down_l, bs_brow_down_r) + 0.2 * pair(bs, bs_press_l, bs_press_r) + 0.2 * pair(bs, bs_sneer_l, bs_sneer_r);
+    out[1] = std.math.clamp(happy, 0.0, 1.0);
+    out[2] = std.math.clamp(sad, 0.0, 1.0);
+    out[3] = std.math.clamp(surprised, 0.0, 1.0);
+    out[4] = std.math.clamp(angry, 0.0, 1.0);
+    out[0] = std.math.clamp(1.0 - @max(@max(out[1], out[2]), @max(out[3], out[4])), 0.0, 1.0);
+}
+
+/// One class's score, the read a trigger makes. Null blendshapes (no face)
+/// score zero on every class, neutral included, so a lost face reads blank.
+pub fn emotionScore(bs: ?*const [blendshape_count]f32, index: u8) f32 {
+    const shapes = bs orelse return 0;
+    var scores: [emotion_count]f32 = undefined;
+    emotionScores(shapes, &scores);
+    return if (index < emotion_count) scores[index] else 0;
 }
 
 pub const Landmark = sampler.Landmark;
@@ -547,4 +605,27 @@ test "blendshape input gathers subset pairs in order" {
     try t.expectApproxEqAbs(@as(f32, 0.0), out[0], 1e-6);
     try t.expectApproxEqAbs(@as(f32, @floatFromInt(blendshape_subset[12])), out[24], 1e-6);
     try t.expectApproxEqAbs(@as(f32, @floatFromInt(blendshape_subset[145] * 2)), out[291], 1e-6);
+}
+
+test "emotion classes score from their blendshapes and neutral is the remainder" {
+    var bs: [blendshape_count]f32 = @splat(0);
+    var scores: [emotion_count]f32 = undefined;
+    emotionScores(&bs, &scores);
+    try t.expectEqual(@as(f32, 1.0), scores[0]);
+    bs[blendshapeIndex("mouthSmileLeft").?] = 0.9;
+    bs[blendshapeIndex("mouthSmileRight").?] = 0.7;
+    emotionScores(&bs, &scores);
+    try t.expectApproxEqAbs(@as(f32, 0.8), scores[emotionIndex("happy").?], 1e-5);
+    try t.expectApproxEqAbs(@as(f32, 0.2), scores[emotionIndex("neutral").?], 1e-5);
+    bs = @splat(0);
+    bs[blendshapeIndex("jawOpen").?] = 1.0;
+    bs[blendshapeIndex("browInnerUp").?] = 1.0;
+    bs[blendshapeIndex("eyeWideLeft").?] = 1.0;
+    bs[blendshapeIndex("eyeWideRight").?] = 1.0;
+    emotionScores(&bs, &scores);
+    try t.expectApproxEqAbs(@as(f32, 1.0), scores[emotionIndex("surprised").?], 1e-5);
+    try t.expect(scores[emotionIndex("sad").?] < 0.5);
+    try t.expectApproxEqAbs(@as(f32, 1.0), emotionScore(&bs, emotionIndex("surprised").?), 1e-5);
+    try t.expectEqual(@as(f32, 0.0), emotionScore(null, 0));
+    try t.expectEqual(@as(?u8, null), emotionIndex("bored"));
 }

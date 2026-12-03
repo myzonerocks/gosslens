@@ -1,0 +1,63 @@
+{
+  "glf": "1.0",
+  "id": "goss.reference.joystick-pad",
+  "version": "1.0.0",
+  "display_name": "Joystick Pad",
+  "engine_compat": ">=0.5",
+  "capabilities": [],
+  "parameters": [
+    {
+      "name": "axis",
+      "type": "float",
+      "default": 0,
+      "min": -1,
+      "max": 1
+    }
+  ],
+  "nodes": [
+    {
+      "id": "pad",
+      "type": "sprite.2d",
+      "inputs": {
+        "frame": "camera"
+      },
+      "params": {},
+      "sprite": {
+        "x": 0.1,
+        "y": 0.6,
+        "w": 0.3,
+        "h": 0.3,
+        "opacity": 0.6,
+        "interaction": {
+          "joystick": true
+        }
+      }
+    },
+    {
+      "id": "marker",
+      "type": "model.gltf",
+      "inputs": {
+        "frame": "pad"
+      },
+      "params": {},
+      "controller": {
+        "speed": 2.0,
+        "gravity": 9.8,
+        "jump_speed": 3.0,
+        "jump_event": "jump",
+        "floor": 0,
+        "bounds": 2
+      }
+    }
+  ],
+  "triggers": [
+    {
+      "when": "input.x > 0.5",
+      "action": {
+        "kind": "param_set",
+        "target": "axis",
+        "to": 1
+      }
+    }
+  ]
+}
