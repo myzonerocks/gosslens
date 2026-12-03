@@ -1712,8 +1712,9 @@ its own net through an `ml.infer` node's `mask` binding (the same author-
 segmenter path the `person` channel accepts), keyed like any other channel;
 empty until the model runs. Three name the clothes on the subject: `upper_body`
 (a top, shirt or jacket), `lower_body` (trousers or a skirt) and `dress` (a
-one-piece garment), from the built-in clothing segmenter the host enables, so
-a try-on or recolour lens keys a garment the way a makeup lens keys a lip. The
+one-piece garment, a flight suit or overalls included), from the built-in
+clothing segmenter the host enables, so a try-on or recolour lens keys a garment
+the way a makeup lens keys a lip. The
 shader reads the channel through `SAMPLER2D(s_texMask, 2)` beside the frame's
 own `s_texColor`. When a named channel has no live data (segmentation
 disabled, a single-class model without it, or no face or hand tracked for a

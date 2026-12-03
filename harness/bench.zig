@@ -139,7 +139,7 @@ fn pointBounds(kpts: std.json.Value) ?[4]f32 {
 /// stamped with this frame's time. Returns the wall time of the round trip.
 fn trackAndWait(session: *abi.Session, planes: Planes, ts: i64, readers: []const *const fn (*abi.Session, i64) bool) !u64 {
     const desc: abi.FrameDesc = .{ .width = planes.width, .height = planes.height, .pixel_format = 0, .color_standard = 0, .color_range = 1, .flags = 0, .timestamp_us = ts };
-    var timer = try std.time.Timer.start();
+    const started = std.Io.Timestamp.now(io, .awake);
     if (abi.goss_session_track_frame(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, ((planes.width + 1) / 2) * 2) != .ok) return error.TrackFrameFailed;
     for (readers) |ready| {
         var polls: usize = 0;
@@ -149,7 +149,7 @@ fn trackAndWait(session: *abi.Session, planes: Planes, ts: i64, readers: []const
             if (polls > 200_000_000) return error.ResultTimedOut;
         }
     }
-    return timer.read();
+    return @intCast(@max(started.durationTo(std.Io.Timestamp.now(io, .awake)).nanoseconds, 0));
 }
 
 fn faceReady(session: *abi.Session, ts: i64) bool {

@@ -53,21 +53,28 @@ pub const dog = struct {
     pub const right_brow = 15;
 };
 
-/// The CatFLW points the readings use. The scheme places the eyes first, the
-/// nose and mouth after, the ears last; these are the points the mouth-open
-/// and ear readings depend on, with the same meaning as the dog's.
+/// The CatFLW points the readings use, read off the cat model's own output
+/// over the pinned subset's cats (tools/models/check_cat_face.py): one eye is
+/// points 3..7 with pupil 36..38, the other 1 and 8..11 with pupil 39..41, the
+/// nose and mouth 0, 2, 12..21, 44 and 45, the ears 22..26 and 27..31. Left
+/// and right are the animal's own, so the image-right eye is its left.
 pub const cat = struct {
-    pub const left_eye_inner = 0;
-    pub const right_eye_inner = 4;
-    pub const left_eye_outer = 2;
-    pub const right_eye_outer = 6;
-    pub const nose_bottom = 20;
-    pub const upper_lip = 25;
-    pub const lower_lip = 29;
-    pub const chin = 30;
-    pub const left_ear_tip = 40;
-    pub const right_ear_tip = 45;
+    pub const left_eye_inner = 9;
+    pub const right_eye_inner = 5;
+    pub const left_eye_outer = 8;
+    pub const right_eye_outer = 4;
+    pub const nose_bottom = 16;
+    pub const upper_lip = 0;
+    pub const lower_lip = 2;
+    pub const chin = 2;
+    pub const left_ear_tip = 29;
+    pub const right_ear_tip = 24;
 };
+
+/// The lip gap over the eye distance each species shows with its mouth
+/// closed, taken off so a shut mouth reads near zero.
+const dog_rest_ratio: f32 = 0.02;
+const cat_rest_ratio: f32 = 0.12;
 
 pub fn pointCount(kind: pet.Kind) u32 {
     return switch (kind) {
@@ -130,15 +137,15 @@ fn dist(a: [2]f32, b: [2]f32) f32 {
 
 /// The mouth opening over the eye distance, 0 closed to 1 wide open.
 pub fn expression(kind: pet.Kind, points: *const [max_points * 2]f32) f32 {
-    const idx: struct { le: usize, re: usize, up: usize, lo: usize } = switch (kind) {
-        .dog => .{ .le = dog.left_eye_inner, .re = dog.right_eye_inner, .up = dog.upper_lip, .lo = dog.lower_lip },
-        .cat => .{ .le = cat.left_eye_inner, .re = cat.right_eye_inner, .up = cat.upper_lip, .lo = cat.lower_lip },
+    const idx: struct { le: usize, re: usize, up: usize, lo: usize, rest: f32 } = switch (kind) {
+        .dog => .{ .le = dog.left_eye_inner, .re = dog.right_eye_inner, .up = dog.upper_lip, .lo = dog.lower_lip, .rest = dog_rest_ratio },
+        .cat => .{ .le = cat.left_eye_inner, .re = cat.right_eye_inner, .up = cat.upper_lip, .lo = cat.lower_lip, .rest = cat_rest_ratio },
         .none => return 0,
     };
     const eyes = dist(at(points, idx.le), at(points, idx.re));
     if (eyes <= 0) return 0;
     const gap = dist(at(points, idx.up), at(points, idx.lo));
-    return std.math.clamp(gap / eyes * 1.5, 0.0, 1.0);
+    return std.math.clamp((gap / eyes - idx.rest) * 1.5, 0.0, 1.0);
 }
 
 const t = std.testing;

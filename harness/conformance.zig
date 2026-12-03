@@ -23322,13 +23322,16 @@ fn proveClothing(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     }
     if (abi.goss_session_activate_lens_from_directory(session, dir.ptr, dir.len) != .ok) return error.ActivationFailed;
     const half_w = (planes.width + 1) / 2;
-    const desc: abi.FrameDesc = .{ .width = planes.width, .height = planes.height, .pixel_format = 0, .color_standard = 0, .color_range = 1, .flags = 0, .timestamp_us = 1000 };
-    if (abi.goss_session_track_frame(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.TrackFrameFailed;
-    // Give the segmenter time to publish, then render with the mask in place.
+    var desc: abi.FrameDesc = .{ .width = planes.width, .height = planes.height, .pixel_format = 0, .color_standard = 0, .color_range = 1, .flags = 0, .timestamp_us = 1000 };
+    // The segmenter's first inference stands a large model up behind the
+    // delegate, so keep feeding it frames and wait on the clock, not a count.
+    const started = std.Io.Timestamp.now(harness_io, .awake);
     var frames: usize = 0;
     var tinted: ?[]u8 = null;
     defer if (tinted) |tt| gpa.free(tt);
-    while (frames < 400) : (frames += 1) {
+    while (started.durationTo(std.Io.Timestamp.now(harness_io, .awake)).nanoseconds < 120 * std.time.ns_per_s) : (frames += 1) {
+        desc.timestamp_us += 33_333;
+        if (abi.goss_session_track_frame(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.TrackFrameFailed;
         if (abi.goss_session_submit_frame_copy(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.SubmitFailed;
         _ = abi.goss_engine_render_frame(engine, session);
         c.glfwPollEvents();
@@ -23357,7 +23360,7 @@ fn proveClothing(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
         std.debug.print("conformance: FAIL clothing: {d} torso pixels tinted, {d} corner pixels moved\n", .{ torso, corners });
         return false;
     }
-    std.debug.print("conformance: PROOF clothing: the upper_body tint recoloured {d} torso pixels of the standing person and no corner pixel\n", .{torso});
+    std.debug.print("conformance: PROOF clothing: the garment tints recoloured {d} torso pixels of the standing person and no corner pixel\n", .{torso});
     return true;
 }
 
@@ -25136,6 +25139,40 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveShadowMap(gpa, engine)) conformance_failures += 1;
             if (!try proveRawAndCube(gpa, engine)) conformance_failures += 1;
             if (!try proveComponents(gpa, engine)) conformance_failures += 1;
+        } else if (std.mem.eql(u8, only, "clothing-debug")) {
+            // What the clothing segmenter does over forty seconds on the
+            // standing-person frame: the events it emits and whether the
+            // upper_body channel texture ever appears.
+            const corpus = try loadCorpusFrame(gpa, body_corpus_path);
+            defer corpus.deinit();
+            const planes = try rgbaToNv12(gpa, corpus.frame);
+            defer planes.deinit(gpa);
+            const model = try std.Io.Dir.cwd().readFileAlloc(harness_io, ".models/clothing_seg.tflite", gpa, .limited(128 << 20));
+            defer gpa.free(model);
+            const session = try abi.createSession(engine, .{ .frame_budget_us = 0, .reserved = 0 });
+            defer abi.destroySession(session);
+            std.debug.print("conformance: clothing-debug enable {t}\n", .{abi.goss_session_enable_clothing_segmentation(session, model.ptr, model.len, 2)});
+            const dir = ".lens-packages/clothes-tint";
+            std.debug.print("conformance: clothing-debug activate {t}\n", .{abi.goss_session_activate_lens_from_directory(session, dir.ptr, dir.len)});
+            var desc: abi.FrameDesc = .{ .width = planes.width, .height = planes.height, .pixel_format = 0, .color_standard = 0, .color_range = 1, .flags = 0, .timestamp_us = 1000 };
+            const half_w = (planes.width + 1) / 2;
+            const started = std.Io.Timestamp.now(harness_io, .awake);
+            var frames: usize = 0;
+            while (started.durationTo(std.Io.Timestamp.now(harness_io, .awake)).nanoseconds < 40 * std.time.ns_per_s) : (frames += 1) {
+                desc.timestamp_us += 33_333;
+                _ = abi.goss_session_track_frame(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2);
+                _ = abi.goss_session_submit_frame_copy(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2);
+                _ = abi.goss_engine_render_frame(engine, session);
+                c.glfwPollEvents();
+                if (frames % 60 == 59) {
+                    var events: [64]abi.Event = undefined;
+                    var count: u32 = 0;
+                    var dropped: u64 = 0;
+                    _ = abi.goss_session_poll_events(session, &events, events.len, &count, &dropped);
+                    std.debug.print("conformance: clothing-debug frame {d}: {d} events, upper_body texture live {}, clothing worker {}\n", .{ frames, count, session.segmentation_class_textures[31] != null, session.clothing_worker != null });
+                    for (events[0..count]) |ev| std.debug.print("conformance: clothing-debug event kind {d} a {d} b {d} value {d:.2}\n", .{ ev.kind, ev.a, ev.b, ev.value });
+                }
+            }
         } else if (std.mem.eql(u8, only, "shadow-repeat")) {
             // The one cell the matrix proof caught differing: the lit shadow
             // lens at a portrait frame, mirrored, captured three times to
@@ -25158,6 +25195,7 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveCompatibilityMatrix(gpa, engine)) conformance_failures += 1;
             if (!try proveObjectTracking(gpa, engine)) conformance_failures += 1;
             if (!try provePetFace(gpa, engine)) conformance_failures += 1;
+            if (!try proveClothing(gpa, engine)) conformance_failures += 1;
         } else if (std.mem.eql(u8, only, "pet-tracking")) {
             if (!try provePetTracking(gpa, engine)) conformance_failures += 1;
         } else if (std.mem.eql(u8, only, "ml-host-rail")) {
@@ -25486,6 +25524,7 @@ pub fn main(init_args: std.process.Init) !u8 {
     if (!try proveCompatibilityMatrix(gpa, engine)) conformance_failures += 1;
     if (!try proveObjectTracking(gpa, engine)) conformance_failures += 1;
     if (!try provePetFace(gpa, engine)) conformance_failures += 1;
+    if (!try proveClothing(gpa, engine)) conformance_failures += 1;
     watchHold("body joints");
     if (!try proveHandJoints(gpa, engine)) conformance_failures += 1;
     watchHold("hand joints");
