@@ -55,6 +55,36 @@
             .license = "Apache-2.0",
         },
         .{
+            .name = "pet_face_dog.tflite",
+            .url = "https://github.com/myzonerocks/gosslens/releases/download/models-pet-pose-1/pet_face_dog.tflite",
+            .sha256 = "4036cd3d332f75be99e267b414ab74e08d4c3a2d4e123d5df7db543b995dcaca",
+            .license = "CC-BY-NC-4.0-exception",
+        },
+        .{
+            .name = "pet_face_cat.tflite",
+            .url = "https://github.com/myzonerocks/gosslens/releases/download/models-pet-pose-1/pet_face_cat.tflite",
+            .sha256 = "1a8b09c4b30a8211de89979244ab90e595935c27fdba1e64b433990f8a3a5b66",
+            .license = "CC-BY-NC-4.0-exception",
+        },
+        .{
+            .name = "bench/coco-val-subset.zip",
+            .url = "https://github.com/myzonerocks/gosslens/releases/download/models-pet-pose-1/coco-val-subset.zip",
+            .sha256 = "8b2690cadd97da6c16e1ee4365c5aa8f3cbbda88363a8801f67cf601043893e8",
+            .license = "CC-BY-4.0",
+        },
+        .{
+            .name = "bench/ap10k-val-subset.zip",
+            .url = "https://github.com/myzonerocks/gosslens/releases/download/models-pet-pose-1/ap10k-val-subset.zip",
+            .sha256 = "27f26fcde5e8663d40513d4322f9137f1422c3aac93c4e37b4d043143962d8f3",
+            .license = "CC-BY-4.0",
+        },
+        .{
+            .name = "clothing_seg.tflite",
+            .url = "https://github.com/myzonerocks/gosslens/releases/download/models-pet-pose-1/clothing_seg_u2net_640_fp16.tflite",
+            .sha256 = "f8ad4ec96d8651f2fe81315e18213bfe6a83d2c5cc63c1fa1b496b7edc5df77c",
+            .license = "MIT",
+        },
+        .{
             .name = "canonical_face_model.obj",
             .url = "https://raw.githubusercontent.com/google-ai-edge/mediapipe/a908d668c730da128dfa8d9f6bd25d519d006692/mediapipe/modules/face_geometry/data/canonical_face_model.obj",
             .sha256 = "8bac80443397e113f41a8b565ea72c59390bc031d9defab289dba7bc0c54e618",

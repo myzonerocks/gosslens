@@ -7,6 +7,8 @@ const face = @import("face");
 const hand = @import("hand");
 const pose = @import("pose");
 const pet = @import("pet");
+const pet_face = @import("pet_face");
+const object = @import("object");
 const math = @import("math");
 
 pub const supported = false;
@@ -202,6 +204,68 @@ pub const pet_worker = struct {
     }
 
     pub fn readResult(tracking: *PetTracking, out: *pet.Result) bool {
+        _ = tracking;
+        _ = out;
+        return false;
+    }
+
+    pub fn attachFace(tracking: *PetTracking, dog_model: []const u8, cat_model: []const u8, threads: i32) CreateError!void {
+        _ = tracking;
+        _ = dog_model;
+        _ = cat_model;
+        _ = threads;
+        return error.Unsupported;
+    }
+
+    pub fn detachFace(tracking: *PetTracking) void {
+        _ = tracking;
+    }
+
+    pub fn readFace(tracking: *PetTracking, out: *pet_face.Result) bool {
+        _ = tracking;
+        _ = out;
+        return false;
+    }
+};
+
+/// The object worker's refusing twin, same surface as the real one.
+pub const object_worker = struct {
+    pub const ObjectTracking = struct {};
+
+    pub fn create(gpa: std.mem.Allocator, model_bytes: []const u8, threads: i32) CreateError!*ObjectTracking {
+        _ = gpa;
+        _ = model_bytes;
+        _ = threads;
+        return error.Unsupported;
+    }
+
+    pub fn destroy(tracking: *ObjectTracking) void {
+        _ = tracking;
+    }
+
+    pub fn submitNv12(
+        tracking: *ObjectTracking,
+        width: u32,
+        height: u32,
+        timestamp_us: i64,
+        conversion: math.color.Conversion,
+        y: [*]const u8,
+        y_stride: u32,
+        uv: [*]const u8,
+        uv_stride: u32,
+    ) void {
+        _ = tracking;
+        _ = width;
+        _ = height;
+        _ = timestamp_us;
+        _ = conversion;
+        _ = y;
+        _ = y_stride;
+        _ = uv;
+        _ = uv_stride;
+    }
+
+    pub fn readResult(tracking: *ObjectTracking, out: *object.Result) bool {
         _ = tracking;
         _ = out;
         return false;

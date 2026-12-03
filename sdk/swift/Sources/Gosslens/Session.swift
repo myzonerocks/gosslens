@@ -204,6 +204,53 @@ public final class GossSession: @unchecked Sendable {
         goss_session_disable_pet_tracking(handle)
     }
 
+    /// Attaches the pet face stage to the running pet worker from the two raw
+    /// face landmark models fetch-models installs (dog, then cat).
+    public func enablePetFace(dog: Data, cat: Data, threads: Int32) throws {
+        try dog.withUnsafeBytes { d in
+            try cat.withUnsafeBytes { c in
+                try checked(goss_session_enable_pet_face(handle, d.bindMemory(to: UInt8.self).baseAddress, d.count, c.bindMemory(to: UInt8.self).baseAddress, c.count, threads))
+            }
+        }
+    }
+
+    public func disablePetFace() {
+        goss_session_disable_pet_face(handle)
+    }
+
+    /// Stands the object tracking worker up from the raw object detector
+    /// fetch-models installs; the objects in frame publish per frame with
+    /// persistent ids.
+    public func enableObjectTracking(detector: Data, threads: Int32) throws {
+        try detector.withUnsafeBytes { buffer in
+            try checked(goss_session_enable_object_tracking(handle, buffer.bindMemory(to: UInt8.self).baseAddress, buffer.count, threads))
+        }
+    }
+
+    public func disableObjectTracking() {
+        goss_session_disable_object_tracking(handle)
+    }
+
+    /// Stands the clothing segmenter up from the raw model fetch-models
+    /// installs; the upper_body, lower_body and dress mask channels fill for
+    /// any lens that keys them.
+    public func enableClothingSegmentation(model: Data, threads: Int32) throws {
+        try model.withUnsafeBytes { buffer in
+            try checked(goss_session_enable_clothing_segmentation(handle, buffer.bindMemory(to: UInt8.self).baseAddress, buffer.count, threads))
+        }
+    }
+
+    public func disableClothingSegmentation() {
+        goss_session_disable_clothing_segmentation(handle)
+    }
+
+    /// The upscaler for frames smaller than the output surface: bilinear (the
+    /// default) or sharp, a Catmull-Rom resample with a contrast-adaptive
+    /// sharpen of `sharpness` (0..1) as the chain's last stage.
+    public func setUpscaler(mode: UInt32, sharpness: Float) throws {
+        try checked(goss_session_set_upscaler(handle, mode, sharpness))
+    }
+
     /// Upper-body pose mode. While enabled, the tracked pose reports only the
     /// upper body; the lower-body joints (knees down) read absent.
     public func setPoseUpperBody(_ enabled: Bool) throws {

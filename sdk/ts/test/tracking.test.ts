@@ -4,6 +4,8 @@ import {
   parseHandResult,
   parsePoseResult,
   parsePetResult,
+  parsePetFaceResult,
+  parseObjectResult,
   GOSS_FACE_LANDMARK_COUNT,
   GOSS_FACE_BLENDSHAPE_COUNT,
   GOSS_POSE_LANDMARK_COUNT,
@@ -106,6 +108,46 @@ test("parsePetResult reads the frozen goss_pet_result layout", () => {
   expect(r.box[3]).toBe(80);
   expect(r.landmarks[0]).toBeCloseTo(2.5);
   expect(r.presences[0]).toBeCloseTo(0.6);
+});
+
+test("parsePetFaceResult reads the frozen goss_pet_face_result layout", () => {
+  const buffer = new ArrayBuffer(432);
+  const view = new DataView(buffer);
+  view.setBigUint64(0, 9n, true);
+  view.setUint32(16, 2, true); // dog
+  view.setUint32(20, 46, true);
+  view.setFloat32(28, 0.4, true); // expression
+  view.setFloat32(32, 5, true); // box x
+  view.setFloat32(48, 7.5, true); // first point x
+  const r = parsePetFaceResult(buffer, 0);
+  expect(r.frameSerial).toBe(9n);
+  expect(r.kind).toBe(2);
+  expect(r.pointCount).toBe(46);
+  expect(r.expression).toBeCloseTo(0.4);
+  expect(r.box[0]).toBe(5);
+  expect(r.points[0]).toBeCloseTo(7.5);
+});
+
+test("parseObjectResult reads the frozen goss_object_result layout", () => {
+  const buffer = new ArrayBuffer(280);
+  const view = new DataView(buffer);
+  view.setBigUint64(0, 5n, true);
+  view.setBigInt64(8, 777n, true);
+  view.setUint32(16, 2, true);
+  view.setUint32(24, 11, true); // first id
+  view.setUint32(28, 17, true); // dog
+  view.setFloat32(32, 0.9, true);
+  view.setFloat32(40, 3, true); // box x
+  view.setUint32(24 + 32, 12, true); // second id
+  view.setUint32(24 + 36, 0, true); // person
+  const r = parseObjectResult(buffer, 0);
+  expect(r.frameSerial).toBe(5n);
+  expect(r.objects.length).toBe(2);
+  expect(r.objects[0].id).toBe(11);
+  expect(r.objects[0].classIndex).toBe(17);
+  expect(r.objects[0].score).toBeCloseTo(0.9);
+  expect(r.objects[0].box[0]).toBe(3);
+  expect(r.objects[1].id).toBe(12);
 });
 
 test("parsePoseResult reads the frozen goss_pose_result layout", () => {

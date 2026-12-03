@@ -1,4 +1,4 @@
-abi 0.196
+abi 0.219
 type abi.FrameDesc size=32 align=8
   field width offset=0 size=4
   field height offset=4 size=4
@@ -57,6 +57,21 @@ type pet.Result size=320 align=8
   field box offset=32 size=16
   field landmarks offset=48 size=204
   field presences offset=252 size=68
+type pet_face.Result size=432 align=8
+  field frame_serial offset=0 size=8
+  field timestamp_us offset=8 size=8
+  field kind offset=16 size=4
+  field point_count offset=20 size=4
+  field presence offset=24 size=4
+  field expression offset=28 size=4
+  field box offset=32 size=16
+  field points offset=48 size=384
+type object.Result size=280 align=8
+  field frame_serial offset=0 size=8
+  field timestamp_us offset=8 size=8
+  field count offset=16 size=4
+  field reserved offset=20 size=4
+  field objects offset=24 size=256
 type abi.LensSignals size=232 align=8
   field has_face offset=0 size=1
   field hands_present offset=1 size=1
@@ -529,3 +544,13 @@ fn goss_status goss_session_enable_pet_tracking(goss_session *session, const uin
 fn void goss_session_disable_pet_tracking(goss_session *session)
 fn goss_status goss_session_pet_result(goss_session *session, goss_pet_result *out_result)
 fn goss_status goss_session_pet_joint(goss_session *session, uint32_t joint, float *out_xyz)
+fn goss_status goss_session_set_upscaler(goss_session *session, uint32_t mode, float sharpness)
+fn goss_status goss_session_enable_object_tracking(goss_session *session, const uint8_t *model_bytes, size_t model_len, int32_t threads)
+fn void goss_session_disable_object_tracking(goss_session *session)
+fn goss_status goss_session_object_result(goss_session *session, goss_object_result *out_result)
+fn const char *goss_object_class_name(uint32_t class_index)
+fn goss_status goss_session_enable_clothing_segmentation(goss_session *session, const uint8_t *model_bytes, size_t model_len, int32_t threads)
+fn void goss_session_disable_clothing_segmentation(goss_session *session)
+fn goss_status goss_session_enable_pet_face(goss_session *session, const uint8_t *dog_bytes, size_t dog_len, const uint8_t *cat_bytes, size_t cat_len, int32_t threads)
+fn void goss_session_disable_pet_face(goss_session *session)
+fn goss_status goss_session_pet_face_result(goss_session *session, goss_pet_face_result *out_result)

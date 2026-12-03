@@ -12,10 +12,13 @@ const face = @import("face");
 const tracker = @import("tracker");
 const pose = @import("pose");
 const pet = @import("pet");
+const pet_face = @import("pet_face");
+const object = @import("object");
 const hand = @import("hand");
 const segmentation_core = @import("segmentation_core");
 const pose_core = @import("pose_core");
 const pet_core = @import("pet_core");
+const object_core = @import("object_core");
 const hand_core = @import("hand_core");
 
 const gpa = std.heap.wasm_allocator;
@@ -395,12 +398,72 @@ pub export fn goss_pet_process(core: ?*pet_core.Core, rgba: ?[*]const u8, width:
     return status_ok;
 }
 
+pub export fn goss_pet_face_result_size() usize {
+    return @sizeOf(pet_face.Result);
+}
+
+/// Attaches the pet face stage to a pet pipeline from the two raw face models.
+pub export fn goss_pet_face_attach(core: ?*pet_core.Core, dog_ptr: ?[*]const u8, dog_len: usize, cat_ptr: ?[*]const u8, cat_len: usize) i32 {
+    const c = core orelse return status_invalid;
+    const dog_model = dog_ptr orelse return status_invalid;
+    const cat_model = cat_ptr orelse return status_invalid;
+    if (dog_len == 0 or cat_len == 0) return status_invalid;
+    const stage = pet_core.Core.FaceStage.init(gpa, dog_model[0..dog_len], cat_model[0..cat_len], 1) catch return status_invalid;
+    c.attachFace(stage);
+    return status_ok;
+}
+
+pub export fn goss_pet_face_result(core: ?*pet_core.Core, out: ?[*]u8) i32 {
+    const c = core orelse return status_invalid;
+    const destination = out orelse return status_invalid;
+    var result: pet_face.Result = undefined;
+    if (!c.readFace(&result)) return status_again;
+    @memcpy(destination[0..@sizeOf(pet_face.Result)], std.mem.asBytes(&result));
+    return status_ok;
+}
+
 pub export fn goss_pet_result(core: ?*pet_core.Core, out: ?[*]u8) i32 {
     const c = core orelse return status_invalid;
     const destination = out orelse return status_invalid;
     var result: pet.Result = undefined;
     if (!c.readResult(&result)) return status_again;
     @memcpy(destination[0..@sizeOf(pet.Result)], std.mem.asBytes(&result));
+    return status_ok;
+}
+
+pub export fn goss_object_result_size() usize {
+    return @sizeOf(object.Result);
+}
+
+pub export fn goss_object_create(model_ptr: ?[*]const u8, model_len: usize) ?*object_core.Core {
+    const model = model_ptr orelse return null;
+    if (model_len == 0) return null;
+    return object_core.Core.init(gpa, model[0..model_len], 1) catch null;
+}
+
+pub export fn goss_object_destroy(core: ?*object_core.Core) void {
+    const c = core orelse return;
+    c.deinit();
+}
+
+pub export fn goss_object_process(core: ?*object_core.Core, rgba: ?[*]const u8, width: u32, height: u32, timestamp_us: i64) i32 {
+    const c = core orelse return status_invalid;
+    const pixels = rgba orelse return status_invalid;
+    if (width == 0 or width > 65535 or height == 0 or height > 65535) return status_invalid;
+    c.compute(.{
+        .width = width,
+        .height = height,
+        .pixels = .{ .rgba8 = pixels[0 .. @as(usize, width) * height * 4] },
+    }, timestamp_us);
+    return status_ok;
+}
+
+pub export fn goss_object_result(core: ?*object_core.Core, out: ?[*]u8) i32 {
+    const c = core orelse return status_invalid;
+    const destination = out orelse return status_invalid;
+    var result: object.Result = undefined;
+    if (!c.readResult(&result)) return status_again;
+    @memcpy(destination[0..@sizeOf(object.Result)], std.mem.asBytes(&result));
     return status_ok;
 }
 

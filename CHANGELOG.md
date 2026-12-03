@@ -5,6 +5,34 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- The pet tracker gains a face stage: `goss_session_enable_pet_face` attaches the dog and cat
+  face landmark models (shipped under a recorded license exception, see
+  third_party/MODEL-LICENSES.md), `goss_session_pet_face_result` reads the face points, the crop
+  and the mouth opening, and `pet.expression` is fed from it. The clothing segmenter fills new
+  `upper_body`, `lower_body` and `dress` mask channels through
+  `goss_session_enable_clothing_segmentation`, on every SDK.
+
+- A tracking benchmark lane: `zig build bench` runs the face, hand, pose, pet and object
+  trackers over pinned, attributed subsets of public datasets and reports accuracy and latency
+  per tracker against floors, so a regression in a model, a decode or a filter fails a lane
+  instead of a feeling. Each tracker is scored on what it can be asked for: the largest person,
+  face and two hands in a frame, and persons the detector's input can resolve; face and hand
+  recall at selfie range carries the floor, while recall over every annotated size is reported
+  beside it so the short-range detectors' reach stays visible. The conformance suite also renders a lens set through every frame size
+  and aspect a camera hands over, every rotation and both mirror states, each cell repeatable.
+
+- Object tracking is built in: the pinned object detector runs over the frame, its boxes are
+  suppressed and handed persistent ids by overlap, and `goss_session_object_result` reads them
+  on every SDK with a `GossObjectTracker` on the web module. A lens reacts through
+  `object.present('dog')`, `object.count('cup')` and `object.count`.
+
+- Anti-aliasing past FXAA: a `taa.pass` node settles a frame over time against its own
+  clamped history, a lens's top-level `antialias` multisamples the chain's targets, and
+  `goss_session_set_upscaler` resamples a frame smaller than the output with a Catmull-Rom
+  filter and a contrast-adaptive sharpen. A lens light with `ibl` lights its models from the
+  env.pass image: spherical-harmonic irradiance for the ambient and a roughness-blurred
+  reflection of the environment.
+
 - Pet tracking is built in: an object detector finds a cat or dog and an animal keypoint model
   reads its crop into a 17-point skeleton (eyes, nose, neck, tail root, three points per leg),
   through the same temporal filter and hold as every other stream. Both models are fetched and

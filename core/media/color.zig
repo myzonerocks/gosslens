@@ -7,6 +7,7 @@ const std = @import("std");
 
 /// The .cube lookup-table reader, resampled into the engine's LUT image.
 pub const lut = @import("lut.zig");
+pub const ibl = @import("ibl.zig");
 
 /// The color spaces a capture can be tagged with. srgb is the default
 /// and needs no gamut tag beyond the sRGB marker.
@@ -314,4 +315,5 @@ test "PNG chroma and gamma helpers tag wide gamut, skip sRGB" {
 
 test {
     _ = lut;
+    _ = ibl;
 }

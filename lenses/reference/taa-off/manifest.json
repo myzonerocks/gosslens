@@ -1,0 +1,26 @@
+{
+  "glf": "1.0",
+  "version": "1.0.0",
+  "engine_compat": ">=0.5",
+  "capabilities": [],
+  "parameters": [],
+  "triggers": [],
+  "id": "goss.reference.taa-off",
+  "display_name": "Grain Without Settle",
+  "nodes": [
+    {
+      "id": "film",
+      "type": "grain.pass",
+      "inputs": {
+        "frame": "camera"
+      },
+      "params": {},
+      "grain": {
+        "amount": 0.35,
+        "size": 2,
+        "seed": 7,
+        "animated": true
+      }
+    }
+  ]
+}

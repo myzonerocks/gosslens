@@ -1,0 +1,58 @@
+{
+  "glf": "1.0",
+  "id": "goss.reference.pet-mouth",
+  "version": "1.0.0",
+  "display_name": "Pet Mouth",
+  "engine_compat": ">=0.5",
+  "capabilities": [],
+  "parameters": [
+    {
+      "name": "open",
+      "type": "float",
+      "default": 0,
+      "min": 0,
+      "max": 1
+    }
+  ],
+  "nodes": [
+    {
+      "id": "tag",
+      "type": "text.2d",
+      "inputs": {
+        "frame": "camera"
+      },
+      "params": {},
+      "text": {
+        "content": "WOOF",
+        "x": 0.1,
+        "y": 0.1,
+        "w": 0.5,
+        "h": 0.2,
+        "color": [
+          1,
+          0.6,
+          0
+        ],
+        "opacity_param": "open"
+      }
+    }
+  ],
+  "triggers": [
+    {
+      "when": "pet.expression > 0.5",
+      "action": {
+        "kind": "param_set",
+        "target": "open",
+        "to": 1
+      }
+    },
+    {
+      "when": "pet.expression < 0.2",
+      "action": {
+        "kind": "param_set",
+        "target": "open",
+        "to": 0
+      }
+    }
+  ]
+}

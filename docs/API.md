@@ -344,6 +344,16 @@ TS; only the underlying worker differs by build.
 | `goss_session_enable_pet_tracking` | `enablePetTracking(detector, landmarks, threads)`, stands the pet worker up from the raw models fetch-models installs: the object detector that finds a cat or dog and the animal keypoint model that reads its crop | native tracking path |
 | `goss_session_disable_pet_tracking` | `disablePetTracking()` | native tracking path |
 | `goss_session_pet_result` | `petResult(result)`, the tracked pet: its kind (cat or dog), the detector box, and the 17-point animal skeleton with a score per point | native tracking path |
+| `goss_session_enable_object_tracking` | `enableObjectTracking(detector, threads)`, stands the object worker up from the raw object detector fetch-models installs | native tracking path |
+| `goss_session_disable_object_tracking` | `disableObjectTracking()` | native tracking path |
+| `goss_session_object_result` | `objectResult(result)`, the objects in frame this tick, each with a persistent id, its class, score and box | native tracking path |
+| `goss_object_class_name` | `objectClassName(classIndex)`, the detector's label for a class | all SDKs |
+| `goss_session_enable_clothing_segmentation` | `enableClothingSegmentation(model, threads)`, stands the clothing segmenter up so the upper_body, lower_body and dress mask channels fill for any lens that keys them | native tracking path |
+| `goss_session_disable_clothing_segmentation` | `disableClothingSegmentation()` | native tracking path |
+| `goss_session_set_upscaler` | `setUpscaler(mode, sharpness)`, the upscaler for frames smaller than the output surface: bilinear (the default) or the sharp mode, a Catmull-Rom resample with a contrast-adaptive sharpen as the chain's last stage | all SDKs |
+| `goss_session_enable_pet_face` | `enablePetFace(dog, cat, threads)`, attaches the face stage to the running pet worker from the two raw face landmark models | native tracking path |
+| `goss_session_disable_pet_face` | `disablePetFace()` | native tracking path |
+| `goss_session_pet_face_result` | `petFaceResult(result)`, the pet's face points, the crop they came from and its mouth opening as `expression` | native tracking path |
 | `goss_session_pet_joint` | `petJoint(joint)`, the tracked pet's named point (an eye, the nose, the neck, the tail root, a shoulder, elbow or paw) in frame pixels | native tracking path |
 | `goss_session_body_joint` | `bodyJoint(joint)`, the tracked body's named skeleton joint point (x, y in frame pixels, z in the same scale) so a lens pins content to a shoulder, a wrist, or a knee; see the `GOSS_BODY_JOINT_*` points (head, left/right shoulder, elbow, wrist, hip, knee, ankle) | native tracking path |
 | `goss_session_face_pose` | `facePose(matrix)`, filling a caller-owned 16-float column-major array | native tracking path |

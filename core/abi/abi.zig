@@ -72,6 +72,8 @@ const video = @import("media_video");
 const hand = @import("hand");
 const pose = @import("pose");
 const pet = @import("pet");
+const pet_face = @import("pet_face");
+const object = @import("object");
 const beauty = @import("beauty");
 const manifest = @import("manifest");
 const trigger = @import("trigger");
@@ -127,6 +129,8 @@ pub const FaceResult = face.Result;
 pub const HandResult = hand.Result;
 pub const PoseResult = pose.Result;
 pub const PetResult = pet.Result;
+pub const PetFaceResult = pet_face.Result;
+pub const ObjectResult = object.Result;
 pub const TrackingFilter = face.smoothing.Params;
 
 /// Re-exported for the conformance harness, which reads a face result's raw
@@ -163,7 +167,7 @@ pub const PerceptionSelect = perception.Select;
 /// Every struct that crosses the ABI. One left out is a layout the baseline never
 /// compares and a change the version cannot move, which is the one way a caller
 /// can still be handed a struct wider than the one it allocated.
-pub const abi_surface_types = .{ FrameDesc, Landmarks, EngineConfig, SessionConfig, RendererDesc, FramePlanes, FaceResult, HandResult, PoseResult, PetResult, LensSignals, CameraControls, RecordingPolicy, CaptureUiIntent, CaptionSegment, CaptureGuidance, NodeReport, EngineReport, SessionReport, AnnotationDesc, CaptureConfig, ClipInfo, EgressConfig, EgressDecision, Event, Footprint, MediaCapabilities, Occupant, Placement, RecordingConfig, RecordingReport, ScreenSurface, SharedLandmark, TextEntry, WorldAnchor, WorldLight, WorldPlane, WorldState, TrackingFilter };
+pub const abi_surface_types = .{ FrameDesc, Landmarks, EngineConfig, SessionConfig, RendererDesc, FramePlanes, FaceResult, HandResult, PoseResult, PetResult, PetFaceResult, ObjectResult, LensSignals, CameraControls, RecordingPolicy, CaptureUiIntent, CaptionSegment, CaptureGuidance, NodeReport, EngineReport, SessionReport, AnnotationDesc, CaptureConfig, ClipInfo, EgressConfig, EgressDecision, Event, Footprint, MediaCapabilities, Occupant, Placement, RecordingConfig, RecordingReport, ScreenSurface, SharedLandmark, TextEntry, WorldAnchor, WorldLight, WorldPlane, WorldState, TrackingFilter };
 
 pub const abi_functions = [_][]const u8{
     "uint32_t goss_abi_version(void)",
@@ -407,6 +411,16 @@ pub const abi_functions = [_][]const u8{
     "void goss_session_disable_pet_tracking(goss_session *session)",
     "goss_status goss_session_pet_result(goss_session *session, goss_pet_result *out_result)",
     "goss_status goss_session_pet_joint(goss_session *session, uint32_t joint, float *out_xyz)",
+    "goss_status goss_session_set_upscaler(goss_session *session, uint32_t mode, float sharpness)",
+    "goss_status goss_session_enable_object_tracking(goss_session *session, const uint8_t *model_bytes, size_t model_len, int32_t threads)",
+    "void goss_session_disable_object_tracking(goss_session *session)",
+    "goss_status goss_session_object_result(goss_session *session, goss_object_result *out_result)",
+    "const char *goss_object_class_name(uint32_t class_index)",
+    "goss_status goss_session_enable_clothing_segmentation(goss_session *session, const uint8_t *model_bytes, size_t model_len, int32_t threads)",
+    "void goss_session_disable_clothing_segmentation(goss_session *session)",
+    "goss_status goss_session_enable_pet_face(goss_session *session, const uint8_t *dog_bytes, size_t dog_len, const uint8_t *cat_bytes, size_t cat_len, int32_t threads)",
+    "void goss_session_disable_pet_face(goss_session *session)",
+    "goss_status goss_session_pet_face_result(goss_session *session, goss_pet_face_result *out_result)",
 };
 
 // The minor advances from the surface, never by hand: a new op lengthens
@@ -730,6 +744,7 @@ pub const Engine = struct {
     /// lens flips it back to 8-bit, so the two never share an allocation and a
     /// non-HDR lens's output is byte-identical to before this path existed.
     chain_hdr: bool = false,
+    chain_msaa: u8 = 0,
     /// Dedicated target for goss_engine_capture_frame - separate from
     /// chain_targets, which ping-pong and get overwritten mid-chain, so
     /// this one alone always holds the true final composited image
@@ -1096,6 +1111,9 @@ pub const Session = struct {
     hand_tracking: ?*tracking.hand_worker.HandTracking = null,
     pose_tracking: ?*tracking.pose_worker.PoseTracking = null,
     pet_tracking: ?*tracking.pet_worker.PetTracking = null,
+    object_tracking: ?*tracking.object_worker.ObjectTracking = null,
+    /// The object worker's latest result, read once per tick for the signals.
+    object_signals: object.Result = std.mem.zeroes(object.Result),
     /// While set, the tracked pose reports only the upper body: the lower-body
     /// joints (knees down) read absent, for selfie framing with the legs out.
     pose_upper_body: bool = false,
@@ -1105,6 +1123,8 @@ pub const Session = struct {
     /// is handed to enableSceneSegmentation, so those channels stay the zero
     /// mask and poll for them costs nothing per frame.
     scene_worker: ?*segmentation.Segmentation = null,
+    /// The clothing segmenter, feeding the garment mask channels while it runs.
+    clothing_worker: ?*segmentation.Segmentation = null,
     /// The bring-your-own model workers an active lens's ml.infer nodes drive,
     /// each holding its output-to-parameter bindings; built from the bundle at
     /// activation, fed the camera frame, read into params each tick.
@@ -1780,6 +1800,10 @@ pub const Session = struct {
     /// One bgfx texture per env.pass node whose equirect image finished
     /// loading, sampled by the camera pose instead of the gradient.
     env_textures: graph.NodeMap(render.TextureHandle) = .empty,
+    /// One mip-chained copy of an env.pass image plus its irradiance
+    /// coefficients, per node, built only when the lens light asks for
+    /// image-based lighting; the lit draws read it.
+    env_lighting: graph.NodeMap(EnvLighting) = .empty,
     /// The color adjustment of each spliced grade.pass node, packed as
     /// three vec4 (tone, white balance with hue, then posterize and
     /// invert) - resolved once at activation since grade.pass ships no
@@ -1801,6 +1825,14 @@ pub const Session = struct {
     /// resolved once at activation.
     vignette_params: graph.NodeMap([2]f32) = .empty,
     fxaa_params: graph.NodeMap(manifest.FxaaField) = .empty,
+    taa_params: graph.NodeMap(manifest.TaaField) = .empty,
+    /// Each taa.pass node's history: two targets it alternates between, so the
+    /// frame it wrote last is the history it reads next.
+    taa_history: graph.NodeMap(TaaHistory) = .empty,
+    /// The session's upscaler for a frame smaller than the output surface:
+    /// 0 bilinear, 1 the sharp Catmull-Rom stage, and its sharpening amount.
+    upscale_mode: u8 = 0,
+    upscale_sharpness: f32 = 0.5,
     grain_params: graph.NodeMap(manifest.GrainField) = .empty,
     flare_params: graph.NodeMap(manifest.FlareField) = .empty,
     volume_params: graph.NodeMap(manifest.VolumeField) = .empty,
@@ -2300,8 +2332,11 @@ fn makeChainTarget(width: u16, height: u16, hdr: bool) !render.Renderer.Offscree
     return if (hdr) render.Renderer.createOffscreenTargetHdr(width, height) else render.Renderer.createOffscreenTarget(width, height);
 }
 
-fn ensureChainTargets(e: *Engine, width: u16, height: u16, hdr: bool) !void {
-    if (e.chain_width == width and e.chain_height == height and e.chain_hdr == hdr and e.chain_targets[0] != null) return;
+/// The chain's own two targets multisample when the lens asks (`antialias`),
+/// so the geometry drawn into them resolves smooth; the bloom and edge
+/// scratch targets stay plain since only full-screen passes write them.
+fn ensureChainTargets(e: *Engine, width: u16, height: u16, hdr: bool, msaa: u8) !void {
+    if (e.chain_width == width and e.chain_height == height and e.chain_hdr == hdr and e.chain_msaa == msaa and e.chain_targets[0] != null) return;
     // Each slot is nulled between destroy and create, so a failed create
     // leaves null in the slot rather than a destroyed handle a later
     // render or teardown would use again. An HDR lens allocates half-float
@@ -2309,7 +2344,7 @@ fn ensureChainTargets(e: *Engine, width: u16, height: u16, hdr: bool) !void {
     for (&e.chain_targets) |*slot| {
         if (slot.*) |target| render.Renderer.destroyOffscreenTarget(target);
         slot.* = null;
-        slot.* = try makeChainTarget(width, height, hdr);
+        slot.* = if (msaa > 0) try render.Renderer.createOffscreenTargetMsaa(width, height, hdr, msaa) else try makeChainTarget(width, height, hdr);
     }
     for (&e.bloom_targets) |*slot| {
         if (slot.*) |target| render.Renderer.destroyOffscreenTarget(target);
@@ -2324,6 +2359,7 @@ fn ensureChainTargets(e: *Engine, width: u16, height: u16, hdr: bool) !void {
     e.chain_width = width;
     e.chain_height = height;
     e.chain_hdr = hdr;
+    e.chain_msaa = msaa;
 }
 
 fn ensureCaptureTarget(e: *Engine, width: u16, height: u16) !void {
@@ -3408,6 +3444,7 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
             .glare => s.glare_params.contains(entry.graph_index),
             .vignette => s.vignette_params.contains(entry.graph_index),
             .fxaa => s.fxaa_params.contains(entry.graph_index),
+            .taa => s.taa_params.contains(entry.graph_index),
             .grain => s.grain_params.contains(entry.graph_index),
             .flare => s.flare_params.contains(entry.graph_index),
             .volume => s.volume_params.contains(entry.graph_index),
@@ -3602,7 +3639,8 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
     const output_width: u16 = if (s.capture_requested) capture_out_width else @intCast(r.width);
     const output_height: u16 = if (s.capture_requested) capture_out_height else @intCast(r.height);
     const lens_hdr = if (s.active_lens) |*l| l.manifest.hdr else false;
-    try ensureChainTargets(e, width, height, lens_hdr);
+    const lens_msaa: u8 = if (s.active_lens) |*l| l.manifest.msaa else 0;
+    try ensureChainTargets(e, width, height, lens_hdr, lens_msaa);
     const targets = [2]render.Renderer.OffscreenTarget{ e.chain_targets[0].?, e.chain_targets[1].? };
 
     var next_view_id: u8 = 1;
@@ -3650,6 +3688,11 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
     }
 
     prepareModelNodes(r, s, chain_order, &next_view_id, width, height, output_width, output_height, last_ready);
+    // With the sharp upscaler on and a frame smaller than its output, no node is
+    // the final stage: every one writes at frame size and one resample at the
+    // end carries the chain to the output surface.
+    const upscale_active = s.upscale_mode != 0 and ready_count > 0 and (output_width > width or output_height > height);
+    if (upscale_active) ready_count += 1;
 
     var drawn: usize = 0;
     var next_slot: usize = 1;
@@ -3824,6 +3867,44 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                 if (output) |target| {
                     input_texture = target.texture;
                     if (!is_final) next_slot += 1;
+                }
+            },
+            .taa => {
+                const tp = s.taa_params.get(entry.graph_index) orelse continue;
+                // The node writes into its own history target, never a chain
+                // slot, so the frame it leaves behind is next frame's history.
+                var hist: TaaHistory = s.taa_history.get(entry.graph_index) orelse .{};
+                if (hist.width != width or hist.height != height or hist.targets[0] == null) {
+                    destroyTaaHistory(&hist);
+                    hist.targets[0] = makeChainTarget(width, height, lens_hdr) catch null;
+                    hist.targets[1] = makeChainTarget(width, height, lens_hdr) catch null;
+                    hist.width = width;
+                    hist.height = height;
+                    hist.index = 0;
+                }
+                const write_target = hist.targets[hist.index] orelse continue;
+                const read_target = hist.targets[1 - hist.index] orelse continue;
+                drawn += 1;
+                const view_id = next_view_id;
+                next_view_id += 1;
+                const is_final = drawn == ready_count;
+                r.tile = null;
+                render.Renderer.setViewTarget(view_id, write_target, width, height);
+                const history_texture = if (hist.primed) read_target.texture else input_texture;
+                r.submitTaaPass(view_id, input_texture, history_texture, tp.blend, tp.clamp, 1.0 / @as(f32, @floatFromInt(width)), 1.0 / @as(f32, @floatFromInt(height)));
+                hist.primed = true;
+                hist.index = 1 - hist.index;
+                s.taa_history.put(s.engine.gpa, entry.graph_index, hist) catch noteOom(s, entry.graph_index);
+                input_texture = write_target.texture;
+                if (is_final) {
+                    // The settled frame still has to reach the chain's real output.
+                    const out_view = next_view_id;
+                    next_view_id += 1;
+                    const output = finalTarget(e, s);
+                    r.tile = s.capture_tile;
+                    if (output) |target| render.Renderer.setViewTarget(out_view, target, output_width, output_height) else render.Renderer.setViewTarget(out_view, null, output_width, output_height);
+                    r.submitShaderPass(out_view, r.passthroughProgram(), input_texture, r.default_mask_texture);
+                    if (output) |target| input_texture = target.texture;
                 }
             },
             .grain => {
@@ -5549,7 +5630,7 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                                 computeVertexNormalsInto(rig.lit_normals, rig.skinned, rig.lit_indices);
                                 r.updateLitSkinnedMesh(rig.mesh, rig.skinned, rig.lit_normals);
                                 const light = if (active_lens) |l| l.manifest.light orelse manifest.Light{} else manifest.Light{};
-                                r.drawLitSkinnedMesh(mesh_view, rig.mesh, pixel_to_world.mul(anchor_full), loaded.base_color, lightParams(light), materialParams(loaded), tiledAspect(s, rect_width, rect_height), s.shadow_binding);
+                                r.drawLitSkinnedMesh(mesh_view, rig.mesh, pixel_to_world.mul(anchor_full), loaded.base_color, lightParams(light), materialParams(loaded), tiledAspect(s, rect_width, rect_height), s.shadow_binding, envBindingFor(s, light));
                             } else {
                                 r.updateSkinnedMesh(rig.mesh, rig.skinned);
                                 r.drawSkinnedMesh(mesh_view, rig.mesh, pixel_to_world.mul(anchor_full), loaded.base_color, tiledAspect(s, rect_width, rect_height));
@@ -5642,7 +5723,7 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                     r.submitShaderPass(blit_view, r.passthroughProgram(), input_texture, r.default_mask_texture);
                 } else if (loaded.lit) {
                     const light = if (active_lens) |l| l.manifest.light orelse manifest.Light{} else manifest.Light{};
-                    r.submitLitModel(blit_view, mesh_view, input_texture, loaded.mesh, model_matrix, loaded.base_color, lightParams(light), materialParams(loaded), aspect_ratio, s.shadow_binding);
+                    r.submitLitModel(blit_view, mesh_view, input_texture, loaded.mesh, model_matrix, loaded.base_color, lightParams(light), materialParams(loaded), aspect_ratio, s.shadow_binding, envBindingFor(s, light));
                 } else {
                     r.submitModel(blit_view, mesh_view, input_texture, loaded.mesh, model_matrix, loaded.base_color, aspect_ratio);
                 }
@@ -5654,6 +5735,15 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
         }
     }
 
+    if (upscale_active) {
+        const view_id = next_view_id;
+        next_view_id += 1;
+        const output = finalTarget(e, s);
+        r.tile = s.capture_tile;
+        if (output) |target| render.Renderer.setViewTarget(view_id, target, output_width, output_height) else render.Renderer.setViewTarget(view_id, null, output_width, output_height);
+        r.submitUpscalePass(view_id, input_texture, @floatFromInt(width), @floatFromInt(height), s.upscale_sharpness);
+        if (output) |target| input_texture = target.texture;
+    }
     if (ready_count > 0) drawBrushOverlay(e, r, s, next_view_id, output_width, output_height);
     if (s.capture_requested and ready_count > 0) blitCaptureToSwapChain(e, r, next_view_id + 1);
     if (ready_count > 0) blitRecordingToSwapChain(e, r, next_view_id + 2);
@@ -5819,6 +5909,19 @@ pub fn destroySession(session: *Session) void {
     session.glare_params.deinit(session.engine.gpa);
     session.vignette_params.deinit(session.engine.gpa);
     session.fxaa_params.deinit(session.engine.gpa);
+    session.taa_params.deinit(session.engine.gpa);
+    {
+        var it = session.taa_history.valueIterator();
+        while (it.next()) |h| destroyTaaHistory(h);
+    }
+    session.taa_history.deinit(session.engine.gpa);
+    {
+        var it = session.env_lighting.valueIterator();
+        while (it.next()) |el| {
+            if (session.engine.renderer) |*r| r.destroyTexture(el.texture);
+        }
+    }
+    session.env_lighting.deinit(session.engine.gpa);
     session.grain_params.deinit(session.engine.gpa);
     session.flare_params.deinit(session.engine.gpa);
     session.volume_params.deinit(session.engine.gpa);
@@ -5933,10 +6036,14 @@ pub fn destroySession(session: *Session) void {
     session.pose_tracking = null;
     if (session.pet_tracking) |worker| tracking.pet_worker.destroy(worker);
     session.pet_tracking = null;
+    if (session.object_tracking) |worker| tracking.object_worker.destroy(worker);
+    session.object_tracking = null;
     if (session.segmentation_worker) |worker| segmentation.destroy(worker);
     session.segmentation_worker = null;
     if (session.scene_worker) |worker| segmentation.destroy(worker);
     session.scene_worker = null;
+    if (session.clothing_worker) |worker| segmentation.destroy(worker);
+    session.clothing_worker = null;
     destroyMlWorkers(session);
     session.ml_workers.deinit(session.engine.gpa);
     destroyTemporalWorkers(session);
@@ -6319,6 +6426,7 @@ pub export fn goss_engine_render_frame(engine: ?*Engine, session: ?*Session) Sta
         pollMlDepth(s);
         pollDiffusion(s);
         pollSceneSegmentation(s);
+        pollClothingSegmentation(s);
         pollDepthOcclusion(s);
         pollLandmarkMattes(s);
         if (e.recording != null and e.recording_session == s and !s.capture_requested) {
@@ -6452,6 +6560,7 @@ fn renderForCapture(e: *Engine, r: *render.Renderer, s: *Session) ?render.Render
     pollMlDepth(s);
     pollDiffusion(s);
     pollSceneSegmentation(s);
+    pollClothingSegmentation(s);
     pollDepthOcclusion(s);
     pollLandmarkMattes(s);
     if (s.current) |current| {
@@ -6575,6 +6684,7 @@ fn renderLiveComposite(e: *Engine, r: *render.Renderer, s: *Session) void {
     pollMlDepth(s);
     pollDiffusion(s);
     pollSceneSegmentation(s);
+    pollClothingSegmentation(s);
     pollDepthOcclusion(s);
     pollLandmarkMattes(s);
     if (s.current) |current| {
@@ -10104,6 +10214,30 @@ fn noteChainKind(s: *Session, kind: runtime.PassKind, state: NodeState, reason: 
     }
 }
 
+/// A taa.pass node's two history targets and which one holds the last frame.
+const TaaHistory = struct {
+    targets: [2]?render.Renderer.OffscreenTarget = .{ null, null },
+    index: u8 = 0,
+    width: u16 = 0,
+    height: u16 = 0,
+    primed: bool = false,
+};
+
+/// An env.pass image prepared for lighting: its mip chain and packed SH.
+const EnvLighting = struct {
+    texture: render.TextureHandle,
+    mips: u8,
+    sh: [28]f32,
+};
+
+fn destroyTaaHistory(h: *TaaHistory) void {
+    for (&h.targets) |*slot| {
+        if (slot.*) |target| render.Renderer.destroyOffscreenTarget(target);
+        slot.* = null;
+    }
+    h.primed = false;
+}
+
 /// One count per analysis modality, the measurable side of the degradation
 /// plan: a rung that halves a stride halves the count over the same frames.
 pub const AnalysisCounts = struct {
@@ -10111,6 +10245,7 @@ pub const AnalysisCounts = struct {
     hand: u64 = 0,
     pose: u64 = 0,
     pet: u64 = 0,
+    object: u64 = 0,
     segmentation: u64 = 0,
     ml: u64 = 0,
 };
@@ -10290,6 +10425,101 @@ pub export fn goss_session_disable_pet_tracking(session: ?*Session) void {
     s.pet_tracking = null;
 }
 
+/// Attaches the pet face stage to the running pet worker from the two raw
+/// face landmark models fetch-models installs (dog, then cat). Needs the pet
+/// worker enabled first; the bytes are copied.
+pub export fn goss_session_enable_pet_face(session: ?*Session, dog_bytes: ?[*]const u8, dog_len: usize, cat_bytes: ?[*]const u8, cat_len: usize, threads: i32) Status {
+    const s = session orelse return .invalid_argument;
+    if (!s.scope.allowsVerb(.enable_tracking)) return .out_of_scope;
+    const dog_model = dog_bytes orelse return .invalid_argument;
+    const cat_model = cat_bytes orelse return .invalid_argument;
+    if (dog_len == 0 or cat_len == 0) return .invalid_argument;
+    if (!modelAllowed(s, dog_model[0..dog_len]) or !modelAllowed(s, cat_model[0..cat_len])) return .invalid_argument;
+    const worker = s.pet_tracking orelse return .invalid_argument;
+    const worker_threads = if (threads <= 0) 2 else threads;
+    tracking.pet_worker.attachFace(worker, dog_model[0..dog_len], cat_model[0..cat_len], worker_threads) catch |err| switch (err) {
+        error.Unsupported => return .unsupported,
+        error.InvalidBundle => return .invalid_argument,
+        error.OutOfMemory => return .out_of_memory,
+    };
+    return .ok;
+}
+
+pub export fn goss_session_disable_pet_face(session: ?*Session) void {
+    const s = session orelse return;
+    const worker = s.pet_tracking orelse return;
+    tracking.pet_worker.detachFace(worker);
+}
+
+/// Reads the newest pet face result: again until the face stage has
+/// published; a zero point count once it has and no face was read this frame.
+pub export fn goss_session_pet_face_result(session: ?*Session, out_result: ?*pet_face.Result) Status {
+    const s = session orelse return .invalid_argument;
+    const out = out_result orelse return .invalid_argument;
+    const worker = s.pet_tracking orelse return .again;
+    if (!tracking.pet_worker.readFace(worker, out)) return .again;
+    return .ok;
+}
+
+/// Stands the object tracking worker up from the raw object detector, the
+/// same model the pet tracker finds its animal with. The bytes are copied.
+pub export fn goss_session_enable_object_tracking(session: ?*Session, model_bytes: ?[*]const u8, model_len: usize, threads: i32) Status {
+    const s = session orelse return .invalid_argument;
+    if (!s.scope.allowsVerb(.enable_tracking)) return .out_of_scope;
+    const model = model_bytes orelse return .invalid_argument;
+    if (model_len == 0) return .invalid_argument;
+    if (!modelAllowed(s, model[0..model_len])) return .invalid_argument;
+    if (s.object_tracking != null) return .ok;
+    const worker_threads = if (threads <= 0) 2 else threads;
+    s.object_tracking = tracking.object_worker.create(s.engine.gpa, model[0..model_len], worker_threads) catch |err| switch (err) {
+        error.Unsupported => return .unsupported,
+        error.InvalidBundle => return .invalid_argument,
+        error.OutOfMemory => return .out_of_memory,
+    };
+    return .ok;
+}
+
+pub export fn goss_session_disable_object_tracking(session: ?*Session) void {
+    const s = session orelse return;
+    if (s.object_tracking) |worker| tracking.object_worker.destroy(worker);
+    s.object_tracking = null;
+    s.object_signals = std.mem.zeroes(object.Result);
+}
+
+/// Reads the newest object tracking result: again until the worker has
+/// published, a zero count once it has and nothing is in frame.
+pub export fn goss_session_object_result(session: ?*Session, out_result: ?*object.Result) Status {
+    const s = session orelse return .invalid_argument;
+    const out = out_result orelse return .invalid_argument;
+    const worker = s.object_tracking orelse return .again;
+    if (!tracking.object_worker.readResult(worker, out)) return .again;
+    return .ok;
+}
+
+/// The detector's label for a class, a static NUL-terminated string that lives
+/// for the process; "" for an unused index.
+pub export fn goss_object_class_name(class_index: u32) [*:0]const u8 {
+    return object_class_cstrings[if (class_index < object_class_cstrings.len) class_index else 0];
+}
+
+const object_class_cstrings: [object.class_names.len][*:0]const u8 = blk: {
+    @setEvalBranchQuota(20_000);
+    var out: [object.class_names.len][*:0]const u8 = undefined;
+    for (object.class_names, 0..) |name, i| out[i] = (name ++ "").ptr;
+    break :blk out;
+};
+
+/// The session's upscaler for a frame smaller than the output surface: mode 0
+/// is the bilinear stretch every pass already does, mode 1 the sharp
+/// Catmull-Rom resample with a contrast-adaptive sharpen of `sharpness`.
+pub export fn goss_session_set_upscaler(session: ?*Session, mode: u32, sharpness: f32) Status {
+    const s = session orelse return .invalid_argument;
+    if (mode > 1 or !std.math.isFinite(sharpness)) return .invalid_argument;
+    s.upscale_mode = @intCast(mode);
+    s.upscale_sharpness = std.math.clamp(sharpness, 0.0, 1.0);
+    return .ok;
+}
+
 /// Stands the segmentation worker up from a raw model (selfie or hair
 /// segmenter, not bundled the way face_landmarker.task is). The model
 /// bytes are copied; the caller may release them on return. On platforms
@@ -10360,6 +10590,57 @@ pub fn disableSceneSegmentation(session: *Session) void {
     for (scene_class_order) |channel| session.segmentation_class_textures[channel] = null;
 }
 
+/// The clothing segmenter's output classes bound to the garment mask channels:
+/// class 0 is the background, then upper body, lower body, dress.
+const clothing_class_order = [_]u8{ manifest.upper_body_channel, manifest.lower_body_channel, manifest.dress_channel };
+
+fn clothingChannelSource(channel: u8) ?u32 {
+    for (clothing_class_order, 0..) |ch, class| {
+        if (ch == channel) return @intCast(class + 1);
+    }
+    return null;
+}
+
+/// Stands the clothing segmenter up from the raw model fetch-models installs
+/// (upper body, lower body and dress regions). The bytes are copied; the
+/// caller may release them on return.
+pub export fn goss_session_enable_clothing_segmentation(session: ?*Session, model_bytes: ?[*]const u8, model_len: usize, threads: i32) Status {
+    const s = session orelse return .invalid_argument;
+    if (!s.scope.allowsVerb(.load_model)) return .out_of_scope;
+    const bytes = model_bytes orelse return .invalid_argument;
+    if (model_len == 0) return .invalid_argument;
+    if (!modelAllowed(s, bytes[0..model_len])) return .invalid_argument;
+    if (s.clothing_worker != null) return .ok;
+    const worker_threads = if (threads <= 0) 2 else threads;
+    s.clothing_worker = segmentation.create(s.engine.gpa, bytes[0..model_len], worker_threads) catch |err| switch (err) {
+        error.Unsupported => return .unsupported,
+        error.InvalidModel => return .invalid_argument,
+        error.OutOfMemory => return .out_of_memory,
+    };
+    return .ok;
+}
+
+pub export fn goss_session_disable_clothing_segmentation(session: ?*Session) void {
+    const s = session orelse return;
+    if (s.clothing_worker) |worker| segmentation.destroy(worker);
+    s.clothing_worker = null;
+    for (clothing_class_order) |channel| s.segmentation_class_textures[channel] = null;
+}
+
+/// Fills the garment mask channels from the clothing segmenter when one runs.
+fn pollClothingSegmentation(session: *Session) void {
+    const worker = session.clothing_worker orelse return;
+    const mask: *[segmentation.mask_len]f32 = &session.mask_scratch[0];
+    for (clothing_class_order) |channel| {
+        if (!maskChannelNeeded(session, channel)) continue;
+        const source = clothingChannelSource(channel) orelse continue;
+        if (!segmentation.readClassMask(worker, source, mask)) continue;
+        const was_live = session.segmentation_class_textures[channel] != null;
+        session.segmentation_class_textures[channel] = uploadMaskFromF32(sessionRenderer(session) orelse return, &session.class_tex[channel], mask);
+        if (!was_live) emit(session, .segmentation_class_appeared, @intCast(channel), source, 0);
+    }
+}
+
 /// Feeds one NV12 frame to the tracking worker. The planes are CPU
 /// addresses valid for the duration of the call; the worker copies and
 /// returns immediately, dropping stale frames in favor of this one.
@@ -10368,7 +10649,7 @@ pub export fn goss_session_track_frame(session: ?*Session, desc: ?*const FrameDe
     const d = desc orelse return .invalid_argument;
     const y_plane = y orelse return .invalid_argument;
     const uv_plane = uv orelse return .invalid_argument;
-    if (s.face_tracking == null and s.hand_tracking == null and s.pose_tracking == null and s.pet_tracking == null and s.segmentation_worker == null and s.scene_worker == null and s.ml_workers.items.len == 0 and s.temporal_workers.items.len == 0 and s.audio_workers.items.len == 0 and s.diffusion_workers.items.len == 0 and s.splat_workers.items.len == 0) return .again;
+    if (s.face_tracking == null and s.hand_tracking == null and s.pose_tracking == null and s.pet_tracking == null and s.object_tracking == null and s.segmentation_worker == null and s.scene_worker == null and s.clothing_worker == null and s.ml_workers.items.len == 0 and s.temporal_workers.items.len == 0 and s.audio_workers.items.len == 0 and s.diffusion_workers.items.len == 0 and s.splat_workers.items.len == 0) return .again;
     if (d.pixel_format != pixel_format_nv12) return .invalid_argument;
     if (!validDims(d.width, d.height)) return .invalid_argument;
     if (y_stride < d.width or uv_stride < ((d.width + 1) / 2) * 2) return .invalid_argument;
@@ -10408,12 +10689,21 @@ pub export fn goss_session_track_frame(session: ?*Session, desc: ?*const FrameDe
             tracking.pet_worker.submitNv12(worker, d.width, d.height, d.timestamp_us, conversion, y_plane, y_stride, uv_plane, uv_stride);
         }
     }
+    if (graph.DegradePlan.runs(plan.object_stride, at)) {
+        if (s.object_tracking) |worker| {
+            s.analysis_submits.object += 1;
+            tracking.object_worker.submitNv12(worker, d.width, d.height, d.timestamp_us, conversion, y_plane, y_stride, uv_plane, uv_stride);
+        }
+    }
     if (graph.DegradePlan.runs(plan.segmentation_stride, at)) {
         if (s.segmentation_worker) |worker| {
             s.analysis_submits.segmentation += 1;
             segmentation.submitNv12(worker, d.width, d.height, d.timestamp_us, conversion, y_plane, y_stride, uv_plane, uv_stride);
         }
         if (s.scene_worker) |worker| {
+            segmentation.submitNv12(worker, d.width, d.height, d.timestamp_us, conversion, y_plane, y_stride, uv_plane, uv_stride);
+        }
+        if (s.clothing_worker) |worker| {
             segmentation.submitNv12(worker, d.width, d.height, d.timestamp_us, conversion, y_plane, y_stride, uv_plane, uv_stride);
         }
     }
@@ -13149,6 +13439,19 @@ fn destroyBlendState(session: *Session) void {
     session.glare_params.clearRetainingCapacity();
     session.vignette_params.clearRetainingCapacity();
     session.fxaa_params.clearRetainingCapacity();
+    session.taa_params.clearRetainingCapacity();
+    {
+        var it = session.taa_history.valueIterator();
+        while (it.next()) |h| destroyTaaHistory(h);
+    }
+    session.taa_history.clearRetainingCapacity();
+    {
+        var it = session.env_lighting.valueIterator();
+        while (it.next()) |el| {
+            if (session.engine.renderer) |*r| r.destroyTexture(el.texture);
+        }
+    }
+    session.env_lighting.clearRetainingCapacity();
     session.grain_params.clearRetainingCapacity();
     session.flare_params.clearRetainingCapacity();
     session.volume_params.clearRetainingCapacity();
@@ -14379,6 +14682,9 @@ fn createFieldPassParams(session: *Session, gpa: std.mem.Allocator) !void {
     const fx = try lens.fxaaPassNodes(gpa, &session.lens_graph);
     defer gpa.free(fx);
     for (fx) |n| session.fxaa_params.put(gpa, n.graph_index, n.field) catch noteOom(session, n.graph_index);
+    const ta = try lens.taaPassNodes(gpa, &session.lens_graph);
+    defer gpa.free(ta);
+    for (ta) |n| session.taa_params.put(gpa, n.graph_index, n.field) catch noteOom(session, n.graph_index);
     const gr = try lens.grainPassNodes(gpa, &session.lens_graph);
     defer gpa.free(gr);
     for (gr) |n| session.grain_params.put(gpa, n.graph_index, n.field) catch noteOom(session, n.graph_index);
@@ -14888,6 +15194,18 @@ fn pollEnvLoaders(session: *Session, r: *render.Renderer, gpa: std.mem.Allocator
         const loader = entry.value_ptr.*;
         if (loader.take()) |decoded| {
             const texture = render.Renderer.createStaticTexture(@intCast(decoded.width), @intCast(decoded.height), decoded.rgba);
+            // A light that asks for image-based lighting also gets the image as
+            // a mip chain with its irradiance projected, built once here.
+            const wants_ibl = if (session.active_lens) |*l| (if (l.manifest.light) |lt| lt.ibl else false) else false;
+            if (wants_ibl) {
+                const step: usize = @max(1, decoded.width / 128);
+                const sh = color.ibl.project(decoded.rgba, decoded.width, decoded.height, step);
+                if (render.Renderer.createEnvTexture(gpa, @intCast(decoded.width), @intCast(decoded.height), decoded.rgba)) |env| {
+                    session.env_lighting.put(gpa, entry.key_ptr.*, .{ .texture = env.texture, .mips = env.mips, .sh = color.ibl.pack(sh) }) catch {
+                        r.destroyTexture(env.texture);
+                    };
+                } else |_| {}
+            }
             gpa.free(decoded.rgba);
             session.env_textures.put(gpa, entry.key_ptr.*, texture) catch {
                 r.destroyTexture(texture);
@@ -19219,6 +19537,25 @@ fn currentHeadPose(s: *Session) ?math.Mat4 {
 }
 
 /// The newest tracked pose landmarks, or null with no body.
+/// The environment binding a lit draw reads when the light asks for
+/// image-based lighting: the named env.pass node's prepared image, or the
+/// first prepared one, or null while none has loaded.
+fn envBindingFor(s: *Session, light: manifest.Light) ?render.Renderer.EnvBinding {
+    if (!light.ibl or light.ibl_strength <= 0) return null;
+    var chosen: ?EnvLighting = null;
+    if (light.ibl_env) |name| {
+        if (s.active_lens) |*lens| {
+            if (lens.nodeIndexByName(name)) |idx| chosen = s.env_lighting.get(idx);
+        }
+    }
+    if (chosen == null) {
+        var it = s.env_lighting.valueIterator();
+        if (it.next()) |el| chosen = el.*;
+    }
+    const el = chosen orelse return null;
+    return .{ .texture = el.texture, .sh = el.sh, .params = .{ light.ibl_strength, @floatFromInt(el.mips), 0, 0 } };
+}
+
 /// The tracked pet this frame, or null with no worker, no result yet, or an
 /// empty frame.
 fn currentPet(s: *Session) ?pet.Result {
@@ -20302,11 +20639,31 @@ pub export fn goss_session_tick_lens(session: ?*Session, dt_us: u32, signals: ?*
         live_signals.pet_confidence = tracked.presence;
         if (pet.headAnchor(&tracked.landmarks, &tracked.presences)) |head| live_signals.pet_head_tilt = head.roll;
     }
+    // The face stage feeds the expression; a lens running its own pet face
+    // model in an ml.infer node still writes the reserved parameter when the
+    // stage is not attached.
+    var face_fed = false;
+    if (s.pet_tracking) |worker| {
+        var face_result: pet_face.Result = undefined;
+        if (tracking.pet_worker.readFace(worker, &face_result) and face_result.point_count > 0) {
+            live_signals.pet_expression = face_result.expression;
+            face_fed = true;
+        }
+    }
     if (s.active_lens) |*lens| {
         if (s.pet_tracking == null) {
             if (lens.paramValue("pet_present")) |v| live_signals.pet_present = v >= 0.5;
         }
-        if (lens.paramValue("pet_expression")) |v| live_signals.pet_expression = v;
+        if (!face_fed) {
+            if (lens.paramValue("pet_expression")) |v| live_signals.pet_expression = v;
+        }
+    }
+    // The object worker's objects in frame, by class, for object.present and object.count.
+    if (s.object_tracking) |worker| {
+        if (tracking.object_worker.readResult(worker, &s.object_signals)) {
+            live_signals.objects = &s.object_signals.objects;
+            live_signals.object_count = s.object_signals.count;
+        }
     }
     pollAudioInfer(s);
     // The script drives parameters before triggers and ramps read them, so

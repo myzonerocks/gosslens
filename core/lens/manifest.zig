@@ -75,7 +75,7 @@ pub const mask_channels = [_][]const u8{
     "highlight", "lash_line",  "under_eye",  "nasolabial", "sclera",
     "t_zone",    "hair_matte", "sky",        "ground",     "building",
     "ear",       "lid_inner",  "lid_center", "lid_outer",  "lid_crease",
-    "saliency",
+    "saliency",  "upper_body", "lower_body", "dress",
 };
 
 /// mask_channels[1..model_class_end] are the selfie_multiclass model outputs
@@ -138,6 +138,11 @@ pub const lid_crease_channel = 29;
 /// lens fills it with its own net through an ml.infer node's mask binding, the
 /// same author-segmenter path the person channel accepts; empty until then.
 pub const saliency_channel = 30;
+/// The clothing segmenter's regions: the upper-body garment, the lower-body
+/// garment, and a one-piece dress, filled while the clothing worker runs.
+pub const upper_body_channel = 31;
+pub const lower_body_channel = 32;
+pub const dress_channel = 33;
 
 pub fn maskChannelIndex(name: []const u8) ?u8 {
     for (mask_channels, 0..) |candidate, i| {
@@ -348,6 +353,14 @@ pub const VignetteField = struct {
 pub const FxaaField = struct {
     strength: f32 = 1,
     threshold: f32 = 0.0625,
+};
+
+/// A taa.pass node's temporal anti-aliasing: `blend` (0..0.98) how much of the
+/// node's history each frame keeps, and whether the history is clamped to the
+/// current pixel's neighbourhood so a moving edge cannot ghost.
+pub const TaaField = struct {
+    blend: f32 = 0.9,
+    clamp: bool = true,
 };
 
 /// A grain.pass node's film grain: `amount` (0..1), the grain `size` in pixels
@@ -1583,6 +1596,7 @@ pub const Node = struct {
     /// Set only on a vignette.pass node: its radial luma-gain.
     vignette: ?VignetteField = null,
     fxaa: ?FxaaField = null,
+    taa: ?TaaField = null,
     grain: ?GrainField = null,
     flare: ?FlareField = null,
     volume_fx: ?VolumeField = null,
@@ -1822,6 +1836,12 @@ pub const Light = struct {
     shadow_bias: f32 = 0.004,
     shadow_softness: f32 = 1,
     shadow_strength: f32 = 1,
+    /// Image-based lighting from the lens's env.pass image: `ibl` turns it on,
+    /// `ibl_strength` scales it, and `ibl_env` names the env.pass node whose
+    /// image lights the models (the first one when unset).
+    ibl: bool = false,
+    ibl_strength: f32 = 1,
+    ibl_env: ?[]const u8 = null,
 };
 
 /// A model.gltf node's navigation path: the model walks its waypoints in order
@@ -1856,6 +1876,10 @@ pub const Manifest = struct {
     /// 8-bit otherwise) and grade passes keep values above 1.0 through the
     /// chain, clamped only at the final present. Off by default.
     hdr: bool = false,
+    /// Multisampling on the chain's intermediate targets: 0 (off), 2, 4 or 8
+    /// samples, from a top-level `"antialias": "msaa4"`. Geometry edges drawn
+    /// into the chain resolve smooth; full-screen passes are unaffected.
+    msaa: u8 = 0,
     /// An optional directional light. With one set, model.gltf nodes render
     /// through the lit program; with none they stay flat unlit as before.
     light: ?Light = null,
@@ -2758,6 +2782,24 @@ fn parseNodes(arena: std.mem.Allocator, diags: *Diagnostics, path: *PathStack, a
             path.pop(fmark);
         } else if (std.mem.eql(u8, node_type, "fxaa.pass")) {
             fxaa_field = .{};
+        }
+        var taa_field: ?TaaField = null;
+        if (getField(object, "taa")) |tv| {
+            const tmark = path.push("taa");
+            if (!std.mem.eql(u8, node_type, "taa.pass")) {
+                try diags.add(path.slice(), "taa is a taa.pass field, found it on '{s}'", .{node_type});
+            } else if (tv != .object) {
+                try diags.add(path.slice(), "taa must be an object", .{});
+            } else {
+                var field: TaaField = .{};
+                try rejectUnknownKeys(diags, path, "taa", tv.object, &.{ "blend", "clamp" });
+                if (getField(tv.object, "blend")) |v| field.blend = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.blend)), 0, 0.98);
+                if (getField(tv.object, "clamp")) |v| field.clamp = if (v == .bool) v.bool else field.clamp;
+                taa_field = field;
+            }
+            path.pop(tmark);
+        } else if (std.mem.eql(u8, node_type, "taa.pass")) {
+            taa_field = .{};
         }
         var grain_field: ?GrainField = null;
         if (getField(object, "grain")) |gv2| {
@@ -4607,6 +4649,7 @@ fn parseNodes(arena: std.mem.Allocator, diags: *Diagnostics, path: *PathStack, a
             .glare = glare_field,
             .vignette = vignette_field,
             .fxaa = fxaa_field,
+            .taa = taa_field,
             .grain = grain_field,
             .flare = flare_field,
             .volume_fx = volume_fx_field,
@@ -5369,6 +5412,23 @@ pub fn parse(gpa: std.mem.Allocator, diags: *Diagnostics, source: []const u8) er
             path.pop(mark);
         }
     }
+    if (getField(root, "antialias")) |av| {
+        const mark = path.push("antialias");
+        if (av != .string) {
+            try diags.add(path.slice(), "antialias must be a string", .{});
+        } else if (std.mem.eql(u8, av.string, "none")) {
+            manifest.msaa = 0;
+        } else if (std.mem.eql(u8, av.string, "msaa2")) {
+            manifest.msaa = 2;
+        } else if (std.mem.eql(u8, av.string, "msaa4")) {
+            manifest.msaa = 4;
+        } else if (std.mem.eql(u8, av.string, "msaa8")) {
+            manifest.msaa = 8;
+        } else {
+            try diags.add(path.slice(), "unknown antialias '{s}'", .{av.string});
+        }
+        path.pop(mark);
+    }
     if (getField(root, "light")) |lv| {
         const mark = path.push("light");
         if (lv != .object) {
@@ -5390,6 +5450,11 @@ pub fn parse(gpa: std.mem.Allocator, diags: *Diagnostics, source: []const u8) er
             if (getField(lv.object, "shadow_softness")) |v| light.shadow_softness = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse light.shadow_softness)), 0.0, 4.0);
             if (getField(lv.object, "shadow_strength")) |v| light.shadow_strength = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse light.shadow_strength)), 0.0, 1.0);
             if (getField(lv.object, "ambient")) |v| light.ambient = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse light.ambient)), 0.0, 1.0);
+            if (getField(lv.object, "ibl")) |v| light.ibl = if (v == .bool) v.bool else light.ibl;
+            if (getField(lv.object, "ibl_strength")) |v| light.ibl_strength = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse light.ibl_strength)), 0.0, 4.0);
+            if (getField(lv.object, "ibl_env")) |v| {
+                if (v == .string) light.ibl_env = try arena.dupe(u8, v.string) else try diags.add(path.slice(), "light ibl_env must be a node id string", .{});
+            }
             if (getField(lv.object, "sky")) |v| {
                 if (!readVec3(v, &light.sky)) try diags.add(path.slice(), "light sky must be three numbers", .{});
             }
@@ -6479,7 +6544,12 @@ test "scene classes append at the frozen mask-channel tail" {
     try t.expectEqual(lid_outer_channel, maskChannelIndex("lid_outer").?);
     try t.expectEqual(lid_crease_channel, maskChannelIndex("lid_crease").?);
     try t.expectEqual(saliency_channel, maskChannelIndex("saliency").?);
-    try t.expectEqual(@as(usize, 31), mask_channels.len);
+    // The garment channels append after saliency; nothing before them moves.
+    try t.expectEqual(@as(?u8, 31), maskChannelIndex("upper_body"));
+    try t.expectEqual(upper_body_channel, maskChannelIndex("upper_body").?);
+    try t.expectEqual(lower_body_channel, maskChannelIndex("lower_body").?);
+    try t.expectEqual(dress_channel, maskChannelIndex("dress").?);
+    try t.expectEqual(@as(usize, 34), mask_channels.len);
 }
 
 /// The on-device prompt-to-lens compiler: it turns a short text prompt into a

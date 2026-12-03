@@ -239,6 +239,15 @@ of the filter that softens the edge, and `shadow_strength` (0..1, default 1) how
 much of the direct light a shadowed surface loses; the ambient terms are never
 shadowed. The map is cleared once per frame and lives with the lens.
 
+The light lights from the lens's environment image when the block sets
+`"ibl": true`: the `env.pass` node named by `"ibl_env"` (the first one when
+unset) has its equirect image projected to nine spherical-harmonic irradiance
+coefficients per channel and kept as a mip chain, and every lit model's ambient
+term becomes that irradiance in the direction of its normal, with a reflection
+of the environment added through a Fresnel term whose blur follows the
+material's roughness. `"ibl_strength"` (0..4, default 1) scales both. Without
+a loaded environment image the hemisphere ambient stays in charge.
+
 The lit program reads the glTF material's PBR factors: the metallic factor
 scales a Blinn-Phong specular highlight whose tightness follows the roughness
 factor and whose tint runs from white (dielectric) toward the base color
@@ -519,6 +528,23 @@ frame is untouched) out to the corner, and that falloff scales the gain
 correcting a lens vignette; a negative strength sinks them for a stylistic one.
 Strength 0 leaves the frame untouched. Like `grade.pass` it ships no asset and is
 always ready.
+
+A `"taa.pass"` node settles the frame over time: it keeps its own history of
+what it last wrote and blends the new frame into it by `"taa": {"blend"}`
+(0..0.98, default 0.9), with the history clamped to the current pixel's 3x3
+neighbourhood colour range (`"clamp"`, default true) so a moving edge cannot
+ghost. Animated grain, particle noise and shader flicker calm down after a few
+frames while a still frame is unchanged. The history lives with the node and
+resets when the lens activates or the frame size changes.
+
+A lens may declare a top-level `"antialias": "msaa2" | "msaa4" | "msaa8"` to
+multisample the chain's intermediate targets, so every model, mesh and sprite
+edge drawn into them resolves smooth before the next pass reads it; full-screen
+passes are unaffected and `"none"` (the default) keeps single-sampled targets.
+The session's upscaler is the host's choice (`goss_session_set_upscaler`): when
+the submitted frame is smaller than the output surface, the sharp mode resamples
+the finished chain to the output with a 16-tap Catmull-Rom filter and a
+contrast-adaptive sharpen instead of the plain bilinear stretch.
 
 An `"fxaa.pass"` node anti-aliases the frame: a five-tap luma edge test leaves
 flat pixels alone (below `threshold`, 0.01..0.5, default 0.0625, of contrast) and
@@ -1540,14 +1566,17 @@ onset hops), `audio.beat_count` (a monotonic count of onsets, for syncing to a
   completes), `body.dance` (true while rhythmic whole-body motion lasts),
   `foot.present` (true while an ankle or foot landmark stays visible, so a shoe
   try-on lens reacts to feet in frame; a foot/ankle skeleton anchor places the
-  content), `pet.present` (true while the pet tracker holds a cat or dog),
+  content), `object.present('name')` (true while the object tracker holds one
+  of the named class in frame: person, cat, dog, cup, chair and the rest of its
+  common-object list), `object.count('name')` (how many of that class) and
+  `object.count` (how many objects of any class), all fed from the built-in
+  object tracker, `pet.present` (true while the pet tracker holds a cat or dog),
   `pet.kind('cat')` / `pet.kind('dog')` (which animal), `pet.confidence` (the
-  tracker's presence score 0..1) and `pet.head_tilt` (the roll of the animal's
-  eye line in radians), all fed from the built-in pet tracker; `pet.expression`
-  (an expression strength 0..1) is the one pet signal a lens supplies itself, from
-  a pet face model in an ml.infer node writing the reserved `pet_expression`
-  parameter, since the built-in tracker reads the animal's body (a lens with no
-  pet tracker may also write `pet_present` the same way),
+  tracker's presence score 0..1), `pet.head_tilt` (the roll of the animal's eye
+  line in radians) and `pet.expression` (the mouth opening relative to the eye
+  distance, 0 closed to 1 wide, from the pet face stage the host attaches; a
+  lens with no face stage may still write the reserved `pet_expression`
+  parameter from its own model, and one with no pet tracker `pet_present`),
   `timer('name')` (seconds since the
   timer's last reset, see actions below), `device.in_volume` (true while the
   tracked device is inside the lens's `volume` region, see below),
@@ -1681,7 +1710,11 @@ and they serve the zero mask until one fills the scene slot. `saliency` is the
 main-subject matte: no built-in saliency model ships, so a lens fills it with
 its own net through an `ml.infer` node's `mask` binding (the same author-
 segmenter path the `person` channel accepts), keyed like any other channel;
-empty until the model runs. The
+empty until the model runs. Three name the clothes on the subject: `upper_body`
+(a top, shirt or jacket), `lower_body` (trousers or a skirt) and `dress` (a
+one-piece garment, a flight suit or overalls included), from the built-in
+clothing segmenter the host enables, so a try-on or recolour lens keys a garment
+the way a makeup lens keys a lip. The
 shader reads the channel through `SAMPLER2D(s_texMask, 2)` beside the frame's
 own `s_texColor`. When a named channel has no live data (segmentation
 disabled, a single-class model without it, or no face or hand tracked for a

@@ -9,6 +9,7 @@ const sampler = @import("sampler");
 const smoothing = sampler.smoothing;
 pub const smoothing_params_type = smoothing.Params;
 const pet = @import("pet");
+const pet_face = @import("pet_face");
 const graph = @import("graph");
 
 pub const supported = true;
@@ -49,6 +50,131 @@ pub const Core = struct {
     slot: graph.ResultSlot(pet.Result) = .{},
     published: std.atomic.Value(u32) = .init(0),
     serial: u64 = 0,
+    /// The face stage, attached after the fact: one landmark model per
+    /// species over the crop the body points imply, its own tensor and slot.
+    face: ?FaceStage = null,
+    face_slot: graph.ResultSlot(pet_face.Result) = .{},
+    face_published: std.atomic.Value(u32) = .init(0),
+    face_serial: u64 = 0,
+
+    pub const FaceStage = struct {
+        dog_bytes: []u8,
+        cat_bytes: []u8,
+        dog_engine: runtime.Engine,
+        cat_engine: runtime.Engine,
+        tensor: []f32,
+        filter: smoothing.Stream(pet_face.max_points * 2) = .{},
+        /// The crop the next face is read from: the last face's own bounds once
+        /// one has been read, so the body tracker's coarse head points only
+        /// seed the first crop and reseed it when the head leaves the crop.
+        crop: ?sampler.Region = null,
+
+        /// Stands both face models up and checks their contracts: a 384 square
+        /// input and a flat point output of the scheme's length.
+        pub fn init(gpa: std.mem.Allocator, dog_model: []const u8, cat_model: []const u8, threads: i32) CreateError!FaceStage {
+            const dog_bytes = gpa.dupe(u8, dog_model) catch return error.OutOfMemory;
+            errdefer gpa.free(dog_bytes);
+            const cat_bytes = gpa.dupe(u8, cat_model) catch return error.OutOfMemory;
+            errdefer gpa.free(cat_bytes);
+            var dog_engine = runtime.Engine.init(dog_bytes, threads) catch return error.InvalidBundle;
+            errdefer dog_engine.deinit();
+            var cat_engine = runtime.Engine.init(cat_bytes, threads) catch return error.InvalidBundle;
+            errdefer cat_engine.deinit();
+            const side: i32 = @intCast(pet_face.input_side);
+            if (!dimsMatch(&dog_engine, 0, &.{ 1, side, side, 3 }, true) or !dimsMatch(&dog_engine, 0, &.{ 1, pet_face.dog_point_count * 2 }, false)) return error.InvalidBundle;
+            if (!dimsMatch(&cat_engine, 0, &.{ 1, side, side, 3 }, true) or !dimsMatch(&cat_engine, 0, &.{ 1, pet_face.cat_point_count * 2 }, false)) return error.InvalidBundle;
+            const tensor = gpa.alloc(f32, @as(usize, pet_face.input_side) * pet_face.input_side * 3) catch return error.OutOfMemory;
+            return .{ .dog_bytes = dog_bytes, .cat_bytes = cat_bytes, .dog_engine = dog_engine, .cat_engine = cat_engine, .tensor = tensor };
+        }
+
+        pub fn deinit(stage: *FaceStage, gpa: std.mem.Allocator) void {
+            stage.dog_engine.deinit();
+            stage.cat_engine.deinit();
+            gpa.free(stage.tensor);
+            gpa.free(stage.dog_bytes);
+            gpa.free(stage.cat_bytes);
+        }
+    };
+
+    /// Installs a face stage (built off the worker thread), replacing any
+    /// earlier one. Called on the compute thread between frames.
+    pub fn attachFace(core: *Core, stage: FaceStage) void {
+        if (core.face) |*old| old.deinit(core.gpa);
+        core.face = stage;
+    }
+
+    pub fn detachFace(core: *Core) void {
+        if (core.face) |*old| old.deinit(core.gpa);
+        core.face = null;
+        core.face_published.store(0, .release);
+    }
+
+    pub fn readFace(core: *Core, out: *pet_face.Result) bool {
+        if (core.face_published.load(.acquire) == 0) return false;
+        const published = core.face_slot.latest() orelse return false;
+        out.* = published.value;
+        return true;
+    }
+
+    fn publishFace(core: *Core, result: pet_face.Result) void {
+        core.face_serial = result.frame_serial;
+        core.face_slot.publish(result, result.timestamp_us);
+        core.face_published.store(1, .release);
+    }
+
+    /// Runs the species' face model over the crop the body's head points
+    /// imply and publishes the points; with no confident head the face
+    /// result reads empty for the frame.
+    fn computeFace(core: *Core, image: sampler.Frame, body: *const pet.Result, timestamp_us: i64) void {
+        const stage = &(core.face orelse return);
+        var result: pet_face.Result = std.mem.zeroes(pet_face.Result);
+        result.frame_serial = core.face_serial + 1;
+        result.timestamp_us = timestamp_us;
+        result.kind = body.kind;
+        const kind: pet.Kind = @fromBackingInt(@intCast(body.kind));
+        const head = pet.headAnchor(&body.landmarks, &body.presences) orelse {
+            stage.crop = null;
+            core.publishFace(result);
+            return;
+        };
+        const seed = pet_face.cropFromHead(head);
+        const crop = if (stage.crop) |held| blk: {
+            const away = @max(@abs(seed.center_x - held.center_x), @abs(seed.center_y - held.center_y));
+            break :blk if (away < held.side * 0.5 and seed.side > held.side * 0.5 and seed.side < held.side * 2.0) held else seed;
+        } else seed;
+        stage.crop = crop;
+        sampler.sampleRegion(image, crop, .unit, pet_face.input_side, stage.tensor);
+        const engine = switch (kind) {
+            .dog => &stage.dog_engine,
+            .cat => &stage.cat_engine,
+            .none => {
+                core.publishFace(result);
+                return;
+            },
+        };
+        engine.writeInput(0, std.mem.sliceAsBytes(stage.tensor)) catch {
+            core.publishFace(result);
+            return;
+        };
+        engine.invoke() catch {
+            core.publishFace(result);
+            return;
+        };
+        const flat = engine.outputFloats(0) catch {
+            core.publishFace(result);
+            return;
+        };
+        const count = pet_face.pointCount(kind);
+        pet_face.decode(flat, count, crop, &result.points);
+        stage.filter.apply(&result.points, timestamp_us, core.filter_params, @floatFromInt(image.width));
+        // The next crop follows the face itself, padded like the training crop.
+        if (pet_face.cropFromPoints(&result.points, count)) |next| stage.crop = next;
+        result.point_count = count;
+        result.presence = body.presence;
+        result.box = .{ crop.center_x - crop.side * 0.5, crop.center_y - crop.side * 0.5, crop.side, crop.side };
+        result.expression = pet_face.expression(kind, &result.points);
+        core.publishFace(result);
+    }
 
     /// Copies both models, stands both engines up, and verifies every tensor
     /// contract, so computing a frame allocates nothing and a model that is
@@ -109,6 +235,7 @@ pub const Core = struct {
 
     pub fn deinit(core: *Core) void {
         const gpa = core.gpa;
+        if (core.face) |*stage| stage.deinit(gpa);
         core.detector_engine.deinit();
         core.landmarks_engine.deinit();
         gpa.free(core.landmark_tensor);
@@ -195,6 +322,7 @@ pub const Core = struct {
         core.has_held = true;
         core.filter.predict(&result.landmarks, p);
         core.publish(result);
+        core.computeFace(image, &result, timestamp_us);
     }
 
     /// The latest published result. False until the first frame has computed.
@@ -228,6 +356,12 @@ pub const Core = struct {
         result.frame_serial = core.serial + 1;
         result.timestamp_us = timestamp_us;
         core.publish(result);
+        if (core.face != null) {
+            var face_result = std.mem.zeroes(pet_face.Result);
+            face_result.frame_serial = core.face_serial + 1;
+            face_result.timestamp_us = timestamp_us;
+            core.publishFace(face_result);
+        }
     }
 
     fn publish(core: *Core, result: pet.Result) void {

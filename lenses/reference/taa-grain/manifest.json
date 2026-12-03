@@ -1,0 +1,38 @@
+{
+  "glf": "1.0",
+  "version": "1.0.0",
+  "engine_compat": ">=0.5",
+  "capabilities": [],
+  "parameters": [],
+  "triggers": [],
+  "id": "goss.reference.taa-grain",
+  "display_name": "Temporal Settle",
+  "nodes": [
+    {
+      "id": "film",
+      "type": "grain.pass",
+      "inputs": {
+        "frame": "camera"
+      },
+      "params": {},
+      "grain": {
+        "amount": 0.35,
+        "size": 2,
+        "seed": 7,
+        "animated": true
+      }
+    },
+    {
+      "id": "settle",
+      "type": "taa.pass",
+      "inputs": {
+        "frame": "film"
+      },
+      "params": {},
+      "taa": {
+        "blend": 0.9,
+        "clamp": true
+      }
+    }
+  ]
+}

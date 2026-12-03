@@ -27,7 +27,7 @@ A lens is one JSON object with these top-level fields.
 | `parameters` | no | Named, typed, bounded values the lens exposes for the host and its own triggers to drive. |
 | `nodes` | no | The render and effect graph. |
 | `triggers` | no | What reads signals and drives parameters or actions over time. |
-| `volume`, `gestures`, `hdr`, `light` | no | Optional scene declarations: an interaction volume, custom hand gestures, a request for the high-dynamic-range compositing chain, and a scene light. |
+| `volume`, `gestures`, `hdr`, `antialias`, `light` | no | Optional scene declarations: an interaction volume, custom hand gestures, a request for the high-dynamic-range compositing chain, and a scene light. |
 
 ## Capabilities
 
