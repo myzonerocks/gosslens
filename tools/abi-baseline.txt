@@ -1,4 +1,4 @@
-abi 0.183
+abi 0.196
 type abi.FrameDesc size=32 align=8
   field width offset=0 size=4
   field height offset=4 size=4
@@ -47,6 +47,16 @@ type pose.Result size=688 align=8
   field landmarks offset=24 size=396
   field visibilities offset=420 size=132
   field presences offset=552 size=132
+type pet.Result size=320 align=8
+  field frame_serial offset=0 size=8
+  field timestamp_us offset=8 size=8
+  field presence offset=16 size=4
+  field landmark_count offset=20 size=4
+  field kind offset=24 size=4
+  field reserved offset=28 size=4
+  field box offset=32 size=16
+  field landmarks offset=48 size=204
+  field presences offset=252 size=68
 type abi.LensSignals size=232 align=8
   field has_face offset=0 size=1
   field hands_present offset=1 size=1
@@ -515,3 +525,7 @@ fn goss_status goss_session_screen_point(goss_session *session, uint32_t screen,
 fn goss_status goss_session_memory_save_sealed(goss_session *session, const uint8_t *key, const uint8_t *nonce, uint8_t *out, size_t capacity, size_t *out_len)
 fn goss_status goss_session_memory_load_sealed(goss_session *session, const uint8_t *key, const uint8_t *bytes, size_t len)
 fn uint32_t goss_perception_select_all(void)
+fn goss_status goss_session_enable_pet_tracking(goss_session *session, const uint8_t *detector_bytes, size_t detector_len, const uint8_t *landmarks_bytes, size_t landmarks_len, int32_t threads)
+fn void goss_session_disable_pet_tracking(goss_session *session)
+fn goss_status goss_session_pet_result(goss_session *session, goss_pet_result *out_result)
+fn goss_status goss_session_pet_joint(goss_session *session, uint32_t joint, float *out_xyz)
