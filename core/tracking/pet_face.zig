@@ -53,11 +53,10 @@ pub const dog = struct {
     pub const right_brow = 15;
 };
 
-/// The CatFLW points the readings use, read off the cat model's own output
-/// over the pinned subset's cats (tools/models/check_cat_face.py): one eye is
-/// points 3..7 with pupil 36..38, the other 1 and 8..11 with pupil 39..41, the
-/// nose and mouth 0, 2, 12..21, 44 and 45, the ears 22..26 and 27..31. Left
-/// and right are the animal's own, so the image-right eye is its left.
+/// The CatFLW points the readings use, read off the cat model's own output over
+/// the pinned cats (tools/models/check_cat_face.py): eyes 3..7 and 1, 8..11 with
+/// pupils 36..38 and 39..41; nose and mouth 0, 2, 12..21, 44, 45; ears 22..26 and
+/// 27..31. Left and right are the animal's own, so the image-right eye is its left.
 pub const cat = struct {
     pub const left_eye_inner = 9;
     pub const right_eye_inner = 5;

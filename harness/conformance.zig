@@ -22943,10 +22943,9 @@ fn meanAbsDiff(a: []const u8, b: []const u8) f64 {
 }
 
 /// Proves the temporal pass, multisampling and the upscaler through the public
-/// surface: animated grain under taa.pass changes far less frame to frame than
-/// the same grain alone; a multisampled sphere edge steps softer than the
-/// single-sampled twin; a half-size edge frame upscaled sharp keeps a harder
-/// edge than the bilinear stretch, and both read the whole output.
+/// surface: grain under taa.pass changes far less frame to frame than grain alone,
+/// a multisampled sphere edge steps softer than the single-sampled twin, and a
+/// half-size edge frame upscaled sharp keeps a harder edge than the bilinear stretch.
 fn proveAntialiasing(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     var noisy = try DrivenLens.open(gpa, engine, ".lens-packages/taa-off");
     const noisy_a = try noisy.capture(gpa, engine);

@@ -5,11 +5,10 @@ $input v_texcoord0
 SAMPLER2D(s_texColor, 0);
 uniform vec4 u_upscale;
 
-// The session's upscaler: the chain's frame resampled to a larger output with a
-// 16-tap Catmull-Rom filter, then a contrast-adaptive sharpen that lifts the
-// centre pixel against its cross neighbours by u_upscale.z, bounded by the
-// local range so it never rings. u_upscale is (source texel w, texel h,
-// sharpness, 0).
+// The session's upscaler: the chain's frame resampled larger with a 16-tap
+// Catmull-Rom filter, then a contrast-adaptive sharpen lifting the centre pixel
+// against its cross neighbours by u_upscale.z, bounded by the local range so it
+// never rings. u_upscale is (source texel w, texel h, sharpness, 0).
 vec3 catmullRom(vec2 uv, vec2 texel)
 {
 	vec2 pos = uv / texel;
