@@ -111,25 +111,10 @@ jobs:
           key: zigcache-${{ runner.os }}-${{ hashFiles('.zigversion') }}-${{ github.sha }}
           restore-keys: |
             zigcache-${{ runner.os }}-${{ hashFiles('.zigversion') }}-
-      # One compiler process peaks near 15 GB on these targets, which is the
-      # whole runner; the build finished with 103 MB to spare and all of the
-      # stock swap used, so give it somewhere to go before it starts.
-      - name: swap headroom
-        run: |
-          # The runner already keeps a swapfile at /swapfile and holds it open,
-          # so the extra one takes its own name. Headroom is not a gate: if the
-          # box refuses it, say so and let the build answer for itself.
-          if sudo fallocate -l 12G /swap-extra 2>&1 \
-            && sudo chmod 600 /swap-extra \
-            && sudo mkswap /swap-extra >/dev/null \
-            && sudo swapon /swap-extra; then
-            echo "swap headroom: 12G added"
-          else
-            echo "swap headroom: unavailable, continuing on the stock amount"
-          fi
-          free -m
+      # One compiler process peaks past the runner's RAM. tools/ci-headroom adds
+      # swap, caps the build's resident set so the agent survives, and traces memory.
       - name: gate suite
-        run: nix develop -c zig build ci
+        run: tools/ci-headroom nix develop -c zig build ci
         env:
           GOSS_PROBES: "1"
       - uses: actions/cache/save@v4
@@ -299,33 +284,11 @@ jobs:
           key: zigcache-android-${{ runner.os }}-${{ hashFiles('.zigversion') }}-${{ github.sha }}
           restore-keys: |
             zigcache-android-${{ runner.os }}-${{ hashFiles('.zigversion') }}-
-      # See cold.yml: one job per core is what the reaper kills.
-      # One compiler process peaks near 15 GB on these targets, which is the
-      # whole runner; the build finished with 103 MB to spare and all of the
-      # stock swap used, so give it somewhere to go before it starts.
-      - name: swap headroom
-        run: |
-          # The runner already keeps a swapfile at /swapfile and holds it open,
-          # so the extra one takes its own name. Headroom is not a gate: if the
-          # box refuses it, say so and let the build answer for itself.
-          if sudo fallocate -l 12G /swap-extra 2>&1 \
-            && sudo chmod 600 /swap-extra \
-            && sudo mkswap /swap-extra >/dev/null \
-            && sudo swapon /swap-extra; then
-            echo "swap headroom: 12G added"
-          else
-            echo "swap headroom: unavailable, continuing on the stock amount"
-          fi
-          free -m
+      # One compiler process peaks past the runner's RAM. tools/ci-headroom adds
+      # swap, caps the build's resident set so the agent survives, and traces memory.
       - name: android library
         run: |
-          ( while :; do
-              echo "RES $(date -u +%H:%M:%S) avail=$(free -m | awk '/^Mem:/{print $7}')MB swap=$(free -m | awk '/^Swap:/{print $3}')MB root_free=$(df -m / | awk 'NR==2{print $4}')MB top=$(ps -eo rss=,comm= --sort=-rss 2>/dev/null | head -3 | awk '{printf "%s:%dMB ", $2, $1/1024}' || true)"
-              sleep 30
-            done ) &
-          res_pid=$!
-          trap 'kill $res_pid 2>/dev/null || true' EXIT
-          nix develop -c zig build android
+          tools/ci-headroom nix develop -c zig build android
       - uses: actions/cache/save@v4
         if: github.ref == 'refs/heads/main'
         with:
@@ -435,33 +398,11 @@ jobs:
           key: zigcache-lens-shaders-${{ runner.os }}-${{ hashFiles('.zigversion') }}-${{ github.sha }}
           restore-keys: |
             zigcache-lens-shaders-${{ runner.os }}-${{ hashFiles('.zigversion') }}-
-      # See cold.yml: concurrent test binaries, each its own zig process.
-      # One compiler process peaks near 15 GB on these targets, which is the
-      # whole runner; the build finished with 103 MB to spare and all of the
-      # stock swap used, so give it somewhere to go before it starts.
-      - name: swap headroom
-        run: |
-          # The runner already keeps a swapfile at /swapfile and holds it open,
-          # so the extra one takes its own name. Headroom is not a gate: if the
-          # box refuses it, say so and let the build answer for itself.
-          if sudo fallocate -l 12G /swap-extra 2>&1 \
-            && sudo chmod 600 /swap-extra \
-            && sudo mkswap /swap-extra >/dev/null \
-            && sudo swapon /swap-extra; then
-            echo "swap headroom: 12G added"
-          else
-            echo "swap headroom: unavailable, continuing on the stock amount"
-          fi
-          free -m
+      # One compiler process peaks past the runner's RAM. tools/ci-headroom adds
+      # swap, caps the build's resident set so the agent survives, and traces memory.
       - name: lens validator shader tests
         run: |
-          ( while :; do
-              echo "RES $(date -u +%H:%M:%S) avail=$(free -m | awk '/^Mem:/{print $7}')MB swap=$(free -m | awk '/^Swap:/{print $3}')MB root_free=$(df -m / | awk 'NR==2{print $4}')MB top=$(ps -eo rss=,comm= --sort=-rss 2>/dev/null | head -3 | awk '{printf "%s:%dMB ", $2, $1/1024}' || true)"
-              sleep 30
-            done ) &
-          res_pid=$!
-          trap 'kill $res_pid 2>/dev/null || true' EXIT
-          nix develop -c zig build test -Dlens-shaders=true -j1
+          tools/ci-headroom nix develop -c zig build test -Dlens-shaders=true -j1
       - name: validate reference lenses
         run: nix develop -c zig build lens-validate-reference
       - uses: actions/cache/save@v4

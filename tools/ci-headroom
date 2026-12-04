@@ -1,0 +1,40 @@
+#!/bin/sh
+
+# Runs a build on a hosted runner with memory headroom: extra swap, the build
+# throttled so the runner agent stays resident, and a resource trace. The
+# engine's LLVM compile for one target peaks past the box's RAM; this way it
+# pages out instead of taking the runner down as a lost connection.
+set -u
+swap_gb=${HEADROOM_SWAP_GB:-16}
+resident=${HEADROOM_RESIDENT:-13G}
+
+if grep -q /swap-extra /proc/swaps 2>/dev/null; then
+  echo "headroom: extra swap already on"
+elif sudo fallocate -l "${swap_gb}G" /swap-extra 2>/dev/null \
+  && sudo chmod 600 /swap-extra \
+  && sudo mkswap /swap-extra >/dev/null \
+  && sudo swapon /swap-extra; then
+  echo "headroom: ${swap_gb}G swap added"
+else
+  # Headroom is not a gate: if the box refuses it, the build answers for itself.
+  echo "headroom: extra swap unavailable, continuing on the stock amount"
+fi
+free -m
+
+( while :; do
+    echo "RES $(date -u +%H:%M:%S) avail=$(free -m | awk '/^Mem:/{print $7}')MB swap=$(free -m | awk '/^Swap:/{print $3}')MB root_free=$(df -m / | awk 'NR==2{print $4}')MB top=$(ps -eo rss=,comm= --sort=-rss 2>/dev/null | head -3 | awk '{printf "%s:%dMB ", $2, $1/1024}' || true)"
+    sleep 30
+  done ) &
+trace=$!
+trap 'kill $trace 2>/dev/null || true' EXIT
+
+# A memory scope keeps the build's resident set under the cap and pages the
+# rest to swap, leaving the agent its RAM; a lower priority leaves it a core.
+if sudo systemd-run --scope --quiet -p MemoryHigh="$resident" true 2>/dev/null; then
+  echo "headroom: build resident set capped at $resident"
+  sudo -E systemd-run --scope --quiet -p MemoryHigh="$resident" \
+    sudo -E -u "$(id -un)" env PATH="$PATH" nice -n 5 "$@"
+else
+  echo "headroom: no memory scope on this box, running the build plain"
+  nice -n 5 "$@"
+fi
