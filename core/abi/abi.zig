@@ -14791,11 +14791,9 @@ fn settleClipItems(ac: *AutoCut) void {
     }
 }
 
-/// Builds the edit. An empty template id lets the engine choose the template
-/// that suits the media and the music; `sound_index` of GOSS_AUTOCUT_NO_SOUND
-/// lets it choose the track. The same inputs and seed always plan the same
-/// cuts, so a host can offer a row of templates and switch between them with
-/// no further measurement.
+/// Builds the edit. An empty template id lets the engine pick the template and
+/// GOSS_AUTOCUT_NO_SOUND lets it pick the track. The same inputs and seed plan
+/// the same cuts, so a row of templates switches with nothing measured twice.
 pub export fn goss_engine_autocut_plan(engine: ?*Engine, autocut: u32, template_id: ?[*]const u8, template_id_len: usize, sound_index: u32, seed: u32, out_plan: ?*AutoCutPlan) Status {
     const e = engine orelse return .invalid_argument;
     const ac = autocutAt(e, autocut) orelse return .invalid_argument;

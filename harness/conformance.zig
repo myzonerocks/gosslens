@@ -23186,10 +23186,9 @@ fn paintFrame(buf: []u8, w: usize, h: usize, r: u8, g: u8, b: u8, detail: u8) vo
 }
 
 /// The automatic edit end to end through the public surface: the engine writes
-/// a song, reads its own tempo back off it, measures a set of pictures and a
-/// clip, and plans a cut whose every boundary lands on a beat. A second plan
-/// with the same inputs is byte for byte the first, and another template cuts
-/// the same media to a different cadence.
+/// a song, reads its own tempo back off it, and plans a cut whose every
+/// boundary lands on a beat. The same inputs plan the same bytes, and another
+/// template cuts the same media to a different cadence.
 fn proveAutoCut(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     // The generator's prompt grammar fixes these two tempos, so the grid has
     // a right answer rather than a plausible one.

@@ -968,14 +968,10 @@ void goss_session_disable_pet_face(goss_session *session);
  * stage has published its first result. */
 goss_status goss_session_pet_face_result(goss_session *session, goss_pet_face_result *out_result);
 
-/* ---------------------------------------------------------------------------
- * Automatic edit
- *
- * Media and music are measured once, a template says how a cut is paced, and
- * the planner returns an ordered cut list on the beat. Everything here is
- * deterministic: the same inputs and seed always plan the same edit, so a host
- * can offer a row of templates and switch between them instantly.
- * ------------------------------------------------------------------------ */
+/* Automatic edit. Media and music are measured once, a template says how a
+ * cut is paced, and the planner returns an ordered cut list on the beat. The
+ * same inputs and seed always plan the same edit, so a host offers a row of
+ * templates and switches between them instantly. */
 
 /* Passed as the sound index to let the engine choose the track itself. */
 #define GOSS_AUTOCUT_NO_SOUND 0xFFFFFFFFu

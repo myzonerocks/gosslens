@@ -129,11 +129,10 @@ pub fn envelope(gpa: std.mem.Allocator, samples: []const f32, frame_count: u32, 
     return out;
 }
 
-/// Spreads each onset over its neighbours with a binomial kernel wide enough
-/// that where a beat falls inside its hop stops mattering. Without this a
-/// period of, say, thirty-seven and a half hops makes every other onset a
-/// different shape, and the envelope repeats more exactly at twice the tempo
-/// than at the real one.
+/// Spreads each onset with a binomial kernel wide enough that where a beat
+/// falls inside its hop stops mattering. Without it a period of thirty-seven
+/// and a half hops shapes every other onset differently, and the envelope
+/// repeats more exactly at twice the tempo than at the real one.
 const smooth_passes = 4;
 
 fn smooth(env: []f32) void {

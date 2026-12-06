@@ -8,15 +8,10 @@ const fft = @import("fft");
 
 pub const axis_count = 4;
 
-/// Every axis runs 0 to 1.
-///
-/// `energy` is how much is going on: for a picture its contrast times its
-/// colourfulness, for a track its loudness times how hard it is struck.
-/// `pace` is how fast it moves: a video's motion or a still's edge density,
-/// a track's tempo across the range a montage can cut to.
-/// `brightness` is mean luma against spectral centroid, the oldest
-/// cross-sense pairing there is. `warmth` is red against blue, and low
-/// against high band. Frozen layout.
+/// Every axis runs 0 to 1. `energy` is contrast times colourfulness against
+/// loudness times how hard a track is struck, `pace` a video's motion or a
+/// still's detail against tempo, `brightness` mean luma against spectral
+/// centroid, `warmth` red against blue and low band against high. Frozen.
 pub const Vibe = extern struct {
     energy: f32 = 0.5,
     pace: f32 = 0.5,
