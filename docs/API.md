@@ -582,6 +582,25 @@ switches between them with no further measurement. The template format is
 | `goss_engine_autocut_plan` | `autoCutPlan(handle, templateId, soundIndex, seed)`, builds the edit. An empty template id lets the engine choose the template that suits the media and the music, and no sound index lets it choose the track | all SDKs |
 | `goss_engine_autocut_cut_at` | `autoCutCutAt(handle, index)`, one cut of the plan: which item, the source range, where it sits on the timeline, the transition in, the speed, and the two normalized source rectangles the move runs between | all SDKs |
 
+#### Drawing a plan
+
+The plan is an edit decision list, not a render. A host draws it with the
+primitives the engine already has, and the plan says exactly what each one
+needs:
+
+1. Reset a lens timer at playback start and feed `timer('reel')` into
+   `tickLens`, so a trigger can fire at a cut's own time.
+2. For each cut, upload its media into a named source with
+   `submitSourceFrame` and composite it with `setLayout` or a lens node.
+3. Read the cut's `transition` and `transitionUs` to pick between a hard cut
+   and a ramped blend; `setSourceComposite` carries the opacity.
+4. Read `fromRect` and `toRect` and interpolate across the cut: those are the
+   normalized source rectangles the frame is read through, which is the move.
+5. Record the result through the capture path as usual.
+
+A host that only wants the decision, such as a video editor putting the cut
+list on its own timeline, stops after reading the cuts.
+
 ## Media additions
 
 GossMedia follows the same rule. A new encoder, decoder, muxer, demuxer,
