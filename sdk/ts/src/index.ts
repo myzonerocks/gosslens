@@ -706,6 +706,496 @@ export interface MusicMatch {
 /// Render-surface lifecycle: create/resize/render/read back. Confined
 /// to the one canvas it was created against, matching GossSession/GossEngine's
 /// single-thread confinement on every other SDK.
+/// Sizes of the automatic-edit structures, frozen alongside the header.
+export const GOSS_BEAT_GRID_BYTES = 48;
+export const GOSS_VIBE_BYTES = 16;
+export const GOSS_SHOT_BYTES = 48;
+export const GOSS_EDIT_TEMPLATE_BYTES = 272;
+export const GOSS_EDIT_ITEM_BYTES = 56;
+export const GOSS_SOUND_BYTES = 80;
+export const GOSS_CUT_BYTES = 88;
+export const GOSS_PLAN_BYTES = 40;
+export const GOSS_MAX_SECTIONS = 32;
+/// Passed as the sound index to let the engine choose the track itself.
+export const GOSS_AUTOCUT_NO_SOUND = 0xffffffff;
+
+/// A regular grid over a track. Beat i starts at firstBeatUs + i *
+/// beatPeriodUs, and bars fall on downbeatIndex and every beatsPerBar after.
+export interface GossBeatGrid {
+  tempoBpm: number;
+  confidence: number;
+  firstBeatUs: bigint;
+  beatPeriodUs: bigint;
+  durationUs: bigint;
+  beatCount: number;
+  beatsPerBar: number;
+  downbeatIndex: number;
+  sectionCount: number;
+}
+
+/// The four axes a picture and a track both answer to, each 0 to 1.
+export interface GossVibe {
+  energy: number;
+  pace: number;
+  brightness: number;
+  warmth: number;
+}
+
+/// One shot of a clip and what choosing it depends on.
+export interface GossShot {
+  startUs: bigint;
+  endUs: bigint;
+  bestUs: bigint;
+  score: number;
+  sharpness: number;
+  motion: number;
+  exposure: number;
+  focusX: number;
+  focusY: number;
+}
+
+export interface GossEditTemplate {
+  id: string;
+  displayName: string;
+  cadence: number[];
+  transitions: number[];
+  transitionBeats: number[];
+  minClips: number;
+  maxClips: number;
+  photoMotion: number;
+  start: number;
+  motionAmount: number;
+  speed: number;
+  tempoMin: number;
+  tempoMax: number;
+  energyMin: number;
+  energyMax: number;
+}
+
+export interface GossEditItem {
+  sourceStartUs: bigint;
+  sourceEndUs: bigint;
+  bestUs: bigint;
+  kind: number;
+  score: number;
+  focusX: number;
+  focusY: number;
+  look: GossVibe;
+}
+
+/// A track as its descriptor rather than its audio: about eighty bytes, so a
+/// catalogue ships one per track and never the samples.
+export interface GossSoundDescriptor {
+  grid: GossBeatGrid;
+  firstSectionUs: bigint;
+  look: GossVibe;
+  id: number;
+  sections?: bigint[];
+}
+
+/// One cut of the finished edit. fromRect and toRect are the normalized
+/// source rectangles the frame is read through at its start and end.
+export interface GossCut {
+  sourceInUs: bigint;
+  sourceOutUs: bigint;
+  startUs: bigint;
+  endUs: bigint;
+  transitionUs: bigint;
+  item: number;
+  transition: number;
+  speed: number;
+  fromRect: number[];
+  toRect: number[];
+}
+
+export interface GossPlan {
+  durationUs: bigint;
+  soundStartUs: bigint;
+  tempoBpm: number;
+  sound: number;
+  soundId: number;
+  cutCount: number;
+  match: number;
+  seed: number;
+}
+
+export function parseBeatGrid(buffer: ArrayBufferLike, ptr: number): GossBeatGrid {
+  const v = new DataView(buffer, ptr, GOSS_BEAT_GRID_BYTES);
+  return {
+    tempoBpm: v.getFloat32(0, true),
+    confidence: v.getFloat32(4, true),
+    firstBeatUs: v.getBigInt64(8, true),
+    beatPeriodUs: v.getBigInt64(16, true),
+    durationUs: v.getBigInt64(24, true),
+    beatCount: v.getUint32(32, true),
+    beatsPerBar: v.getUint32(36, true),
+    downbeatIndex: v.getUint32(40, true),
+    sectionCount: v.getUint32(44, true),
+  };
+}
+
+export function parseVibe(buffer: ArrayBufferLike, ptr: number): GossVibe {
+  const v = new DataView(buffer, ptr, GOSS_VIBE_BYTES);
+  return { energy: v.getFloat32(0, true), pace: v.getFloat32(4, true), brightness: v.getFloat32(8, true), warmth: v.getFloat32(12, true) };
+}
+
+export function parseShot(buffer: ArrayBufferLike, ptr: number): GossShot {
+  const v = new DataView(buffer, ptr, GOSS_SHOT_BYTES);
+  return {
+    startUs: v.getBigInt64(0, true),
+    endUs: v.getBigInt64(8, true),
+    bestUs: v.getBigInt64(16, true),
+    score: v.getFloat32(24, true),
+    sharpness: v.getFloat32(28, true),
+    motion: v.getFloat32(32, true),
+    exposure: v.getFloat32(36, true),
+    focusX: v.getFloat32(40, true),
+    focusY: v.getFloat32(44, true),
+  };
+}
+
+function readName(buffer: ArrayBufferLike, ptr: number, length: number): string {
+  const bytes = new Uint8Array(buffer, ptr, length);
+  let end = 0;
+  while (end < length && bytes[end] !== 0) end += 1;
+  return new TextDecoder().decode(bytes.subarray(0, end));
+}
+
+export function parseEditTemplate(buffer: ArrayBufferLike, ptr: number): GossEditTemplate {
+  const v = new DataView(buffer, ptr, GOSS_EDIT_TEMPLATE_BYTES);
+  const cadenceLen = Math.min(v.getUint32(224, true), 16);
+  const transitionLen = Math.min(v.getUint32(228, true), 8);
+  const cadence: number[] = [];
+  for (let i = 0; i < cadenceLen; i += 1) cadence.push(v.getFloat32(96 + i * 4, true));
+  const transitions: number[] = [];
+  const transitionBeats: number[] = [];
+  for (let i = 0; i < transitionLen; i += 1) {
+    transitions.push(v.getUint32(160 + i * 4, true));
+    transitionBeats.push(v.getFloat32(192 + i * 4, true));
+  }
+  return {
+    id: readName(buffer, ptr, 48),
+    displayName: readName(buffer, ptr + 48, 48),
+    cadence,
+    transitions,
+    transitionBeats,
+    minClips: v.getUint32(232, true),
+    maxClips: v.getUint32(236, true),
+    photoMotion: v.getUint32(240, true),
+    start: v.getUint32(244, true),
+    motionAmount: v.getFloat32(248, true),
+    speed: v.getFloat32(252, true),
+    tempoMin: v.getFloat32(256, true),
+    tempoMax: v.getFloat32(260, true),
+    energyMin: v.getFloat32(264, true),
+    energyMax: v.getFloat32(268, true),
+  };
+}
+
+export function parseEditItem(buffer: ArrayBufferLike, ptr: number): GossEditItem {
+  const v = new DataView(buffer, ptr, GOSS_EDIT_ITEM_BYTES);
+  return {
+    sourceStartUs: v.getBigInt64(0, true),
+    sourceEndUs: v.getBigInt64(8, true),
+    bestUs: v.getBigInt64(16, true),
+    kind: v.getUint32(24, true),
+    score: v.getFloat32(28, true),
+    focusX: v.getFloat32(32, true),
+    focusY: v.getFloat32(36, true),
+    look: parseVibe(buffer, ptr + 40),
+  };
+}
+
+export function parseSoundDescriptor(buffer: ArrayBufferLike, ptr: number): GossSoundDescriptor {
+  const v = new DataView(buffer, ptr, GOSS_SOUND_BYTES);
+  return {
+    grid: parseBeatGrid(buffer, ptr),
+    firstSectionUs: v.getBigInt64(48, true),
+    look: parseVibe(buffer, ptr + 56),
+    id: v.getUint32(72, true),
+  };
+}
+
+export function parseCut(buffer: ArrayBufferLike, ptr: number): GossCut {
+  const v = new DataView(buffer, ptr, GOSS_CUT_BYTES);
+  const rect = (at: number) => [v.getFloat32(at, true), v.getFloat32(at + 4, true), v.getFloat32(at + 8, true), v.getFloat32(at + 12, true)];
+  return {
+    sourceInUs: v.getBigInt64(0, true),
+    sourceOutUs: v.getBigInt64(8, true),
+    startUs: v.getBigInt64(16, true),
+    endUs: v.getBigInt64(24, true),
+    transitionUs: v.getBigInt64(32, true),
+    item: v.getUint32(40, true),
+    transition: v.getUint32(44, true),
+    speed: v.getFloat32(48, true),
+    fromRect: rect(56),
+    toRect: rect(72),
+  };
+}
+
+export function parsePlan(buffer: ArrayBufferLike, ptr: number): GossPlan {
+  const v = new DataView(buffer, ptr, GOSS_PLAN_BYTES);
+  return {
+    durationUs: v.getBigInt64(0, true),
+    soundStartUs: v.getBigInt64(8, true),
+    tempoBpm: v.getFloat32(16, true),
+    sound: v.getUint32(20, true),
+    soundId: v.getUint32(24, true),
+    cutCount: v.getUint32(28, true),
+    match: v.getFloat32(32, true),
+    seed: v.getUint32(36, true),
+  };
+}
+
+/// One automatic edit. It holds what it measured until it is closed, so
+/// asking for another template re-plans without touching a pixel again.
+export class GossAutoCut {
+  private closed = false;
+
+  constructor(
+    private mod: EngineModule,
+    private engine: number,
+    readonly handle: number,
+  ) {}
+
+  private alloc(bytes: number): number {
+    return this.mod.ccall("goss_alloc", "number", ["number"], [bytes || 4]) as number;
+  }
+
+  private free(ptr: number, bytes: number): void {
+    this.mod.ccall("goss_free", null, ["number", "number"], [ptr, bytes || 4]);
+  }
+
+  /// Adds a still, measured as it arrives. Returns the item index, which is
+  /// what a cut names and what a hint addresses.
+  addPhoto(rgba: Uint8Array, width: number, height: number): number {
+    const ptr = this.alloc(rgba.length);
+    const outPtr = this.alloc(4);
+    this.mod.HEAPU8.set(rgba, ptr);
+    const status = this.mod.ccall(
+      "goss_engine_autocut_add_photo",
+      "number",
+      ["number", "number", "number", "number", "number", "number"],
+      [this.engine, this.handle, ptr, width, height, outPtr],
+    );
+    const item = status === 0 ? new DataView(this.mod.HEAPU8.buffer, outPtr, 4).getUint32(0, true) : -1;
+    this.free(ptr, rgba.length);
+    this.free(outPtr, 4);
+    return item;
+  }
+
+  /// Opens a clip item; its frames go in through clipFrame in time order.
+  addClip(): number {
+    const outPtr = this.alloc(4);
+    const status = this.mod.ccall(
+      "goss_engine_autocut_add_clip",
+      "number",
+      ["number", "number", "number"],
+      [this.engine, this.handle, outPtr],
+    );
+    const item = status === 0 ? new DataView(this.mod.HEAPU8.buffer, outPtr, 4).getUint32(0, true) : -1;
+    this.free(outPtr, 4);
+    return item;
+  }
+
+  /// Feeds one decoded frame of a clip item.
+  clipFrame(item: number, rgba: Uint8Array, width: number, height: number, timestampUs: bigint): boolean {
+    const ptr = this.alloc(rgba.length);
+    this.mod.HEAPU8.set(rgba, ptr);
+    const status = this.mod.ccall(
+      "goss_engine_autocut_clip_frame",
+      "number",
+      ["number", "number", "number", "number", "number", "number", "bigint"],
+      [this.engine, this.handle, item, ptr, width, height, timestampUs],
+    );
+    this.free(ptr, rgba.length);
+    return status === 0;
+  }
+
+  /// Overrides what the engine measured, which is where a model's answer
+  /// goes. A negative focus or score leaves that one as measured.
+  setHint(item: number, focusX: number, focusY: number, score: number, look?: GossVibe): boolean {
+    let lookPtr = 0;
+    if (look) {
+      lookPtr = this.alloc(GOSS_VIBE_BYTES);
+      const v = new DataView(this.mod.HEAPU8.buffer, lookPtr, GOSS_VIBE_BYTES);
+      v.setFloat32(0, look.energy, true);
+      v.setFloat32(4, look.pace, true);
+      v.setFloat32(8, look.brightness, true);
+      v.setFloat32(12, look.warmth, true);
+    }
+    const status = this.mod.ccall(
+      "goss_engine_autocut_set_hint",
+      "number",
+      ["number", "number", "number", "number", "number", "number", "number"],
+      [this.engine, this.handle, item, focusX, focusY, score, lookPtr],
+    );
+    if (lookPtr !== 0) this.free(lookPtr, GOSS_VIBE_BYTES);
+    return status === 0;
+  }
+
+  /// Offers a track as raw samples, analysed on the spot.
+  addSound(id: number, samples: Float32Array, sampleRate: number, channels: number): number {
+    const frameCount = Math.floor(samples.length / Math.max(channels, 1));
+    const bytes = samples.length * 4;
+    const ptr = this.alloc(bytes);
+    const outPtr = this.alloc(4);
+    this.mod.HEAPF32.set(samples, ptr >> 2);
+    const status = this.mod.ccall(
+      "goss_engine_autocut_add_sound",
+      "number",
+      ["number", "number", "number", "number", "number", "number", "number", "number"],
+      [this.engine, this.handle, id, ptr, frameCount, sampleRate, channels, outPtr],
+    );
+    const index = status === 0 ? new DataView(this.mod.HEAPU8.buffer, outPtr, 4).getUint32(0, true) : -1;
+    this.free(ptr, bytes);
+    this.free(outPtr, 4);
+    return index;
+  }
+
+  /// Offers a track as the descriptor analyzeSound produced, which is how a
+  /// catalogue of thousands is ranked with no audio on the device.
+  addSoundDescriptor(sound: GossSoundDescriptor): number {
+    const ptr = this.alloc(GOSS_SOUND_BYTES);
+    const outPtr = this.alloc(4);
+    const v = new DataView(this.mod.HEAPU8.buffer, ptr, GOSS_SOUND_BYTES);
+    v.setFloat32(0, sound.grid.tempoBpm, true);
+    v.setFloat32(4, sound.grid.confidence, true);
+    v.setBigInt64(8, sound.grid.firstBeatUs, true);
+    v.setBigInt64(16, sound.grid.beatPeriodUs, true);
+    v.setBigInt64(24, sound.grid.durationUs, true);
+    v.setUint32(32, sound.grid.beatCount, true);
+    v.setUint32(36, sound.grid.beatsPerBar, true);
+    v.setUint32(40, sound.grid.downbeatIndex, true);
+    v.setUint32(44, sound.grid.sectionCount, true);
+    v.setBigInt64(48, sound.firstSectionUs, true);
+    v.setFloat32(56, sound.look.energy, true);
+    v.setFloat32(60, sound.look.pace, true);
+    v.setFloat32(64, sound.look.brightness, true);
+    v.setFloat32(68, sound.look.warmth, true);
+    v.setUint32(72, sound.id, true);
+    v.setUint32(76, 0, true);
+    const status = this.mod.ccall(
+      "goss_engine_autocut_add_sound_descriptor",
+      "number",
+      ["number", "number", "number", "number"],
+      [this.engine, this.handle, ptr, outPtr],
+    );
+    const index = status === 0 ? new DataView(this.mod.HEAPU8.buffer, outPtr, 4).getUint32(0, true) : -1;
+    this.free(ptr, GOSS_SOUND_BYTES);
+    this.free(outPtr, 4);
+    return index;
+  }
+
+  /// Reads back a track's descriptor, so a host caches what the engine worked
+  /// out and never analyses that track again.
+  soundAt(index: number): GossSoundDescriptor | null {
+    const outPtr = this.alloc(GOSS_SOUND_BYTES);
+    const status = this.mod.ccall(
+      "goss_engine_autocut_sound_at",
+      "number",
+      ["number", "number", "number", "number"],
+      [this.engine, this.handle, index, outPtr],
+    );
+    const out = status === 0 ? parseSoundDescriptor(this.mod.HEAPU8.buffer, outPtr) : null;
+    this.free(outPtr, GOSS_SOUND_BYTES);
+    return out;
+  }
+
+  /// Reads back what the engine measured for one item, hints included.
+  itemAt(index: number): GossEditItem | null {
+    const outPtr = this.alloc(GOSS_EDIT_ITEM_BYTES);
+    const status = this.mod.ccall(
+      "goss_engine_autocut_item_at",
+      "number",
+      ["number", "number", "number", "number"],
+      [this.engine, this.handle, index, outPtr],
+    );
+    const out = status === 0 ? parseEditItem(this.mod.HEAPU8.buffer, outPtr) : null;
+    this.free(outPtr, GOSS_EDIT_ITEM_BYTES);
+    return out;
+  }
+
+  /// How many shots a clip item was found to hold. A photo item holds none.
+  shotCount(item: number): number {
+    const outPtr = this.alloc(4);
+    const status = this.mod.ccall(
+      "goss_engine_autocut_shot_count",
+      "number",
+      ["number", "number", "number", "number"],
+      [this.engine, this.handle, item, outPtr],
+    );
+    const count = status === 0 ? new DataView(this.mod.HEAPU8.buffer, outPtr, 4).getUint32(0, true) : 0;
+    this.free(outPtr, 4);
+    return count;
+  }
+
+  /// One shot of a clip item, so an editor builds a shot list without
+  /// planning a cut.
+  shotAt(item: number, index: number): GossShot | null {
+    const outPtr = this.alloc(GOSS_SHOT_BYTES);
+    const status = this.mod.ccall(
+      "goss_engine_autocut_shot_at",
+      "number",
+      ["number", "number", "number", "number", "number"],
+      [this.engine, this.handle, item, index, outPtr],
+    );
+    const out = status === 0 ? parseShot(this.mod.HEAPU8.buffer, outPtr) : null;
+    this.free(outPtr, GOSS_SHOT_BYTES);
+    return out;
+  }
+
+  /// Builds the edit. An empty template id lets the engine choose the
+  /// template, and GOSS_AUTOCUT_NO_SOUND lets it choose the track.
+  plan(templateId = "", soundIndex = GOSS_AUTOCUT_NO_SOUND, seed = 0): GossPlan | null {
+    const idBytes = new TextEncoder().encode(templateId);
+    const idPtr = this.alloc(idBytes.length);
+    const outPtr = this.alloc(GOSS_PLAN_BYTES);
+    if (idBytes.length > 0) this.mod.HEAPU8.set(idBytes, idPtr);
+    const status = this.mod.ccall(
+      "goss_engine_autocut_plan",
+      "number",
+      ["number", "number", "number", "number", "number", "number", "number"],
+      [this.engine, this.handle, idPtr, idBytes.length, soundIndex, seed, outPtr],
+    );
+    const out = status === 0 ? parsePlan(this.mod.HEAPU8.buffer, outPtr) : null;
+    this.free(idPtr, idBytes.length);
+    this.free(outPtr, GOSS_PLAN_BYTES);
+    return out;
+  }
+
+  /// One cut of the plan the last call built.
+  cutAt(index: number): GossCut | null {
+    const outPtr = this.alloc(GOSS_CUT_BYTES);
+    const status = this.mod.ccall(
+      "goss_engine_autocut_cut_at",
+      "number",
+      ["number", "number", "number", "number"],
+      [this.engine, this.handle, index, outPtr],
+    );
+    const out = status === 0 ? parseCut(this.mod.HEAPU8.buffer, outPtr) : null;
+    this.free(outPtr, GOSS_CUT_BYTES);
+    return out;
+  }
+
+  /// Every cut of the plan, in order.
+  cuts(count: number): GossCut[] {
+    const out: GossCut[] = [];
+    for (let i = 0; i < count; i += 1) {
+      const cut = this.cutAt(i);
+      if (cut) out.push(cut);
+    }
+    return out;
+  }
+
+  /// Frees what the edit measured. Closing twice does nothing.
+  close(): void {
+    if (this.closed) return;
+    this.closed = true;
+    this.mod.ccall("goss_engine_autocut_close", null, ["number", "number"], [this.engine, this.handle]);
+  }
+}
+
 export class GossEngine {
   private captureInFlight = false;
   private canvas: HTMLCanvasElement | null = null;
@@ -1093,6 +1583,104 @@ export class GossEngine {
     this.mod.ccall("goss_free", null, ["number", "number"], [ptr, bytes || 4]);
     this.mod.ccall("goss_free", null, ["number", "number"], [countPtr, 4]);
     return out;
+  }
+
+  /// Measures a track once into a descriptor: its beat grid, where its
+  /// passages change and how it feels. Run this at ingest and keep the
+  /// descriptor beside the track; choosing a song later needs no audio.
+  analyzeSound(samples: Float32Array, sampleRate: number, channels: number, id: number): GossSoundDescriptor | null {
+    const frameCount = Math.floor(samples.length / Math.max(channels, 1));
+    const bytes = samples.length * 4 || 4;
+    const ptr = this.mod.ccall("goss_alloc", "number", ["number"], [bytes]) as number;
+    const outPtr = this.mod.ccall("goss_alloc", "number", ["number"], [GOSS_SOUND_BYTES]) as number;
+    const secPtr = this.mod.ccall("goss_alloc", "number", ["number"], [GOSS_MAX_SECTIONS * 8]) as number;
+    const countPtr = this.mod.ccall("goss_alloc", "number", ["number"], [4]) as number;
+    this.mod.HEAPF32.set(samples, ptr >> 2);
+    const status = this.mod.ccall(
+      "goss_engine_analyze_sound",
+      "number",
+      ["number", "number", "number", "number", "number", "number", "number", "number", "number", "number"],
+      [this.handle, ptr, frameCount, sampleRate, channels, id, outPtr, secPtr, GOSS_MAX_SECTIONS, countPtr],
+    );
+    let out: GossSoundDescriptor | null = null;
+    if (status === 0) {
+      out = parseSoundDescriptor(this.mod.HEAPU8.buffer, outPtr);
+      const held = Math.min(new DataView(this.mod.HEAPU8.buffer, countPtr, 4).getUint32(0, true), GOSS_MAX_SECTIONS);
+      const view = new DataView(this.mod.HEAPU8.buffer, secPtr, held * 8);
+      out.sections = [];
+      for (let i = 0; i < held; i += 1) out.sections.push(view.getBigInt64(i * 8, true));
+    }
+    this.mod.ccall("goss_free", null, ["number", "number"], [ptr, bytes]);
+    this.mod.ccall("goss_free", null, ["number", "number"], [outPtr, GOSS_SOUND_BYTES]);
+    this.mod.ccall("goss_free", null, ["number", "number"], [secPtr, GOSS_MAX_SECTIONS * 8]);
+    this.mod.ccall("goss_free", null, ["number", "number"], [countPtr, 4]);
+    return out;
+  }
+
+  /// The quality, focus point and feel of one still, so a camera roll is
+  /// ranked without opening an edit.
+  measurePhoto(rgba: Uint8Array, width: number, height: number): GossEditItem | null {
+    const ptr = this.mod.ccall("goss_alloc", "number", ["number"], [rgba.length || 4]) as number;
+    const outPtr = this.mod.ccall("goss_alloc", "number", ["number"], [GOSS_EDIT_ITEM_BYTES]) as number;
+    this.mod.HEAPU8.set(rgba, ptr);
+    const status = this.mod.ccall(
+      "goss_engine_measure_photo",
+      "number",
+      ["number", "number", "number", "number", "number"],
+      [this.handle, ptr, width, height, outPtr],
+    );
+    const out = status === 0 ? parseEditItem(this.mod.HEAPU8.buffer, outPtr) : null;
+    this.mod.ccall("goss_free", null, ["number", "number"], [ptr, rgba.length || 4]);
+    this.mod.ccall("goss_free", null, ["number", "number"], [outPtr, GOSS_EDIT_ITEM_BYTES]);
+    return out;
+  }
+
+  /// How many edit templates this engine can cut with.
+  templateCount(): number {
+    return this.mod.ccall("goss_engine_template_count", "number", ["number"], [this.handle]) >>> 0;
+  }
+
+  /// One template by index, which is how a host draws the row a viewer picks
+  /// from.
+  templateAt(index: number): GossEditTemplate | null {
+    const outPtr = this.mod.ccall("goss_alloc", "number", ["number"], [GOSS_EDIT_TEMPLATE_BYTES]) as number;
+    const status = this.mod.ccall(
+      "goss_engine_template_at",
+      "number",
+      ["number", "number", "number"],
+      [this.handle, index, outPtr],
+    );
+    const out = status === 0 ? parseEditTemplate(this.mod.HEAPU8.buffer, outPtr) : null;
+    this.mod.ccall("goss_free", null, ["number", "number"], [outPtr, GOSS_EDIT_TEMPLATE_BYTES]);
+    return out;
+  }
+
+  /// Adds an authored template from its JSON and returns the index it took,
+  /// or -1 when the template was refused.
+  registerTemplate(json: string): number {
+    const bytes = new TextEncoder().encode(json);
+    const ptr = this.mod.ccall("goss_alloc", "number", ["number"], [bytes.length || 4]) as number;
+    const outPtr = this.mod.ccall("goss_alloc", "number", ["number"], [4]) as number;
+    this.mod.HEAPU8.set(bytes, ptr);
+    const status = this.mod.ccall(
+      "goss_engine_template_register",
+      "number",
+      ["number", "number", "number", "number"],
+      [this.handle, ptr, bytes.length, outPtr],
+    );
+    const index = status === 0 ? new DataView(this.mod.HEAPU8.buffer, outPtr, 4).getUint32(0, true) : -1;
+    this.mod.ccall("goss_free", null, ["number", "number"], [ptr, bytes.length || 4]);
+    this.mod.ccall("goss_free", null, ["number", "number"], [outPtr, 4]);
+    return index;
+  }
+
+  /// Opens an automatic edit, which holds what it measured until it is closed.
+  openAutoCut(): GossAutoCut | null {
+    const outPtr = this.mod.ccall("goss_alloc", "number", ["number"], [4]) as number;
+    const status = this.mod.ccall("goss_engine_autocut_open", "number", ["number", "number"], [this.handle, outPtr]);
+    const handle = status === 0 ? new DataView(this.mod.HEAPU8.buffer, outPtr, 4).getUint32(0, true) : 0;
+    this.mod.ccall("goss_free", null, ["number", "number"], [outPtr, 4]);
+    return handle === 0 ? null : new GossAutoCut(this.mod, this.handle, handle);
   }
 
   /// Releases the persistent wrap the engine keeps per external live

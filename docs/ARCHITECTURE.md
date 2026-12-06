@@ -260,6 +260,17 @@ What an agent needs sits on the same seams, not beside them.
   bounded event log whose every bound retires the oldest rather than refusing the
   newest, and keyframe selection that measures novelty against what is already
   remembered rather than against the previous frame.
+- **The edit plane** (`core/edit/`) decides a cut rather than drawing one. A
+  track's onset envelope yields a tempo by autocorrelation under a log-normal
+  prior, which is what settles the octave, and a comb places the beat phase and
+  the bar line; a clip's colour histogram tells where it changes shot, and each
+  shot carries the sharpness, exposure and motion a choice turns on; one
+  four-axis descriptor stands for both a picture and a track so a song can be
+  matched to a set of photos. A template is data with its own parser, and the
+  planner over the three is a pure function, so another template re-plans with
+  no measurement repeated. It is model-free on purpose: the score, the focus
+  point and the feel are inputs, which is where a tracker or a learned
+  aesthetic goes without the planner changing.
 - **Screens** (`core/screen/`) carry a scale factor and a desktop origin, so a
   normalized point an agent sends lands on a real pixel and a point off the
   surface is refused rather than answered. The capture itself is per platform

@@ -23149,6 +23149,227 @@ fn proveCompatibilityMatrix(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
 /// over the dog photo yields a dog and a person whose ids hold across a
 /// repeated frame, the class names read back, and the empty control reads no
 /// objects.
+/// Decodes the mono 16-bit WAV the song generator writes into float samples.
+fn wavToFloat(gpa: std.mem.Allocator, wav: []const u8) ![]f32 {
+    if (wav.len <= 44) return gpa.alloc(f32, 0);
+    const body = wav[44..];
+    const count = body.len / 2;
+    const out = try gpa.alloc(f32, count);
+    for (0..count) |i| {
+        const v = std.mem.readInt(i16, body[i * 2 ..][0..2], .little);
+        out[i] = @as(f32, @floatFromInt(v)) / 32768.0;
+    }
+    return out;
+}
+
+/// Generates a song at a known tempo and hands back its samples.
+fn generateSong(gpa: std.mem.Allocator, engine: *abi.Engine, prompt: []const u8, bars: u32) ![]f32 {
+    var cap: usize = 16 << 20;
+    const buf = try gpa.alloc(u8, cap);
+    defer gpa.free(buf);
+    var written: usize = 0;
+    if (abi.goss_engine_generate_song(engine, prompt.ptr, prompt.len, 48000, 7, bars, buf.ptr, cap, &written) != .ok) return error.SongFailed;
+    cap = written;
+    return wavToFloat(gpa, buf[0..written]);
+}
+
+/// Paints a flat RGBA frame with a deterministic speckle, so it has detail to
+/// measure and a colour that tells it apart from the next one.
+fn paintFrame(buf: []u8, w: usize, h: usize, r: u8, g: u8, b: u8, detail: u8) void {
+    for (0..w * h) |i| {
+        const jitter: u8 = if ((i / 3 + i % 5) % 2 == 0) detail else 0;
+        buf[i * 4] = r +| jitter;
+        buf[i * 4 + 1] = g +| jitter;
+        buf[i * 4 + 2] = b +| jitter;
+        buf[i * 4 + 3] = 255;
+    }
+}
+
+/// The automatic edit end to end through the public surface: the engine writes
+/// a song, reads its own tempo back off it, measures a set of pictures and a
+/// clip, and plans a cut whose every boundary lands on a beat. A second plan
+/// with the same inputs is byte for byte the first, and another template cuts
+/// the same media to a different cadence.
+fn proveAutoCut(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    // The generator's prompt grammar fixes these two tempos, so the grid has
+    // a right answer rather than a plausible one.
+    const fast = try generateSong(gpa, engine, "upbeat happy dance", 12);
+    defer gpa.free(fast);
+    const slow = try generateSong(gpa, engine, "slow calm ambient", 12);
+    defer gpa.free(slow);
+
+    var fast_sound: abi.AutoCutSound = .{};
+    var slow_sound: abi.AutoCutSound = .{};
+    var sections: [8]i64 = undefined;
+    var section_count: u32 = 0;
+    if (abi.goss_engine_analyze_sound(engine, fast.ptr, @intCast(fast.len), 48000, 1, 101, &fast_sound, &sections, sections.len, &section_count) != .ok) {
+        std.debug.print("conformance: FAIL autocut could not analyse the fast song\n", .{});
+        return false;
+    }
+    if (abi.goss_engine_analyze_sound(engine, slow.ptr, @intCast(slow.len), 48000, 1, 202, &slow_sound, null, 0, null) != .ok) {
+        std.debug.print("conformance: FAIL autocut could not analyse the slow song\n", .{});
+        return false;
+    }
+    if (@abs(fast_sound.grid.tempo_bpm - 132.0) > 5.0 or @abs(slow_sound.grid.tempo_bpm - 76.0) > 5.0) {
+        std.debug.print("conformance: FAIL autocut read {d:.1} bpm off a 132 bpm song and {d:.1} off a 76 bpm one\n", .{ fast_sound.grid.tempo_bpm, slow_sound.grid.tempo_bpm });
+        return false;
+    }
+    if (!fast_sound.grid.usable() or !slow_sound.grid.usable()) {
+        std.debug.print("conformance: FAIL autocut called a generated song unusable\n", .{});
+        return false;
+    }
+
+    var handle: u32 = 0;
+    if (abi.goss_engine_autocut_open(engine, &handle) != .ok) {
+        std.debug.print("conformance: FAIL autocut would not open\n", .{});
+        return false;
+    }
+    defer abi.goss_engine_autocut_close(engine, handle);
+
+    const pw: usize = 160;
+    const ph: usize = 160;
+    const frame = try gpa.alloc(u8, pw * ph * 4);
+    defer gpa.free(frame);
+    // Six stills of different colour and detail, so they rank and look apart.
+    const palette = [6][3]u8{ .{ 200, 70, 60 }, .{ 70, 180, 90 }, .{ 80, 90, 200 }, .{ 210, 190, 70 }, .{ 120, 70, 180 }, .{ 60, 170, 190 } };
+    for (palette, 0..) |col, i| {
+        paintFrame(frame, pw, ph, col[0], col[1], col[2], @intCast(20 + i * 8));
+        if (abi.goss_engine_autocut_add_photo(engine, handle, frame.ptr, pw, ph, null) != .ok) {
+            std.debug.print("conformance: FAIL autocut refused a photo\n", .{});
+            return false;
+        }
+    }
+    // One clip of three shots, three seconds each at thirty frames a second.
+    var clip_item: u32 = 0;
+    if (abi.goss_engine_autocut_add_clip(engine, handle, &clip_item) != .ok) {
+        std.debug.print("conformance: FAIL autocut refused a clip\n", .{});
+        return false;
+    }
+    var at: i64 = 0;
+    for ([3][3]u8{ .{ 190, 60, 60 }, .{ 60, 190, 60 }, .{ 60, 60, 190 } }) |col| {
+        for (0..90) |_| {
+            paintFrame(frame, pw, ph, col[0], col[1], col[2], 40);
+            if (abi.goss_engine_autocut_clip_frame(engine, handle, clip_item, frame.ptr, pw, ph, at) != .ok) {
+                std.debug.print("conformance: FAIL autocut refused a clip frame\n", .{});
+                return false;
+            }
+            at += 33_333;
+        }
+    }
+    var shot_count: u32 = 0;
+    _ = abi.goss_engine_autocut_shot_count(engine, handle, clip_item, &shot_count);
+    if (shot_count != 3) {
+        std.debug.print("conformance: FAIL autocut split a three-shot clip into {d}\n", .{shot_count});
+        return false;
+    }
+
+    var fast_index: u32 = 0;
+    var slow_index: u32 = 0;
+    _ = abi.goss_engine_autocut_add_sound_descriptor(engine, handle, &slow_sound, &slow_index);
+    _ = abi.goss_engine_autocut_add_sound_descriptor(engine, handle, &fast_sound, &fast_index);
+
+    // Punch wants a fast track; it must reach past the slow one offered first.
+    const punch = "goss.template.punch";
+    var plan: abi.AutoCutPlan = .{};
+    if (abi.goss_engine_autocut_plan(engine, handle, punch.ptr, punch.len, 0xFFFF_FFFF, 0, &plan) != .ok) {
+        std.debug.print("conformance: FAIL autocut would not plan\n", .{});
+        return false;
+    }
+    if (plan.sound_id != 101) {
+        std.debug.print("conformance: FAIL a fast template chose track {d} rather than the fast one\n", .{plan.sound_id});
+        return false;
+    }
+    if (plan.cut_count < 4) {
+        std.debug.print("conformance: FAIL autocut planned only {d} cuts from seven items\n", .{plan.cut_count});
+        return false;
+    }
+
+    // Every boundary on a beat, every item used once, and a clip cut reading
+    // only inside the shot it was given.
+    var seen: [abi_autocut_max_items]bool = @splat(false);
+    var cuts: [64]abi.AutoCutCut = undefined;
+    for (0..plan.cut_count) |i| {
+        if (abi.goss_engine_autocut_cut_at(engine, handle, @intCast(i), &cuts[i]) != .ok) {
+            std.debug.print("conformance: FAIL autocut would not hand back cut {d}\n", .{i});
+            return false;
+        }
+        const cut = cuts[i];
+        const grid = fast_sound.grid;
+        const rel = cut.start_us - grid.first_beat_us;
+        const off = @rem(rel, grid.beat_period_us);
+        const drift = @min(off, grid.beat_period_us - off);
+        if (drift > 2000) {
+            std.debug.print("conformance: FAIL cut {d} starts {d} us off the beat\n", .{ i, drift });
+            return false;
+        }
+        if (cut.end_us <= cut.start_us or cut.item >= 7) {
+            std.debug.print("conformance: FAIL cut {d} is empty or names item {d}\n", .{ i, cut.item });
+            return false;
+        }
+        if (seen[cut.item]) {
+            std.debug.print("conformance: FAIL cut {d} reuses item {d}\n", .{ i, cut.item });
+            return false;
+        }
+        seen[cut.item] = true;
+        var item: abi.AutoCutItem = .{};
+        _ = abi.goss_engine_autocut_item_at(engine, handle, cut.item, &item);
+        if (item.kind == 1 and (cut.source_in_us < item.source_start_us or cut.source_out_us > item.source_end_us)) {
+            std.debug.print("conformance: FAIL cut {d} reads outside the shot it was given\n", .{i});
+            return false;
+        }
+        for ([_][4]f32{ cut.from_rect, cut.to_rect }) |r| {
+            if (r[0] < 0 or r[1] < 0 or r[0] + r[2] > 1.001 or r[1] + r[3] > 1.001 or r[2] <= 0) {
+                std.debug.print("conformance: FAIL cut {d} moves outside its own frame\n", .{i});
+                return false;
+            }
+        }
+    }
+
+    // The same ask plans the same bytes.
+    var again: abi.AutoCutPlan = .{};
+    _ = abi.goss_engine_autocut_plan(engine, handle, punch.ptr, punch.len, 0xFFFF_FFFF, 0, &again);
+    if (!std.mem.eql(u8, std.mem.asBytes(&plan), std.mem.asBytes(&again))) {
+        std.debug.print("conformance: FAIL autocut planned differently from the same inputs\n", .{});
+        return false;
+    }
+    for (0..again.cut_count) |i| {
+        var cut: abi.AutoCutCut = .{};
+        _ = abi.goss_engine_autocut_cut_at(engine, handle, @intCast(i), &cut);
+        if (!std.mem.eql(u8, std.mem.asBytes(&cut), std.mem.asBytes(&cuts[i]))) {
+            std.debug.print("conformance: FAIL autocut cut {d} differed on a repeat\n", .{i});
+            return false;
+        }
+    }
+
+    // Another template cuts the same media at another pace, on the track it
+    // was written for.
+    const drift_id = "goss.template.drift";
+    var slow_plan: abi.AutoCutPlan = .{};
+    if (abi.goss_engine_autocut_plan(engine, handle, drift_id.ptr, drift_id.len, 0xFFFF_FFFF, 0, &slow_plan) != .ok) {
+        std.debug.print("conformance: FAIL autocut would not re-plan on another template\n", .{});
+        return false;
+    }
+    if (slow_plan.sound_id != 202) {
+        std.debug.print("conformance: FAIL a slow template chose track {d} rather than the slow one\n", .{slow_plan.sound_id});
+        return false;
+    }
+    var first_drift: abi.AutoCutCut = .{};
+    var second_drift: abi.AutoCutCut = .{};
+    _ = abi.goss_engine_autocut_cut_at(engine, handle, 0, &first_drift);
+    _ = abi.goss_engine_autocut_cut_at(engine, handle, 1, &second_drift);
+    const drift_step = second_drift.start_us - first_drift.start_us;
+    const punch_step = cuts[1].start_us - cuts[0].start_us;
+    if (drift_step <= punch_step) {
+        std.debug.print("conformance: FAIL a four-beat template held each shot {d} us against the one-beat template's {d}\n", .{ drift_step, punch_step });
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF the automatic edit read {d:.0} bpm off its own song, split the clip into {d} shots and cut {d} pieces of media on the beat, the same bytes twice, and a second template held each shot {d} ms against the first's {d}\n", .{ plan.tempo_bpm, shot_count, plan.cut_count, @divTrunc(drift_step, 1000), @divTrunc(punch_step, 1000) });
+    return true;
+}
+
+const abi_autocut_max_items = 256;
+
 fn proveObjectTracking(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     const session = try abi.createSession(engine, .{ .frame_budget_us = 0, .reserved = 0 });
     defer abi.destroySession(session);
@@ -25195,6 +25416,8 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveObjectTracking(gpa, engine)) conformance_failures += 1;
             if (!try provePetFace(gpa, engine)) conformance_failures += 1;
             if (!try proveClothing(gpa, engine)) conformance_failures += 1;
+        } else if (std.mem.eql(u8, only, "auto-edit")) {
+            if (!try proveAutoCut(gpa, engine)) conformance_failures += 1;
         } else if (std.mem.eql(u8, only, "pet-tracking")) {
             if (!try provePetTracking(gpa, engine)) conformance_failures += 1;
         } else if (std.mem.eql(u8, only, "ml-host-rail")) {
@@ -25524,6 +25747,7 @@ pub fn main(init_args: std.process.Init) !u8 {
     if (!try proveObjectTracking(gpa, engine)) conformance_failures += 1;
     if (!try provePetFace(gpa, engine)) conformance_failures += 1;
     if (!try proveClothing(gpa, engine)) conformance_failures += 1;
+    if (!try proveAutoCut(gpa, engine)) conformance_failures += 1;
     watchHold("body joints");
     if (!try proveHandJoints(gpa, engine)) conformance_failures += 1;
     watchHold("hand joints");

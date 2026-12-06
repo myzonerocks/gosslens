@@ -877,6 +877,141 @@ object Gosslens {
         threads: Int,
     ): Int
 
+    internal external fun nativeAnalyzeSound(
+        engine: Long,
+        samples: java.nio.FloatBuffer,
+        frameCount: Int,
+        sampleRate: Int,
+        channels: Int,
+        id: Int,
+        soundBuffer: ByteBuffer,
+        sectionsBuffer: ByteBuffer,
+        capacity: Int,
+    ): Int
+
+    internal external fun nativeMeasurePhoto(
+        engine: Long,
+        rgba: ByteBuffer,
+        width: Int,
+        height: Int,
+        itemBuffer: ByteBuffer,
+    ): Int
+
+    internal external fun nativeTemplateCount(engine: Long): Int
+
+    internal external fun nativeTemplateAt(
+        engine: Long,
+        index: Int,
+        templateBuffer: ByteBuffer,
+    ): Int
+
+    internal external fun nativeTemplateRegister(
+        engine: Long,
+        json: ByteBuffer,
+        jsonLen: Int,
+    ): Int
+
+    internal external fun nativeAutoCutOpen(engine: Long): Int
+
+    internal external fun nativeAutoCutClose(
+        engine: Long,
+        autocut: Int,
+    )
+
+    internal external fun nativeAutoCutAddPhoto(
+        engine: Long,
+        autocut: Int,
+        rgba: ByteBuffer,
+        width: Int,
+        height: Int,
+    ): Int
+
+    internal external fun nativeAutoCutAddClip(
+        engine: Long,
+        autocut: Int,
+    ): Int
+
+    internal external fun nativeAutoCutClipFrame(
+        engine: Long,
+        autocut: Int,
+        item: Int,
+        rgba: ByteBuffer,
+        width: Int,
+        height: Int,
+        timestampUs: Long,
+    ): Int
+
+    internal external fun nativeAutoCutSetHint(
+        engine: Long,
+        autocut: Int,
+        item: Int,
+        focusX: Float,
+        focusY: Float,
+        score: Float,
+        look: ByteBuffer?,
+    ): Int
+
+    internal external fun nativeAutoCutAddSound(
+        engine: Long,
+        autocut: Int,
+        id: Int,
+        samples: java.nio.FloatBuffer,
+        frameCount: Int,
+        sampleRate: Int,
+        channels: Int,
+    ): Int
+
+    internal external fun nativeAutoCutAddSoundDescriptor(
+        engine: Long,
+        autocut: Int,
+        sound: ByteBuffer,
+    ): Int
+
+    internal external fun nativeAutoCutSoundAt(
+        engine: Long,
+        autocut: Int,
+        index: Int,
+        soundBuffer: ByteBuffer,
+    ): Int
+
+    internal external fun nativeAutoCutItemAt(
+        engine: Long,
+        autocut: Int,
+        index: Int,
+        itemBuffer: ByteBuffer,
+    ): Int
+
+    internal external fun nativeAutoCutShotCount(
+        engine: Long,
+        autocut: Int,
+        item: Int,
+    ): Int
+
+    internal external fun nativeAutoCutShotAt(
+        engine: Long,
+        autocut: Int,
+        item: Int,
+        index: Int,
+        shotBuffer: ByteBuffer,
+    ): Int
+
+    internal external fun nativeAutoCutPlan(
+        engine: Long,
+        autocut: Int,
+        templateId: ByteBuffer,
+        templateIdLen: Int,
+        soundIndex: Int,
+        seed: Int,
+        planBuffer: ByteBuffer,
+    ): Int
+
+    internal external fun nativeAutoCutCutAt(
+        engine: Long,
+        autocut: Int,
+        index: Int,
+        cutBuffer: ByteBuffer,
+    ): Int
+
     internal external fun nativeDisableObjectTracking(session: Long)
 
     internal external fun nativeObjectResult(
@@ -1810,6 +1945,28 @@ object Gosslens {
     const val UPSCALE_SHARP = 1
     const val OBJECT_MAX = 8
     const val OBJECT_RESULT_BYTES = 280
+
+    /** Sizes of the automatic-edit structures, frozen alongside the header. */
+    const val BEAT_GRID_BYTES = 48
+    const val VIBE_BYTES = 16
+    const val SHOT_BYTES = 48
+    const val EDIT_TEMPLATE_BYTES = 272
+    const val EDIT_ITEM_BYTES = 56
+    const val SOUND_BYTES = 80
+    const val CUT_BYTES = 88
+    const val PLAN_BYTES = 40
+    const val EDIT_MAX_SECTIONS = 32
+
+    /** Passed as the sound index to let the engine choose the track itself. */
+    const val AUTOCUT_NO_SOUND = -1
+
+    /** Transition kinds a cut can open with. */
+    const val TRANSITION_CUT = 0
+    const val TRANSITION_CROSSFADE = 1
+    const val TRANSITION_WIPE = 2
+    const val TRANSITION_SLIDE = 3
+    const val TRANSITION_FLASH = 4
+    const val TRANSITION_ZOOM = 5
     const val PET_FACE_MAX_POINTS = 48
     const val PET_FACE_RESULT_BYTES = 432
     const val PET_NONE = 0
@@ -2088,6 +2245,77 @@ class GossEngine private constructor(
     }
 
     fun renderFrame(session: GossSession?): Boolean = Gosslens.nativeRenderFrame(handle, session?.handle ?: 0L) == 0
+
+    /** Measures a track once into a descriptor: its beat grid, where its
+     * passages change and how it feels. Run this at ingest and keep the
+     * descriptor beside the track; choosing a song later needs no audio.
+     * The second half of the pair is the section times it found. */
+    fun analyzeSound(
+        samples: java.nio.FloatBuffer,
+        frameCount: Int,
+        sampleRate: Int,
+        channels: Int,
+        id: Int,
+    ): Pair<GossSoundDescriptor, LongArray>? {
+        val sound = ByteBuffer.allocateDirect(Gosslens.SOUND_BYTES).order(ByteOrder.nativeOrder())
+        val sections = ByteBuffer.allocateDirect(Gosslens.EDIT_MAX_SECTIONS * 8).order(ByteOrder.nativeOrder())
+        val count =
+            Gosslens.nativeAnalyzeSound(
+                handle,
+                samples,
+                frameCount,
+                sampleRate,
+                channels,
+                id,
+                sound,
+                sections,
+                Gosslens.EDIT_MAX_SECTIONS,
+            )
+        if (count < 0) return null
+        sections.rewind()
+        val held = minOf(count, Gosslens.EDIT_MAX_SECTIONS)
+        return Pair(GossEditLayout.sound(sound), LongArray(held) { sections.long })
+    }
+
+    /** The quality, focus point and feel of one still, so a camera roll is
+     * ranked without opening an edit. */
+    fun measurePhoto(
+        rgba: ByteBuffer,
+        width: Int,
+        height: Int,
+    ): GossEditItem? {
+        val item = ByteBuffer.allocateDirect(Gosslens.EDIT_ITEM_BYTES).order(ByteOrder.nativeOrder())
+        if (Gosslens.nativeMeasurePhoto(handle, rgba, width, height, item) != 0) return null
+        return GossEditLayout.item(item)
+    }
+
+    /** How many edit templates this engine can cut with. */
+    fun templateCount(): Int = Gosslens.nativeTemplateCount(handle)
+
+    /** One template by index, which is how a row a viewer picks from is
+     * drawn. */
+    fun templateAt(index: Int): GossEditTemplate? {
+        val raw = ByteBuffer.allocateDirect(Gosslens.EDIT_TEMPLATE_BYTES).order(ByteOrder.nativeOrder())
+        if (Gosslens.nativeTemplateAt(handle, index, raw) != 0) return null
+        return GossEditLayout.template(raw)
+    }
+
+    /** Adds an authored template from its JSON and returns the index it took,
+     * or -1 when it was refused. A malformed template is refused whole. */
+    fun registerTemplate(json: String): Int {
+        val bytes = json.toByteArray(Charsets.UTF_8)
+        val buffer = ByteBuffer.allocateDirect(maxOf(bytes.size, 1)).order(ByteOrder.nativeOrder())
+        buffer.put(bytes)
+        buffer.rewind()
+        return Gosslens.nativeTemplateRegister(handle, buffer, bytes.size)
+    }
+
+    /** Opens an automatic edit, which holds what it measured until it is
+     * closed. */
+    fun openAutoCut(): GossAutoCut? {
+        val autocut = Gosslens.nativeAutoCutOpen(handle)
+        return if (autocut <= 0) null else GossAutoCut(this, autocut)
+    }
 
     /** Compiles a text prompt into a GLF lens manifest on device. The result
      * is ordinary GLF the caller can inspect or pass to activateLens, and needs
@@ -5436,4 +5664,412 @@ object GossScreenCapture {
         stride: Int,
         timestampUs: Long,
     ): Boolean = Gosslens.nativeScreenFrame(pixels, width, height, stride, timestampUs) == 0
+}
+
+/** A regular grid over a track. Beat i starts at firstBeatUs + i *
+ * beatPeriodUs, and bars fall on downbeatIndex and every beatsPerBar after. */
+data class GossBeatGrid(
+    val tempoBpm: Float,
+    val confidence: Float,
+    val firstBeatUs: Long,
+    val beatPeriodUs: Long,
+    val durationUs: Long,
+    val beatCount: Int,
+    val beatsPerBar: Int,
+    val downbeatIndex: Int,
+    val sectionCount: Int,
+) {
+    /** The start of beat [index], in microseconds from the track's start. */
+    fun beatUs(index: Int): Long = firstBeatUs + index.toLong() * beatPeriodUs
+
+    /** Whether the grid is worth cutting to. */
+    val isUsable: Boolean
+        get() = tempoBpm >= 60f && tempoBpm <= 190f && confidence >= 0.15f && beatCount >= 4
+}
+
+/** The four axes a picture and a track both answer to, each 0 to 1. */
+data class GossVibe(
+    val energy: Float,
+    val pace: Float,
+    val brightness: Float,
+    val warmth: Float,
+)
+
+/** One shot of a clip and what choosing it depends on. */
+data class GossShot(
+    val startUs: Long,
+    val endUs: Long,
+    val bestUs: Long,
+    val score: Float,
+    val sharpness: Float,
+    val motion: Float,
+    val exposure: Float,
+    val focusX: Float,
+    val focusY: Float,
+)
+
+/** One piece of media the planner can place. */
+data class GossEditItem(
+    val sourceStartUs: Long,
+    val sourceEndUs: Long,
+    val bestUs: Long,
+    val kind: Int,
+    val score: Float,
+    val focusX: Float,
+    val focusY: Float,
+    val look: GossVibe,
+)
+
+/** A track as its descriptor rather than its audio: about eighty bytes, so a
+ * catalogue ships one per track and never the samples. */
+data class GossSoundDescriptor(
+    val grid: GossBeatGrid,
+    val firstSectionUs: Long,
+    val look: GossVibe,
+    val id: Int,
+)
+
+/** One cut of the finished edit. fromRect and toRect are the normalized
+ * source rectangles the frame is read through at its start and end. */
+data class GossCut(
+    val sourceInUs: Long,
+    val sourceOutUs: Long,
+    val startUs: Long,
+    val endUs: Long,
+    val transitionUs: Long,
+    val item: Int,
+    val transition: Int,
+    val speed: Float,
+    val fromRect: FloatArray,
+    val toRect: FloatArray,
+)
+
+/** What the planner decided. */
+data class GossPlan(
+    val durationUs: Long,
+    val soundStartUs: Long,
+    val tempoBpm: Float,
+    val sound: Int,
+    val soundId: Int,
+    val cutCount: Int,
+    val match: Float,
+    val seed: Int,
+)
+
+/** A parsed edit template, with its fixed-width names read back as strings. */
+data class GossEditTemplate(
+    val id: String,
+    val displayName: String,
+    val cadence: FloatArray,
+    val transitions: IntArray,
+    val transitionBeats: FloatArray,
+    val minClips: Int,
+    val maxClips: Int,
+    val photoMotion: Int,
+    val start: Int,
+    val motionAmount: Float,
+    val speed: Float,
+    val tempoMin: Float,
+    val tempoMax: Float,
+    val energyMin: Float,
+    val energyMax: Float,
+)
+
+/** Reads the frozen automatic-edit layouts out of the direct buffers the
+ * native side fills. Every reader rewinds first, so a buffer is reusable. */
+internal object GossEditLayout {
+    fun beatGrid(buffer: ByteBuffer): GossBeatGrid {
+        buffer.rewind()
+        return GossBeatGrid(
+            tempoBpm = buffer.float,
+            confidence = buffer.float,
+            firstBeatUs = buffer.long,
+            beatPeriodUs = buffer.long,
+            durationUs = buffer.long,
+            beatCount = buffer.int,
+            beatsPerBar = buffer.int,
+            downbeatIndex = buffer.int,
+            sectionCount = buffer.int,
+        )
+    }
+
+    fun vibe(buffer: ByteBuffer): GossVibe = GossVibe(buffer.float, buffer.float, buffer.float, buffer.float)
+
+    fun shot(buffer: ByteBuffer): GossShot {
+        buffer.rewind()
+        return GossShot(
+            startUs = buffer.long,
+            endUs = buffer.long,
+            bestUs = buffer.long,
+            score = buffer.float,
+            sharpness = buffer.float,
+            motion = buffer.float,
+            exposure = buffer.float,
+            focusX = buffer.float,
+            focusY = buffer.float,
+        )
+    }
+
+    fun item(buffer: ByteBuffer): GossEditItem {
+        buffer.rewind()
+        return GossEditItem(
+            sourceStartUs = buffer.long,
+            sourceEndUs = buffer.long,
+            bestUs = buffer.long,
+            kind = buffer.int,
+            score = buffer.float,
+            focusX = buffer.float,
+            focusY = buffer.float,
+            look = vibe(buffer),
+        )
+    }
+
+    fun sound(buffer: ByteBuffer): GossSoundDescriptor {
+        val grid = beatGrid(buffer)
+        return GossSoundDescriptor(grid, buffer.long, vibe(buffer), buffer.int)
+    }
+
+    fun writeSound(
+        buffer: ByteBuffer,
+        sound: GossSoundDescriptor,
+    ) {
+        buffer.rewind()
+        buffer.putFloat(sound.grid.tempoBpm)
+        buffer.putFloat(sound.grid.confidence)
+        buffer.putLong(sound.grid.firstBeatUs)
+        buffer.putLong(sound.grid.beatPeriodUs)
+        buffer.putLong(sound.grid.durationUs)
+        buffer.putInt(sound.grid.beatCount)
+        buffer.putInt(sound.grid.beatsPerBar)
+        buffer.putInt(sound.grid.downbeatIndex)
+        buffer.putInt(sound.grid.sectionCount)
+        buffer.putLong(sound.firstSectionUs)
+        buffer.putFloat(sound.look.energy)
+        buffer.putFloat(sound.look.pace)
+        buffer.putFloat(sound.look.brightness)
+        buffer.putFloat(sound.look.warmth)
+        buffer.putInt(sound.id)
+        buffer.putInt(0)
+        buffer.rewind()
+    }
+
+    fun cut(buffer: ByteBuffer): GossCut {
+        buffer.rewind()
+        val sourceIn = buffer.long
+        val sourceOut = buffer.long
+        val start = buffer.long
+        val end = buffer.long
+        val transitionUs = buffer.long
+        val item = buffer.int
+        val transition = buffer.int
+        val speed = buffer.float
+        buffer.int
+        val from = FloatArray(4) { buffer.float }
+        val to = FloatArray(4) { buffer.float }
+        return GossCut(sourceIn, sourceOut, start, end, transitionUs, item, transition, speed, from, to)
+    }
+
+    fun plan(buffer: ByteBuffer): GossPlan {
+        buffer.rewind()
+        return GossPlan(
+            durationUs = buffer.long,
+            soundStartUs = buffer.long,
+            tempoBpm = buffer.float,
+            sound = buffer.int,
+            soundId = buffer.int,
+            cutCount = buffer.int,
+            match = buffer.float,
+            seed = buffer.int,
+        )
+    }
+
+    fun template(buffer: ByteBuffer): GossEditTemplate {
+        buffer.rewind()
+        val id = name(buffer, 48)
+        val displayName = name(buffer, 48)
+        val cadenceAll = FloatArray(16) { buffer.float }
+        val transitionsAll = IntArray(8) { buffer.int }
+        val beatsAll = FloatArray(8) { buffer.float }
+        val cadenceLen = minOf(buffer.int, 16)
+        val transitionLen = minOf(buffer.int, 8)
+        return GossEditTemplate(
+            id = id,
+            displayName = displayName,
+            cadence = cadenceAll.copyOf(cadenceLen),
+            transitions = transitionsAll.copyOf(transitionLen),
+            transitionBeats = beatsAll.copyOf(transitionLen),
+            minClips = buffer.int,
+            maxClips = buffer.int,
+            photoMotion = buffer.int,
+            start = buffer.int,
+            motionAmount = buffer.float,
+            speed = buffer.float,
+            tempoMin = buffer.float,
+            tempoMax = buffer.float,
+            energyMin = buffer.float,
+            energyMax = buffer.float,
+        )
+    }
+
+    private fun name(
+        buffer: ByteBuffer,
+        length: Int,
+    ): String {
+        val bytes = ByteArray(length)
+        buffer.get(bytes)
+        var end = 0
+        while (end < length && bytes[end].toInt() != 0) end++
+        return String(bytes, 0, end, Charsets.UTF_8)
+    }
+}
+
+/** One automatic edit. Measurements are kept, so asking for another template
+ * re-plans without touching a pixel again. */
+class GossAutoCut internal constructor(
+    private val engine: GossEngine,
+    val handle: Int,
+) : AutoCloseable {
+    private var closed = false
+    private val itemBuffer: ByteBuffer = direct(Gosslens.EDIT_ITEM_BYTES)
+    private val soundBuffer: ByteBuffer = direct(Gosslens.SOUND_BYTES)
+    private val shotBuffer: ByteBuffer = direct(Gosslens.SHOT_BYTES)
+    private val cutBuffer: ByteBuffer = direct(Gosslens.CUT_BYTES)
+    private val planBuffer: ByteBuffer = direct(Gosslens.PLAN_BYTES)
+    private val vibeBuffer: ByteBuffer = direct(Gosslens.VIBE_BYTES)
+
+    private fun direct(bytes: Int): ByteBuffer = ByteBuffer.allocateDirect(bytes).order(ByteOrder.nativeOrder())
+
+    /** Adds a still, measured as it arrives. The item index is what a cut
+     * names and what a hint addresses; -1 means it was refused. */
+    fun addPhoto(
+        rgba: ByteBuffer,
+        width: Int,
+        height: Int,
+    ): Int = Gosslens.nativeAutoCutAddPhoto(engine.handle, handle, rgba, width, height)
+
+    /** Opens a clip item; its frames go in through [clipFrame] in time order. */
+    fun addClip(): Int = Gosslens.nativeAutoCutAddClip(engine.handle, handle)
+
+    /** Feeds one decoded frame of a clip item. */
+    fun clipFrame(
+        item: Int,
+        rgba: ByteBuffer,
+        width: Int,
+        height: Int,
+        timestampUs: Long,
+    ): Boolean = Gosslens.nativeAutoCutClipFrame(engine.handle, handle, item, rgba, width, height, timestampUs) == 0
+
+    /** Overrides what the engine measured, which is where a model's answer
+     * goes: a tracked subject's centre, a learned aesthetic score, a tagger's
+     * read of the feel. A negative focus or score leaves that one as
+     * measured. */
+    fun setHint(
+        item: Int,
+        focusX: Float = -1f,
+        focusY: Float = -1f,
+        score: Float = -1f,
+        look: GossVibe? = null,
+    ): Boolean {
+        var buffer: ByteBuffer? = null
+        if (look != null) {
+            vibeBuffer.rewind()
+            vibeBuffer.putFloat(look.energy)
+            vibeBuffer.putFloat(look.pace)
+            vibeBuffer.putFloat(look.brightness)
+            vibeBuffer.putFloat(look.warmth)
+            vibeBuffer.rewind()
+            buffer = vibeBuffer
+        }
+        return Gosslens.nativeAutoCutSetHint(engine.handle, handle, item, focusX, focusY, score, buffer) == 0
+    }
+
+    /** Offers a track as raw samples, analysed on the spot. */
+    fun addSound(
+        id: Int,
+        samples: java.nio.FloatBuffer,
+        frameCount: Int,
+        sampleRate: Int,
+        channels: Int,
+    ): Int = Gosslens.nativeAutoCutAddSound(engine.handle, handle, id, samples, frameCount, sampleRate, channels)
+
+    /** Offers a track as the descriptor analyzeSound produced, which is how a
+     * catalogue of thousands is ranked with no audio on the device. */
+    fun addSound(sound: GossSoundDescriptor): Int {
+        GossEditLayout.writeSound(soundBuffer, sound)
+        return Gosslens.nativeAutoCutAddSoundDescriptor(engine.handle, handle, soundBuffer)
+    }
+
+    /** Reads back a track's descriptor, so a host caches what the engine
+     * worked out and never analyses that track again. */
+    fun soundAt(index: Int): GossSoundDescriptor? {
+        if (Gosslens.nativeAutoCutSoundAt(engine.handle, handle, index, soundBuffer) != 0) return null
+        return GossEditLayout.sound(soundBuffer)
+    }
+
+    /** Reads back what the engine measured for one item, hints included. */
+    fun itemAt(index: Int): GossEditItem? {
+        if (Gosslens.nativeAutoCutItemAt(engine.handle, handle, index, itemBuffer) != 0) return null
+        return GossEditLayout.item(itemBuffer)
+    }
+
+    /** How many shots a clip item was found to hold. A photo holds none. */
+    fun shotCount(item: Int): Int = Gosslens.nativeAutoCutShotCount(engine.handle, handle, item)
+
+    /** One shot of a clip item, so an editor builds a shot list without
+     * planning a cut. */
+    fun shotAt(
+        item: Int,
+        index: Int,
+    ): GossShot? {
+        if (Gosslens.nativeAutoCutShotAt(engine.handle, handle, item, index, shotBuffer) != 0) return null
+        return GossEditLayout.shot(shotBuffer)
+    }
+
+    /** Builds the edit. An empty template id lets the engine choose the
+     * template that suits the media and the music, and AUTOCUT_NO_SOUND lets
+     * it choose the track. */
+    fun plan(
+        templateId: String = "",
+        soundIndex: Int = Gosslens.AUTOCUT_NO_SOUND,
+        seed: Int = 0,
+    ): GossPlan? {
+        val bytes = templateId.toByteArray(Charsets.UTF_8)
+        val idBuffer = ByteBuffer.allocateDirect(maxOf(bytes.size, 1)).order(ByteOrder.nativeOrder())
+        idBuffer.put(bytes)
+        idBuffer.rewind()
+        val status =
+            Gosslens.nativeAutoCutPlan(
+                engine.handle,
+                handle,
+                idBuffer,
+                bytes.size,
+                soundIndex,
+                seed,
+                planBuffer,
+            )
+        if (status != 0) return null
+        return GossEditLayout.plan(planBuffer)
+    }
+
+    /** One cut of the plan the last call built. */
+    fun cutAt(index: Int): GossCut? {
+        if (Gosslens.nativeAutoCutCutAt(engine.handle, handle, index, cutBuffer) != 0) return null
+        return GossEditLayout.cut(cutBuffer)
+    }
+
+    /** Every cut of a plan, in order. */
+    fun cuts(plan: GossPlan): List<GossCut> {
+        val out = ArrayList<GossCut>(plan.cutCount)
+        for (i in 0 until plan.cutCount) {
+            cutAt(i)?.let { out.add(it) }
+        }
+        return out
+    }
+
+    /** Frees what the edit measured. Closing twice does nothing. */
+    override fun close() {
+        if (closed) return
+        closed = true
+        Gosslens.nativeAutoCutClose(engine.handle, handle)
+    }
 }

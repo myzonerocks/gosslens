@@ -5,6 +5,24 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- Automatic editing, the whole decision layer under a one-tap montage. The engine reads a
+  track's musical grid off its own audio (tempo by autocorrelation under a log-normal prior,
+  beat phase by comb alignment, bar lines, passage changes), splits a clip into shots and
+  scores each for sharpness, exposure and motion, measures a still's quality and where the eye
+  goes, and reduces both a picture and a track to four axes that mean the same thing in either
+  sense, so a song can be chosen for a set of photos. An edit template is data with its own
+  published format and its own fails-closed parser
+  ([EDIT-TEMPLATE-FORMAT.md](docs/EDIT-TEMPLATE-FORMAT.md)): it names the cut cadence, the
+  transitions, how a still moves, where in the track to start, and the music it suits. The
+  planner turns media plus a grid plus a template into an ordered cut list with every boundary
+  on a beat, and it is a pure function of its inputs, so a host offers a row of templates and
+  switches between them with no further measurement. Reached through `goss_engine_autocut_*`
+  with `goss_engine_analyze_sound`, `goss_engine_measure_photo` and the template registry, on
+  every SDK. A track is offered either as samples or as the small descriptor an ingest pass
+  produced, so a catalogue is ranked on device with no audio in hand. What a model knows
+  better, it supplies: the focus point, the quality score and the feel are inputs a host
+  overrides, which is where a subject tracker or a learned aesthetic goes.
+
 - The pet tracker gains a face stage: `goss_session_enable_pet_face` attaches the dog and cat
   face landmark models (shipped under a recorded license exception, see
   third_party/MODEL-LICENSES.md), `goss_session_pet_face_result` reads the face points, the crop
