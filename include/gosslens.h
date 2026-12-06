@@ -33,7 +33,7 @@ extern "C" {
 #endif
 
 #define GOSS_ABI_MAJOR 0u
-#define GOSS_ABI_MINOR 219u
+#define GOSS_ABI_MINOR 309u
 #define GOSS_ABI_VERSION ((GOSS_ABI_MAJOR << 16) | GOSS_ABI_MINOR)
 
 /* Any-thread. Compare the high 16 bits against GOSS_ABI_MAJOR. */
@@ -967,6 +967,241 @@ void goss_session_disable_pet_face(goss_session *session);
 /* Graph thread. Reads the newest pet face result; GOSS_AGAIN until the face
  * stage has published its first result. */
 goss_status goss_session_pet_face_result(goss_session *session, goss_pet_face_result *out_result);
+
+/* Automatic edit. Media and music are measured once, a template says how a
+ * cut is paced, and the planner returns an ordered cut list on the beat. The
+ * same inputs and seed always plan the same edit, so a host offers a row of
+ * templates and switches between them instantly. */
+
+/* Passed as the sound index to let the engine choose the track itself. */
+#define GOSS_AUTOCUT_NO_SOUND 0xFFFFFFFFu
+
+/* How one cut gives way to the next. */
+typedef enum goss_transition {
+    GOSS_TRANSITION_CUT = 0,
+    GOSS_TRANSITION_CROSSFADE = 1,
+    GOSS_TRANSITION_WIPE = 2,
+    GOSS_TRANSITION_SLIDE = 3,
+    GOSS_TRANSITION_FLASH = 4,
+    GOSS_TRANSITION_ZOOM = 5
+} goss_transition;
+
+/* How a still moves while it is on screen. */
+typedef enum goss_photo_motion {
+    GOSS_PHOTO_MOTION_NONE = 0,
+    GOSS_PHOTO_MOTION_AUTO = 1,
+    GOSS_PHOTO_MOTION_ZOOM_IN = 2,
+    GOSS_PHOTO_MOTION_ZOOM_OUT = 3,
+    GOSS_PHOTO_MOTION_PAN_LEFT = 4,
+    GOSS_PHOTO_MOTION_PAN_RIGHT = 5
+} goss_photo_motion;
+
+/* Where in a track the first cut lands. */
+typedef enum goss_edit_start {
+    GOSS_EDIT_START_DOWNBEAT = 0,
+    GOSS_EDIT_START_BEAT = 1,
+    GOSS_EDIT_START_SECTION = 2
+} goss_edit_start;
+
+typedef enum goss_autocut_item_kind {
+    GOSS_AUTOCUT_ITEM_PHOTO = 0,
+    GOSS_AUTOCUT_ITEM_CLIP = 1
+} goss_autocut_item_kind;
+
+/* A regular grid over a track. Beats are derived rather than listed: beat i
+ * starts at first_beat_us + i * beat_period_us, and bars fall on
+ * downbeat_index and every beats_per_bar after it. confidence runs 0 to 1;
+ * speech or a field recording reads near zero and should not be cut to. */
+typedef struct goss_beat_grid {
+    float tempo_bpm;
+    float confidence;
+    int64_t first_beat_us;
+    int64_t beat_period_us;
+    int64_t duration_us;
+    uint32_t beat_count;
+    uint32_t beats_per_bar;
+    uint32_t downbeat_index;
+    uint32_t section_count;
+} goss_beat_grid;
+
+/* One descriptor both a picture and a track answer to, each axis 0 to 1, so a
+ * song can be matched to a set of photos. energy is how much is going on,
+ * pace how fast it moves, brightness mean luma against spectral centroid, and
+ * warmth red against blue and low band against high. */
+typedef struct goss_vibe {
+    float energy;
+    float pace;
+    float brightness;
+    float warmth;
+} goss_vibe;
+
+/* One shot of a clip and what choosing it depends on. */
+typedef struct goss_shot {
+    int64_t start_us;
+    int64_t end_us;
+    int64_t best_us;
+    float score;
+    float sharpness;
+    float motion;
+    float exposure;
+    float focus_x;
+    float focus_y;
+} goss_shot;
+
+/* A parsed edit template. ids and names are NUL padded. cadence holds the
+ * beats each cut lasts, repeating; transitions and transition_beats pair up
+ * the same way. */
+typedef struct goss_edit_template {
+    uint8_t id[48];
+    uint8_t display_name[48];
+    float cadence[16];
+    uint32_t transitions[8];
+    float transition_beats[8];
+    uint32_t cadence_len;
+    uint32_t transition_len;
+    uint32_t min_clips;
+    uint32_t max_clips;
+    uint32_t photo_motion;
+    uint32_t start;
+    float motion_amount;
+    float speed;
+    float tempo_min;
+    float tempo_max;
+    float energy_min;
+    float energy_max;
+} goss_edit_template;
+
+/* One piece of media the planner can place. A photo leaves the source range
+ * empty. score, focus and look are what goss_engine_autocut_set_hint
+ * overrides when a model knows better. */
+typedef struct goss_autocut_item {
+    int64_t source_start_us;
+    int64_t source_end_us;
+    int64_t best_us;
+    uint32_t kind;
+    float score;
+    float focus_x;
+    float focus_y;
+    goss_vibe look;
+} goss_autocut_item;
+
+/* A candidate track as its descriptor rather than its audio. About eighty
+ * bytes, so a catalogue ships one per track and never the samples. */
+typedef struct goss_autocut_sound {
+    goss_beat_grid grid;
+    int64_t first_section_us;
+    goss_vibe look;
+    uint32_t id;
+    uint32_t reserved;
+} goss_autocut_sound;
+
+/* One cut of the finished edit. from_rect and to_rect are the normalized
+ * source rectangles the frame is read through at the cut's start and end,
+ * each x, y, width, height, which is what moves a still. */
+typedef struct goss_autocut_cut {
+    int64_t source_in_us;
+    int64_t source_out_us;
+    int64_t start_us;
+    int64_t end_us;
+    int64_t transition_us;
+    uint32_t item;
+    uint32_t transition;
+    float speed;
+    uint32_t reserved;
+    float from_rect[4];
+    float to_rect[4];
+} goss_autocut_cut;
+
+/* What the planner decided. sound is GOSS_AUTOCUT_NO_SOUND when no usable
+ * track was offered and the plan fell back to its own cadence. */
+typedef struct goss_autocut_plan {
+    int64_t duration_us;
+    int64_t sound_start_us;
+    float tempo_bpm;
+    uint32_t sound;
+    uint32_t sound_id;
+    uint32_t cut_count;
+    float match;
+    uint32_t seed;
+} goss_autocut_plan;
+
+/* Any thread. Measures a track once: its beat grid, where its passages change
+ * and how it feels. Run this at ingest and store the descriptor beside the
+ * track; choosing a song later needs no audio. Writes up to capacity section
+ * times and always reports the full count. */
+goss_status goss_engine_analyze_sound(goss_engine *engine, const float *samples, uint32_t frame_count, uint32_t sample_rate, uint32_t channels, uint32_t id, goss_autocut_sound *out_sound, int64_t *out_sections, uint32_t capacity, uint32_t *out_section_count);
+
+/* Any thread. Measures one still the way an automatic edit does, so a camera
+ * roll can be ranked without opening an edit. */
+goss_status goss_engine_measure_photo(goss_engine *engine, const uint8_t *rgba, uint32_t width, uint32_t height, goss_autocut_item *out_item);
+
+/* How many edit templates this engine can cut with, the built-ins plus any
+ * registered. */
+uint32_t goss_engine_template_count(goss_engine *engine);
+
+/* One template by index, which is how a host draws the row a viewer picks
+ * from. */
+goss_status goss_engine_template_at(goss_engine *engine, uint32_t index, goss_edit_template *out_template);
+
+/* Adds an authored template from its JSON. A malformed template is refused
+ * whole and nothing is half registered. */
+goss_status goss_engine_template_register(goss_engine *engine, const uint8_t *json, size_t json_len, uint32_t *out_index);
+
+/* Opens an automatic edit. The handle is valid until it is closed or the
+ * engine is destroyed. */
+goss_status goss_engine_autocut_open(goss_engine *engine, uint32_t *out_autocut);
+
+/* Closes an automatic edit and frees what it measured. Closing a handle twice
+ * does nothing. */
+void goss_engine_autocut_close(goss_engine *engine, uint32_t autocut);
+
+/* Adds a still, measured as it arrives. The item index is what a cut names
+ * and what a hint addresses. */
+goss_status goss_engine_autocut_add_photo(goss_engine *engine, uint32_t autocut, const uint8_t *rgba, uint32_t width, uint32_t height, uint32_t *out_item);
+
+/* Opens a clip item. Its frames go in through goss_engine_autocut_clip_frame
+ * in time order. */
+goss_status goss_engine_autocut_add_clip(goss_engine *engine, uint32_t autocut, uint32_t *out_item);
+
+/* Feeds one decoded frame of a clip item. A frame that goes back in time is
+ * ignored rather than corrupting the run. */
+goss_status goss_engine_autocut_clip_frame(goss_engine *engine, uint32_t autocut, uint32_t item, const uint8_t *rgba, uint32_t width, uint32_t height, int64_t timestamp_us);
+
+/* Overrides what the engine measured for one item, which is where a model's
+ * answer goes: a tracked subject's centre as the focus, a learned aesthetic
+ * score, a tagger's read of the feel. A negative focus or score leaves that
+ * one as measured, and a null look leaves the look alone. */
+goss_status goss_engine_autocut_set_hint(goss_engine *engine, uint32_t autocut, uint32_t item, float focus_x, float focus_y, float score, const goss_vibe *look);
+
+/* Offers a track as raw samples, analysed on the spot. */
+goss_status goss_engine_autocut_add_sound(goss_engine *engine, uint32_t autocut, uint32_t id, const float *samples, uint32_t frame_count, uint32_t sample_rate, uint32_t channels, uint32_t *out_index);
+
+/* Offers a track as the descriptor goss_engine_analyze_sound produced, which
+ * is how a catalogue of thousands is ranked with no audio on the device. */
+goss_status goss_engine_autocut_add_sound_descriptor(goss_engine *engine, uint32_t autocut, const goss_autocut_sound *sound, uint32_t *out_index);
+
+/* Reads back a track's descriptor, so a host that handed over audio can cache
+ * what the engine worked out. */
+goss_status goss_engine_autocut_sound_at(goss_engine *engine, uint32_t autocut, uint32_t index, goss_autocut_sound *out_sound);
+
+/* Reads back what the engine measured for one item, hints included. */
+goss_status goss_engine_autocut_item_at(goss_engine *engine, uint32_t autocut, uint32_t index, goss_autocut_item *out_item);
+
+/* How many shots a clip item was found to hold. A photo item holds none. */
+goss_status goss_engine_autocut_shot_count(goss_engine *engine, uint32_t autocut, uint32_t item, uint32_t *out_count);
+
+/* One shot of a clip item, so an editor can build a shot list without
+ * planning a cut. */
+goss_status goss_engine_autocut_shot_at(goss_engine *engine, uint32_t autocut, uint32_t item, uint32_t index, goss_shot *out_shot);
+
+/* Builds the edit. An empty template id lets the engine choose the template
+ * that suits the media and the music, and GOSS_AUTOCUT_NO_SOUND lets it
+ * choose the track. Planning again with another template costs no
+ * measurement. */
+goss_status goss_engine_autocut_plan(goss_engine *engine, uint32_t autocut, const uint8_t *template_id, size_t template_id_len, uint32_t sound_index, uint32_t seed, goss_autocut_plan *out_plan);
+
+/* One cut of the plan the last call built. */
+goss_status goss_engine_autocut_cut_at(goss_engine *engine, uint32_t autocut, uint32_t index, goss_autocut_cut *out_cut);
 
 /* Graph thread. Stands the pet tracking worker up from two raw models: the
  * object detector that finds a cat or dog and the animal keypoint model that
@@ -2035,6 +2270,17 @@ _Static_assert(offsetof(goss_pet_result, landmarks) == 48, "goss_pet_result layo
 _Static_assert(sizeof(goss_recording_policy) == 40, "goss_recording_policy layout is frozen");
 _Static_assert(sizeof(goss_capture_ui) == 40, "goss_capture_ui layout is frozen");
 _Static_assert(offsetof(goss_lens_signals, world_tracking_state) == 8, "goss_lens_signals layout is frozen");
+_Static_assert(sizeof(goss_beat_grid) == 48, "goss_beat_grid layout is frozen");
+_Static_assert(sizeof(goss_vibe) == 16, "goss_vibe layout is frozen");
+_Static_assert(sizeof(goss_shot) == 48, "goss_shot layout is frozen");
+_Static_assert(sizeof(goss_edit_template) == 272, "goss_edit_template layout is frozen");
+_Static_assert(sizeof(goss_autocut_item) == 56, "goss_autocut_item layout is frozen");
+_Static_assert(sizeof(goss_autocut_sound) == 80, "goss_autocut_sound layout is frozen");
+_Static_assert(sizeof(goss_autocut_cut) == 88, "goss_autocut_cut layout is frozen");
+_Static_assert(sizeof(goss_autocut_plan) == 40, "goss_autocut_plan layout is frozen");
+_Static_assert(offsetof(goss_autocut_cut, from_rect) == 56, "goss_autocut_cut layout is frozen");
+_Static_assert(offsetof(goss_edit_template, cadence) == 96, "goss_edit_template layout is frozen");
+_Static_assert(offsetof(goss_beat_grid, beat_count) == 32, "goss_beat_grid layout is frozen");
 _Static_assert(offsetof(goss_lens_signals, blendshapes) == 24, "goss_lens_signals layout is frozen");
 #endif
 

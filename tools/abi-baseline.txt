@@ -1,4 +1,4 @@
-abi 0.219
+abi 0.309
 type abi.FrameDesc size=32 align=8
   field width offset=0 size=4
   field height offset=4 size=4
@@ -303,6 +303,85 @@ type smoothing.Params size=24 align=4
   field prediction_ms offset=12 size=4
   field hold_ms offset=16 size=4
   field enabled offset=20 size=4
+type beat.Grid size=48 align=8
+  field tempo_bpm offset=0 size=4
+  field confidence offset=4 size=4
+  field first_beat_us offset=8 size=8
+  field beat_period_us offset=16 size=8
+  field duration_us offset=24 size=8
+  field beat_count offset=32 size=4
+  field beats_per_bar offset=36 size=4
+  field downbeat_index offset=40 size=4
+  field section_count offset=44 size=4
+type vibe.Vibe size=16 align=4
+  field energy offset=0 size=4
+  field pace offset=4 size=4
+  field brightness offset=8 size=4
+  field warmth offset=12 size=4
+type shot.Shot size=48 align=8
+  field start_us offset=0 size=8
+  field end_us offset=8 size=8
+  field best_us offset=16 size=8
+  field score offset=24 size=4
+  field sharpness offset=28 size=4
+  field motion offset=32 size=4
+  field exposure offset=36 size=4
+  field focus_x offset=40 size=4
+  field focus_y offset=44 size=4
+type template.Template size=272 align=4
+  field id offset=0 size=48
+  field display_name offset=48 size=48
+  field cadence offset=96 size=64
+  field transitions offset=160 size=32
+  field transition_beats offset=192 size=32
+  field cadence_len offset=224 size=4
+  field transition_len offset=228 size=4
+  field min_clips offset=232 size=4
+  field max_clips offset=236 size=4
+  field photo_motion offset=240 size=4
+  field start offset=244 size=4
+  field motion_amount offset=248 size=4
+  field speed offset=252 size=4
+  field tempo_min offset=256 size=4
+  field tempo_max offset=260 size=4
+  field energy_min offset=264 size=4
+  field energy_max offset=268 size=4
+type plan.Item size=56 align=8
+  field source_start_us offset=0 size=8
+  field source_end_us offset=8 size=8
+  field best_us offset=16 size=8
+  field kind offset=24 size=4
+  field score offset=28 size=4
+  field focus_x offset=32 size=4
+  field focus_y offset=36 size=4
+  field look offset=40 size=16
+type plan.Sound size=80 align=8
+  field grid offset=0 size=48
+  field first_section_us offset=48 size=8
+  field look offset=56 size=16
+  field id offset=72 size=4
+  field reserved offset=76 size=4
+type plan.Cut size=88 align=8
+  field source_in_us offset=0 size=8
+  field source_out_us offset=8 size=8
+  field start_us offset=16 size=8
+  field end_us offset=24 size=8
+  field transition_us offset=32 size=8
+  field item offset=40 size=4
+  field transition offset=44 size=4
+  field speed offset=48 size=4
+  field reserved offset=52 size=4
+  field from_rect offset=56 size=16
+  field to_rect offset=72 size=16
+type plan.Plan size=40 align=8
+  field duration_us offset=0 size=8
+  field sound_start_us offset=8 size=8
+  field tempo_bpm offset=16 size=4
+  field sound offset=20 size=4
+  field sound_id offset=24 size=4
+  field cut_count offset=28 size=4
+  field match offset=32 size=4
+  field seed offset=36 size=4
 fn uint32_t goss_abi_version(void)
 fn goss_status goss_abi_check(uint32_t caller_version)
 fn goss_status goss_lens_capabilities_missing(const uint8_t *manifest_json, size_t manifest_len, uint64_t *out_missing)
@@ -554,3 +633,22 @@ fn void goss_session_disable_clothing_segmentation(goss_session *session)
 fn goss_status goss_session_enable_pet_face(goss_session *session, const uint8_t *dog_bytes, size_t dog_len, const uint8_t *cat_bytes, size_t cat_len, int32_t threads)
 fn void goss_session_disable_pet_face(goss_session *session)
 fn goss_status goss_session_pet_face_result(goss_session *session, goss_pet_face_result *out_result)
+fn goss_status goss_engine_analyze_sound(goss_engine *engine, const float *samples, uint32_t frame_count, uint32_t sample_rate, uint32_t channels, uint32_t id, goss_autocut_sound *out_sound, int64_t *out_sections, uint32_t capacity, uint32_t *out_section_count)
+fn goss_status goss_engine_measure_photo(goss_engine *engine, const uint8_t *rgba, uint32_t width, uint32_t height, goss_autocut_item *out_item)
+fn uint32_t goss_engine_template_count(goss_engine *engine)
+fn goss_status goss_engine_template_at(goss_engine *engine, uint32_t index, goss_edit_template *out_template)
+fn goss_status goss_engine_template_register(goss_engine *engine, const uint8_t *json, size_t json_len, uint32_t *out_index)
+fn goss_status goss_engine_autocut_open(goss_engine *engine, uint32_t *out_autocut)
+fn void goss_engine_autocut_close(goss_engine *engine, uint32_t autocut)
+fn goss_status goss_engine_autocut_add_photo(goss_engine *engine, uint32_t autocut, const uint8_t *rgba, uint32_t width, uint32_t height, uint32_t *out_item)
+fn goss_status goss_engine_autocut_add_clip(goss_engine *engine, uint32_t autocut, uint32_t *out_item)
+fn goss_status goss_engine_autocut_clip_frame(goss_engine *engine, uint32_t autocut, uint32_t item, const uint8_t *rgba, uint32_t width, uint32_t height, int64_t timestamp_us)
+fn goss_status goss_engine_autocut_set_hint(goss_engine *engine, uint32_t autocut, uint32_t item, float focus_x, float focus_y, float score, const goss_vibe *look)
+fn goss_status goss_engine_autocut_add_sound(goss_engine *engine, uint32_t autocut, uint32_t id, const float *samples, uint32_t frame_count, uint32_t sample_rate, uint32_t channels, uint32_t *out_index)
+fn goss_status goss_engine_autocut_add_sound_descriptor(goss_engine *engine, uint32_t autocut, const goss_autocut_sound *sound, uint32_t *out_index)
+fn goss_status goss_engine_autocut_sound_at(goss_engine *engine, uint32_t autocut, uint32_t index, goss_autocut_sound *out_sound)
+fn goss_status goss_engine_autocut_item_at(goss_engine *engine, uint32_t autocut, uint32_t index, goss_autocut_item *out_item)
+fn goss_status goss_engine_autocut_shot_count(goss_engine *engine, uint32_t autocut, uint32_t item, uint32_t *out_count)
+fn goss_status goss_engine_autocut_shot_at(goss_engine *engine, uint32_t autocut, uint32_t item, uint32_t index, goss_shot *out_shot)
+fn goss_status goss_engine_autocut_plan(goss_engine *engine, uint32_t autocut, const uint8_t *template_id, size_t template_id_len, uint32_t sound_index, uint32_t seed, goss_autocut_plan *out_plan)
+fn goss_status goss_engine_autocut_cut_at(goss_engine *engine, uint32_t autocut, uint32_t index, goss_autocut_cut *out_cut)

@@ -557,6 +557,50 @@ These names stay `goss_tracking_*`, never gain platform variants, and a
 change here is an ABI change with the same review bar as
 `include/gosslens.h`.
 
+### Automatic edit
+
+The engine measures media and music once, a template says how a cut is paced,
+and the planner returns an ordered cut list on the beat. The same inputs and
+seed always plan the same edit, so a host offers a row of templates and
+switches between them with no further measurement. The template format is
+[EDIT-TEMPLATE-FORMAT.md](EDIT-TEMPLATE-FORMAT.md).
+
+| ABI function | Public operation | Scope |
+|---|---|---|
+| `goss_engine_analyze_sound` | `analyzeSound(samples, sampleRate, channels, id)`, measures a track once into a descriptor: its beat grid, where its passages change and how it feels. Run at ingest and stored beside the track, so choosing a song later needs no audio | all SDKs |
+| `goss_engine_measure_photo` | `measurePhoto(rgba, width, height)`, the quality, focus point and feel of one still, so a camera roll is ranked without opening an edit | all SDKs |
+| `goss_engine_template_count` / `goss_engine_template_at` | `templateCount()` / `templateAt(index)`, the templates this engine can cut with, which is how a host draws the row a viewer picks from | all SDKs |
+| `goss_engine_template_register` | `registerTemplate(json)`, adds an authored template and returns its index; a malformed template is refused whole | all SDKs |
+| `goss_engine_autocut_open` / `goss_engine_autocut_close` | `openAutoCut()` / `closeAutoCut(handle)`, an edit that holds what it measured until it is closed | all SDKs |
+| `goss_engine_autocut_add_photo` | `autoCutAddPhoto(handle, rgba, width, height)`, adds a still, measured as it arrives, and returns the item index | all SDKs |
+| `goss_engine_autocut_add_clip` / `goss_engine_autocut_clip_frame` | `autoCutAddClip(handle)` then `autoCutClipFrame(handle, item, rgba, width, height, timestampUs)`, a clip and its frames in time order; the shots and the best stretch are worked out when the plan is built | all SDKs |
+| `goss_engine_autocut_set_hint` | `autoCutSetHint(handle, item, focusX, focusY, score, look)`, overrides what the engine measured, which is where a model's answer goes: a tracked subject's centre, a learned aesthetic score, a tagger's read of the feel. A negative focus or score leaves that one as measured | all SDKs |
+| `goss_engine_autocut_add_sound` | `autoCutAddSound(handle, id, samples, sampleRate, channels)`, offers a track as raw samples, analysed on the spot | all SDKs |
+| `goss_engine_autocut_add_sound_descriptor` | `autoCutAddSoundDescriptor(handle, sound)`, offers a track as the descriptor `analyzeSound` produced, which is how a catalogue of thousands is ranked with no audio on the device | all SDKs |
+| `goss_engine_autocut_sound_at` / `goss_engine_autocut_item_at` | `autoCutSoundAt(handle, index)` / `autoCutItemAt(handle, index)`, read back what the engine worked out, so a host caches it | all SDKs |
+| `goss_engine_autocut_shot_count` / `goss_engine_autocut_shot_at` | `autoCutShotCount(handle, item)` / `autoCutShotAt(handle, item, index)`, the shots a clip was found to hold, so an editor builds a shot list without planning a cut | all SDKs |
+| `goss_engine_autocut_plan` | `autoCutPlan(handle, templateId, soundIndex, seed)`, builds the edit. An empty template id lets the engine choose the template that suits the media and the music, and no sound index lets it choose the track | all SDKs |
+| `goss_engine_autocut_cut_at` | `autoCutCutAt(handle, index)`, one cut of the plan: which item, the source range, where it sits on the timeline, the transition in, the speed, and the two normalized source rectangles the move runs between | all SDKs |
+
+#### Drawing a plan
+
+The plan is an edit decision list, not a render. A host draws it with the
+primitives the engine already has, and the plan says exactly what each one
+needs:
+
+1. Reset a lens timer at playback start and feed `timer('reel')` into
+   `tickLens`, so a trigger can fire at a cut's own time.
+2. For each cut, upload its media into a named source with
+   `submitSourceFrame` and composite it with `setLayout` or a lens node.
+3. Read the cut's `transition` and `transitionUs` to pick between a hard cut
+   and a ramped blend; `setSourceComposite` carries the opacity.
+4. Read `fromRect` and `toRect` and interpolate across the cut: those are the
+   normalized source rectangles the frame is read through, which is the move.
+5. Record the result through the capture path as usual.
+
+A host that only wants the decision, such as a video editor putting the cut
+list on its own timeline, stops after reading the cuts.
+
 ## Media additions
 
 GossMedia follows the same rule. A new encoder, decoder, muxer, demuxer,

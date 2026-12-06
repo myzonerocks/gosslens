@@ -366,6 +366,7 @@ pub fn build(b: *std.Build) void {
     abi_module.addImport("music", musicModule(b, target, optimize));
     abi_module.addImport("barcode", barcodeModule(b, target, optimize));
     abi_module.addImport("medialib", medialibModule(b, target, optimize));
+    abi_module.addImport("edit", editModule(b, target, optimize, fft_abi_module));
     abi_module.addImport("qr", qrModule(b, target, optimize));
     abi_module.addImport("flash", flashModule(b, target, optimize));
     abi_module.addImport("formant", formantModule(b, target, optimize, fft_abi_module));
@@ -572,6 +573,7 @@ pub fn build(b: *std.Build) void {
     const pet_tests = b.addTest(.{ .root_module = pet_core_module });
     const pet_face_tests = b.addTest(.{ .root_module = pet_face_core_module });
     const object_tests = b.addTest(.{ .root_module = object_core_module });
+    const edit_tests = b.addTest(.{ .root_module = editModule(b, target, optimize, fftModule(b, target, optimize)) });
     const face_mesh_topology_tests = b.addTest(.{ .root_module = face_mesh_topology_module });
     const lash_mesh_tests = b.addTest(.{ .root_module = b.createModule(.{ .root_source_file = b.path("core/tracking/lash_mesh.zig"), .target = target, .optimize = optimize }) });
     const gesture_tests = b.addTest(.{ .root_module = b.createModule(.{ .root_source_file = b.path("core/input/gesture.zig"), .target = target, .optimize = optimize }) });
@@ -737,6 +739,7 @@ pub fn build(b: *std.Build) void {
     test_step.dependOn(&b.addRunArtifact(pet_tests).step);
     test_step.dependOn(&b.addRunArtifact(pet_face_tests).step);
     test_step.dependOn(&b.addRunArtifact(object_tests).step);
+    test_step.dependOn(&b.addRunArtifact(edit_tests).step);
     test_step.dependOn(&b.addRunArtifact(face_mesh_topology_tests).step);
     test_step.dependOn(&b.addRunArtifact(lash_mesh_tests).step);
     test_step.dependOn(&b.addRunArtifact(gesture_tests).step);
@@ -1155,6 +1158,7 @@ pub fn build(b: *std.Build) void {
         abi_tracking_module.addImport("music", musicModule(b, target, optimize));
         abi_tracking_module.addImport("barcode", barcodeModule(b, target, optimize));
         abi_tracking_module.addImport("medialib", medialibModule(b, target, optimize));
+        abi_tracking_module.addImport("edit", editModule(b, target, optimize, fft_abi_tracking_module));
         abi_tracking_module.addImport("qr", qrModule(b, target, optimize));
         abi_tracking_module.addImport("flash", flashModule(b, target, optimize));
         abi_tracking_module.addImport("formant", formantModule(b, target, optimize, fft_abi_tracking_module));
@@ -1501,6 +1505,7 @@ pub fn build(b: *std.Build) void {
         abi_wasm.addImport("music", musicModule(b, wasm_target, .small));
         abi_wasm.addImport("barcode", barcodeModule(b, wasm_target, .small));
         abi_wasm.addImport("medialib", medialibModule(b, wasm_target, .small));
+        abi_wasm.addImport("edit", editModule(b, wasm_target, .small, fft_abi_wasm));
         abi_wasm.addImport("qr", qrModule(b, wasm_target, .small));
         abi_wasm.addImport("flash", flashModule(b, wasm_target, .small));
         abi_wasm.addImport("formant", formantModule(b, wasm_target, .small, fft_abi_wasm));
@@ -1741,6 +1746,7 @@ pub fn build(b: *std.Build) void {
         abi_conformance_module.addImport("music", musicModule(b, target, optimize));
         abi_conformance_module.addImport("barcode", conformance_barcode_module);
         abi_conformance_module.addImport("medialib", conformance_medialib_module);
+        abi_conformance_module.addImport("edit", editModule(b, target, optimize, fft_abi_conformance_module));
         abi_conformance_module.addImport("qr", conformance_qr_module);
         abi_conformance_module.addImport("flash", flashModule(b, target, optimize));
         abi_conformance_module.addImport("formant", formantModule(b, target, optimize, fft_abi_conformance_module));
@@ -2211,6 +2217,7 @@ fn addAndroidSlice(b: *std.Build, abi_target: AndroidAbi, sysroot: []const u8, o
     abi_android.addImport("music", musicModule(b, android_target, optimize));
     abi_android.addImport("barcode", barcodeModule(b, android_target, optimize));
     abi_android.addImport("medialib", medialibModule(b, android_target, optimize));
+    abi_android.addImport("edit", editModule(b, android_target, optimize, fft_abi_android));
     abi_android.addImport("text", textModule(b, android_target, optimize));
     abi_android.addImport("memory", memoryModule(b, android_target, optimize));
     abi_android.addImport("screen", screenModule(b, android_target, optimize));
@@ -2553,6 +2560,16 @@ fn pitchModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.bu
 fn separateModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, fft_m: *std.Build.Module) *std.Build.Module {
     const m = b.createModule(.{ .root_source_file = b.path("core/media/separate.zig"), .target = target, .optimize = optimize });
     m.addImport("fft", fft_m);
+    return m;
+}
+
+/// The automatic-edit core: the beat grid, shot split, cross-modal vibe, the
+/// template format and the planner. Memoized per target and mode like the
+/// media cores, since two modules over one file collide in a shared graph.
+fn editModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, fft_m: *std.Build.Module) *std.Build.Module {
+    const m = b.createModule(.{ .root_source_file = b.path("core/edit/edit.zig"), .target = target, .optimize = optimize });
+    m.addImport("fft", fft_m);
+    m.addImport("medialib", medialibModule(b, target, optimize));
     return m;
 }
 
@@ -5176,6 +5193,7 @@ fn addIosStepImpl(b: *std.Build, optimize: std.builtin.OptimizeMode, shaderc_exe
     abi_ios.addImport("music", musicModule(b, ios_target, optimize));
     abi_ios.addImport("barcode", barcodeModule(b, ios_target, optimize));
     abi_ios.addImport("medialib", medialibModule(b, ios_target, optimize));
+    abi_ios.addImport("edit", editModule(b, ios_target, optimize, fft_abi_ios));
     abi_ios.addImport("qr", qrModule(b, ios_target, optimize));
     abi_ios.addImport("flash", flashModule(b, ios_target, optimize));
     abi_ios.addImport("formant", formantModule(b, ios_target, optimize, fft_abi_ios));
@@ -5834,6 +5852,7 @@ fn addWasmEmscriptenStep(b: *std.Build, step: *std.Build.Step, shaderc_exe: ?*st
     abi_em.addImport("music", musicModule(b, em_target, .small));
     abi_em.addImport("barcode", barcodeModule(b, em_target, .small));
     abi_em.addImport("medialib", medialibModule(b, em_target, .small));
+    abi_em.addImport("edit", editModule(b, em_target, .small, fft_abi_em));
     abi_em.addImport("qr", qrModule(b, em_target, .small));
     abi_em.addImport("flash", flashModule(b, em_target, .small));
     abi_em.addImport("formant", formantModule(b, em_target, .small, fft_abi_em));
