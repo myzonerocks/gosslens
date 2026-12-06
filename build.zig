@@ -2217,6 +2217,7 @@ fn addAndroidSlice(b: *std.Build, abi_target: AndroidAbi, sysroot: []const u8, o
     abi_android.addImport("music", musicModule(b, android_target, optimize));
     abi_android.addImport("barcode", barcodeModule(b, android_target, optimize));
     abi_android.addImport("medialib", medialibModule(b, android_target, optimize));
+    abi_android.addImport("edit", editModule(b, android_target, optimize, fft_abi_android));
     abi_android.addImport("text", textModule(b, android_target, optimize));
     abi_android.addImport("memory", memoryModule(b, android_target, optimize));
     abi_android.addImport("screen", screenModule(b, android_target, optimize));
@@ -5192,6 +5193,7 @@ fn addIosStepImpl(b: *std.Build, optimize: std.builtin.OptimizeMode, shaderc_exe
     abi_ios.addImport("music", musicModule(b, ios_target, optimize));
     abi_ios.addImport("barcode", barcodeModule(b, ios_target, optimize));
     abi_ios.addImport("medialib", medialibModule(b, ios_target, optimize));
+    abi_ios.addImport("edit", editModule(b, ios_target, optimize, fft_abi_ios));
     abi_ios.addImport("qr", qrModule(b, ios_target, optimize));
     abi_ios.addImport("flash", flashModule(b, ios_target, optimize));
     abi_ios.addImport("formant", formantModule(b, ios_target, optimize, fft_abi_ios));
@@ -5850,6 +5852,7 @@ fn addWasmEmscriptenStep(b: *std.Build, step: *std.Build.Step, shaderc_exe: ?*st
     abi_em.addImport("music", musicModule(b, em_target, .small));
     abi_em.addImport("barcode", barcodeModule(b, em_target, .small));
     abi_em.addImport("medialib", medialibModule(b, em_target, .small));
+    abi_em.addImport("edit", editModule(b, em_target, .small, fft_abi_em));
     abi_em.addImport("qr", qrModule(b, em_target, .small));
     abi_em.addImport("flash", flashModule(b, em_target, .small));
     abi_em.addImport("formant", formantModule(b, em_target, .small, fft_abi_em));
