@@ -366,6 +366,7 @@ pub fn build(b: *std.Build) void {
     abi_module.addImport("music", musicModule(b, target, optimize));
     abi_module.addImport("barcode", barcodeModule(b, target, optimize));
     abi_module.addImport("medialib", medialibModule(b, target, optimize));
+    abi_module.addImport("edit", editModule(b, target, optimize, fft_abi_module));
     abi_module.addImport("qr", qrModule(b, target, optimize));
     abi_module.addImport("flash", flashModule(b, target, optimize));
     abi_module.addImport("formant", formantModule(b, target, optimize, fft_abi_module));
@@ -1157,6 +1158,7 @@ pub fn build(b: *std.Build) void {
         abi_tracking_module.addImport("music", musicModule(b, target, optimize));
         abi_tracking_module.addImport("barcode", barcodeModule(b, target, optimize));
         abi_tracking_module.addImport("medialib", medialibModule(b, target, optimize));
+        abi_tracking_module.addImport("edit", editModule(b, target, optimize, fft_abi_tracking_module));
         abi_tracking_module.addImport("qr", qrModule(b, target, optimize));
         abi_tracking_module.addImport("flash", flashModule(b, target, optimize));
         abi_tracking_module.addImport("formant", formantModule(b, target, optimize, fft_abi_tracking_module));
@@ -1503,6 +1505,7 @@ pub fn build(b: *std.Build) void {
         abi_wasm.addImport("music", musicModule(b, wasm_target, .small));
         abi_wasm.addImport("barcode", barcodeModule(b, wasm_target, .small));
         abi_wasm.addImport("medialib", medialibModule(b, wasm_target, .small));
+        abi_wasm.addImport("edit", editModule(b, wasm_target, .small, fft_abi_wasm));
         abi_wasm.addImport("qr", qrModule(b, wasm_target, .small));
         abi_wasm.addImport("flash", flashModule(b, wasm_target, .small));
         abi_wasm.addImport("formant", formantModule(b, wasm_target, .small, fft_abi_wasm));
@@ -1743,6 +1746,7 @@ pub fn build(b: *std.Build) void {
         abi_conformance_module.addImport("music", musicModule(b, target, optimize));
         abi_conformance_module.addImport("barcode", conformance_barcode_module);
         abi_conformance_module.addImport("medialib", conformance_medialib_module);
+        abi_conformance_module.addImport("edit", editModule(b, target, optimize, fft_abi_conformance_module));
         abi_conformance_module.addImport("qr", conformance_qr_module);
         abi_conformance_module.addImport("flash", flashModule(b, target, optimize));
         abi_conformance_module.addImport("formant", formantModule(b, target, optimize, fft_abi_conformance_module));
@@ -2562,9 +2566,7 @@ fn separateModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std
 /// template format and the planner. Memoized per target and mode like the
 /// media cores, since two modules over one file collide in a shared graph.
 fn editModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, fft_m: *std.Build.Module) *std.Build.Module {
-    const key = b.fmt("goss-edit-{s}-{s}", .{ target.result.zigTriple(b.allocator) catch "t", @tagName(optimize) });
-    if (b.modules.get(key)) |existing| return existing;
-    const m = b.addModule(key, .{ .root_source_file = b.path("core/edit/edit.zig"), .target = target, .optimize = optimize });
+    const m = b.createModule(.{ .root_source_file = b.path("core/edit/edit.zig"), .target = target, .optimize = optimize });
     m.addImport("fft", fft_m);
     m.addImport("medialib", medialibModule(b, target, optimize));
     return m;

@@ -48,6 +48,7 @@ const music = @import("music");
 const barcode = @import("barcode");
 const qr = @import("qr");
 const medialib = @import("medialib");
+const edit = @import("edit");
 const flash = @import("flash");
 const formant = @import("formant");
 const pitch_mod = @import("pitch");
@@ -167,7 +168,19 @@ pub const PerceptionSelect = perception.Select;
 /// Every struct that crosses the ABI. One left out is a layout the baseline never
 /// compares and a change the version cannot move, which is the one way a caller
 /// can still be handed a struct wider than the one it allocated.
-pub const abi_surface_types = .{ FrameDesc, Landmarks, EngineConfig, SessionConfig, RendererDesc, FramePlanes, FaceResult, HandResult, PoseResult, PetResult, PetFaceResult, ObjectResult, LensSignals, CameraControls, RecordingPolicy, CaptureUiIntent, CaptionSegment, CaptureGuidance, NodeReport, EngineReport, SessionReport, AnnotationDesc, CaptureConfig, ClipInfo, EgressConfig, EgressDecision, Event, Footprint, MediaCapabilities, Occupant, Placement, RecordingConfig, RecordingReport, ScreenSurface, SharedLandmark, TextEntry, WorldAnchor, WorldLight, WorldPlane, WorldState, TrackingFilter };
+/// The automatic-edit surface, re-exported under the names the header uses so
+/// the frozen layouts live in one place: the edit core defines them and the
+/// boundary carries them unchanged.
+pub const BeatGrid = edit.beat.Grid;
+pub const Vibe = edit.vibe.Vibe;
+pub const EditShot = edit.shot.Shot;
+pub const EditTemplate = edit.template.Template;
+pub const AutoCutItem = edit.plan.Item;
+pub const AutoCutSound = edit.plan.Sound;
+pub const AutoCutCut = edit.plan.Cut;
+pub const AutoCutPlan = edit.plan.Plan;
+
+pub const abi_surface_types = .{ FrameDesc, Landmarks, EngineConfig, SessionConfig, RendererDesc, FramePlanes, FaceResult, HandResult, PoseResult, PetResult, PetFaceResult, ObjectResult, LensSignals, CameraControls, RecordingPolicy, CaptureUiIntent, CaptionSegment, CaptureGuidance, NodeReport, EngineReport, SessionReport, AnnotationDesc, CaptureConfig, ClipInfo, EgressConfig, EgressDecision, Event, Footprint, MediaCapabilities, Occupant, Placement, RecordingConfig, RecordingReport, ScreenSurface, SharedLandmark, TextEntry, WorldAnchor, WorldLight, WorldPlane, WorldState, TrackingFilter, BeatGrid, Vibe, EditShot, EditTemplate, AutoCutItem, AutoCutSound, AutoCutCut, AutoCutPlan };
 
 pub const abi_functions = [_][]const u8{
     "uint32_t goss_abi_version(void)",
@@ -421,6 +434,25 @@ pub const abi_functions = [_][]const u8{
     "goss_status goss_session_enable_pet_face(goss_session *session, const uint8_t *dog_bytes, size_t dog_len, const uint8_t *cat_bytes, size_t cat_len, int32_t threads)",
     "void goss_session_disable_pet_face(goss_session *session)",
     "goss_status goss_session_pet_face_result(goss_session *session, goss_pet_face_result *out_result)",
+    "goss_status goss_engine_analyze_sound(goss_engine *engine, const float *samples, uint32_t frame_count, uint32_t sample_rate, uint32_t channels, uint32_t id, goss_autocut_sound *out_sound, int64_t *out_sections, uint32_t capacity, uint32_t *out_section_count)",
+    "goss_status goss_engine_measure_photo(goss_engine *engine, const uint8_t *rgba, uint32_t width, uint32_t height, goss_autocut_item *out_item)",
+    "uint32_t goss_engine_template_count(goss_engine *engine)",
+    "goss_status goss_engine_template_at(goss_engine *engine, uint32_t index, goss_edit_template *out_template)",
+    "goss_status goss_engine_template_register(goss_engine *engine, const uint8_t *json, size_t json_len, uint32_t *out_index)",
+    "goss_status goss_engine_autocut_open(goss_engine *engine, uint32_t *out_autocut)",
+    "void goss_engine_autocut_close(goss_engine *engine, uint32_t autocut)",
+    "goss_status goss_engine_autocut_add_photo(goss_engine *engine, uint32_t autocut, const uint8_t *rgba, uint32_t width, uint32_t height, uint32_t *out_item)",
+    "goss_status goss_engine_autocut_add_clip(goss_engine *engine, uint32_t autocut, uint32_t *out_item)",
+    "goss_status goss_engine_autocut_clip_frame(goss_engine *engine, uint32_t autocut, uint32_t item, const uint8_t *rgba, uint32_t width, uint32_t height, int64_t timestamp_us)",
+    "goss_status goss_engine_autocut_set_hint(goss_engine *engine, uint32_t autocut, uint32_t item, float focus_x, float focus_y, float score, const goss_vibe *look)",
+    "goss_status goss_engine_autocut_add_sound(goss_engine *engine, uint32_t autocut, uint32_t id, const float *samples, uint32_t frame_count, uint32_t sample_rate, uint32_t channels, uint32_t *out_index)",
+    "goss_status goss_engine_autocut_add_sound_descriptor(goss_engine *engine, uint32_t autocut, const goss_autocut_sound *sound, uint32_t *out_index)",
+    "goss_status goss_engine_autocut_sound_at(goss_engine *engine, uint32_t autocut, uint32_t index, goss_autocut_sound *out_sound)",
+    "goss_status goss_engine_autocut_item_at(goss_engine *engine, uint32_t autocut, uint32_t index, goss_autocut_item *out_item)",
+    "goss_status goss_engine_autocut_shot_count(goss_engine *engine, uint32_t autocut, uint32_t item, uint32_t *out_count)",
+    "goss_status goss_engine_autocut_shot_at(goss_engine *engine, uint32_t autocut, uint32_t item, uint32_t index, goss_shot *out_shot)",
+    "goss_status goss_engine_autocut_plan(goss_engine *engine, uint32_t autocut, const uint8_t *template_id, size_t template_id_len, uint32_t sound_index, uint32_t seed, goss_autocut_plan *out_plan)",
+    "goss_status goss_engine_autocut_cut_at(goss_engine *engine, uint32_t autocut, uint32_t index, goss_autocut_cut *out_cut)",
 };
 
 // The minor advances from the surface, never by hand: a new op lengthens
@@ -820,6 +852,47 @@ pub const Engine = struct {
     /// so one catalog serves every session. Initialised at create, freed at
     /// destroy.
     music_db: fingerprint.Database = undefined,
+    /// Open automatic-edit sessions, by handle. A closed slot is emptied rather
+    /// than removed, so a handle never comes to name a different edit later.
+    autocuts: std.ArrayList(?*AutoCut) = .empty,
+    /// Edit templates: the built-ins, then whatever a host registered. Filled
+    /// on first use so an engine that never cuts never parses them.
+    edit_templates: std.ArrayList(edit.template.Template) = .empty,
+    edit_templates_loaded: bool = false,
+};
+
+/// How much media, music and footage one automatic edit holds. Past these a
+/// caller is not making a montage.
+const autocut_max_items = 256;
+const autocut_max_sounds = 512;
+const autocut_max_clip_frames = 36_000;
+const autocut_max_shots = 128;
+
+/// One automatic edit: the media a host picked, the tracks it offered, and the
+/// plan the last call built. The measurements are kept, so asking for another
+/// template re-plans without touching a pixel again.
+const AutoCut = struct {
+    gpa: std.mem.Allocator,
+    items: std.ArrayList(edit.plan.Item) = .empty,
+    /// One per item, null where the item is a photo.
+    clips: std.ArrayList(?*edit.shot.Splitter) = .empty,
+    sounds: std.ArrayList(edit.plan.Sound) = .empty,
+    cuts: [edit.plan.max_cuts]edit.plan.Cut = @splat(.{}),
+    plan: edit.plan.Plan = .{},
+
+    fn destroy(ac: *AutoCut) void {
+        const gpa = ac.gpa;
+        for (ac.clips.items) |maybe| {
+            if (maybe) |sp| {
+                sp.deinit();
+                gpa.destroy(sp);
+            }
+        }
+        ac.items.deinit(gpa);
+        ac.clips.deinit(gpa);
+        ac.sounds.deinit(gpa);
+        gpa.destroy(ac);
+    }
 };
 
 const WorldStore = struct {
@@ -2309,6 +2382,11 @@ pub fn destroyEngine(engine: *Engine) void {
     engine.live_output_slots.deinit(engine.gpa);
     if (engine.capture_convert.len > 0) engine.gpa.free(engine.capture_convert);
     engine.music_db.deinit();
+    for (engine.autocuts.items) |maybe| {
+        if (maybe) |ac| ac.destroy();
+    }
+    engine.autocuts.deinit(engine.gpa);
+    engine.edit_templates.deinit(engine.gpa);
     // Every pooled target goes while bgfx is still up: destroying a frame buffer
     // past shutdown dereferences a context that is already gone.
     for (engine.pooled_targets.items) |target| render.Renderer.destroyOffscreenTarget(target);
@@ -14346,6 +14424,386 @@ pub export fn goss_engine_beat_map(engine: ?*Engine, samples: ?[*]const f32, fra
         found += 1;
     }
     if (out_count) |p| p.* = found;
+    return .ok;
+}
+
+/// The automatic edit at `handle`, or null when the handle names nothing open.
+fn autocutAt(e: *Engine, handle: u32) ?*AutoCut {
+    if (handle == 0 or handle > e.autocuts.items.len) return null;
+    return e.autocuts.items[handle - 1];
+}
+
+/// Fills the template table on first use: the built-ins this build ships.
+fn ensureEditTemplates(e: *Engine) !void {
+    if (e.edit_templates_loaded) return;
+    e.edit_templates_loaded = true;
+    for (0..edit.template.builtin_count) |i| {
+        if (try edit.template.builtinAt(e.gpa, i)) |tpl| try e.edit_templates.append(e.gpa, tpl);
+    }
+}
+
+/// The template a caller did not name: the one whose clip range holds the
+/// media and whose music preference suits the track that would be chosen.
+/// Ties keep the earlier, so the pick is stable.
+fn pickEditTemplate(e: *Engine, ac: *AutoCut) u32 {
+    var best: u32 = 0;
+    var best_score: f32 = -1;
+    for (e.edit_templates.items, 0..) |tpl, i| {
+        var score: f32 = 0;
+        const count: u32 = @intCast(ac.items.items.len);
+        if (count >= tpl.min_clips and count <= tpl.max_clips) score += 1.0;
+        if (edit.plan.pickSound(ac.items.items, ac.sounds.items, &tpl)) |hit| {
+            score += 0.5 + 0.5 * hit.match;
+        }
+        if (score > best_score) {
+            best_score = score;
+            best = @intCast(i);
+        }
+    }
+    return best;
+}
+
+/// Measures a track once: its beat grid, where its passages change, and how it
+/// feels. A catalog runs this at ingest and ships the descriptor beside the
+/// track, so choosing a song later needs no audio at all. Writes up to
+/// `capacity` section times and always reports the full count.
+pub export fn goss_engine_analyze_sound(engine: ?*Engine, samples: ?[*]const f32, frame_count: u32, sample_rate: u32, channels: u32, id: u32, out_sound: ?*AutoCutSound, out_sections: ?[*]i64, capacity: u32, out_section_count: ?*u32) Status {
+    const e = engine orelse return .invalid_argument;
+    const src = samples orelse return .invalid_argument;
+    const out = out_sound orelse return .invalid_argument;
+    if (frame_count == 0 or sample_rate == 0 or channels == 0) return .invalid_argument;
+    const buf = src[0 .. @as(usize, frame_count) * channels];
+    const analysis = edit.beat.analyze(e.gpa, buf, frame_count, sample_rate, channels) catch return .out_of_memory;
+    const sections = analysis.sectionsSlice();
+    // The first entry is the opening bar, so the first real change is the one
+    // after it; a track with no change reports none.
+    out.* = .{
+        .grid = analysis.grid,
+        .first_section_us = if (sections.len > 1) sections[1] else 0,
+        .look = edit.vibe.fromAudio(buf, frame_count, sample_rate, channels, analysis.grid.tempo_bpm),
+        .id = id,
+        .reserved = 0,
+    };
+    if (out_section_count) |p| p.* = @intCast(sections.len);
+    if (out_sections) |dst| {
+        for (sections[0..@min(sections.len, capacity)], 0..) |v, i| dst[i] = v;
+    }
+    return .ok;
+}
+
+/// Measures one still the way the automatic edit does, so a host can rank or
+/// filter a camera roll without opening an edit.
+pub export fn goss_engine_measure_photo(engine: ?*Engine, rgba: ?[*]const u8, width: u32, height: u32, out_item: ?*AutoCutItem) Status {
+    _ = engine orelse return .invalid_argument;
+    const src = rgba orelse return .invalid_argument;
+    const out = out_item orelse return .invalid_argument;
+    if (!validDims(width, height)) return .invalid_argument;
+    const pixels = src[0 .. @as(usize, width) * height * 4];
+    const q = edit.shot.measure(pixels, width, height);
+    out.* = .{
+        .kind = @backingInt(edit.plan.ItemKind.photo),
+        .score = q.score,
+        .focus_x = q.focus_x,
+        .focus_y = q.focus_y,
+        .look = edit.vibe.fromImage(pixels, width, height, 0),
+    };
+    return .ok;
+}
+
+/// How many edit templates this engine can cut with, the built-ins plus any
+/// registered. Zero only if the engine is null.
+pub export fn goss_engine_template_count(engine: ?*Engine) u32 {
+    const e = engine orelse return 0;
+    ensureEditTemplates(e) catch return 0;
+    return @intCast(e.edit_templates.items.len);
+}
+
+/// One template by index, so a host can draw the row a viewer picks from.
+pub export fn goss_engine_template_at(engine: ?*Engine, index: u32, out_template: ?*EditTemplate) Status {
+    const e = engine orelse return .invalid_argument;
+    const out = out_template orelse return .invalid_argument;
+    ensureEditTemplates(e) catch return .out_of_memory;
+    if (index >= e.edit_templates.items.len) return .invalid_argument;
+    out.* = e.edit_templates.items[index];
+    return .ok;
+}
+
+/// Adds an authored template from its JSON, returning the index it took. A
+/// malformed template is refused whole; nothing is half registered.
+pub export fn goss_engine_template_register(engine: ?*Engine, json: ?[*]const u8, json_len: usize, out_index: ?*u32) Status {
+    const e = engine orelse return .invalid_argument;
+    const src = json orelse return .invalid_argument;
+    ensureEditTemplates(e) catch return .out_of_memory;
+    const parsed = edit.template.parse(e.gpa, src[0..json_len]) catch return .out_of_memory;
+    switch (parsed) {
+        .fail => return .invalid_argument,
+        .ok => |tpl| {
+            e.edit_templates.append(e.gpa, tpl) catch return .out_of_memory;
+            if (out_index) |p| p.* = @intCast(e.edit_templates.items.len - 1);
+            return .ok;
+        },
+    }
+}
+
+/// Opens an automatic edit and returns its handle. The handle is valid until
+/// it is closed or the engine is destroyed.
+pub export fn goss_engine_autocut_open(engine: ?*Engine, out_autocut: ?*u32) Status {
+    const e = engine orelse return .invalid_argument;
+    const out = out_autocut orelse return .invalid_argument;
+    ensureEditTemplates(e) catch return .out_of_memory;
+    const ac = e.gpa.create(AutoCut) catch return .out_of_memory;
+    ac.* = .{ .gpa = e.gpa };
+    // Reuse an emptied slot before growing, so a host that opens and closes
+    // repeatedly does not grow the table without bound.
+    for (e.autocuts.items, 0..) |slot, i| {
+        if (slot == null) {
+            e.autocuts.items[i] = ac;
+            out.* = @intCast(i + 1);
+            return .ok;
+        }
+    }
+    e.autocuts.append(e.gpa, ac) catch {
+        ac.destroy();
+        return .out_of_memory;
+    };
+    out.* = @intCast(e.autocuts.items.len);
+    return .ok;
+}
+
+/// Closes an automatic edit and frees everything it measured. Closing a handle
+/// that is already closed does nothing.
+pub export fn goss_engine_autocut_close(engine: ?*Engine, autocut: u32) void {
+    const e = engine orelse return;
+    const ac = autocutAt(e, autocut) orelse return;
+    e.autocuts.items[autocut - 1] = null;
+    ac.destroy();
+}
+
+/// Adds a still, measured as it arrives. Returns the item index, which is what
+/// a cut names and what a hint addresses.
+pub export fn goss_engine_autocut_add_photo(engine: ?*Engine, autocut: u32, rgba: ?[*]const u8, width: u32, height: u32, out_item: ?*u32) Status {
+    const e = engine orelse return .invalid_argument;
+    const ac = autocutAt(e, autocut) orelse return .invalid_argument;
+    const src = rgba orelse return .invalid_argument;
+    if (!validDims(width, height)) return .invalid_argument;
+    if (ac.items.items.len >= autocut_max_items) return .invalid_argument;
+    const pixels = src[0 .. @as(usize, width) * height * 4];
+    const q = edit.shot.measure(pixels, width, height);
+    ac.items.append(ac.gpa, .{
+        .kind = @backingInt(edit.plan.ItemKind.photo),
+        .score = q.score,
+        .focus_x = q.focus_x,
+        .focus_y = q.focus_y,
+        .look = edit.vibe.fromImage(pixels, width, height, 0),
+    }) catch return .out_of_memory;
+    ac.clips.append(ac.gpa, null) catch {
+        _ = ac.items.pop();
+        return .out_of_memory;
+    };
+    if (out_item) |p| p.* = @intCast(ac.items.items.len - 1);
+    return .ok;
+}
+
+/// Opens a clip item. Frames go in through goss_engine_autocut_clip_frame in
+/// order; the shots and the best stretch are worked out when the plan is built.
+pub export fn goss_engine_autocut_add_clip(engine: ?*Engine, autocut: u32, out_item: ?*u32) Status {
+    const e = engine orelse return .invalid_argument;
+    const ac = autocutAt(e, autocut) orelse return .invalid_argument;
+    if (ac.items.items.len >= autocut_max_items) return .invalid_argument;
+    const sp = ac.gpa.create(edit.shot.Splitter) catch return .out_of_memory;
+    sp.* = edit.shot.Splitter.init(ac.gpa);
+    ac.items.append(ac.gpa, .{ .kind = @backingInt(edit.plan.ItemKind.clip), .score = 0 }) catch {
+        ac.gpa.destroy(sp);
+        return .out_of_memory;
+    };
+    ac.clips.append(ac.gpa, sp) catch {
+        _ = ac.items.pop();
+        ac.gpa.destroy(sp);
+        return .out_of_memory;
+    };
+    if (out_item) |p| p.* = @intCast(ac.items.items.len - 1);
+    return .ok;
+}
+
+/// Feeds one decoded frame of a clip item. Frames must arrive in time order; a
+/// frame that goes back in time is ignored rather than corrupting the run.
+pub export fn goss_engine_autocut_clip_frame(engine: ?*Engine, autocut: u32, item: u32, rgba: ?[*]const u8, width: u32, height: u32, timestamp_us: i64) Status {
+    const e = engine orelse return .invalid_argument;
+    const ac = autocutAt(e, autocut) orelse return .invalid_argument;
+    const src = rgba orelse return .invalid_argument;
+    if (!validDims(width, height)) return .invalid_argument;
+    if (item >= ac.clips.items.len) return .invalid_argument;
+    const sp = ac.clips.items[item] orelse return .invalid_argument;
+    if (sp.frameCount() >= autocut_max_clip_frames) return .invalid_argument;
+    sp.feed(src[0 .. @as(usize, width) * height * 4], width, height, timestamp_us) catch return .out_of_memory;
+    return .ok;
+}
+
+/// Overrides what the engine measured for one item. This is where a model's
+/// answer goes: a tracked subject's centre as the focus, a learned aesthetic
+/// score, a tagger's own read of the feel. A negative focus or score leaves
+/// that one as measured, and a null look leaves the look alone.
+pub export fn goss_engine_autocut_set_hint(engine: ?*Engine, autocut: u32, item: u32, focus_x: f32, focus_y: f32, score: f32, look: ?*const Vibe) Status {
+    const e = engine orelse return .invalid_argument;
+    const ac = autocutAt(e, autocut) orelse return .invalid_argument;
+    if (item >= ac.items.items.len) return .invalid_argument;
+    const it = &ac.items.items[item];
+    if (focus_x >= 0) it.focus_x = std.math.clamp(focus_x, 0, 1);
+    if (focus_y >= 0) it.focus_y = std.math.clamp(focus_y, 0, 1);
+    if (score >= 0) it.score = std.math.clamp(score, 0, 1);
+    if (look) |v| it.look = v.*;
+    return .ok;
+}
+
+/// Offers a track as raw samples, analysed on the spot. A catalog that already
+/// holds descriptors should use goss_engine_autocut_add_sound_descriptor
+/// instead and never ship the audio.
+pub export fn goss_engine_autocut_add_sound(engine: ?*Engine, autocut: u32, id: u32, samples: ?[*]const f32, frame_count: u32, sample_rate: u32, channels: u32, out_index: ?*u32) Status {
+    const e = engine orelse return .invalid_argument;
+    const ac = autocutAt(e, autocut) orelse return .invalid_argument;
+    if (ac.sounds.items.len >= autocut_max_sounds) return .invalid_argument;
+    var sound: AutoCutSound = .{};
+    const status = goss_engine_analyze_sound(engine, samples, frame_count, sample_rate, channels, id, &sound, null, 0, null);
+    if (status != .ok) return status;
+    ac.sounds.append(ac.gpa, sound) catch return .out_of_memory;
+    if (out_index) |p| p.* = @intCast(ac.sounds.items.len - 1);
+    return .ok;
+}
+
+/// Offers a track as the descriptor goss_engine_analyze_sound produced, which
+/// is how a catalog of thousands is ranked without any audio on the device.
+pub export fn goss_engine_autocut_add_sound_descriptor(engine: ?*Engine, autocut: u32, sound: ?*const AutoCutSound, out_index: ?*u32) Status {
+    const e = engine orelse return .invalid_argument;
+    const ac = autocutAt(e, autocut) orelse return .invalid_argument;
+    const src = sound orelse return .invalid_argument;
+    if (ac.sounds.items.len >= autocut_max_sounds) return .invalid_argument;
+    ac.sounds.append(ac.gpa, src.*) catch return .out_of_memory;
+    if (out_index) |p| p.* = @intCast(ac.sounds.items.len - 1);
+    return .ok;
+}
+
+/// Reads back a track's descriptor, so a host that handed over audio can cache
+/// what the engine worked out and never analyse that track again.
+pub export fn goss_engine_autocut_sound_at(engine: ?*Engine, autocut: u32, index: u32, out_sound: ?*AutoCutSound) Status {
+    const e = engine orelse return .invalid_argument;
+    const ac = autocutAt(e, autocut) orelse return .invalid_argument;
+    const out = out_sound orelse return .invalid_argument;
+    if (index >= ac.sounds.items.len) return .invalid_argument;
+    out.* = ac.sounds.items[index];
+    return .ok;
+}
+
+/// Reads back what the engine measured for one item, hints included.
+pub export fn goss_engine_autocut_item_at(engine: ?*Engine, autocut: u32, index: u32, out_item: ?*AutoCutItem) Status {
+    const e = engine orelse return .invalid_argument;
+    const ac = autocutAt(e, autocut) orelse return .invalid_argument;
+    const out = out_item orelse return .invalid_argument;
+    if (index >= ac.items.items.len) return .invalid_argument;
+    out.* = ac.items.items[index];
+    return .ok;
+}
+
+/// How many shots a clip item was found to hold. A photo item holds none.
+pub export fn goss_engine_autocut_shot_count(engine: ?*Engine, autocut: u32, item: u32, out_count: ?*u32) Status {
+    const e = engine orelse return .invalid_argument;
+    const ac = autocutAt(e, autocut) orelse return .invalid_argument;
+    const out = out_count orelse return .invalid_argument;
+    if (item >= ac.clips.items.len) return .invalid_argument;
+    const sp = ac.clips.items[item] orelse {
+        out.* = 0;
+        return .ok;
+    };
+    out.* = @intCast(sp.shots(&.{}));
+    return .ok;
+}
+
+/// One shot of a clip item: where it runs, how good it is and where its best
+/// moment sits. An editor builds a shot list from these without planning a cut.
+pub export fn goss_engine_autocut_shot_at(engine: ?*Engine, autocut: u32, item: u32, index: u32, out_shot: ?*EditShot) Status {
+    const e = engine orelse return .invalid_argument;
+    const ac = autocutAt(e, autocut) orelse return .invalid_argument;
+    const out = out_shot orelse return .invalid_argument;
+    if (item >= ac.clips.items.len) return .invalid_argument;
+    const sp = ac.clips.items[item] orelse return .invalid_argument;
+    var buf: [autocut_max_shots]edit.shot.Shot = undefined;
+    const found = sp.shots(&buf);
+    if (index >= @min(found, buf.len)) return .invalid_argument;
+    out.* = buf[index];
+    return .ok;
+}
+
+/// Folds every clip item's shots into the score, focus and usable range the
+/// planner reads, so planning never depends on when the frames arrived.
+fn settleClipItems(ac: *AutoCut) void {
+    for (ac.clips.items, 0..) |maybe, i| {
+        const sp = maybe orelse continue;
+        var buf: [autocut_max_shots]edit.shot.Shot = undefined;
+        const found = @min(sp.shots(&buf), buf.len);
+        const it = &ac.items.items[i];
+        if (found == 0) {
+            it.source_start_us = 0;
+            it.source_end_us = sp.duration();
+            it.best_us = @divTrunc(it.source_end_us, 2);
+            continue;
+        }
+        var best: usize = 0;
+        for (buf[0..found], 0..) |sh, k| {
+            if (sh.score > buf[best].score) best = k;
+        }
+        const chosen = buf[best];
+        it.source_start_us = chosen.start_us;
+        it.source_end_us = chosen.end_us;
+        it.best_us = chosen.best_us;
+        // A hint already set beats the measurement; an untouched item takes it.
+        if (it.score == 0) it.score = chosen.score;
+        if (it.focus_x == 0.5 and it.focus_y == 0.5) {
+            it.focus_x = chosen.focus_x;
+            it.focus_y = chosen.focus_y;
+        }
+    }
+}
+
+/// Builds the edit. An empty template id lets the engine choose the template
+/// that suits the media and the music; `sound_index` of GOSS_AUTOCUT_NO_SOUND
+/// lets it choose the track. The same inputs and seed always plan the same
+/// cuts, so a host can offer a row of templates and switch between them with
+/// no further measurement.
+pub export fn goss_engine_autocut_plan(engine: ?*Engine, autocut: u32, template_id: ?[*]const u8, template_id_len: usize, sound_index: u32, seed: u32, out_plan: ?*AutoCutPlan) Status {
+    const e = engine orelse return .invalid_argument;
+    const ac = autocutAt(e, autocut) orelse return .invalid_argument;
+    ensureEditTemplates(e) catch return .out_of_memory;
+    if (e.edit_templates.items.len == 0) return .unsupported;
+
+    var which: u32 = 0;
+    if (template_id) |ptr| {
+        if (template_id_len > 0) {
+            const want = ptr[0..template_id_len];
+            var found = false;
+            for (e.edit_templates.items, 0..) |tpl, i| {
+                if (std.mem.eql(u8, tpl.idSlice(), want)) {
+                    which = @intCast(i);
+                    found = true;
+                    break;
+                }
+            }
+            if (!found) return .invalid_argument;
+        } else which = pickEditTemplate(e, ac);
+    } else which = pickEditTemplate(e, ac);
+
+    settleClipItems(ac);
+    const tpl = e.edit_templates.items[which];
+    ac.plan = edit.plan.build(ac.items.items, ac.sounds.items, &tpl, sound_index, seed, &ac.cuts);
+    if (out_plan) |p| p.* = ac.plan;
+    return .ok;
+}
+
+/// One cut of the plan the last call built.
+pub export fn goss_engine_autocut_cut_at(engine: ?*Engine, autocut: u32, index: u32, out_cut: ?*AutoCutCut) Status {
+    const e = engine orelse return .invalid_argument;
+    const ac = autocutAt(e, autocut) orelse return .invalid_argument;
+    const out = out_cut orelse return .invalid_argument;
+    if (index >= ac.plan.cut_count) return .invalid_argument;
+    out.* = ac.cuts[index];
     return .ok;
 }
 

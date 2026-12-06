@@ -33,6 +33,9 @@ pub const Shot = extern struct {
     sharpness: f32 = 0,
     motion: f32 = 0,
     exposure: f32 = 0,
+    /// Where the detail sits across the shot, in normalized coordinates.
+    focus_x: f32 = 0.5,
+    focus_y: f32 = 0.5,
 };
 
 /// A stretch of a clip chosen to fill a cut.
@@ -45,6 +48,8 @@ const Sample = struct {
     luma: f32,
     motion: f32,
     clipped: f32,
+    focus_x: f32 = 0.5,
+    focus_y: f32 = 0.5,
 };
 
 fn clamp01(v: f32) f32 {
@@ -71,6 +76,90 @@ fn exposureScore(luma: f32, clipped: f32) f32 {
     const dark = @max(0.0, 0.15 - luma) / 0.15;
     const blown = @max(0.0, luma - 0.85) / 0.15;
     return clamp01(1.0 - dark - blown - clipped);
+}
+
+/// What one frame measures to on its own, which is all a still photo needs.
+pub const Quality = struct {
+    sharpness: f32 = 0,
+    luma: f32 = 0,
+    clipped: f32 = 0,
+    /// Where the detail is, in normalized frame coordinates: the centroid of
+    /// the luma gradient. A model that knows better overrides it.
+    focus_x: f32 = 0.5,
+    focus_y: f32 = 0.5,
+    exposure: f32 = 0,
+    /// Sharpness and exposure folded into one 0..1 ranking.
+    score: f32 = 0,
+};
+
+const Reduced = struct {
+    grid: [grid_side * grid_side]u8,
+    hist: [hist_len]f32,
+    quality: Quality,
+};
+
+/// Reduces an RGBA frame to the fixed grid, its colour histogram and its
+/// quality, which is the one pass every other measurement here reads.
+fn reduce(rgba: []const u8, width: usize, height: usize) Reduced {
+    var out: Reduced = .{ .grid = undefined, .hist = @splat(0), .quality = .{} };
+    var luma_sum: f64 = 0;
+    var clipped: usize = 0;
+    for (0..grid_side) |gy| {
+        const sy = gy * height / grid_side;
+        for (0..grid_side) |gx| {
+            const sx = gx * width / grid_side;
+            const at = (sy * width + sx) * 4;
+            const r = rgba[at];
+            const g = rgba[at + 1];
+            const b = rgba[at + 2];
+            out.hist[@as(usize, r) * hist_bins / 256] += 1;
+            out.hist[hist_bins + @as(usize, g) * hist_bins / 256] += 1;
+            out.hist[hist_bins * 2 + @as(usize, b) * hist_bins / 256] += 1;
+            const y = (@as(u32, r) * 54 + @as(u32, g) * 183 + @as(u32, b) * 19) >> 8;
+            out.grid[gy * grid_side + gx] = @truncate(y);
+            luma_sum += @as(f64, @floatFromInt(y)) / 255.0;
+            if (y < 4 or y > 251) clipped += 1;
+        }
+    }
+    const cells: f32 = @floatFromInt(grid_side * grid_side);
+    for (&out.hist) |*h| h.* /= cells * 3.0;
+
+    // The gradient centroid, which is where a viewer's eye lands when nothing
+    // better has been detected.
+    var weight: f64 = 0;
+    var wx: f64 = 0;
+    var wy: f64 = 0;
+    var gy: usize = 1;
+    while (gy + 1 < grid_side) : (gy += 1) {
+        var gx: usize = 1;
+        while (gx + 1 < grid_side) : (gx += 1) {
+            const c = out.grid[gy * grid_side + gx];
+            const dx = @abs(@as(i32, out.grid[gy * grid_side + gx + 1]) - @as(i32, c));
+            const dy = @abs(@as(i32, out.grid[(gy + 1) * grid_side + gx]) - @as(i32, c));
+            const g: f64 = @floatFromInt(dx + dy);
+            weight += g;
+            wx += g * (@as(f64, @floatFromInt(gx)) + 0.5);
+            wy += g * (@as(f64, @floatFromInt(gy)) + 0.5);
+        }
+    }
+    const side: f64 = @floatFromInt(grid_side);
+    if (weight > 1e-6) {
+        out.quality.focus_x = @floatCast(wx / weight / side);
+        out.quality.focus_y = @floatCast(wy / weight / side);
+    }
+    out.quality.sharpness = sharpScore(medialib.sharpness(&out.grid, grid_side, grid_side));
+    out.quality.luma = @floatCast(luma_sum / @as(f64, cells));
+    out.quality.clipped = @as(f32, @floatFromInt(clipped)) / cells;
+    out.quality.exposure = exposureScore(out.quality.luma, out.quality.clipped);
+    out.quality.score = clamp01(0.6 * out.quality.sharpness + 0.4 * out.quality.exposure);
+    return out;
+}
+
+/// Measures one still. A frame too small or a buffer too short comes back at
+/// the neutral defaults rather than erroring.
+pub fn measure(rgba: []const u8, width: usize, height: usize) Quality {
+    if (width == 0 or height == 0 or rgba.len < width * height * 4) return .{};
+    return reduce(rgba, width, height).quality;
 }
 
 pub const Splitter = struct {
@@ -103,55 +192,36 @@ pub const Splitter = struct {
         if (width == 0 or height == 0 or rgba.len < width * height * 4) return;
         if (self.samples.items.len > 0 and t_us <= self.samples.items[self.samples.items.len - 1].t_us) return;
 
-        var hist: [hist_len]f32 = @splat(0);
-        var grid: [grid_side * grid_side]u8 = undefined;
-        var luma_sum: f64 = 0;
-        var clipped: usize = 0;
-        for (0..grid_side) |gy| {
-            const sy = gy * height / grid_side;
-            for (0..grid_side) |gx| {
-                const sx = gx * width / grid_side;
-                const at = (sy * width + sx) * 4;
-                const r = rgba[at];
-                const g = rgba[at + 1];
-                const b = rgba[at + 2];
-                hist[@as(usize, r) * hist_bins / 256] += 1;
-                hist[hist_bins + @as(usize, g) * hist_bins / 256] += 1;
-                hist[hist_bins * 2 + @as(usize, b) * hist_bins / 256] += 1;
-                const y = (@as(u32, r) * 54 + @as(u32, g) * 183 + @as(u32, b) * 19) >> 8;
-                grid[gy * grid_side + gx] = @truncate(y);
-                luma_sum += @as(f64, @floatFromInt(y)) / 255.0;
-                if (y < 4 or y > 251) clipped += 1;
-            }
-        }
+        const m = reduce(rgba, width, height);
         const cells: f32 = @floatFromInt(grid_side * grid_side);
-        for (&hist) |*h| h.* /= cells * 3.0;
 
         var cut: f32 = 0;
         var motion: f32 = 0;
         if (self.has_prev) {
             var chi: f32 = 0;
-            for (hist, self.prev_hist) |a, b| {
+            for (m.hist, self.prev_hist) |a, b| {
                 const d = a - b;
                 chi += d * d / (a + b + 1e-6);
             }
             // Chi-square over two unit-sum histograms tops out at two.
             cut = clamp01(chi / 2.0);
             var diff: u64 = 0;
-            for (grid, self.prev_grid) |a, b| diff += @abs(@as(i32, a) - @as(i32, b));
+            for (m.grid, self.prev_grid) |a, b| diff += @abs(@as(i32, a) - @as(i32, b));
             motion = clamp01(@as(f32, @floatFromInt(diff)) / cells / 255.0 * 6.0);
         }
 
         try self.samples.append(self.gpa, .{
             .t_us = t_us,
             .cut = cut,
-            .sharp = sharpScore(medialib.sharpness(&grid, grid_side, grid_side)),
-            .luma = @floatCast(luma_sum / @as(f64, cells)),
+            .sharp = m.quality.sharpness,
+            .luma = m.quality.luma,
             .motion = motion,
-            .clipped = @as(f32, @floatFromInt(clipped)) / cells,
+            .clipped = m.quality.clipped,
+            .focus_x = m.quality.focus_x,
+            .focus_y = m.quality.focus_y,
         });
-        self.prev_hist = hist;
-        self.prev_grid = grid;
+        self.prev_hist = m.hist;
+        self.prev_grid = m.grid;
         self.has_prev = true;
     }
 
@@ -214,17 +284,23 @@ pub const Splitter = struct {
         var luma: f32 = 0;
         var motion: f32 = 0;
         var clipped: f32 = 0;
+        var fx: f32 = 0;
+        var fy: f32 = 0;
         for (s) |p| {
             sharp += p.sharp;
             luma += p.luma;
             motion += p.motion;
             clipped += p.clipped;
+            fx += p.focus_x;
+            fy += p.focus_y;
         }
         const n: f32 = @floatFromInt(s.len);
         sharp /= n;
         luma /= n;
         motion /= n;
         clipped /= n;
+        fx /= n;
+        fy /= n;
         const exposure = exposureScore(luma, clipped);
         const end_us = if (to < self.samples.items.len) self.samples.items[to].t_us else s[s.len - 1].t_us;
         const best = self.bestWindow(s[0].t_us, end_us, 1_000_000);
@@ -236,6 +312,8 @@ pub const Splitter = struct {
             .sharpness = sharp,
             .motion = motion,
             .exposure = exposure,
+            .focus_x = fx,
+            .focus_y = fy,
         };
     }
 
@@ -389,7 +467,34 @@ test "a blown frame scores below a well exposed one and an empty run reports not
     try t.expectEqual(@as(usize, 60), fine.frameCount());
 }
 
+test "a still is measured on its own and its focus lands on the detail" {
+    const gpa = t.allocator;
+    const w = 64;
+    const h = 64;
+    const buf = try gpa.alloc(u8, w * h * 4);
+    defer gpa.free(buf);
+    // A flat field with a busy square in the lower right quarter.
+    paint(buf, w, h, 110, 110, 110, 0);
+    var seed: u32 = 5;
+    for (40..60) |y| for (40..60) |x| {
+        seed = seed *% 1664525 +% 1013904223;
+        const v: u8 = @truncate(seed >> 20);
+        buf[(y * w + x) * 4] = v;
+        buf[(y * w + x) * 4 + 1] = v;
+        buf[(y * w + x) * 4 + 2] = v;
+    };
+    const q = measure(buf, w, h);
+    try t.expect(q.focus_x > 0.6 and q.focus_y > 0.6);
+    try t.expect(q.sharpness > 0);
+    try t.expect(q.exposure > 0.9);
+    try t.expect(q.score > 0);
+    // A buffer that cannot hold the frame is neutral, not a crash.
+    try t.expectEqual(@as(f32, 0.5), measure(buf[0..16], w, h).focus_x);
+    try t.expectEqual(@as(f32, 0), measure(buf, 0, 0).score);
+}
+
 test "the shot holds the frozen layout the boundary carries" {
-    try t.expectEqual(@as(usize, 40), @sizeOf(Shot));
+    try t.expectEqual(@as(usize, 48), @sizeOf(Shot));
     try t.expectEqual(@as(usize, 24), @offsetOf(Shot, "score"));
+    try t.expectEqual(@as(usize, 40), @offsetOf(Shot, "focus_x"));
 }
