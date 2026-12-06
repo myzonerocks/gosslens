@@ -1,0 +1,14 @@
+{
+  "get": "1.0",
+  "id": "goss.template.flip",
+  "version": "1.0.0",
+  "display_name": "Flip",
+  "cadence": [2],
+  "clips": {"min": 3, "max": 20},
+  "transitions": [{"kind": "slide", "beats": 0.5}, {"kind": "cut"}],
+  "photo_motion": "pan_left",
+  "motion_amount": 0.12,
+  "speed": 1.0,
+  "start": "downbeat",
+  "music": {"tempo_min": 90, "tempo_max": 160, "energy_min": 0.3, "energy_max": 1.0}
+}

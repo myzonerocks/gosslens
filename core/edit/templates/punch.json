@@ -1,0 +1,14 @@
+{
+  "get": "1.0",
+  "id": "goss.template.punch",
+  "version": "1.0.0",
+  "display_name": "Punch",
+  "cadence": [1, 1, 2],
+  "clips": {"min": 3, "max": 16},
+  "transitions": [{"kind": "cut"}, {"kind": "cut"}, {"kind": "flash", "beats": 0.25}],
+  "photo_motion": "zoom_in",
+  "motion_amount": 0.16,
+  "speed": 1.0,
+  "start": "downbeat",
+  "music": {"tempo_min": 105, "tempo_max": 190, "energy_min": 0.45, "energy_max": 1.0}
+}

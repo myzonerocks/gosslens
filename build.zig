@@ -572,6 +572,7 @@ pub fn build(b: *std.Build) void {
     const pet_tests = b.addTest(.{ .root_module = pet_core_module });
     const pet_face_tests = b.addTest(.{ .root_module = pet_face_core_module });
     const object_tests = b.addTest(.{ .root_module = object_core_module });
+    const edit_tests = b.addTest(.{ .root_module = editModule(b, target, optimize, fftModule(b, target, optimize)) });
     const face_mesh_topology_tests = b.addTest(.{ .root_module = face_mesh_topology_module });
     const lash_mesh_tests = b.addTest(.{ .root_module = b.createModule(.{ .root_source_file = b.path("core/tracking/lash_mesh.zig"), .target = target, .optimize = optimize }) });
     const gesture_tests = b.addTest(.{ .root_module = b.createModule(.{ .root_source_file = b.path("core/input/gesture.zig"), .target = target, .optimize = optimize }) });
@@ -737,6 +738,7 @@ pub fn build(b: *std.Build) void {
     test_step.dependOn(&b.addRunArtifact(pet_tests).step);
     test_step.dependOn(&b.addRunArtifact(pet_face_tests).step);
     test_step.dependOn(&b.addRunArtifact(object_tests).step);
+    test_step.dependOn(&b.addRunArtifact(edit_tests).step);
     test_step.dependOn(&b.addRunArtifact(face_mesh_topology_tests).step);
     test_step.dependOn(&b.addRunArtifact(lash_mesh_tests).step);
     test_step.dependOn(&b.addRunArtifact(gesture_tests).step);
@@ -2553,6 +2555,18 @@ fn pitchModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.bu
 fn separateModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, fft_m: *std.Build.Module) *std.Build.Module {
     const m = b.createModule(.{ .root_source_file = b.path("core/media/separate.zig"), .target = target, .optimize = optimize });
     m.addImport("fft", fft_m);
+    return m;
+}
+
+/// The automatic-edit core: the beat grid, shot split, cross-modal vibe, the
+/// template format and the planner. Memoized per target and mode like the
+/// media cores, since two modules over one file collide in a shared graph.
+fn editModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, fft_m: *std.Build.Module) *std.Build.Module {
+    const key = b.fmt("goss-edit-{s}-{s}", .{ target.result.zigTriple(b.allocator) catch "t", @tagName(optimize) });
+    if (b.modules.get(key)) |existing| return existing;
+    const m = b.addModule(key, .{ .root_source_file = b.path("core/edit/edit.zig"), .target = target, .optimize = optimize });
+    m.addImport("fft", fft_m);
+    m.addImport("medialib", medialibModule(b, target, optimize));
     return m;
 }
 

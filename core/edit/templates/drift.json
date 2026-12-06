@@ -1,0 +1,14 @@
+{
+  "get": "1.0",
+  "id": "goss.template.drift",
+  "version": "1.0.0",
+  "display_name": "Drift",
+  "cadence": [4],
+  "clips": {"min": 2, "max": 10},
+  "transitions": [{"kind": "crossfade", "beats": 1.0}],
+  "photo_motion": "auto",
+  "motion_amount": 0.10,
+  "speed": 1.0,
+  "start": "downbeat",
+  "music": {"tempo_min": 60, "tempo_max": 110, "energy_min": 0.0, "energy_max": 0.6}
+}

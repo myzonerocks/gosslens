@@ -1,0 +1,379 @@
+//! The edit template: a named, versioned description of how an automatic cut
+//! is paced, what it cuts with, how a still photo moves, and what music suits
+//! it. Data, not code, so a template is authored, shipped and forked the way a
+//! lens is. The parser is a trust boundary and fails closed.
+
+const std = @import("std");
+
+pub const max_name = 48;
+pub const max_cadence = 16;
+pub const max_transitions = 8;
+/// A template past this is malformed, not generous.
+pub const max_bytes = 16 * 1024;
+const max_depth = 8;
+
+/// How one cut gives way to the next.
+pub const Transition = enum(u32) {
+    cut = 0,
+    crossfade = 1,
+    wipe = 2,
+    slide = 3,
+    flash = 4,
+    zoom = 5,
+
+    pub fn fromName(name: []const u8) ?Transition {
+        const info = @typeInfo(Transition).@"enum";
+        inline for (info.field_names, info.field_values) |field, value| {
+            if (std.mem.eql(u8, name, field)) return @fromBackingInt(@as(u32, value));
+        }
+        return null;
+    }
+};
+
+/// How a still photo moves while it is on screen, so a photo reel is never a
+/// slideshow of frozen rectangles.
+pub const PhotoMotion = enum(u32) {
+    none = 0,
+    /// Toward the busiest part of the picture, direction alternating per cut.
+    auto = 1,
+    zoom_in = 2,
+    zoom_out = 3,
+    pan_left = 4,
+    pan_right = 5,
+
+    pub fn fromName(name: []const u8) ?PhotoMotion {
+        const info = @typeInfo(PhotoMotion).@"enum";
+        inline for (info.field_names, info.field_values) |field, value| {
+            if (std.mem.eql(u8, name, field)) return @fromBackingInt(@as(u32, value));
+        }
+        return null;
+    }
+};
+
+/// Where in the track the first cut lands.
+pub const Start = enum(u32) {
+    /// The first bar line, which is what a listener hears as the beginning.
+    downbeat = 0,
+    beat = 1,
+    /// The first passage change after the intro, so a reel opens on the drop.
+    section = 2,
+
+    pub fn fromName(name: []const u8) ?Start {
+        const info = @typeInfo(Start).@"enum";
+        inline for (info.field_names, info.field_values) |field, value| {
+            if (std.mem.eql(u8, name, field)) return @fromBackingInt(@as(u32, value));
+        }
+        return null;
+    }
+};
+
+/// A parsed template. Flat and fixed, so it holds no allocation and crosses
+/// the boundary as one value. Frozen layout.
+pub const Template = extern struct {
+    /// NUL-padded, so a short id leaves the tail zero.
+    id: [max_name]u8 = @splat(0),
+    display_name: [max_name]u8 = @splat(0),
+    /// Beats each cut lasts, repeating once the list runs out.
+    cadence: [max_cadence]f32 = @splat(0),
+    /// One transition per cut, repeating the same way.
+    transitions: [max_transitions]u32 = @splat(0),
+    transition_beats: [max_transitions]f32 = @splat(0),
+    cadence_len: u32 = 0,
+    transition_len: u32 = 0,
+    min_clips: u32 = 1,
+    max_clips: u32 = 32,
+    photo_motion: u32 = @backingInt(PhotoMotion.auto),
+    start: u32 = @backingInt(Start.downbeat),
+    motion_amount: f32 = 0.12,
+    speed: f32 = 1.0,
+    tempo_min: f32 = 0,
+    tempo_max: f32 = 0,
+    energy_min: f32 = 0,
+    energy_max: f32 = 1,
+
+    pub fn idSlice(tpl: *const Template) []const u8 {
+        return std.mem.sliceTo(&tpl.id, 0);
+    }
+
+    pub fn nameSlice(tpl: *const Template) []const u8 {
+        return std.mem.sliceTo(&tpl.display_name, 0);
+    }
+
+    /// Beats the cut at `index` lasts.
+    pub fn beatsAt(tpl: *const Template, index: usize) f32 {
+        if (tpl.cadence_len == 0) return 2;
+        return tpl.cadence[index % tpl.cadence_len];
+    }
+
+    /// The transition into the cut at `index`, and how long it takes in beats.
+    pub fn transitionAt(tpl: *const Template, index: usize) struct { kind: Transition, beats: f32 } {
+        if (tpl.transition_len == 0) return .{ .kind = .cut, .beats = 0 };
+        const at = index % tpl.transition_len;
+        return .{ .kind = @fromBackingInt(@intCast(tpl.transitions[at])), .beats = tpl.transition_beats[at] };
+    }
+
+    /// Whether a track's tempo and energy fall inside what this template was
+    /// written for. A template that names no range takes anything.
+    pub fn suitsMusic(tpl: *const Template, tempo_bpm: f32, energy: f32) bool {
+        if (tpl.tempo_min > 0 and tempo_bpm < tpl.tempo_min) return false;
+        if (tpl.tempo_max > 0 and tempo_bpm > tpl.tempo_max) return false;
+        return energy >= tpl.energy_min and energy <= tpl.energy_max;
+    }
+};
+
+/// Why a template was refused. Static text, so refusing costs no allocation.
+pub const Reason = []const u8;
+
+pub const Parsed = union(enum) {
+    ok: Template,
+    fail: Reason,
+};
+
+fn copyName(dst: *[max_name]u8, text: []const u8) bool {
+    if (text.len == 0 or text.len > max_name) return false;
+    @memset(dst, 0);
+    @memcpy(dst[0..text.len], text);
+    return true;
+}
+
+fn jsonDepth(v: std.json.Value) usize {
+    return switch (v) {
+        .object => |o| blk: {
+            var deepest: usize = 0;
+            var it = o.iterator();
+            while (it.next()) |e| deepest = @max(deepest, jsonDepth(e.value_ptr.*));
+            break :blk deepest + 1;
+        },
+        .array => |a| blk: {
+            var deepest: usize = 0;
+            for (a.items) |e| deepest = @max(deepest, jsonDepth(e));
+            break :blk deepest + 1;
+        },
+        else => 1,
+    };
+}
+
+fn number(v: std.json.Value) ?f32 {
+    return switch (v) {
+        .integer => |i| @floatFromInt(i),
+        .float => |f| @floatCast(f),
+        else => null,
+    };
+}
+
+/// Reads a template from its JSON. Malformed input yields a reason, never a
+/// partly filled template and never a crash.
+pub fn parse(gpa: std.mem.Allocator, source: []const u8) error{OutOfMemory}!Parsed {
+    if (source.len == 0) return .{ .fail = "a template is empty" };
+    if (source.len > max_bytes) return .{ .fail = "a template is larger than the format allows" };
+
+    var parsed = std.json.parseFromSlice(std.json.Value, gpa, source, .{}) catch {
+        return .{ .fail = "a template is not valid json" };
+    };
+    defer parsed.deinit();
+    if (jsonDepth(parsed.value) > max_depth) return .{ .fail = "a template nests deeper than the format allows" };
+    if (parsed.value != .object) return .{ .fail = "a template's root is not an object" };
+    const root = parsed.value.object;
+
+    const marker = root.get("get") orelse return .{ .fail = "a template carries no get version" };
+    if (marker != .string or !std.mem.startsWith(u8, marker.string, "1.")) {
+        return .{ .fail = "a template's get version is not one this engine reads" };
+    }
+
+    var tpl: Template = .{};
+    const id = root.get("id") orelse return .{ .fail = "a template carries no id" };
+    if (id != .string or !copyName(&tpl.id, id.string)) return .{ .fail = "a template's id is empty or too long" };
+    const name = root.get("display_name") orelse id;
+    if (name != .string or !copyName(&tpl.display_name, name.string)) return .{ .fail = "a template's display name is empty or too long" };
+
+    if (root.get("cadence")) |c| {
+        if (c != .array or c.array.items.len == 0) return .{ .fail = "a template's cadence is not a list of beats" };
+        for (c.array.items) |item| {
+            if (tpl.cadence_len >= max_cadence) break;
+            const beats = number(item) orelse return .{ .fail = "a template's cadence holds something that is not a number" };
+            // A cut shorter than a sixteenth of a beat is a flicker, and one
+            // longer than eight bars is not a cut.
+            if (!(beats >= 0.25 and beats <= 32.0)) return .{ .fail = "a template's cadence is outside a quarter beat to thirty-two" };
+            tpl.cadence[tpl.cadence_len] = beats;
+            tpl.cadence_len += 1;
+        }
+    } else return .{ .fail = "a template carries no cadence" };
+
+    if (root.get("transitions")) |tv| {
+        if (tv != .array) return .{ .fail = "a template's transitions are not a list" };
+        for (tv.array.items) |item| {
+            if (tpl.transition_len >= max_transitions) break;
+            if (item != .object) return .{ .fail = "a template's transition is not an object" };
+            const kind_v = item.object.get("kind") orelse return .{ .fail = "a template's transition names no kind" };
+            if (kind_v != .string) return .{ .fail = "a template's transition kind is not a name" };
+            const kind = Transition.fromName(kind_v.string) orelse return .{ .fail = "a template names a transition this engine does not draw" };
+            var beats: f32 = 0;
+            if (item.object.get("beats")) |b| {
+                beats = number(b) orelse return .{ .fail = "a template's transition length is not a number" };
+                if (!(beats >= 0 and beats <= 8)) return .{ .fail = "a template's transition is longer than eight beats" };
+            }
+            tpl.transitions[tpl.transition_len] = @backingInt(kind);
+            tpl.transition_beats[tpl.transition_len] = beats;
+            tpl.transition_len += 1;
+        }
+    }
+    if (tpl.transition_len == 0) {
+        tpl.transitions[0] = @backingInt(Transition.cut);
+        tpl.transition_len = 1;
+    }
+
+    if (root.get("clips")) |c| {
+        if (c != .object) return .{ .fail = "a template's clip range is not an object" };
+        if (c.object.get("min")) |v| tpl.min_clips = @intFromFloat(@max(number(v) orelse 1, 1));
+        if (c.object.get("max")) |v| tpl.max_clips = @intFromFloat(@max(number(v) orelse 32, 1));
+        if (tpl.max_clips < tpl.min_clips) return .{ .fail = "a template wants fewer clips at most than at least" };
+    }
+
+    if (root.get("photo_motion")) |v| {
+        if (v != .string) return .{ .fail = "a template's photo motion is not a name" };
+        const motion = PhotoMotion.fromName(v.string) orelse return .{ .fail = "a template names a photo motion this engine does not move" };
+        tpl.photo_motion = @backingInt(motion);
+    }
+    if (root.get("start")) |v| {
+        if (v != .string) return .{ .fail = "a template's start is not a name" };
+        const start = Start.fromName(v.string) orelse return .{ .fail = "a template names a start this engine does not find" };
+        tpl.start = @backingInt(start);
+    }
+    if (root.get("motion_amount")) |v| {
+        const amount = number(v) orelse return .{ .fail = "a template's motion amount is not a number" };
+        if (!(amount >= 0 and amount <= 0.5)) return .{ .fail = "a template's motion amount is outside none to half the frame" };
+        tpl.motion_amount = amount;
+    }
+    if (root.get("speed")) |v| {
+        const speed = number(v) orelse return .{ .fail = "a template's speed is not a number" };
+        if (!(speed >= 0.25 and speed <= 4.0)) return .{ .fail = "a template's speed is outside a quarter to four times" };
+        tpl.speed = speed;
+    }
+    if (root.get("music")) |m| {
+        if (m != .object) return .{ .fail = "a template's music preference is not an object" };
+        if (m.object.get("tempo_min")) |v| tpl.tempo_min = number(v) orelse 0;
+        if (m.object.get("tempo_max")) |v| tpl.tempo_max = number(v) orelse 0;
+        if (m.object.get("energy_min")) |v| tpl.energy_min = std.math.clamp(number(v) orelse 0, 0, 1);
+        if (m.object.get("energy_max")) |v| tpl.energy_max = std.math.clamp(number(v) orelse 1, 0, 1);
+        if (tpl.tempo_max > 0 and tpl.tempo_max < tpl.tempo_min) return .{ .fail = "a template wants a slower top tempo than its floor" };
+        if (tpl.energy_max < tpl.energy_min) return .{ .fail = "a template wants less energy at most than at least" };
+    }
+    return .{ .ok = tpl };
+}
+
+/// The templates every build carries, so an engine with no authored content
+/// still cuts. These files are the format's own reference.
+pub const builtin_json = [_][]const u8{
+    @embedFile("templates/punch.json"),
+    @embedFile("templates/drift.json"),
+    @embedFile("templates/flip.json"),
+    @embedFile("templates/story.json"),
+    @embedFile("templates/pulse.json"),
+};
+
+pub const builtin_count = builtin_json.len;
+
+/// The built-in at `index`, or null if there is none there or its file is
+/// malformed, which a test catches before a build ships.
+pub fn builtinAt(gpa: std.mem.Allocator, index: usize) error{OutOfMemory}!?Template {
+    if (index >= builtin_count) return null;
+    return switch (try parse(gpa, builtin_json[index])) {
+        .ok => |tpl| tpl,
+        .fail => null,
+    };
+}
+
+const t = std.testing;
+
+test "every built-in template parses and reads back what its file says" {
+    const gpa = t.allocator;
+    var seen_punch = false;
+    for (0..builtin_count) |i| {
+        const tpl = (try builtinAt(gpa, i)) orelse return error.BuiltinRefused;
+        try t.expect(tpl.idSlice().len > 0);
+        try t.expect(tpl.nameSlice().len > 0);
+        try t.expect(tpl.cadence_len > 0);
+        try t.expect(tpl.transition_len > 0);
+        try t.expect(tpl.max_clips >= tpl.min_clips);
+        if (std.mem.eql(u8, tpl.idSlice(), "goss.template.punch")) {
+            seen_punch = true;
+            try t.expectEqualStrings("Punch", tpl.nameSlice());
+            try t.expectEqual(@as(u32, 3), tpl.cadence_len);
+            try t.expectEqual(@as(f32, 1), tpl.beatsAt(0));
+            try t.expectEqual(@as(f32, 2), tpl.beatsAt(2));
+            try t.expectEqual(@as(f32, 1), tpl.beatsAt(3));
+            try t.expectEqual(Transition.flash, tpl.transitionAt(2).kind);
+            try t.expectEqual(PhotoMotion.zoom_in, @as(PhotoMotion, @fromBackingInt(@intCast(tpl.photo_motion))));
+            try t.expect(tpl.suitsMusic(140, 0.7));
+            try t.expect(!tpl.suitsMusic(80, 0.7));
+            try t.expect(!tpl.suitsMusic(140, 0.1));
+        }
+    }
+    try t.expect(seen_punch);
+    try t.expectEqual(@as(?Template, null), try builtinAt(gpa, builtin_count));
+}
+
+test "a malformed template is refused with a reason and never half read" {
+    const gpa = t.allocator;
+    const cases = [_][]const u8{
+        "",
+        "not json",
+        "[]",
+        "{}",
+        "{\"get\": \"9.0\", \"id\": \"x\", \"cadence\": [1]}",
+        "{\"get\": \"1.0\", \"cadence\": [1]}",
+        "{\"get\": \"1.0\", \"id\": \"x\"}",
+        "{\"get\": \"1.0\", \"id\": \"x\", \"cadence\": []}",
+        "{\"get\": \"1.0\", \"id\": \"x\", \"cadence\": [0.01]}",
+        "{\"get\": \"1.0\", \"id\": \"x\", \"cadence\": [\"fast\"]}",
+        "{\"get\": \"1.0\", \"id\": \"x\", \"cadence\": [1], \"transitions\": [{\"kind\": \"melt\"}]}",
+        "{\"get\": \"1.0\", \"id\": \"x\", \"cadence\": [1], \"photo_motion\": \"spin\"}",
+        "{\"get\": \"1.0\", \"id\": \"x\", \"cadence\": [1], \"speed\": 99}",
+        "{\"get\": \"1.0\", \"id\": \"x\", \"cadence\": [1], \"motion_amount\": 2.0}",
+        "{\"get\": \"1.0\", \"id\": \"x\", \"cadence\": [1], \"clips\": {\"min\": 8, \"max\": 2}}",
+        "{\"get\": \"1.0\", \"id\": \"x\", \"cadence\": [1], \"music\": {\"tempo_min\": 150, \"tempo_max\": 90}}",
+    };
+    for (cases) |source| {
+        switch (try parse(gpa, source)) {
+            .ok => {
+                std.debug.print("template accepted what it should refuse: {s}\n", .{source});
+                return error.AcceptedMalformed;
+            },
+            .fail => |reason| try t.expect(reason.len > 0),
+        }
+    }
+}
+
+test "a template bigger than the format allows is refused before it is read" {
+    const gpa = t.allocator;
+    const big = try gpa.alloc(u8, max_bytes + 1);
+    defer gpa.free(big);
+    @memset(big, ' ');
+    try t.expect((try parse(gpa, big)) == .fail);
+}
+
+test "a minimal template takes the documented defaults" {
+    const gpa = t.allocator;
+    const r = try parse(gpa, "{\"get\": \"1.0\", \"id\": \"goss.template.bare\", \"cadence\": [2]}");
+    const tpl = switch (r) {
+        .ok => |v| v,
+        .fail => |why| {
+            std.debug.print("a minimal template was refused: {s}\n", .{why});
+            return error.RefusedMinimal;
+        },
+    };
+    try t.expectEqualStrings("goss.template.bare", tpl.idSlice());
+    try t.expectEqualStrings("goss.template.bare", tpl.nameSlice());
+    try t.expectEqual(Transition.cut, tpl.transitionAt(0).kind);
+    try t.expectEqual(@as(f32, 1.0), tpl.speed);
+    try t.expectEqual(Start.downbeat, @as(Start, @fromBackingInt(@intCast(tpl.start))));
+    try t.expect(tpl.suitsMusic(200, 1.0));
+}
+
+test "the template holds the frozen layout the boundary carries" {
+    try t.expectEqual(@as(usize, 0), @offsetOf(Template, "id"));
+    try t.expectEqual(@as(usize, 48), @offsetOf(Template, "display_name"));
+    try t.expectEqual(@as(usize, 96), @offsetOf(Template, "cadence"));
+    try t.expectEqual(@as(usize, 224), @offsetOf(Template, "cadence_len"));
+    try t.expectEqual(@as(usize, 272), @sizeOf(Template));
+}

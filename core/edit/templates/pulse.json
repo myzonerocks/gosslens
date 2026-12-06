@@ -1,0 +1,14 @@
+{
+  "get": "1.0",
+  "id": "goss.template.pulse",
+  "version": "1.0.0",
+  "display_name": "Pulse",
+  "cadence": [1],
+  "clips": {"min": 4, "max": 32},
+  "transitions": [{"kind": "cut"}, {"kind": "zoom", "beats": 0.25}],
+  "photo_motion": "auto",
+  "motion_amount": 0.20,
+  "speed": 1.0,
+  "start": "beat",
+  "music": {"tempo_min": 120, "tempo_max": 190, "energy_min": 0.55, "energy_max": 1.0}
+}

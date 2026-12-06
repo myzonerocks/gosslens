@@ -1,0 +1,14 @@
+{
+  "get": "1.0",
+  "id": "goss.template.story",
+  "version": "1.0.0",
+  "display_name": "Story",
+  "cadence": [8],
+  "clips": {"min": 2, "max": 8},
+  "transitions": [{"kind": "crossfade", "beats": 0.75}],
+  "photo_motion": "zoom_out",
+  "motion_amount": 0.08,
+  "speed": 1.0,
+  "start": "section",
+  "music": {"tempo_min": 60, "tempo_max": 130, "energy_min": 0.0, "energy_max": 0.8}
+}
