@@ -22,6 +22,10 @@ A release moves that section under its tag with the date, and the release notes 
   produced, so a catalogue is ranked on device with no audio in hand. What a model knows
   better, it supplies: the focus point, the quality score and the feel are inputs a host
   overrides, which is where a subject tracker or a learned aesthetic goes.
+  `goss_engine_autocut_attach_model` lets the engine run that model for you, on
+  every still and on each clip's sharpest frame, writing only the measurements
+  the binding names; a host that would rather run its own inference, in any
+  runtime, keeps handing the same numbers in by hand.
 
 - The pet tracker gains a face stage: `goss_session_enable_pet_face` attaches the dog and cat
   face landmark models (shipped under a recorded license exception, see

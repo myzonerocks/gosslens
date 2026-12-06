@@ -16,6 +16,10 @@ const ml_tensor = @import("ml_tensor");
 
 pub const supported = true;
 
+/// The frame a core computes over, named here so a caller need not reach
+/// into the sampler to hand one over.
+pub const Frame = sampler.Frame;
+
 pub const CreateError = error{ Unsupported, InvalidModel, ModelRejected, OutOfMemory };
 
 /// The most output tensors a byo-ml model may expose, a bound not a promise.

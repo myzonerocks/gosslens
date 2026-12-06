@@ -1005,6 +1005,14 @@ object Gosslens {
         planBuffer: ByteBuffer,
     ): Int
 
+    internal external fun nativeAutoCutAttachModel(
+        engine: Long,
+        autocut: Int,
+        model: ByteBuffer,
+        modelLen: Int,
+        binding: ByteBuffer,
+    ): Int
+
     internal external fun nativeAutoCutCutAt(
         engine: Long,
         autocut: Int,
@@ -1959,6 +1967,17 @@ object Gosslens {
 
     /** Passed as the sound index to let the engine choose the track itself. */
     const val AUTOCUT_NO_SOUND = -1
+
+    /** The attached-model binding's frozen size, and which hint each slot feeds. */
+    const val AUTOCUT_MODEL_BYTES = 116
+    const val AUTOCUT_HINT_SCORE = 0
+    const val AUTOCUT_HINT_FOCUS_X = 1
+    const val AUTOCUT_HINT_FOCUS_Y = 2
+    const val AUTOCUT_HINT_ENERGY = 3
+    const val AUTOCUT_HINT_PACE = 4
+    const val AUTOCUT_HINT_BRIGHTNESS = 5
+    const val AUTOCUT_HINT_WARMTH = 6
+    const val AUTOCUT_HINT_COUNT = 7
 
     /** Transition kinds a cut can open with. */
     const val TRANSITION_CUT = 0
@@ -6064,6 +6083,36 @@ class GossAutoCut internal constructor(
             cutAt(i)?.let { out.add(it) }
         }
         return out
+    }
+
+    /** Attaches a model that measures what the engine cannot: a learned
+     * aesthetic score, where a subject actually is, a tagger's read of the
+     * feel. It runs on every still added after this and on a clip's sharpest
+     * frame, writing only the hints the binding names. [tensor] and [index]
+     * are indexed by the AUTOCUT_HINT constants; a tensor of -1 leaves that
+     * hint as measured. [map] is 0 to clamp an output and 1 to put it through
+     * a logistic curve, which is what a model emitting logits needs. */
+    fun attachModel(
+        model: ByteBuffer,
+        modelLen: Int,
+        tensor: IntArray,
+        index: IntArray,
+        map: IntArray = IntArray(0),
+        inputRange: Int = 0,
+        threads: Int = 1,
+        inputMean: FloatArray = floatArrayOf(0f, 0f, 0f),
+        inputStd: FloatArray = floatArrayOf(1f, 1f, 1f),
+    ): Boolean {
+        val binding = ByteBuffer.allocateDirect(Gosslens.AUTOCUT_MODEL_BYTES).order(ByteOrder.nativeOrder())
+        for (i in 0 until Gosslens.AUTOCUT_HINT_COUNT) binding.putInt(tensor.getOrElse(i) { -1 })
+        for (i in 0 until Gosslens.AUTOCUT_HINT_COUNT) binding.putInt(index.getOrElse(i) { 0 })
+        for (i in 0 until Gosslens.AUTOCUT_HINT_COUNT) binding.putInt(map.getOrElse(i) { 0 })
+        binding.putInt(inputRange)
+        binding.putInt(threads)
+        for (i in 0 until 3) binding.putFloat(inputMean.getOrElse(i) { 0f })
+        for (i in 0 until 3) binding.putFloat(inputStd.getOrElse(i) { 1f })
+        binding.rewind()
+        return Gosslens.nativeAutoCutAttachModel(engine.handle, handle, model, modelLen, binding) == 0
     }
 
     /** Frees what the edit measured. Closing twice does nothing. */

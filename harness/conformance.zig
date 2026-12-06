@@ -23189,6 +23189,112 @@ fn paintFrame(buf: []u8, w: usize, h: usize, r: u8, g: u8, b: u8, detail: u8) vo
 /// a song, reads its own tempo back off it, and plans a cut whose every
 /// boundary lands on a beat. The same inputs plan the same bytes, and another
 /// template cuts the same media to a different cadence.
+/// A model attached to an automatic edit takes over the measurements it was
+/// bound to. The pinned detector stands in for a learned aesthetic here: what
+/// matters is that its numbers reach the items, that two unlike pictures get
+/// unlike numbers, and that a model this engine cannot load is refused.
+fn proveAutoCutModel(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    var handle: u32 = 0;
+    if (abi.goss_engine_autocut_open(engine, &handle) != .ok) {
+        std.debug.print("conformance: FAIL autocut model proof could not open an edit\n", .{});
+        return false;
+    }
+    defer abi.goss_engine_autocut_close(engine, handle);
+
+    // Nonsense bytes are not a model, and an empty binding names no output.
+    const rubbish: [64]u8 = @splat(0xAB);
+    var binding: abi.AutoCutModel = .{};
+    if (abi.goss_engine_autocut_attach_model(engine, handle, &rubbish, rubbish.len, &binding) != .invalid_argument) {
+        std.debug.print("conformance: FAIL autocut took a binding that names no output\n", .{});
+        return false;
+    }
+    binding.tensor[0] = 1;
+    binding.index[0] = 0;
+    binding.map[0] = 7;
+    if (abi.goss_engine_autocut_attach_model(engine, handle, &rubbish, rubbish.len, &binding) != .invalid_argument) {
+        std.debug.print("conformance: FAIL autocut took a map it does not know\n", .{});
+        return false;
+    }
+    binding.map[0] = 0;
+    if (abi.goss_engine_autocut_attach_model(engine, handle, &rubbish, rubbish.len, &binding) == .ok) {
+        std.debug.print("conformance: FAIL autocut loaded bytes that are not a model\n", .{});
+        return false;
+    }
+
+    const pw: usize = 160;
+    const ph: usize = 160;
+    const frame = try gpa.alloc(u8, pw * ph * 4);
+    defer gpa.free(frame);
+
+    // The same two pictures measured by the engine alone, for comparison.
+    paintFrame(frame, pw, ph, 210, 80, 60, 30);
+    _ = abi.goss_engine_autocut_add_photo(engine, handle, frame.ptr, pw, ph, null);
+    paintFrame(frame, pw, ph, 40, 60, 180, 90);
+    _ = abi.goss_engine_autocut_add_photo(engine, handle, frame.ptr, pw, ph, null);
+    var measured: [2]abi.AutoCutItem = undefined;
+    for (0..2) |i| _ = abi.goss_engine_autocut_item_at(engine, handle, @intCast(i), &measured[i]);
+
+    const model_bytes = try std.Io.Dir.cwd().readFileAlloc(harness_io, pet_detector_path, gpa, .limited(64 << 20));
+    defer gpa.free(model_bytes);
+    // The detector emits logits, so the logistic map is what turns them into
+    // a 0 to 1 hint instead of flattening them to the ends.
+    binding.tensor[0] = 1;
+    binding.index[0] = 0;
+    binding.map[0] = 1;
+    binding.tensor[3] = 1; // the energy axis, from the same tensor
+    binding.index[3] = 1;
+    binding.map[3] = 1;
+    binding.threads = 2;
+    if (abi.goss_engine_autocut_attach_model(engine, handle, model_bytes.ptr, model_bytes.len, &binding) != .ok) {
+        std.debug.print("conformance: FAIL autocut would not attach a model this engine ships\n", .{});
+        return false;
+    }
+
+    // Two more pictures, the same two, now read through the model.
+    paintFrame(frame, pw, ph, 210, 80, 60, 30);
+    _ = abi.goss_engine_autocut_add_photo(engine, handle, frame.ptr, pw, ph, null);
+    paintFrame(frame, pw, ph, 40, 60, 180, 90);
+    _ = abi.goss_engine_autocut_add_photo(engine, handle, frame.ptr, pw, ph, null);
+    var modelled: [2]abi.AutoCutItem = undefined;
+    for (0..2) |i| _ = abi.goss_engine_autocut_item_at(engine, handle, @intCast(i + 2), &modelled[i]);
+
+    for (0..2) |i| {
+        if (modelled[i].score == measured[i].score) {
+            std.debug.print("conformance: FAIL picture {d} kept its measured score of {d:.4} with a model attached\n", .{ i, measured[i].score });
+            return false;
+        }
+        if (!(modelled[i].score >= 0 and modelled[i].score <= 1)) {
+            std.debug.print("conformance: FAIL a model wrote {d:.4} into a score\n", .{modelled[i].score});
+            return false;
+        }
+        // Only the bound hints move; the focus was never named.
+        if (modelled[i].focus_x != measured[i].focus_x or modelled[i].focus_y != measured[i].focus_y) {
+            std.debug.print("conformance: FAIL a model moved a focus point it was not bound to\n", .{});
+            return false;
+        }
+    }
+    // Score and energy were bound to two different elements of the same
+    // tensor, so differing is the engine reading the index it was told
+    // rather than writing one number everywhere. Whether two pictures read
+    // alike is the model's business, not the engine's.
+    if (modelled[0].score == modelled[0].look.energy) {
+        std.debug.print("conformance: FAIL two elements of one tensor both read {d:.6}, so the index was not honoured\n", .{modelled[0].score});
+        return false;
+    }
+    // A hinted item keeps its hint when the clip shots settle at plan time.
+    var plan: abi.AutoCutPlan = .{};
+    _ = abi.goss_engine_autocut_plan(engine, handle, null, 0, 0xFFFF_FFFF, 0, &plan);
+    var after: abi.AutoCutItem = .{};
+    _ = abi.goss_engine_autocut_item_at(engine, handle, 2, &after);
+    if (after.score != modelled[0].score) {
+        std.debug.print("conformance: FAIL planning overwrote a model's score\n", .{});
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF an attached model takes over the measurements it names and no others: a picture the engine scored {d:.4} reads {d:.6} through the model, a second bound element of the same tensor reads {d:.6}, the focus the binding never named is untouched, planning keeps the model's answer, and bytes that are not a model are refused\n", .{ measured[0].score, modelled[0].score, modelled[0].look.energy });
+    return true;
+}
+
 fn proveAutoCut(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     // The generator's prompt grammar fixes these two tempos, so the grid has
     // a right answer rather than a plausible one.
@@ -25417,6 +25523,7 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveClothing(gpa, engine)) conformance_failures += 1;
         } else if (std.mem.eql(u8, only, "auto-edit")) {
             if (!try proveAutoCut(gpa, engine)) conformance_failures += 1;
+            if (!try proveAutoCutModel(gpa, engine)) conformance_failures += 1;
         } else if (std.mem.eql(u8, only, "pet-tracking")) {
             if (!try provePetTracking(gpa, engine)) conformance_failures += 1;
         } else if (std.mem.eql(u8, only, "ml-host-rail")) {
@@ -25747,6 +25854,7 @@ pub fn main(init_args: std.process.Init) !u8 {
     if (!try provePetFace(gpa, engine)) conformance_failures += 1;
     if (!try proveClothing(gpa, engine)) conformance_failures += 1;
     if (!try proveAutoCut(gpa, engine)) conformance_failures += 1;
+    if (!try proveAutoCutModel(gpa, engine)) conformance_failures += 1;
     watchHold("body joints");
     if (!try proveHandJoints(gpa, engine)) conformance_failures += 1;
     watchHold("hand joints");

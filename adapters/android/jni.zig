@@ -1582,6 +1582,15 @@ export fn Java_com_gosslens_Gosslens_nativeAutoCutPlan(env: *JniEnv, cls: jobjec
     return @backingInt(abi.goss_engine_autocut_plan(e, @intCast(@max(autocut, 0)), id, @intCast(@max(template_id_len, 0)), @bitCast(sound_index), @bitCast(seed), plan));
 }
 
+export fn Java_com_gosslens_Gosslens_nativeAutoCutAttachModel(env: *JniEnv, cls: jobject, engine: i64, autocut: i32, model: jobject, model_len: i32, binding: jobject) i32 {
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return @backingInt(abi.Status.invalid_argument);
+    const bytes = getDirectBufferAddress(env, model) orelse return @backingInt(abi.Status.invalid_argument);
+    const bind_bytes = getDirectBufferAddress(env, binding) orelse return @backingInt(abi.Status.invalid_argument);
+    const want: *const abi.AutoCutModel = @ptrCast(@alignCast(bind_bytes));
+    return @backingInt(abi.goss_engine_autocut_attach_model(e, @intCast(@max(autocut, 0)), bytes, @intCast(@max(model_len, 0)), want));
+}
+
 export fn Java_com_gosslens_Gosslens_nativeAutoCutCutAt(env: *JniEnv, cls: jobject, engine: i64, autocut: i32, index: i32, cut_buffer: jobject) i32 {
     _ = cls;
     const e = engineFromHandle(engine) orelse return @backingInt(abi.Status.invalid_argument);

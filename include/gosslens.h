@@ -33,7 +33,7 @@ extern "C" {
 #endif
 
 #define GOSS_ABI_MAJOR 0u
-#define GOSS_ABI_MINOR 309u
+#define GOSS_ABI_MINOR 317u
 #define GOSS_ABI_VERSION ((GOSS_ABI_MAJOR << 16) | GOSS_ABI_MINOR)
 
 /* Any-thread. Compare the high 16 bits against GOSS_ABI_MAJOR. */
@@ -1203,6 +1203,44 @@ goss_status goss_engine_autocut_plan(goss_engine *engine, uint32_t autocut, cons
 /* One cut of the plan the last call built. */
 goss_status goss_engine_autocut_cut_at(goss_engine *engine, uint32_t autocut, uint32_t index, goss_autocut_cut *out_cut);
 
+/* Which hint a model output feeds. */
+typedef enum goss_autocut_hint {
+    GOSS_AUTOCUT_HINT_SCORE = 0,
+    GOSS_AUTOCUT_HINT_FOCUS_X = 1,
+    GOSS_AUTOCUT_HINT_FOCUS_Y = 2,
+    GOSS_AUTOCUT_HINT_ENERGY = 3,
+    GOSS_AUTOCUT_HINT_PACE = 4,
+    GOSS_AUTOCUT_HINT_BRIGHTNESS = 5,
+    GOSS_AUTOCUT_HINT_WARMTH = 6,
+    GOSS_AUTOCUT_HINT_COUNT = 7
+} goss_autocut_hint;
+
+/* Where an attached model's outputs go, indexed by goss_autocut_hint. Each
+ * hint names an output tensor and the element of it to read; a tensor of -1
+ * leaves that hint as the engine measured it. The image is sampled the way an
+ * ml.infer node samples one: input_range 0 gives 0..1 and 1 gives -1..1,
+ * then input_mean is subtracted and input_std divided per channel. */
+typedef struct goss_autocut_model {
+    int32_t tensor[7];
+    int32_t index[7];
+    /* How each output becomes a 0 to 1 hint: 0 clamps the value, 1 puts it
+     * through a logistic curve first, which is what a model emitting logits
+     * needs and what clamping them to the ends loses. */
+    int32_t map[7];
+    uint32_t input_range;
+    int32_t threads;
+    float input_mean[3];
+    float input_std[3];
+} goss_autocut_model;
+
+/* Attaches a model that measures what the engine cannot: a learned aesthetic
+ * score, where a subject actually is, a tagger's read of the feel. It runs on
+ * every still added after this and on a clip's sharpest frame, writing only
+ * the hints the binding names. The model is a TFLite or ONNX net chosen by
+ * its own bytes and loads under the same bounds an authored lens model does,
+ * so a hostile or oversized one is refused rather than reaching the edit. */
+goss_status goss_engine_autocut_attach_model(goss_engine *engine, uint32_t autocut, const uint8_t *model_bytes, size_t model_len, const goss_autocut_model *binding);
+
 /* Graph thread. Stands the pet tracking worker up from two raw models: the
  * object detector that finds a cat or dog and the animal keypoint model that
  * reads its crop (the pinned pair fetch-models installs). Both byte ranges
@@ -2278,6 +2316,8 @@ _Static_assert(sizeof(goss_autocut_item) == 56, "goss_autocut_item layout is fro
 _Static_assert(sizeof(goss_autocut_sound) == 80, "goss_autocut_sound layout is frozen");
 _Static_assert(sizeof(goss_autocut_cut) == 88, "goss_autocut_cut layout is frozen");
 _Static_assert(sizeof(goss_autocut_plan) == 40, "goss_autocut_plan layout is frozen");
+_Static_assert(sizeof(goss_autocut_model) == 116, "goss_autocut_model layout is frozen");
+_Static_assert(offsetof(goss_autocut_model, input_mean) == 92, "goss_autocut_model layout is frozen");
 _Static_assert(offsetof(goss_autocut_cut, from_rect) == 56, "goss_autocut_cut layout is frozen");
 _Static_assert(offsetof(goss_edit_template, cadence) == 96, "goss_edit_template layout is frozen");
 _Static_assert(offsetof(goss_beat_grid, beat_count) == 32, "goss_beat_grid layout is frozen");

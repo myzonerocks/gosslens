@@ -180,7 +180,27 @@ pub const AutoCutSound = edit.plan.Sound;
 pub const AutoCutCut = edit.plan.Cut;
 pub const AutoCutPlan = edit.plan.Plan;
 
-pub const abi_surface_types = .{ FrameDesc, Landmarks, EngineConfig, SessionConfig, RendererDesc, FramePlanes, FaceResult, HandResult, PoseResult, PetResult, PetFaceResult, ObjectResult, LensSignals, CameraControls, RecordingPolicy, CaptureUiIntent, CaptionSegment, CaptureGuidance, NodeReport, EngineReport, SessionReport, AnnotationDesc, CaptureConfig, ClipInfo, EgressConfig, EgressDecision, Event, Footprint, MediaCapabilities, Occupant, Placement, RecordingConfig, RecordingReport, ScreenSurface, SharedLandmark, TextEntry, WorldAnchor, WorldLight, WorldPlane, WorldState, TrackingFilter, BeatGrid, Vibe, EditShot, EditTemplate, AutoCutItem, AutoCutSound, AutoCutCut, AutoCutPlan };
+/// How many of an item's measurements a model can take over.
+pub const autocut_hint_count = 7;
+
+/// Where a model's outputs go. Each hint names an output tensor and the
+/// element of it to read; a tensor of -1 leaves that hint as measured. The
+/// image is sampled the way an ml.infer node samples one. Frozen layout.
+pub const AutoCutModel = extern struct {
+    tensor: [autocut_hint_count]i32 = @splat(-1),
+    index: [autocut_hint_count]i32 = @splat(0),
+    /// How each output becomes a 0 to 1 hint: 0 takes the value and clamps
+    /// it, 1 puts it through a logistic curve first, which is what a model
+    /// that emits logits needs and what flattening them to the ends loses.
+    map: [autocut_hint_count]i32 = @splat(0),
+    /// 0 samples the image into 0..1, 1 into -1..1.
+    input_range: u32 = 0,
+    threads: i32 = 1,
+    input_mean: [3]f32 = @splat(0),
+    input_std: [3]f32 = @splat(1),
+};
+
+pub const abi_surface_types = .{ FrameDesc, Landmarks, EngineConfig, SessionConfig, RendererDesc, FramePlanes, FaceResult, HandResult, PoseResult, PetResult, PetFaceResult, ObjectResult, LensSignals, CameraControls, RecordingPolicy, CaptureUiIntent, CaptionSegment, CaptureGuidance, NodeReport, EngineReport, SessionReport, AnnotationDesc, CaptureConfig, ClipInfo, EgressConfig, EgressDecision, Event, Footprint, MediaCapabilities, Occupant, Placement, RecordingConfig, RecordingReport, ScreenSurface, SharedLandmark, TextEntry, WorldAnchor, WorldLight, WorldPlane, WorldState, TrackingFilter, BeatGrid, Vibe, EditShot, EditTemplate, AutoCutItem, AutoCutSound, AutoCutCut, AutoCutPlan, AutoCutModel };
 
 pub const abi_functions = [_][]const u8{
     "uint32_t goss_abi_version(void)",
@@ -453,6 +473,7 @@ pub const abi_functions = [_][]const u8{
     "goss_status goss_engine_autocut_shot_at(goss_engine *engine, uint32_t autocut, uint32_t item, uint32_t index, goss_shot *out_shot)",
     "goss_status goss_engine_autocut_plan(goss_engine *engine, uint32_t autocut, const uint8_t *template_id, size_t template_id_len, uint32_t sound_index, uint32_t seed, goss_autocut_plan *out_plan)",
     "goss_status goss_engine_autocut_cut_at(goss_engine *engine, uint32_t autocut, uint32_t index, goss_autocut_cut *out_cut)",
+    "goss_status goss_engine_autocut_attach_model(goss_engine *engine, uint32_t autocut, const uint8_t *model_bytes, size_t model_len, const goss_autocut_model *binding)",
 };
 
 // The minor advances from the surface, never by hand: a new op lengthens
@@ -884,6 +905,16 @@ const AutoCut = struct {
     sounds: std.ArrayList(edit.plan.Sound) = .empty,
     cuts: [edit.plan.max_cuts]edit.plan.Cut = @splat(.{}),
     plan: edit.plan.Plan = .{},
+    /// A model a host attached to measure what it knows better than the
+    /// engine does. Its bytes are owned here because the runtime maps them
+    /// in place rather than copying.
+    model: ?*ml_infer.Core = null,
+    model_bytes: []u8 = &.{},
+    binding: AutoCutModel = .{},
+    /// Per clip item: the sharpest frame seen, and how many times the model
+    /// has run on it, so a long clip cannot run the model on every frame.
+    best_sharp: std.ArrayList(f32) = .empty,
+    model_runs: std.ArrayList(u8) = .empty,
 
     fn destroy(ac: *AutoCut) void {
         const gpa = ac.gpa;
@@ -893,6 +924,10 @@ const AutoCut = struct {
                 gpa.destroy(sp);
             }
         }
+        if (ac.model) |m| m.deinit();
+        if (ac.model_bytes.len > 0) gpa.free(ac.model_bytes);
+        ac.best_sharp.deinit(gpa);
+        ac.model_runs.deinit(gpa);
         ac.items.deinit(gpa);
         ac.clips.deinit(gpa);
         ac.hinted_score.deinit(gpa);
@@ -14608,6 +14643,7 @@ pub export fn goss_engine_autocut_add_photo(engine: ?*Engine, autocut: u32, rgba
         return .out_of_memory;
     };
     autocutGrowFlags(ac) catch return .out_of_memory;
+    autocutApplyModel(ac, ac.items.items.len - 1, pixels, width, height);
     if (out_item) |p| p.* = @intCast(ac.items.items.len - 1);
     return .ok;
 }
@@ -14616,6 +14652,54 @@ pub export fn goss_engine_autocut_add_photo(engine: ?*Engine, autocut: u32, rgba
 fn autocutGrowFlags(ac: *AutoCut) !void {
     while (ac.hinted_score.items.len < ac.items.items.len) try ac.hinted_score.append(ac.gpa, false);
     while (ac.hinted_focus.items.len < ac.items.items.len) try ac.hinted_focus.append(ac.gpa, false);
+    while (ac.best_sharp.items.len < ac.items.items.len) try ac.best_sharp.append(ac.gpa, -1);
+    while (ac.model_runs.items.len < ac.items.items.len) try ac.model_runs.append(ac.gpa, 0);
+}
+
+/// How many times an attached model may run on one clip item. Sharpness
+/// climbs then settles, so a handful of runs reaches the best frame.
+const autocut_model_runs_per_item = 8;
+
+/// Runs an attached model over one item's frame and writes whatever the
+/// binding names into that item's hints. Silent when no model is attached,
+/// so every caller can ask unconditionally.
+fn autocutApplyModel(ac: *AutoCut, item: usize, rgba: []const u8, width: u32, height: u32) void {
+    const core = ac.model orelse return;
+    if (item >= ac.items.items.len) return;
+    const frame: ml_infer.Frame = .{ .pixels = .{ .rgba8 = rgba }, .width = width, .height = height };
+    if (!core.compute(frame)) return;
+    // compute runs the model; publish is what copies its outputs into the
+    // buffers a reader sees, and without it every read is zero.
+    core.publish();
+    const it = &ac.items.items[item];
+    for (0..autocut_hint_count) |h| {
+        const tensor = ac.binding.tensor[h];
+        if (tensor < 0) continue;
+        const raw = core.readOutput(@intCast(tensor), @intCast(@max(ac.binding.index[h], 0)));
+        if (!std.math.isFinite(raw)) continue;
+        const mapped = if (ac.binding.map[h] == 1) 1.0 / (1.0 + @exp(-raw)) else raw;
+        if (!std.math.isFinite(mapped)) continue;
+        const v = std.math.clamp(mapped, 0, 1);
+        switch (h) {
+            0 => {
+                it.score = v;
+                if (item < ac.hinted_score.items.len) ac.hinted_score.items[item] = true;
+            },
+            1 => {
+                it.focus_x = v;
+                if (item < ac.hinted_focus.items.len) ac.hinted_focus.items[item] = true;
+            },
+            2 => {
+                it.focus_y = v;
+                if (item < ac.hinted_focus.items.len) ac.hinted_focus.items[item] = true;
+            },
+            3 => it.look.energy = v,
+            4 => it.look.pace = v,
+            5 => it.look.brightness = v,
+            6 => it.look.warmth = v,
+            else => {},
+        }
+    }
 }
 
 /// Opens a clip item. Frames go in through goss_engine_autocut_clip_frame in
@@ -14650,7 +14734,18 @@ pub export fn goss_engine_autocut_clip_frame(engine: ?*Engine, autocut: u32, ite
     if (item >= ac.clips.items.len) return .invalid_argument;
     const sp = ac.clips.items[item] orelse return .invalid_argument;
     if (sp.frameCount() >= autocut_max_clip_frames) return .invalid_argument;
-    sp.feed(src[0 .. @as(usize, width) * height * 4], width, height, timestamp_us) catch return .out_of_memory;
+    const pixels = src[0 .. @as(usize, width) * height * 4];
+    sp.feed(pixels, width, height, timestamp_us) catch return .out_of_memory;
+    // A model reads the clip's best frame, which is whichever is sharpest so
+    // far; sharpness climbs then settles, so this runs a handful of times.
+    if (ac.model != null and item < ac.best_sharp.items.len) {
+        const sharp = sp.lastSharpness();
+        if (sharp > ac.best_sharp.items[item] and ac.model_runs.items[item] < autocut_model_runs_per_item) {
+            ac.best_sharp.items[item] = sharp;
+            ac.model_runs.items[item] += 1;
+            autocutApplyModel(ac, item, pixels, width, height);
+        }
+    }
     return .ok;
 }
 
@@ -14789,6 +14884,54 @@ fn settleClipItems(ac: *AutoCut) void {
             it.focus_y = chosen.focus_y;
         }
     }
+}
+
+/// Attaches a model that measures what the engine cannot: a learned aesthetic
+/// score, where a subject actually is, a tagger's read of the feel. It runs on
+/// every still added after this and on a clip's sharpest frame, writing only
+/// the hints the binding names. The model is untrusted content and loads under
+/// the same bounds an authored lens model does.
+pub export fn goss_engine_autocut_attach_model(engine: ?*Engine, autocut: u32, model_bytes: ?[*]const u8, model_len: usize, binding: ?*const AutoCutModel) Status {
+    const e = engine orelse return .invalid_argument;
+    const ac = autocutAt(e, autocut) orelse return .invalid_argument;
+    const src = model_bytes orelse return .invalid_argument;
+    const want = binding orelse return .invalid_argument;
+    if (model_len == 0) return .invalid_argument;
+    if (!ml_infer.supported) return .unsupported;
+
+    var named = false;
+    for (want.tensor) |slot| {
+        if (slot >= 0) named = true;
+    }
+    if (!named) return .invalid_argument;
+    for (want.map) |m| {
+        if (m < 0 or m > 1) return .invalid_argument;
+    }
+    for (want.input_std) |v| {
+        if (!(std.math.isFinite(v) and v > 0)) return .invalid_argument;
+    }
+    for (want.input_mean) |v| {
+        if (!std.math.isFinite(v)) return .invalid_argument;
+    }
+
+    // The runtime maps the model in place, so the bytes have to outlive it.
+    const owned = ac.gpa.dupe(u8, src[0..model_len]) catch return .out_of_memory;
+    errdefer ac.gpa.free(owned);
+    const norm: ml_infer.Norm = .{
+        .range = if (want.input_range == 1) .symmetric else .unit,
+        .mean = want.input_mean,
+        .std_dev = want.input_std,
+    };
+    const core = ml_infer.Core.init(ac.gpa, owned, .{}, want.threads, norm, null, 0, 0, false) catch {
+        ac.gpa.free(owned);
+        return .invalid_argument;
+    };
+    if (ac.model) |old| old.deinit();
+    if (ac.model_bytes.len > 0) ac.gpa.free(ac.model_bytes);
+    ac.model = core;
+    ac.model_bytes = owned;
+    ac.binding = want.*;
+    return .ok;
 }
 
 /// Builds the edit. An empty template id lets the engine pick the template and
