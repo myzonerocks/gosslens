@@ -119,6 +119,28 @@ pub const Template = extern struct {
         if (tpl.tempo_max > 0 and tempo_bpm > tpl.tempo_max) return false;
         return energy >= tpl.energy_min and energy <= tpl.energy_max;
     }
+
+    /// How well a tempo suits this template, 1 inside its range and falling
+    /// off by how far outside it lies. Graded rather than pass-or-fail,
+    /// because when nothing a caller offers is inside the range the nearest
+    /// should still win.
+    pub fn tempoFitness(tpl: *const Template, tempo_bpm: f32) f32 {
+        if (tempo_bpm <= 0) return 0;
+        var outside: f32 = 0;
+        if (tpl.tempo_min > 0 and tempo_bpm < tpl.tempo_min) outside = std.math.log2(tpl.tempo_min / tempo_bpm);
+        if (tpl.tempo_max > 0 and tempo_bpm > tpl.tempo_max) outside = std.math.log2(tempo_bpm / tpl.tempo_max);
+        if (outside <= 0) return 1;
+        // Half an octave out is already a different kind of song.
+        const d = outside / 0.5;
+        return @exp(-d * d);
+    }
+
+    /// The same for energy, which is already a 0 to 1 scale.
+    pub fn energyFitness(tpl: *const Template, energy: f32) f32 {
+        if (energy < tpl.energy_min) return std.math.clamp(1.0 - (tpl.energy_min - energy), 0, 1);
+        if (energy > tpl.energy_max) return std.math.clamp(1.0 - (energy - tpl.energy_max), 0, 1);
+        return 1;
+    }
 };
 
 /// Why a template was refused. Static text, so refusing costs no allocation.
@@ -307,6 +329,13 @@ test "every built-in template parses and reads back what its file says" {
             try t.expect(tpl.suitsMusic(140, 0.7));
             try t.expect(!tpl.suitsMusic(80, 0.7));
             try t.expect(!tpl.suitsMusic(140, 0.1));
+            // Graded: in range is one, and the further out the lower.
+            try t.expectEqual(@as(f32, 1.0), tpl.tempoFitness(140));
+            try t.expect(tpl.tempoFitness(95) > tpl.tempoFitness(70));
+            try t.expect(tpl.tempoFitness(70) > 0);
+            try t.expectEqual(@as(f32, 0.0), tpl.tempoFitness(0));
+            try t.expectEqual(@as(f32, 1.0), tpl.energyFitness(0.8));
+            try t.expect(tpl.energyFitness(0.2) < 1.0);
         }
     }
     try t.expect(seen_punch);

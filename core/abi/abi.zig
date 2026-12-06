@@ -876,6 +876,11 @@ const AutoCut = struct {
     items: std.ArrayList(edit.plan.Item) = .empty,
     /// One per item, null where the item is a photo.
     clips: std.ArrayList(?*edit.shot.Splitter) = .empty,
+    /// Which of an item's measurements a host has overridden, so settling a
+    /// clip's shots never writes over a hint that happens to equal what the
+    /// engine would have measured.
+    hinted_score: std.ArrayList(bool) = .empty,
+    hinted_focus: std.ArrayList(bool) = .empty,
     sounds: std.ArrayList(edit.plan.Sound) = .empty,
     cuts: [edit.plan.max_cuts]edit.plan.Cut = @splat(.{}),
     plan: edit.plan.Plan = .{},
@@ -890,6 +895,8 @@ const AutoCut = struct {
         }
         ac.items.deinit(gpa);
         ac.clips.deinit(gpa);
+        ac.hinted_score.deinit(gpa);
+        ac.hinted_focus.deinit(gpa);
         ac.sounds.deinit(gpa);
         gpa.destroy(ac);
     }
@@ -14600,8 +14607,15 @@ pub export fn goss_engine_autocut_add_photo(engine: ?*Engine, autocut: u32, rgba
         _ = ac.items.pop();
         return .out_of_memory;
     };
+    autocutGrowFlags(ac) catch return .out_of_memory;
     if (out_item) |p| p.* = @intCast(ac.items.items.len - 1);
     return .ok;
+}
+
+/// Keeps the hint flags the same length as the items.
+fn autocutGrowFlags(ac: *AutoCut) !void {
+    while (ac.hinted_score.items.len < ac.items.items.len) try ac.hinted_score.append(ac.gpa, false);
+    while (ac.hinted_focus.items.len < ac.items.items.len) try ac.hinted_focus.append(ac.gpa, false);
 }
 
 /// Opens a clip item. Frames go in through goss_engine_autocut_clip_frame in
@@ -14621,6 +14635,7 @@ pub export fn goss_engine_autocut_add_clip(engine: ?*Engine, autocut: u32, out_i
         ac.gpa.destroy(sp);
         return .out_of_memory;
     };
+    autocutGrowFlags(ac) catch return .out_of_memory;
     if (out_item) |p| p.* = @intCast(ac.items.items.len - 1);
     return .ok;
 }
@@ -14647,10 +14662,20 @@ pub export fn goss_engine_autocut_set_hint(engine: ?*Engine, autocut: u32, item:
     const e = engine orelse return .invalid_argument;
     const ac = autocutAt(e, autocut) orelse return .invalid_argument;
     if (item >= ac.items.items.len) return .invalid_argument;
+    autocutGrowFlags(ac) catch return .out_of_memory;
     const it = &ac.items.items[item];
-    if (focus_x >= 0) it.focus_x = std.math.clamp(focus_x, 0, 1);
-    if (focus_y >= 0) it.focus_y = std.math.clamp(focus_y, 0, 1);
-    if (score >= 0) it.score = std.math.clamp(score, 0, 1);
+    if (focus_x >= 0) {
+        it.focus_x = std.math.clamp(focus_x, 0, 1);
+        ac.hinted_focus.items[item] = true;
+    }
+    if (focus_y >= 0) {
+        it.focus_y = std.math.clamp(focus_y, 0, 1);
+        ac.hinted_focus.items[item] = true;
+    }
+    if (score >= 0) {
+        it.score = std.math.clamp(score, 0, 1);
+        ac.hinted_score.items[item] = true;
+    }
     if (look) |v| it.look = v.*;
     return .ok;
 }
@@ -14754,9 +14779,12 @@ fn settleClipItems(ac: *AutoCut) void {
         it.source_start_us = chosen.start_us;
         it.source_end_us = chosen.end_us;
         it.best_us = chosen.best_us;
-        // A hint already set beats the measurement; an untouched item takes it.
-        if (it.score == 0) it.score = chosen.score;
-        if (it.focus_x == 0.5 and it.focus_y == 0.5) {
+        // A hint beats the measurement, and the flags say which were given,
+        // so a hint that happens to match a default is still respected.
+        const scored = i < ac.hinted_score.items.len and ac.hinted_score.items[i];
+        const focused = i < ac.hinted_focus.items.len and ac.hinted_focus.items[i];
+        if (!scored) it.score = chosen.score;
+        if (!focused) {
             it.focus_x = chosen.focus_x;
             it.focus_y = chosen.focus_y;
         }

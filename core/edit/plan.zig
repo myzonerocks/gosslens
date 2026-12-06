@@ -111,10 +111,13 @@ pub fn pickSound(items: []const Item, sounds: []const Sound, tpl: *const Templat
     for (sounds, 0..) |s, i| {
         if (!s.grid.usable()) continue;
         const matched = vibe.match(want, s.look);
-        // A track the template was written for wins a clear margin over one it
-        // merely sounds like, so a slow song never lands under a fast cut.
-        const suits: f32 = if (tpl.suitsMusic(s.grid.tempo_bpm, s.look.energy)) 1.0 else 0.0;
-        const score = 0.55 * matched + 0.45 * suits;
+        // Tempo carries the most weight, because cutting four beats of a fast
+        // song and four of a slow one are different reels however alike the
+        // two sound. Graded, so when nothing offered is in range the nearest
+        // still wins rather than the feel deciding alone.
+        const score = 0.45 * tpl.tempoFitness(s.grid.tempo_bpm) +
+            0.20 * tpl.energyFitness(s.look.energy) +
+            0.35 * matched;
         if (score > best_score) {
             best_score = score;
             best = @intCast(i);
