@@ -118,8 +118,8 @@ test "a two-cut plan writes two source sprites, their crops and the ramps betwee
     // counts from activation on its own.
     try t.expect(std.mem.indexOf(u8, json, "\"when\": \"start\"") == null);
     // The second cut starts a second into the reel and fades over a quarter.
-    try t.expect(std.mem.indexOf(u8, json, "timer('reel') >= 1.000\", \"action\": {\"kind\": \"param_ramp\", \"target\": \"op1\", \"to\": 1.0, \"duration_ms\": 250}") != null);
-    try t.expect(std.mem.indexOf(u8, json, "\"target\": \"op0\", \"to\": 0.0, \"duration_ms\": 250}") != null);
+    try t.expect(std.mem.indexOf(u8, json, "timer('reel') >= 1.000\", \"action\": {\"kind\": \"param_ramp\", \"target\": \"op1\", \"to\": 1.0000, \"duration_ms\": 250}") != null);
+    try t.expect(std.mem.indexOf(u8, json, "\"target\": \"op0\", \"to\": 0.0000, \"duration_ms\": 250}") != null);
     // A hard cut sets rather than ramps, since a ramp of no length is refused.
     const hard = [_]plan_mod.Cut{
         .{ .item = 0, .start_us = 0, .end_us = 500_000 },
