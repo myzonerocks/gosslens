@@ -70,6 +70,7 @@ or the [C SDK](sdk/c/README.md) for any other language with a C FFI.
 - **Memory** - an on-device index over embeddings with the keyframe selection that decides what was worth remembering, and the search that finds it again.
 - **Beauty and makeup** - smooth, whiten, reshape, lipstick, and blush, each a live 0-to-1 control.
 - **Tracking** - multi-face, hands with gestures, and full-body pose, plus selfie segmentation for virtual backgrounds.
+- **Age assurance** - a run over the tracked face that gates on quality, asks for a blink or a turn a picture cannot give, estimates age through a pinned or attached model, and answers pass, inconclusive or fail per threshold, keeping nothing about the face. See [docs/AGE-ASSURANCE.md](docs/AGE-ASSURANCE.md).
 - **Lenses** - the `.glens` format: scripted triggers, shader passes, glTF models, and physics, authored once and run on every platform.
 - **Your own models** - a lens bundles a TFLite or ONNX net and binds its outputs to parameters, masks, depth, or a drawn image; the ONNX engine is written from scratch here, with quantization, control flow, and inference that allocates nothing after load.
 - **World and AR** - anchor content in space from ARKit, ARCore, or WebXR frames, and raycast a tap onto a scanned world mesh.
