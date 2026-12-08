@@ -689,12 +689,10 @@ pub fn build(b: *std.Build) void {
     test_step.dependOn(&b.addRunArtifact(spatial_core_tests).step);
     test_step.dependOn(&b.addRunArtifact(determinism_tests).step);
 
-    // The MCP server: the engine as tools an agent calls, over JSON-RPC on
-    // stdio. One static binary, speaking the protocol itself, because the
-    // point of a frozen C ABI is that a thin thing can sit on it. It is built
-    // on the tracking abi inside the inference block below, so an agent that
-    // turns a tracker on gets a real one; the steps are declared here so they
-    // exist whether or not the vendors are synced.
+    // The MCP server: the engine as tools an agent calls over JSON-RPC on
+    // stdio, one static binary on the frozen C ABI. It is built on the tracking
+    // abi in the inference block below so a tracker it turns on is real; the
+    // steps are declared here so they exist whether or not vendors are synced.
     const mcp_step = b.step("mcp", "Run the MCP server on stdio");
     const mcp_proof_step = b.step("mcp-proof", "Drive the built MCP server over stdio and check every tool answers");
     ci_step.dependOn(mcp_proof_step);

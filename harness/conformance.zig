@@ -23367,11 +23367,10 @@ fn captureAfterFrames(gpa: std.mem.Allocator, engine: *abi.Engine, session: *abi
     return .{ .rgba = shot, .width = w, .height = h };
 }
 
-/// A sprite bound to a host source draws that source's frame through its crop,
-/// and the crop follows its parameters: the top-left quarter of a two-colour
-/// picture fills the frame with the first colour, and moving the crop to the
-/// bottom-right fills it with the second. Before any source frame lands the
-/// sprite holds the camera through.
+/// A sprite bound to a host source draws that source through its crop, and
+/// the crop follows its parameters: the top-left quarter of a two-colour
+/// picture fills the frame with one colour and the bottom-right with the
+/// other, and until a source frame lands the sprite holds the camera through.
 /// Writes a captured frame out as a png beside the build, so a proof that
 /// fails on colour can be looked at rather than reasoned about.
 fn dumpPng(gpa: std.mem.Allocator, path: []const u8, shot: Capture) !void {
