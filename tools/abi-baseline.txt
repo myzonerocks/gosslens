@@ -1,4 +1,4 @@
-abi 0.317
+abi 0.318
 type abi.FrameDesc size=32 align=8
   field width offset=0 size=4
   field height offset=4 size=4
@@ -661,3 +661,4 @@ fn goss_status goss_engine_autocut_shot_at(goss_engine *engine, uint32_t autocut
 fn goss_status goss_engine_autocut_plan(goss_engine *engine, uint32_t autocut, const uint8_t *template_id, size_t template_id_len, uint32_t sound_index, uint32_t seed, goss_autocut_plan *out_plan)
 fn goss_status goss_engine_autocut_cut_at(goss_engine *engine, uint32_t autocut, uint32_t index, goss_autocut_cut *out_cut)
 fn goss_status goss_engine_autocut_attach_model(goss_engine *engine, uint32_t autocut, const uint8_t *model_bytes, size_t model_len, const goss_autocut_model *binding)
+fn goss_status goss_engine_autocut_to_lens(goss_engine *engine, uint32_t autocut, const uint8_t *source_prefix, size_t prefix_len, uint8_t *out, size_t capacity, size_t *out_len)

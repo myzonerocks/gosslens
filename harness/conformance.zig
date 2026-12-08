@@ -4433,7 +4433,7 @@ fn proveScope(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     // Every verb this build knows can be named. A bitmask nobody can read is not a
     // permission an agent can ask for.
     const verb_count = abi.goss_scope_verb_count();
-    if (verb_count != 16) {
+    if (verb_count != 17) {
         std.debug.print("conformance: FAIL the build knows {d} verbs\n", .{verb_count});
         return false;
     }
@@ -23286,6 +23286,9 @@ fn proveAutoCutModel(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
 
 /// Which of a few flat colours a captured frame is mostly made of: the index
 /// of the colour the most pixels sit nearest, and that share of the frame.
+/// Squared distance past which a pixel matches no candidate: 64 per channel.
+const far_from_every_colour: i32 = 3 * 64 * 64;
+
 fn dominantColour(shot: []const u8, colours: []const [3]u8) struct { index: usize, share: f32 } {
     var counts: [8]usize = @splat(0);
     const pixels = shot.len / 4;
@@ -23303,7 +23306,9 @@ fn dominantColour(shot: []const u8, colours: []const [3]u8) struct { index: usiz
                 best = ci;
             }
         }
-        counts[best] += 1;
+        // A pixel near none of the candidates is counted as none of them, so a
+        // black or stale frame cannot pass as whichever colour it is nearest.
+        counts[if (best_d > far_from_every_colour) colours.len else best] += 1;
     }
     var top: usize = 0;
     for (counts[0..@min(colours.len, counts.len)], 0..) |n, i| {
@@ -23336,7 +23341,9 @@ fn quadrantColour(shot: Capture, qx: u32, qy: u32, colours: []const [3]u8) struc
                 best = ci;
             }
         }
-        counts[best] += 1;
+        // A pixel near none of the candidates is counted as none of them, so a
+        // black or stale frame cannot pass as whichever colour it is nearest.
+        counts[if (best_d > far_from_every_colour) colours.len else best] += 1;
         total += 1;
     };
     var top: usize = 0;
@@ -23426,6 +23433,7 @@ fn proveSourceSprite(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     // Nothing has landed in the source yet, so the camera shows through.
     const before = try captureAfterFrames(gpa, engine, session, &desc, planes);
     defer gpa.free(before.rgba);
+    try dumpPng(gpa, "zig-out/source-sprite-before.png", before);
     const held = dominantColour(before.rgba, &colours);
     if (held.index != 0 or held.share < 0.9) {
         std.debug.print("conformance: FAIL a source sprite with no frame yet should hold the camera through; colour {d} at {d:.2}\n", .{ held.index, held.share });
@@ -23453,7 +23461,6 @@ fn proveSourceSprite(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     const top_left = try captureAfterFrames(gpa, engine, session, &desc, planes);
     defer gpa.free(top_left.rgba);
     const tl = dominantColour(top_left.rgba, &colours);
-    try dumpPng(gpa, "zig-out/source-sprite-before.png", before);
     try dumpPng(gpa, "zig-out/source-sprite-top-left.png", top_left);
     if (tl.index != 1 or tl.share < 0.9) {
         std.debug.print("conformance: FAIL a crop of the top-left quarter should fill the frame red; colour {d} at {d:.2}\n", .{ tl.index, tl.share });

@@ -1201,6 +1201,9 @@ pub const Session = struct {
     /// chain directly, with an extra blit afterward so the swap chain
     /// still gets the same frame a normal render would have produced.
     capture_requested: bool = false,
+    /// Set once the composite chain has fallen back to the plain picture, so
+    /// the reason is logged once per session rather than every frame.
+    chain_fallback_logged: bool = false,
     /// Nonzero only during a still capture: the resolution the capture
     /// target and final composite rect use instead of the preview swap
     /// chain, so a still is not clamped to preview size.
@@ -5180,11 +5183,26 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                     r.submitCutoutSticker(cutout_view, source_tex, mask_tex, co.softness);
                     sprite_texture = cutout_target.texture;
                 } else if (s.sprite_sources.get(entry.graph_index)) |source_name| {
-                    // A source sprite draws the host's own frame for that name
-                    // once one has landed; until then it holds the frame through.
-                    const slot = findSource(s, source_name) orelse continue;
-                    if (!s.source_has_frame[slot]) continue;
-                    sprite_texture = s.source_tex[slot].handle;
+                    // A source sprite draws the host's own frame for that name once
+                    // one has landed. Until then the stage still passes the picture
+                    // through, since a skipped final stage leaves the output unwritten.
+                    const slot = findSource(s, source_name);
+                    if (slot == null or !s.source_has_frame[slot.?]) {
+                        drawn += 1;
+                        const view_id = next_view_id;
+                        next_view_id += 1;
+                        const is_final = drawn == ready_count;
+                        const output = if (is_final) finalTarget(e, s) else targets[next_slot % 2];
+                        r.tile = if (is_final) s.capture_tile else null;
+                        if (output) |target| render.Renderer.setViewTarget(view_id, target, if (is_final) output_width else width, if (is_final) output_height else height) else render.Renderer.setViewTarget(view_id, null, output_width, output_height);
+                        r.submitShaderPass(view_id, r.passthroughProgram(), input_texture, r.default_mask_texture);
+                        if (output) |target| {
+                            input_texture = target.texture;
+                            if (!is_final) next_slot += 1;
+                        }
+                        continue;
+                    }
+                    sprite_texture = s.source_tex[slot.?].handle;
                 } else {
                     sprite_texture = s.sprite_textures.get(entry.graph_index) orelse continue;
                 }
@@ -5926,6 +5944,14 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
 /// requested - the dedicated capture target instead, so the chain's
 /// real output lands somewhere bgfx_read_texture can read it back from
 /// after the frame completes.
+/// A chain that cannot draw falls back to the plain picture, and a host that
+/// sees its lens vanish deserves to know why. Logged once per session.
+fn noteChainFallback(s: *Session, err: anyerror) void {
+    if (s.chain_fallback_logged) return;
+    s.chain_fallback_logged = true;
+    std.log.warn("gosslens: composite chain fell back to the plain picture: {t}", .{err});
+}
+
 fn finalTarget(e: *Engine, s: *Session) ?render.Renderer.OffscreenTarget {
     if (s.capture_requested) return e.capture_target;
     if (e.live_output_requested) return e.live_output_target;
@@ -6652,9 +6678,10 @@ pub export fn goss_engine_render_frame(engine: ?*Engine, session: ?*Session) Sta
             // comment already names for exactly this dispatch: two call
             // sites deciding the same thing separately eventually
             // disagree.
-            renderCompositeChain(e, r, s, current, rotation, mirror) catch {
+            renderCompositeChain(e, r, s, current, rotation, mirror) catch |err| {
                 // A chain target failed to (re)create - present the
                 // plain preview rather than nothing this frame.
+                noteChainFallback(s, err);
                 r.submitPreview(0, current.preview, rotation * 90, mirror);
             };
         } else {
@@ -6729,7 +6756,8 @@ fn renderForCapture(e: *Engine, r: *render.Renderer, s: *Session) ?render.Render
     if (s.current) |current| {
         const rotation = (current.desc.flags & frame_rotation_mask) >> frame_rotation_shift;
         const mirror = resolveMirror(s, current.desc.flags);
-        renderCompositeChain(e, r, s, current, rotation, mirror) catch {
+        renderCompositeChain(e, r, s, current, rotation, mirror) catch |err| {
+            noteChainFallback(s, err);
             r.submitPreview(0, current.preview, rotation * 90, mirror);
         };
     } else {
@@ -6853,7 +6881,8 @@ fn renderLiveComposite(e: *Engine, r: *render.Renderer, s: *Session) void {
     if (s.current) |current| {
         const rotation = (current.desc.flags & frame_rotation_mask) >> frame_rotation_shift;
         const mirror = resolveMirror(s, current.desc.flags);
-        renderCompositeChain(e, r, s, current, rotation, mirror) catch {
+        renderCompositeChain(e, r, s, current, rotation, mirror) catch |err| {
+            noteChainFallback(s, err);
             r.submitPreview(0, current.preview, rotation * 90, mirror);
         };
     } else {

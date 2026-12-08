@@ -45,6 +45,8 @@ A release moves that section under its tag with the date, and the release notes 
   half-turned the rows and nothing on the compositor's path turned them back. Sources now
   land the way they were handed over, proven by a two-colour source whose quarters sit where
   the camera's do.
+- A composite chain that cannot draw falls back to the plain picture, and now says why once
+  per session in the engine log instead of silently.
 
 - The pet tracker gains a face stage: `goss_session_enable_pet_face` attaches the dog and cat
   face landmark models (shipped under a recorded license exception, see
