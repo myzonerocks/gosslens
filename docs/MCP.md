@@ -68,7 +68,7 @@ Nothing here sends a frame anywhere. Every tool runs on this device, against the
 same C ABI the Swift, Kotlin and TypeScript SDKs use, and a session's
 [scope](API.md) governs what it will answer. A read out of scope is dropped from
 the record. The acting tools check the session's scope before the engine does
-anything: an edit needs the `plan_edit` verb, a lens the `activate_lens` verb,
+anything: a clip needs the `open_clip` verb, a lens the `activate_lens` verb,
 a tracker the `enable_tracking` verb, and a tool refused by scope says so by
 the verb's name. A verb out of scope answers `out_of_scope`, which names a permission a
 host can grant, rather than `unsupported`, which names a capability no amount of

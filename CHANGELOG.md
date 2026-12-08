@@ -29,8 +29,8 @@ A release moves that section under its tag with the date, and the release notes 
 - The agent rail acts as well as perceives: `gosslens-mcp` gains tools to run a lens, write
   the host info a parameter reads, turn a tracker on, and cut a set of pictures to a track,
   from opening the edit through reading the cuts back, with a composed track when a cut has
-  no music. Each acting tool is gated by the session's scope, under a new `plan_edit` verb for
-  the edit, before the engine moves. A WAVE reader (`core/media/wav.zig`) decodes the files
+  no music. Each acting tool is gated by the session's scope before the engine moves; planning
+  an edit is pure compute over media already opened, so it adds no verb. A WAVE reader (`core/media/wav.zig`) decodes the files
   the engine writes and the ones a host hands it.
 - The engine draws its own edit. A `sprite.2d` node takes a `source`, a host-submitted named
   source it draws instead of a bundled image, and a `crop` with four parameter bindings, the

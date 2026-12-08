@@ -211,7 +211,6 @@ second. Every verb below is checked at every op it covers.
 | `load_model` | loading a caller's model, which is arbitrary compute over the frame |
 | `enable_tracking` | turning the face, hand and body trackers on |
 | `retouch` | changing how the person looks |
-| `plan_edit` | cutting media to music: opening an edit, measuring what goes in, planning it |
 
 Reading a code or a fingerprint is deliberately not a verb: every scan op is a pure
 function over pixels or samples the caller already holds, so a permission there

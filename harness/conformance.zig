@@ -4433,7 +4433,7 @@ fn proveScope(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     // Every verb this build knows can be named. A bitmask nobody can read is not a
     // permission an agent can ask for.
     const verb_count = abi.goss_scope_verb_count();
-    if (verb_count != 17) {
+    if (verb_count != 16) {
         std.debug.print("conformance: FAIL the build knows {d} verbs\n", .{verb_count});
         return false;
     }

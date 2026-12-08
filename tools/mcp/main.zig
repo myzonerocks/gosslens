@@ -879,7 +879,6 @@ fn listTemplates(live: *Live, w: *std.Io.Writer) !bool {
 }
 
 fn openEdit(live: *Live, w: *std.Io.Writer) !bool {
-    if (!try scopeAllows(live, "plan_edit", w)) return true;
     const engine = live.engineOrNull() orelse {
         try w.writeAll("no engine on this host");
         return true;
@@ -1072,7 +1071,6 @@ fn generateSound(arena: std.mem.Allocator, live: *Live, arguments: ?std.json.Val
 
 fn planEdit(live: *Live, arguments: ?std.json.Value, w: *std.Io.Writer) !bool {
     const engine = (try editOrNull(live, w)) orelse return true;
-    if (!try scopeAllows(live, "plan_edit", w)) return true;
     const template = stringArg(arguments, "template") orelse "";
     // Both arrive as whatever a client typed, so they are held to the range a
     // u32 carries rather than cast and trusted.
