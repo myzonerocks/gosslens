@@ -716,6 +716,16 @@ export const GOSS_SOUND_BYTES = 80;
 export const GOSS_CUT_BYTES = 88;
 export const GOSS_PLAN_BYTES = 40;
 export const GOSS_MAX_SECTIONS = 32;
+export const GOSS_AUTOCUT_MODEL_BYTES = 116;
+/// Which hint an attached model's output feeds.
+export const GOSS_AUTOCUT_HINT_SCORE = 0;
+export const GOSS_AUTOCUT_HINT_FOCUS_X = 1;
+export const GOSS_AUTOCUT_HINT_FOCUS_Y = 2;
+export const GOSS_AUTOCUT_HINT_ENERGY = 3;
+export const GOSS_AUTOCUT_HINT_PACE = 4;
+export const GOSS_AUTOCUT_HINT_BRIGHTNESS = 5;
+export const GOSS_AUTOCUT_HINT_WARMTH = 6;
+export const GOSS_AUTOCUT_HINT_COUNT = 7;
 /// Passed as the sound index to let the engine choose the track itself.
 export const GOSS_AUTOCUT_NO_SOUND = 0xffffffff;
 
@@ -806,6 +816,21 @@ export interface GossCut {
   speed: number;
   fromRect: number[];
   toRect: number[];
+}
+
+/// Where an attached model's outputs go. Each hint names an output tensor and
+/// the element to read; a tensor of -1 leaves that hint as measured.
+export interface GossAutoCutModel {
+  tensor: number[];
+  index: number[];
+  /// Per hint: 0 clamps the output, 1 puts it through a logistic curve
+  /// first, which is what a model emitting logits needs.
+  map?: number[];
+  /// 0 samples the image into 0..1, 1 into -1..1.
+  inputRange?: number;
+  threads?: number;
+  inputMean?: number[];
+  inputStd?: number[];
 }
 
 export interface GossPlan {
@@ -1185,6 +1210,70 @@ export class GossAutoCut {
       const cut = this.cutAt(i);
       if (cut) out.push(cut);
     }
+    return out;
+  }
+
+  /// Attaches a model that measures what the engine cannot: a learned
+  /// aesthetic score, where a subject actually is, a tagger's read of the
+  /// feel. It runs on every still added after this and on a clip's sharpest
+  /// frame, writing only the hints the binding names.
+  attachModel(model: Uint8Array, binding: GossAutoCutModel): boolean {
+    const ptr = this.alloc(model.length);
+    const bindPtr = this.alloc(GOSS_AUTOCUT_MODEL_BYTES);
+    this.mod.HEAPU8.set(model, ptr);
+    const v = new DataView(this.mod.HEAPU8.buffer, bindPtr, GOSS_AUTOCUT_MODEL_BYTES);
+    for (let i = 0; i < GOSS_AUTOCUT_HINT_COUNT; i += 1) {
+      v.setInt32(i * 4, binding.tensor[i] ?? -1, true);
+      v.setInt32(28 + i * 4, binding.index[i] ?? 0, true);
+      v.setInt32(56 + i * 4, binding.map?.[i] ?? 0, true);
+    }
+    v.setUint32(84, binding.inputRange ?? 0, true);
+    v.setInt32(88, binding.threads ?? 1, true);
+    for (let i = 0; i < 3; i += 1) {
+      v.setFloat32(92 + i * 4, binding.inputMean?.[i] ?? 0, true);
+      v.setFloat32(104 + i * 4, binding.inputStd?.[i] ?? 1, true);
+    }
+    const status = this.mod.ccall(
+      "goss_engine_autocut_attach_model",
+      "number",
+      ["number", "number", "number", "number", "number"],
+      [this.engine, this.handle, ptr, model.length, bindPtr],
+    );
+    this.free(ptr, model.length);
+    this.free(bindPtr, GOSS_AUTOCUT_MODEL_BYTES);
+    return status === 0;
+  }
+
+  /// The plan last built, written as a lens the engine draws itself: one
+  /// sprite per cut reads the host source named `<prefix><item>`, and the
+  /// lens's own `reel` timer ramps each cut in at its time. Define and feed
+  /// those sources, then activate the lens.
+  toLens(sourcePrefix = "item"): string | null {
+    const prefix = new TextEncoder().encode(sourcePrefix);
+    const prefixPtr = this.alloc(prefix.length);
+    this.mod.HEAPU8.set(prefix, prefixPtr);
+    const lenPtr = this.alloc(4);
+    const sized = this.mod.ccall(
+      "goss_engine_autocut_to_lens",
+      "number",
+      ["number", "number", "number", "number", "number", "number", "number"],
+      [this.engine, this.handle, prefixPtr, prefix.length, 0, 0, lenPtr],
+    );
+    let out: string | null = null;
+    const needed = sized === 0 ? new DataView(this.mod.HEAPU8.buffer, lenPtr, 4).getUint32(0, true) : 0;
+    if (needed > 0) {
+      const outPtr = this.alloc(needed);
+      const status = this.mod.ccall(
+        "goss_engine_autocut_to_lens",
+        "number",
+        ["number", "number", "number", "number", "number", "number", "number"],
+        [this.engine, this.handle, prefixPtr, prefix.length, outPtr, needed, lenPtr],
+      );
+      if (status === 0) out = new TextDecoder().decode(this.mod.HEAPU8.subarray(outPtr, outPtr + needed));
+      this.free(outPtr, needed);
+    }
+    this.free(prefixPtr, prefix.length);
+    this.free(lenPtr, 4);
     return out;
   }
 

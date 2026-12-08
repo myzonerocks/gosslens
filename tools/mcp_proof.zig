@@ -59,6 +59,38 @@ const requests = [_][]const u8{
     // must answer that one and leave the rest out.
     \\{"jsonrpc":"2.0","id":23,"method":"tools/call","params":{"name":"read_perception","arguments":{"sections":["world"]}}}
     ,
+    // The acting tools: an edit from open to cuts, a lens run and driven, a
+    // tracker turned on. Each is gated by scope, which a fresh session grants.
+    \\{"jsonrpc":"2.0","id":24,"method":"tools/call","params":{"name":"list_templates","arguments":{}}}
+    ,
+    \\{"jsonrpc":"2.0","id":25,"method":"tools/call","params":{"name":"open_edit","arguments":{}}}
+    ,
+    \\{"jsonrpc":"2.0","id":26,"method":"tools/call","params":{"name":"add_photo","arguments":{"path":"sdk/ts/demo/res/lookup_origin.png"}}}
+    ,
+    \\{"jsonrpc":"2.0","id":27,"method":"tools/call","params":{"name":"add_photo","arguments":{"path":"sdk/ts/demo/res/lookup_origin.png"}}}
+    ,
+    \\{"jsonrpc":"2.0","id":28,"method":"tools/call","params":{"name":"add_photo","arguments":{"path":"sdk/ts/demo/res/lookup_origin.png"}}}
+    ,
+    \\{"jsonrpc":"2.0","id":29,"method":"tools/call","params":{"name":"generate_sound","arguments":{"prompt":"upbeat happy dance","bars":8}}}
+    ,
+    \\{"jsonrpc":"2.0","id":30,"method":"tools/call","params":{"name":"add_sound","arguments":{"path":"third_party/models/does-not-exist.wav"}}}
+    ,
+    \\{"jsonrpc":"2.0","id":31,"method":"tools/call","params":{"name":"plan_edit","arguments":{}}}
+    ,
+    \\{"jsonrpc":"2.0","id":32,"method":"tools/call","params":{"name":"read_cuts","arguments":{}}}
+    ,
+    \\{"jsonrpc":"2.0","id":33,"method":"tools/call","params":{"name":"add_clip","arguments":{"path":"third_party/models/does-not-exist.mp4"}}}
+    ,
+    \\{"jsonrpc":"2.0","id":34,"method":"tools/call","params":{"name":"close_edit","arguments":{}}}
+    ,
+    \\{"jsonrpc":"2.0","id":35,"method":"tools/call","params":{"name":"activate_lens","arguments":{"path":"lenses/reference/info-param/manifest.json"}}}
+    ,
+    \\{"jsonrpc":"2.0","id":36,"method":"tools/call","params":{"name":"set_info","arguments":{"key":"score","value":"0.75"}}}
+    ,
+    \\{"jsonrpc":"2.0","id":37,"method":"tools/call","params":{"name":"read_parameter","arguments":{"name":"score"}}}
+    ,
+    \\{"jsonrpc":"2.0","id":38,"method":"tools/call","params":{"name":"enable_tracking","arguments":{"which":"face"}}}
+    ,
 };
 
 var failures: usize = 0;
@@ -198,6 +230,25 @@ pub fn main(init: std.process.Init) !u8 {
         check(false, "the server answers a narrowed read");
     }
     check(std.mem.indexOf(u8, text, "cannot read third_party/models/does-not-exist.onnx") != null, "model_support names the file it could not read");
+
+    // The edit, end to end through the server: templates listed, pictures
+    // measured, a track composed and read for its tempo, a plan built on the
+    // beat, its cuts read back, and the edit closed.
+    check(std.mem.indexOf(u8, text, "goss.template.punch") != null, "list_templates names a template this engine ships");
+    check(std.mem.indexOf(u8, text, "edit open as") != null, "open_edit opens an edit on a real engine");
+    check(std.mem.indexOf(u8, text, "item 2: score") != null, "add_photo measures a third picture into the open edit");
+    check(std.mem.indexOf(u8, text, "bpm at confidence") != null, "generate_sound composes a track and reads its tempo back");
+    check(std.mem.indexOf(u8, text, "cannot read third_party/models/does-not-exist.wav") != null, "add_sound names the file it could not read");
+    check(std.mem.indexOf(u8, text, "\\\"cut_count\\\":3") != null, "plan_edit cuts three pictures into three cuts");
+    check(std.mem.indexOf(u8, text, "\\\"start_us\\\":") != null, "read_cuts hands the cuts back with their timeline positions");
+    check(std.mem.indexOf(u8, text, "cannot open third_party/models/does-not-exist.mp4") != null, "add_clip names the file it could not open");
+    check(std.mem.indexOf(u8, text, "edit closed") != null, "close_edit frees the edit");
+    // A lens run and driven: activated from its manifest, its info key written,
+    // its parameter read, and a tracker stood up from the installed model.
+    check(std.mem.indexOf(u8, text, "manifest.json activated, every node ready") != null, "activate_lens runs a reference lens from its manifest");
+    check(std.mem.indexOf(u8, text, "score set to 0.75") != null, "set_info writes the key a parameter reads");
+    check(std.mem.indexOf(u8, text, "score = ") != null, "read_parameter reads a live parameter off the active lens");
+    check(std.mem.indexOf(u8, text, "face tracking on") != null, "enable_tracking stands the face tracker up from the installed model");
     check(std.mem.indexOf(u8, text, "that clip would not open") != null, "open_clip refuses a path that is not a clip, and says which way");
     check(std.mem.indexOf(u8, text, "is declared and not wired") == null, "no declared tool is left unwired");
 

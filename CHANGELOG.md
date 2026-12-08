@@ -22,6 +22,31 @@ A release moves that section under its tag with the date, and the release notes 
   produced, so a catalogue is ranked on device with no audio in hand. What a model knows
   better, it supplies: the focus point, the quality score and the feel are inputs a host
   overrides, which is where a subject tracker or a learned aesthetic goes.
+  `goss_engine_autocut_attach_model` lets the engine run that model for you, on
+  every still and on each clip's sharpest frame, writing only the measurements
+  the binding names; a host that would rather run its own inference, in any
+  runtime, keeps handing the same numbers in by hand.
+- The agent rail acts as well as perceives: `gosslens-mcp` gains tools to run a lens, write
+  the host info a parameter reads, turn a tracker on, and cut a set of pictures to a track,
+  from opening the edit through reading the cuts back, with a composed track when a cut has
+  no music. Each acting tool is gated by the session's scope before the engine moves; planning
+  an edit is pure compute over media already opened, so it adds no verb. A WAVE reader (`core/media/wav.zig`) decodes the files
+  the engine writes and the ones a host hands it.
+- The engine draws its own edit. A `sprite.2d` node takes a `source`, a host-submitted named
+  source it draws instead of a bundled image, and a `crop` with four parameter bindings, the
+  sub-rectangle of the image it reads through, so a photo is pushed in on or panned across
+  without moving the quad. `goss_engine_autocut_to_lens` writes a plan as a lens built on
+  those: one source sprite per cut, ramped by triggers on the lens's own `reel` timer, which
+  the lens resets on start. A host defines and feeds the sources, activates the lens, and
+  records through the capture path as it always has; proven by a reel that opens on its
+  first cut's picture and shows the second once the timer passes that cut.
+- Fixed: a host-submitted source composited by the engine was drawn upside down and
+  mirrored, and a source segmenter's matte was misaligned with it, because the source upload
+  half-turned the rows and nothing on the compositor's path turned them back. Sources now
+  land the way they were handed over, proven by a two-colour source whose quarters sit where
+  the camera's do.
+- A composite chain that cannot draw falls back to the plain picture, and now says why once
+  per session in the engine log instead of silently.
 
 - The pet tracker gains a face stage: `goss_session_enable_pet_face` attaches the dog and cat
   face landmark models (shipped under a recorded license exception, see

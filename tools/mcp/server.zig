@@ -145,6 +145,97 @@ const tools = [_]Tool{
         ,
     },
     .{
+        .name = "list_templates",
+        .description = "The edit templates this engine cuts with, by index: id, name, the beats each cut lasts, the clip range, and the tempo it suits. Pass an id to plan_edit.",
+        .schema =
+        \\{"type":"object","properties":{}}
+        ,
+    },
+    .{
+        .name = "open_edit",
+        .description = "Open an automatic edit. Media and tracks added after this are measured once and kept, so planning again with another template costs nothing. One edit is open at a time; close_edit frees it.",
+        .schema =
+        \\{"type":"object","properties":{}}
+        ,
+    },
+    .{
+        .name = "add_photo",
+        .description = "Add a PNG to the open edit, measured as it arrives: how good it is, where the eye goes, how it feels. Answers the item index a cut will name.",
+        .schema =
+        \\{"type":"object","properties":{"path":{"type":"string","description":"Path to a PNG."}},"required":["path"]}
+        ,
+    },
+    .{
+        .name = "add_clip",
+        .description = "Add a video file to the open edit: the engine decodes it through its own clip path, splits it into shots and scores each. Needs a renderer on this host.",
+        .schema =
+        \\{"type":"object","properties":{"path":{"type":"string","description":"Path to the video file."}},"required":["path"]}
+        ,
+    },
+    .{
+        .name = "add_sound",
+        .description = "Offer a WAVE file as a track for the open edit. Measured once into a beat grid and a feel; answers the tempo it read and how sure it is.",
+        .schema =
+        \\{"type":"object","properties":{"path":{"type":"string","description":"Path to a WAVE file."}},"required":["path"]}
+        ,
+    },
+    .{
+        .name = "generate_sound",
+        .description = "Compose a short track from a prompt and offer it to the open edit, for a cut that needs music and has none. Words like fast, slow, sad, bright and chill steer the key and tempo.",
+        .schema =
+        \\{"type":"object","properties":{"prompt":{"type":"string"},"bars":{"type":"integer","description":"How many bars, 1 to 64; omit for the prompt's own length."}},"required":["prompt"]}
+        ,
+    },
+    .{
+        .name = "plan_edit",
+        .description = "Cut the open edit's media to a track on the beat. Omit the template to let the engine choose one that suits the media and the music, and omit the sound to let it choose the track. The same inputs and seed plan the same cuts.",
+        .schema =
+        \\{"type":"object","properties":{"template":{"type":"string","description":"A template id from list_templates."},"sound":{"type":"integer","description":"Index of an offered track; omit to let the engine pick."},"seed":{"type":"integer"}}}
+        ,
+    },
+    .{
+        .name = "read_cuts",
+        .description = "Every cut of the plan last built: which item, the source range, where it sits on the timeline, the transition in, the speed, and the two source rectangles the move runs between.",
+        .schema =
+        \\{"type":"object","properties":{}}
+        ,
+    },
+    .{
+        .name = "close_edit",
+        .description = "Free the open edit and everything it measured.",
+        .schema =
+        \\{"type":"object","properties":{}}
+        ,
+    },
+    .{
+        .name = "activate_lens",
+        .description = "Run a lens on the session: a manifest JSON file, or a bundle directory. Answers whether every node reached ready, and names the status when one did not.",
+        .schema =
+        \\{"type":"object","properties":{"path":{"type":"string","description":"A manifest .json or a bundle directory."}},"required":["path"]}
+        ,
+    },
+    .{
+        .name = "set_info",
+        .description = "Write a value under a host info key. A lens parameter that names the key as its info_source reads it on the next tick, which is how a model drives an effect with no script.",
+        .schema =
+        \\{"type":"object","properties":{"key":{"type":"string"},"value":{"type":"string","description":"The text the lens parses; a number for a numeric parameter."}},"required":["key","value"]}
+        ,
+    },
+    .{
+        .name = "read_parameter",
+        .description = "The live value of a parameter on the active lens.",
+        .schema =
+        \\{"type":"object","properties":{"name":{"type":"string"}},"required":["name"]}
+        ,
+    },
+    .{
+        .name = "enable_tracking",
+        .description = "Turn a tracker on from the models this checkout has installed: face, hands or body. What it finds then appears in read_perception.",
+        .schema =
+        \\{"type":"object","properties":{"which":{"type":"string","enum":["face","hands","body"]}},"required":["which"]}
+        ,
+    },
+    .{
         .name = "model_support",
         .description = "Which operators a model needs that this build does not implement, so a failure is a precise list rather than the word unsupported.",
         .schema =

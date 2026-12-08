@@ -327,7 +327,9 @@ pub const Renderer = struct {
         _ = source_alpha;
     }
 
-    pub fn submitSpriteRotated(r: *Renderer, view_id: u16, sprite_tex: TextureHandle, cx: f32, cy: f32, hw: f32, hh: f32, rotation: f32, aspect: f32, opacity: f32, source_alpha: bool) void {
+    pub fn submitSpriteRotated(r: *Renderer, view_id: u16, sprite_tex: TextureHandle, cx: f32, cy: f32, hw: f32, hh: f32, rotation: f32, aspect: f32, opacity: f32, source_alpha: bool, uv: [4]f32, rows_down: bool) void {
+        _ = uv;
+        _ = rows_down;
         _ = r;
         _ = view_id;
         _ = sprite_tex;

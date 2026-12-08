@@ -8,6 +8,7 @@ pub const shot = @import("shot.zig");
 pub const vibe = @import("vibe.zig");
 pub const template = @import("template.zig");
 pub const plan = @import("plan.zig");
+pub const glf = @import("glf.zig");
 
 pub const Grid = beat.Grid;
 pub const Shot = shot.Shot;
@@ -28,4 +29,5 @@ test {
     _ = vibe;
     _ = template;
     _ = plan;
+    _ = glf;
 }

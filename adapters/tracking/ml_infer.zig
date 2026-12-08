@@ -20,6 +20,7 @@ pub const Bounds = ml_tensor.Bounds;
 pub const Engine = core_mod.Engine;
 pub const CreateError = core_mod.CreateError;
 pub const Core = core_mod.Core;
+pub const Frame = core_mod.Frame;
 pub const max_outputs = core_mod.max_outputs;
 
 /// The audio inference worker, run synchronously (an audio window is small), so

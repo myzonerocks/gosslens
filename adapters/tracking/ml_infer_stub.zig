@@ -5,11 +5,15 @@
 const std = @import("std");
 const math = @import("math");
 const ml_tensor = @import("ml_tensor");
+const sampler = @import("sampler");
 
 pub const supported = false;
 
 pub const Norm = ml_tensor.Norm;
 pub const Bounds = ml_tensor.Bounds;
+
+/// The frame a core would compute over, named so a caller still compiles.
+pub const Frame = sampler.Frame;
 
 /// No core on this target either. The type exists so a caller that names it
 /// still compiles, and every entry on it refuses the same way create does.
@@ -17,6 +21,24 @@ pub const Core = struct {
     pub fn init(gpa: std.mem.Allocator, model_bytes: []const u8, bounds: ml_tensor.Bounds, threads: i32, norm: ml_tensor.Norm, aux_rgba: ?[]const u8, aux_width: u32, aux_height: u32, temporal: bool) CreateError!*Core {
         _ = .{ gpa, model_bytes, bounds, threads, norm, aux_rgba, aux_width, aux_height, temporal };
         return error.Unsupported;
+    }
+
+    pub fn deinit(core: *Core) void {
+        _ = core;
+    }
+
+    pub fn compute(core: *Core, frame: Frame) bool {
+        _ = .{ core, frame };
+        return false;
+    }
+
+    pub fn publish(core: *Core) void {
+        _ = core;
+    }
+
+    pub fn readOutput(core: *const Core, tensor: u32, index: u32) f32 {
+        _ = .{ core, tensor, index };
+        return 0;
     }
 };
 

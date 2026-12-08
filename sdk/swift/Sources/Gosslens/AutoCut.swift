@@ -12,6 +12,7 @@ public typealias GossEditItem = goss_autocut_item
 public typealias GossSoundDescriptor = goss_autocut_sound
 public typealias GossCut = goss_autocut_cut
 public typealias GossPlan = goss_autocut_plan
+public typealias GossAutoCutModel = goss_autocut_model
 
 public extension GossBeatGrid {
     /// The start of beat `index`, in microseconds from the track's start.
@@ -247,6 +248,38 @@ public final class GossAutoCut: @unchecked Sendable {
         return shot
     }
 
+    /// Attaches a model that measures what the engine cannot: a learned
+    /// aesthetic score, where a subject actually is, a tagger's read of the
+    /// feel. It runs on every still added after this and on a clip's
+    /// sharpest frame, writing only the hints the binding names.
+    public func attachModel(_ model: Data, binding: GossAutoCutModel) throws {
+        var value = binding
+        try model.withUnsafeBytes { buffer in
+            try checked(goss_engine_autocut_attach_model(engine.handle, handle, buffer.bindMemory(to: UInt8.self).baseAddress, buffer.count, &value))
+        }
+    }
+
+    /// A binding that leaves every hint as measured, for a caller to fill in
+    /// only the ones its model answers.
+    public static func modelBinding(threads: Int32 = 1, inputRange: UInt32 = 0) -> GossAutoCutModel {
+        var binding = GossAutoCutModel()
+        withUnsafeMutableBytes(of: &binding.tensor) { raw in
+            let slots = raw.bindMemory(to: Int32.self)
+            for i in slots.indices { slots[i] = -1 }
+        }
+        withUnsafeMutableBytes(of: &binding.map) { raw in
+            let slots = raw.bindMemory(to: Int32.self)
+            for i in slots.indices { slots[i] = 0 }
+        }
+        withUnsafeMutableBytes(of: &binding.input_std) { raw in
+            let slots = raw.bindMemory(to: Float.self)
+            for i in slots.indices { slots[i] = 1 }
+        }
+        binding.threads = threads
+        binding.input_range = inputRange
+        return binding
+    }
+
     /// Builds the edit. An empty template id lets the engine choose the
     /// template that suits the media and the music, and `autoCutNoSound` lets
     /// it choose the track.
@@ -258,6 +291,24 @@ public final class GossAutoCut: @unchecked Sendable {
             try checked(goss_engine_autocut_plan(engine.handle, handle, buffer.baseAddress, buffer.count, soundIndex, seed, &plan))
         }
         return plan
+    }
+
+    /// The plan last built, written as a lens the engine draws itself: one
+    /// sprite per cut reads the host source named `<prefix><item>`, and the
+    /// lens's own `reel` timer ramps each cut in at its time.
+    public func lens(sourcePrefix: String = "item") throws -> String {
+        var prefix = Array(sourcePrefix.utf8)
+        var needed: Int = 0
+        try prefix.withUnsafeMutableBufferPointer { p in
+            try checked(goss_engine_autocut_to_lens(engine.handle, handle, p.baseAddress, p.count, nil, 0, &needed))
+        }
+        var bytes = [UInt8](repeating: 0, count: needed)
+        try prefix.withUnsafeMutableBufferPointer { p in
+            try bytes.withUnsafeMutableBufferPointer { b in
+                try checked(goss_engine_autocut_to_lens(engine.handle, handle, p.baseAddress, p.count, b.baseAddress, b.count, &needed))
+            }
+        }
+        return String(decoding: bytes, as: UTF8.self)
     }
 
     /// One cut of the plan the last call built.

@@ -1005,6 +1005,23 @@ object Gosslens {
         planBuffer: ByteBuffer,
     ): Int
 
+    internal external fun nativeAutoCutAttachModel(
+        engine: Long,
+        autocut: Int,
+        model: ByteBuffer,
+        modelLen: Int,
+        binding: ByteBuffer,
+    ): Int
+
+    internal external fun nativeAutoCutToLens(
+        engine: Long,
+        autocut: Int,
+        prefix: ByteBuffer,
+        prefixLen: Int,
+        out: ByteBuffer?,
+        capacity: Int,
+    ): Int
+
     internal external fun nativeAutoCutCutAt(
         engine: Long,
         autocut: Int,
@@ -1959,6 +1976,17 @@ object Gosslens {
 
     /** Passed as the sound index to let the engine choose the track itself. */
     const val AUTOCUT_NO_SOUND = -1
+
+    /** The attached-model binding's frozen size, and which hint each slot feeds. */
+    const val AUTOCUT_MODEL_BYTES = 116
+    const val AUTOCUT_HINT_SCORE = 0
+    const val AUTOCUT_HINT_FOCUS_X = 1
+    const val AUTOCUT_HINT_FOCUS_Y = 2
+    const val AUTOCUT_HINT_ENERGY = 3
+    const val AUTOCUT_HINT_PACE = 4
+    const val AUTOCUT_HINT_BRIGHTNESS = 5
+    const val AUTOCUT_HINT_WARMTH = 6
+    const val AUTOCUT_HINT_COUNT = 7
 
     /** Transition kinds a cut can open with. */
     const val TRANSITION_CUT = 0
@@ -6064,6 +6092,52 @@ class GossAutoCut internal constructor(
             cutAt(i)?.let { out.add(it) }
         }
         return out
+    }
+
+    /** Attaches a model that measures what the engine cannot; it runs on every
+     * still added after this and on a clip's sharpest frame, writing only the
+     * hints the binding names. [tensor], [index] and [map] are indexed by the
+     * AUTOCUT_HINT constants; -1 leaves a hint as measured, map 1 is logistic. */
+    fun attachModel(
+        model: ByteBuffer,
+        modelLen: Int,
+        tensor: IntArray,
+        index: IntArray,
+        map: IntArray = IntArray(0),
+        inputRange: Int = 0,
+        threads: Int = 1,
+        inputMean: FloatArray = floatArrayOf(0f, 0f, 0f),
+        inputStd: FloatArray = floatArrayOf(1f, 1f, 1f),
+    ): Boolean {
+        val binding = ByteBuffer.allocateDirect(Gosslens.AUTOCUT_MODEL_BYTES).order(ByteOrder.nativeOrder())
+        for (i in 0 until Gosslens.AUTOCUT_HINT_COUNT) binding.putInt(tensor.getOrElse(i) { -1 })
+        for (i in 0 until Gosslens.AUTOCUT_HINT_COUNT) binding.putInt(index.getOrElse(i) { 0 })
+        for (i in 0 until Gosslens.AUTOCUT_HINT_COUNT) binding.putInt(map.getOrElse(i) { 0 })
+        binding.putInt(inputRange)
+        binding.putInt(threads)
+        for (i in 0 until 3) binding.putFloat(inputMean.getOrElse(i) { 0f })
+        for (i in 0 until 3) binding.putFloat(inputStd.getOrElse(i) { 1f })
+        binding.rewind()
+        return Gosslens.nativeAutoCutAttachModel(engine.handle, handle, model, modelLen, binding) == 0
+    }
+
+    /** The plan last built, written as a lens the engine draws itself: one
+     * sprite per cut reads the host source named `<prefix><item>`, and the
+     * lens's own `reel` timer ramps each cut in at its time. Null when there
+     * is no plan. */
+    fun toLens(sourcePrefix: String = "item"): String? {
+        val prefixBytes = sourcePrefix.toByteArray(Charsets.UTF_8)
+        val prefix = ByteBuffer.allocateDirect(maxOf(prefixBytes.size, 1)).order(ByteOrder.nativeOrder())
+        prefix.put(prefixBytes)
+        prefix.rewind()
+        val needed = Gosslens.nativeAutoCutToLens(engine.handle, handle, prefix, prefixBytes.size, null, 0)
+        if (needed <= 0) return null
+        val out = ByteBuffer.allocateDirect(needed).order(ByteOrder.nativeOrder())
+        if (Gosslens.nativeAutoCutToLens(engine.handle, handle, prefix, prefixBytes.size, out, needed) < 0) return null
+        val bytes = ByteArray(needed)
+        out.rewind()
+        out.get(bytes)
+        return String(bytes, Charsets.UTF_8)
     }
 
     /** Frees what the edit measured. Closing twice does nothing. */

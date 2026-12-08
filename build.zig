@@ -574,6 +574,7 @@ pub fn build(b: *std.Build) void {
     const pet_face_tests = b.addTest(.{ .root_module = pet_face_core_module });
     const object_tests = b.addTest(.{ .root_module = object_core_module });
     const edit_tests = b.addTest(.{ .root_module = editModule(b, target, optimize, fftModule(b, target, optimize)) });
+    const wav_tests = b.addTest(.{ .root_module = wavModule(b, target, optimize) });
     const face_mesh_topology_tests = b.addTest(.{ .root_module = face_mesh_topology_module });
     const lash_mesh_tests = b.addTest(.{ .root_module = b.createModule(.{ .root_source_file = b.path("core/tracking/lash_mesh.zig"), .target = target, .optimize = optimize }) });
     const gesture_tests = b.addTest(.{ .root_module = b.createModule(.{ .root_source_file = b.path("core/input/gesture.zig"), .target = target, .optimize = optimize }) });
@@ -688,40 +689,14 @@ pub fn build(b: *std.Build) void {
     test_step.dependOn(&b.addRunArtifact(spatial_core_tests).step);
     test_step.dependOn(&b.addRunArtifact(determinism_tests).step);
 
+    // The MCP server: the engine as tools an agent calls over JSON-RPC on
+    // stdio, one static binary on the frozen C ABI. It is built on the tracking
+    // abi in the inference block below so a tracker it turns on is real; the
+    // steps are declared here so they exist whether or not vendors are synced.
+    const mcp_step = b.step("mcp", "Run the MCP server on stdio");
+    const mcp_proof_step = b.step("mcp-proof", "Drive the built MCP server over stdio and check every tool answers");
+    ci_step.dependOn(mcp_proof_step);
     {
-        // The MCP server: the engine as tools an agent calls, over JSON-RPC on
-        // stdio. One static binary, speaking the protocol itself, because the
-        // point of a frozen C ABI is that a thin thing can sit on it.
-        const mcp = b.addExecutable(.{
-            .name = "gosslens-mcp",
-            .root_module = b.createModule(.{
-                .root_source_file = b.path("tools/mcp/main.zig"),
-                .target = target,
-                .optimize = optimize,
-            }),
-        });
-        mcp.root_module.addImport("abi", abi_module);
-        b.installArtifact(mcp);
-        const run_mcp = b.addRunArtifact(mcp);
-        b.step("mcp", "Run the MCP server on stdio").dependOn(&run_mcp.step);
-
-        // The protocol tests cannot see whether a tool does anything, so the
-        // proof runs the built server the way a client does and checks that an
-        // embedding put in through it comes back out.
-        const mcp_proof = b.addExecutable(.{
-            .name = "mcp-proof",
-            .root_module = b.createModule(.{
-                .root_source_file = b.path("tools/mcp_proof.zig"),
-                .target = target,
-                .optimize = .debug,
-            }),
-        });
-        const run_mcp_proof = b.addRunArtifact(mcp_proof);
-        run_mcp_proof.setCwd(b.path("."));
-        run_mcp_proof.addArtifactArg(mcp);
-        b.step("mcp-proof", "Drive the built MCP server over stdio and check every tool answers").dependOn(&run_mcp_proof.step);
-        ci_step.dependOn(&run_mcp_proof.step);
-
         const mcp_tests = b.addTest(.{ .root_module = b.createModule(.{
             .root_source_file = b.path("tools/mcp/server.zig"),
             .target = target,
@@ -740,6 +715,7 @@ pub fn build(b: *std.Build) void {
     test_step.dependOn(&b.addRunArtifact(pet_face_tests).step);
     test_step.dependOn(&b.addRunArtifact(object_tests).step);
     test_step.dependOn(&b.addRunArtifact(edit_tests).step);
+    test_step.dependOn(&b.addRunArtifact(wav_tests).step);
     test_step.dependOn(&b.addRunArtifact(face_mesh_topology_tests).step);
     test_step.dependOn(&b.addRunArtifact(lash_mesh_tests).step);
     test_step.dependOn(&b.addRunArtifact(gesture_tests).step);
@@ -1242,6 +1218,35 @@ pub fn build(b: *std.Build) void {
         run_bench.setCwd(b.path("."));
         bench_step.dependOn(&run_bench.step);
 
+        // The MCP server on the real tracking abi, with the inference libraries a
+        // tracker needs linked in, and its proof driving every declared tool.
+        const mcp_module = b.createModule(.{
+            .root_source_file = b.path("tools/mcp/main.zig"),
+            .target = target,
+            .optimize = optimize,
+            .imports = &.{
+                .{ .name = "abi", .module = abi_tracking_module },
+                .{ .name = "wav", .module = wavModule(b, target, optimize) },
+            },
+        });
+        addHostInferenceLibs(b, mcp_module, target, optimize, flatc_exe.?);
+        const mcp = b.addExecutable(.{ .name = "gosslens-mcp", .root_module = mcp_module });
+        b.installArtifact(mcp);
+        const run_mcp = b.addRunArtifact(mcp);
+        mcp_step.dependOn(&run_mcp.step);
+        const mcp_proof = b.addExecutable(.{
+            .name = "mcp-proof",
+            .root_module = b.createModule(.{
+                .root_source_file = b.path("tools/mcp_proof.zig"),
+                .target = target,
+                .optimize = .debug,
+            }),
+        });
+        const run_mcp_proof = b.addRunArtifact(mcp_proof);
+        run_mcp_proof.setCwd(b.path("."));
+        run_mcp_proof.addArtifactArg(mcp);
+        mcp_proof_step.dependOn(&run_mcp_proof.step);
+
         // The native-heap lane's binary, on the same real adapters: the lifecycle
         // scenario over an abi that carries live tflite inference, segmentation,
         // the ml rail, physics, the script runtime and the audio mixer, so the
@@ -1270,6 +1275,8 @@ pub fn build(b: *std.Build) void {
     } else {
         tracking_step.dependOn(&b.addFail("inference vendors are not synced; run: zig build vendor-sync").step);
         bench_step.dependOn(&b.addFail("inference vendors are not synced; run: zig build vendor-sync").step);
+        mcp_step.dependOn(&b.addFail("inference vendors are not synced; run: zig build vendor-sync").step);
+        mcp_proof_step.dependOn(&b.addFail("inference vendors are not synced; run: zig build vendor-sync").step);
     }
 
     // The web tracking module: the same pipeline compiled to a wasi module
@@ -1904,6 +1911,7 @@ pub fn build(b: *std.Build) void {
                 .{ .name = "math", .module = math_module },
             },
         });
+        conformance_module.addImport("wav", wavModule(b, target, optimize));
         if (host_asset) |am| conformance_module.addImport("image", am.image);
         conformance_module.addImport("png", conformance_png_module);
         conformance_module.addImport("gif", gifModule(b, target, optimize));
@@ -2505,6 +2513,11 @@ fn colorModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.bu
     return b.createModule(.{ .root_source_file = b.path("core/media/color.zig"), .target = target, .optimize = optimize });
 }
 
+/// The WAVE reader the MCP server and the harness decode files through.
+fn wavModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) *std.Build.Module {
+    return b.createModule(.{ .root_source_file = b.path("core/media/wav.zig"), .target = target, .optimize = optimize });
+}
+
 fn audioAnalysisModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, fft_m: *std.Build.Module) *std.Build.Module {
     const m = b.createModule(.{ .root_source_file = b.path("core/media/audio_analysis.zig"), .target = target, .optimize = optimize });
     m.addImport("fft", fft_m);
@@ -2720,7 +2733,9 @@ fn screenCaptureModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize
     // an iPhone's screen is only readable from a broadcast extension out of process, so
     // there is no in-process backend for the engine to call there.
     const is_macos = target.result.os.tag == .macos;
-    const is_android = target.result.abi == .android or target.result.abi == .androideabi;
+    // Zig master folded androideabi into android; a build.zig that names the
+    // old tag refuses to parse there, so the check asks the enum what it has.
+    const is_android = target.result.abi == .android or (@hasField(std.Target.Abi, "androideabi") and target.result.abi == @field(std.Target.Abi, "androideabi"));
     // Every host that has a screen API this engine can reach gets its own backend.
     // The stub is for a target with none, which is now wasm alone.
     const root_file = if (is_macos)

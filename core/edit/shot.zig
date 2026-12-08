@@ -181,6 +181,13 @@ pub const Splitter = struct {
         return self.samples.items.len;
     }
 
+    /// The sharpness of the frame most recently fed, so a caller can tell
+    /// when a clip has reached a better frame than any before it.
+    pub fn lastSharpness(self: *const Splitter) f32 {
+        if (self.samples.items.len == 0) return 0;
+        return self.samples.items[self.samples.items.len - 1].sharp;
+    }
+
     pub fn duration(self: *const Splitter) i64 {
         if (self.samples.items.len == 0) return 0;
         return self.samples.items[self.samples.items.len - 1].t_us;
@@ -491,6 +498,23 @@ test "a still is measured on its own and its focus lands on the detail" {
     // A buffer that cannot hold the frame is neutral, not a crash.
     try t.expectEqual(@as(f32, 0.5), measure(buf[0..16], w, h).focus_x);
     try t.expectEqual(@as(f32, 0), measure(buf, 0, 0).score);
+}
+
+test "a clip reports the sharpness of the frame just fed" {
+    const gpa = t.allocator;
+    const w = 64;
+    const h = 64;
+    const buf = try gpa.alloc(u8, w * h * 4);
+    defer gpa.free(buf);
+    var sp = Splitter.init(gpa);
+    defer sp.deinit();
+    try t.expectEqual(@as(f32, 0), sp.lastSharpness());
+    paint(buf, w, h, 100, 100, 100, 2);
+    try sp.feed(buf, w, h, 0);
+    const soft = sp.lastSharpness();
+    paint(buf, w, h, 100, 100, 100, 90);
+    try sp.feed(buf, w, h, 33_333);
+    try t.expect(sp.lastSharpness() > soft);
 }
 
 test "the shot holds the frozen layout the boundary carries" {

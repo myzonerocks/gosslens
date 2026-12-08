@@ -1,0 +1,71 @@
+{
+  "glf": "1.0",
+  "id": "goss.reference.source-sprite",
+  "version": "1.0.0",
+  "display_name": "Source Sprite",
+  "engine_compat": ">=0.5",
+  "capabilities": [],
+  "parameters": [
+    {
+      "name": "crop_x",
+      "type": "float",
+      "default": 0.0,
+      "min": 0.0,
+      "max": 1.0,
+      "info_source": "crop_x"
+    },
+    {
+      "name": "crop_y",
+      "type": "float",
+      "default": 0.0,
+      "min": 0.0,
+      "max": 1.0,
+      "info_source": "crop_y"
+    },
+    {
+      "name": "crop_w",
+      "type": "float",
+      "default": 0.5,
+      "min": 0.05,
+      "max": 1.0,
+      "info_source": "crop_w"
+    },
+    {
+      "name": "crop_h",
+      "type": "float",
+      "default": 0.5,
+      "min": 0.05,
+      "max": 1.0,
+      "info_source": "crop_h"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "photo",
+      "type": "sprite.2d",
+      "inputs": {
+        "frame": "camera"
+      },
+      "params": {},
+      "sprite": {
+        "source": "photo",
+        "x": 0.0,
+        "y": 0.0,
+        "w": 1.0,
+        "h": 1.0,
+        "opacity": 1.0,
+        "crop": {
+          "x": 0.0,
+          "y": 0.0,
+          "w": 0.5,
+          "h": 0.5,
+          "x_param": "crop_x",
+          "y_param": "crop_y",
+          "w_param": "crop_w",
+          "h_param": "crop_h"
+        }
+      }
+    }
+  ],
+  "triggers": []
+}

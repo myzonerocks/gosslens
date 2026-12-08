@@ -180,7 +180,27 @@ pub const AutoCutSound = edit.plan.Sound;
 pub const AutoCutCut = edit.plan.Cut;
 pub const AutoCutPlan = edit.plan.Plan;
 
-pub const abi_surface_types = .{ FrameDesc, Landmarks, EngineConfig, SessionConfig, RendererDesc, FramePlanes, FaceResult, HandResult, PoseResult, PetResult, PetFaceResult, ObjectResult, LensSignals, CameraControls, RecordingPolicy, CaptureUiIntent, CaptionSegment, CaptureGuidance, NodeReport, EngineReport, SessionReport, AnnotationDesc, CaptureConfig, ClipInfo, EgressConfig, EgressDecision, Event, Footprint, MediaCapabilities, Occupant, Placement, RecordingConfig, RecordingReport, ScreenSurface, SharedLandmark, TextEntry, WorldAnchor, WorldLight, WorldPlane, WorldState, TrackingFilter, BeatGrid, Vibe, EditShot, EditTemplate, AutoCutItem, AutoCutSound, AutoCutCut, AutoCutPlan };
+/// How many of an item's measurements a model can take over.
+pub const autocut_hint_count = 7;
+
+/// Where a model's outputs go. Each hint names an output tensor and the
+/// element of it to read; a tensor of -1 leaves that hint as measured. The
+/// image is sampled the way an ml.infer node samples one. Frozen layout.
+pub const AutoCutModel = extern struct {
+    tensor: [autocut_hint_count]i32 = @splat(-1),
+    index: [autocut_hint_count]i32 = @splat(0),
+    /// How each output becomes a 0 to 1 hint: 0 takes the value and clamps
+    /// it, 1 puts it through a logistic curve first, which is what a model
+    /// that emits logits needs and what flattening them to the ends loses.
+    map: [autocut_hint_count]i32 = @splat(0),
+    /// 0 samples the image into 0..1, 1 into -1..1.
+    input_range: u32 = 0,
+    threads: i32 = 1,
+    input_mean: [3]f32 = @splat(0),
+    input_std: [3]f32 = @splat(1),
+};
+
+pub const abi_surface_types = .{ FrameDesc, Landmarks, EngineConfig, SessionConfig, RendererDesc, FramePlanes, FaceResult, HandResult, PoseResult, PetResult, PetFaceResult, ObjectResult, LensSignals, CameraControls, RecordingPolicy, CaptureUiIntent, CaptionSegment, CaptureGuidance, NodeReport, EngineReport, SessionReport, AnnotationDesc, CaptureConfig, ClipInfo, EgressConfig, EgressDecision, Event, Footprint, MediaCapabilities, Occupant, Placement, RecordingConfig, RecordingReport, ScreenSurface, SharedLandmark, TextEntry, WorldAnchor, WorldLight, WorldPlane, WorldState, TrackingFilter, BeatGrid, Vibe, EditShot, EditTemplate, AutoCutItem, AutoCutSound, AutoCutCut, AutoCutPlan, AutoCutModel };
 
 pub const abi_functions = [_][]const u8{
     "uint32_t goss_abi_version(void)",
@@ -453,6 +473,8 @@ pub const abi_functions = [_][]const u8{
     "goss_status goss_engine_autocut_shot_at(goss_engine *engine, uint32_t autocut, uint32_t item, uint32_t index, goss_shot *out_shot)",
     "goss_status goss_engine_autocut_plan(goss_engine *engine, uint32_t autocut, const uint8_t *template_id, size_t template_id_len, uint32_t sound_index, uint32_t seed, goss_autocut_plan *out_plan)",
     "goss_status goss_engine_autocut_cut_at(goss_engine *engine, uint32_t autocut, uint32_t index, goss_autocut_cut *out_cut)",
+    "goss_status goss_engine_autocut_attach_model(goss_engine *engine, uint32_t autocut, const uint8_t *model_bytes, size_t model_len, const goss_autocut_model *binding)",
+    "goss_status goss_engine_autocut_to_lens(goss_engine *engine, uint32_t autocut, const uint8_t *source_prefix, size_t prefix_len, uint8_t *out, size_t capacity, size_t *out_len)",
 };
 
 // The minor advances from the surface, never by hand: a new op lengthens
@@ -884,6 +906,16 @@ const AutoCut = struct {
     sounds: std.ArrayList(edit.plan.Sound) = .empty,
     cuts: [edit.plan.max_cuts]edit.plan.Cut = @splat(.{}),
     plan: edit.plan.Plan = .{},
+    /// A model a host attached to measure what it knows better than the
+    /// engine does. Its bytes are owned here because the runtime maps them
+    /// in place rather than copying.
+    model: ?*ml_infer.Core = null,
+    model_bytes: []u8 = &.{},
+    binding: AutoCutModel = .{},
+    /// Per clip item: the sharpest frame seen, and how many times the model
+    /// has run on it, so a long clip cannot run the model on every frame.
+    best_sharp: std.ArrayList(f32) = .empty,
+    model_runs: std.ArrayList(u8) = .empty,
 
     fn destroy(ac: *AutoCut) void {
         const gpa = ac.gpa;
@@ -893,6 +925,10 @@ const AutoCut = struct {
                 gpa.destroy(sp);
             }
         }
+        if (ac.model) |m| m.deinit();
+        if (ac.model_bytes.len > 0) gpa.free(ac.model_bytes);
+        ac.best_sharp.deinit(gpa);
+        ac.model_runs.deinit(gpa);
         ac.items.deinit(gpa);
         ac.clips.deinit(gpa);
         ac.hinted_score.deinit(gpa);
@@ -1165,6 +1201,9 @@ pub const Session = struct {
     /// chain directly, with an extra blit afterward so the swap chain
     /// still gets the same frame a normal render would have produced.
     capture_requested: bool = false,
+    /// Set once the composite chain has fallen back to the plain picture, so
+    /// the reason is logged once per session rather than every frame.
+    chain_fallback_logged: bool = false,
     /// Nonzero only during a still capture: the resolution the capture
     /// target and final composite rect use instead of the preview swap
     /// chain, so a still is not clamped to preview size.
@@ -2033,6 +2072,11 @@ pub const Session = struct {
     /// the normalized rect+opacity {x,y,w,h,opacity} the node draws at.
     sprite_loaders: graph.NodeMap(*asset.ImageLoader) = .empty,
     sprite_textures: graph.NodeMap(render.TextureHandle) = .empty,
+    /// Sprites drawing a host-submitted named source rather than an image, and
+    /// the crop each reads its image through, static and parameter-driven.
+    sprite_sources: graph.NodeMap([]const u8) = .empty,
+    sprite_crops: graph.NodeMap([4]f32) = .empty,
+    sprite_crop_params: graph.NodeMap([4][]const u8) = .empty,
     sprite_rects: graph.NodeMap([5]f32) = .empty,
     /// A sprite.2d or text.2d node's authored turn in degrees, and the parameter
     /// name that replaces it live. A gesture's turn adds to this, so an authored
@@ -3148,7 +3192,7 @@ fn drawBrushStrokes(r: *render.Renderer, board: *const stroke.Board, view_id: u8
             const spacing = @max(half * 2.0, 1e-3);
             const nc = board.buildStampCenters(si, spacing, &centers);
             for (centers[0..nc]) |cpt| {
-                r.submitSpriteRotated(view_id, tex, cpt[0], cpt[1], half / aspect, half, 0, aspect, 1.0, false);
+                r.submitSpriteRotated(view_id, tex, cpt[0], cpt[1], half / aspect, half, 0, aspect, 1.0, false, .{ 0, 0, 1, 1 }, false);
             }
             continue;
         }
@@ -3650,7 +3694,7 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
             // A sprite draws once its image has decoded (an animated sprite
             // once all its frames have); until then it holds the frame
             // through, never blocking the chain.
-            .sprite => s.sprite_textures.contains(entry.graph_index) or s.text3d_meshes.contains(entry.graph_index) or
+            .sprite => s.sprite_sources.contains(entry.graph_index) or s.sprite_textures.contains(entry.graph_index) or s.text3d_meshes.contains(entry.graph_index) or
                 s.video_textures.contains(entry.graph_index) or s.ml_style_textures.contains(entry.graph_index) or
                 s.meters.contains(entry.graph_index) or
                 s.sprite_cutouts.contains(entry.graph_index) or
@@ -5138,6 +5182,27 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                     render.Renderer.setViewTarget(cutout_view, cutout_target, width, height);
                     r.submitCutoutSticker(cutout_view, source_tex, mask_tex, co.softness);
                     sprite_texture = cutout_target.texture;
+                } else if (s.sprite_sources.get(entry.graph_index)) |source_name| {
+                    // A source sprite draws the host's own frame for that name once
+                    // one has landed. Until then the stage still passes the picture
+                    // through, since a skipped final stage leaves the output unwritten.
+                    const slot = findSource(s, source_name);
+                    if (slot == null or !s.source_has_frame[slot.?]) {
+                        drawn += 1;
+                        const view_id = next_view_id;
+                        next_view_id += 1;
+                        const is_final = drawn == ready_count;
+                        const output = if (is_final) finalTarget(e, s) else targets[next_slot % 2];
+                        r.tile = if (is_final) s.capture_tile else null;
+                        if (output) |target| render.Renderer.setViewTarget(view_id, target, if (is_final) output_width else width, if (is_final) output_height else height) else render.Renderer.setViewTarget(view_id, null, output_width, output_height);
+                        r.submitShaderPass(view_id, r.passthroughProgram(), input_texture, r.default_mask_texture);
+                        if (output) |target| {
+                            input_texture = target.texture;
+                            if (!is_final) next_slot += 1;
+                        }
+                        continue;
+                    }
+                    sprite_texture = s.source_tex[slot.?].handle;
                 } else {
                     sprite_texture = s.sprite_textures.get(entry.graph_index) orelse continue;
                 }
@@ -5236,13 +5301,41 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                 // A cutout sprite composites by its own matte alpha so its clear
                 // regions show the frame; an opaque sprite fills flat by opacity.
                 const source_alpha = s.sprite_cutouts.contains(entry.graph_index) or s.sprite_alpha_sources.contains(entry.graph_index);
-                if (sprite_rotation != 0) {
+                // A cropped sprite reads a sub-rectangle of its image. The quad
+                // path writes its own texture coordinates, so a crop routes
+                // through it even when the sprite is not turned.
+                var uv = [4]f32{ 0, 0, 1, 1 };
+                var cropped = false;
+                if (s.sprite_crops.get(entry.graph_index)) |crop| {
+                    uv = crop;
+                    cropped = true;
+                }
+                if (s.sprite_crop_params.get(entry.graph_index)) |crop_params| {
+                    if (s.active_lens) |*lens| {
+                        for (crop_params, 0..) |pname, axis| {
+                            if (pname.len == 0) continue;
+                            if (lens.paramValue(pname)) |v| {
+                                if (std.math.isFinite(v)) uv[axis] = v;
+                            }
+                        }
+                    }
+                }
+                uv[2] = std.math.clamp(uv[2], 0.01, 1.0);
+                uv[3] = std.math.clamp(uv[3], 0.01, 1.0);
+                uv[0] = std.math.clamp(uv[0], 0.0, 1.0 - uv[2]);
+                uv[1] = std.math.clamp(uv[1], 0.0, 1.0 - uv[3]);
+                // A host source holds its rows top first, unlike a bundled
+                // image, and the quad is told so; the crop itself is already in
+                // the source's own coordinates.
+                const from_source = s.sprite_sources.contains(entry.graph_index);
+                if (from_source) cropped = true;
+                if (sprite_rotation != 0 or cropped) {
                     // A turned sprite draws as a rotated quad over the full
                     // view; the axis-aligned rect path cannot rotate.
                     const cx = rect[0] + rect[2] * 0.5;
                     const cy = rect[1] + rect[3] * 0.5;
                     const aspect = if (full_h > 0) full_w / full_h else 1.0;
-                    r.submitSpriteRotated(sprite_view, sprite_texture, cx, cy, rect[2] * 0.5, rect[3] * 0.5, sprite_rotation, aspect, sprite_opacity, source_alpha);
+                    r.submitSpriteRotated(sprite_view, sprite_texture, cx, cy, rect[2] * 0.5, rect[3] * 0.5, sprite_rotation, aspect, sprite_opacity, source_alpha, uv, from_source);
                 } else {
                     r.submitSpriteAtRect(sprite_view, sprite_texture, dx, dy, dw, dh, sprite_opacity, source_alpha);
                 }
@@ -5851,6 +5944,14 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
 /// requested - the dedicated capture target instead, so the chain's
 /// real output lands somewhere bgfx_read_texture can read it back from
 /// after the frame completes.
+/// A chain that cannot draw falls back to the plain picture, and a host that
+/// sees its lens vanish deserves to know why. Logged once per session.
+fn noteChainFallback(s: *Session, err: anyerror) void {
+    if (s.chain_fallback_logged) return;
+    s.chain_fallback_logged = true;
+    std.log.warn("gosslens: composite chain fell back to the plain picture: {t}", .{err});
+}
+
 fn finalTarget(e: *Engine, s: *Session) ?render.Renderer.OffscreenTarget {
     if (s.capture_requested) return e.capture_target;
     if (e.live_output_requested) return e.live_output_target;
@@ -5969,6 +6070,9 @@ pub fn destroySession(session: *Session) void {
     session.sprite_rotations.deinit(session.engine.gpa);
     session.sprite_rotation_params.deinit(session.engine.gpa);
     session.sprite_opacity_params.deinit(session.engine.gpa);
+    session.sprite_sources.deinit(session.engine.gpa);
+    session.sprite_crops.deinit(session.engine.gpa);
+    session.sprite_crop_params.deinit(session.engine.gpa);
     session.sprite_placement_params.deinit(session.engine.gpa);
     session.sprite_interactions.deinit(session.engine.gpa);
     session.sprite_anchor_faces.deinit(session.engine.gpa);
@@ -6574,9 +6678,10 @@ pub export fn goss_engine_render_frame(engine: ?*Engine, session: ?*Session) Sta
             // comment already names for exactly this dispatch: two call
             // sites deciding the same thing separately eventually
             // disagree.
-            renderCompositeChain(e, r, s, current, rotation, mirror) catch {
+            renderCompositeChain(e, r, s, current, rotation, mirror) catch |err| {
                 // A chain target failed to (re)create - present the
                 // plain preview rather than nothing this frame.
+                noteChainFallback(s, err);
                 r.submitPreview(0, current.preview, rotation * 90, mirror);
             };
         } else {
@@ -6651,7 +6756,8 @@ fn renderForCapture(e: *Engine, r: *render.Renderer, s: *Session) ?render.Render
     if (s.current) |current| {
         const rotation = (current.desc.flags & frame_rotation_mask) >> frame_rotation_shift;
         const mirror = resolveMirror(s, current.desc.flags);
-        renderCompositeChain(e, r, s, current, rotation, mirror) catch {
+        renderCompositeChain(e, r, s, current, rotation, mirror) catch |err| {
+            noteChainFallback(s, err);
             r.submitPreview(0, current.preview, rotation * 90, mirror);
         };
     } else {
@@ -6775,7 +6881,8 @@ fn renderLiveComposite(e: *Engine, r: *render.Renderer, s: *Session) void {
     if (s.current) |current| {
         const rotation = (current.desc.flags & frame_rotation_mask) >> frame_rotation_shift;
         const mirror = resolveMirror(s, current.desc.flags);
-        renderCompositeChain(e, r, s, current, rotation, mirror) catch {
+        renderCompositeChain(e, r, s, current, rotation, mirror) catch |err| {
+            noteChainFallback(s, err);
             r.submitPreview(0, current.preview, rotation * 90, mirror);
         };
     } else {
@@ -14608,6 +14715,7 @@ pub export fn goss_engine_autocut_add_photo(engine: ?*Engine, autocut: u32, rgba
         return .out_of_memory;
     };
     autocutGrowFlags(ac) catch return .out_of_memory;
+    autocutApplyModel(ac, ac.items.items.len - 1, pixels, width, height);
     if (out_item) |p| p.* = @intCast(ac.items.items.len - 1);
     return .ok;
 }
@@ -14616,6 +14724,54 @@ pub export fn goss_engine_autocut_add_photo(engine: ?*Engine, autocut: u32, rgba
 fn autocutGrowFlags(ac: *AutoCut) !void {
     while (ac.hinted_score.items.len < ac.items.items.len) try ac.hinted_score.append(ac.gpa, false);
     while (ac.hinted_focus.items.len < ac.items.items.len) try ac.hinted_focus.append(ac.gpa, false);
+    while (ac.best_sharp.items.len < ac.items.items.len) try ac.best_sharp.append(ac.gpa, -1);
+    while (ac.model_runs.items.len < ac.items.items.len) try ac.model_runs.append(ac.gpa, 0);
+}
+
+/// How many times an attached model may run on one clip item. Sharpness
+/// climbs then settles, so a handful of runs reaches the best frame.
+const autocut_model_runs_per_item = 8;
+
+/// Runs an attached model over one item's frame and writes whatever the
+/// binding names into that item's hints. Silent when no model is attached,
+/// so every caller can ask unconditionally.
+fn autocutApplyModel(ac: *AutoCut, item: usize, rgba: []const u8, width: u32, height: u32) void {
+    const core = ac.model orelse return;
+    if (item >= ac.items.items.len) return;
+    const frame: ml_infer.Frame = .{ .pixels = .{ .rgba8 = rgba }, .width = width, .height = height };
+    if (!core.compute(frame)) return;
+    // compute runs the model; publish is what copies its outputs into the
+    // buffers a reader sees, and without it every read is zero.
+    core.publish();
+    const it = &ac.items.items[item];
+    for (0..autocut_hint_count) |h| {
+        const tensor = ac.binding.tensor[h];
+        if (tensor < 0) continue;
+        const raw = core.readOutput(@intCast(tensor), @intCast(@max(ac.binding.index[h], 0)));
+        if (!std.math.isFinite(raw)) continue;
+        const mapped = if (ac.binding.map[h] == 1) 1.0 / (1.0 + @exp(-raw)) else raw;
+        if (!std.math.isFinite(mapped)) continue;
+        const v = std.math.clamp(mapped, 0, 1);
+        switch (h) {
+            0 => {
+                it.score = v;
+                if (item < ac.hinted_score.items.len) ac.hinted_score.items[item] = true;
+            },
+            1 => {
+                it.focus_x = v;
+                if (item < ac.hinted_focus.items.len) ac.hinted_focus.items[item] = true;
+            },
+            2 => {
+                it.focus_y = v;
+                if (item < ac.hinted_focus.items.len) ac.hinted_focus.items[item] = true;
+            },
+            3 => it.look.energy = v,
+            4 => it.look.pace = v,
+            5 => it.look.brightness = v,
+            6 => it.look.warmth = v,
+            else => {},
+        }
+    }
 }
 
 /// Opens a clip item. Frames go in through goss_engine_autocut_clip_frame in
@@ -14650,7 +14806,18 @@ pub export fn goss_engine_autocut_clip_frame(engine: ?*Engine, autocut: u32, ite
     if (item >= ac.clips.items.len) return .invalid_argument;
     const sp = ac.clips.items[item] orelse return .invalid_argument;
     if (sp.frameCount() >= autocut_max_clip_frames) return .invalid_argument;
-    sp.feed(src[0 .. @as(usize, width) * height * 4], width, height, timestamp_us) catch return .out_of_memory;
+    const pixels = src[0 .. @as(usize, width) * height * 4];
+    sp.feed(pixels, width, height, timestamp_us) catch return .out_of_memory;
+    // A model reads the clip's best frame, which is whichever is sharpest so
+    // far; sharpness climbs then settles, so this runs a handful of times.
+    if (ac.model != null and item < ac.best_sharp.items.len) {
+        const sharp = sp.lastSharpness();
+        if (sharp > ac.best_sharp.items[item] and ac.model_runs.items[item] < autocut_model_runs_per_item) {
+            ac.best_sharp.items[item] = sharp;
+            ac.model_runs.items[item] += 1;
+            autocutApplyModel(ac, item, pixels, width, height);
+        }
+    }
     return .ok;
 }
 
@@ -14791,6 +14958,52 @@ fn settleClipItems(ac: *AutoCut) void {
     }
 }
 
+/// Attaches a model that measures what the engine cannot: a learned score,
+/// where a subject is, a tagger's read of the feel. It runs on every still
+/// added after this and on a clip's sharpest frame, writing only the hints the
+/// binding names, and loads under the bounds an authored lens model does.
+pub export fn goss_engine_autocut_attach_model(engine: ?*Engine, autocut: u32, model_bytes: ?[*]const u8, model_len: usize, binding: ?*const AutoCutModel) Status {
+    const e = engine orelse return .invalid_argument;
+    const ac = autocutAt(e, autocut) orelse return .invalid_argument;
+    const src = model_bytes orelse return .invalid_argument;
+    const want = binding orelse return .invalid_argument;
+    if (model_len == 0) return .invalid_argument;
+    if (!ml_infer.supported) return .unsupported;
+
+    var named = false;
+    for (want.tensor) |slot| {
+        if (slot >= 0) named = true;
+    }
+    if (!named) return .invalid_argument;
+    for (want.map) |m| {
+        if (m < 0 or m > 1) return .invalid_argument;
+    }
+    for (want.input_std) |v| {
+        if (!(std.math.isFinite(v) and v > 0)) return .invalid_argument;
+    }
+    for (want.input_mean) |v| {
+        if (!std.math.isFinite(v)) return .invalid_argument;
+    }
+
+    // The runtime maps the model in place, so the bytes have to outlive it.
+    const owned = ac.gpa.dupe(u8, src[0..model_len]) catch return .out_of_memory;
+    const norm: ml_infer.Norm = .{
+        .range = if (want.input_range == 1) .symmetric else .unit,
+        .mean = want.input_mean,
+        .std_dev = want.input_std,
+    };
+    const core = ml_infer.Core.init(ac.gpa, owned, .{}, want.threads, norm, null, 0, 0, false) catch {
+        ac.gpa.free(owned);
+        return .invalid_argument;
+    };
+    if (ac.model) |old| old.deinit();
+    if (ac.model_bytes.len > 0) ac.gpa.free(ac.model_bytes);
+    ac.model = core;
+    ac.model_bytes = owned;
+    ac.binding = want.*;
+    return .ok;
+}
+
 /// Builds the edit. An empty template id lets the engine pick the template and
 /// GOSS_AUTOCUT_NO_SOUND lets it pick the track. The same inputs and seed plan
 /// the same cuts, so a row of templates switches with nothing measured twice.
@@ -14820,6 +15033,26 @@ pub export fn goss_engine_autocut_plan(engine: ?*Engine, autocut: u32, template_
     const tpl = e.edit_templates.items[which];
     ac.plan = edit.plan.build(ac.items.items, ac.sounds.items, &tpl, sound_index, seed, &ac.cuts);
     if (out_plan) |p| p.* = ac.plan;
+    return .ok;
+}
+
+/// Writes the plan the last call built as a lens, so the engine draws the edit
+/// itself: one sprite per cut reads the host source named `<prefix><item>` and
+/// triggers on the `reel` timer ramp each cut in at its own time. Writes up to
+/// capacity bytes and always reports the full length, so a caller sizes a buffer.
+pub export fn goss_engine_autocut_to_lens(engine: ?*Engine, autocut: u32, source_prefix: ?[*]const u8, prefix_len: usize, out: ?[*]u8, capacity: usize, out_len: ?*usize) Status {
+    const e = engine orelse return .invalid_argument;
+    const ac = autocutAt(e, autocut) orelse return .invalid_argument;
+    const prefix: []const u8 = if (source_prefix) |p| p[0..prefix_len] else "item";
+    if (prefix.len == 0 or prefix.len > max_source_name - 4) return .invalid_argument;
+    const json = edit.glf.emit(e.gpa, ac.plan, ac.cuts[0..ac.plan.cut_count], prefix) catch return .out_of_memory;
+    defer e.gpa.free(json);
+    if (out_len) |p| p.* = json.len;
+    if (out) |dst| {
+        const n = @min(json.len, capacity);
+        @memcpy(dst[0..n], json[0..n]);
+        if (n < json.len) return .invalid_argument;
+    }
     return .ok;
 }
 
@@ -16048,6 +16281,11 @@ fn createSpriteLoaders(session: *Session, gpa: std.mem.Allocator, bundle_path: [
         if (sprite.rotation != 0) session.sprite_rotations.put(gpa, sprite.graph_index, sprite.rotation) catch noteOom(session, sprite.graph_index);
         if (sprite.rotation_param.len > 0) session.sprite_rotation_params.put(gpa, sprite.graph_index, sprite.rotation_param) catch noteOom(session, sprite.graph_index);
         if (sprite.opacity_param.len > 0) session.sprite_opacity_params.put(gpa, sprite.graph_index, sprite.opacity_param) catch noteOom(session, sprite.graph_index);
+        if (sprite.source.len > 0) session.sprite_sources.put(gpa, sprite.graph_index, sprite.source) catch noteOom(session, sprite.graph_index);
+        const crop_driven = sprite.crop_params[0].len > 0 or sprite.crop_params[1].len > 0 or sprite.crop_params[2].len > 0 or sprite.crop_params[3].len > 0;
+        const crop_set = sprite.crop[0] != 0 or sprite.crop[1] != 0 or sprite.crop[2] != 1 or sprite.crop[3] != 1;
+        if (crop_set or crop_driven) session.sprite_crops.put(gpa, sprite.graph_index, sprite.crop) catch noteOom(session, sprite.graph_index);
+        if (crop_driven) session.sprite_crop_params.put(gpa, sprite.graph_index, sprite.crop_params) catch noteOom(session, sprite.graph_index);
         if (sprite.x_param.len > 0 or sprite.y_param.len > 0 or sprite.w_param.len > 0 or sprite.h_param.len > 0) {
             session.sprite_placement_params.put(gpa, sprite.graph_index, .{ sprite.x_param, sprite.y_param, sprite.w_param, sprite.h_param }) catch noteOom(session, sprite.graph_index);
         }

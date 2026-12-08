@@ -46,6 +46,19 @@ Point a client at the binary:
 | `search_memory` | The nearest remembered embeddings, fewer than asked on a smaller memory rather than padded. |
 | `open_screen` | Opens a shared screen or window as a source, and answers its logical size, scale and desktop origin. |
 | `screen_point` | Where a point in the frame lands: in the surface's logical coordinates, in its pixels, and on the desktop. |
+| `list_templates` | The edit templates this engine cuts with: id, name, the beats each cut lasts, the clip range, the tempo it suits. |
+| `open_edit` | Opens an automatic edit. What goes in is measured once and kept, so planning again with another template costs nothing. |
+| `add_photo` | Adds a PNG to the edit, measured as it arrives, and answers the item index a cut will name. |
+| `add_clip` | Adds a video file, decoded through the engine's own clip path, split into shots and scored. |
+| `add_sound` | Offers a WAVE file as a track, measured into a beat grid and a feel, answering the tempo it read. |
+| `generate_sound` | Composes a short track from a prompt and offers it, for a cut that needs music and has none. |
+| `plan_edit` | Cuts the media to a track on the beat; the engine chooses the template and the track when none is named. |
+| `read_cuts` | Every cut of the last plan: item, source range, timeline position, transition, speed, and the move. |
+| `close_edit` | Frees the edit and everything it measured. |
+| `activate_lens` | Runs a lens on the session from a manifest file or a bundle directory, naming the status if a node did not reach ready. |
+| `set_info` | Writes a host info value a lens parameter with that `info_source` reads on the next tick. |
+| `read_parameter` | The live value of a parameter on the active lens. |
+| `enable_tracking` | Turns the face, hand or body tracker on from the models this checkout has installed. |
 | `model_support` | Which operators a model needs that this build lacks, so a failure is a list rather than the word unsupported. |
 | `engine_report` | The renderer backend, the pool high-water marks, frames drawn, how far the engine has degraded, and what a model rail costs: the bytes it reuses each frame and how often it had to grow. |
 
@@ -54,7 +67,10 @@ Point a client at the binary:
 Nothing here sends a frame anywhere. Every tool runs on this device, against the
 same C ABI the Swift, Kotlin and TypeScript SDKs use, and a session's
 [scope](API.md) governs what it will answer. A read out of scope is dropped from
-the record. A verb out of scope answers `out_of_scope`, which names a permission a
+the record. The acting tools check the session's scope before the engine does
+anything: a clip needs the `open_clip` verb, a lens the `activate_lens` verb,
+a tracker the `enable_tracking` verb, and a tool refused by scope says so by
+the verb's name. A verb out of scope answers `out_of_scope`, which names a permission a
 host can grant, rather than `unsupported`, which names a capability no amount of
 asking will produce: an agent reading the first knows to ask, and reading the
 second knows to stop. The verbs cover the acting surface, each one checked at

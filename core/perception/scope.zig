@@ -42,10 +42,10 @@ pub const Verb = enum(u5) {
     retouch,
 };
 
-/// Reading a code or a fingerprint is deliberately not a verb. Every scan op is a
-/// pure function over pixels or samples the caller already holds, so a permission
-/// there would gate nothing, and a verb that gates nothing is the defect this list
-/// was audited to remove.
+/// Reading a code or a fingerprint, or planning an edit, is deliberately not a
+/// verb. Each is a pure function over media the caller already holds (opening a
+/// clip has its own verb), so a permission there would gate nothing, and a verb
+/// that gates nothing is the defect this list was audited to remove.
 /// Every verb's name, for a host showing a person what an agent asked for and an
 /// agent told which permission it is missing. A bitmask is not an explanation.
 pub fn verbName(verb: Verb) []const u8 {

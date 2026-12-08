@@ -1892,13 +1892,18 @@ pub const Renderer = struct {
             const bytes_wide = @as(u64, width) * height * 4;
             if (bytes_wide > std.math.maxInt(u32)) return self.handle;
             const bytes: usize = @intCast(bytes_wide);
-            // The rotate writes straight into this texture's own staging, so a
+            // The copy writes straight into this texture's own staging, so a
             // composited source costs no allocation on either heap per frame.
             const stage = r.textureStageFor(self.handle.idx) orelse return self.handle;
             if (!stage.ensure(r, bytes)) return self.handle;
             const slot = stage.next(r, bytes) orelse return self.handle;
-            // Both axes reversed (a half turn) matches uploadRgba's flip.
-            image.argbRotate(data, stride, slot.ptr, @as(u32, width) * 4, width, height, .half) catch return self.handle;
+            // Rows land as given, top first. The compositor's quad and a source
+            // segmenter both read a source the way it was handed over, and a
+            // half turn here had left both drawing it upside down and mirrored.
+            const row_bytes: usize = @as(usize, width) * 4;
+            for (0..height) |row| {
+                @memcpy(slot.ptr[row * row_bytes ..][0..row_bytes], data[row * stride ..][0..row_bytes]);
+            }
             c.bgfx_update_texture_2d(self.handle, 0, 0, 0, 0, width, height, UploadStage.ref(slot), std.math.maxInt(u16));
             return self.handle;
         }
@@ -2478,7 +2483,11 @@ pub const Renderer = struct {
     /// sprite can be turned two-fingered. cx, cy is the centre and hw, hh the
     /// half extents in normalized frame coordinates; rotation is radians and
     /// aspect the output width over height, so the turn keeps the sprite shape.
-    pub fn submitSpriteRotated(r: *Renderer, view_id: c.bgfx_view_id_t, sprite_tex: c.bgfx_texture_handle_t, cx: f32, cy: f32, hw: f32, hh: f32, rotation: f32, aspect: f32, opacity: f32, source_alpha: bool) void {
+    /// `uv` is the normalized sub-rectangle of the image the quad reads, origin
+    /// top-left, so a crop and a turn share one path. `rows_down` says the
+    /// texture holds its rows top first, the way a host source does; a bundled
+    /// image is stored the other way up and reads through the original mapping.
+    pub fn submitSpriteRotated(r: *Renderer, view_id: c.bgfx_view_id_t, sprite_tex: c.bgfx_texture_handle_t, cx: f32, cy: f32, hw: f32, hh: f32, rotation: f32, aspect: f32, opacity: f32, source_alpha: bool, uv: [4]f32, rows_down: bool) void {
         var tvb: c.bgfx_transient_vertex_buffer_t = undefined;
         var tib: c.bgfx_transient_index_buffer_t = undefined;
         if (c.bgfx_get_avail_transient_vertex_buffer(4, &r.layout) < 4) return;
@@ -2490,7 +2499,14 @@ pub const Renderer = struct {
         const cos_a = @cos(rotation);
         const sin_a = @sin(rotation);
         const corners = [4][2]f32{ .{ -hw, -hh }, .{ hw, -hh }, .{ hw, hh }, .{ -hw, hh } };
-        const uvs = [4][2]f32{ .{ 0, 1 }, .{ 1, 1 }, .{ 1, 0 }, .{ 0, 0 } };
+        // A bundled image's rows run bottom first, so the quad's top corners
+        // take the high end of v; a texture holding its rows top first reads
+        // the other way.
+        const u_left = uv[0];
+        const u_right = uv[0] + uv[2];
+        const v_top = if (rows_down) uv[1] else uv[1] + uv[3];
+        const v_bottom = if (rows_down) uv[1] + uv[3] else uv[1];
+        const uvs = [4][2]f32{ .{ u_left, v_top }, .{ u_right, v_top }, .{ u_right, v_bottom }, .{ u_left, v_bottom } };
         const verts: [*][5]f32 = @ptrCast(@alignCast(tvb.data));
         for (corners, 0..) |cnr, i| {
             // Rotate in the aspect-corrected pixel space, then map the corner
