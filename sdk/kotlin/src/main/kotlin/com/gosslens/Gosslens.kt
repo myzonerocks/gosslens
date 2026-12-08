@@ -1013,6 +1013,15 @@ object Gosslens {
         binding: ByteBuffer,
     ): Int
 
+    internal external fun nativeAutoCutToLens(
+        engine: Long,
+        autocut: Int,
+        prefix: ByteBuffer,
+        prefixLen: Int,
+        out: ByteBuffer?,
+        capacity: Int,
+    ): Int
+
     internal external fun nativeAutoCutCutAt(
         engine: Long,
         autocut: Int,
@@ -6110,6 +6119,25 @@ class GossAutoCut internal constructor(
         for (i in 0 until 3) binding.putFloat(inputStd.getOrElse(i) { 1f })
         binding.rewind()
         return Gosslens.nativeAutoCutAttachModel(engine.handle, handle, model, modelLen, binding) == 0
+    }
+
+    /** The plan last built, written as a lens the engine draws itself: one
+     * sprite per cut reads the host source named `<prefix><item>`, and the
+     * lens's own `reel` timer ramps each cut in at its time. Null when there
+     * is no plan. */
+    fun toLens(sourcePrefix: String = "item"): String? {
+        val prefixBytes = sourcePrefix.toByteArray(Charsets.UTF_8)
+        val prefix = ByteBuffer.allocateDirect(maxOf(prefixBytes.size, 1)).order(ByteOrder.nativeOrder())
+        prefix.put(prefixBytes)
+        prefix.rewind()
+        val needed = Gosslens.nativeAutoCutToLens(engine.handle, handle, prefix, prefixBytes.size, null, 0)
+        if (needed <= 0) return null
+        val out = ByteBuffer.allocateDirect(needed).order(ByteOrder.nativeOrder())
+        if (Gosslens.nativeAutoCutToLens(engine.handle, handle, prefix, prefixBytes.size, out, needed) < 0) return null
+        val bytes = ByteArray(needed)
+        out.rewind()
+        out.get(bytes)
+        return String(bytes, Charsets.UTF_8)
     }
 
     /** Frees what the edit measured. Closing twice does nothing. */

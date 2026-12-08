@@ -1244,6 +1244,39 @@ export class GossAutoCut {
     return status === 0;
   }
 
+  /// The plan last built, written as a lens the engine draws itself: one
+  /// sprite per cut reads the host source named `<prefix><item>`, and the
+  /// lens's own `reel` timer ramps each cut in at its time. Define and feed
+  /// those sources, then activate the lens.
+  toLens(sourcePrefix = "item"): string | null {
+    const prefix = new TextEncoder().encode(sourcePrefix);
+    const prefixPtr = this.alloc(prefix.length);
+    this.mod.HEAPU8.set(prefix, prefixPtr);
+    const lenPtr = this.alloc(4);
+    const sized = this.mod.ccall(
+      "goss_engine_autocut_to_lens",
+      "number",
+      ["number", "number", "number", "number", "number", "number", "number"],
+      [this.engine, this.handle, prefixPtr, prefix.length, 0, 0, lenPtr],
+    );
+    let out: string | null = null;
+    const needed = sized === 0 ? new DataView(this.mod.HEAPU8.buffer, lenPtr, 4).getUint32(0, true) : 0;
+    if (needed > 0) {
+      const outPtr = this.alloc(needed);
+      const status = this.mod.ccall(
+        "goss_engine_autocut_to_lens",
+        "number",
+        ["number", "number", "number", "number", "number", "number", "number"],
+        [this.engine, this.handle, prefixPtr, prefix.length, outPtr, needed, lenPtr],
+      );
+      if (status === 0) out = new TextDecoder().decode(this.mod.HEAPU8.subarray(outPtr, outPtr + needed));
+      this.free(outPtr, needed);
+    }
+    this.free(prefixPtr, prefix.length);
+    this.free(lenPtr, 4);
+    return out;
+  }
+
   /// Frees what the edit measured. Closing twice does nothing.
   close(): void {
     if (this.closed) return;

@@ -999,7 +999,17 @@ each frame, so a param_ramp fades the sprite or a beat trigger pulses it.
 `"x_param"`, `"y_param"`, `"w_param"`, and `"h_param"` do the same for the
 rect: each names a parameter whose live value overrides that axis each frame,
 so a value flowing into it moves and sizes the sprite. An unbound axis keeps
-its static value. This is how a lens anchors a sprite to something a model
+its static value. A `"source"` names a host-submitted source, the name
+`goss_session_define_source` took, and the sprite then draws that source's
+latest frame instead of a bundled image, holding the frame through until one
+has landed; this is how a lens draws media the host decoded, a photo reel, a
+guest's camera, a clip. A `"crop": {"x", "y", "w", "h", "x_param", "y_param",
+"w_param", "h_param"}` block is the sub-rectangle of the image the sprite
+reads, normalized with the origin top-left and the whole image by default;
+the four `_param` names bind each axis to a parameter the way the rect's do,
+so a ramp pushes in on a still or pans across it without moving the quad it
+draws to. Width and height never read past the image: the crop is held
+inside it each frame. This is how a lens anchors a sprite to something a model
 found: an `ml.infer` node writes a detected box's center or a tracked
 keypoint's position into a parameter, and the sprite bound to it follows.
 An `"anchor_face"` gives the sprite a face-mesh landmark index (0..477): the

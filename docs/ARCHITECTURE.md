@@ -293,7 +293,10 @@ What an agent needs sits on the same seams, not beside them.
 - **The MCP server** (`tools/mcp/`) is one static binary over the same C ABI,
   speaking JSON-RPC on stdio, so the whole rail is tools a model can call. The
   engine and its session come up on the first call that needs one, and
-  `zig build mcp-proof` drives the built binary the way a client does.
+  `zig build mcp-proof` drives the built binary the way a client does. A model
+  perceives through it and also acts: it runs a lens, writes the info a
+  parameter reads, turns a tracker on, and cuts a set of pictures to a track,
+  each act gated by the session's scope before the engine moves.
 
 ## Dependency licenses
 

@@ -26,6 +26,20 @@ A release moves that section under its tag with the date, and the release notes 
   every still and on each clip's sharpest frame, writing only the measurements
   the binding names; a host that would rather run its own inference, in any
   runtime, keeps handing the same numbers in by hand.
+- The agent rail acts as well as perceives: `gosslens-mcp` gains tools to run a lens, write
+  the host info a parameter reads, turn a tracker on, and cut a set of pictures to a track,
+  from opening the edit through reading the cuts back, with a composed track when a cut has
+  no music. Each acting tool is gated by the session's scope, under a new `plan_edit` verb for
+  the edit, before the engine moves. A WAVE reader (`core/media/wav.zig`) decodes the files
+  the engine writes and the ones a host hands it.
+- The engine draws its own edit. A `sprite.2d` node takes a `source`, a host-submitted named
+  source it draws instead of a bundled image, and a `crop` with four parameter bindings, the
+  sub-rectangle of the image it reads through, so a photo is pushed in on or panned across
+  without moving the quad. `goss_engine_autocut_to_lens` writes a plan as a lens built on
+  those: one source sprite per cut, ramped by triggers on the lens's own `reel` timer, which
+  the lens resets on start. A host defines and feeds the sources, activates the lens, and
+  records through the capture path as it always has; proven by a reel that opens on its
+  first cut's picture and shows the second once the timer passes that cut.
 
 - The pet tracker gains a face stage: `goss_session_enable_pet_face` attaches the dog and cat
   face landmark models (shipped under a recorded license exception, see

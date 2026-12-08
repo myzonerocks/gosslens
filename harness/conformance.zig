@@ -11,6 +11,7 @@
 //! block-mean signature another backend holds itself to within 8/255.
 
 const std = @import("std");
+const wav = @import("wav");
 const abi = @import("abi");
 const barcode = @import("barcode");
 const qr = @import("qr");
@@ -23149,19 +23150,6 @@ fn proveCompatibilityMatrix(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
 /// over the dog photo yields a dog and a person whose ids hold across a
 /// repeated frame, the class names read back, and the empty control reads no
 /// objects.
-/// Decodes the mono 16-bit WAV the song generator writes into float samples.
-fn wavToFloat(gpa: std.mem.Allocator, wav: []const u8) ![]f32 {
-    if (wav.len <= 44) return gpa.alloc(f32, 0);
-    const body = wav[44..];
-    const count = body.len / 2;
-    const out = try gpa.alloc(f32, count);
-    for (0..count) |i| {
-        const v = std.mem.readInt(i16, body[i * 2 ..][0..2], .little);
-        out[i] = @as(f32, @floatFromInt(v)) / 32768.0;
-    }
-    return out;
-}
-
 /// Generates a song at a known tempo and hands back its samples.
 fn generateSong(gpa: std.mem.Allocator, engine: *abi.Engine, prompt: []const u8, bars: u32) ![]f32 {
     var cap: usize = 16 << 20;
@@ -23170,7 +23158,8 @@ fn generateSong(gpa: std.mem.Allocator, engine: *abi.Engine, prompt: []const u8,
     var written: usize = 0;
     if (abi.goss_engine_generate_song(engine, prompt.ptr, prompt.len, 48000, 7, bars, buf.ptr, cap, &written) != .ok) return error.SongFailed;
     cap = written;
-    return wavToFloat(gpa, buf[0..written]);
+    const decoded = wav.decode(gpa, buf[0..written]) catch return error.SongFailed;
+    return decoded.samples;
 }
 
 /// Paints a flat RGBA frame with a deterministic speckle, so it has detail to
@@ -23292,6 +23281,225 @@ fn proveAutoCutModel(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     }
 
     std.debug.print("conformance: PROOF an attached model takes over the measurements it names and no others: a picture the engine scored {d:.4} reads {d:.6} through the model, a second bound element of the same tensor reads {d:.6}, the focus the binding never named is untouched, planning keeps the model's answer, and bytes that are not a model are refused\n", .{ measured[0].score, modelled[0].score, modelled[0].look.energy });
+    return true;
+}
+
+/// Which of a few flat colours a captured frame is mostly made of: the index
+/// of the colour the most pixels sit nearest, and that share of the frame.
+fn dominantColour(shot: []const u8, colours: []const [3]u8) struct { index: usize, share: f32 } {
+    var counts: [8]usize = @splat(0);
+    const pixels = shot.len / 4;
+    for (0..pixels) |p| {
+        var best: usize = 0;
+        var best_d: i32 = std.math.maxInt(i32);
+        for (colours[0..@min(colours.len, counts.len)], 0..) |col, ci| {
+            var d: i32 = 0;
+            for (0..3) |ch| {
+                const diff = @as(i32, shot[p * 4 + ch]) - @as(i32, col[ch]);
+                d += diff * diff;
+            }
+            if (d < best_d) {
+                best_d = d;
+                best = ci;
+            }
+        }
+        counts[best] += 1;
+    }
+    var top: usize = 0;
+    for (counts[0..@min(colours.len, counts.len)], 0..) |n, i| {
+        if (n > counts[top]) top = i;
+    }
+    return .{ .index = top, .share = if (pixels == 0) 0 else @as(f32, @floatFromInt(counts[top])) / @as(f32, @floatFromInt(pixels)) };
+}
+
+/// Draws a few frames and reads the output back.
+fn captureAfterFrames(gpa: std.mem.Allocator, engine: *abi.Engine, session: *abi.Session, desc: *const abi.FrameDesc, planes: anytype) ![]u8 {
+    const half_w = (planes.width + 1) / 2;
+    var probe: [4]u8 = undefined;
+    var w: u32 = 0;
+    var h: u32 = 0;
+    for (0..5) |_| {
+        _ = abi.goss_session_submit_frame_copy(session, desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2);
+        _ = abi.goss_engine_render_frame(engine, session);
+        c.glfwPollEvents();
+    }
+    _ = abi.goss_engine_capture_frame(engine, session, &probe, probe.len, &w, &h);
+    if (w == 0 or h == 0) return error.CaptureFailed;
+    const shot = try gpa.alloc(u8, @as(usize, w) * h * 4);
+    errdefer gpa.free(shot);
+    if (abi.goss_engine_capture_frame(engine, session, shot.ptr, shot.len, &w, &h) != .ok) return error.CaptureFailed;
+    return shot;
+}
+
+/// A sprite bound to a host source draws that source's frame through its crop,
+/// and the crop follows its parameters: the top-left quarter of a two-colour
+/// picture fills the frame with the first colour, and moving the crop to the
+/// bottom-right fills it with the second. Before any source frame lands the
+/// sprite holds the camera through.
+fn proveSourceSprite(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const session = try abi.createSession(engine, .{ .frame_budget_us = 0, .reserved = 0 });
+    defer abi.destroySession(session);
+    defer settle(engine);
+
+    // A green camera frame the sprite covers.
+    const cam_w: u32 = 64;
+    const cam_h: u32 = 64;
+    const cam = try gpa.alloc(u8, cam_w * cam_h * 4);
+    defer gpa.free(cam);
+    paintFrame(cam, cam_w, cam_h, 30, 200, 60, 0);
+    const planes = try rgbaToNv12(gpa, .{ .pixels = .{ .rgba8 = cam }, .width = cam_w, .height = cam_h });
+    defer planes.deinit(gpa);
+    var desc: abi.FrameDesc = .{ .width = cam_w, .height = cam_h, .pixel_format = 0, .color_standard = 0, .color_range = 1, .flags = 0, .timestamp_us = 33_333 };
+
+    const manifest_json = try std.Io.Dir.cwd().readFileAlloc(harness_io, "lenses/reference/source-sprite/manifest.json", gpa, .limited(1 << 20));
+    defer gpa.free(manifest_json);
+    if (abi.goss_session_define_source(session, "photo", "photo".len) != .ok) {
+        std.debug.print("conformance: FAIL source-sprite could not define the source\n", .{});
+        return false;
+    }
+    if (abi.goss_session_activate_lens(session, manifest_json.ptr, manifest_json.len) != .ok) {
+        std.debug.print("conformance: FAIL source-sprite lens would not activate\n", .{});
+        return false;
+    }
+    const colours = [_][3]u8{ .{ 30, 200, 60 }, .{ 220, 40, 40 }, .{ 40, 60, 220 } };
+
+    // Nothing has landed in the source yet, so the camera shows through.
+    const before = try captureAfterFrames(gpa, engine, session, &desc, planes);
+    defer gpa.free(before);
+    const held = dominantColour(before, &colours);
+    if (held.index != 0 or held.share < 0.9) {
+        std.debug.print("conformance: FAIL a source sprite with no frame yet should hold the camera through; colour {d} at {d:.2}\n", .{ held.index, held.share });
+        return false;
+    }
+
+    // A picture whose top-left quarter is red and the rest blue.
+    const pw: u32 = 64;
+    const ph: u32 = 64;
+    const photo = try gpa.alloc(u8, pw * ph * 4);
+    defer gpa.free(photo);
+    for (0..ph) |y| for (0..pw) |x| {
+        const i = (y * pw + x) * 4;
+        const red = x < pw / 2 and y < ph / 2;
+        photo[i] = if (red) 220 else 40;
+        photo[i + 1] = if (red) 40 else 60;
+        photo[i + 2] = if (red) 40 else 220;
+        photo[i + 3] = 255;
+    };
+    const photo_desc: abi.FrameDesc = .{ .width = pw, .height = ph, .pixel_format = 4, .color_standard = 0, .color_range = 1, .flags = 0, .timestamp_us = 40_000 };
+    if (abi.goss_session_submit_source_frame_rgba_copy(session, "photo", "photo".len, &photo_desc, photo.ptr, pw * 4) != .ok) {
+        std.debug.print("conformance: FAIL source-sprite could not feed the source\n", .{});
+        return false;
+    }
+    desc.timestamp_us = 66_666;
+    const top_left = try captureAfterFrames(gpa, engine, session, &desc, planes);
+    defer gpa.free(top_left);
+    const tl = dominantColour(top_left, &colours);
+    if (tl.index != 1 or tl.share < 0.9) {
+        std.debug.print("conformance: FAIL a crop of the top-left quarter should fill the frame red; colour {d} at {d:.2}\n", .{ tl.index, tl.share });
+        return false;
+    }
+
+    // The crop's parameters read host info, so moving them moves the crop.
+    _ = abi.goss_session_set_info(session, "crop_x", "crop_x".len, "0.5", 3);
+    _ = abi.goss_session_set_info(session, "crop_y", "crop_y".len, "0.5", 3);
+    const signals = std.mem.zeroes(abi.LensSignals);
+    _ = abi.goss_session_tick_lens(session, 16_000, &signals);
+    desc.timestamp_us = 100_000;
+    const bottom_right = try captureAfterFrames(gpa, engine, session, &desc, planes);
+    defer gpa.free(bottom_right);
+    const br = dominantColour(bottom_right, &colours);
+    if (br.index != 2 or br.share < 0.9) {
+        std.debug.print("conformance: FAIL the crop moved to the bottom-right quarter should fill the frame blue; colour {d} at {d:.2}\n", .{ br.index, br.share });
+        return false;
+    }
+    std.debug.print("conformance: PROOF a sprite bound to a host source draws it through its crop: the camera holds through until a frame lands, the top-left quarter fills the frame red at {d:.2}, and a crop driven to the bottom-right fills it blue at {d:.2}\n", .{ tl.share, br.share });
+    return true;
+}
+
+/// The engine draws its own edit: a plan written as a lens, its sources fed
+/// with the pictures, shows the first cut's picture at the start and the
+/// second cut's picture once the reel's timer passes that cut's time.
+fn proveAutoCutLens(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    var handle: u32 = 0;
+    if (abi.goss_engine_autocut_open(engine, &handle) != .ok) return false;
+    defer abi.goss_engine_autocut_close(engine, handle);
+
+    const colours = [_][3]u8{ .{ 220, 40, 40 }, .{ 40, 200, 60 }, .{ 40, 60, 220 } };
+    const pw: u32 = 64;
+    const ph: u32 = 64;
+    const frame = try gpa.alloc(u8, pw * ph * 4);
+    defer gpa.free(frame);
+    for (colours, 0..) |col, i| {
+        paintFrame(frame, pw, ph, col[0], col[1], col[2], @intCast(10 + i * 10));
+        if (abi.goss_engine_autocut_add_photo(engine, handle, frame.ptr, pw, ph, null) != .ok) return false;
+    }
+    const song = try generateSong(gpa, engine, "upbeat happy dance", 8);
+    defer gpa.free(song);
+    _ = abi.goss_engine_autocut_add_sound(engine, handle, 1, song.ptr, @intCast(song.len), 48000, 1, null);
+    const punch = "goss.template.punch";
+    var plan: abi.AutoCutPlan = .{};
+    if (abi.goss_engine_autocut_plan(engine, handle, punch.ptr, punch.len, 0xFFFF_FFFF, 0, &plan) != .ok or plan.cut_count < 2) {
+        std.debug.print("conformance: FAIL autocut lens proof could not plan\n", .{});
+        return false;
+    }
+    var cuts: [3]abi.AutoCutCut = undefined;
+    for (0..2) |i| _ = abi.goss_engine_autocut_cut_at(engine, handle, @intCast(i), &cuts[i]);
+
+    var needed: usize = 0;
+    _ = abi.goss_engine_autocut_to_lens(engine, handle, "item", 4, null, 0, &needed);
+    if (needed == 0) {
+        std.debug.print("conformance: FAIL the plan wrote no lens\n", .{});
+        return false;
+    }
+    const lens_json = try gpa.alloc(u8, needed);
+    defer gpa.free(lens_json);
+    if (abi.goss_engine_autocut_to_lens(engine, handle, "item", 4, lens_json.ptr, lens_json.len, &needed) != .ok) return false;
+
+    const session = try abi.createSession(engine, .{ .frame_budget_us = 0, .reserved = 0 });
+    defer abi.destroySession(session);
+    defer settle(engine);
+    // The camera is black; every picture the reel shows comes from a source.
+    const cam = try gpa.alloc(u8, pw * ph * 4);
+    defer gpa.free(cam);
+    paintFrame(cam, pw, ph, 0, 0, 0, 0);
+    const planes = try rgbaToNv12(gpa, .{ .pixels = .{ .rgba8 = cam }, .width = pw, .height = ph });
+    defer planes.deinit(gpa);
+    var desc: abi.FrameDesc = .{ .width = pw, .height = ph, .pixel_format = 0, .color_standard = 0, .color_range = 1, .flags = 0, .timestamp_us = 33_333 };
+    for (colours, 0..) |col, i| {
+        var name_buf: [16]u8 = undefined;
+        const name = try std.fmt.bufPrint(&name_buf, "item{d}", .{i});
+        if (abi.goss_session_define_source(session, name.ptr, name.len) != .ok) return false;
+        paintFrame(frame, pw, ph, col[0], col[1], col[2], 0);
+        const sdesc: abi.FrameDesc = .{ .width = pw, .height = ph, .pixel_format = 4, .color_standard = 0, .color_range = 1, .flags = 0, .timestamp_us = 40_000 };
+        if (abi.goss_session_submit_source_frame_rgba_copy(session, name.ptr, name.len, &sdesc, frame.ptr, pw * 4) != .ok) return false;
+    }
+    const activated = abi.goss_session_activate_lens(session, lens_json.ptr, lens_json.len);
+    if (activated != .ok) {
+        std.debug.print("conformance: FAIL the lens the plan wrote would not activate: {s}\n", .{@tagName(activated)});
+        return false;
+    }
+    const signals = std.mem.zeroes(abi.LensSignals);
+    _ = abi.goss_session_tick_lens(session, 1_000, &signals);
+    const opening = try captureAfterFrames(gpa, engine, session, &desc, planes);
+    defer gpa.free(opening);
+    const first = dominantColour(opening, &colours);
+    if (first.index != cuts[0].item or first.share < 0.9) {
+        std.debug.print("conformance: FAIL the reel opened on item {d} at {d:.2} rather than cut 0's item {d}\n", .{ first.index, first.share, cuts[0].item });
+        return false;
+    }
+    // Past the second cut's start plus its transition, the second picture shows.
+    const advance: u32 = @intCast(cuts[1].start_us - plan.sound_start_us + cuts[1].transition_us + 50_000);
+    _ = abi.goss_session_tick_lens(session, advance, &signals);
+    _ = abi.goss_session_tick_lens(session, 16_000, &signals);
+    desc.timestamp_us = 100_000;
+    const later = try captureAfterFrames(gpa, engine, session, &desc, planes);
+    defer gpa.free(later);
+    const second = dominantColour(later, &colours);
+    if (second.index != cuts[1].item or second.share < 0.9) {
+        std.debug.print("conformance: FAIL after cut 1's start the reel showed item {d} at {d:.2} rather than item {d}\n", .{ second.index, second.share, cuts[1].item });
+        return false;
+    }
+    std.debug.print("conformance: PROOF the engine draws its own edit: the lens the plan wrote opened on cut 0's picture at {d:.2} of the frame and showed cut 1's picture at {d:.2} once the reel passed {d} ms\n", .{ first.share, second.share, @divTrunc(cuts[1].start_us - plan.sound_start_us, 1000) });
     return true;
 }
 
@@ -25524,6 +25732,8 @@ pub fn main(init_args: std.process.Init) !u8 {
         } else if (std.mem.eql(u8, only, "auto-edit")) {
             if (!try proveAutoCut(gpa, engine)) conformance_failures += 1;
             if (!try proveAutoCutModel(gpa, engine)) conformance_failures += 1;
+            if (!try proveSourceSprite(gpa, engine)) conformance_failures += 1;
+            if (!try proveAutoCutLens(gpa, engine)) conformance_failures += 1;
         } else if (std.mem.eql(u8, only, "pet-tracking")) {
             if (!try provePetTracking(gpa, engine)) conformance_failures += 1;
         } else if (std.mem.eql(u8, only, "ml-host-rail")) {
@@ -25855,6 +26065,8 @@ pub fn main(init_args: std.process.Init) !u8 {
     if (!try proveClothing(gpa, engine)) conformance_failures += 1;
     if (!try proveAutoCut(gpa, engine)) conformance_failures += 1;
     if (!try proveAutoCutModel(gpa, engine)) conformance_failures += 1;
+    if (!try proveSourceSprite(gpa, engine)) conformance_failures += 1;
+    if (!try proveAutoCutLens(gpa, engine)) conformance_failures += 1;
     watchHold("body joints");
     if (!try proveHandJoints(gpa, engine)) conformance_failures += 1;
     watchHold("hand joints");

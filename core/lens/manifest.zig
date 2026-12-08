@@ -908,6 +908,19 @@ pub const SpriteField = struct {
     y_param: []const u8 = "",
     w_param: []const u8 = "",
     h_param: []const u8 = "",
+    /// A host-submitted named source this sprite draws instead of a bundled
+    /// image, the name goss_session_define_source took. Empty draws the image.
+    source: []const u8 = "",
+    /// The sub-rectangle of the image the sprite reads, normalized with the
+    /// origin top-left, so a still is pushed in on or panned across without
+    /// moving the quad it draws to. The whole image by default.
+    crop: [4]f32 = .{ 0, 0, 1, 1 },
+    /// Parameter names whose live values override the crop each frame, which
+    /// is how a ramp carries a photo across its own frame.
+    crop_x_param: []const u8 = "",
+    crop_y_param: []const u8 = "",
+    crop_w_param: []const u8 = "",
+    crop_h_param: []const u8 = "",
     /// Frame count for an animated sprite: 1 (default) draws assets/<id>.png
     /// once; N>1 loads assets/<id>_0.png..assets/<id>_(N-1).png and cycles
     /// them at `fps` off the lens clock. Capped so a lens cannot ask for an
@@ -3655,6 +3668,30 @@ fn parseNodes(arena: std.mem.Allocator, diags: *Diagnostics, path: *PathStack, a
                 if (getField(sv.object, "h_param")) |v| {
                     if (try expectString(diags, path, v)) |s| field.h_param = try arena.dupe(u8, s);
                 }
+                if (getField(sv.object, "source")) |v| {
+                    if (try expectString(diags, path, v)) |s| field.source = try arena.dupe(u8, s);
+                }
+                if (getField(sv.object, "crop")) |cv| {
+                    if (cv == .object) {
+                        try rejectUnknownKeys(diags, path, "sprite crop", cv.object, &.{ "x", "y", "w", "h", "x_param", "y_param", "w_param", "h_param" });
+                        if (getField(cv.object, "x")) |v| field.crop[0] = cropAxis(v, field.crop[0], 0.0);
+                        if (getField(cv.object, "y")) |v| field.crop[1] = cropAxis(v, field.crop[1], 0.0);
+                        if (getField(cv.object, "w")) |v| field.crop[2] = cropAxis(v, field.crop[2], 0.01);
+                        if (getField(cv.object, "h")) |v| field.crop[3] = cropAxis(v, field.crop[3], 0.01);
+                        if (getField(cv.object, "x_param")) |v| {
+                            if (try expectString(diags, path, v)) |s| field.crop_x_param = try arena.dupe(u8, s);
+                        }
+                        if (getField(cv.object, "y_param")) |v| {
+                            if (try expectString(diags, path, v)) |s| field.crop_y_param = try arena.dupe(u8, s);
+                        }
+                        if (getField(cv.object, "w_param")) |v| {
+                            if (try expectString(diags, path, v)) |s| field.crop_w_param = try arena.dupe(u8, s);
+                        }
+                        if (getField(cv.object, "h_param")) |v| {
+                            if (try expectString(diags, path, v)) |s| field.crop_h_param = try arena.dupe(u8, s);
+                        }
+                    } else try diags.add(path.slice(), "sprite crop must be an object", .{});
+                }
                 if (getField(sv.object, "rotation")) |v| field.rotation = @floatCast(std.math.clamp(numberOf(v) orelse field.rotation, -360.0, 360.0));
                 if (getField(sv.object, "rotation_param")) |v| {
                     if (try expectString(diags, path, v)) |s| field.rotation_param = try arena.dupe(u8, s);
@@ -5301,6 +5338,14 @@ fn parseTriggers(arena: std.mem.Allocator, diags: *Diagnostics, path: *PathStack
 /// this function's - they need the rest of the bundle on disk. Returns
 /// null with diags populated on any validation failure; never partially
 /// returns a Manifest.
+/// One axis of a sprite crop from untrusted JSON: a finite number held to the
+/// unit range, anything else the value it had.
+fn cropAxis(v: std.json.Value, fallback: f32, floor: f32) f32 {
+    const raw = numberOf(v) orelse return fallback;
+    if (!std.math.isFinite(raw)) return fallback;
+    return @floatCast(std.math.clamp(raw, floor, 1.0));
+}
+
 pub fn parse(gpa: std.mem.Allocator, diags: *Diagnostics, source: []const u8) error{OutOfMemory}!?Manifest {
     var path = PathStack{};
     if (source.len > max_manifest_bytes) {

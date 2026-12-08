@@ -293,6 +293,24 @@ public final class GossAutoCut: @unchecked Sendable {
         return plan
     }
 
+    /// The plan last built, written as a lens the engine draws itself: one
+    /// sprite per cut reads the host source named `<prefix><item>`, and the
+    /// lens's own `reel` timer ramps each cut in at its time.
+    public func lens(sourcePrefix: String = "item") throws -> String {
+        var prefix = Array(sourcePrefix.utf8)
+        var needed: Int = 0
+        try prefix.withUnsafeMutableBufferPointer { p in
+            try checked(goss_engine_autocut_to_lens(engine.handle, handle, p.baseAddress, p.count, nil, 0, &needed))
+        }
+        var bytes = [UInt8](repeating: 0, count: needed)
+        try prefix.withUnsafeMutableBufferPointer { p in
+            try bytes.withUnsafeMutableBufferPointer { b in
+                try checked(goss_engine_autocut_to_lens(engine.handle, handle, p.baseAddress, p.count, b.baseAddress, b.count, &needed))
+            }
+        }
+        return String(decoding: bytes, as: UTF8.self)
+    }
+
     /// One cut of the plan the last call built.
     public func cut(at index: UInt32) throws -> GossCut {
         var cut = GossCut()

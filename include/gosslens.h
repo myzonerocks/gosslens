@@ -1239,6 +1239,12 @@ typedef struct goss_autocut_model {
  * binding names. TFLite or ONNX by its own bytes, under a lens model's bounds. */
 goss_status goss_engine_autocut_attach_model(goss_engine *engine, uint32_t autocut, const uint8_t *model_bytes, size_t model_len, const goss_autocut_model *binding);
 
+/* Writes the plan last built as a lens, so the engine draws the edit itself:
+ * one sprite per cut reads the host source named <prefix><item index>, and
+ * triggers on the lens timer "reel", which the host resets at playback, ramp
+ * each cut in at its own time. Reports the full length; size a buffer and ask. */
+goss_status goss_engine_autocut_to_lens(goss_engine *engine, uint32_t autocut, const uint8_t *source_prefix, size_t prefix_len, uint8_t *out, size_t capacity, size_t *out_len);
+
 /* Graph thread. Stands the pet tracking worker up from two raw models: the
  * object detector that finds a cat or dog and the animal keypoint model that
  * reads its crop (the pinned pair fetch-models installs). Both byte ranges

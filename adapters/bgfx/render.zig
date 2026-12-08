@@ -2478,7 +2478,9 @@ pub const Renderer = struct {
     /// sprite can be turned two-fingered. cx, cy is the centre and hw, hh the
     /// half extents in normalized frame coordinates; rotation is radians and
     /// aspect the output width over height, so the turn keeps the sprite shape.
-    pub fn submitSpriteRotated(r: *Renderer, view_id: c.bgfx_view_id_t, sprite_tex: c.bgfx_texture_handle_t, cx: f32, cy: f32, hw: f32, hh: f32, rotation: f32, aspect: f32, opacity: f32, source_alpha: bool) void {
+    /// `uv` is the normalized sub-rectangle of the image the quad reads, origin
+    /// top-left, so a crop and a turn share one path.
+    pub fn submitSpriteRotated(r: *Renderer, view_id: c.bgfx_view_id_t, sprite_tex: c.bgfx_texture_handle_t, cx: f32, cy: f32, hw: f32, hh: f32, rotation: f32, aspect: f32, opacity: f32, source_alpha: bool, uv: [4]f32) void {
         var tvb: c.bgfx_transient_vertex_buffer_t = undefined;
         var tib: c.bgfx_transient_index_buffer_t = undefined;
         if (c.bgfx_get_avail_transient_vertex_buffer(4, &r.layout) < 4) return;
@@ -2490,7 +2492,13 @@ pub const Renderer = struct {
         const cos_a = @cos(rotation);
         const sin_a = @sin(rotation);
         const corners = [4][2]f32{ .{ -hw, -hh }, .{ hw, -hh }, .{ hw, hh }, .{ -hw, hh } };
-        const uvs = [4][2]f32{ .{ 0, 1 }, .{ 1, 1 }, .{ 1, 0 }, .{ 0, 0 } };
+        // The image's rows run bottom-up in texture space, so the crop's top
+        // edge in source terms is the high end of v.
+        const u0 = uv[0];
+        const u1 = uv[0] + uv[2];
+        const v_top = 1.0 - uv[1];
+        const v_bottom = 1.0 - uv[1] - uv[3];
+        const uvs = [4][2]f32{ .{ u0, v_top }, .{ u1, v_top }, .{ u1, v_bottom }, .{ u0, v_bottom } };
         const verts: [*][5]f32 = @ptrCast(@alignCast(tvb.data));
         for (corners, 0..) |cnr, i| {
             // Rotate in the aspect-corrected pixel space, then map the corner

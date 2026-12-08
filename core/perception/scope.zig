@@ -40,6 +40,8 @@ pub const Verb = enum(u5) {
     enable_tracking,
     /// Change how the person looks: smoothing, whitening, reshaping, makeup.
     retouch,
+    /// Cut media to music: open an edit, measure what goes in, plan it.
+    plan_edit,
 };
 
 /// Reading a code or a fingerprint is deliberately not a verb. Every scan op is a
@@ -66,6 +68,7 @@ pub fn verbName(verb: Verb) []const u8 {
         .load_model => "load_model",
         .enable_tracking => "enable_tracking",
         .retouch => "retouch",
+        .plan_edit => "plan_edit",
     };
 }
 

@@ -1591,6 +1591,19 @@ export fn Java_com_gosslens_Gosslens_nativeAutoCutAttachModel(env: *JniEnv, cls:
     return @backingInt(abi.goss_engine_autocut_attach_model(e, @intCast(@max(autocut, 0)), bytes, @intCast(@max(model_len, 0)), want));
 }
 
+/// Answers the lens's length; a null out asks for the size, and a negative
+/// answer is the failure.
+export fn Java_com_gosslens_Gosslens_nativeAutoCutToLens(env: *JniEnv, cls: jobject, engine: i64, autocut: i32, prefix: jobject, prefix_len: i32, out: jobject, capacity: i32) i32 {
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return -1;
+    const prefix_bytes = getDirectBufferAddress(env, prefix) orelse return -1;
+    const out_bytes: ?[*]u8 = if (getDirectBufferAddress(env, out)) |b| b else null;
+    var needed: usize = 0;
+    const status = abi.goss_engine_autocut_to_lens(e, @intCast(@max(autocut, 0)), prefix_bytes, @intCast(@max(prefix_len, 0)), out_bytes, @intCast(@max(capacity, 0)), &needed);
+    if (status != .ok) return -1;
+    return @intCast(@min(needed, std.math.maxInt(i32)));
+}
+
 export fn Java_com_gosslens_Gosslens_nativeAutoCutCutAt(env: *JniEnv, cls: jobject, engine: i64, autocut: i32, index: i32, cut_buffer: jobject) i32 {
     _ = cls;
     const e = engineFromHandle(engine) orelse return @backingInt(abi.Status.invalid_argument);

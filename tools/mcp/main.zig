@@ -5,6 +5,7 @@
 const std = @import("std");
 const server = @import("server.zig");
 const abi = @import("abi");
+const wav = @import("wav");
 
 /// The engine and session the tools run against, made on the first call that
 /// needs one. A client that only lists tools pays for no renderer, and a host
@@ -18,6 +19,10 @@ const Live = struct {
     stamp_us: i64 = 0,
     /// Whether a renderer came up on this host, which is what a frame needs.
     renderer_up: bool = false,
+    /// The one automatic edit open on this server, zero for none, and how many
+    /// tracks it has been offered, so each gets an id a plan can hand back.
+    autocut: u32 = 0,
+    sounds_offered: u32 = 0,
 
     fn nextTimestamp(live: *Live) i64 {
         live.stamp_us += 33_333;
@@ -138,6 +143,19 @@ const Request = struct {
 /// Runs one tool, and answers whether it failed. What it writes is what a model
 /// reads either way: a missing precondition is an answer, an empty result is not.
 fn runTool(live: *Live, arena: std.mem.Allocator, name: []const u8, arguments: ?std.json.Value, w: *std.Io.Writer) !bool {
+    if (std.mem.eql(u8, name, "list_templates")) return listTemplates(live, w);
+    if (std.mem.eql(u8, name, "open_edit")) return openEdit(live, w);
+    if (std.mem.eql(u8, name, "add_photo")) return addPhoto(arena, live, arguments, w);
+    if (std.mem.eql(u8, name, "add_clip")) return addClip(arena, live, arguments, w);
+    if (std.mem.eql(u8, name, "add_sound")) return addSound(arena, live, arguments, w);
+    if (std.mem.eql(u8, name, "generate_sound")) return generateSound(arena, live, arguments, w);
+    if (std.mem.eql(u8, name, "plan_edit")) return planEdit(live, arguments, w);
+    if (std.mem.eql(u8, name, "read_cuts")) return readCuts(live, w);
+    if (std.mem.eql(u8, name, "close_edit")) return closeEdit(live, w);
+    if (std.mem.eql(u8, name, "activate_lens")) return activateLens(arena, live, arguments, w);
+    if (std.mem.eql(u8, name, "set_info")) return setInfo(live, arguments, w);
+    if (std.mem.eql(u8, name, "read_parameter")) return readParameter(live, arguments, w);
+    if (std.mem.eql(u8, name, "enable_tracking")) return enableTracking(arena, live, arguments, w);
     if (std.mem.eql(u8, name, "model_support")) return modelSupport(live, arena, arguments, w);
     if (std.mem.eql(u8, name, "engine_report")) return engineReport(live, w);
     if (std.mem.eql(u8, name, "remember")) return remember(arena, live, arguments, w);
@@ -807,6 +825,396 @@ fn numberFrom(value: ?std.json.Value) ?f32 {
 }
 
 const identity16: [16]f32 = .{ 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
+
+/// Whether the session's scope grants a verb, found by the name the engine
+/// gives it rather than a bit typed here, so a verb appended upstream is still
+/// the right bit. A refusal names the verb, which is what a host can grant.
+fn scopeAllows(live: *Live, verb: []const u8, w: *std.Io.Writer) !bool {
+    const session = live.sessionOrNull() orelse {
+        try w.writeAll("no session on this host");
+        return false;
+    };
+    var sections: u32 = 0;
+    var verbs: u32 = 0;
+    if (abi.goss_session_scope(session, &sections, &verbs) != .ok) {
+        try w.writeAll("the session would not say its scope");
+        return false;
+    }
+    const count = abi.goss_scope_verb_count();
+    var i: u32 = 0;
+    while (i < count) : (i += 1) {
+        var name_buf: [32]u8 = undefined;
+        var len: usize = 0;
+        if (abi.goss_scope_verb_name(i, &name_buf, name_buf.len, &len) != .ok) continue;
+        if (!std.mem.eql(u8, name_buf[0..@min(len, name_buf.len)], verb)) continue;
+        if (verbs & (@as(u32, 1) << @intCast(i)) != 0) return true;
+        try w.print("out of scope: this session was not granted {s}", .{verb});
+        return false;
+    }
+    try w.print("this engine has no verb named {s}", .{verb});
+    return false;
+}
+
+fn listTemplates(live: *Live, w: *std.Io.Writer) !bool {
+    const engine = live.engineOrNull() orelse {
+        try w.writeAll("no engine on this host");
+        return true;
+    };
+    const count = abi.goss_engine_template_count(engine);
+    try w.writeAll("[");
+    var i: u32 = 0;
+    while (i < count) : (i += 1) {
+        var tpl: abi.EditTemplate = .{};
+        if (abi.goss_engine_template_at(engine, i, &tpl) != .ok) continue;
+        if (i > 0) try w.writeAll(",");
+        try w.print("{{\"index\":{d},\"id\":\"{s}\",\"name\":\"{s}\",\"cadence\":[", .{ i, tpl.idSlice(), tpl.nameSlice() });
+        for (0..tpl.cadence_len) |c| {
+            if (c > 0) try w.writeAll(",");
+            try w.print("{d:.2}", .{tpl.cadence[c]});
+        }
+        try w.print("],\"clips\":[{d},{d}],\"tempo\":[{d:.0},{d:.0}]}}", .{ tpl.min_clips, tpl.max_clips, tpl.tempo_min, tpl.tempo_max });
+    }
+    try w.writeAll("]");
+    return false;
+}
+
+fn openEdit(live: *Live, w: *std.Io.Writer) !bool {
+    if (!try scopeAllows(live, "plan_edit", w)) return true;
+    const engine = live.engineOrNull() orelse {
+        try w.writeAll("no engine on this host");
+        return true;
+    };
+    if (live.autocut != 0) {
+        abi.goss_engine_autocut_close(engine, live.autocut);
+        live.autocut = 0;
+    }
+    var handle: u32 = 0;
+    if (abi.goss_engine_autocut_open(engine, &handle) != .ok) {
+        try w.writeAll("the engine would not open an edit");
+        return true;
+    }
+    live.autocut = handle;
+    live.sounds_offered = 0;
+    try w.print("edit open as {d}", .{handle});
+    return false;
+}
+
+fn editOrNull(live: *Live, w: *std.Io.Writer) !?*abi.Engine {
+    const engine = live.engineOrNull() orelse {
+        try w.writeAll("no engine on this host");
+        return null;
+    };
+    if (live.autocut == 0) {
+        try w.writeAll("no edit is open; call open_edit first");
+        return null;
+    }
+    return engine;
+}
+
+/// Reads a PNG the way submit_image does, through the engine's own decoder.
+fn decodePng(arena: std.mem.Allocator, live: *Live, path: []const u8, w: *std.Io.Writer) !?struct { rgba: []u8, width: u32, height: u32 } {
+    const bytes = std.Io.Dir.cwd().readFileAlloc(live.io, path, arena, .limited(256 << 20)) catch {
+        try w.print("cannot read {s}", .{path});
+        return null;
+    };
+    var width: u32 = 0;
+    var height: u32 = 0;
+    var needed: usize = 0;
+    _ = abi.goss_engine_decode_png(bytes.ptr, bytes.len, null, 0, &width, &height, &needed);
+    if (needed == 0) {
+        try w.print("{s} is not a png the engine can read", .{path});
+        return null;
+    }
+    const rgba = try arena.alloc(u8, needed);
+    if (abi.goss_engine_decode_png(bytes.ptr, bytes.len, rgba.ptr, rgba.len, &width, &height, &needed) != .ok) {
+        try w.print("{s} would not decode", .{path});
+        return null;
+    }
+    return .{ .rgba = rgba, .width = width, .height = height };
+}
+
+fn addPhoto(arena: std.mem.Allocator, live: *Live, arguments: ?std.json.Value, w: *std.Io.Writer) !bool {
+    const engine = (try editOrNull(live, w)) orelse return true;
+    const path = stringArg(arguments, "path") orelse {
+        try w.writeAll("add_photo needs a path");
+        return true;
+    };
+    const image = (try decodePng(arena, live, path, w)) orelse return true;
+    var item: u32 = 0;
+    if (abi.goss_engine_autocut_add_photo(engine, live.autocut, image.rgba.ptr, image.width, image.height, &item) != .ok) {
+        try w.print("the edit refused {s}", .{path});
+        return true;
+    }
+    var measured: abi.AutoCutItem = .{};
+    _ = abi.goss_engine_autocut_item_at(engine, live.autocut, item, &measured);
+    try w.print("item {d}: score {d:.3}, focus ({d:.2}, {d:.2}), energy {d:.2}, warmth {d:.2}", .{ item, measured.score, measured.focus_x, measured.focus_y, measured.look.energy, measured.look.warmth });
+    return false;
+}
+
+/// How often a clip is sampled into the edit, and the most frames one takes.
+const clip_step_us: i64 = 100_000;
+const clip_max_frames: usize = 600;
+
+fn addClip(arena: std.mem.Allocator, live: *Live, arguments: ?std.json.Value, w: *std.Io.Writer) !bool {
+    const engine = (try editOrNull(live, w)) orelse return true;
+    if (!try scopeAllows(live, "open_clip", w)) return true;
+    const session = live.sessionOrNull() orelse {
+        try w.writeAll("no session on this host");
+        return true;
+    };
+    const path = stringArg(arguments, "path") orelse {
+        try w.writeAll("add_clip needs a path");
+        return true;
+    };
+    // The file is named before the renderer is asked for: a missing file is
+    // the answer a model can act on, whatever host it is running on.
+    var clip: u32 = 0;
+    const opened = abi.goss_session_open_clip(session, path.ptr, path.len, &clip);
+    if (opened != .ok) {
+        try w.print("cannot open {s}: {s}", .{ path, @tagName(opened) });
+        return true;
+    }
+    defer _ = abi.goss_session_close_clip(session, clip);
+    if (!live.renderer_up) {
+        try w.writeAll("no renderer on this host, which a clip needs to decode through");
+        return true;
+    }
+    var info: abi.ClipInfo = undefined;
+    if (abi.goss_session_clip_info(session, clip, &info) != .ok or info.duration_us <= 0) {
+        try w.print("{s} opened but reports no duration", .{path});
+        return true;
+    }
+    var item: u32 = 0;
+    if (abi.goss_engine_autocut_add_clip(engine, live.autocut, &item) != .ok) {
+        try w.writeAll("the edit would not take a clip");
+        return true;
+    }
+    var fed: usize = 0;
+    var ts: i64 = 0;
+    var frame: []u8 = &.{};
+    while (ts < info.duration_us and fed < clip_max_frames) : (ts += clip_step_us) {
+        if (abi.goss_session_clip_submit_frame(session, clip, ts) != .ok) break;
+        if (abi.goss_engine_render_frame(engine, session) != .ok) break;
+        var width: u32 = 0;
+        var height: u32 = 0;
+        // The first read learns the capture's own size, which is the only size
+        // the readback writes.
+        if (frame.len == 0) {
+            var probe: [4]u8 = undefined;
+            _ = abi.goss_engine_capture_frame(engine, session, &probe, probe.len, &width, &height);
+            if (width == 0 or height == 0) break;
+            frame = try arena.alloc(u8, @as(usize, width) * height * 4);
+        }
+        if (abi.goss_engine_capture_frame(engine, session, frame.ptr, frame.len, &width, &height) != .ok) break;
+        if (abi.goss_engine_autocut_clip_frame(engine, live.autocut, item, frame.ptr, width, height, ts) != .ok) break;
+        fed += 1;
+    }
+    if (fed == 0) {
+        try w.print("{s} opened but no frame came back through the renderer", .{path});
+        return true;
+    }
+    var shots: u32 = 0;
+    _ = abi.goss_engine_autocut_shot_count(engine, live.autocut, item, &shots);
+    try w.print("item {d}: {d} frames read over {d} ms, {d} shots", .{ item, fed, @divTrunc(info.duration_us, 1000), shots });
+    return false;
+}
+
+fn offerSound(live: *Live, engine: *abi.Engine, samples: []const f32, frame_count: u32, sample_rate: u32, channels: u32, w: *std.Io.Writer) !bool {
+    live.sounds_offered += 1;
+    var index: u32 = 0;
+    if (abi.goss_engine_autocut_add_sound(engine, live.autocut, live.sounds_offered, samples.ptr, frame_count, sample_rate, channels, &index) != .ok) {
+        try w.writeAll("the edit would not take the track");
+        return true;
+    }
+    var sound: abi.AutoCutSound = .{};
+    _ = abi.goss_engine_autocut_sound_at(engine, live.autocut, index, &sound);
+    try w.print("track {d} offered as id {d}: {d:.1} bpm at confidence {d:.2}, energy {d:.2}, {d} ms long", .{ index, sound.id, sound.grid.tempo_bpm, sound.grid.confidence, sound.look.energy, @divTrunc(sound.grid.duration_us, 1000) });
+    return false;
+}
+
+fn addSound(arena: std.mem.Allocator, live: *Live, arguments: ?std.json.Value, w: *std.Io.Writer) !bool {
+    const engine = (try editOrNull(live, w)) orelse return true;
+    const path = stringArg(arguments, "path") orelse {
+        try w.writeAll("add_sound needs a path");
+        return true;
+    };
+    const bytes = std.Io.Dir.cwd().readFileAlloc(live.io, path, arena, .limited(512 << 20)) catch {
+        try w.print("cannot read {s}", .{path});
+        return true;
+    };
+    const decoded = wav.decode(arena, bytes) catch |err| {
+        try w.print("{s} is not a wave this engine reads: {t}", .{ path, err });
+        return true;
+    };
+    return offerSound(live, engine, decoded.samples, decoded.frame_count, decoded.sample_rate, decoded.channels, w);
+}
+
+fn generateSound(arena: std.mem.Allocator, live: *Live, arguments: ?std.json.Value, w: *std.Io.Writer) !bool {
+    const engine = (try editOrNull(live, w)) orelse return true;
+    const prompt = stringArg(arguments, "prompt") orelse {
+        try w.writeAll("generate_sound needs a prompt");
+        return true;
+    };
+    const bars: u32 = @intCast(std.math.clamp(intArg(arguments, "bars") orelse 0, 0, 64));
+    const cap: usize = 32 << 20;
+    const buf = try arena.alloc(u8, cap);
+    var written: usize = 0;
+    if (abi.goss_engine_generate_song(engine, prompt.ptr, prompt.len, 48000, 7, bars, buf.ptr, cap, &written) != .ok) {
+        try w.writeAll("the engine would not compose that");
+        return true;
+    }
+    const decoded = wav.decode(arena, buf[0..written]) catch {
+        try w.writeAll("the composed track did not read back");
+        return true;
+    };
+    return offerSound(live, engine, decoded.samples, decoded.frame_count, decoded.sample_rate, decoded.channels, w);
+}
+
+fn planEdit(live: *Live, arguments: ?std.json.Value, w: *std.Io.Writer) !bool {
+    const engine = (try editOrNull(live, w)) orelse return true;
+    if (!try scopeAllows(live, "plan_edit", w)) return true;
+    const template = stringArg(arguments, "template") orelse "";
+    const sound: u32 = if (intArg(arguments, "sound")) |v| (if (v >= 0) @intCast(v) else 0xFFFF_FFFF) else 0xFFFF_FFFF;
+    const seed: u32 = @intCast(@max(intArg(arguments, "seed") orelse 0, 0));
+    var plan: abi.AutoCutPlan = .{};
+    const status = abi.goss_engine_autocut_plan(engine, live.autocut, template.ptr, template.len, sound, seed, &plan);
+    if (status != .ok) {
+        try w.print("the engine would not plan: {s}", .{@tagName(status)});
+        return true;
+    }
+    try w.print("{{\"cut_count\":{d},\"tempo_bpm\":{d:.1},\"sound_id\":{d},\"sound_start_us\":{d},\"duration_us\":{d},\"match\":{d:.2}}}", .{ plan.cut_count, plan.tempo_bpm, plan.sound_id, plan.sound_start_us, plan.duration_us, plan.match });
+    return false;
+}
+
+fn readCuts(live: *Live, w: *std.Io.Writer) !bool {
+    const engine = (try editOrNull(live, w)) orelse return true;
+    try w.writeAll("[");
+    var i: u32 = 0;
+    while (true) : (i += 1) {
+        var cut: abi.AutoCutCut = .{};
+        if (abi.goss_engine_autocut_cut_at(engine, live.autocut, i, &cut) != .ok) break;
+        if (i > 0) try w.writeAll(",");
+        try w.print("{{\"item\":{d},\"start_us\":{d},\"end_us\":{d},\"source_in_us\":{d},\"source_out_us\":{d},\"transition\":{d},\"transition_us\":{d},\"speed\":{d:.2},\"from\":[{d:.3},{d:.3},{d:.3},{d:.3}],\"to\":[{d:.3},{d:.3},{d:.3},{d:.3}]}}", .{ cut.item, cut.start_us, cut.end_us, cut.source_in_us, cut.source_out_us, cut.transition, cut.transition_us, cut.speed, cut.from_rect[0], cut.from_rect[1], cut.from_rect[2], cut.from_rect[3], cut.to_rect[0], cut.to_rect[1], cut.to_rect[2], cut.to_rect[3] });
+    }
+    try w.writeAll("]");
+    return false;
+}
+
+fn closeEdit(live: *Live, w: *std.Io.Writer) !bool {
+    const engine = (try editOrNull(live, w)) orelse return true;
+    abi.goss_engine_autocut_close(engine, live.autocut);
+    live.autocut = 0;
+    try w.writeAll("edit closed");
+    return false;
+}
+
+fn activateLens(arena: std.mem.Allocator, live: *Live, arguments: ?std.json.Value, w: *std.Io.Writer) !bool {
+    if (!try scopeAllows(live, "activate_lens", w)) return true;
+    const session = live.sessionOrNull() orelse {
+        try w.writeAll("no session on this host");
+        return true;
+    };
+    const path = stringArg(arguments, "path") orelse {
+        try w.writeAll("activate_lens needs a path");
+        return true;
+    };
+    var status: abi.Status = undefined;
+    if (std.mem.endsWith(u8, path, ".json")) {
+        const json = std.Io.Dir.cwd().readFileAlloc(live.io, path, arena, .limited(16 << 20)) catch {
+            try w.print("cannot read {s}", .{path});
+            return true;
+        };
+        status = abi.goss_session_activate_lens(session, json.ptr, json.len);
+    } else {
+        status = abi.goss_session_activate_lens_from_directory(session, path.ptr, path.len);
+    }
+    if (status == .ok) {
+        try w.print("{s} activated, every node ready", .{path});
+        return false;
+    }
+    try w.print("{s} answered {s}", .{ path, @tagName(status) });
+    return status != .lens_node_failed;
+}
+
+fn setInfo(live: *Live, arguments: ?std.json.Value, w: *std.Io.Writer) !bool {
+    if (!try scopeAllows(live, "activate_lens", w)) return true;
+    const session = live.sessionOrNull() orelse {
+        try w.writeAll("no session on this host");
+        return true;
+    };
+    const key = stringArg(arguments, "key") orelse {
+        try w.writeAll("set_info needs a key");
+        return true;
+    };
+    const value = stringArg(arguments, "value") orelse {
+        try w.writeAll("set_info needs a value");
+        return true;
+    };
+    const status = abi.goss_session_set_info(session, key.ptr, key.len, value.ptr, value.len);
+    if (status != .ok) {
+        try w.print("the session refused {s}: {s}", .{ key, @tagName(status) });
+        return true;
+    }
+    try w.print("{s} set to {s}; a parameter naming it as its info_source reads it on the next tick", .{ key, value });
+    return false;
+}
+
+fn readParameter(live: *Live, arguments: ?std.json.Value, w: *std.Io.Writer) !bool {
+    const session = live.sessionOrNull() orelse {
+        try w.writeAll("no session on this host");
+        return true;
+    };
+    const name = stringArg(arguments, "name") orelse {
+        try w.writeAll("read_parameter needs a name");
+        return true;
+    };
+    var value: f32 = 0;
+    const status = abi.goss_session_parameter_value(session, name.ptr, name.len, &value);
+    if (status != .ok) {
+        try w.print("no parameter named {s} on the active lens: {s}", .{ name, @tagName(status) });
+        return true;
+    }
+    try w.print("{s} = {d:.4}", .{ name, value });
+    return false;
+}
+
+fn enableTracking(arena: std.mem.Allocator, live: *Live, arguments: ?std.json.Value, w: *std.Io.Writer) !bool {
+    if (!try scopeAllows(live, "enable_tracking", w)) return true;
+    const session = live.sessionOrNull() orelse {
+        try w.writeAll("no session on this host");
+        return true;
+    };
+    const which = stringArg(arguments, "which") orelse {
+        try w.writeAll("enable_tracking needs which: face, hands or body");
+        return true;
+    };
+    const path: []const u8 = if (std.mem.eql(u8, which, "face"))
+        ".models/face_landmarker.task"
+    else if (std.mem.eql(u8, which, "hands"))
+        ".models/hand_landmarker.task"
+    else if (std.mem.eql(u8, which, "body"))
+        ".models/pose_landmarker_full.task"
+    else {
+        try w.print("no tracker called {s}; this engine has face, hands and body", .{which});
+        return true;
+    };
+    const bytes = std.Io.Dir.cwd().readFileAlloc(live.io, path, arena, .limited(64 << 20)) catch {
+        try w.print("cannot read {s}; run zig build fetch-models", .{path});
+        return true;
+    };
+    const status = if (std.mem.eql(u8, which, "face"))
+        abi.goss_session_enable_face_tracking(session, bytes.ptr, bytes.len, 2)
+    else if (std.mem.eql(u8, which, "hands"))
+        abi.goss_session_enable_hand_tracking(session, bytes.ptr, bytes.len, 2)
+    else
+        abi.goss_session_enable_pose_tracking(session, bytes.ptr, bytes.len, 2);
+    if (status != .ok) {
+        try w.print("{s} tracking refused: {s}", .{ which, @tagName(status) });
+        return true;
+    }
+    try w.print("{s} tracking on; what it finds appears in read_perception", .{which});
+    return false;
+}
 
 fn stringArg(arguments: ?std.json.Value, key: []const u8) ?[]const u8 {
     const object = objectArgs(arguments) orelse return null;

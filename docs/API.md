@@ -211,6 +211,7 @@ second. Every verb below is checked at every op it covers.
 | `load_model` | loading a caller's model, which is arbitrary compute over the frame |
 | `enable_tracking` | turning the face, hand and body trackers on |
 | `retouch` | changing how the person looks |
+| `plan_edit` | cutting media to music: opening an edit, measuring what goes in, planning it |
 
 Reading a code or a fingerprint is deliberately not a verb: every scan op is a pure
 function over pixels or samples the caller already holds, so a permission there
@@ -581,6 +582,7 @@ switches between them with no further measurement. The template format is
 | `goss_engine_autocut_shot_count` / `goss_engine_autocut_shot_at` | `autoCutShotCount(handle, item)` / `autoCutShotAt(handle, item, index)`, the shots a clip was found to hold, so an editor builds a shot list without planning a cut | all SDKs |
 | `goss_engine_autocut_plan` | `autoCutPlan(handle, templateId, soundIndex, seed)`, builds the edit. An empty template id lets the engine choose the template that suits the media and the music, and no sound index lets it choose the track | all SDKs |
 | `goss_engine_autocut_attach_model` | `attachModel(handle, modelBytes, binding)`, attaches a model that measures what the engine cannot: a learned aesthetic score, where a subject actually is, a tagger's read of the feel. It runs on every still added after it and on a clip's sharpest frame, writing only the hints the binding names. A TFLite or ONNX net chosen by its own bytes, loaded under the same bounds an authored lens model gets. Each hint names an output tensor and element, and whether to clamp that output or put it through a logistic curve, which is what a model emitting logits needs | all SDKs |
+| `goss_engine_autocut_to_lens` | `toLens(handle, sourcePrefix)`, the plan written as a lens the engine draws itself: one sprite per cut reads the host source named `<prefix><item>` through its crop, and the lens's own `reel` timer ramps each cut in at its time. A host defines and feeds those sources, activates the lens, and records through the capture path as usual | all SDKs |
 | `goss_engine_autocut_cut_at` | `autoCutCutAt(handle, index)`, one cut of the plan: which item, the source range, where it sits on the timeline, the transition in, the speed, and the two normalized source rectangles the move runs between | all SDKs |
 
 #### Drawing a plan

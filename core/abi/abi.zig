@@ -474,6 +474,7 @@ pub const abi_functions = [_][]const u8{
     "goss_status goss_engine_autocut_plan(goss_engine *engine, uint32_t autocut, const uint8_t *template_id, size_t template_id_len, uint32_t sound_index, uint32_t seed, goss_autocut_plan *out_plan)",
     "goss_status goss_engine_autocut_cut_at(goss_engine *engine, uint32_t autocut, uint32_t index, goss_autocut_cut *out_cut)",
     "goss_status goss_engine_autocut_attach_model(goss_engine *engine, uint32_t autocut, const uint8_t *model_bytes, size_t model_len, const goss_autocut_model *binding)",
+    "goss_status goss_engine_autocut_to_lens(goss_engine *engine, uint32_t autocut, const uint8_t *source_prefix, size_t prefix_len, uint8_t *out, size_t capacity, size_t *out_len)",
 };
 
 // The minor advances from the surface, never by hand: a new op lengthens
@@ -2068,6 +2069,11 @@ pub const Session = struct {
     /// the normalized rect+opacity {x,y,w,h,opacity} the node draws at.
     sprite_loaders: graph.NodeMap(*asset.ImageLoader) = .empty,
     sprite_textures: graph.NodeMap(render.TextureHandle) = .empty,
+    /// Sprites drawing a host-submitted named source rather than an image, and
+    /// the crop each reads its image through, static and parameter-driven.
+    sprite_sources: graph.NodeMap([]const u8) = .empty,
+    sprite_crops: graph.NodeMap([4]f32) = .empty,
+    sprite_crop_params: graph.NodeMap([4][]const u8) = .empty,
     sprite_rects: graph.NodeMap([5]f32) = .empty,
     /// A sprite.2d or text.2d node's authored turn in degrees, and the parameter
     /// name that replaces it live. A gesture's turn adds to this, so an authored
@@ -3183,7 +3189,7 @@ fn drawBrushStrokes(r: *render.Renderer, board: *const stroke.Board, view_id: u8
             const spacing = @max(half * 2.0, 1e-3);
             const nc = board.buildStampCenters(si, spacing, &centers);
             for (centers[0..nc]) |cpt| {
-                r.submitSpriteRotated(view_id, tex, cpt[0], cpt[1], half / aspect, half, 0, aspect, 1.0, false);
+                r.submitSpriteRotated(view_id, tex, cpt[0], cpt[1], half / aspect, half, 0, aspect, 1.0, false, .{ 0, 0, 1, 1 });
             }
             continue;
         }
@@ -3685,7 +3691,7 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
             // A sprite draws once its image has decoded (an animated sprite
             // once all its frames have); until then it holds the frame
             // through, never blocking the chain.
-            .sprite => s.sprite_textures.contains(entry.graph_index) or s.text3d_meshes.contains(entry.graph_index) or
+            .sprite => s.sprite_sources.contains(entry.graph_index) or s.sprite_textures.contains(entry.graph_index) or s.text3d_meshes.contains(entry.graph_index) or
                 s.video_textures.contains(entry.graph_index) or s.ml_style_textures.contains(entry.graph_index) or
                 s.meters.contains(entry.graph_index) or
                 s.sprite_cutouts.contains(entry.graph_index) or
@@ -5173,6 +5179,12 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                     render.Renderer.setViewTarget(cutout_view, cutout_target, width, height);
                     r.submitCutoutSticker(cutout_view, source_tex, mask_tex, co.softness);
                     sprite_texture = cutout_target.texture;
+                } else if (s.sprite_sources.get(entry.graph_index)) |source_name| {
+                    // A source sprite draws the host's own frame for that name
+                    // once one has landed; until then it holds the frame through.
+                    const slot = findSource(s, source_name) orelse continue;
+                    if (!s.source_has_frame[slot]) continue;
+                    sprite_texture = s.source_tex[slot].handle;
                 } else {
                     sprite_texture = s.sprite_textures.get(entry.graph_index) orelse continue;
                 }
@@ -5271,13 +5283,36 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                 // A cutout sprite composites by its own matte alpha so its clear
                 // regions show the frame; an opaque sprite fills flat by opacity.
                 const source_alpha = s.sprite_cutouts.contains(entry.graph_index) or s.sprite_alpha_sources.contains(entry.graph_index);
-                if (sprite_rotation != 0) {
+                // A cropped sprite reads a sub-rectangle of its image. The quad
+                // path writes its own texture coordinates, so a crop routes
+                // through it even when the sprite is not turned.
+                var uv = [4]f32{ 0, 0, 1, 1 };
+                var cropped = false;
+                if (s.sprite_crops.get(entry.graph_index)) |crop| {
+                    uv = crop;
+                    cropped = true;
+                }
+                if (s.sprite_crop_params.get(entry.graph_index)) |crop_params| {
+                    if (s.active_lens) |*lens| {
+                        for (crop_params, 0..) |pname, axis| {
+                            if (pname.len == 0) continue;
+                            if (lens.paramValue(pname)) |v| {
+                                if (std.math.isFinite(v)) uv[axis] = v;
+                            }
+                        }
+                    }
+                }
+                uv[2] = std.math.clamp(uv[2], 0.01, 1.0);
+                uv[3] = std.math.clamp(uv[3], 0.01, 1.0);
+                uv[0] = std.math.clamp(uv[0], 0.0, 1.0 - uv[2]);
+                uv[1] = std.math.clamp(uv[1], 0.0, 1.0 - uv[3]);
+                if (sprite_rotation != 0 or cropped) {
                     // A turned sprite draws as a rotated quad over the full
                     // view; the axis-aligned rect path cannot rotate.
                     const cx = rect[0] + rect[2] * 0.5;
                     const cy = rect[1] + rect[3] * 0.5;
                     const aspect = if (full_h > 0) full_w / full_h else 1.0;
-                    r.submitSpriteRotated(sprite_view, sprite_texture, cx, cy, rect[2] * 0.5, rect[3] * 0.5, sprite_rotation, aspect, sprite_opacity, source_alpha);
+                    r.submitSpriteRotated(sprite_view, sprite_texture, cx, cy, rect[2] * 0.5, rect[3] * 0.5, sprite_rotation, aspect, sprite_opacity, source_alpha, uv);
                 } else {
                     r.submitSpriteAtRect(sprite_view, sprite_texture, dx, dy, dw, dh, sprite_opacity, source_alpha);
                 }
@@ -6004,6 +6039,9 @@ pub fn destroySession(session: *Session) void {
     session.sprite_rotations.deinit(session.engine.gpa);
     session.sprite_rotation_params.deinit(session.engine.gpa);
     session.sprite_opacity_params.deinit(session.engine.gpa);
+    session.sprite_sources.deinit(session.engine.gpa);
+    session.sprite_crops.deinit(session.engine.gpa);
+    session.sprite_crop_params.deinit(session.engine.gpa);
     session.sprite_placement_params.deinit(session.engine.gpa);
     session.sprite_interactions.deinit(session.engine.gpa);
     session.sprite_anchor_faces.deinit(session.engine.gpa);
@@ -14964,6 +15002,26 @@ pub export fn goss_engine_autocut_plan(engine: ?*Engine, autocut: u32, template_
     return .ok;
 }
 
+/// Writes the plan the last call built as a lens, so the engine draws the edit
+/// itself: one sprite per cut reads the host source named `<prefix><item>` and
+/// triggers on the `reel` timer ramp each cut in at its own time. Writes up to
+/// capacity bytes and always reports the full length, so a caller sizes a buffer.
+pub export fn goss_engine_autocut_to_lens(engine: ?*Engine, autocut: u32, source_prefix: ?[*]const u8, prefix_len: usize, out: ?[*]u8, capacity: usize, out_len: ?*usize) Status {
+    const e = engine orelse return .invalid_argument;
+    const ac = autocutAt(e, autocut) orelse return .invalid_argument;
+    const prefix: []const u8 = if (source_prefix) |p| p[0..prefix_len] else "item";
+    if (prefix.len == 0 or prefix.len > max_source_name - 4) return .invalid_argument;
+    const json = edit.glf.emit(e.gpa, ac.plan, ac.cuts[0..ac.plan.cut_count], prefix) catch return .out_of_memory;
+    defer e.gpa.free(json);
+    if (out_len) |p| p.* = json.len;
+    if (out) |dst| {
+        const n = @min(json.len, capacity);
+        @memcpy(dst[0..n], json[0..n]);
+        if (n < json.len) return .invalid_argument;
+    }
+    return .ok;
+}
+
 /// One cut of the plan the last call built.
 pub export fn goss_engine_autocut_cut_at(engine: ?*Engine, autocut: u32, index: u32, out_cut: ?*AutoCutCut) Status {
     const e = engine orelse return .invalid_argument;
@@ -16189,6 +16247,11 @@ fn createSpriteLoaders(session: *Session, gpa: std.mem.Allocator, bundle_path: [
         if (sprite.rotation != 0) session.sprite_rotations.put(gpa, sprite.graph_index, sprite.rotation) catch noteOom(session, sprite.graph_index);
         if (sprite.rotation_param.len > 0) session.sprite_rotation_params.put(gpa, sprite.graph_index, sprite.rotation_param) catch noteOom(session, sprite.graph_index);
         if (sprite.opacity_param.len > 0) session.sprite_opacity_params.put(gpa, sprite.graph_index, sprite.opacity_param) catch noteOom(session, sprite.graph_index);
+        if (sprite.source.len > 0) session.sprite_sources.put(gpa, sprite.graph_index, sprite.source) catch noteOom(session, sprite.graph_index);
+        const crop_driven = sprite.crop_params[0].len > 0 or sprite.crop_params[1].len > 0 or sprite.crop_params[2].len > 0 or sprite.crop_params[3].len > 0;
+        const crop_set = sprite.crop[0] != 0 or sprite.crop[1] != 0 or sprite.crop[2] != 1 or sprite.crop[3] != 1;
+        if (crop_set or crop_driven) session.sprite_crops.put(gpa, sprite.graph_index, sprite.crop) catch noteOom(session, sprite.graph_index);
+        if (crop_driven) session.sprite_crop_params.put(gpa, sprite.graph_index, sprite.crop_params) catch noteOom(session, sprite.graph_index);
         if (sprite.x_param.len > 0 or sprite.y_param.len > 0 or sprite.w_param.len > 0 or sprite.h_param.len > 0) {
             session.sprite_placement_params.put(gpa, sprite.graph_index, .{ sprite.x_param, sprite.y_param, sprite.w_param, sprite.h_param }) catch noteOom(session, sprite.graph_index);
         }
