@@ -2494,11 +2494,11 @@ pub const Renderer = struct {
         const corners = [4][2]f32{ .{ -hw, -hh }, .{ hw, -hh }, .{ hw, hh }, .{ -hw, hh } };
         // The image's rows run bottom-up in texture space, so the crop's top
         // edge in source terms is the high end of v.
-        const u0 = uv[0];
-        const u1 = uv[0] + uv[2];
+        const u_left = uv[0];
+        const u_right = uv[0] + uv[2];
         const v_top = 1.0 - uv[1];
         const v_bottom = 1.0 - uv[1] - uv[3];
-        const uvs = [4][2]f32{ .{ u0, v_top }, .{ u1, v_top }, .{ u1, v_bottom }, .{ u0, v_bottom } };
+        const uvs = [4][2]f32{ .{ u_left, v_top }, .{ u_right, v_top }, .{ u_right, v_bottom }, .{ u_left, v_bottom } };
         const verts: [*][5]f32 = @ptrCast(@alignCast(tvb.data));
         for (corners, 0..) |cnr, i| {
             // Rotate in the aspect-corrected pixel space, then map the corner
