@@ -1282,7 +1282,9 @@ in [0,1]. A model exported with different preprocessing declares it:
 `"input_range": "symmetric"` samples to [-1,1] instead, and `"input_mean"` /
 `"input_std"` (three finite numbers each, std strictly positive) subtract and
 divide per channel afterward, so an ImageNet-style export reads the numbers
-it was trained on rather than silently wrong ones. Inference runs off the frame thread, so a heavy model never blocks
+it was trained on rather than silently wrong ones; `"input_bgr": true` hands
+the planes over blue first, with the mean and std read in that order, which is
+what a model exported from a Caffe-style toolchain expects. Inference runs off the frame thread, so a heavy model never blocks
 the render loop; the bindings below read the newest completed result and hold
 their default until the first one lands. An author model is untrusted content
 like the rest of the bundle: its size, tensor count, and tensor sizes are

@@ -1335,6 +1335,8 @@ pub const MlField = struct {
     input_range: MlRange = .unit,
     input_mean: [3]f32 = .{ 0, 0, 0 },
     input_std: [3]f32 = .{ 1, 1, 1 },
+    /// The model reads blue first; mean and std are then in that order too.
+    input_bgr: bool = false,
 };
 
 /// A temporal.fuse node's model slot: a net with `frames` square-RGB image
@@ -5167,8 +5169,11 @@ fn parseMlField(diags: *Diagnostics, path: *PathStack, arena: std.mem.Allocator,
     var input_std: [3]f32 = .{ 1, 1, 1 };
     parseChannelTriple(diags, path, object, "input_mean", &input_mean, false) catch |err| return err;
     parseChannelTriple(diags, path, object, "input_std", &input_std, true) catch |err| return err;
+    var input_bgr = false;
+    if (getField(object, "input_bgr")) |v| input_bgr = (try expectBool(diags, path, "ml.infer", "input_bgr", v)) orelse false;
     return .{
         .model = try arena.dupe(u8, model),
+        .input_bgr = input_bgr,
         .input_width = input_width,
         .input_height = input_height,
         .outputs = outputs_slice,

@@ -16,6 +16,7 @@ pub const Engine = core_mod.Engine;
 pub const CreateError = core_mod.CreateError;
 pub const Core = core_mod.Core;
 pub const Frame = core_mod.Frame;
+pub const Region = sampler.Region;
 pub const max_outputs = core_mod.max_outputs;
 pub const missingOps = core_mod.missingOps;
 
@@ -104,9 +105,26 @@ pub fn submitNv12(
     uv: [*]const u8,
     uv_stride: u32,
 ) void {
+    submitNv12Region(ml, width, height, timestamp_us, conversion, y, y_stride, uv, uv_stride, null);
+}
+
+/// submitNv12 over one region of the frame, or the whole square when null.
+pub fn submitNv12Region(
+    ml: *MlInfer,
+    width: u32,
+    height: u32,
+    timestamp_us: i64,
+    conversion: math.color.Conversion,
+    y: [*]const u8,
+    y_stride: u32,
+    uv: [*]const u8,
+    uv_stride: u32,
+    region: ?sampler.Region,
+) void {
     _ = timestamp_us;
     const image = nv12Frame(width, height, conversion, y, y_stride, uv, uv_stride);
-    if (!ml.core.compute(image)) return;
+    const ran = if (region) |r| ml.core.computeRegion(image, r) else ml.core.compute(image);
+    if (!ran) return;
     ml.core.publish();
 }
 
@@ -132,6 +150,10 @@ pub fn readOutput(ml: *MlInfer, tensor: u32, index: u32) f32 {
 
 pub fn hasPublished(ml: *MlInfer) bool {
     return ml.core.published;
+}
+
+pub fn publishSerial(ml: *MlInfer) u32 {
+    return ml.core.publish_serial;
 }
 
 pub fn outputLen(ml: *MlInfer, tensor: u32) usize {

@@ -14,6 +14,7 @@ pub const Bounds = ml_tensor.Bounds;
 
 /// The frame a core would compute over, named so a caller still compiles.
 pub const Frame = sampler.Frame;
+pub const Region = sampler.Region;
 
 /// No core on this target either. The type exists so a caller that names it
 /// still compiles, and every entry on it refuses the same way create does.
@@ -273,6 +274,22 @@ pub fn submitNv12(
     _ = uv_stride;
 }
 
+pub fn submitNv12Region(
+    ml: *MlInfer,
+    width: u32,
+    height: u32,
+    timestamp_us: i64,
+    conversion: math.color.Conversion,
+    y: [*]const u8,
+    y_stride: u32,
+    uv: [*]const u8,
+    uv_stride: u32,
+    region: ?sampler.Region,
+) void {
+    _ = region;
+    submitNv12(ml, width, height, timestamp_us, conversion, y, y_stride, uv, uv_stride);
+}
+
 pub fn readOutput(ml: *MlInfer, tensor: u32, index: u32) f32 {
     _ = ml;
     _ = tensor;
@@ -283,6 +300,11 @@ pub fn readOutput(ml: *MlInfer, tensor: u32, index: u32) f32 {
 pub fn hasPublished(ml: *MlInfer) bool {
     _ = ml;
     return false;
+}
+
+pub fn publishSerial(ml: *MlInfer) u32 {
+    _ = ml;
+    return 0;
 }
 
 /// No model runs on this build, so there is no plan to report: zero is the

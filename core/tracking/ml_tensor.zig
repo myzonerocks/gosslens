@@ -54,6 +54,9 @@ pub const Norm = struct {
     range: Range = .unit,
     mean: [3]f32 = .{ 0, 0, 0 },
     std_dev: [3]f32 = .{ 1, 1, 1 },
+    /// The model reads its planes blue first, as a net exported from a
+    /// Caffe-style toolchain does; mean and std_dev are in that same order.
+    bgr: bool = false,
 };
 
 /// The sandbox an author model runs under. A model past any bound never loads,
