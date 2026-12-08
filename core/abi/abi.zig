@@ -200,7 +200,83 @@ pub const AutoCutModel = extern struct {
     input_std: [3]f32 = @splat(1),
 };
 
-pub const abi_surface_types = .{ FrameDesc, Landmarks, EngineConfig, SessionConfig, RendererDesc, FramePlanes, FaceResult, HandResult, PoseResult, PetResult, PetFaceResult, ObjectResult, LensSignals, CameraControls, RecordingPolicy, CaptureUiIntent, CaptionSegment, CaptureGuidance, NodeReport, EngineReport, SessionReport, AnnotationDesc, CaptureConfig, ClipInfo, EgressConfig, EgressDecision, Event, Footprint, MediaCapabilities, Occupant, Placement, RecordingConfig, RecordingReport, ScreenSurface, SharedLandmark, TextEntry, WorldAnchor, WorldLight, WorldPlane, WorldState, TrackingFilter, BeatGrid, Vibe, EditShot, EditTemplate, AutoCutItem, AutoCutSound, AutoCutCut, AutoCutPlan, AutoCutModel };
+/// How an age-assurance run is configured. Thresholds are ages in years and
+/// the challenges are goss_assurance_challenge values asked for in order.
+pub const AssuranceConfig = extern struct {
+    thresholds: [perception_mod.assurance.max_thresholds]f32 = @splat(0),
+    threshold_count: u32 = 0,
+    challenges: [perception_mod.assurance.max_challenges]u32 = @splat(0),
+    challenge_count: u32 = 0,
+    /// Years either side of the estimate an outcome must clear; zero takes
+    /// the attached model's own stated error.
+    margin_years: f32 = 0,
+    window: u32 = 8,
+    min_face_fraction: f32 = 0.12,
+    min_sharpness: f32 = 0.15,
+    challenge_frames: u32 = 150,
+    still_frames: u32 = 90,
+    spoof_floor: f32 = 0.5,
+};
+
+/// How an attached model's output is read. `count` entries from `index` of
+/// `tensor` are taken; `map` 0 reads them as they are, 1 through a logistic,
+/// 2 as a softmax. An age model with `mode` 1 is the expectation over
+/// `bin_centre`; otherwise entry `pick` times `scale` plus `offset` is the
+/// value (years for the age model, a live score for the liveness model).
+pub const AssuranceModel = extern struct {
+    tensor: i32 = 0,
+    index: i32 = 0,
+    count: i32 = 1,
+    pick: i32 = 0,
+    map: i32 = 0,
+    mode: i32 = 0,
+    scale: f32 = 1,
+    offset: f32 = 0,
+    error_years: f32 = 0,
+    bin_centre: [16]f32 = @splat(0),
+    /// 0 samples the image into 0..1, 1 into -1..1, 2 into 0..255.
+    input_range: u32 = 0,
+    bgr: u32 = 0,
+    threads: i32 = 1,
+    input_mean: [3]f32 = @splat(0),
+    input_std: [3]f32 = @splat(1),
+};
+
+/// Where a run stands: its phase, the challenge to ask for now, the quality
+/// flags of the last frame and how far the estimate has come.
+pub const AssuranceState = extern struct {
+    phase: u32 = 0,
+    challenge: u32 = 0,
+    challenge_index: u32 = 0,
+    quality: u32 = 0,
+    frames: u32 = 0,
+    face_frames: u32 = 0,
+    estimate_count: u32 = 0,
+    liveness: u32 = 0,
+    reason: u32 = 0,
+};
+
+/// What a run concluded: an outcome per threshold, the estimate and the
+/// margin it was judged under, liveness with its reason, and the digests of
+/// the models that produced it. No picture, no landmark, no embedding.
+pub const AssuranceResult = extern struct {
+    outcomes: [perception_mod.assurance.max_thresholds]u32 = @splat(0),
+    thresholds: [perception_mod.assurance.max_thresholds]f32 = @splat(0),
+    threshold_count: u32 = 0,
+    has_estimate: u32 = 0,
+    estimate_years: f32 = 0,
+    margin_years: f32 = 0,
+    liveness: u32 = 0,
+    reason: u32 = 0,
+    quality: u32 = 0,
+    frames: u32 = 0,
+    face_frames: u32 = 0,
+    estimate_count: u32 = 0,
+    age_model_digest: u64 = 0,
+    live_model_digest: u64 = 0,
+};
+
+pub const abi_surface_types = .{ FrameDesc, Landmarks, EngineConfig, SessionConfig, RendererDesc, FramePlanes, FaceResult, HandResult, PoseResult, PetResult, PetFaceResult, ObjectResult, LensSignals, CameraControls, RecordingPolicy, CaptureUiIntent, CaptionSegment, CaptureGuidance, NodeReport, EngineReport, SessionReport, AnnotationDesc, CaptureConfig, ClipInfo, EgressConfig, EgressDecision, Event, Footprint, MediaCapabilities, Occupant, Placement, RecordingConfig, RecordingReport, ScreenSurface, SharedLandmark, TextEntry, WorldAnchor, WorldLight, WorldPlane, WorldState, TrackingFilter, BeatGrid, Vibe, EditShot, EditTemplate, AutoCutItem, AutoCutSound, AutoCutCut, AutoCutPlan, AutoCutModel, AssuranceConfig, AssuranceModel, AssuranceState, AssuranceResult };
 
 pub const abi_functions = [_][]const u8{
     "uint32_t goss_abi_version(void)",
@@ -475,6 +551,12 @@ pub const abi_functions = [_][]const u8{
     "goss_status goss_engine_autocut_cut_at(goss_engine *engine, uint32_t autocut, uint32_t index, goss_autocut_cut *out_cut)",
     "goss_status goss_engine_autocut_attach_model(goss_engine *engine, uint32_t autocut, const uint8_t *model_bytes, size_t model_len, const goss_autocut_model *binding)",
     "goss_status goss_engine_autocut_to_lens(goss_engine *engine, uint32_t autocut, const uint8_t *source_prefix, size_t prefix_len, uint8_t *out, size_t capacity, size_t *out_len)",
+    "goss_status goss_session_assurance_begin(goss_session *session, const goss_assurance_config *config)",
+    "goss_status goss_session_assurance_attach_model(goss_session *session, uint32_t kind, const uint8_t *model_bytes, size_t model_len, const goss_assurance_model *binding)",
+    "goss_status goss_session_assurance_state(goss_session *session, goss_assurance_state *out_state)",
+    "goss_status goss_session_assurance_result(goss_session *session, goss_assurance_result *out_result)",
+    "goss_status goss_session_assurance_end(goss_session *session)",
+    "goss_status goss_assurance_age_binding(goss_assurance_model *out_binding)",
 };
 
 // The minor advances from the surface, never by hand: a new op lengthens
@@ -1227,6 +1309,8 @@ pub const Session = struct {
     /// the two paths and prove streaming holds no full render buffer.
     capture_no_stream: bool = false,
     face_tracking: ?*tracking.Tracking = null,
+    /// The age-assurance run in progress, fed from every tracked frame.
+    assurance: ?*AssuranceRun = null,
     hand_tracking: ?*tracking.hand_worker.HandTracking = null,
     pose_tracking: ?*tracking.pose_worker.PoseTracking = null,
     pet_tracking: ?*tracking.pet_worker.PetTracking = null,
@@ -6217,6 +6301,7 @@ pub fn destroySession(session: *Session) void {
     session.beauty_chain = null;
     destroyBeautyCompositing(session);
     destroyWebBeautyTargets(session);
+    assuranceEnd(session);
     if (session.face_tracking) |worker| tracking.destroy(worker);
     session.face_tracking = null;
     if (session.hand_tracking) |worker| tracking.hand_worker.destroy(worker);
@@ -10920,6 +11005,7 @@ pub export fn goss_session_track_frame(session: ?*Session, desc: ?*const FrameDe
             if (sw.worker) |w| ml_infer.submitNv12(w, d.width, d.height, d.timestamp_us, conversion, y_plane, y_stride, uv_plane, uv_stride);
         }
     }
+    assuranceObserve(s, d, conversion, y_plane, y_stride, uv_plane, uv_stride);
     return .ok;
 }
 
@@ -11057,6 +11143,7 @@ pub export fn goss_session_submit_faces(session: ?*Session, faces: ?[*]const fac
         if (kept > s.face_count) emit(s, .face_appeared, kept, 0, 0) else emit(s, .face_lost, kept, 0, 0);
     }
     s.face_count = kept;
+    assuranceObserveSubmitted(s);
     return .ok;
 }
 
@@ -11066,6 +11153,442 @@ pub export fn goss_session_face_count(session: ?*Session, out_count: ?*u32) Stat
     const s = session orelse return .invalid_argument;
     const out = out_count orelse return .invalid_argument;
     out.* = s.face_count;
+    return .ok;
+}
+
+const assurance_mod = perception_mod.assurance;
+const assurance_grid: usize = 64;
+const bs_blink_left = face.blendshapeIndex("eyeBlinkLeft").?;
+const bs_blink_right = face.blendshapeIndex("eyeBlinkRight").?;
+const bs_smile_left = face.blendshapeIndex("mouthSmileLeft").?;
+const bs_smile_right = face.blendshapeIndex("mouthSmileRight").?;
+
+/// One age-assurance run on a session: the state machine, the models the
+/// host attached, the last landmarks motion is measured against and a luma
+/// grid of the face. Ended, it is zeroed and freed; nothing outlives the run.
+const AssuranceRun = struct {
+    run: assurance_mod.Assurance,
+    age: ?*ml_infer.MlInfer = null,
+    age_binding: AssuranceModel = .{},
+    age_digest: u64 = 0,
+    age_serial: u32 = 0,
+    live: ?*ml_infer.MlInfer = null,
+    live_binding: AssuranceModel = .{},
+    live_digest: u64 = 0,
+    live_serial: u32 = 0,
+    last_landmarks: [face.landmark_count * 3]f32 = @splat(0),
+    have_last: bool = false,
+    box_cx: f32 = 0,
+    box_cy: f32 = 0,
+    box_side: f32 = 0,
+    luma_grid: [assurance_grid * assurance_grid]u8 = @splat(0),
+
+    fn deinit(self: *AssuranceRun, gpa: std.mem.Allocator) void {
+        if (self.age) |w| ml_infer.destroy(w);
+        if (self.live) |w| ml_infer.destroy(w);
+        @memset(std.mem.asBytes(self), 0);
+        gpa.destroy(self);
+    }
+};
+
+/// The binding for the age model this engine pins, age_googlenet.onnx: age
+/// bands as probabilities read as an expectation over their centres, over a
+/// blue-first byte-range input with the channel means it was trained with.
+const assurance_age_binding: AssuranceModel = .{
+    .tensor = 0,
+    .index = 0,
+    .count = 8,
+    .pick = 0,
+    .map = 0,
+    .mode = 1,
+    .error_years = 8,
+    .bin_centre = .{ 1, 5, 10, 17.5, 28.5, 40.5, 50.5, 80, 0, 0, 0, 0, 0, 0, 0, 0 },
+    .input_range = 2,
+    .bgr = 1,
+    .threads = 2,
+    .input_mean = .{ 104, 117, 123 },
+    .input_std = .{ 1, 1, 1 },
+};
+
+fn assuranceBindingValid(b: *const AssuranceModel) bool {
+    if (b.tensor < 0 or b.index < 0 or b.count < 1 or b.count > 16) return false;
+    if (b.pick < 0 or b.pick >= b.count) return false;
+    if (b.map < 0 or b.map > 2 or b.mode < 0 or b.mode > 1) return false;
+    if (b.input_range > 2 or b.bgr > 1 or b.threads < 1 or b.threads > 8) return false;
+    if (!(std.math.isFinite(b.scale) and std.math.isFinite(b.offset))) return false;
+    if (!(b.error_years >= 0 and b.error_years <= 100)) return false;
+    for (b.bin_centre) |c| {
+        if (!(c >= 0 and c <= 150)) return false;
+    }
+    for (b.input_mean) |v| {
+        if (!std.math.isFinite(v)) return false;
+    }
+    for (b.input_std) |v| {
+        if (!(std.math.isFinite(v) and v > 0)) return false;
+    }
+    return true;
+}
+
+/// Reads an attached model's newest output through its binding: years for an
+/// age model, a live score for a liveness model. Null when the output does not
+/// amount to a number.
+fn assuranceReadModel(worker: *ml_infer.MlInfer, b: *const AssuranceModel) ?f32 {
+    const tensor: u32 = @intCast(b.tensor);
+    const base: u32 = @intCast(b.index);
+    const count: usize = @intCast(b.count);
+    const pick: usize = @intCast(b.pick);
+    var values: [16]f32 = @splat(0);
+    for (0..count) |i| values[i] = ml_infer.readOutput(worker, tensor, base + @as(u32, @intCast(i)));
+    switch (b.map) {
+        1 => for (values[0..count]) |*v| {
+            v.* = 1.0 / (1.0 + @exp(-v.*));
+        },
+        2 => {
+            var top: f32 = -std.math.inf(f32);
+            for (values[0..count]) |v| top = @max(top, v);
+            var total: f32 = 0;
+            for (values[0..count]) |*v| {
+                v.* = @exp(v.* - top);
+                total += v.*;
+            }
+            if (!(total > 0)) return null;
+            for (values[0..count]) |*v| v.* /= total;
+        },
+        else => {},
+    }
+    if (b.mode == 1) {
+        var num: f32 = 0;
+        var den: f32 = 0;
+        for (0..count) |i| {
+            const p = @max(values[i], 0);
+            num += p * b.bin_centre[i];
+            den += p;
+        }
+        if (!(den > 0)) return null;
+        const years = num / den;
+        return if (std.math.isFinite(years)) years else null;
+    }
+    const value = values[pick] * b.scale + b.offset;
+    return if (std.math.isFinite(value)) value else null;
+}
+
+/// The face a run reads: the tracker's own, else the host-submitted one.
+/// Returns how many faces are in view.
+fn assuranceFace(s: *Session, out: *face.Result) u32 {
+    if (s.face_tracking) |worker| {
+        if (tracking.readResult(worker, out) and out.landmark_count == face.landmark_count and out.presence >= 0.5) return 1;
+        return 0;
+    }
+    if (s.face_count > 0 and s.face_results[0].landmark_count == face.landmark_count) {
+        out.* = s.face_results[0];
+        return s.face_count;
+    }
+    return 0;
+}
+
+fn finiteBlend(v: f32) f32 {
+    return if (std.math.isFinite(v)) std.math.clamp(v, 0, 1) else 0;
+}
+
+/// The geometry one face gives the run: its box, how it is turned, its
+/// blink and smile, and how far it moved since the last frame.
+fn assuranceGeometry(run: *AssuranceRun, result: *const face.Result, width: u32, height: u32, obs: *assurance_mod.Observation) void {
+    const lm = &result.landmarks;
+    var min_x: f32 = std.math.inf(f32);
+    var max_x: f32 = -std.math.inf(f32);
+    var min_y: f32 = std.math.inf(f32);
+    var max_y: f32 = -std.math.inf(f32);
+    for (0..face.landmark_count) |i| {
+        const x = lm[i * 3];
+        const y = lm[i * 3 + 1];
+        if (!(std.math.isFinite(x) and std.math.isFinite(y))) continue;
+        min_x = @min(min_x, x);
+        max_x = @max(max_x, x);
+        min_y = @min(min_y, y);
+        max_y = @max(max_y, y);
+    }
+    if (!(max_x > min_x and max_y > min_y)) {
+        obs.faces = 0;
+        return;
+    }
+    const side = @max(max_x - min_x, max_y - min_y);
+    run.box_cx = (min_x + max_x) * 0.5;
+    run.box_cy = (min_y + max_y) * 0.5;
+    run.box_side = side;
+    const short: f32 = @floatFromInt(@min(width, height));
+    obs.face_fraction = if (short > 0) side / short else 0;
+
+    const nose = face.regionPoint(lm, .nose_tip);
+    const left_ear = face.regionPoint(lm, .left_ear);
+    const right_ear = face.regionPoint(lm, .right_ear);
+    const forehead = face.regionPoint(lm, .forehead);
+    const chin = face.regionPoint(lm, .chin);
+    const ear_mid = (left_ear[0] + right_ear[0]) * 0.5;
+    const ear_half = @abs(right_ear[0] - left_ear[0]) * 0.5;
+    obs.yaw = if (ear_half > 1) std.math.clamp((nose[0] - ear_mid) / ear_half, -1, 1) else 0;
+    const face_mid = (forehead[1] + chin[1]) * 0.5;
+    const face_half = @abs(chin[1] - forehead[1]) * 0.5;
+    obs.pitch = if (face_half > 1) std.math.clamp((nose[1] - face_mid) / face_half, -1, 1) else 0;
+    if (!std.math.isFinite(obs.yaw)) obs.yaw = 0;
+    if (!std.math.isFinite(obs.pitch)) obs.pitch = 0;
+
+    const bs = &result.blendshapes;
+    obs.blink = @max(finiteBlend(bs[bs_blink_left]), finiteBlend(bs[bs_blink_right]));
+    obs.smile = @max(finiteBlend(bs[bs_smile_left]), finiteBlend(bs[bs_smile_right]));
+
+    if (run.have_last) {
+        var moved: f32 = 0;
+        for (0..face.landmark_count) |i| {
+            const dx = lm[i * 3] - run.last_landmarks[i * 3];
+            const dy = lm[i * 3 + 1] - run.last_landmarks[i * 3 + 1];
+            if (std.math.isFinite(dx) and std.math.isFinite(dy)) moved += @abs(dx) + @abs(dy);
+        }
+        const per_point = moved / @as(f32, @floatFromInt(face.landmark_count));
+        obs.motion = if (side > 0) per_point / side else 0;
+    }
+    run.last_landmarks = lm.*;
+    run.have_last = true;
+}
+
+/// Exposure and sharpness of the face, from a luma grid sampled over its box.
+fn assuranceLuma(run: *AssuranceRun, y_plane: [*]const u8, y_stride: u32, width: u32, height: u32, obs: *assurance_mod.Observation) void {
+    const g = assurance_grid;
+    const w: f32 = @floatFromInt(width);
+    const h: f32 = @floatFromInt(height);
+    const half = run.box_side * 0.5;
+    const x0 = std.math.clamp(run.box_cx - half, 0, w - 1);
+    const x1 = std.math.clamp(run.box_cx + half, 0, w - 1);
+    const y0 = std.math.clamp(run.box_cy - half, 0, h - 1);
+    const y1 = std.math.clamp(run.box_cy + half, 0, h - 1);
+    var sum: u64 = 0;
+    var clipped: u32 = 0;
+    for (0..g) |gy| {
+        const fy = y0 + (y1 - y0) * (@as(f32, @floatFromInt(gy)) + 0.5) / @as(f32, @floatFromInt(g));
+        const py: usize = @intFromFloat(std.math.clamp(fy, 0, h - 1));
+        for (0..g) |gx| {
+            const fx = x0 + (x1 - x0) * (@as(f32, @floatFromInt(gx)) + 0.5) / @as(f32, @floatFromInt(g));
+            const px: usize = @intFromFloat(std.math.clamp(fx, 0, w - 1));
+            const v = y_plane[py * y_stride + px];
+            run.luma_grid[gy * g + gx] = v;
+            sum += v;
+            if (v >= 250) clipped += 1;
+        }
+    }
+    const cells: f32 = @floatFromInt(g * g);
+    obs.luma = @as(f32, @floatFromInt(sum)) / (cells * 255.0);
+    obs.clipped = @as(f32, @floatFromInt(clipped)) / cells;
+    const sharp = medialib.sharpness(&run.luma_grid, g, g);
+    obs.sharpness = @floatCast(sharp / (sharp + 300.0));
+}
+
+fn assuranceReadModels(run: *AssuranceRun, obs: *assurance_mod.Observation) void {
+    if (run.age) |w| {
+        const serial = ml_infer.publishSerial(w);
+        if (serial != run.age_serial) {
+            run.age_serial = serial;
+            obs.age = assuranceReadModel(w, &run.age_binding);
+        }
+    }
+    if (run.live) |w| {
+        const serial = ml_infer.publishSerial(w);
+        if (serial != run.live_serial) {
+            run.live_serial = serial;
+            obs.live = assuranceReadModel(w, &run.live_binding);
+        }
+    }
+}
+
+/// Feeds a tracked frame to the run: the face's geometry, the luma over its
+/// box, the face region to the attached models, and their newest answers.
+fn assuranceObserve(s: *Session, d: *const FrameDesc, conversion: math.color.Conversion, y_plane: [*]const u8, y_stride: u32, uv_plane: [*]const u8, uv_stride: u32) void {
+    const run = s.assurance orelse return;
+    if (run.run.done()) return;
+    var result: face.Result = undefined;
+    var obs: assurance_mod.Observation = .{ .faces = assuranceFace(s, &result) };
+    if (obs.faces == 1) {
+        assuranceGeometry(run, &result, d.width, d.height, &obs);
+        if (obs.faces == 1) {
+            assuranceLuma(run, y_plane, y_stride, d.width, d.height, &obs);
+            const region: ml_infer.Region = .{ .center_x = run.box_cx, .center_y = run.box_cy, .side = run.box_side * 1.25, .rotation = 0 };
+            if (run.age) |w| ml_infer.submitNv12Region(w, d.width, d.height, d.timestamp_us, conversion, y_plane, y_stride, uv_plane, uv_stride, region);
+            if (run.live) |w| ml_infer.submitNv12Region(w, d.width, d.height, d.timestamp_us, conversion, y_plane, y_stride, uv_plane, uv_stride, region);
+        }
+    }
+    assuranceReadModels(run, &obs);
+    run.run.step(obs);
+}
+
+/// The host-submitted face path carries no pixels, so the picture's own
+/// exposure and focus are the host's to judge and read here as acceptable;
+/// the geometry, motion and challenges are judged the same as the tracked path.
+fn assuranceObserveSubmitted(s: *Session) void {
+    const run = s.assurance orelse return;
+    if (run.run.done() or s.face_tracking != null) return;
+    var result: face.Result = undefined;
+    var obs: assurance_mod.Observation = .{ .faces = assuranceFace(s, &result), .sharpness = 1, .luma = 0.5, .clipped = 0 };
+    if (obs.faces == 1) assuranceGeometry(run, &result, frameWidthOfOr(s, 1280), frameHeightOfOr(s, 720), &obs);
+    assuranceReadModels(run, &obs);
+    run.run.step(obs);
+}
+
+fn frameWidthOfOr(s: *Session, fallback: u32) u32 {
+    const w = frameWidthOf(s);
+    return if (w > 0) @intFromFloat(@min(w, 65535)) else fallback;
+}
+
+fn frameHeightOfOr(s: *Session, fallback: u32) u32 {
+    if (s.current) |current| return current.desc.height;
+    return fallback;
+}
+
+fn assuranceEnd(s: *Session) void {
+    if (s.assurance) |run| run.deinit(s.engine.gpa);
+    s.assurance = null;
+}
+
+/// Starts an age-assurance run on the session's tracked face. Thresholds are
+/// ages in years, challenges are asked for in order, and a run already in
+/// progress is replaced, models included.
+pub export fn goss_session_assurance_begin(session: ?*Session, config: ?*const AssuranceConfig) Status {
+    const s = session orelse return .invalid_argument;
+    const c = config orelse return .invalid_argument;
+    if (c.threshold_count > assurance_mod.max_thresholds or c.challenge_count > assurance_mod.max_challenges) return .invalid_argument;
+    for (c.thresholds[0..c.threshold_count]) |years| {
+        if (!(years >= 0 and years <= 150)) return .invalid_argument;
+    }
+    for (c.challenges[0..c.challenge_count]) |which| {
+        if (which > @backingInt(assurance_mod.Challenge.nod)) return .invalid_argument;
+    }
+    if (!(c.margin_years >= 0 and c.margin_years <= 100)) return .invalid_argument;
+    if (!(c.min_face_fraction >= 0 and c.min_face_fraction <= 1)) return .invalid_argument;
+    if (!(c.min_sharpness >= 0 and c.min_sharpness <= 1)) return .invalid_argument;
+    if (!(c.spoof_floor >= 0 and c.spoof_floor <= 1)) return .invalid_argument;
+    if (c.window == 0 or c.challenge_frames == 0 or c.still_frames == 0) return .invalid_argument;
+    if (c.challenge_frames > 100_000 or c.still_frames > 100_000) return .invalid_argument;
+
+    var cfg: assurance_mod.Config = .{
+        .threshold_count = c.threshold_count,
+        .challenge_count = c.challenge_count,
+        .margin_years = c.margin_years,
+        .window = c.window,
+        .min_face_fraction = c.min_face_fraction,
+        .min_sharpness = c.min_sharpness,
+        .challenge_frames = c.challenge_frames,
+        .still_frames = c.still_frames,
+        .spoof_floor = c.spoof_floor,
+    };
+    for (0..c.threshold_count) |i| cfg.thresholds[i] = c.thresholds[i];
+    for (0..c.challenge_count) |i| cfg.challenges[i] = @fromBackingInt(@intCast(c.challenges[i]));
+    const run = s.engine.gpa.create(AssuranceRun) catch return .out_of_memory;
+    run.* = .{ .run = assurance_mod.Assurance.begin(cfg) };
+    assuranceEnd(s);
+    s.assurance = run;
+    return .ok;
+}
+
+/// Attaches a model to the run: kind 0 estimates age from the face, kind 1
+/// scores liveness. The bytes are TFLite or ONNX and load under the same
+/// bounds an authored lens model gets; the binding says how to read them.
+pub export fn goss_session_assurance_attach_model(session: ?*Session, kind: u32, model_bytes: ?[*]const u8, model_len: usize, binding: ?*const AssuranceModel) Status {
+    const s = session orelse return .invalid_argument;
+    if (!s.scope.allowsVerb(.load_model)) return .out_of_scope;
+    const run = s.assurance orelse return .invalid_argument;
+    const src = model_bytes orelse return .invalid_argument;
+    const want = binding orelse return .invalid_argument;
+    if (model_len == 0 or kind > 1) return .invalid_argument;
+    if (!ml_infer.supported) return .unsupported;
+    if (!assuranceBindingValid(want)) return .invalid_argument;
+    const norm: ml_infer.Norm = .{
+        .range = switch (want.input_range) {
+            1 => .symmetric,
+            2 => .byte,
+            else => .unit,
+        },
+        .mean = want.input_mean,
+        .std_dev = want.input_std,
+        .bgr = want.bgr != 0,
+    };
+    const worker = ml_infer.create(s.engine.gpa, src[0..model_len], .{}, want.threads, norm, null, 0, 0, false) catch return .invalid_argument;
+    const digest = std.hash.Fnv1a_64.hash(src[0..model_len]);
+    if (kind == 0) {
+        if (run.age) |old| ml_infer.destroy(old);
+        run.age = worker;
+        run.age_binding = want.*;
+        run.age_digest = digest;
+        run.age_serial = 0;
+        run.run.error_years = want.error_years;
+    } else {
+        if (run.live) |old| ml_infer.destroy(old);
+        run.live = worker;
+        run.live_binding = want.*;
+        run.live_digest = digest;
+        run.live_serial = 0;
+    }
+    return .ok;
+}
+
+/// Where the run stands now, for the host to prompt the person from.
+pub export fn goss_session_assurance_state(session: ?*Session, out_state: ?*AssuranceState) Status {
+    const s = session orelse return .invalid_argument;
+    const out = out_state orelse return .invalid_argument;
+    const run = s.assurance orelse return .invalid_argument;
+    const a = &run.run;
+    out.* = .{
+        .phase = @backingInt(a.phase),
+        .challenge = @backingInt(a.currentChallenge()),
+        .challenge_index = a.challenge_index,
+        .quality = a.quality,
+        .frames = a.frames,
+        .face_frames = a.face_frames,
+        .estimate_count = a.estimate_count,
+        .liveness = @backingInt(a.liveness),
+        .reason = @backingInt(a.reason),
+    };
+    return .ok;
+}
+
+/// What the run has concluded so far; final once the state's phase is done.
+pub export fn goss_session_assurance_result(session: ?*Session, out_result: ?*AssuranceResult) Status {
+    const s = session orelse return .invalid_argument;
+    const out = out_result orelse return .invalid_argument;
+    const run = s.assurance orelse return .invalid_argument;
+    const a = &run.run;
+    out.* = .{
+        .threshold_count = a.config.threshold_count,
+        .margin_years = a.margin(),
+        .liveness = @backingInt(a.liveness),
+        .reason = @backingInt(a.reason),
+        .quality = a.quality,
+        .frames = a.frames,
+        .face_frames = a.face_frames,
+        .estimate_count = a.estimate_count,
+        .age_model_digest = run.age_digest,
+        .live_model_digest = run.live_digest,
+    };
+    if (a.estimate()) |years| {
+        out.has_estimate = 1;
+        out.estimate_years = years;
+    }
+    for (0..a.config.threshold_count) |i| {
+        out.thresholds[i] = a.config.thresholds[i];
+        out.outcomes[i] = @backingInt(a.outcome(a.config.thresholds[i]));
+    }
+    return .ok;
+}
+
+/// Ends the run and frees everything it held, models included; the only
+/// record left is whatever the host already read out.
+pub export fn goss_session_assurance_end(session: ?*Session) Status {
+    const s = session orelse return .invalid_argument;
+    assuranceEnd(s);
+    return .ok;
+}
+
+/// The binding for the age model this engine pins, so a host attaches the
+/// shipped model without retyping how it is read.
+pub export fn goss_assurance_age_binding(out_binding: ?*AssuranceModel) Status {
+    const out = out_binding orelse return .invalid_argument;
+    out.* = assurance_age_binding;
     return .ok;
 }
 
@@ -17254,6 +17777,7 @@ fn createMlLoaders(session: *Session, gpa: std.mem.Allocator, bundle_path: []con
             },
             .mean = ml.input_mean,
             .std_dev = ml.input_std,
+            .bgr = ml.input_bgr,
         };
         // A two-input model reads a second plane. A temporal model takes the
         // previous frame; a reference model conditions on a bundled image,

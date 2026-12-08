@@ -1,0 +1,395 @@
+//! Age assurance over a tracked face: a quality gate, a liveness challenge the
+//! person answers with their own face, an age estimate read from a model, and
+//! an outcome per age threshold with the model's error honoured. Nothing here
+//! keeps a picture; it keeps numbers about one, and only until it is ended.
+
+const std = @import("std");
+
+pub const max_thresholds = 4;
+pub const max_challenges = 4;
+/// Estimates kept for the median; a wider window a host asks for is clamped.
+pub const max_window = 32;
+
+pub const Outcome = enum(u32) { inconclusive = 0, pass = 1, fail = 2 };
+
+/// What the person is asked to do. A challenge is met by a movement a replayed
+/// picture cannot make and a printed one cannot time.
+pub const Challenge = enum(u32) { none = 0, blink = 1, turn_left = 2, turn_right = 3, smile = 4, nod = 5 };
+
+pub const Phase = enum(u32) { idle = 0, quality = 1, challenge = 2, estimating = 3, done = 4 };
+
+pub const LivenessReason = enum(u32) {
+    none = 0,
+    challenges_met = 1,
+    still_picture = 2,
+    timed_out = 3,
+    spoof_score = 4,
+    face_lost = 5,
+    not_asked = 6,
+};
+
+pub const quality_no_face: u32 = 1 << 0;
+pub const quality_many_faces: u32 = 1 << 1;
+pub const quality_too_small: u32 = 1 << 2;
+pub const quality_too_blurry: u32 = 1 << 3;
+pub const quality_too_dark: u32 = 1 << 4;
+pub const quality_too_bright: u32 = 1 << 5;
+pub const quality_turned_away: u32 = 1 << 6;
+
+pub const Config = struct {
+    thresholds: [max_thresholds]f32 = @splat(0),
+    threshold_count: u32 = 0,
+    challenges: [max_challenges]Challenge = @splat(.none),
+    challenge_count: u32 = 0,
+    /// Years either side of the estimate that an outcome must clear. Zero
+    /// takes the attached model's own stated error.
+    margin_years: f32 = 0,
+    /// Estimates to take the median over before the run is done.
+    window: u32 = 8,
+    /// The face's side as a fraction of the frame's shorter side.
+    min_face_fraction: f32 = 0.12,
+    min_sharpness: f32 = 0.15,
+    /// Frames allowed for each challenge, and for the estimate afterwards.
+    challenge_frames: u32 = 150,
+    /// Frames of a face that never moves before it is read as a picture.
+    still_frames: u32 = 90,
+    /// A passive live score below this marks a presentation attack.
+    spoof_floor: f32 = 0.5,
+};
+
+/// One tracked frame reduced to the numbers the run needs.
+pub const Observation = struct {
+    faces: u32 = 0,
+    face_fraction: f32 = 0,
+    sharpness: f32 = 0,
+    luma: f32 = 0,
+    clipped: f32 = 0,
+    /// Positive when the nose moves toward the picture's right; pitch
+    /// positive when the chin drops.
+    yaw: f32 = 0,
+    pitch: f32 = 0,
+    blink: f32 = 0,
+    smile: f32 = 0,
+    /// Landmark displacement since the last face, as a fraction of the face side.
+    motion: f32 = 0,
+    /// A fresh estimate from the age model, in years.
+    age: ?f32 = null,
+    /// A fresh passive liveness score, one for live.
+    live: ?f32 = null,
+};
+
+fn finiteOr(v: f32, fallback: f32) f32 {
+    return if (std.math.isFinite(v)) v else fallback;
+}
+
+pub const Assurance = struct {
+    config: Config,
+    phase: Phase = .idle,
+    frames: u32 = 0,
+    face_frames: u32 = 0,
+    quality: u32 = quality_no_face,
+    quality_streak: u32 = 0,
+    challenge_index: u32 = 0,
+    challenge_stage: u32 = 0,
+    /// The head's resting angle when a turn or nod began, so the movement is
+    /// judged against the person's own rest rather than a fixed zero.
+    challenge_rest: f32 = 0,
+    phase_frames: u32 = 0,
+    lost_frames: u32 = 0,
+    still_run: u32 = 0,
+    liveness: Outcome = .inconclusive,
+    reason: LivenessReason = .none,
+    estimates: [max_window]f32 = @splat(0),
+    estimate_count: u32 = 0,
+    live_scores: u32 = 0,
+    live_low: u32 = 0,
+    /// The attached age model's stated error, the margin when none is configured.
+    error_years: f32 = 0,
+
+    pub fn begin(config_in: Config) Assurance {
+        var config = config_in;
+        config.window = @max(1, @min(config.window, max_window));
+        config.threshold_count = @min(config.threshold_count, max_thresholds);
+        config.challenge_count = @min(config.challenge_count, max_challenges);
+        config.margin_years = @max(0, finiteOr(config.margin_years, 0));
+        config.min_face_fraction = std.math.clamp(finiteOr(config.min_face_fraction, 0.12), 0, 1);
+        config.min_sharpness = std.math.clamp(finiteOr(config.min_sharpness, 0.15), 0, 1);
+        config.spoof_floor = std.math.clamp(finiteOr(config.spoof_floor, 0.5), 0, 1);
+        config.challenge_frames = @max(1, config.challenge_frames);
+        config.still_frames = @max(1, config.still_frames);
+        for (&config.thresholds) |*years| years.* = @max(0, finiteOr(years.*, 0));
+        return .{ .config = config, .phase = .quality };
+    }
+
+    fn qualityOf(a: *const Assurance, obs: Observation) u32 {
+        if (obs.faces == 0) return quality_no_face;
+        if (obs.faces > 1) return quality_many_faces;
+        var flags: u32 = 0;
+        if (!(obs.face_fraction >= a.config.min_face_fraction)) flags |= quality_too_small;
+        if (!(obs.sharpness >= a.config.min_sharpness)) flags |= quality_too_blurry;
+        if (!(obs.luma >= 0.2)) flags |= quality_too_dark;
+        if (!(obs.luma <= 0.85) or !(obs.clipped <= 0.25)) flags |= quality_too_bright;
+        if (!(@abs(obs.yaw) <= 0.5) or !(@abs(obs.pitch) <= 0.5)) flags |= quality_turned_away;
+        return flags;
+    }
+
+    /// Whether the current challenge is met by this frame, advancing its stages.
+    fn advanceChallenge(a: *Assurance, obs: Observation) bool {
+        const which = a.config.challenges[a.challenge_index];
+        const stage = a.challenge_stage;
+        switch (which) {
+            .none => return true,
+            .blink => {
+                if (stage == 0 and obs.blink < 0.3) a.challenge_stage = 1;
+                if (stage == 1 and obs.blink > 0.6) a.challenge_stage = 2;
+                if (stage == 2 and obs.blink < 0.3) return true;
+            },
+            .turn_left, .turn_right => {
+                if (stage == 0) {
+                    a.challenge_rest = obs.yaw;
+                    a.challenge_stage = 1;
+                    return false;
+                }
+                const moved = obs.yaw - a.challenge_rest;
+                const away = if (which == .turn_left) moved < -0.3 else moved > 0.3;
+                if (stage == 1 and away) a.challenge_stage = 2;
+                if (stage == 2 and @abs(moved) < 0.1) return true;
+            },
+            .smile => {
+                if (stage == 0 and obs.smile < 0.3) a.challenge_stage = 1;
+                if (stage == 1 and obs.smile > 0.5) return true;
+            },
+            .nod => {
+                if (stage == 0) {
+                    a.challenge_rest = obs.pitch;
+                    a.challenge_stage = 1;
+                    return false;
+                }
+                const moved = obs.pitch - a.challenge_rest;
+                if (stage == 1 and moved > 0.25) a.challenge_stage = 2;
+                if (stage == 2 and @abs(moved) < 0.1) return true;
+            },
+        }
+        return false;
+    }
+
+    fn finish(a: *Assurance, liveness: Outcome, reason: LivenessReason) void {
+        a.liveness = liveness;
+        a.reason = reason;
+        a.phase = .done;
+    }
+
+    fn keepEstimate(a: *Assurance, years: f32) void {
+        if (!std.math.isFinite(years) or a.estimate_count >= a.config.window) return;
+        a.estimates[a.estimate_count] = std.math.clamp(years, 0, 120);
+        a.estimate_count += 1;
+    }
+
+    pub fn step(a: *Assurance, obs: Observation) void {
+        if (a.phase == .done or a.phase == .idle) return;
+        a.frames +|= 1;
+        a.phase_frames +|= 1;
+        a.quality = a.qualityOf(obs);
+        const good = a.quality == 0;
+        if (obs.faces == 1) {
+            a.face_frames +|= 1;
+            if (obs.motion > 0.004) a.still_run = 0 else a.still_run +|= 1;
+        }
+        if (obs.live) |score| {
+            a.live_scores +|= 1;
+            if (!(score >= a.config.spoof_floor)) a.live_low +|= 1;
+        }
+        // An estimate is worth keeping on any good frame, so the challenge
+        // frames also feed the median and the person waits less.
+        if (good) {
+            if (obs.age) |years| a.keepEstimate(years);
+        }
+        // A face that never moves across the whole window is a picture, whatever
+        // the model thinks of it. Only a run that asked for liveness judges it.
+        if (a.config.challenge_count > 0 and a.still_run >= a.config.still_frames) {
+            a.finish(.fail, .still_picture);
+            return;
+        }
+        switch (a.phase) {
+            .quality => {
+                if (good) {
+                    a.quality_streak += 1;
+                    if (a.quality_streak >= 3) {
+                        a.phase_frames = 0;
+                        a.phase = if (a.config.challenge_count > 0) .challenge else .estimating;
+                    }
+                } else a.quality_streak = 0;
+            },
+            .challenge => {
+                if (obs.faces != 1) {
+                    a.lost_frames +|= 1;
+                    if (a.lost_frames >= a.config.challenge_frames) {
+                        a.finish(.fail, .face_lost);
+                        return;
+                    }
+                } else {
+                    a.lost_frames = 0;
+                    if (a.advanceChallenge(obs)) {
+                        a.challenge_index += 1;
+                        a.challenge_stage = 0;
+                        a.phase_frames = 0;
+                        if (a.challenge_index >= a.config.challenge_count) {
+                            a.phase = .estimating;
+                            if (a.estimate_count >= a.config.window) a.settle();
+                        }
+                        return;
+                    }
+                }
+                if (a.phase_frames >= a.config.challenge_frames) a.finish(.inconclusive, .timed_out);
+            },
+            .estimating => {
+                if (a.estimate_count >= a.config.window or a.phase_frames >= a.config.challenge_frames) a.settle();
+            },
+            .idle, .done => {},
+        }
+    }
+
+    /// Closes a run whose challenges are all met: the passive score has the
+    /// last word, then the challenges themselves.
+    fn settle(a: *Assurance) void {
+        if (a.config.challenge_count == 0) {
+            if (a.live_scores > 0 and a.live_low * 2 > a.live_scores) return a.finish(.fail, .spoof_score);
+            return a.finish(.inconclusive, .not_asked);
+        }
+        if (a.live_scores > 0 and a.live_low * 2 > a.live_scores) return a.finish(.fail, .spoof_score);
+        a.finish(.pass, .challenges_met);
+    }
+
+    pub fn done(a: *const Assurance) bool {
+        return a.phase == .done;
+    }
+
+    /// The challenge the person should be asked for now, none outside that phase.
+    pub fn currentChallenge(a: *const Assurance) Challenge {
+        if (a.phase != .challenge or a.challenge_index >= a.config.challenge_count) return .none;
+        return a.config.challenges[a.challenge_index];
+    }
+
+    /// The median of the estimates taken, or null before the first.
+    pub fn estimate(a: *const Assurance) ?f32 {
+        const n: usize = a.estimate_count;
+        if (n == 0) return null;
+        var sorted: [max_window]f32 = a.estimates;
+        std.mem.sort(f32, sorted[0..n], {}, std.sort.asc(f32));
+        if (n % 2 == 1) return sorted[n / 2];
+        return (sorted[n / 2 - 1] + sorted[n / 2]) * 0.5;
+    }
+
+    /// Years either side of the estimate an outcome must clear: the configured
+    /// margin, else the model's own error, and never under a year.
+    pub fn margin(a: *const Assurance) f32 {
+        if (a.config.margin_years > 0) return a.config.margin_years;
+        return @max(1, finiteOr(a.error_years, 1));
+    }
+
+    pub fn outcome(a: *const Assurance, threshold: f32) Outcome {
+        const years = a.estimate() orelse return .inconclusive;
+        const m = a.margin();
+        if (years - m >= threshold) return .pass;
+        if (years + m < threshold) return .fail;
+        return .inconclusive;
+    }
+};
+
+const t = std.testing;
+
+fn goodFace(age: ?f32) Observation {
+    return .{ .faces = 1, .face_fraction = 0.3, .sharpness = 0.5, .luma = 0.5, .clipped = 0, .motion = 0.01, .age = age };
+}
+
+test "a run waits at the quality gate until a face is usable, then estimates" {
+    var a = Assurance.begin(.{ .thresholds = .{ 16, 18, 0, 0 }, .threshold_count = 2, .window = 4 });
+    try t.expectEqual(Phase.quality, a.phase);
+    a.step(.{ .faces = 0 });
+    try t.expect(a.quality & quality_no_face != 0);
+    a.step(.{ .faces = 1, .face_fraction = 0.05, .sharpness = 0.5, .luma = 0.5 });
+    try t.expect(a.quality & quality_too_small != 0);
+    a.step(.{ .faces = 1, .face_fraction = 0.3, .sharpness = 0.01, .luma = 0.5 });
+    try t.expect(a.quality & quality_too_blurry != 0);
+    try t.expectEqual(Phase.quality, a.phase);
+    for (0..3) |_| a.step(goodFace(null));
+    try t.expectEqual(Phase.estimating, a.phase);
+    for ([_]f32{ 23, 25, 24, 60 }) |years| a.step(goodFace(years));
+    try t.expect(a.done());
+    // The median shrugs off the one wild estimate.
+    try t.expectApproxEqAbs(@as(f32, 24.5), a.estimate().?, 0.01);
+    a.error_years = 4;
+    try t.expectEqual(Outcome.pass, a.outcome(16));
+    try t.expectEqual(Outcome.pass, a.outcome(18));
+    try t.expectEqual(Outcome.inconclusive, a.outcome(22));
+    try t.expectEqual(Outcome.fail, a.outcome(40));
+    // Liveness was never asked for, and says so rather than passing.
+    try t.expectEqual(Outcome.inconclusive, a.liveness);
+    try t.expectEqual(LivenessReason.not_asked, a.reason);
+}
+
+test "a blink and a turn answer the challenges, and a timed out one is inconclusive" {
+    var a = Assurance.begin(.{ .challenges = .{ .blink, .turn_left, .none, .none }, .challenge_count = 2, .window = 2, .challenge_frames = 20 });
+    for (0..3) |_| a.step(goodFace(30));
+    try t.expectEqual(Phase.challenge, a.phase);
+    try t.expectEqual(Challenge.blink, a.currentChallenge());
+    var open = goodFace(30);
+    open.blink = 0.1;
+    var shut = goodFace(30);
+    shut.blink = 0.9;
+    a.step(open);
+    a.step(shut);
+    a.step(open);
+    try t.expectEqual(Challenge.turn_left, a.currentChallenge());
+    // The turn is judged from where the head rested, not from zero.
+    var rest = goodFace(30);
+    rest.yaw = 0.2;
+    var turned = goodFace(30);
+    turned.yaw = -0.3;
+    a.step(rest);
+    a.step(turned);
+    a.step(rest);
+    try t.expect(a.done());
+    try t.expectEqual(Outcome.pass, a.liveness);
+    try t.expectEqual(LivenessReason.challenges_met, a.reason);
+
+    var b = Assurance.begin(.{ .challenges = .{ .smile, .none, .none, .none }, .challenge_count = 1, .challenge_frames = 5 });
+    for (0..3) |_| b.step(goodFace(null));
+    for (0..6) |_| b.step(goodFace(null));
+    try t.expect(b.done());
+    try t.expectEqual(Outcome.inconclusive, b.liveness);
+    try t.expectEqual(LivenessReason.timed_out, b.reason);
+}
+
+test "a face that never moves is a picture, and a low passive score is a spoof" {
+    var a = Assurance.begin(.{ .challenges = .{ .blink, .none, .none, .none }, .challenge_count = 1, .still_frames = 10, .challenge_frames = 100 });
+    var frozen = goodFace(null);
+    frozen.motion = 0;
+    for (0..12) |_| a.step(frozen);
+    try t.expect(a.done());
+    try t.expectEqual(Outcome.fail, a.liveness);
+    try t.expectEqual(LivenessReason.still_picture, a.reason);
+
+    var b = Assurance.begin(.{ .challenges = .{ .smile, .none, .none, .none }, .challenge_count = 1, .window = 1 });
+    var flat = goodFace(30);
+    flat.live = 0.1;
+    for (0..4) |_| b.step(flat);
+    var grin = flat;
+    grin.smile = 0.9;
+    b.step(grin);
+    try t.expect(b.done());
+    try t.expectEqual(Outcome.fail, b.liveness);
+    try t.expectEqual(LivenessReason.spoof_score, b.reason);
+}
+
+test "the configuration is clamped and a hostile number cannot reach a cast" {
+    var a = Assurance.begin(.{ .window = 1000, .margin_years = std.math.nan(f32), .thresholds = .{ std.math.inf(f32), -3, 0, 0 }, .threshold_count = 9 });
+    try t.expectEqual(@as(u32, max_window), a.config.window);
+    try t.expectEqual(@as(u32, max_thresholds), a.config.threshold_count);
+    try t.expectEqual(@as(f32, 0), a.config.margin_years);
+    try t.expectEqual(@as(f32, 0), a.config.thresholds[1]);
+    for (0..3) |_| a.step(goodFace(null));
+    a.step(goodFace(std.math.nan(f32)));
+    try t.expectEqual(@as(u32, 0), a.estimate_count);
+    try t.expectEqual(Outcome.inconclusive, a.outcome(16));
+}

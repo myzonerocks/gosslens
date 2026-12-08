@@ -33,7 +33,7 @@ extern "C" {
 #endif
 
 #define GOSS_ABI_MAJOR 0u
-#define GOSS_ABI_MINOR 318u
+#define GOSS_ABI_MINOR 373u
 #define GOSS_ABI_VERSION ((GOSS_ABI_MAJOR << 16) | GOSS_ABI_MINOR)
 
 /* Any-thread. Compare the high 16 bits against GOSS_ABI_MAJOR. */
@@ -1244,6 +1244,163 @@ goss_status goss_engine_autocut_attach_model(goss_engine *engine, uint32_t autoc
  * triggers on the lens timer "reel", which the host resets at playback, ramp
  * each cut in at its own time. Reports the full length; size a buffer and ask. */
 goss_status goss_engine_autocut_to_lens(goss_engine *engine, uint32_t autocut, const uint8_t *source_prefix, size_t prefix_len, uint8_t *out, size_t capacity, size_t *out_len);
+
+/* Age assurance: a run over the session's tracked face that gates on picture
+ * quality, asks the person for movements a replayed picture cannot make,
+ * estimates age through a model, and answers pass, inconclusive or fail per
+ * age threshold with the model's error honoured. Nothing about the face is
+ * kept past the run; a host reads numbers out and ends it. */
+typedef enum goss_assurance_outcome {
+    GOSS_ASSURANCE_INCONCLUSIVE = 0,
+    GOSS_ASSURANCE_PASS = 1,
+    GOSS_ASSURANCE_FAIL = 2
+} goss_assurance_outcome;
+
+typedef enum goss_assurance_challenge {
+    GOSS_ASSURANCE_CHALLENGE_NONE = 0,
+    GOSS_ASSURANCE_CHALLENGE_BLINK = 1,
+    GOSS_ASSURANCE_CHALLENGE_TURN_LEFT = 2,
+    GOSS_ASSURANCE_CHALLENGE_TURN_RIGHT = 3,
+    GOSS_ASSURANCE_CHALLENGE_SMILE = 4,
+    GOSS_ASSURANCE_CHALLENGE_NOD = 5
+} goss_assurance_challenge;
+
+typedef enum goss_assurance_phase {
+    GOSS_ASSURANCE_PHASE_IDLE = 0,
+    GOSS_ASSURANCE_PHASE_QUALITY = 1,
+    GOSS_ASSURANCE_PHASE_CHALLENGE = 2,
+    GOSS_ASSURANCE_PHASE_ESTIMATING = 3,
+    GOSS_ASSURANCE_PHASE_DONE = 4
+} goss_assurance_phase;
+
+/* Why liveness settled the way it did. */
+typedef enum goss_assurance_reason {
+    GOSS_ASSURANCE_REASON_NONE = 0,
+    GOSS_ASSURANCE_REASON_CHALLENGES_MET = 1,
+    GOSS_ASSURANCE_REASON_STILL_PICTURE = 2,
+    GOSS_ASSURANCE_REASON_TIMED_OUT = 3,
+    GOSS_ASSURANCE_REASON_SPOOF_SCORE = 4,
+    GOSS_ASSURANCE_REASON_FACE_LOST = 5,
+    GOSS_ASSURANCE_REASON_NOT_ASKED = 6
+} goss_assurance_reason;
+
+/* Quality flags of the last frame, OR-ed into goss_assurance_state.quality. */
+#define GOSS_ASSURANCE_QUALITY_NO_FACE 1u
+#define GOSS_ASSURANCE_QUALITY_MANY_FACES 2u
+#define GOSS_ASSURANCE_QUALITY_TOO_SMALL 4u
+#define GOSS_ASSURANCE_QUALITY_TOO_BLURRY 8u
+#define GOSS_ASSURANCE_QUALITY_TOO_DARK 16u
+#define GOSS_ASSURANCE_QUALITY_TOO_BRIGHT 32u
+#define GOSS_ASSURANCE_QUALITY_TURNED_AWAY 64u
+
+/* Which model goss_session_assurance_attach_model attaches. */
+#define GOSS_ASSURANCE_MODEL_AGE 0u
+#define GOSS_ASSURANCE_MODEL_LIVENESS 1u
+
+/* How a run is configured. Thresholds are ages in years; challenges are
+ * goss_assurance_challenge values asked for in order. margin_years is how far
+ * either side of the estimate an outcome must clear, zero taking the attached
+ * model's own stated error; window is how many estimates the median takes.
+ * challenge_frames bounds each challenge and the estimate after them,
+ * still_frames is how long a motionless face is tolerated before it reads as
+ * a picture, spoof_floor the passive live score below which it is an attack. */
+typedef struct goss_assurance_config {
+    float thresholds[4];
+    uint32_t threshold_count;
+    uint32_t challenges[4];
+    uint32_t challenge_count;
+    float margin_years;
+    uint32_t window;
+    float min_face_fraction;
+    float min_sharpness;
+    uint32_t challenge_frames;
+    uint32_t still_frames;
+    float spoof_floor;
+} goss_assurance_config;
+
+/* How an attached model's output is read. count entries from index of tensor
+ * are taken; map 0 reads them as they are, 1 through a logistic, 2 as a
+ * softmax. An age model with mode 1 is the expectation over bin_centre;
+ * otherwise entry pick times scale plus offset is the value, years for the
+ * age model and a live score (one is live) for the liveness model. The image
+ * is the face region sampled the way an ml.infer node samples a frame:
+ * input_range 0 gives 0..1, 1 gives -1..1, 2 gives 0..255, bgr hands the
+ * planes over blue first, then input_mean and input_std apply per channel. */
+typedef struct goss_assurance_model {
+    int32_t tensor;
+    int32_t index;
+    int32_t count;
+    int32_t pick;
+    int32_t map;
+    int32_t mode;
+    float scale;
+    float offset;
+    float error_years;
+    float bin_centre[16];
+    uint32_t input_range;
+    uint32_t bgr;
+    int32_t threads;
+    float input_mean[3];
+    float input_std[3];
+} goss_assurance_model;
+
+/* Where a run stands: its phase, the challenge to prompt for now, the quality
+ * flags of the last frame and how far the estimate has come. */
+typedef struct goss_assurance_state {
+    uint32_t phase;
+    uint32_t challenge;
+    uint32_t challenge_index;
+    uint32_t quality;
+    uint32_t frames;
+    uint32_t face_frames;
+    uint32_t estimate_count;
+    uint32_t liveness;
+    uint32_t reason;
+} goss_assurance_state;
+
+/* What a run concluded: an outcome per threshold, the estimate and the margin
+ * it was judged under, liveness with its reason, and digests of the models
+ * that produced it. No picture, no landmark, no embedding. */
+typedef struct goss_assurance_result {
+    uint32_t outcomes[4];
+    float thresholds[4];
+    uint32_t threshold_count;
+    uint32_t has_estimate;
+    float estimate_years;
+    float margin_years;
+    uint32_t liveness;
+    uint32_t reason;
+    uint32_t quality;
+    uint32_t frames;
+    uint32_t face_frames;
+    uint32_t estimate_count;
+    uint64_t age_model_digest;
+    uint64_t live_model_digest;
+} goss_assurance_result;
+
+/* Starts a run on the session's tracked face, replacing one in progress. The
+ * run is fed from every frame the session tracks (goss_session_track_frame)
+ * or every face the host submits (goss_session_submit_faces). */
+goss_status goss_session_assurance_begin(goss_session *session, const goss_assurance_config *config);
+
+/* Attaches a model to the run: GOSS_ASSURANCE_MODEL_AGE estimates age from the
+ * face region, GOSS_ASSURANCE_MODEL_LIVENESS scores it live or not. TFLite or
+ * ONNX by its own bytes, loaded under a lens model's bounds. Needs load_model
+ * in scope. */
+goss_status goss_session_assurance_attach_model(goss_session *session, uint32_t kind, const uint8_t *model_bytes, size_t model_len, const goss_assurance_model *binding);
+
+/* Where the run stands now, for the host to prompt the person from. */
+goss_status goss_session_assurance_state(goss_session *session, goss_assurance_state *out_state);
+
+/* What the run has concluded so far; final once the phase is done. */
+goss_status goss_session_assurance_result(goss_session *session, goss_assurance_result *out_result);
+
+/* Ends the run and frees everything it held, the models included. */
+goss_status goss_session_assurance_end(goss_session *session);
+
+/* The binding for the age model this engine pins, age_googlenet.onnx, so a
+ * host attaches the shipped model without retyping how it is read. */
+goss_status goss_assurance_age_binding(goss_assurance_model *out_binding);
 
 /* Graph thread. Stands the pet tracking worker up from two raw models: the
  * object detector that finds a cat or dog and the animal keypoint model that
