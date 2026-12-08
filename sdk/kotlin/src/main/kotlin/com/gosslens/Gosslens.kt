@@ -6085,13 +6085,10 @@ class GossAutoCut internal constructor(
         return out
     }
 
-    /** Attaches a model that measures what the engine cannot: a learned
-     * aesthetic score, where a subject actually is, a tagger's read of the
-     * feel. It runs on every still added after this and on a clip's sharpest
-     * frame, writing only the hints the binding names. [tensor] and [index]
-     * are indexed by the AUTOCUT_HINT constants; a tensor of -1 leaves that
-     * hint as measured. [map] is 0 to clamp an output and 1 to put it through
-     * a logistic curve, which is what a model emitting logits needs. */
+    /** Attaches a model that measures what the engine cannot; it runs on every
+     * still added after this and on a clip's sharpest frame, writing only the
+     * hints the binding names. [tensor], [index] and [map] are indexed by the
+     * AUTOCUT_HINT constants; -1 leaves a hint as measured, map 1 is logistic. */
     fun attachModel(
         model: ByteBuffer,
         modelLen: Int,

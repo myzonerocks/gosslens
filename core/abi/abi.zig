@@ -14886,11 +14886,10 @@ fn settleClipItems(ac: *AutoCut) void {
     }
 }
 
-/// Attaches a model that measures what the engine cannot: a learned aesthetic
-/// score, where a subject actually is, a tagger's read of the feel. It runs on
-/// every still added after this and on a clip's sharpest frame, writing only
-/// the hints the binding names. The model is untrusted content and loads under
-/// the same bounds an authored lens model does.
+/// Attaches a model that measures what the engine cannot: a learned score,
+/// where a subject is, a tagger's read of the feel. It runs on every still
+/// added after this and on a clip's sharpest frame, writing only the hints the
+/// binding names, and loads under the bounds an authored lens model does.
 pub export fn goss_engine_autocut_attach_model(engine: ?*Engine, autocut: u32, model_bytes: ?[*]const u8, model_len: usize, binding: ?*const AutoCutModel) Status {
     const e = engine orelse return .invalid_argument;
     const ac = autocutAt(e, autocut) orelse return .invalid_argument;
@@ -14916,7 +14915,6 @@ pub export fn goss_engine_autocut_attach_model(engine: ?*Engine, autocut: u32, m
 
     // The runtime maps the model in place, so the bytes have to outlive it.
     const owned = ac.gpa.dupe(u8, src[0..model_len]) catch return .out_of_memory;
-    errdefer ac.gpa.free(owned);
     const norm: ml_infer.Norm = .{
         .range = if (want.input_range == 1) .symmetric else .unit,
         .mean = want.input_mean,

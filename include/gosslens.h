@@ -1233,12 +1233,10 @@ typedef struct goss_autocut_model {
     float input_std[3];
 } goss_autocut_model;
 
-/* Attaches a model that measures what the engine cannot: a learned aesthetic
- * score, where a subject actually is, a tagger's read of the feel. It runs on
- * every still added after this and on a clip's sharpest frame, writing only
- * the hints the binding names. The model is a TFLite or ONNX net chosen by
- * its own bytes and loads under the same bounds an authored lens model does,
- * so a hostile or oversized one is refused rather than reaching the edit. */
+/* Attaches a model that measures what the engine cannot: a learned score,
+ * where a subject is, a tagger's read of the feel. It runs on every still
+ * added after this and on a clip's sharpest frame, writing only the hints the
+ * binding names. TFLite or ONNX by its own bytes, under a lens model's bounds. */
 goss_status goss_engine_autocut_attach_model(goss_engine *engine, uint32_t autocut, const uint8_t *model_bytes, size_t model_len, const goss_autocut_model *binding);
 
 /* Graph thread. Stands the pet tracking worker up from two raw models: the
