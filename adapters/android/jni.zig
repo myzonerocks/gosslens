@@ -1680,6 +1680,48 @@ export fn Java_com_gosslens_Gosslens_nativeFaceRegion(env: *JniEnv, cls: jobject
     return @backingInt(abi.goss_session_face_region(sessionFromHandle(session), @intCast(@max(region, 0)), out));
 }
 
+export fn Java_com_gosslens_Gosslens_nativeAssuranceBegin(env: *JniEnv, cls: jobject, session: i64, config: jobject) i32 {
+    _ = cls;
+    const bytes = getDirectBufferAddress(env, config) orelse return @backingInt(abi.Status.invalid_argument);
+    const cfg: *const abi.AssuranceConfig = @ptrCast(@alignCast(bytes));
+    return @backingInt(abi.goss_session_assurance_begin(sessionFromHandle(session), cfg));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeAssuranceAttachModel(env: *JniEnv, cls: jobject, session: i64, kind: i32, model: jobject, model_len: i32, binding: jobject) i32 {
+    _ = cls;
+    const bytes = getDirectBufferAddress(env, model) orelse return @backingInt(abi.Status.invalid_argument);
+    const bind_bytes = getDirectBufferAddress(env, binding) orelse return @backingInt(abi.Status.invalid_argument);
+    const want: *const abi.AssuranceModel = @ptrCast(@alignCast(bind_bytes));
+    return @backingInt(abi.goss_session_assurance_attach_model(sessionFromHandle(session), @intCast(@max(kind, 0)), bytes, @intCast(@max(model_len, 0)), want));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeAssuranceState(env: *JniEnv, cls: jobject, session: i64, out_buffer: jobject) i32 {
+    _ = cls;
+    const bytes = getDirectBufferAddress(env, out_buffer) orelse return @backingInt(abi.Status.invalid_argument);
+    const out: *abi.AssuranceState = @ptrCast(@alignCast(bytes));
+    return @backingInt(abi.goss_session_assurance_state(sessionFromHandle(session), out));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeAssuranceResult(env: *JniEnv, cls: jobject, session: i64, out_buffer: jobject) i32 {
+    _ = cls;
+    const bytes = getDirectBufferAddress(env, out_buffer) orelse return @backingInt(abi.Status.invalid_argument);
+    const out: *abi.AssuranceResult = @ptrCast(@alignCast(bytes));
+    return @backingInt(abi.goss_session_assurance_result(sessionFromHandle(session), out));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeAssuranceEnd(env: *JniEnv, cls: jobject, session: i64) i32 {
+    _ = env;
+    _ = cls;
+    return @backingInt(abi.goss_session_assurance_end(sessionFromHandle(session)));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeAssuranceAgeBinding(env: *JniEnv, cls: jobject, out_buffer: jobject) i32 {
+    _ = cls;
+    const bytes = getDirectBufferAddress(env, out_buffer) orelse return @backingInt(abi.Status.invalid_argument);
+    const out: *abi.AssuranceModel = @ptrCast(@alignCast(bytes));
+    return @backingInt(abi.goss_assurance_age_binding(out));
+}
+
 export fn Java_com_gosslens_Gosslens_nativeBodyJoint(env: *JniEnv, cls: jobject, session: i64, joint: i32, out_buffer: jobject) i32 {
     _ = cls;
     const bytes = getDirectBufferAddress(env, out_buffer) orelse return @backingInt(abi.Status.invalid_argument);

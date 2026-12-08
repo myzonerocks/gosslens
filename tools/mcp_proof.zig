@@ -91,6 +91,12 @@ const requests = [_][]const u8{
     ,
     \\{"jsonrpc":"2.0","id":38,"method":"tools/call","params":{"name":"enable_tracking","arguments":{"which":"face"}}}
     ,
+    \\{"jsonrpc":"2.0","id":39,"method":"tools/call","params":{"name":"begin_assurance","arguments":{"thresholds":[16,18],"challenges":["blink"],"with_model":true,"window":2}}}
+    ,
+    \\{"jsonrpc":"2.0","id":40,"method":"tools/call","params":{"name":"read_assurance","arguments":{}}}
+    ,
+    \\{"jsonrpc":"2.0","id":41,"method":"tools/call","params":{"name":"end_assurance","arguments":{}}}
+    ,
 };
 
 var failures: usize = 0;
@@ -249,6 +255,10 @@ pub fn main(init: std.process.Init) !u8 {
     check(std.mem.indexOf(u8, text, "score set to 0.75") != null, "set_info writes the key a parameter reads");
     check(std.mem.indexOf(u8, text, "score = ") != null, "read_parameter reads a live parameter off the active lens");
     check(std.mem.indexOf(u8, text, "face tracking on") != null, "enable_tracking stands the face tracker up from the installed model");
+    check(std.mem.indexOf(u8, text, "assurance begun with the age model attached") != null, "begin_assurance starts a run and attaches the pinned age model through the rail");
+    check(std.mem.indexOf(u8, text, "\\\"phase\\\":\\\"quality\\\"") != null, "read_assurance reports the run waiting at its quality gate with no frame fed");
+    check(std.mem.indexOf(u8, text, "\\\"outcome\\\":\\\"inconclusive\\\"") != null, "read_assurance answers inconclusive per threshold before any estimate");
+    check(std.mem.indexOf(u8, text, "assurance ended") != null, "end_assurance frees the run");
     check(std.mem.indexOf(u8, text, "that clip would not open") != null, "open_clip refuses a path that is not a clip, and says which way");
     check(std.mem.indexOf(u8, text, "is declared and not wired") == null, "no declared tool is left unwired");
 

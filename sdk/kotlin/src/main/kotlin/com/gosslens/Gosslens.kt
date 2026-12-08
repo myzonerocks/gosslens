@@ -37,6 +37,94 @@ enum class Interruption(
 }
 
 /** What this build's media backend declares it encodes. */
+/** How an attached assurance model's output is read: [count] entries from
+ * [index] of [tensor], [map] 0 as they are, 1 through a logistic, 2 as a
+ * softmax; an age model with [mode] 1 is the expectation over [binCentre],
+ * otherwise entry [pick] times [scale] plus [offset]. */
+data class GossAssuranceModel(
+    val tensor: Int = 0,
+    val index: Int = 0,
+    val count: Int = 1,
+    val pick: Int = 0,
+    val map: Int = 0,
+    val mode: Int = 0,
+    val scale: Float = 1f,
+    val offset: Float = 0f,
+    val errorYears: Float = 0f,
+    val binCentre: FloatArray = FloatArray(0),
+    val inputRange: Int = 0,
+    val bgr: Boolean = false,
+    val threads: Int = 1,
+    val inputMean: FloatArray = floatArrayOf(0f, 0f, 0f),
+    val inputStd: FloatArray = floatArrayOf(1f, 1f, 1f),
+) {
+    internal fun toBuffer(): ByteBuffer {
+        val out = ByteBuffer.allocateDirect(Gosslens.ASSURANCE_MODEL_BYTES).order(ByteOrder.nativeOrder())
+        out.putInt(tensor).putInt(index).putInt(count).putInt(pick).putInt(map).putInt(mode)
+        out.putFloat(scale).putFloat(offset).putFloat(errorYears)
+        for (i in 0 until 16) out.putFloat(binCentre.getOrElse(i) { 0f })
+        out.putInt(inputRange).putInt(if (bgr) 1 else 0).putInt(threads)
+        for (i in 0 until 3) out.putFloat(inputMean.getOrElse(i) { 0f })
+        for (i in 0 until 3) out.putFloat(inputStd.getOrElse(i) { 1f })
+        out.rewind()
+        return out
+    }
+
+    companion object {
+        internal fun fromBuffer(raw: ByteBuffer): GossAssuranceModel {
+            raw.rewind()
+            val tensor = raw.getInt()
+            val index = raw.getInt()
+            val count = raw.getInt()
+            val pick = raw.getInt()
+            val map = raw.getInt()
+            val mode = raw.getInt()
+            val scale = raw.getFloat()
+            val offset = raw.getFloat()
+            val errorYears = raw.getFloat()
+            val centres = FloatArray(16) { raw.getFloat() }
+            val inputRange = raw.getInt()
+            val bgr = raw.getInt() != 0
+            val threads = raw.getInt()
+            val mean = FloatArray(3) { raw.getFloat() }
+            val std = FloatArray(3) { raw.getFloat() }
+            return GossAssuranceModel(tensor, index, count, pick, map, mode, scale, offset, errorYears, centres, inputRange, bgr, threads, mean, std)
+        }
+    }
+}
+
+/** Where an assurance run stands: its phase, the challenge to prompt for now,
+ * the quality flags of the last frame and how far the estimate has come. */
+data class GossAssuranceState(
+    val phase: Int,
+    val challenge: Int,
+    val challengeIndex: Int,
+    val quality: Int,
+    val frames: Int,
+    val faceFrames: Int,
+    val estimateCount: Int,
+    val liveness: Int,
+    val reason: Int,
+)
+
+/** What an assurance run concluded: an outcome per threshold, the estimate and
+ * the margin it was judged under, liveness with its reason, and the digests of
+ * the models that produced it. */
+data class GossAssuranceResult(
+    val outcomes: IntArray,
+    val thresholds: FloatArray,
+    val estimateYears: Float?,
+    val marginYears: Float,
+    val liveness: Int,
+    val reason: Int,
+    val quality: Int,
+    val frames: Int,
+    val faceFrames: Int,
+    val estimateCount: Int,
+    val ageModelDigest: Long,
+    val liveModelDigest: Long,
+)
+
 data class MediaCapabilities(
     val videoCodecs: Int,
     val audioCodecs: Int,
@@ -1068,6 +1156,24 @@ object Gosslens {
         outBuffer: ByteBuffer,
     ): Int
 
+    internal external fun nativeAssuranceBegin(session: Long, config: ByteBuffer): Int
+
+    internal external fun nativeAssuranceAttachModel(
+        session: Long,
+        kind: Int,
+        model: ByteBuffer,
+        modelLen: Int,
+        binding: ByteBuffer,
+    ): Int
+
+    internal external fun nativeAssuranceState(session: Long, outBuffer: ByteBuffer): Int
+
+    internal external fun nativeAssuranceResult(session: Long, outBuffer: ByteBuffer): Int
+
+    internal external fun nativeAssuranceEnd(session: Long): Int
+
+    internal external fun nativeAssuranceAgeBinding(outBuffer: ByteBuffer): Int
+
     internal external fun nativeBodyJoint(
         session: Long,
         joint: Int,
@@ -1979,6 +2085,40 @@ object Gosslens {
 
     /** The attached-model binding's frozen size, and which hint each slot feeds. */
     const val AUTOCUT_MODEL_BYTES = 116
+    const val ASSURANCE_CONFIG_BYTES = 68
+    const val ASSURANCE_MODEL_BYTES = 136
+    const val ASSURANCE_STATE_BYTES = 36
+    const val ASSURANCE_RESULT_BYTES = 88
+    const val ASSURANCE_INCONCLUSIVE = 0
+    const val ASSURANCE_PASS = 1
+    const val ASSURANCE_FAIL = 2
+    const val ASSURANCE_CHALLENGE_NONE = 0
+    const val ASSURANCE_CHALLENGE_BLINK = 1
+    const val ASSURANCE_CHALLENGE_TURN_LEFT = 2
+    const val ASSURANCE_CHALLENGE_TURN_RIGHT = 3
+    const val ASSURANCE_CHALLENGE_SMILE = 4
+    const val ASSURANCE_CHALLENGE_NOD = 5
+    const val ASSURANCE_PHASE_IDLE = 0
+    const val ASSURANCE_PHASE_QUALITY = 1
+    const val ASSURANCE_PHASE_CHALLENGE = 2
+    const val ASSURANCE_PHASE_ESTIMATING = 3
+    const val ASSURANCE_PHASE_DONE = 4
+    const val ASSURANCE_REASON_NONE = 0
+    const val ASSURANCE_REASON_CHALLENGES_MET = 1
+    const val ASSURANCE_REASON_STILL_PICTURE = 2
+    const val ASSURANCE_REASON_TIMED_OUT = 3
+    const val ASSURANCE_REASON_SPOOF_SCORE = 4
+    const val ASSURANCE_REASON_FACE_LOST = 5
+    const val ASSURANCE_REASON_NOT_ASKED = 6
+    const val ASSURANCE_MODEL_AGE = 0
+    const val ASSURANCE_MODEL_LIVENESS = 1
+    const val ASSURANCE_QUALITY_NO_FACE = 1
+    const val ASSURANCE_QUALITY_MANY_FACES = 2
+    const val ASSURANCE_QUALITY_TOO_SMALL = 4
+    const val ASSURANCE_QUALITY_TOO_BLURRY = 8
+    const val ASSURANCE_QUALITY_TOO_DARK = 16
+    const val ASSURANCE_QUALITY_TOO_BRIGHT = 32
+    const val ASSURANCE_QUALITY_TURNED_AWAY = 64
     const val AUTOCUT_HINT_SCORE = 0
     const val AUTOCUT_HINT_FOCUS_X = 1
     const val AUTOCUT_HINT_FOCUS_Y = 2
@@ -3700,6 +3840,118 @@ class GossSession private constructor(
     ): Boolean = Gosslens.nativeEnableFaceTracking(handle, taskBundle, taskBundle.remaining(), threads) == 0
 
     fun disableFaceTracking() = Gosslens.nativeDisableFaceTracking(handle)
+
+    // Age assurance: a run over the tracked face that gates on quality, asks
+    // for movements a picture cannot make, estimates age through a model and
+    // answers pass, inconclusive or fail per threshold. Nothing about the face
+    // outlives the run.
+
+    /** Starts a run, replacing one in progress; it is fed from every tracked
+     * frame or submitted face. [thresholds] are ages in years, [challenges]
+     * ASSURANCE_CHALLENGE_* values asked for in order, and a zero margin takes
+     * the attached model's own stated error. */
+    fun beginAssurance(
+        thresholds: FloatArray,
+        challenges: IntArray = IntArray(0),
+        marginYears: Float = 0f,
+        window: Int = 8,
+        minFaceFraction: Float = 0.12f,
+        minSharpness: Float = 0.15f,
+        challengeFrames: Int = 150,
+        stillFrames: Int = 90,
+        spoofFloor: Float = 0.5f,
+    ): Boolean {
+        val config = ByteBuffer.allocateDirect(Gosslens.ASSURANCE_CONFIG_BYTES).order(ByteOrder.nativeOrder())
+        val keptThresholds = minOf(thresholds.size, 4)
+        for (i in 0 until 4) config.putFloat(if (i < keptThresholds) thresholds[i] else 0f)
+        config.putInt(keptThresholds)
+        val asked = minOf(challenges.size, 4)
+        for (i in 0 until 4) config.putInt(if (i < asked) challenges[i] else 0)
+        config.putInt(asked)
+        config.putFloat(marginYears)
+        config.putInt(window)
+        config.putFloat(minFaceFraction)
+        config.putFloat(minSharpness)
+        config.putInt(challengeFrames)
+        config.putInt(stillFrames)
+        config.putFloat(spoofFloor)
+        config.rewind()
+        return Gosslens.nativeAssuranceBegin(handle, config) == 0
+    }
+
+    /** Attaches a model to the run, ASSURANCE_MODEL_AGE or ASSURANCE_MODEL_LIVENESS;
+     * TFLite or ONNX by its own bytes. Needs load_model in scope. */
+    fun attachAssuranceModel(kind: Int, model: ByteBuffer, modelLen: Int, binding: GossAssuranceModel): Boolean {
+        val raw = binding.toBuffer()
+        return Gosslens.nativeAssuranceAttachModel(handle, kind, model, modelLen, raw) == 0
+    }
+
+    /** Where the run stands, for prompting the person; null without a run. */
+    fun assuranceState(): GossAssuranceState? {
+        val out = ByteBuffer.allocateDirect(Gosslens.ASSURANCE_STATE_BYTES).order(ByteOrder.nativeOrder())
+        if (Gosslens.nativeAssuranceState(handle, out) != 0) return null
+        out.rewind()
+        return GossAssuranceState(
+            phase = out.getInt(),
+            challenge = out.getInt(),
+            challengeIndex = out.getInt(),
+            quality = out.getInt(),
+            frames = out.getInt(),
+            faceFrames = out.getInt(),
+            estimateCount = out.getInt(),
+            liveness = out.getInt(),
+            reason = out.getInt(),
+        )
+    }
+
+    /** What the run has concluded so far; final once the phase is done. */
+    fun assuranceResult(): GossAssuranceResult? {
+        val out = ByteBuffer.allocateDirect(Gosslens.ASSURANCE_RESULT_BYTES).order(ByteOrder.nativeOrder())
+        if (Gosslens.nativeAssuranceResult(handle, out) != 0) return null
+        out.rewind()
+        val outcomes = IntArray(4) { out.getInt() }
+        val thresholds = FloatArray(4) { out.getFloat() }
+        val count = out.getInt()
+        val hasEstimate = out.getInt() != 0
+        val estimate = out.getFloat()
+        val margin = out.getFloat()
+        val liveness = out.getInt()
+        val reason = out.getInt()
+        val quality = out.getInt()
+        val frames = out.getInt()
+        val faceFrames = out.getInt()
+        val estimateCount = out.getInt()
+        val ageDigest = out.getLong()
+        val liveDigest = out.getLong()
+        val kept = count.coerceIn(0, 4)
+        return GossAssuranceResult(
+            outcomes = outcomes.copyOf(kept),
+            thresholds = thresholds.copyOf(kept),
+            estimateYears = if (hasEstimate) estimate else null,
+            marginYears = margin,
+            liveness = liveness,
+            reason = reason,
+            quality = quality,
+            frames = frames,
+            faceFrames = faceFrames,
+            estimateCount = estimateCount,
+            ageModelDigest = ageDigest,
+            liveModelDigest = liveDigest,
+        )
+    }
+
+    /** Ends the run and frees everything it held, models included. */
+    fun endAssurance() {
+        Gosslens.nativeAssuranceEnd(handle)
+    }
+
+    /** The binding for the age model the engine pins, so the shipped model is
+     * attached without retyping how it is read. */
+    fun ageModelBinding(): GossAssuranceModel? {
+        val out = ByteBuffer.allocateDirect(Gosslens.ASSURANCE_MODEL_BYTES).order(ByteOrder.nativeOrder())
+        if (Gosslens.nativeAssuranceAgeBinding(out) != 0) return null
+        return GossAssuranceModel.fromBuffer(out)
+    }
 
     /** Stands the hand tracking worker up from a hand landmarker or
      * gesture recognizer task bundle; up to two hands publish per frame,
