@@ -3189,7 +3189,7 @@ fn drawBrushStrokes(r: *render.Renderer, board: *const stroke.Board, view_id: u8
             const spacing = @max(half * 2.0, 1e-3);
             const nc = board.buildStampCenters(si, spacing, &centers);
             for (centers[0..nc]) |cpt| {
-                r.submitSpriteRotated(view_id, tex, cpt[0], cpt[1], half / aspect, half, 0, aspect, 1.0, false, .{ 0, 0, 1, 1 });
+                r.submitSpriteRotated(view_id, tex, cpt[0], cpt[1], half / aspect, half, 0, aspect, 1.0, false, .{ 0, 0, 1, 1 }, false);
             }
             continue;
         }
@@ -5306,13 +5306,18 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                 uv[3] = std.math.clamp(uv[3], 0.01, 1.0);
                 uv[0] = std.math.clamp(uv[0], 0.0, 1.0 - uv[2]);
                 uv[1] = std.math.clamp(uv[1], 0.0, 1.0 - uv[3]);
+                // A host source holds its rows top first, unlike a bundled
+                // image, and the quad is told so; the crop itself is already in
+                // the source's own coordinates.
+                const from_source = s.sprite_sources.contains(entry.graph_index);
+                if (from_source) cropped = true;
                 if (sprite_rotation != 0 or cropped) {
                     // A turned sprite draws as a rotated quad over the full
                     // view; the axis-aligned rect path cannot rotate.
                     const cx = rect[0] + rect[2] * 0.5;
                     const cy = rect[1] + rect[3] * 0.5;
                     const aspect = if (full_h > 0) full_w / full_h else 1.0;
-                    r.submitSpriteRotated(sprite_view, sprite_texture, cx, cy, rect[2] * 0.5, rect[3] * 0.5, sprite_rotation, aspect, sprite_opacity, source_alpha, uv);
+                    r.submitSpriteRotated(sprite_view, sprite_texture, cx, cy, rect[2] * 0.5, rect[3] * 0.5, sprite_rotation, aspect, sprite_opacity, source_alpha, uv, from_source);
                 } else {
                     r.submitSpriteAtRect(sprite_view, sprite_texture, dx, dy, dw, dh, sprite_opacity, source_alpha);
                 }

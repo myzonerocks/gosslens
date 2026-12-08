@@ -1,13 +1,13 @@
 //! A plan written out as a lens, so the engine draws its own edit. One sprite
 //! per cut reads the host source holding that cut's media through a crop,
-//! and triggers on a timer the host resets at playback ramp each sprite's
-//! opacity and crop at the cut's own time. Plain GLF a host can inspect.
+//! and triggers on the lens's own timer ramp each sprite's opacity and crop
+//! at the cut's own time. Plain GLF a host can inspect.
 
 const std = @import("std");
 const plan_mod = @import("plan.zig");
 const template = @import("template.zig");
 
-/// The timer the emitted triggers read. The lens resets it itself on start,
+/// The timer the emitted triggers read. A lens timer counts from activation,
 /// so a host only activates the lens and ticks it.
 pub const timer_name = "reel";
 
@@ -30,12 +30,23 @@ fn writeRectParams(w: *std.Io.Writer, index: usize, rect: [4]f32) !void {
     }
 }
 
+/// One parameter move at a time on the reel: a ramp when it has a length, a
+/// set when it has none, because a ramp of no duration is not a ramp the
+/// format accepts.
+fn writeMove(w: *std.Io.Writer, at_s: f64, target_name: []const u8, index: usize, to: f32, duration_ms: i64) !void {
+    if (duration_ms > 0) {
+        try w.print("  {{\"when\": \"timer('{s}') >= {d:.3}\", \"action\": {{\"kind\": \"param_ramp\", \"target\": \"{s}{d}\", \"to\": {d:.4}, \"duration_ms\": {d}}}}}", .{ timer_name, at_s, target_name, index, to, duration_ms });
+    } else {
+        try w.print("  {{\"when\": \"timer('{s}') >= {d:.3}\", \"action\": {{\"kind\": \"param_set\", \"target\": \"{s}{d}\", \"to\": {d:.4}}}}}", .{ timer_name, at_s, target_name, index, to });
+    }
+}
+
 fn writeRectRamps(w: *std.Io.Writer, first: *bool, index: usize, at_s: f64, rect: [4]f32, duration_ms: i64) !void {
     const names = [4][]const u8{ "cx", "cy", "cw", "ch" };
     for (names, 0..) |name, axis| {
         if (!first.*) try w.writeAll(",\n");
         first.* = false;
-        try w.print("  {{\"when\": \"timer('{s}') >= {d:.3}\", \"action\": {{\"kind\": \"param_ramp\", \"target\": \"{s}{d}\", \"to\": {d:.4}, \"duration_ms\": {d}}}}}", .{ timer_name, at_s, name, index, rect[axis], duration_ms });
+        try writeMove(w, at_s, name, index, rect[axis], duration_ms);
     }
 }
 
@@ -65,10 +76,9 @@ pub fn emit(gpa: std.mem.Allocator, plan: plan_mod.Plan, cuts: []const plan_mod.
         try w.print("\n  {{\"id\": \"cut{d}\", \"type\": \"sprite.2d\", \"inputs\": {{\"frame\": \"camera\"}}, \"params\": {{}}, \"sprite\": {{\"source\": \"{s}{d}\", \"x\": 0.0, \"y\": 0.0, \"w\": 1.0, \"h\": 1.0, \"opacity\": {d:.1}, \"opacity_param\": \"op{d}\", \"crop\": {{\"x\": {d:.4}, \"y\": {d:.4}, \"w\": {d:.4}, \"h\": {d:.4}, \"x_param\": \"cx{d}\", \"y_param\": \"cy{d}\", \"w_param\": \"cw{d}\", \"h_param\": \"ch{d}\"}}}}}}", .{ k, source_prefix, cut.item, @as(f32, if (k == 0) 1.0 else 0.0), k, cut.from_rect[0], cut.from_rect[1], cut.from_rect[2], cut.from_rect[3], k, k, k, k });
     }
     try w.writeAll("\n ],\n \"triggers\": [\n");
-    // The reel's clock starts the moment the lens does, so a host need only
-    // activate it; every cut below is timed off this one timer.
-    try w.print("  {{\"when\": \"start\", \"action\": {{\"kind\": \"reset_timer\", \"target\": \"{s}\"}}}}", .{timer_name});
-    var first = false;
+    // A timer a trigger reads exists from the moment the lens activates and
+    // counts from zero, so every cut below is timed off activation itself.
+    var first = true;
     const origin = plan.sound_start_us;
     for (0..count) |k| {
         const cut = cuts[k];
@@ -80,8 +90,9 @@ pub fn emit(gpa: std.mem.Allocator, plan: plan_mod.Plan, cuts: []const plan_mod.
             const fade_ms = millis(cut.transition_us);
             if (!first) try w.writeAll(",\n");
             first = false;
-            try w.print("  {{\"when\": \"timer('{s}') >= {d:.3}\", \"action\": {{\"kind\": \"param_ramp\", \"target\": \"op{d}\", \"to\": 1.0, \"duration_ms\": {d}}}}}", .{ timer_name, at_s, k, fade_ms });
-            try w.print(",\n  {{\"when\": \"timer('{s}') >= {d:.3}\", \"action\": {{\"kind\": \"param_ramp\", \"target\": \"op{d}\", \"to\": 0.0, \"duration_ms\": {d}}}}}", .{ timer_name, at_s, k - 1, fade_ms });
+            try writeMove(w, at_s, "op", k, 1.0, fade_ms);
+            try w.writeAll(",\n");
+            try writeMove(w, at_s, "op", k - 1, 0.0, fade_ms);
         }
         try writeRectRamps(w, &first, k, at_s, cut.to_rect, length_ms);
     }
@@ -103,10 +114,21 @@ test "a two-cut plan writes two source sprites, their crops and the ramps betwee
     try t.expect(std.mem.indexOf(u8, json, "\"source\": \"item3\"") != null);
     try t.expect(std.mem.indexOf(u8, json, "\"source\": \"item1\"") != null);
     try t.expect(std.mem.indexOf(u8, json, "\"opacity_param\": \"op1\"") != null);
-    try t.expect(std.mem.indexOf(u8, json, "\"kind\": \"reset_timer\", \"target\": \"reel\"") != null);
+    // No start condition: the grammar has none, and a timer a trigger reads
+    // counts from activation on its own.
+    try t.expect(std.mem.indexOf(u8, json, "\"when\": \"start\"") == null);
     // The second cut starts a second into the reel and fades over a quarter.
     try t.expect(std.mem.indexOf(u8, json, "timer('reel') >= 1.000\", \"action\": {\"kind\": \"param_ramp\", \"target\": \"op1\", \"to\": 1.0, \"duration_ms\": 250}") != null);
     try t.expect(std.mem.indexOf(u8, json, "\"target\": \"op0\", \"to\": 0.0, \"duration_ms\": 250}") != null);
+    // A hard cut sets rather than ramps, since a ramp of no length is refused.
+    const hard = [_]plan_mod.Cut{
+        .{ .item = 0, .start_us = 0, .end_us = 500_000 },
+        .{ .item = 1, .start_us = 500_000, .end_us = 1_000_000 },
+    };
+    const hard_json = try emit(gpa, .{ .cut_count = 2, .sound_start_us = 0 }, &hard, "item");
+    defer gpa.free(hard_json);
+    try t.expect(std.mem.indexOf(u8, hard_json, "\"kind\": \"param_set\", \"target\": \"op1\", \"to\": 1.0000}") != null);
+    try t.expect(std.mem.indexOf(u8, hard_json, "\"duration_ms\": 0") == null);
     // The first cut's crop ramps from its opening rect to its closing one.
     try t.expect(std.mem.indexOf(u8, json, "\"name\": \"cw0\", \"type\": \"float\", \"default\": 1.0000") != null);
     try t.expect(std.mem.indexOf(u8, json, "\"target\": \"cw0\", \"to\": 0.8000, \"duration_ms\": 1000}") != null);

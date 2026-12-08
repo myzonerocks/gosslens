@@ -23312,8 +23312,44 @@ fn dominantColour(shot: []const u8, colours: []const [3]u8) struct { index: usiz
     return .{ .index = top, .share = if (pixels == 0) 0 else @as(f32, @floatFromInt(counts[top])) / @as(f32, @floatFromInt(pixels)) };
 }
 
+/// The dominant colour inside one quarter of a capture, `qx` and `qy` each 0
+/// or 1, so a picture's layout can be asserted and not just its mix.
+fn quadrantColour(shot: Capture, qx: u32, qy: u32, colours: []const [3]u8) struct { index: usize, share: f32 } {
+    const half_w = shot.width / 2;
+    const half_h = shot.height / 2;
+    var counts: [8]usize = @splat(0);
+    var total: usize = 0;
+    for (0..half_h) |yy| for (0..half_w) |xx| {
+        const x = xx + qx * half_w;
+        const y = yy + qy * half_h;
+        const p = (y * shot.width + x) * 4;
+        var best: usize = 0;
+        var best_d: i32 = std.math.maxInt(i32);
+        for (colours[0..@min(colours.len, counts.len)], 0..) |col, ci| {
+            var d: i32 = 0;
+            for (0..3) |ch| {
+                const diff = @as(i32, shot.rgba[p + ch]) - @as(i32, col[ch]);
+                d += diff * diff;
+            }
+            if (d < best_d) {
+                best_d = d;
+                best = ci;
+            }
+        }
+        counts[best] += 1;
+        total += 1;
+    };
+    var top: usize = 0;
+    for (counts[0..@min(colours.len, counts.len)], 0..) |n, i| {
+        if (n > counts[top]) top = i;
+    }
+    return .{ .index = top, .share = if (total == 0) 0 else @as(f32, @floatFromInt(counts[top])) / @as(f32, @floatFromInt(total)) };
+}
+
 /// Draws a few frames and reads the output back.
-fn captureAfterFrames(gpa: std.mem.Allocator, engine: *abi.Engine, session: *abi.Session, desc: *const abi.FrameDesc, planes: anytype) ![]u8 {
+const Capture = struct { rgba: []u8, width: u32, height: u32 };
+
+fn captureAfterFrames(gpa: std.mem.Allocator, engine: *abi.Engine, session: *abi.Session, desc: *const abi.FrameDesc, planes: anytype) !Capture {
     const half_w = (planes.width + 1) / 2;
     var probe: [4]u8 = undefined;
     var w: u32 = 0;
@@ -23328,7 +23364,7 @@ fn captureAfterFrames(gpa: std.mem.Allocator, engine: *abi.Engine, session: *abi
     const shot = try gpa.alloc(u8, @as(usize, w) * h * 4);
     errdefer gpa.free(shot);
     if (abi.goss_engine_capture_frame(engine, session, shot.ptr, shot.len, &w, &h) != .ok) return error.CaptureFailed;
-    return shot;
+    return .{ .rgba = shot, .width = w, .height = h };
 }
 
 /// A sprite bound to a host source draws that source's frame through its crop,
@@ -23336,7 +23372,32 @@ fn captureAfterFrames(gpa: std.mem.Allocator, engine: *abi.Engine, session: *abi
 /// picture fills the frame with the first colour, and moving the crop to the
 /// bottom-right fills it with the second. Before any source frame lands the
 /// sprite holds the camera through.
+/// Writes a captured frame out as a png beside the build, so a proof that
+/// fails on colour can be looked at rather than reasoned about.
+fn dumpPng(gpa: std.mem.Allocator, path: []const u8, shot: Capture) !void {
+    if (shot.width == 0 or shot.height == 0) return;
+    var png_bytes: std.ArrayList(u8) = .empty;
+    defer png_bytes.deinit(gpa);
+    try png.encodeRgba(gpa, &png_bytes, shot.rgba, shot.width, shot.height);
+    try std.Io.Dir.cwd().writeFile(harness_io, .{ .sub_path = path, .data = png_bytes.items });
+}
+
 fn proveSourceSprite(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    // A picture whose top-left quarter is red and the rest blue.
+    const pw: u32 = 64;
+    const ph: u32 = 64;
+    const photo = try gpa.alloc(u8, pw * ph * 4);
+    defer gpa.free(photo);
+    for (0..ph) |y| for (0..pw) |x| {
+        const i = (y * pw + x) * 4;
+        const red = x < pw / 2 and y < ph / 2;
+        photo[i] = if (red) 220 else 40;
+        photo[i + 1] = if (red) 40 else 60;
+        photo[i + 2] = if (red) 40 else 220;
+        photo[i + 3] = 255;
+    };
+    const photo_desc: abi.FrameDesc = .{ .width = pw, .height = ph, .pixel_format = 4, .color_standard = 0, .color_range = 1, .flags = 0, .timestamp_us = 40_000 };
+
     const session = try abi.createSession(engine, .{ .frame_budget_us = 0, .reserved = 0 });
     defer abi.destroySession(session);
     defer settle(engine);
@@ -23365,35 +23426,36 @@ fn proveSourceSprite(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
 
     // Nothing has landed in the source yet, so the camera shows through.
     const before = try captureAfterFrames(gpa, engine, session, &desc, planes);
-    defer gpa.free(before);
-    const held = dominantColour(before, &colours);
+    defer gpa.free(before.rgba);
+    const held = dominantColour(before.rgba, &colours);
     if (held.index != 0 or held.share < 0.9) {
         std.debug.print("conformance: FAIL a source sprite with no frame yet should hold the camera through; colour {d} at {d:.2}\n", .{ held.index, held.share });
         return false;
     }
 
-    // A picture whose top-left quarter is red and the rest blue.
-    const pw: u32 = 64;
-    const ph: u32 = 64;
-    const photo = try gpa.alloc(u8, pw * ph * 4);
-    defer gpa.free(photo);
-    for (0..ph) |y| for (0..pw) |x| {
-        const i = (y * pw + x) * 4;
-        const red = x < pw / 2 and y < ph / 2;
-        photo[i] = if (red) 220 else 40;
-        photo[i + 1] = if (red) 40 else 60;
-        photo[i + 2] = if (red) 40 else 220;
-        photo[i + 3] = 255;
-    };
-    const photo_desc: abi.FrameDesc = .{ .width = pw, .height = ph, .pixel_format = 4, .color_standard = 0, .color_range = 1, .flags = 0, .timestamp_us = 40_000 };
     if (abi.goss_session_submit_source_frame_rgba_copy(session, "photo", "photo".len, &photo_desc, photo.ptr, pw * 4) != .ok) {
         std.debug.print("conformance: FAIL source-sprite could not feed the source\n", .{});
         return false;
     }
+    // The whole picture first, so the crop's orientation and the channel
+    // order can be seen in one capture if the quadrant read goes wrong.
+    _ = abi.goss_session_set_info(session, "crop_w", "crop_w".len, "1", 1);
+    _ = abi.goss_session_set_info(session, "crop_h", "crop_h".len, "1", 1);
+    const signals0 = std.mem.zeroes(abi.LensSignals);
+    _ = abi.goss_session_tick_lens(session, 16_000, &signals0);
+    desc.timestamp_us = 50_000;
+    const whole = try captureAfterFrames(gpa, engine, session, &desc, planes);
+    defer gpa.free(whole.rgba);
+    try dumpPng(gpa, "zig-out/source-sprite-whole.png", whole);
+    _ = abi.goss_session_set_info(session, "crop_w", "crop_w".len, "0.5", 3);
+    _ = abi.goss_session_set_info(session, "crop_h", "crop_h".len, "0.5", 3);
+    _ = abi.goss_session_tick_lens(session, 16_000, &signals0);
     desc.timestamp_us = 66_666;
     const top_left = try captureAfterFrames(gpa, engine, session, &desc, planes);
-    defer gpa.free(top_left);
-    const tl = dominantColour(top_left, &colours);
+    defer gpa.free(top_left.rgba);
+    const tl = dominantColour(top_left.rgba, &colours);
+    try dumpPng(gpa, "zig-out/source-sprite-before.png", before);
+    try dumpPng(gpa, "zig-out/source-sprite-top-left.png", top_left);
     if (tl.index != 1 or tl.share < 0.9) {
         std.debug.print("conformance: FAIL a crop of the top-left quarter should fill the frame red; colour {d} at {d:.2}\n", .{ tl.index, tl.share });
         return false;
@@ -23406,12 +23468,59 @@ fn proveSourceSprite(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     _ = abi.goss_session_tick_lens(session, 16_000, &signals);
     desc.timestamp_us = 100_000;
     const bottom_right = try captureAfterFrames(gpa, engine, session, &desc, planes);
-    defer gpa.free(bottom_right);
-    const br = dominantColour(bottom_right, &colours);
+    defer gpa.free(bottom_right.rgba);
+    const br = dominantColour(bottom_right.rgba, &colours);
+    try dumpPng(gpa, "zig-out/source-sprite-bottom-right.png", bottom_right);
     if (br.index != 2 or br.share < 0.9) {
         std.debug.print("conformance: FAIL the crop moved to the bottom-right quarter should fill the frame blue; colour {d} at {d:.2}\n", .{ br.index, br.share });
         return false;
     }
+    // The same source through the compositor's own overlay, after the sprite
+    // captures so a lingering composite target cannot stand in for them: the
+    // camera alone, with its top-left quarter darkened so its orientation
+    // shows, then the overlay. Both written out beside the sprite captures.
+    {
+        const probe = try abi.createSession(engine, .{ .frame_budget_us = 0, .reserved = 0 });
+        defer abi.destroySession(probe);
+        defer settle(engine);
+        const marked = try gpa.alloc(u8, cam_w * cam_h * 4);
+        defer gpa.free(marked);
+        paintFrame(marked, cam_w, cam_h, 30, 200, 60, 0);
+        for (0..cam_h / 2) |y| for (0..cam_w / 2) |x| {
+            const i = (y * cam_w + x) * 4;
+            marked[i] = 20;
+            marked[i + 1] = 40;
+            marked[i + 2] = 20;
+        };
+        const marked_planes = try rgbaToNv12(gpa, .{ .pixels = .{ .rgba8 = marked }, .width = cam_w, .height = cam_h });
+        defer marked_planes.deinit(gpa);
+        var probe_desc: abi.FrameDesc = .{ .width = cam_w, .height = cam_h, .pixel_format = 0, .color_standard = 0, .color_range = 1, .flags = 0, .timestamp_us = 33_333 };
+        const camera_only = try captureAfterFrames(gpa, engine, probe, &probe_desc, marked_planes);
+        defer gpa.free(camera_only.rgba);
+        try dumpPng(gpa, "zig-out/source-sprite-camera.png", camera_only);
+        if (abi.goss_session_define_source(probe, "photo", "photo".len) == .ok and
+            abi.goss_session_submit_source_frame_rgba_copy(probe, "photo", "photo".len, &photo_desc, photo.ptr, pw * 4) == .ok and
+            abi.goss_session_set_layout(probe, 5) == .ok)
+        {
+            probe_desc.timestamp_us = 66_666;
+            const through = try captureAfterFrames(gpa, engine, probe, &probe_desc, marked_planes);
+            defer gpa.free(through.rgba);
+            try dumpPng(gpa, "zig-out/source-sprite-compositor.png", through);
+            // The overlay fills the frame with the source, so its red quarter
+            // must sit at the top-left of the capture the way the camera's
+            // dark quarter does: a source the compositor draws the right way up.
+            const corner = quadrantColour(through, 0, 0, &colours);
+            const far = quadrantColour(through, 1, 1, &colours);
+            if (corner.index != 1 or corner.share < 0.9 or far.index != 2 or far.share < 0.9) {
+                std.debug.print("conformance: FAIL the compositor draws a host source turned: top-left read colour {d} at {d:.2}, bottom-right colour {d} at {d:.2}\n", .{ corner.index, corner.share, far.index, far.share });
+                return false;
+            }
+        } else {
+            std.debug.print("conformance: FAIL the compositor probe could not overlay the source\n", .{});
+            return false;
+        }
+    }
+
     std.debug.print("conformance: PROOF a sprite bound to a host source draws it through its crop: the camera holds through until a frame lands, the top-left quarter fills the frame red at {d:.2}, and a crop driven to the bottom-right fills it blue at {d:.2}\n", .{ tl.share, br.share });
     return true;
 }
@@ -23481,8 +23590,8 @@ fn proveAutoCutLens(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     const signals = std.mem.zeroes(abi.LensSignals);
     _ = abi.goss_session_tick_lens(session, 1_000, &signals);
     const opening = try captureAfterFrames(gpa, engine, session, &desc, planes);
-    defer gpa.free(opening);
-    const first = dominantColour(opening, &colours);
+    defer gpa.free(opening.rgba);
+    const first = dominantColour(opening.rgba, &colours);
     if (first.index != cuts[0].item or first.share < 0.9) {
         std.debug.print("conformance: FAIL the reel opened on item {d} at {d:.2} rather than cut 0's item {d}\n", .{ first.index, first.share, cuts[0].item });
         return false;
@@ -23493,8 +23602,8 @@ fn proveAutoCutLens(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     _ = abi.goss_session_tick_lens(session, 16_000, &signals);
     desc.timestamp_us = 100_000;
     const later = try captureAfterFrames(gpa, engine, session, &desc, planes);
-    defer gpa.free(later);
-    const second = dominantColour(later, &colours);
+    defer gpa.free(later.rgba);
+    const second = dominantColour(later.rgba, &colours);
     if (second.index != cuts[1].item or second.share < 0.9) {
         std.debug.print("conformance: FAIL after cut 1's start the reel showed item {d} at {d:.2} rather than item {d}\n", .{ second.index, second.share, cuts[1].item });
         return false;

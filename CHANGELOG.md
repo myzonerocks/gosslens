@@ -40,6 +40,11 @@ A release moves that section under its tag with the date, and the release notes 
   the lens resets on start. A host defines and feeds the sources, activates the lens, and
   records through the capture path as it always has; proven by a reel that opens on its
   first cut's picture and shows the second once the timer passes that cut.
+- Fixed: a host-submitted source composited by the engine was drawn upside down and
+  mirrored, and a source segmenter's matte was misaligned with it, because the source upload
+  half-turned the rows and nothing on the compositor's path turned them back. Sources now
+  land the way they were handed over, proven by a two-colour source whose quarters sit where
+  the camera's do.
 
 - The pet tracker gains a face stage: `goss_session_enable_pet_face` attaches the dog and cat
   face landmark models (shipped under a recorded license exception, see
