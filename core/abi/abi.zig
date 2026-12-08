@@ -218,11 +218,10 @@ pub const AssuranceConfig = extern struct {
     spoof_floor: f32 = 0.5,
 };
 
-/// How an attached model's output is read. `count` entries from `index` of
-/// `tensor` are taken; `map` 0 reads them as they are, 1 through a logistic,
-/// 2 as a softmax. An age model with `mode` 1 is the expectation over
-/// `bin_centre`; otherwise entry `pick` times `scale` plus `offset` is the
-/// value (years for the age model, a live score for the liveness model).
+/// How an attached model's output is read: `count` entries from `index` of
+/// `tensor`, `map` 0 as they are, 1 through a logistic, 2 as a softmax; an age
+/// model with `mode` 1 is the expectation over `bin_centre`, otherwise entry
+/// `pick` times `scale` plus `offset` (years, or a live score).
 pub const AssuranceModel = extern struct {
     tensor: i32 = 0,
     index: i32 = 0,

@@ -1297,13 +1297,10 @@ typedef enum goss_assurance_reason {
 #define GOSS_ASSURANCE_MODEL_AGE 0u
 #define GOSS_ASSURANCE_MODEL_LIVENESS 1u
 
-/* How a run is configured. Thresholds are ages in years; challenges are
- * goss_assurance_challenge values asked for in order. margin_years is how far
- * either side of the estimate an outcome must clear, zero taking the attached
- * model's own stated error; window is how many estimates the median takes.
- * challenge_frames bounds each challenge and the estimate after them,
- * still_frames is how long a motionless face is tolerated before it reads as
- * a picture, spoof_floor the passive live score below which it is an attack. */
+/* How a run is configured: thresholds in years, challenges asked for in order,
+ * margin_years either side of the estimate an outcome must clear (zero takes
+ * the model's own error), window estimates for the median, a frame budget per
+ * challenge, how long a motionless face is tolerated, and the spoof floor. */
 typedef struct goss_assurance_config {
     float thresholds[4];
     uint32_t threshold_count;
@@ -1318,14 +1315,10 @@ typedef struct goss_assurance_config {
     float spoof_floor;
 } goss_assurance_config;
 
-/* How an attached model's output is read. count entries from index of tensor
- * are taken; map 0 reads them as they are, 1 through a logistic, 2 as a
- * softmax. An age model with mode 1 is the expectation over bin_centre;
- * otherwise entry pick times scale plus offset is the value, years for the
- * age model and a live score (one is live) for the liveness model. The image
- * is the face region sampled the way an ml.infer node samples a frame:
- * input_range 0 gives 0..1, 1 gives -1..1, 2 gives 0..255, bgr hands the
- * planes over blue first, then input_mean and input_std apply per channel. */
+/* How an attached model's output is read: count entries from index of tensor,
+ * map 0 as they are, 1 through a logistic, 2 as a softmax; an age model with
+ * mode 1 is the expectation over bin_centre, else entry pick times scale plus
+ * offset. The face region is sampled like an ml.infer input (range, bgr, mean, std). */
 typedef struct goss_assurance_model {
     int32_t tensor;
     int32_t index;
