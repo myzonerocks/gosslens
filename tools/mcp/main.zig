@@ -1074,8 +1074,10 @@ fn planEdit(live: *Live, arguments: ?std.json.Value, w: *std.Io.Writer) !bool {
     const engine = (try editOrNull(live, w)) orelse return true;
     if (!try scopeAllows(live, "plan_edit", w)) return true;
     const template = stringArg(arguments, "template") orelse "";
-    const sound: u32 = if (intArg(arguments, "sound")) |v| (if (v >= 0) @intCast(v) else 0xFFFF_FFFF) else 0xFFFF_FFFF;
-    const seed: u32 = @intCast(@max(intArg(arguments, "seed") orelse 0, 0));
+    // Both arrive as whatever a client typed, so they are held to the range a
+    // u32 carries rather than cast and trusted.
+    const sound: u32 = if (intArg(arguments, "sound")) |v| (if (v >= 0) @intCast(@min(v, 0xFFFF_FFFE)) else 0xFFFF_FFFF) else 0xFFFF_FFFF;
+    const seed: u32 = @intCast(std.math.clamp(intArg(arguments, "seed") orelse 0, 0, std.math.maxInt(u32)));
     var plan: abi.AutoCutPlan = .{};
     const status = abi.goss_engine_autocut_plan(engine, live.autocut, template.ptr, template.len, sound, seed, &plan);
     if (status != .ok) {
