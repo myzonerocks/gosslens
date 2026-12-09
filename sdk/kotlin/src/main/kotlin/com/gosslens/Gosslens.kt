@@ -1202,13 +1202,21 @@ object Gosslens {
 
     internal external fun nativeAssuranceLivenessBinding(outBuffer: ByteBuffer): Int
 
-    internal external fun nativeAssuranceModelDigest(session: Long, kind: Int, outBuffer: ByteBuffer): Int
+    internal external fun nativeAssuranceModelDigest(
+        session: Long,
+        kind: Int,
+        outBuffer: ByteBuffer,
+    ): Int
 
     internal external fun nativeAbiStructCount(): Int
 
     internal external fun nativeAbiStructBytes(index: Int): Int
 
-    internal external fun nativeAbiStructName(index: Int, outBuffer: ByteBuffer, capacity: Int): Int
+    internal external fun nativeAbiStructName(
+        index: Int,
+        outBuffer: ByteBuffer,
+        capacity: Int,
+    ): Int
 
     /** The byte size the loaded engine gives one ABI struct, by the header's
      * own name, or -1 when it has no struct of that name. */
@@ -1230,13 +1238,14 @@ object Gosslens {
      * disagree here rather than past the end of a buffer. Returns the names
      * that disagree, empty when they all match. */
     fun abiLayoutMismatches(): List<String> {
-        val expected = mapOf(
-            "goss_assurance_config" to ASSURANCE_CONFIG_BYTES,
-            "goss_assurance_model" to ASSURANCE_MODEL_BYTES,
-            "goss_assurance_state" to ASSURANCE_STATE_BYTES,
-            "goss_assurance_result" to ASSURANCE_RESULT_BYTES,
-            "goss_autocut_model" to AUTOCUT_MODEL_BYTES,
-        )
+        val expected =
+            mapOf(
+                "goss_assurance_config" to ASSURANCE_CONFIG_BYTES,
+                "goss_assurance_model" to ASSURANCE_MODEL_BYTES,
+                "goss_assurance_state" to ASSURANCE_STATE_BYTES,
+                "goss_assurance_result" to ASSURANCE_RESULT_BYTES,
+                "goss_autocut_model" to AUTOCUT_MODEL_BYTES,
+            )
         return expected.filter { abiStructBytes(it.key) != it.value }.keys.toList()
     }
 
