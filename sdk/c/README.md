@@ -83,6 +83,31 @@ and the transform between two devices' origins), the scope that governs all of i
 ONNX model through `ml.infer`, and the pure helpers including the PNG decode. That is enough to link the library and
 exercise the ABI from C without a window, which is what the example does.
 
+## The server library
+
+A service that tracks faces off the frames its clients send it, or runs age
+assurance on a server, needs the tracking tier the host library leaves out.
+That is a second staging of the same ABI:
+
+```
+zig build c-tracking
+```
+
+stages, under `zig-out/c-tracking/`, the same `include/gosslens.h` and a
+`libgosslens` built on the real tracking tier: the TensorFlow Lite landmarkers
+and segmenters, the ONNX engine, the ml rail and the age-assurance run all
+compile real, and the shared object folds the inference runtime in so the link
+line is still `-lgosslens` alone. It brings up no renderer, so everything that
+needs a surface reports `GOSS_ERROR_RENDERER_UNAVAILABLE` as the host library
+does; frames reach the trackers through `goss_session_track_frame` and faces a
+client tracked reach the engine through `goss_session_submit_faces`.
+
+Each release attaches it built: `gosslens-c-linux-x86_64.zip` for a server and
+`gosslens-c-macos-arm64.zip` for a mac a service is developed on, each holding
+`include/` and `lib/`. A Go service binds the header with cgo and links the
+shared library; the models a tracker needs are fetched by the service from the
+same pinned urls `third_party/models.lock` names.
+
 ## Example
 
 [`demo/main.c`](demo/main.c) drives that slice end to end and is
