@@ -165,12 +165,69 @@ jobs:
         run: |
           tools/build-xcframework.sh
           cp zig-out/GosslensKit.xcframework.zip zig-out/GosslensKit.checksum.txt .
+      # The server library for a mac host: the same tracking tier the harness
+      # runs on, so a service developed on a mac links what the linux asset is.
+      - name: build the server library
+        run: |
+          zig build c-tracking
+          (cd zig-out/c-tracking && zip -r ../../gosslens-c-macos-arm64.zip include lib)
       - uses: actions/upload-artifact@v4
         with:
           name: apple
           path: |
             GosslensKit.xcframework.zip
             GosslensKit.checksum.txt
+            gosslens-c-macos-arm64.zip
+          if-no-files-found: error
+
+  server:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: .local/zig
+          key: zig-${{ runner.os }}-${{ hashFiles('.zigversion') }}
+      - uses: actions/cache@v4
+        with:
+          path: |
+            .vendor
+            .vendor-archives
+          key: vendor-server-${{ runner.os }}-${{ hashFiles('third_party/**') }}
+          restore-keys: |
+            vendor-server-${{ runner.os }}-
+      - uses: actions/cache@v4
+        with:
+          path: |
+            .zig-cache
+            ~/.cache/zig
+          key: zigbuild-server-${{ runner.os }}-${{ hashFiles('.zigversion') }}-${{ github.sha }}
+          restore-keys: |
+            zigbuild-server-${{ runner.os }}-${{ hashFiles('.zigversion') }}-
+      - name: toolchain
+        run: |
+          tools/toolchain-sync
+          echo "$PWD/.local/zig/current" >> "$GITHUB_PATH"
+      - name: vendor sync
+        run: zig build vendor-sync
+      # The server library: libgosslens on the real tracking tier with the
+      # inference runtime folded into the shared object, for a cgo or C host
+      # that tracks faces off the frames a client sends it.
+      - name: build the server library
+        run: |
+          tools/ci-headroom zig build c-tracking
+          (cd zig-out/c-tracking && zip -r ../../gosslens-c-linux-x86_64.zip include lib)
+      - name: exported symbols gate
+        run: |
+          set -euo pipefail
+          so=zig-out/c-tracking/lib/libgosslens.so
+          [ -e "$so" ] || { echo "FAIL: missing $so"; exit 1; }
+          nm -D --defined-only "$so" | grep -q " goss_session_enable_face_tracking$" || { echo "FAIL: the server library does not export the face tracker"; exit 1; }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: server
+          path: gosslens-c-linux-x86_64.zip
           if-no-files-found: error
 
   web:
@@ -250,7 +307,7 @@ jobs:
           if-no-files-found: error
 
   publish:
-    needs: [android, apple, web]
+    needs: [android, apple, web, server]
     # Publishes on a real vX.Y.Z tag, or on a manual dispatch that named a
     # version. A dispatch with no version stops after the build and gate jobs.
     if: ${{ startsWith(github.ref, 'refs/tags/') || inputs.version != '' }}
@@ -287,7 +344,7 @@ jobs:
           notes="$(./tools/changelog-cut.sh "${RELEASE_TAG}")"
           checksum="SwiftPM binaryTarget checksum: $(cat dist/apple/GosslensKit.checksum.txt)"
           notes="${notes}"$'\n\n'"${checksum}"
-          assets=(dist/android/gosslens-android-jniLibs.zip dist/apple/GosslensKit.xcframework.zip dist/web/*.tgz)
+          assets=(dist/android/gosslens-android-jniLibs.zip dist/apple/GosslensKit.xcframework.zip dist/web/*.tgz dist/server/gosslens-c-linux-x86_64.zip dist/apple/gosslens-c-macos-arm64.zip)
           [ -f dist/web/gosslens-web-engine.zip ] && assets+=(dist/web/gosslens-web-engine.zip)
           # A version with a pre-release label is a pre-release on GitHub too.
           case "${RELEASE_TAG#v}" in *-*) target+=(--prerelease) ;; esac

@@ -694,6 +694,7 @@ pub fn build(b: *std.Build) void {
     // abi in the inference block below so a tracker it turns on is real; the
     // steps are declared here so they exist whether or not vendors are synced.
     const mcp_step = b.step("mcp", "Run the MCP server on stdio");
+    const c_tracking_step = b.step("c-tracking", "Stage the server C SDK under zig-out/c-tracking: libgosslens on the real tracking tier, inference runtime folded in, plus the header");
     const mcp_proof_step = b.step("mcp-proof", "Drive the built MCP server over stdio and check every tool answers");
     ci_step.dependOn(mcp_proof_step);
     {
@@ -1247,6 +1248,23 @@ pub fn build(b: *std.Build) void {
         run_mcp_proof.addArtifactArg(mcp);
         mcp_proof_step.dependOn(&run_mcp_proof.step);
 
+        // The server C SDK: the same abi the harness and the MCP server run on,
+        // packaged as a library. The shared object folds the inference runtime
+        // in, so a cgo or C host links -lgosslens alone and tracks faces headless.
+        const c_tracking_root = b.createModule(.{
+            .root_source_file = b.path("sdk/c/tracking_root.zig"),
+            .target = target,
+            .optimize = optimize,
+            .imports = &.{.{ .name = "abi", .module = abi_tracking_module }},
+        });
+        addHostInferenceLibs(b, c_tracking_root, target, optimize, flatc_exe.?);
+        const c_tracking_shared = b.addLibrary(.{ .name = "gosslens", .linkage = .dynamic, .root_module = c_tracking_root });
+        const c_tracking_static = b.addLibrary(.{ .name = "gosslens", .linkage = .static, .root_module = c_tracking_root });
+        c_tracking_step.dependOn(&b.addInstallArtifact(c_tracking_shared, .{ .dest_dir = .{ .override = .{ .custom = "c-tracking/lib" } } }).step);
+        c_tracking_step.dependOn(&b.addInstallArtifact(c_tracking_static, .{ .dest_dir = .{ .override = .{ .custom = "c-tracking/lib" } } }).step);
+        c_tracking_step.dependOn(&b.addInstallFileWithDir(b.path("include/gosslens.h"), .{ .custom = "c-tracking/include" }, "gosslens.h").step);
+        ci_step.dependOn(c_tracking_step);
+
         // The native-heap lane's binary, on the same real adapters: the lifecycle
         // scenario over an abi that carries live tflite inference, segmentation,
         // the ml rail, physics, the script runtime and the audio mixer, so the
@@ -1276,6 +1294,7 @@ pub fn build(b: *std.Build) void {
         tracking_step.dependOn(&b.addFail("inference vendors are not synced; run: zig build vendor-sync").step);
         bench_step.dependOn(&b.addFail("inference vendors are not synced; run: zig build vendor-sync").step);
         mcp_step.dependOn(&b.addFail("inference vendors are not synced; run: zig build vendor-sync").step);
+        c_tracking_step.dependOn(&b.addFail("c-tracking needs the vendored inference stack; run zig build vendor-sync").step);
         mcp_proof_step.dependOn(&b.addFail("inference vendors are not synced; run: zig build vendor-sync").step);
     }
 

@@ -5,6 +5,10 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- The server C SDK. `zig build c-tracking` stages `libgosslens` on the real tracking tier with
+  the inference runtime folded into the shared object, so a cgo or C service tracks faces and
+  runs age assurance headless off the frames a client sends it. Each release attaches it built
+  for linux x86_64 and macOS arm64, beside the android, Apple and web assets.
 - Age assurance. A session runs a check over its tracked face: a quality gate (one face,
   large, sharp, lit, facing the camera), liveness challenges the person answers with a blink,
   a turn, a smile or a nod, each judged from where the head rested, a still-picture rule that
