@@ -598,9 +598,14 @@ margin. Nothing about the face is kept past the run; the whole capability is
 described in [docs/AGE-ASSURANCE.md](../../docs/AGE-ASSURANCE.md), and what a
 host does with the answer is the host's policy.
 
+A host that will act on the answer says what it must rest on: `requirePassive`
+with a minimum number of readings, a minimum number of age estimates, and a
+budget for the whole run. The result carries `final`, set only once the run is
+over, and a probability per threshold when the model reports age bands.
+
 ```ts
 session.enableFaceTracking(faceBundle, 2);
-session.beginAssurance({ thresholds: [16, 18], challenges: [GOSS_ASSURANCE_CHALLENGE_BLINK, GOSS_ASSURANCE_CHALLENGE_TURN_LEFT] });
+session.beginAssurance({ thresholds: [16, 18], challenges: [GOSS_ASSURANCE_CHALLENGE_BLINK, GOSS_ASSURANCE_CHALLENGE_TURN_LEFT], requirePassive: true, minLiveScores: 3, minEstimates: 2 });
 const age = session.ageModelBinding();
 if (age) session.attachAssuranceModel(GOSS_ASSURANCE_MODEL_AGE, ageModelBytes, age);
 const live = session.livenessModelBinding();
@@ -609,7 +614,7 @@ if (live) session.attachAssuranceModel(GOSS_ASSURANCE_MODEL_LIVENESS, livenessMo
 const state = session.assuranceState();
 if (state?.phase === GOSS_ASSURANCE_PHASE_CHALLENGE) prompt(state.challenge);
 const result = session.assuranceResult();
-if (result?.estimateYears !== null) console.log(result?.outcomes, result?.liveness, result?.reason);
+if (result?.final) console.log(result.outcomes, result.probabilities, result.liveness, result.reason);
 session.endAssurance();
 ```
 

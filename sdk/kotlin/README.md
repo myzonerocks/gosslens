@@ -523,11 +523,19 @@ margin. Nothing about the face is kept past the run; the whole capability is
 described in [docs/AGE-ASSURANCE.md](../../docs/AGE-ASSURANCE.md), and what a
 host does with the answer is the host's policy.
 
+A host that will act on the answer says what it must rest on: `requirePassive`
+with a minimum number of readings, a minimum number of age estimates, and a
+budget for the whole run. The result carries `final`, set only once the run is
+over, and a probability per threshold when the model reports age bands.
+
 ```kotlin
 session.enableFaceTracking(faceBundle, threads = 2)
 session.beginAssurance(
     thresholds = floatArrayOf(16f, 18f),
     challenges = intArrayOf(Gosslens.ASSURANCE_CHALLENGE_BLINK, Gosslens.ASSURANCE_CHALLENGE_TURN_LEFT),
+    requirePassive = true,
+    minLiveScores = 3,
+    minEstimates = 2,
 )
 session.ageModelBinding()?.let { session.attachAssuranceModel(Gosslens.ASSURANCE_MODEL_AGE, ageModel, ageModelLen, it) }
 session.livenessModelBinding()?.let { session.attachAssuranceModel(Gosslens.ASSURANCE_MODEL_LIVENESS, liveModel, liveModelLen, it) }
@@ -535,7 +543,7 @@ session.livenessModelBinding()?.let { session.attachAssuranceModel(Gosslens.ASSU
 val state = session.assuranceState()
 if (state?.phase == Gosslens.ASSURANCE_PHASE_CHALLENGE) prompt(state.challenge)
 val result = session.assuranceResult()
-if (result?.estimateYears != null) println("${result.outcomes.toList()} ${result.liveness} ${result.reason}")
+if (result?.isFinal == true) println("${result.outcomes.toList()} ${result.probabilities.toList()} ${result.liveness} ${result.reason}")
 session.endAssurance()
 ```
 

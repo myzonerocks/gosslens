@@ -61,7 +61,7 @@ Point a client at the binary:
 | `read_parameter` | The live value of a parameter on the active lens. |
 | `enable_tracking` | Turns the face, hand or body tracker on from the models this checkout has installed. |
 | `begin_assurance` | Starts an age-assurance run over the tracked face: thresholds in years, challenges in order, and the pinned age model attached when asked for. |
-| `read_assurance` | Where the run stands and what it has concluded: the phase, the challenge to prompt for, an outcome per threshold, the estimate, liveness and its reason. |
+| `read_assurance` | Where the run stands and what it has concluded: the phase, the challenge to prompt for, an outcome and a probability per threshold, the estimate, liveness with its reason, whether it is final, and the models that produced it. |
 | `end_assurance` | Ends the run and frees everything it held. |
 | `model_support` | Which operators a model needs that this build lacks, so a failure is a list rather than the word unsupported. |
 | `engine_report` | The renderer backend, the pool high-water marks, frames drawn, how far the engine has degraded, and what a model rail costs: the bytes it reuses each frame and how often it had to grow. |

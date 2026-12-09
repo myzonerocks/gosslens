@@ -605,9 +605,14 @@ margin. Nothing about the face is kept past the run; the whole capability is
 described in [docs/AGE-ASSURANCE.md](../../docs/AGE-ASSURANCE.md), and what a
 host does with the answer is the host's policy.
 
+A host that will act on the answer says what it must rest on: `requirePassive`
+with a minimum number of readings, a minimum number of age estimates, and a
+budget for the whole run. The result carries `final`, set only once the run is
+over, and a probability per threshold when the model reports age bands.
+
 ```swift
 try session.enableFaceTracking(taskBundle: faceBundle, threads: 2)
-try session.beginAssurance(GossAssuranceConfig(thresholds: [16, 18], challenges: [.blink, .turnLeft]))
+try session.beginAssurance(GossAssuranceConfig(thresholds: [16, 18], challenges: [.blink, .turnLeft], requirePassive: true, minLiveScores: 3, minEstimates: 2))
 if let binding = GossAssuranceModel.ageBinding() {
     try session.attachAssuranceModel(.age, model: ageModelBytes, binding: binding)
 }
@@ -618,8 +623,8 @@ if let binding = GossAssuranceModel.livenessBinding() {
 if let state = session.assuranceState(), state.currentPhase == .challenge {
     prompt(state.currentChallenge)
 }
-if let result = session.assuranceResult(), result.estimate != nil {
-    print(result.outcomeList, result.livenessOutcome, result.livenessReason)
+if let result = session.assuranceResult(), result.isFinal {
+    print(result.outcomeList, result.probabilityList, result.livenessOutcome, result.livenessReason)
 }
 session.endAssurance()
 ```
