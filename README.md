@@ -63,16 +63,17 @@ or the [C SDK](sdk/c/README.md) for any other language with a C FFI.
 
 ## What you get
 
-- **For agents** - one versioned record of everything the engine sees, an event stream, budgeted frame egress, and annotations an agent draws back into the frame. An [MCP server](docs/MCP.md) makes all of it tools a model can call.
+- **For agents** - one versioned record of everything the engine sees, an event stream, budgeted frame egress, and annotations an agent draws back into the frame. An [MCP server](docs/MCP.md) makes all of it tools a model can call, and lets it act: run a lens, write the values a lens reads, turn a tracker on, cut an edit, run an age check.
 - **What the frame says** - text detection and recognition on the engine's own ONNX rail: oriented regions, reading order, and a track id that survives a frame.
 - **Screens** - a display or a window is a source like any other, with the scale factor and desktop origin that put a coordinate back on a real pixel: ScreenCaptureKit, MediaProjection, or getDisplayMedia.
 - **Spatial state** - which surface is the floor, where a thing fits and how much of that surface it leaves, a distance with the uncertainty its inputs carried, and the transform between two devices' origins.
 - **Memory** - an on-device index over embeddings with the keyframe selection that decides what was worth remembering, and the search that finds it again.
 - **Beauty and makeup** - smooth, whiten, reshape, lipstick, and blush, each a live 0-to-1 control.
-- **Tracking** - multi-face, hands with gestures, and full-body pose, plus selfie segmentation for virtual backgrounds.
+- **Tracking** - multi-face, hands with gestures, full-body pose, and cats and dogs with their own face landmarks, plus selfie segmentation for virtual backgrounds.
 - **Age assurance** - a run over the tracked face that gates on quality, asks for a blink or a turn a picture cannot give, estimates age through a pinned or attached model, and answers pass, inconclusive or fail per threshold, keeping nothing about the face. See [docs/AGE-ASSURANCE.md](docs/AGE-ASSURANCE.md).
-- **Lenses** - the `.glens` format: scripted triggers, shader passes, glTF models, and physics, authored once and run on every platform.
-- **Your own models** - a lens bundles a TFLite or ONNX net and binds its outputs to parameters, masks, depth, or a drawn image; the ONNX engine is written from scratch here, with quantization, control flow, and inference that allocates nothing after load.
+- **Automatic editing** - a track's beat grid read off its own audio, clips split into shots and scored, stills measured for quality and focus, and a published template format that cuts a set of media to music on the beat; the plan comes back as a cut list, or as a lens the engine draws itself. See [docs/EDIT-TEMPLATE-FORMAT.md](docs/EDIT-TEMPLATE-FORMAT.md).
+- **Lenses** - the `.glens` format: scripted triggers, shader passes, glTF models, physics, and sprites that draw a host's own sources through a crop, authored once and run on every platform.
+- **Your own models** - a lens bundles a TFLite or ONNX net and binds its outputs to parameters, masks, depth, or a drawn image, and an edit or an age check takes a model the same way; the ONNX engine is written from scratch here, with quantization, control flow, and inference that allocates nothing after load.
 - **World and AR** - anchor content in space from ARKit, ARCore, or WebXR frames, and raycast a tap onto a scanned world mesh.
 - **Capture** - photos, video, and multi-source compositing through each platform's native media APIs.
 
@@ -86,11 +87,13 @@ is the honest table of what is proven where.
 | **Swift** | iOS | SwiftPM, a checksummed XCFramework |
 | **Kotlin** | Android | Maven Central `io.github.avosa:gosslens` |
 | **TypeScript** | Web | npm `@myzonerocks/gosslens` |
-| **C** | any language with a C FFI | `libgosslens`, static and shared |
+| **C** | any language with a C FFI | `libgosslens`, static and shared, plus the server library on the tracking tier that each release attaches for linux and macOS |
 
 The platform SDKs are thin wrappers over the same C ABI and share one operation
 contract, so an effect behaves identically everywhere. Full install and
-render-loop steps live in each platform's guide above.
+render-loop steps live in each platform's guide above. A service in Go, Python
+or Rust binds the C header the same way and links the server library, which
+tracks faces and runs the inference rail with no screen.
 
 ## Documents
 
@@ -99,6 +102,8 @@ render-loop steps live in each platform's guide above.
 - [LENS-FORMAT.md](docs/LENS-FORMAT.md) and [PERCEPTION-FORMAT.md](docs/PERCEPTION-FORMAT.md), the
   two formats published for forking
 - [MCP.md](docs/MCP.md), the engine as tools a model calls
+- [AGE-ASSURANCE.md](docs/AGE-ASSURANCE.md), the age and liveness run and what it keeps, which is nothing
+- [EDIT-TEMPLATE-FORMAT.md](docs/EDIT-TEMPLATE-FORMAT.md), how an automatic cut is paced
 - [PARITY.md](docs/PARITY.md), what is proven on which platform
 - [ROADMAP.md](docs/ROADMAP.md) and [CHANGELOG.md](CHANGELOG.md)
 - [CLI.md](docs/CLI.md), the `gosslens` command: the headless authoring workflow

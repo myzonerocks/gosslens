@@ -575,6 +575,55 @@ node's id, for the app to draw as a live subtitle:
 if let line = session.captionText("caption") { subtitleLabel.text = line }
 ```
 
+## Automatic editing
+
+The engine measures media and music once, a template says how a cut is paced,
+and the planner returns an ordered cut list on the beat. The same inputs and
+seed always plan the same edit. The template format is
+[docs/EDIT-TEMPLATE-FORMAT.md](../../docs/EDIT-TEMPLATE-FORMAT.md).
+
+```swift
+let edit = try engine.openAutoCut()
+defer { edit.close() }
+for photo in photos { _ = try edit.addPhoto(rgba: photo.rgba, width: photo.width, height: photo.height) }
+let track = try edit.addSound(id: 1, samples: samples, sampleRate: 44_100, channels: 1)
+let plan = try edit.plan(templateId: "goss.template.punch", soundIndex: track)
+for cut in try edit.cuts(of: plan) { print(cut.item, cut.start_us, cut.end_us) }
+
+// A model of your own sharpens what the engine measured: the score, the focus
+// point, the feel. Or write the plan as a lens the engine draws itself.
+try edit.attachModel(modelBytes, binding: GossAutoCut.modelBinding(threads: 2))
+let lensJson = try edit.lens(sourcePrefix: "item")
+```
+
+## Age assurance
+
+A run over the tracked face: a quality gate, challenges the person answers with
+a blink or a turn, a still-picture rule, an age estimate through a model, and
+pass, inconclusive or fail per age threshold with the model's error as the
+margin. Nothing about the face is kept past the run; the whole capability is
+described in [docs/AGE-ASSURANCE.md](../../docs/AGE-ASSURANCE.md), and what a
+host does with the answer is the host's policy.
+
+```swift
+try session.enableFaceTracking(taskBundle: faceBundle, threads: 2)
+try session.beginAssurance(GossAssuranceConfig(thresholds: [16, 18], challenges: [.blink, .turnLeft]))
+if let binding = GossAssuranceModel.ageBinding() {
+    try session.attachAssuranceModel(.age, model: ageModelBytes, binding: binding)
+}
+if let binding = GossAssuranceModel.livenessBinding() {
+    try session.attachAssuranceModel(.liveness, model: livenessModelBytes, binding: binding)
+}
+// Every tracked frame feeds the run; prompt from its state until it is done.
+if let state = session.assuranceState(), state.currentPhase == .challenge {
+    prompt(state.currentChallenge)
+}
+if let result = session.assuranceResult(), result.estimate != nil {
+    print(result.outcomeList, result.livenessOutcome, result.livenessReason)
+}
+session.endAssurance()
+```
+
 ## Method names
 
 The operation names match across the Swift, Kotlin, and TypeScript SDKs and are

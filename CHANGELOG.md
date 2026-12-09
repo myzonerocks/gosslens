@@ -23,6 +23,10 @@ A release moves that section under its tag with the date, and the release notes 
   structs are ordinary structs with their bit order written down as the contract it always was,
   a directory walk closes through one compatibility shim rather than a spelling that moved, and
   a shift beside an or is parenthesised.
+- The public documents describe the engine as it stands: the readme names automatic editing,
+  pets, the server library and what the agent rail can do, each SDK guide gains an automatic
+  editing and an age assurance section, the lens format names source sprites and blue-first
+  models, and the roadmap carries the rows that had landed without one.
 - The server C SDK. `zig build c-tracking` stages `libgosslens` on the real tracking tier with
   the inference runtime folded into the shared object, so a cgo or C service tracks faces and
   runs age assurance headless off the frames a client sends it. Each release attaches it built

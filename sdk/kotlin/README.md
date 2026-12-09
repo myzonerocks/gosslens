@@ -493,6 +493,52 @@ node's id, for the app to draw as a live subtitle:
 session.captionText("caption")?.let { subtitle.text = it }
 ```
 
+## Automatic editing
+
+The engine measures media and music once, a template says how a cut is paced,
+and the planner returns an ordered cut list on the beat. The same inputs and
+seed always plan the same edit. The template format is
+[docs/EDIT-TEMPLATE-FORMAT.md](../../docs/EDIT-TEMPLATE-FORMAT.md).
+
+```kotlin
+val edit = engine.openAutoCut() ?: return
+for (photo in photos) edit.addPhoto(photo.rgba, photo.width, photo.height)
+val track = edit.addSound(1, samples, 44_100, 1)
+val plan = edit.plan(templateId = "goss.template.punch", soundIndex = track)
+for (cut in edit.cuts(plan)) println("${cut.item} ${cut.startUs} ${cut.endUs}")
+
+// A model of your own sharpens what the engine measured, or the plan is
+// written as a lens the engine draws itself.
+edit.attachModel(modelBuffer, modelLen, tensor = intArrayOf(1), index = intArrayOf(0))
+val lensJson = edit.toLens("item")
+edit.close()
+```
+
+## Age assurance
+
+A run over the tracked face: a quality gate, challenges the person answers with
+a blink or a turn, a still-picture rule, an age estimate through a model, and
+pass, inconclusive or fail per age threshold with the model's error as the
+margin. Nothing about the face is kept past the run; the whole capability is
+described in [docs/AGE-ASSURANCE.md](../../docs/AGE-ASSURANCE.md), and what a
+host does with the answer is the host's policy.
+
+```kotlin
+session.enableFaceTracking(faceBundle, threads = 2)
+session.beginAssurance(
+    thresholds = floatArrayOf(16f, 18f),
+    challenges = intArrayOf(Gosslens.ASSURANCE_CHALLENGE_BLINK, Gosslens.ASSURANCE_CHALLENGE_TURN_LEFT),
+)
+session.ageModelBinding()?.let { session.attachAssuranceModel(Gosslens.ASSURANCE_MODEL_AGE, ageModel, ageModelLen, it) }
+session.livenessModelBinding()?.let { session.attachAssuranceModel(Gosslens.ASSURANCE_MODEL_LIVENESS, liveModel, liveModelLen, it) }
+// Every tracked frame feeds the run; prompt from its state until it is done.
+val state = session.assuranceState()
+if (state?.phase == Gosslens.ASSURANCE_PHASE_CHALLENGE) prompt(state.challenge)
+val result = session.assuranceResult()
+if (result?.estimateYears != null) println("${result.outcomes.toList()} ${result.liveness} ${result.reason}")
+session.endAssurance()
+```
+
 ## Method names
 
 The operation names match the other SDKs: `GossEngine.create(config)`,

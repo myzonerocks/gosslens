@@ -17,7 +17,7 @@ different version, so the toolchain question has exactly one answer.
 tools/toolchain-sync
 zig build test               # all unit tests
 zig build gate -- --tree     # the source gate over tracked files
-zig build ci                 # tests, source gate, abi, vendor check, provenance
+zig build ci                 # tests, gates, abi, vendor check, the agent-rail and cli proofs, the server library
 ```
 
 `zig build ci` is the whole local bar in one command. Green here is green
@@ -83,10 +83,12 @@ zig build conformance -- --golden # print the cross-target golden signature for 
 zig build bench                # every built-in tracker over the pinned dataset subsets, scored against floors
 ```
 
-Iterate at `ReleaseFast`. The suite builds `Debug` by default and the model proofs
-dominate it: a depth net that infers in a couple of seconds optimised takes nearly four
-minutes to publish its first value unoptimised. Stay in one mode while iterating, because
-the build cache is per mode and switching rebuilds every vendored library.
+The suite builds `Debug` by default, and the ONNX kernels compile optimized with their
+safety checks kept even then, since an unoptimized inference of a real net runs for a
+minute where the optimized one takes a second; the vendored TensorFlow Lite runtime
+still follows the build mode, so the landmarker and segmenter proofs are faster at
+`ReleaseFast`. Stay in one mode while iterating, because the build cache is per mode
+and switching rebuilds every vendored library.
 
 One area at a time: write a selector name into `zig-out/conf-only.txt` and the suite runs
 only that group. `model-rail` covers what a detector finds, the published model zoo, the
@@ -151,6 +153,9 @@ Every capability ships on all three platforms or it does not ship, and
   [sdk/kotlin/README.md](sdk/kotlin/README.md).
 - Web: `zig build wasm`; the demo under `sdk/ts/demo` runs it. See
   [sdk/ts/README.md](sdk/ts/README.md).
+- A server or any C host: `zig build c` stages the host library and
+  `zig build c-tracking` the one with the tracking tier and the inference runtime
+  folded in. See [sdk/c/README.md](sdk/c/README.md).
 
 When a capability moves from built to demonstrated on a platform, update its row
 in [docs/PARITY.md](docs/PARITY.md) in the same change.

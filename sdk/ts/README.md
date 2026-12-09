@@ -566,6 +566,53 @@ const line = session.captionText("caption");
 if (line) subtitleEl.textContent = line;
 ```
 
+## Automatic editing
+
+The engine measures media and music once, a template says how a cut is paced,
+and the planner returns an ordered cut list on the beat. The same inputs and
+seed always plan the same edit. The template format is
+[docs/EDIT-TEMPLATE-FORMAT.md](../../docs/EDIT-TEMPLATE-FORMAT.md).
+
+```ts
+const edit = engine.openAutoCut();
+if (edit) {
+  for (const photo of photos) edit.addPhoto(photo.rgba, photo.width, photo.height);
+  const track = edit.addSound(1, samples, 44_100, 1);
+  const plan = edit.plan("goss.template.punch", track);
+  if (plan) for (const cut of edit.cuts(plan.cutCount)) console.log(cut.item, cut.startUs, cut.endUs);
+
+  // A model of your own sharpens what the engine measured, or the plan is
+  // written as a lens the engine draws itself.
+  edit.attachModel(modelBytes, { tensor: [1], index: [0] });
+  const lensJson = edit.toLens("item");
+  edit.close();
+}
+```
+
+## Age assurance
+
+A run over the tracked face: a quality gate, challenges the person answers with
+a blink or a turn, a still-picture rule, an age estimate through a model, and
+pass, inconclusive or fail per age threshold with the model's error as the
+margin. Nothing about the face is kept past the run; the whole capability is
+described in [docs/AGE-ASSURANCE.md](../../docs/AGE-ASSURANCE.md), and what a
+host does with the answer is the host's policy.
+
+```ts
+session.enableFaceTracking(faceBundle, 2);
+session.beginAssurance({ thresholds: [16, 18], challenges: [GOSS_ASSURANCE_CHALLENGE_BLINK, GOSS_ASSURANCE_CHALLENGE_TURN_LEFT] });
+const age = session.ageModelBinding();
+if (age) session.attachAssuranceModel(GOSS_ASSURANCE_MODEL_AGE, ageModelBytes, age);
+const live = session.livenessModelBinding();
+if (live) session.attachAssuranceModel(GOSS_ASSURANCE_MODEL_LIVENESS, livenessModelBytes, live);
+// Every tracked frame feeds the run; prompt from its state until it is done.
+const state = session.assuranceState();
+if (state?.phase === GOSS_ASSURANCE_PHASE_CHALLENGE) prompt(state.challenge);
+const result = session.assuranceResult();
+if (result?.estimateYears !== null) console.log(result?.outcomes, result?.liveness, result?.reason);
+session.endAssurance();
+```
+
 ## Method names
 
 The operation names match the other SDKs: `GossEngine.create(gosslens)`,

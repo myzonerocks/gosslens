@@ -3,7 +3,8 @@
 An MCP server over the engine's C ABI. It exposes the session as tools a model
 can call: feed it a frame or a room, read what the engine sees, read what the
 frame says, search the memory plane, ask where a thing fits, and draw back into
-the frame.
+the frame. It acts too: run a lens, write the values a lens reads, turn a
+tracker on, cut an edit to a track, and run an age check over the face in view.
 
 One static binary speaking JSON-RPC on stdin and stdout. It implements the
 protocol directly rather than through an SDK, so there is no runtime to install
