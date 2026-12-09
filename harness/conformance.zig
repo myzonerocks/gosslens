@@ -24372,13 +24372,30 @@ fn proveClothing(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     const started = std.Io.Timestamp.now(harness_io, .awake);
     var frames: usize = 0;
     var tinted: ?[]u8 = null;
+    var mask_landed = false;
     defer if (tinted) |tt| gpa.free(tt);
-    while (started.durationTo(std.Io.Timestamp.now(harness_io, .awake)).nanoseconds < 120 * std.time.ns_per_s) : (frames += 1) {
+    while (started.durationTo(std.Io.Timestamp.now(harness_io, .awake)).nanoseconds < 240 * std.time.ns_per_s) : (frames += 1) {
         desc.timestamp_us += 33_333;
         if (abi.goss_session_track_frame(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.TrackFrameFailed;
         if (abi.goss_session_submit_frame_copy(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.SubmitFailed;
         _ = abi.goss_engine_render_frame(engine, session);
         c.glfwPollEvents();
+        // Fed at a camera's pace rather than as fast as the loop can go. The
+        // segmenter infers on its own thread, and a feeder spinning flat out
+        // takes the cores it needs: this proof passed alone and timed out
+        // after the suite ahead of it had loaded the machine.
+        std.Io.sleep(harness_io, std.Io.Duration.fromMilliseconds(5), .awake) catch {};
+        // The engine says when a class mask first reaches the frame, so a
+        // failure can tell a segmenter that never published from a tint that
+        // never drew, rather than reporting one clock for both.
+        var events: [16]abi.Event = undefined;
+        var event_count: u32 = 0;
+        var dropped: u64 = 0;
+        if (abi.goss_session_poll_events(session, &events, events.len, &event_count, &dropped) == .ok) {
+            for (events[0..@min(event_count, events.len)]) |e| {
+                if (e.kind == 21) mask_landed = true;
+            }
+        }
         if (frames % 20 == 19) {
             var w: u32 = 0;
             var h: u32 = 0;
@@ -24395,7 +24412,12 @@ fn proveClothing(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
         }
     }
     const shot = tinted orelse {
-        std.debug.print("conformance: FAIL clothing: the tint never landed\n", .{});
+        const waited = @divTrunc(started.durationTo(std.Io.Timestamp.now(harness_io, .awake)).nanoseconds, std.time.ns_per_s);
+        if (!mask_landed) {
+            std.debug.print("conformance: FAIL clothing: the segmenter published no class mask in {d}s over {d} frames\n", .{ waited, frames });
+        } else {
+            std.debug.print("conformance: FAIL clothing: a class mask landed but the tint never drew in {d}s over {d} frames\n", .{ waited, frames });
+        }
         return false;
     };
     const corners = countDiffRegion(plain, shot, 0, 0, 40, 40) + countDiffRegion(plain, shot, 360, 0, 400, 40);
@@ -26245,6 +26267,8 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveAutoCutModel(gpa, engine)) conformance_failures += 1;
             if (!try proveSourceSprite(gpa, engine)) conformance_failures += 1;
             if (!try proveAutoCutLens(gpa, engine)) conformance_failures += 1;
+        } else if (std.mem.eql(u8, only, "clothing")) {
+            if (!try proveClothing(gpa, engine)) conformance_failures += 1;
         } else if (std.mem.eql(u8, only, "age-assurance")) {
             if (!try proveAgeAssurance(gpa, engine)) conformance_failures += 1;
             if (!try proveAssuranceEvidence(gpa, engine)) conformance_failures += 1;
