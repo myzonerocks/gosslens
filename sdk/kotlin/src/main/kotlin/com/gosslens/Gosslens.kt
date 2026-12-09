@@ -56,6 +56,8 @@ data class GossAssuranceModel(
     val threads: Int = 1,
     val inputMean: FloatArray = floatArrayOf(0f, 0f, 0f),
     val inputStd: FloatArray = floatArrayOf(1f, 1f, 1f),
+    /** The face box is grown by this before sampling; zero takes the run's own crop. */
+    val cropScale: Float = 0f,
 ) {
     internal fun toBuffer(): ByteBuffer {
         val out = ByteBuffer.allocateDirect(Gosslens.ASSURANCE_MODEL_BYTES).order(ByteOrder.nativeOrder())
@@ -71,6 +73,7 @@ data class GossAssuranceModel(
         out.putInt(inputRange).putInt(if (bgr) 1 else 0).putInt(threads)
         for (i in 0 until 3) out.putFloat(inputMean.getOrElse(i) { 0f })
         for (i in 0 until 3) out.putFloat(inputStd.getOrElse(i) { 1f })
+        out.putFloat(cropScale)
         out.rewind()
         return out
     }
@@ -93,7 +96,8 @@ data class GossAssuranceModel(
             val threads = raw.getInt()
             val mean = FloatArray(3) { raw.getFloat() }
             val std = FloatArray(3) { raw.getFloat() }
-            return GossAssuranceModel(tensor, index, count, pick, map, mode, scale, offset, errorYears, centres, inputRange, bgr, threads, mean, std)
+            val cropScale = raw.getFloat()
+            return GossAssuranceModel(tensor, index, count, pick, map, mode, scale, offset, errorYears, centres, inputRange, bgr, threads, mean, std, cropScale)
         }
     }
 }
@@ -128,6 +132,8 @@ data class GossAssuranceResult(
     val estimateCount: Int,
     val ageModelDigest: Long,
     val liveModelDigest: Long,
+    val liveScores: Int,
+    val liveLow: Int,
 )
 
 /** What this build's media backend declares it encodes. */
@@ -1189,6 +1195,8 @@ object Gosslens {
 
     internal external fun nativeAssuranceAgeBinding(outBuffer: ByteBuffer): Int
 
+    internal external fun nativeAssuranceLivenessBinding(outBuffer: ByteBuffer): Int
+
     internal external fun nativeBodyJoint(
         session: Long,
         joint: Int,
@@ -2100,10 +2108,10 @@ object Gosslens {
 
     /** The attached-model binding's frozen size, and which hint each slot feeds. */
     const val AUTOCUT_MODEL_BYTES = 116
-    const val ASSURANCE_CONFIG_BYTES = 68
-    const val ASSURANCE_MODEL_BYTES = 136
+    const val ASSURANCE_CONFIG_BYTES = 72
+    const val ASSURANCE_MODEL_BYTES = 140
     const val ASSURANCE_STATE_BYTES = 36
-    const val ASSURANCE_RESULT_BYTES = 88
+    const val ASSURANCE_RESULT_BYTES = 96
     const val ASSURANCE_INCONCLUSIVE = 0
     const val ASSURANCE_PASS = 1
     const val ASSURANCE_FAIL = 2
@@ -3875,6 +3883,7 @@ class GossSession private constructor(
         challengeFrames: Int = 150,
         stillFrames: Int = 90,
         spoofFloor: Float = 0.5f,
+        inferEvery: Int = 0,
     ): Boolean {
         val config = ByteBuffer.allocateDirect(Gosslens.ASSURANCE_CONFIG_BYTES).order(ByteOrder.nativeOrder())
         val keptThresholds = minOf(thresholds.size, 4)
@@ -3890,6 +3899,7 @@ class GossSession private constructor(
         config.putInt(challengeFrames)
         config.putInt(stillFrames)
         config.putFloat(spoofFloor)
+        config.putInt(inferEvery)
         config.rewind()
         return Gosslens.nativeAssuranceBegin(handle, config) == 0
     }
@@ -3943,6 +3953,8 @@ class GossSession private constructor(
         val estimateCount = out.getInt()
         val ageDigest = out.getLong()
         val liveDigest = out.getLong()
+        val liveScores = out.getInt()
+        val liveLow = out.getInt()
         val kept = count.coerceIn(0, 4)
         return GossAssuranceResult(
             outcomes = outcomes.copyOf(kept),
@@ -3957,6 +3969,8 @@ class GossSession private constructor(
             estimateCount = estimateCount,
             ageModelDigest = ageDigest,
             liveModelDigest = liveDigest,
+            liveScores = liveScores,
+            liveLow = liveLow,
         )
     }
 
@@ -3970,6 +3984,13 @@ class GossSession private constructor(
     fun ageModelBinding(): GossAssuranceModel? {
         val out = ByteBuffer.allocateDirect(Gosslens.ASSURANCE_MODEL_BYTES).order(ByteOrder.nativeOrder())
         if (Gosslens.nativeAssuranceAgeBinding(out) != 0) return null
+        return GossAssuranceModel.fromBuffer(out)
+    }
+
+    /** The binding for the passive liveness model the engine pins. */
+    fun livenessModelBinding(): GossAssuranceModel? {
+        val out = ByteBuffer.allocateDirect(Gosslens.ASSURANCE_MODEL_BYTES).order(ByteOrder.nativeOrder())
+        if (Gosslens.nativeAssuranceLivenessBinding(out) != 0) return null
         return GossAssuranceModel.fromBuffer(out)
     }
 

@@ -633,6 +633,7 @@ described in [AGE-ASSURANCE.md](AGE-ASSURANCE.md).
 | `goss_session_assurance_result` | `assuranceResult()`, an outcome per threshold, the estimate and margin, liveness with its reason, and the digests of the models that produced it | all SDKs |
 | `goss_session_assurance_end` | `endAssurance()`, frees everything the run held, models included | all SDKs |
 | `goss_assurance_age_binding` | `ageModelBinding()` (`GossAssuranceModel.ageBinding()` in Swift), the binding for the age model the engine pins | all SDKs |
+| `goss_assurance_liveness_binding` | `livenessModelBinding()` (`GossAssuranceModel.livenessBinding()` in Swift), the binding for the passive liveness model the engine pins | all SDKs |
 
 ## Media additions
 

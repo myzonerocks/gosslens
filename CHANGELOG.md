@@ -17,8 +17,10 @@ A release moves that section under its tag with the date, and the release notes 
   error as the margin. A passive liveness model can be attached beside it. The engine pins an
   Apache-2.0 age model and hands out its binding; a host attaches its own in the same slot.
   Nothing about the face is kept past the run. `goss_session_assurance_begin` through
-  `goss_session_assurance_end` and `goss_assurance_age_binding`, on every SDK, with
-  `begin_assurance`, `read_assurance` and `end_assurance` on the agent rail.
+  `goss_session_assurance_end`, `goss_assurance_age_binding` and
+  `goss_assurance_liveness_binding`, on every SDK, with `begin_assurance`, `read_assurance`
+  and `end_assurance` on the agent rail. The engine pins an Apache-2.0 anti-spoof net for the
+  passive slot beside the age model; a binding carries the crop its net was trained on.
 - The inference rail reads a region of the frame as well as its whole square, so a model
   trained on a face crop sees the crop; `ml.infer` takes `input_bgr` for a model that reads
   blue first; and the ONNX engine gains `LRN` and `Dropout`, which the pinned age model needs.

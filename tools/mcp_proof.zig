@@ -255,7 +255,7 @@ pub fn main(init: std.process.Init) !u8 {
     check(std.mem.indexOf(u8, text, "score set to 0.75") != null, "set_info writes the key a parameter reads");
     check(std.mem.indexOf(u8, text, "score = ") != null, "read_parameter reads a live parameter off the active lens");
     check(std.mem.indexOf(u8, text, "face tracking on") != null, "enable_tracking stands the face tracker up from the installed model");
-    check(std.mem.indexOf(u8, text, "assurance begun with the age model attached") != null, "begin_assurance starts a run and attaches the pinned age model through the rail");
+    check(std.mem.indexOf(u8, text, "assurance begun with the age and liveness models attached") != null, "begin_assurance starts a run and attaches the pinned age model through the rail");
     check(std.mem.indexOf(u8, text, "\\\"phase\\\":\\\"quality\\\"") != null, "read_assurance reports the run waiting at its quality gate with no frame fed");
     check(std.mem.indexOf(u8, text, "\\\"outcome\\\":\\\"inconclusive\\\"") != null, "read_assurance answers inconclusive per threshold before any estimate");
     check(std.mem.indexOf(u8, text, "assurance ended") != null, "end_assurance frees the run");

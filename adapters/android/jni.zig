@@ -1722,6 +1722,13 @@ export fn Java_com_gosslens_Gosslens_nativeAssuranceAgeBinding(env: *JniEnv, cls
     return @backingInt(abi.goss_assurance_age_binding(out));
 }
 
+export fn Java_com_gosslens_Gosslens_nativeAssuranceLivenessBinding(env: *JniEnv, cls: jobject, out_buffer: jobject) i32 {
+    _ = cls;
+    const bytes = getDirectBufferAddress(env, out_buffer) orelse return @backingInt(abi.Status.invalid_argument);
+    const out: *abi.AssuranceModel = @ptrCast(@alignCast(bytes));
+    return @backingInt(abi.goss_assurance_liveness_binding(out));
+}
+
 export fn Java_com_gosslens_Gosslens_nativeBodyJoint(env: *JniEnv, cls: jobject, session: i64, joint: i32, out_buffer: jobject) i32 {
     _ = cls;
     const bytes = getDirectBufferAddress(env, out_buffer) orelse return @backingInt(abi.Status.invalid_argument);

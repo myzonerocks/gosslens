@@ -23438,6 +23438,17 @@ fn proveAgeAssurance(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
         std.debug.print("conformance: FAIL assurance would not attach the age model this engine pins\n", .{});
         return false;
     }
+    var live_binding: abi.AssuranceModel = .{};
+    if (abi.goss_assurance_liveness_binding(&live_binding) != .ok) {
+        std.debug.print("conformance: FAIL the engine would not hand out its liveness model's binding\n", .{});
+        return false;
+    }
+    const live_bytes = try std.Io.Dir.cwd().readFileAlloc(harness_io, ".models/minifasnet_v2.onnx", gpa, .limited(16 << 20));
+    defer gpa.free(live_bytes);
+    if (abi.goss_session_assurance_attach_model(session, 1, live_bytes.ptr, live_bytes.len, &live_binding) != .ok) {
+        std.debug.print("conformance: FAIL assurance would not attach the liveness model this engine pins\n", .{});
+        return false;
+    }
 
     var tracked: abi.FaceResult = undefined;
     var state: abi.AssuranceState = .{};
@@ -23445,8 +23456,9 @@ fn proveAgeAssurance(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     var bad_frames: u32 = 0;
     var flags_seen: u32 = 0;
     // Camera cadence: the age model takes most of a second per inference on a
-    // host CPU, so the window fills over tens of frames, not hundreds a second.
-    while (frames < 2000) : (frames += 1) {
+    // host CPU beside the passive model, so the window fills over tens of
+    // seconds, and a loaded runner gets two minutes before this is a failure.
+    while (frames < 4000) : (frames += 1) {
         desc.timestamp_us = 1000 + @as(i64, frames) * 33_333;
         if (abi.goss_session_track_frame(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.TrackFrameFailed;
         var polls: usize = 0;
@@ -23485,12 +23497,18 @@ fn proveAgeAssurance(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
         std.debug.print("conformance: FAIL liveness that was never asked for read {d} with reason {d}\n", .{ result.liveness, result.reason });
         return false;
     }
-    if (result.age_model_digest == 0 or result.live_model_digest != 0) {
-        std.debug.print("conformance: FAIL the result does not name the model that produced it\n", .{});
+    if (result.age_model_digest == 0 or result.live_model_digest == 0) {
+        std.debug.print("conformance: FAIL the result does not name the models that produced it\n", .{});
+        return false;
+    }
+    if (result.live_scores == 0) {
+        std.debug.print("conformance: FAIL the passive liveness model scored no frame\n", .{});
         return false;
     }
     const estimate = result.estimate_years;
     const margin = result.margin_years;
+    const live_scores = result.live_scores;
+    const live_low = result.live_low;
 
     // The same still, now asked to blink: it never moves, so it is a picture.
     config = .{ .thresholds = .{ 18, 0, 0, 0 }, .threshold_count = 1, .challenges = .{ 1, 0, 0, 0 }, .challenge_count = 1, .window = 1, .still_frames = 8, .challenge_frames = 100_000 };
@@ -23562,7 +23580,7 @@ fn proveAgeAssurance(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
         return false;
     }
 
-    std.debug.print("conformance: PROOF age assurance: the pinned model read {d:.1} years off a corpus face under a margin of {d:.1}, a replayed still failed liveness as a picture, a submitted face that blinked passed it, and the ended run could not be read\n", .{ estimate, margin });
+    std.debug.print("conformance: PROOF age assurance: the pinned model read {d:.1} years off a corpus face under a margin of {d:.1}, the passive model scored it {d} times ({d} as a spoof), a replayed still failed liveness as a picture, a submitted face that blinked passed it, and the ended run could not be read\n", .{ estimate, margin, live_scores, live_low });
     return true;
 }
 

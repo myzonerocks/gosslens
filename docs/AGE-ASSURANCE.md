@@ -28,6 +28,10 @@ and a host reads where it stands to prompt the person:
    challenge frames included, and the median over the configured window is the
    estimate. The run is done once the window is full or the budget is spent.
 
+The models read every few tracked frames, not every frame: a worker keeps only
+the newest frame it was handed, and a net asked on every frame starves the one
+beside it and the battery under both. The run's `infer_every` sets the stride.
+
 A face that never moves across the still window is a picture, whatever the
 model thinks of it, and liveness fails with that reason. A face that leaves
 for a whole budget fails as lost.
@@ -66,12 +70,16 @@ probability per age band, read as the expectation over the band centres. A
 liveness model emits a live score, taken as it is, through a logistic, or as
 one class of a softmax.
 
-The engine pins an age model of its own, listed in `third_party/models.lock`
-and fetched with the rest: a GoogLeNet trained on age bands. Its binding comes
-from `goss_assurance_age_binding`, so a host attaches it without retyping the
-band centres or the channel means it was trained with. Its stated error is
-coarse, which is what the margin is for; a host with a better model attaches
-that instead and the rest of the run is unchanged.
+The engine pins a model for each slot, listed in `third_party/models.lock`
+and fetched with the rest: a GoogLeNet trained on age bands, and a MiniFASNet
+anti-spoof net whose live class is the passive score. Their bindings come from
+`goss_assurance_age_binding` and `goss_assurance_liveness_binding`, so a host
+attaches them without retyping band centres, channel means or the crop each
+was trained on; a binding's `crop_scale` is how far the face box grows before
+sampling, since an anti-spoof net reads the surroundings of a face as much as
+the face. The age model's stated error is coarse, which is what the margin is
+for; a host with a better model attaches that instead and the rest of the run
+is unchanged.
 
 A model's bytes are digested at attach, and the digest is in the result, so a
 record of a decision can say which model made it without keeping the model.

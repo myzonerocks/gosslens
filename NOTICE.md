@@ -147,4 +147,7 @@ and none is committed. The ONNX rail is proven against real published nets:
   recognition, with the character dictionary it was trained against.
 - **Age GoogLeNet** (Apache-2.0, the ONNX model zoo, after Levi and Hassner)
   gives the age estimate behind age assurance, as probabilities over age bands.
+- **MiniFASNetV2** (Apache-2.0, Minivision, from Silent-Face-Anti-Spoofing)
+  gives the passive liveness score behind age assurance, converted to ONNX as a
+  release asset of this repository.
 

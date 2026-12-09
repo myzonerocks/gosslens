@@ -33,7 +33,7 @@ extern "C" {
 #endif
 
 #define GOSS_ABI_MAJOR 0u
-#define GOSS_ABI_MINOR 373u
+#define GOSS_ABI_MINOR 378u
 #define GOSS_ABI_VERSION ((GOSS_ABI_MAJOR << 16) | GOSS_ABI_MINOR)
 
 /* Any-thread. Compare the high 16 bits against GOSS_ABI_MAJOR. */
@@ -1313,6 +1313,8 @@ typedef struct goss_assurance_config {
     uint32_t challenge_frames;
     uint32_t still_frames;
     float spoof_floor;
+    /* Tracked frames between the ones the models read; zero takes four. */
+    uint32_t infer_every;
 } goss_assurance_config;
 
 /* How an attached model's output is read: count entries from index of tensor,
@@ -1335,6 +1337,8 @@ typedef struct goss_assurance_model {
     int32_t threads;
     float input_mean[3];
     float input_std[3];
+    /* The face box is grown by this before sampling; zero takes the run's own crop. */
+    float crop_scale;
 } goss_assurance_model;
 
 /* Where a run stands: its phase, the challenge to prompt for now, the quality
@@ -1369,6 +1373,9 @@ typedef struct goss_assurance_result {
     uint32_t estimate_count;
     uint64_t age_model_digest;
     uint64_t live_model_digest;
+    /* How many passive scores landed, and how many read as a spoof. */
+    uint32_t live_scores;
+    uint32_t live_low;
 } goss_assurance_result;
 
 /* Starts a run on the session's tracked face, replacing one in progress. The
@@ -1394,6 +1401,10 @@ goss_status goss_session_assurance_end(goss_session *session);
 /* The binding for the age model this engine pins, age_googlenet.onnx, so a
  * host attaches the shipped model without retyping how it is read. */
 goss_status goss_assurance_age_binding(goss_assurance_model *out_binding);
+
+/* The binding for the passive liveness model this engine pins, a MiniFASNet
+ * anti-spoof net (minifasnet_v2.onnx): the live class of its softmax. */
+goss_status goss_assurance_liveness_binding(goss_assurance_model *out_binding);
 
 /* Graph thread. Stands the pet tracking worker up from two raw models: the
  * object detector that finds a cat or dog and the animal keypoint model that

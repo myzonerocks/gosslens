@@ -216,6 +216,8 @@ pub const AssuranceConfig = extern struct {
     challenge_frames: u32 = 150,
     still_frames: u32 = 90,
     spoof_floor: f32 = 0.5,
+    /// Tracked frames between the ones the models read; zero takes four.
+    infer_every: u32 = 0,
 };
 
 /// How an attached model's output is read: `count` entries from `index` of
@@ -239,6 +241,9 @@ pub const AssuranceModel = extern struct {
     threads: i32 = 1,
     input_mean: [3]f32 = @splat(0),
     input_std: [3]f32 = @splat(1),
+    /// The face box is grown by this before sampling, since a net is trained
+    /// on one crop; zero takes the run's own crop.
+    crop_scale: f32 = 0,
 };
 
 /// Where a run stands: its phase, the challenge to ask for now, the quality
@@ -273,6 +278,9 @@ pub const AssuranceResult = extern struct {
     estimate_count: u32 = 0,
     age_model_digest: u64 = 0,
     live_model_digest: u64 = 0,
+    /// How many passive scores landed, and how many read as a spoof.
+    live_scores: u32 = 0,
+    live_low: u32 = 0,
 };
 
 pub const abi_surface_types = .{ FrameDesc, Landmarks, EngineConfig, SessionConfig, RendererDesc, FramePlanes, FaceResult, HandResult, PoseResult, PetResult, PetFaceResult, ObjectResult, LensSignals, CameraControls, RecordingPolicy, CaptureUiIntent, CaptionSegment, CaptureGuidance, NodeReport, EngineReport, SessionReport, AnnotationDesc, CaptureConfig, ClipInfo, EgressConfig, EgressDecision, Event, Footprint, MediaCapabilities, Occupant, Placement, RecordingConfig, RecordingReport, ScreenSurface, SharedLandmark, TextEntry, WorldAnchor, WorldLight, WorldPlane, WorldState, TrackingFilter, BeatGrid, Vibe, EditShot, EditTemplate, AutoCutItem, AutoCutSound, AutoCutCut, AutoCutPlan, AutoCutModel, AssuranceConfig, AssuranceModel, AssuranceState, AssuranceResult };
@@ -556,6 +564,7 @@ pub const abi_functions = [_][]const u8{
     "goss_status goss_session_assurance_result(goss_session *session, goss_assurance_result *out_result)",
     "goss_status goss_session_assurance_end(goss_session *session)",
     "goss_status goss_assurance_age_binding(goss_assurance_model *out_binding)",
+    "goss_status goss_assurance_liveness_binding(goss_assurance_model *out_binding)",
 };
 
 // The minor advances from the surface, never by hand: a new op lengthens
@@ -11180,6 +11189,9 @@ const AssuranceRun = struct {
     box_cx: f32 = 0,
     box_cy: f32 = 0,
     box_side: f32 = 0,
+    /// Tracked frames between model submissions, and the frames since the last.
+    infer_every: u32 = 4,
+    since_infer: u32 = 0,
     luma_grid: [assurance_grid * assurance_grid]u8 = @splat(0),
 
     fn deinit(self: *AssuranceRun, gpa: std.mem.Allocator) void {
@@ -11209,7 +11221,33 @@ const assurance_age_binding: AssuranceModel = .{
     .input_std = .{ 1, 1, 1 },
 };
 
+/// The binding for the passive liveness model this engine pins, a MiniFASNet
+/// anti-spoof net: three classes under a softmax with the live one picked,
+/// over a blue-first byte-range crop grown well past the face box.
+const assurance_liveness_binding: AssuranceModel = .{
+    .tensor = 0,
+    .index = 0,
+    .count = 3,
+    .pick = 1,
+    .map = 2,
+    .mode = 0,
+    .scale = 1,
+    .offset = 0,
+    .error_years = 0,
+    .input_range = 2,
+    .bgr = 1,
+    .threads = 1,
+    .input_mean = .{ 0, 0, 0 },
+    .input_std = .{ 1, 1, 1 },
+    .crop_scale = 2.7,
+};
+
+fn assuranceCropScale(b: *const AssuranceModel) f32 {
+    return if (b.crop_scale > 0) b.crop_scale else 1.25;
+}
+
 fn assuranceBindingValid(b: *const AssuranceModel) bool {
+    if (!(b.crop_scale >= 0 and b.crop_scale <= 8)) return false;
     if (b.tensor < 0 or b.index < 0 or b.count < 1 or b.count > 16) return false;
     if (b.pick < 0 or b.pick >= b.count) return false;
     if (b.map < 0 or b.map > 2 or b.mode < 0 or b.mode > 1) return false;
@@ -11408,9 +11446,19 @@ fn assuranceObserve(s: *Session, d: *const FrameDesc, conversion: math.color.Con
         assuranceGeometry(run, &result, d.width, d.height, &obs);
         if (obs.faces == 1) {
             assuranceLuma(run, y_plane, y_stride, d.width, d.height, &obs);
-            const region: ml_infer.Region = .{ .center_x = run.box_cx, .center_y = run.box_cy, .side = run.box_side * 1.25, .rotation = 0 };
-            if (run.age) |w| ml_infer.submitNv12Region(w, d.width, d.height, d.timestamp_us, conversion, y_plane, y_stride, uv_plane, uv_stride, region);
-            if (run.live) |w| ml_infer.submitNv12Region(w, d.width, d.height, d.timestamp_us, conversion, y_plane, y_stride, uv_plane, uv_stride, region);
+            // A model reads every few frames: the workers keep the newest frame
+            // only, and a net asked on every frame starves the one beside it.
+            run.since_infer +|= 1;
+            const feed = run.since_infer >= run.infer_every;
+            if (feed) run.since_infer = 0;
+            if (feed) if (run.age) |w| {
+                const region: ml_infer.Region = .{ .center_x = run.box_cx, .center_y = run.box_cy, .side = run.box_side * assuranceCropScale(&run.age_binding), .rotation = 0 };
+                ml_infer.submitNv12Region(w, d.width, d.height, d.timestamp_us, conversion, y_plane, y_stride, uv_plane, uv_stride, region);
+            };
+            if (feed) if (run.live) |w| {
+                const region: ml_infer.Region = .{ .center_x = run.box_cx, .center_y = run.box_cy, .side = run.box_side * assuranceCropScale(&run.live_binding), .rotation = 0 };
+                ml_infer.submitNv12Region(w, d.width, d.height, d.timestamp_us, conversion, y_plane, y_stride, uv_plane, uv_stride, region);
+            };
         }
     }
     assuranceReadModels(run, &obs);
@@ -11463,7 +11511,7 @@ pub export fn goss_session_assurance_begin(session: ?*Session, config: ?*const A
     if (!(c.min_sharpness >= 0 and c.min_sharpness <= 1)) return .invalid_argument;
     if (!(c.spoof_floor >= 0 and c.spoof_floor <= 1)) return .invalid_argument;
     if (c.window == 0 or c.challenge_frames == 0 or c.still_frames == 0) return .invalid_argument;
-    if (c.challenge_frames > 100_000 or c.still_frames > 100_000) return .invalid_argument;
+    if (c.challenge_frames > 100_000 or c.still_frames > 100_000 or c.infer_every > 1000) return .invalid_argument;
 
     var cfg: assurance_mod.Config = .{
         .threshold_count = c.threshold_count,
@@ -11479,7 +11527,7 @@ pub export fn goss_session_assurance_begin(session: ?*Session, config: ?*const A
     for (0..c.threshold_count) |i| cfg.thresholds[i] = c.thresholds[i];
     for (0..c.challenge_count) |i| cfg.challenges[i] = @fromBackingInt(@intCast(c.challenges[i]));
     const run = s.engine.gpa.create(AssuranceRun) catch return .out_of_memory;
-    run.* = .{ .run = assurance_mod.Assurance.begin(cfg) };
+    run.* = .{ .run = assurance_mod.Assurance.begin(cfg), .infer_every = if (c.infer_every == 0) 4 else c.infer_every };
     assuranceEnd(s);
     s.assurance = run;
     return .ok;
@@ -11563,6 +11611,8 @@ pub export fn goss_session_assurance_result(session: ?*Session, out_result: ?*As
         .estimate_count = a.estimate_count,
         .age_model_digest = run.age_digest,
         .live_model_digest = run.live_digest,
+        .live_scores = a.live_scores,
+        .live_low = a.live_low,
     };
     if (a.estimate()) |years| {
         out.has_estimate = 1;
@@ -11588,6 +11638,13 @@ pub export fn goss_session_assurance_end(session: ?*Session) Status {
 pub export fn goss_assurance_age_binding(out_binding: ?*AssuranceModel) Status {
     const out = out_binding orelse return .invalid_argument;
     out.* = assurance_age_binding;
+    return .ok;
+}
+
+/// The binding for the passive liveness model this engine pins.
+pub export fn goss_assurance_liveness_binding(out_binding: ?*AssuranceModel) Status {
+    const out = out_binding orelse return .invalid_argument;
+    out.* = assurance_liveness_binding;
     return .ok;
 }
 
