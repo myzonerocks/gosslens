@@ -236,6 +236,27 @@ const tools = [_]Tool{
         ,
     },
     .{
+        .name = "begin_assurance",
+        .description = "Start an age-assurance run over the tracked face: thresholds in years, challenges in order (blink, turn_left, turn_right, smile, nod), and the pinned age model attached when with_model is true. Turn the face tracker on first; read_assurance says what to prompt for.",
+        .schema =
+        \\{"type":"object","properties":{"thresholds":{"type":"array","items":{"type":"number"}},"challenges":{"type":"array","items":{"type":"string","enum":["blink","turn_left","turn_right","smile","nod"]}},"with_model":{"type":"boolean"},"window":{"type":"integer"}},"required":["thresholds"]}
+        ,
+    },
+    .{
+        .name = "read_assurance",
+        .description = "Where the age-assurance run stands and what it has concluded: the phase, the challenge to prompt for, the quality flags, an outcome per threshold, the estimate with its margin, and liveness with its reason.",
+        .schema =
+        \\{"type":"object","properties":{}}
+        ,
+    },
+    .{
+        .name = "end_assurance",
+        .description = "End the age-assurance run and free everything it held, the models included.",
+        .schema =
+        \\{"type":"object","properties":{}}
+        ,
+    },
+    .{
         .name = "model_support",
         .description = "Which operators a model needs that this build does not implement, so a failure is a precise list rather than the word unsupported.",
         .schema =

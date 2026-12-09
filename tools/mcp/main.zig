@@ -156,6 +156,9 @@ fn runTool(live: *Live, arena: std.mem.Allocator, name: []const u8, arguments: ?
     if (std.mem.eql(u8, name, "set_info")) return setInfo(live, arguments, w);
     if (std.mem.eql(u8, name, "read_parameter")) return readParameter(live, arguments, w);
     if (std.mem.eql(u8, name, "enable_tracking")) return enableTracking(arena, live, arguments, w);
+    if (std.mem.eql(u8, name, "begin_assurance")) return beginAssurance(arena, live, arguments, w);
+    if (std.mem.eql(u8, name, "read_assurance")) return readAssurance(live, w);
+    if (std.mem.eql(u8, name, "end_assurance")) return endAssurance(live, w);
     if (std.mem.eql(u8, name, "model_support")) return modelSupport(live, arena, arguments, w);
     if (std.mem.eql(u8, name, "engine_report")) return engineReport(live, w);
     if (std.mem.eql(u8, name, "remember")) return remember(arena, live, arguments, w);
@@ -1230,6 +1233,147 @@ fn intArg(arguments: ?std.json.Value, key: []const u8) ?i64 {
         .float => @intFromFloat(v.float),
         else => null,
     };
+}
+
+fn boolArg(arguments: ?std.json.Value, key: []const u8) ?bool {
+    const object = objectArgs(arguments) orelse return null;
+    const v = object.get(key) orelse return null;
+    return if (v == .bool) v.bool else null;
+}
+
+fn assuranceChallengeNamed(name: []const u8) ?u32 {
+    const names = [_][]const u8{ "none", "blink", "turn_left", "turn_right", "smile", "nod" };
+    for (names, 0..) |n, i| {
+        if (std.mem.eql(u8, n, name)) return @intCast(i);
+    }
+    return null;
+}
+
+fn assuranceWord(comptime names: []const []const u8, value: u32) []const u8 {
+    return if (value < names.len) names[value] else "unknown";
+}
+
+const assurance_phases = [_][]const u8{ "idle", "quality", "challenge", "estimating", "done" };
+const assurance_challenges = [_][]const u8{ "none", "blink", "turn_left", "turn_right", "smile", "nod" };
+const assurance_outcomes = [_][]const u8{ "inconclusive", "pass", "fail" };
+const assurance_reasons = [_][]const u8{ "none", "challenges_met", "still_picture", "timed_out", "spoof_score", "face_lost", "not_asked" };
+const assurance_quality_names = [_][]const u8{ "no_face", "many_faces", "too_small", "too_blurry", "too_dark", "too_bright", "turned_away" };
+
+fn beginAssurance(arena: std.mem.Allocator, live: *Live, arguments: ?std.json.Value, w: *std.Io.Writer) !bool {
+    const session = live.sessionOrNull() orelse {
+        try w.writeAll("no session on this host");
+        return true;
+    };
+    const object = objectArgs(arguments) orelse {
+        try w.writeAll("begin_assurance needs thresholds, ages in years");
+        return true;
+    };
+    var config: abi.AssuranceConfig = .{};
+    const thresholds = object.get("thresholds") orelse {
+        try w.writeAll("begin_assurance needs thresholds, ages in years");
+        return true;
+    };
+    if (thresholds != .array) {
+        try w.writeAll("thresholds must be a list of ages in years");
+        return true;
+    }
+    for (thresholds.array.items) |v| {
+        if (config.threshold_count >= config.thresholds.len) break;
+        const years: f64 = switch (v) {
+            .float => |f| f,
+            .integer => |i| @floatFromInt(i),
+            else => continue,
+        };
+        if (!(years >= 0 and years <= 150)) continue;
+        config.thresholds[config.threshold_count] = @floatCast(years);
+        config.threshold_count += 1;
+    }
+    if (object.get("challenges")) |list| {
+        if (list == .array) {
+            for (list.array.items) |v| {
+                if (v != .string or config.challenge_count >= config.challenges.len) continue;
+                const which = assuranceChallengeNamed(v.string) orelse {
+                    try w.print("no challenge called {s}; the engine asks for blink, turn_left, turn_right, smile or nod", .{v.string});
+                    return true;
+                };
+                if (which == 0) continue;
+                config.challenges[config.challenge_count] = which;
+                config.challenge_count += 1;
+            }
+        }
+    }
+    if (intArg(arguments, "window")) |n| config.window = @intCast(std.math.clamp(n, 1, 32));
+    const status = abi.goss_session_assurance_begin(session, &config);
+    if (status != .ok) {
+        try w.print("assurance refused: {s}", .{@tagName(status)});
+        return true;
+    }
+    if (boolArg(arguments, "with_model") orelse false) {
+        const path = ".models/age_googlenet.onnx";
+        const bytes = std.Io.Dir.cwd().readFileAlloc(live.io, path, arena, .limited(64 << 20)) catch {
+            try w.print("cannot read {s}; run zig build fetch-models", .{path});
+            return true;
+        };
+        var binding: abi.AssuranceModel = .{};
+        if (abi.goss_assurance_age_binding(&binding) != .ok) {
+            try w.writeAll("the engine would not say how its age model is read");
+            return true;
+        }
+        const attached = abi.goss_session_assurance_attach_model(session, 0, bytes.ptr, bytes.len, &binding);
+        if (attached != .ok) {
+            try w.print("age model refused: {s}", .{@tagName(attached)});
+            return true;
+        }
+        try w.writeAll("assurance begun with the age model attached; read_assurance says what to prompt for");
+        return false;
+    }
+    try w.writeAll("assurance begun; read_assurance says what to prompt for");
+    return false;
+}
+
+fn readAssurance(live: *Live, w: *std.Io.Writer) !bool {
+    const session = live.sessionOrNull() orelse {
+        try w.writeAll("no session on this host");
+        return true;
+    };
+    var state: abi.AssuranceState = .{};
+    if (abi.goss_session_assurance_state(session, &state) != .ok) {
+        try w.writeAll("no assurance run; begin_assurance starts one");
+        return true;
+    }
+    var result: abi.AssuranceResult = .{};
+    _ = abi.goss_session_assurance_result(session, &result);
+    try w.print("{{\"phase\":\"{s}\",\"challenge\":\"{s}\",\"quality\":[", .{ assuranceWord(&assurance_phases, state.phase), assuranceWord(&assurance_challenges, state.challenge) });
+    var first = true;
+    for (assurance_quality_names, 0..) |name, bit| {
+        if (state.quality & (@as(u32, 1) << @intCast(bit)) == 0) continue;
+        if (!first) try w.writeAll(",");
+        first = false;
+        try w.print("\"{s}\"", .{name});
+    }
+    try w.writeAll("],\"outcomes\":[");
+    for (0..@min(result.threshold_count, result.outcomes.len)) |i| {
+        if (i > 0) try w.writeAll(",");
+        try w.print("{{\"threshold\":{d:.1},\"outcome\":\"{s}\"}}", .{ result.thresholds[i], assuranceWord(&assurance_outcomes, result.outcomes[i]) });
+    }
+    try w.writeAll("],");
+    if (result.has_estimate != 0) {
+        try w.print("\"estimate_years\":{d:.1},", .{result.estimate_years});
+    } else {
+        try w.writeAll("\"estimate_years\":null,");
+    }
+    try w.print("\"margin_years\":{d:.1},\"liveness\":\"{s}\",\"reason\":\"{s}\",\"frames\":{d},\"estimates\":{d}}}", .{ result.margin_years, assuranceWord(&assurance_outcomes, result.liveness), assuranceWord(&assurance_reasons, result.reason), result.frames, result.estimate_count });
+    return false;
+}
+
+fn endAssurance(live: *Live, w: *std.Io.Writer) !bool {
+    const session = live.sessionOrNull() orelse {
+        try w.writeAll("no session on this host");
+        return true;
+    };
+    _ = abi.goss_session_assurance_end(session);
+    try w.writeAll("assurance ended; nothing about the face was kept");
+    return false;
 }
 
 fn floatArg(arguments: ?std.json.Value, key: []const u8) ?f32 {

@@ -29,9 +29,24 @@ pub fn writeFrame(engine: *ml_engine.Engine, index: usize, sq: Square, frame: sa
 /// a per-channel mean/std applied afterward, so an ImageNet-style or [-1,1]
 /// export reads the numbers it was trained on.
 pub fn writeFrameNormalized(engine: *ml_engine.Engine, index: usize, sq: Square, frame: sampler.Frame, nhwc_scratch: []f32, nchw_scratch: []f32, range: sampler.Range, mean: [3]f32, std_dev: [3]f32) anyerror!void {
-    sampler.sampleRegion(frame, sampler.frameSquare(frame.width, frame.height), range, sq.side, nhwc_scratch);
+    try writeRegionNormalized(engine, index, sq, frame, sampler.frameSquare(frame.width, frame.height), nhwc_scratch, nchw_scratch, range, mean, std_dev, false);
+}
+
+/// writeFrameNormalized over one region of the frame (a face crop, a tracked
+/// subject) rather than its whole letterboxed square, in the model's own
+/// channel order: a blue-first export reads its planes swapped before the
+/// mean is taken off.
+pub fn writeRegionNormalized(engine: *ml_engine.Engine, index: usize, sq: Square, frame: sampler.Frame, region: sampler.Region, nhwc_scratch: []f32, nchw_scratch: []f32, range: sampler.Range, mean: [3]f32, std_dev: [3]f32, bgr: bool) anyerror!void {
+    sampler.sampleRegion(frame, region, range, sq.side, nhwc_scratch);
+    if (bgr) swapRedBlue(nhwc_scratch);
     applyMeanStd(nhwc_scratch, mean, std_dev);
     try writeSampled(engine, index, sq, nhwc_scratch, nchw_scratch);
+}
+
+/// Turns an interleaved RGB plane into BGR in place.
+pub fn swapRedBlue(nhwc: []f32) void {
+    var i: usize = 0;
+    while (i + 3 <= nhwc.len) : (i += 3) std.mem.swap(f32, &nhwc[i], &nhwc[i + 2]);
 }
 
 /// Subtracts the per-channel mean and divides by the per-channel deviation in

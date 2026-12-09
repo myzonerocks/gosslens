@@ -234,6 +234,11 @@ What an agent needs sits on the same seams, not beside them.
   are stepped over by length, so an older consumer reads a newer record.
 - **Events** ride a bounded ring that drops the oldest and reports how many, and
   a replay log names the first divergence rather than the fact of one.
+- **Age assurance** (`core/perception/assurance.zig`) is a run over the tracked
+  face: a quality gate, challenges judged from the person's own rest pose, a
+  still-picture rule, and an age estimate whose model error becomes the margin
+  an outcome must clear. The ABI feeds it from every tracked frame and hands
+  back numbers only; ending the run zeroes everything it held.
 - **Frame egress** checks the budget before any trigger fires, scores change from
   the mean plus a structural term, and redacts in normalized space.
 - **Annotations** are addressed by id, so moving one every frame leaks no entry,

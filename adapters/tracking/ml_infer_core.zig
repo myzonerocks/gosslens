@@ -128,6 +128,9 @@ pub const Core = struct {
     output_count: u32,
     outputs: [max_outputs][]f32,
     published: bool = false,
+    /// Counts publishes, so a reader can tell a fresh result from the one it
+    /// already read.
+    publish_serial: u32 = 0,
     /// The model's frame buffer and its growths, snapshotted at publish so a
     /// reader takes them under the lock that already guards the outputs.
     plan_bytes: usize = 0,
@@ -275,12 +278,18 @@ pub const Core = struct {
     /// leaving the result in the engine for publish(). Reuses the input plane,
     /// so a compute allocates nothing.
     pub fn compute(core: *Core, frame: sampler.Frame) bool {
+        return core.computeRegion(frame, sampler.frameSquare(frame.width, frame.height));
+    }
+
+    /// compute over one region of the frame, so a model trained on a subject
+    /// crop (a face) reads the crop and not the whole letterboxed picture.
+    pub fn computeRegion(core: *Core, frame: sampler.Frame, region: sampler.Region) bool {
         const range: sampler.Range = switch (core.norm.range) {
             .unit => .unit,
             .symmetric => .symmetric,
             .byte => .byte,
         };
-        ml_sample.writeFrameNormalized(&core.engine, 0, core.in_sq, frame, core.input_tensor, core.nchw_scratch, range, core.norm.mean, core.norm.std_dev) catch return false;
+        ml_sample.writeRegionNormalized(&core.engine, 0, core.in_sq, frame, region, core.input_tensor, core.nchw_scratch, range, core.norm.mean, core.norm.std_dev, core.norm.bgr) catch return false;
         if (core.aux_sq) |sq| {
             if (core.temporal) {
                 // Input 1 is the previous frame; the first frame is its own
@@ -289,7 +298,7 @@ pub const Core = struct {
                 ml_sample.writeSampled(&core.engine, 1, sq, src, core.aux_nchw_scratch) catch return false;
             } else {
                 const ref = sampler.Frame{ .pixels = .{ .rgba8 = core.aux_pixels }, .width = core.aux_width, .height = core.aux_height };
-                ml_sample.writeFrameNormalized(&core.engine, 1, sq, ref, core.aux_tensor, core.aux_nchw_scratch, range, core.norm.mean, core.norm.std_dev) catch return false;
+                ml_sample.writeRegionNormalized(&core.engine, 1, sq, ref, sampler.frameSquare(ref.width, ref.height), core.aux_tensor, core.aux_nchw_scratch, range, core.norm.mean, core.norm.std_dev, core.norm.bgr) catch return false;
             }
         }
         core.engine.invoke() catch return false;
@@ -311,6 +320,7 @@ pub const Core = struct {
         core.plan_bytes = core.engine.planBytes();
         core.plan_growths = core.engine.planGrowths();
         core.published = true;
+        core.publish_serial +%= 1;
     }
 
     /// One output tensor element from the published copy, guarded against an

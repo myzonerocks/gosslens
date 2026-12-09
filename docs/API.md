@@ -617,6 +617,23 @@ Or run your own inference, in any runtime at all, and call
 `autoCutSetHint`. The planner cannot tell the difference and stays
 deterministic either way, because a hint is data going in.
 
+### Age assurance
+
+A run over the session's tracked face: a quality gate, a liveness challenge
+the person answers with their own face, an age estimate read from a model,
+and pass, inconclusive or fail per age threshold with the model's error
+honoured. Nothing about the face outlives the run. The whole capability is
+described in [AGE-ASSURANCE.md](AGE-ASSURANCE.md).
+
+| ABI function | Public operation | Scope |
+|---|---|---|
+| `goss_session_assurance_begin` | `beginAssurance(config)`, starts a run over the tracked face, replacing one in progress; thresholds are ages in years and challenges are asked for in order | all SDKs |
+| `goss_session_assurance_attach_model` | `attachAssuranceModel(kind, model, binding)`, an age model or a passive liveness model, TFLite or ONNX by its own bytes, read through the binding; needs `load_model` in scope | all SDKs |
+| `goss_session_assurance_state` | `assuranceState()`, where the run stands: the phase, the challenge to prompt for, the quality flags of the last frame | all SDKs |
+| `goss_session_assurance_result` | `assuranceResult()`, an outcome per threshold, the estimate and margin, liveness with its reason, and the digests of the models that produced it | all SDKs |
+| `goss_session_assurance_end` | `endAssurance()`, frees everything the run held, models included | all SDKs |
+| `goss_assurance_age_binding` | `ageModelBinding()` (`GossAssuranceModel.ageBinding()` in Swift), the binding for the age model the engine pins | all SDKs |
+
 ## Media additions
 
 GossMedia follows the same rule. A new encoder, decoder, muxer, demuxer,

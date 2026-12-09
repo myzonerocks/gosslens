@@ -717,6 +717,40 @@ export const GOSS_CUT_BYTES = 88;
 export const GOSS_PLAN_BYTES = 40;
 export const GOSS_MAX_SECTIONS = 32;
 export const GOSS_AUTOCUT_MODEL_BYTES = 116;
+export const GOSS_ASSURANCE_CONFIG_BYTES = 68;
+export const GOSS_ASSURANCE_MODEL_BYTES = 136;
+export const GOSS_ASSURANCE_STATE_BYTES = 36;
+export const GOSS_ASSURANCE_RESULT_BYTES = 88;
+export const GOSS_ASSURANCE_INCONCLUSIVE = 0;
+export const GOSS_ASSURANCE_PASS = 1;
+export const GOSS_ASSURANCE_FAIL = 2;
+export const GOSS_ASSURANCE_CHALLENGE_NONE = 0;
+export const GOSS_ASSURANCE_CHALLENGE_BLINK = 1;
+export const GOSS_ASSURANCE_CHALLENGE_TURN_LEFT = 2;
+export const GOSS_ASSURANCE_CHALLENGE_TURN_RIGHT = 3;
+export const GOSS_ASSURANCE_CHALLENGE_SMILE = 4;
+export const GOSS_ASSURANCE_CHALLENGE_NOD = 5;
+export const GOSS_ASSURANCE_PHASE_IDLE = 0;
+export const GOSS_ASSURANCE_PHASE_QUALITY = 1;
+export const GOSS_ASSURANCE_PHASE_CHALLENGE = 2;
+export const GOSS_ASSURANCE_PHASE_ESTIMATING = 3;
+export const GOSS_ASSURANCE_PHASE_DONE = 4;
+export const GOSS_ASSURANCE_REASON_NONE = 0;
+export const GOSS_ASSURANCE_REASON_CHALLENGES_MET = 1;
+export const GOSS_ASSURANCE_REASON_STILL_PICTURE = 2;
+export const GOSS_ASSURANCE_REASON_TIMED_OUT = 3;
+export const GOSS_ASSURANCE_REASON_SPOOF_SCORE = 4;
+export const GOSS_ASSURANCE_REASON_FACE_LOST = 5;
+export const GOSS_ASSURANCE_REASON_NOT_ASKED = 6;
+export const GOSS_ASSURANCE_MODEL_AGE = 0;
+export const GOSS_ASSURANCE_MODEL_LIVENESS = 1;
+export const GOSS_ASSURANCE_QUALITY_NO_FACE = 1;
+export const GOSS_ASSURANCE_QUALITY_MANY_FACES = 2;
+export const GOSS_ASSURANCE_QUALITY_TOO_SMALL = 4;
+export const GOSS_ASSURANCE_QUALITY_TOO_BLURRY = 8;
+export const GOSS_ASSURANCE_QUALITY_TOO_DARK = 16;
+export const GOSS_ASSURANCE_QUALITY_TOO_BRIGHT = 32;
+export const GOSS_ASSURANCE_QUALITY_TURNED_AWAY = 64;
 /// Which hint an attached model's output feeds.
 export const GOSS_AUTOCUT_HINT_SCORE = 0;
 export const GOSS_AUTOCUT_HINT_FOCUS_X = 1;
@@ -816,6 +850,74 @@ export interface GossCut {
   speed: number;
   fromRect: number[];
   toRect: number[];
+}
+
+/// How an age-assurance run is configured: thresholds are ages in years,
+/// challenges GOSS_ASSURANCE_CHALLENGE_* values asked for in order, and a zero
+/// margin takes the attached model's own stated error.
+export interface GossAssuranceConfig {
+  thresholds: number[];
+  challenges?: number[];
+  marginYears?: number;
+  window?: number;
+  minFaceFraction?: number;
+  minSharpness?: number;
+  challengeFrames?: number;
+  stillFrames?: number;
+  spoofFloor?: number;
+}
+
+/// How an attached assurance model's output is read: `count` entries from
+/// `index` of `tensor`, `map` 0 as they are, 1 through a logistic, 2 as a
+/// softmax; an age model with `mode` 1 is the expectation over `binCentre`,
+/// otherwise entry `pick` times `scale` plus `offset`.
+export interface GossAssuranceModel {
+  tensor?: number;
+  index?: number;
+  count?: number;
+  pick?: number;
+  map?: number;
+  mode?: number;
+  scale?: number;
+  offset?: number;
+  errorYears?: number;
+  binCentre?: number[];
+  inputRange?: number;
+  bgr?: boolean;
+  threads?: number;
+  inputMean?: number[];
+  inputStd?: number[];
+}
+
+/// Where an assurance run stands, for prompting the person.
+export interface GossAssuranceState {
+  phase: number;
+  challenge: number;
+  challengeIndex: number;
+  quality: number;
+  frames: number;
+  faceFrames: number;
+  estimateCount: number;
+  liveness: number;
+  reason: number;
+}
+
+/// What an assurance run concluded: an outcome per threshold, the estimate and
+/// the margin it was judged under, liveness with its reason, and the digests of
+/// the models that produced it.
+export interface GossAssuranceResult {
+  outcomes: number[];
+  thresholds: number[];
+  estimateYears: number | null;
+  marginYears: number;
+  liveness: number;
+  reason: number;
+  quality: number;
+  frames: number;
+  faceFrames: number;
+  estimateCount: number;
+  ageModelDigest: bigint;
+  liveModelDigest: bigint;
 }
 
 /// Where an attached model's outputs go. Each hint names an output tensor and
@@ -3975,6 +4077,180 @@ export class GossSession {
   /// .task, threads the worker count. Web usually feeds faces through the
   /// producer path (submitFaces); a build with no inference stack returns
   /// unsupported.
+  // Age assurance: a run over the tracked face that gates on quality, asks for
+  // movements a picture cannot make, estimates age through a model and answers
+  // pass, inconclusive or fail per threshold. Nothing about the face outlives
+  // the run.
+
+  /// Starts a run, replacing one in progress; it is fed from every tracked
+  /// frame or submitted face.
+  private allocScratch(size: number): number {
+    return this.mod.ccall("goss_alloc", "number", ["number"], [size]) as number;
+  }
+
+  private freeScratch(ptr: number, size: number): void {
+    this.mod.ccall("goss_free", null, ["number", "number"], [ptr, size]);
+  }
+
+  beginAssurance(config: GossAssuranceConfig): boolean {
+    const ptr = this.allocScratch(GOSS_ASSURANCE_CONFIG_BYTES);
+    const v = new DataView(this.mod.HEAPU8.buffer, ptr, GOSS_ASSURANCE_CONFIG_BYTES);
+    const thresholds = config.thresholds.slice(0, 4);
+    const challenges = (config.challenges ?? []).slice(0, 4);
+    for (let i = 0; i < 4; i += 1) {
+      v.setFloat32(i * 4, thresholds[i] ?? 0, true);
+      v.setUint32(20 + i * 4, challenges[i] ?? 0, true);
+    }
+    v.setUint32(16, thresholds.length, true);
+    v.setUint32(36, challenges.length, true);
+    v.setFloat32(40, config.marginYears ?? 0, true);
+    v.setUint32(44, config.window ?? 8, true);
+    v.setFloat32(48, config.minFaceFraction ?? 0.12, true);
+    v.setFloat32(52, config.minSharpness ?? 0.15, true);
+    v.setUint32(56, config.challengeFrames ?? 150, true);
+    v.setUint32(60, config.stillFrames ?? 90, true);
+    v.setFloat32(64, config.spoofFloor ?? 0.5, true);
+    const status = this.mod.ccall("goss_session_assurance_begin", "number", ["number", "number"], [this.handle, ptr]) as number;
+    this.freeScratch(ptr, GOSS_ASSURANCE_CONFIG_BYTES);
+    return status === 0;
+  }
+
+  private writeAssuranceModel(ptr: number, binding: GossAssuranceModel): void {
+    const v = new DataView(this.mod.HEAPU8.buffer, ptr, GOSS_ASSURANCE_MODEL_BYTES);
+    v.setInt32(0, binding.tensor ?? 0, true);
+    v.setInt32(4, binding.index ?? 0, true);
+    v.setInt32(8, binding.count ?? 1, true);
+    v.setInt32(12, binding.pick ?? 0, true);
+    v.setInt32(16, binding.map ?? 0, true);
+    v.setInt32(20, binding.mode ?? 0, true);
+    v.setFloat32(24, binding.scale ?? 1, true);
+    v.setFloat32(28, binding.offset ?? 0, true);
+    v.setFloat32(32, binding.errorYears ?? 0, true);
+    for (let i = 0; i < 16; i += 1) v.setFloat32(36 + i * 4, binding.binCentre?.[i] ?? 0, true);
+    v.setUint32(100, binding.inputRange ?? 0, true);
+    v.setUint32(104, binding.bgr ? 1 : 0, true);
+    v.setInt32(108, binding.threads ?? 1, true);
+    for (let i = 0; i < 3; i += 1) {
+      v.setFloat32(112 + i * 4, binding.inputMean?.[i] ?? 0, true);
+      v.setFloat32(124 + i * 4, binding.inputStd?.[i] ?? 1, true);
+    }
+  }
+
+  private readAssuranceModel(ptr: number): GossAssuranceModel {
+    const v = new DataView(this.mod.HEAPU8.buffer, ptr, GOSS_ASSURANCE_MODEL_BYTES);
+    const binCentre: number[] = [];
+    for (let i = 0; i < 16; i += 1) binCentre.push(v.getFloat32(36 + i * 4, true));
+    return {
+      tensor: v.getInt32(0, true),
+      index: v.getInt32(4, true),
+      count: v.getInt32(8, true),
+      pick: v.getInt32(12, true),
+      map: v.getInt32(16, true),
+      mode: v.getInt32(20, true),
+      scale: v.getFloat32(24, true),
+      offset: v.getFloat32(28, true),
+      errorYears: v.getFloat32(32, true),
+      binCentre,
+      inputRange: v.getUint32(100, true),
+      bgr: v.getUint32(104, true) !== 0,
+      threads: v.getInt32(108, true),
+      inputMean: [v.getFloat32(112, true), v.getFloat32(116, true), v.getFloat32(120, true)],
+      inputStd: [v.getFloat32(124, true), v.getFloat32(128, true), v.getFloat32(132, true)],
+    };
+  }
+
+  /// Attaches a model to the run, GOSS_ASSURANCE_MODEL_AGE or
+  /// GOSS_ASSURANCE_MODEL_LIVENESS; TFLite or ONNX by its own bytes. Needs
+  /// load_model in scope.
+  attachAssuranceModel(kind: number, model: Uint8Array, binding: GossAssuranceModel): boolean {
+    const ptr = this.allocScratch(model.length);
+    const bindPtr = this.allocScratch(GOSS_ASSURANCE_MODEL_BYTES);
+    this.mod.HEAPU8.set(model, ptr);
+    this.writeAssuranceModel(bindPtr, binding);
+    const status = this.mod.ccall(
+      "goss_session_assurance_attach_model",
+      "number",
+      ["number", "number", "number", "number", "number"],
+      [this.handle, kind, ptr, model.length, bindPtr],
+    ) as number;
+    this.freeScratch(ptr, model.length);
+    this.freeScratch(bindPtr, GOSS_ASSURANCE_MODEL_BYTES);
+    return status === 0;
+  }
+
+  /// Where the run stands, for prompting the person; null without a run.
+  assuranceState(): GossAssuranceState | null {
+    const ptr = this.allocScratch(GOSS_ASSURANCE_STATE_BYTES);
+    const status = this.mod.ccall("goss_session_assurance_state", "number", ["number", "number"], [this.handle, ptr]) as number;
+    if (status !== 0) {
+      this.freeScratch(ptr, GOSS_ASSURANCE_STATE_BYTES);
+      return null;
+    }
+    const v = new DataView(this.mod.HEAPU8.buffer, ptr, GOSS_ASSURANCE_STATE_BYTES);
+    const out: GossAssuranceState = {
+      phase: v.getUint32(0, true),
+      challenge: v.getUint32(4, true),
+      challengeIndex: v.getUint32(8, true),
+      quality: v.getUint32(12, true),
+      frames: v.getUint32(16, true),
+      faceFrames: v.getUint32(20, true),
+      estimateCount: v.getUint32(24, true),
+      liveness: v.getUint32(28, true),
+      reason: v.getUint32(32, true),
+    };
+    this.freeScratch(ptr, GOSS_ASSURANCE_STATE_BYTES);
+    return out;
+  }
+
+  /// What the run has concluded so far; final once the phase is done.
+  assuranceResult(): GossAssuranceResult | null {
+    const ptr = this.allocScratch(GOSS_ASSURANCE_RESULT_BYTES);
+    const status = this.mod.ccall("goss_session_assurance_result", "number", ["number", "number"], [this.handle, ptr]) as number;
+    if (status !== 0) {
+      this.freeScratch(ptr, GOSS_ASSURANCE_RESULT_BYTES);
+      return null;
+    }
+    const v = new DataView(this.mod.HEAPU8.buffer, ptr, GOSS_ASSURANCE_RESULT_BYTES);
+    const count = Math.min(v.getUint32(32, true), 4);
+    const outcomes: number[] = [];
+    const thresholds: number[] = [];
+    for (let i = 0; i < count; i += 1) {
+      outcomes.push(v.getUint32(i * 4, true));
+      thresholds.push(v.getFloat32(16 + i * 4, true));
+    }
+    const out: GossAssuranceResult = {
+      outcomes,
+      thresholds,
+      estimateYears: v.getUint32(36, true) !== 0 ? v.getFloat32(40, true) : null,
+      marginYears: v.getFloat32(44, true),
+      liveness: v.getUint32(48, true),
+      reason: v.getUint32(52, true),
+      quality: v.getUint32(56, true),
+      frames: v.getUint32(60, true),
+      faceFrames: v.getUint32(64, true),
+      estimateCount: v.getUint32(68, true),
+      ageModelDigest: v.getBigUint64(72, true),
+      liveModelDigest: v.getBigUint64(80, true),
+    };
+    this.freeScratch(ptr, GOSS_ASSURANCE_RESULT_BYTES);
+    return out;
+  }
+
+  /// Ends the run and frees everything it held, models included.
+  endAssurance(): void {
+    this.mod.ccall("goss_session_assurance_end", "number", ["number"], [this.handle]);
+  }
+
+  /// The binding for the age model the engine pins, so the shipped model is
+  /// attached without retyping how it is read.
+  ageModelBinding(): GossAssuranceModel | null {
+    const ptr = this.allocScratch(GOSS_ASSURANCE_MODEL_BYTES);
+    const status = this.mod.ccall("goss_assurance_age_binding", "number", ["number"], [ptr]) as number;
+    const out = status === 0 ? this.readAssuranceModel(ptr) : null;
+    this.freeScratch(ptr, GOSS_ASSURANCE_MODEL_BYTES);
+    return out;
+  }
+
   enableFaceTracking(task: Uint8Array, threads: number): void {
     this.enableTracker("goss_session_enable_face_tracking", task, threads);
   }

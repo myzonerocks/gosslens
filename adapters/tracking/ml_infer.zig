@@ -21,6 +21,7 @@ pub const Engine = core_mod.Engine;
 pub const CreateError = core_mod.CreateError;
 pub const Core = core_mod.Core;
 pub const Frame = core_mod.Frame;
+pub const Region = sampler.Region;
 pub const max_outputs = core_mod.max_outputs;
 
 /// The audio inference worker, run synchronously (an audio window is small), so
@@ -85,6 +86,8 @@ const PendingFrame = struct {
     conversion: math.color.Conversion = undefined,
     y: std.ArrayList(u8) = .empty,
     uv: std.ArrayList(u8) = .empty,
+    /// The part of the frame to run, or the whole letterboxed square when null.
+    region: ?sampler.Region = null,
     fresh: bool = false,
 };
 
@@ -156,6 +159,23 @@ pub fn submitNv12(
     uv: [*]const u8,
     uv_stride: u32,
 ) void {
+    submitNv12Region(ml, width, height, timestamp_us, conversion, y, y_stride, uv, uv_stride, null);
+}
+
+/// submitNv12 with the region of the frame the model should read, so a
+/// subject crop reaches a net trained on crops without a second copy.
+pub fn submitNv12Region(
+    ml: *MlInfer,
+    width: u32,
+    height: u32,
+    timestamp_us: i64,
+    conversion: math.color.Conversion,
+    y: [*]const u8,
+    y_stride: u32,
+    uv: [*]const u8,
+    uv_stride: u32,
+    region: ?sampler.Region,
+) void {
     const y_size = @as(usize, width) * height;
     const half_width = (width + 1) / 2;
     const half_height = (height + 1) / 2;
@@ -180,6 +200,7 @@ pub fn submitNv12(
     ml.pending.height = height;
     ml.pending.timestamp_us = timestamp_us;
     ml.pending.conversion = conversion;
+    ml.pending.region = region;
     ml.pending.fresh = true;
     ml.frame_ready.signal(io);
 }
@@ -190,6 +211,14 @@ pub fn readOutput(ml: *MlInfer, tensor: u32, index: u32) f32 {
     ml.out_mutex.lockUncancelable(io);
     defer ml.out_mutex.unlock(io);
     return ml.core.readOutput(tensor, index);
+}
+
+/// How many results the worker has published, so a reader takes each one once.
+pub fn publishSerial(ml: *MlInfer) u32 {
+    const io = ml.io_state.io();
+    ml.out_mutex.lockUncancelable(io);
+    defer ml.out_mutex.unlock(io);
+    return ml.core.publish_serial;
 }
 
 /// Whether the worker has published at least one inference. A reader leaves a
@@ -297,7 +326,8 @@ fn workerMain(ml: *MlInfer) void {
         };
         // Invoke off the lock, then hold the output lock only across the copy
         // so readers block for a copy, not an inference.
-        if (!ml.core.compute(image)) continue;
+        const ran = if (frame.region) |region| ml.core.computeRegion(image, region) else ml.core.compute(image);
+        if (!ran) continue;
         const io = ml.io_state.io();
         ml.out_mutex.lockUncancelable(io);
         defer ml.out_mutex.unlock(io);

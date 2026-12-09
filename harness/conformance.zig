@@ -23388,6 +23388,188 @@ fn dumpPng(gpa: std.mem.Allocator, path: []const u8, shot: Capture) !void {
 /// the crop follows its parameters: the top-left quarter of a two-colour
 /// picture fills the frame with one colour and the bottom-right with the
 /// other, and until a source frame lands the sprite holds the camera through.
+/// Age assurance through the real ABI: a corpus face read by the pinned age
+/// model lands an estimate and an outcome per threshold, a replayed still
+/// fails liveness as a picture, a submitted face that blinks passes it, and
+/// ending the run leaves nothing to read.
+fn proveAgeAssurance(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const session = try abi.createSession(engine, .{ .frame_budget_us = 0, .reserved = 0 });
+    defer abi.destroySession(session);
+    defer settle(engine);
+
+    const face_bytes = try std.Io.Dir.cwd().readFileAlloc(harness_io, face_bundle_path, gpa, .limited(16 << 20));
+    defer gpa.free(face_bytes);
+    if (abi.goss_session_enable_face_tracking(session, face_bytes.ptr, face_bytes.len, 2) != .ok) {
+        std.debug.print("conformance: FAIL assurance could not turn the face tracker on\n", .{});
+        return false;
+    }
+    const corpus = try loadCorpusFrame(gpa, corpus_path);
+    defer corpus.deinit();
+    const planes = try rgbaToNv12(gpa, corpus.frame);
+    defer planes.deinit(gpa);
+    const half_w = (planes.width + 1) / 2;
+    var desc: abi.FrameDesc = .{ .width = planes.width, .height = planes.height, .pixel_format = 0, .color_standard = 0, .color_range = 1, .flags = 0, .timestamp_us = 1000 };
+
+    // A run that asks for no challenge: the quality gate, then the estimate.
+    var config: abi.AssuranceConfig = .{ .thresholds = .{ 13, 18, 60, 0 }, .threshold_count = 3, .window = 3, .still_frames = 100_000, .challenge_frames = 100_000 };
+    if (abi.goss_session_assurance_begin(session, &config) != .ok) {
+        std.debug.print("conformance: FAIL assurance would not begin\n", .{});
+        return false;
+    }
+    var rubbish = [_]u8{ 1, 2, 3, 4, 5, 6, 7, 8 };
+    var binding: abi.AssuranceModel = .{};
+    if (abi.goss_assurance_age_binding(&binding) != .ok) {
+        std.debug.print("conformance: FAIL the engine would not hand out its age model's binding\n", .{});
+        return false;
+    }
+    if (abi.goss_session_assurance_attach_model(session, 0, &rubbish, rubbish.len, &binding) == .ok) {
+        std.debug.print("conformance: FAIL assurance loaded bytes that are not a model\n", .{});
+        return false;
+    }
+    var bad = binding;
+    bad.pick = 99;
+    const model_bytes = try std.Io.Dir.cwd().readFileAlloc(harness_io, ".models/age_googlenet.onnx", gpa, .limited(64 << 20));
+    defer gpa.free(model_bytes);
+    if (abi.goss_session_assurance_attach_model(session, 0, model_bytes.ptr, model_bytes.len, &bad) != .invalid_argument) {
+        std.debug.print("conformance: FAIL a binding picking past its count was accepted\n", .{});
+        return false;
+    }
+    if (abi.goss_session_assurance_attach_model(session, 0, model_bytes.ptr, model_bytes.len, &binding) != .ok) {
+        std.debug.print("conformance: FAIL assurance would not attach the age model this engine pins\n", .{});
+        return false;
+    }
+
+    var tracked: abi.FaceResult = undefined;
+    var state: abi.AssuranceState = .{};
+    var frames: u32 = 0;
+    var bad_frames: u32 = 0;
+    var flags_seen: u32 = 0;
+    // Camera cadence: the age model takes most of a second per inference on a
+    // host CPU, so the window fills over tens of frames, not hundreds a second.
+    while (frames < 2000) : (frames += 1) {
+        desc.timestamp_us = 1000 + @as(i64, frames) * 33_333;
+        if (abi.goss_session_track_frame(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.TrackFrameFailed;
+        var polls: usize = 0;
+        while (abi.goss_session_face_result(session, &tracked) == .again) {
+            std.Thread.yield() catch {};
+            if (g_watch) c.glfwPollEvents();
+            polls += 1;
+            if (polls > 100_000_000) return error.FaceResultTimedOut;
+        }
+        _ = abi.goss_session_assurance_state(session, &state);
+        if (state.quality != 0) {
+            bad_frames += 1;
+            flags_seen |= state.quality;
+        }
+        if (state.phase == 4) break;
+        std.Io.sleep(harness_io, std.Io.Duration.fromMilliseconds(30), .awake) catch {};
+    }
+    var result: abi.AssuranceResult = .{};
+    if (abi.goss_session_assurance_result(session, &result) != .ok) {
+        std.debug.print("conformance: FAIL assurance would not report its result\n", .{});
+        return false;
+    }
+    if (state.phase != 4 or result.has_estimate == 0 or result.estimate_count < 3) {
+        std.debug.print("conformance: FAIL the run did not finish on the corpus face (phase {d}, estimates {d} after {d} frames, {d} of them refused with flags {d})\n", .{ state.phase, result.estimate_count, frames, bad_frames, flags_seen });
+        return false;
+    }
+    if (!(result.estimate_years >= 15 and result.estimate_years <= 75)) {
+        std.debug.print("conformance: FAIL the pinned age model read {d:.1} years off an adult corpus face\n", .{result.estimate_years});
+        return false;
+    }
+    if (result.outcomes[0] == 2 or result.outcomes[2] == 1) {
+        std.debug.print("conformance: FAIL outcomes {d} {d} {d} for an estimate of {d:.1} under a margin of {d:.1}\n", .{ result.outcomes[0], result.outcomes[1], result.outcomes[2], result.estimate_years, result.margin_years });
+        return false;
+    }
+    if (result.liveness != 0 or result.reason != 6) {
+        std.debug.print("conformance: FAIL liveness that was never asked for read {d} with reason {d}\n", .{ result.liveness, result.reason });
+        return false;
+    }
+    if (result.age_model_digest == 0 or result.live_model_digest != 0) {
+        std.debug.print("conformance: FAIL the result does not name the model that produced it\n", .{});
+        return false;
+    }
+    const estimate = result.estimate_years;
+    const margin = result.margin_years;
+
+    // The same still, now asked to blink: it never moves, so it is a picture.
+    config = .{ .thresholds = .{ 18, 0, 0, 0 }, .threshold_count = 1, .challenges = .{ 1, 0, 0, 0 }, .challenge_count = 1, .window = 1, .still_frames = 8, .challenge_frames = 100_000 };
+    if (abi.goss_session_assurance_begin(session, &config) != .ok) return error.AssuranceBeginFailed;
+    frames = 0;
+    while (frames < 60) : (frames += 1) {
+        desc.timestamp_us = 100_000_000 + @as(i64, frames) * 33_333;
+        if (abi.goss_session_track_frame(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.TrackFrameFailed;
+        var polls: usize = 0;
+        while (abi.goss_session_face_result(session, &tracked) == .again) {
+            std.Thread.yield() catch {};
+            polls += 1;
+            if (polls > 100_000_000) return error.FaceResultTimedOut;
+        }
+        _ = abi.goss_session_assurance_state(session, &state);
+        if (state.phase == 4) break;
+    }
+    _ = abi.goss_session_assurance_result(session, &result);
+    if (result.liveness != 2 or result.reason != 2) {
+        std.debug.print("conformance: FAIL a replayed still read liveness {d} with reason {d} after {d} frames\n", .{ result.liveness, result.reason, frames });
+        return false;
+    }
+    if (abi.goss_session_assurance_end(session) != .ok) return error.AssuranceEndFailed;
+    if (abi.goss_session_assurance_state(session, &state) != .invalid_argument) {
+        std.debug.print("conformance: FAIL an ended run could still be read\n", .{});
+        return false;
+    }
+
+    // The host-submitted path, with the tracker's own landmarks played back
+    // and a blink written into the blendshapes: a face that moves and blinks
+    // meets the challenge.
+    const submitted = try abi.createSession(engine, .{ .frame_budget_us = 0, .reserved = 0 });
+    defer abi.destroySession(submitted);
+    config = .{ .thresholds = .{ 18, 0, 0, 0 }, .threshold_count = 1, .challenges = .{ 1, 0, 0, 0 }, .challenge_count = 1, .window = 1, .still_frames = 1000, .challenge_frames = 12 };
+    if (abi.goss_session_assurance_begin(submitted, &config) != .ok) return error.AssuranceBeginFailed;
+    var played = tracked;
+    played.presence = 1;
+    const stages = [_]f32{ 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0 };
+    var met_blink = false;
+    for (stages, 0..) |blink, i| {
+        played.timestamp_us = 200_000_000 + @as(i64, @intCast(i)) * 33_333;
+        played.frame_serial = i + 1;
+        // A live face never holds perfectly still.
+        const jitter: f32 = if (i % 2 == 0) 0.6 else -0.6;
+        for (0..face_landmark_count) |k| played.landmarks[k * 3] = tracked.landmarks[k * 3] + jitter;
+        played.blendshapes[bs_blink_left_index] = blink;
+        played.blendshapes[bs_blink_right_index] = blink;
+        if (abi.goss_session_submit_faces(submitted, @ptrCast(&played), 1) != .ok) return error.SubmitFacesFailed;
+        _ = abi.goss_session_assurance_state(submitted, &state);
+        // The blink moves the run past its challenge and into estimating.
+        if (state.phase == 3) met_blink = true;
+    }
+    // No model is attached, so the estimate budget runs out and the run ends.
+    var extra: usize = 0;
+    while (extra < 30) : (extra += 1) {
+        played.timestamp_us += 33_333;
+        played.frame_serial += 1;
+        if (abi.goss_session_submit_faces(submitted, @ptrCast(&played), 1) != .ok) return error.SubmitFacesFailed;
+        _ = abi.goss_session_assurance_state(submitted, &state);
+        if (state.phase == 4) break;
+    }
+    _ = abi.goss_session_assurance_result(submitted, &result);
+    if (!met_blink or result.liveness != 1 or result.reason != 1 or state.phase != 4) {
+        std.debug.print("conformance: FAIL a submitted face that blinked read liveness {d} with reason {d} in phase {d} (challenge {d}, quality {d})\n", .{ result.liveness, result.reason, state.phase, state.challenge, state.quality });
+        return false;
+    }
+    if (result.has_estimate != 0 or result.outcomes[0] != 0) {
+        std.debug.print("conformance: FAIL a run with no model claimed an estimate\n", .{});
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF age assurance: the pinned model read {d:.1} years off a corpus face under a margin of {d:.1}, a replayed still failed liveness as a picture, a submitted face that blinked passed it, and the ended run could not be read\n", .{ estimate, margin });
+    return true;
+}
+
+const face_landmark_count: usize = 478;
+const bs_blink_left_index: usize = 9;
+const bs_blink_right_index: usize = 10;
+
 fn proveSourceSprite(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     // A picture whose top-left quarter is red and the rest blue.
     const pw: u32 = 64;
@@ -25849,6 +26031,8 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveAutoCutModel(gpa, engine)) conformance_failures += 1;
             if (!try proveSourceSprite(gpa, engine)) conformance_failures += 1;
             if (!try proveAutoCutLens(gpa, engine)) conformance_failures += 1;
+        } else if (std.mem.eql(u8, only, "age-assurance")) {
+            if (!try proveAgeAssurance(gpa, engine)) conformance_failures += 1;
         } else if (std.mem.eql(u8, only, "pet-tracking")) {
             if (!try provePetTracking(gpa, engine)) conformance_failures += 1;
         } else if (std.mem.eql(u8, only, "ml-host-rail")) {
@@ -26182,6 +26366,7 @@ pub fn main(init_args: std.process.Init) !u8 {
     if (!try proveAutoCutModel(gpa, engine)) conformance_failures += 1;
     if (!try proveSourceSprite(gpa, engine)) conformance_failures += 1;
     if (!try proveAutoCutLens(gpa, engine)) conformance_failures += 1;
+    if (!try proveAgeAssurance(gpa, engine)) conformance_failures += 1;
     watchHold("body joints");
     if (!try proveHandJoints(gpa, engine)) conformance_failures += 1;
     watchHold("hand joints");

@@ -5,6 +5,19 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- Age assurance. A session runs a check over its tracked face: a quality gate (one face,
+  large, sharp, lit, facing the camera), liveness challenges the person answers with a blink,
+  a turn, a smile or a nod, each judged from where the head rested, a still-picture rule that
+  fails a replayed photo, an age estimate through a model read as years or as the expectation
+  over age bands, and pass, inconclusive or fail per age threshold with the model's stated
+  error as the margin. A passive liveness model can be attached beside it. The engine pins an
+  Apache-2.0 age model and hands out its binding; a host attaches its own in the same slot.
+  Nothing about the face is kept past the run. `goss_session_assurance_begin` through
+  `goss_session_assurance_end` and `goss_assurance_age_binding`, on every SDK, with
+  `begin_assurance`, `read_assurance` and `end_assurance` on the agent rail.
+- The inference rail reads a region of the frame as well as its whole square, so a model
+  trained on a face crop sees the crop; `ml.infer` takes `input_bgr` for a model that reads
+  blue first; and the ONNX engine gains `LRN` and `Dropout`, which the pinned age model needs.
 - Automatic editing, the whole decision layer under a one-tap montage. The engine reads a
   track's musical grid off its own audio (tempo by autocorrelation under a log-normal prior,
   beat phase by comb alignment, bar lines, passage changes), splits a clip into shots and

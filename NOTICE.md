@@ -145,4 +145,6 @@ and none is committed. The ONNX rail is proven against real published nets:
   for.
 - **PP-OCRv4** (Apache-2.0, PaddlePaddle authors) gives text detection and
   recognition, with the character dictionary it was trained against.
+- **Age GoogLeNet** (Apache-2.0, the ONNX model zoo, after Levi and Hassner)
+  gives the age estimate behind age assurance, as probabilities over age bands.
 

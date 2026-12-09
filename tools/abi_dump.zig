@@ -32,7 +32,8 @@ const header_names = [abi_types.len][]const u8{
     "goss_world_state",    "goss_tracking_filter",    "goss_beat_grid",
     "goss_vibe",           "goss_shot",               "goss_edit_template",
     "goss_autocut_item",   "goss_autocut_sound",      "goss_autocut_cut",
-    "goss_autocut_plan",   "goss_autocut_model",
+    "goss_autocut_plan",   "goss_autocut_model",      "goss_assurance_config",
+    "goss_assurance_model", "goss_assurance_state",   "goss_assurance_result",
 };
 
 const abi_functions = abi.abi_functions;

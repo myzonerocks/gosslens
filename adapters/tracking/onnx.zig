@@ -1110,6 +1110,9 @@ fn dispatch(ra: std.mem.Allocator, node: *const Node, table: *std.StringHashMapU
     if (eq(op, "Flatten")) return flatten(ra, try in(table, node, 0), node.attrInt("axis", 1));
     if (eq(op, "Transpose")) return transpose(ra, node, try in(table, node, 0));
     if (eq(op, "Identity")) return copyTensor(ra, try in(table, node, 0));
+    // Dropout at inference is the identity; the optional mask output is not written.
+    if (eq(op, "Dropout")) return copyTensor(ra, try in(table, node, 0));
+    if (eq(op, "LRN")) return lrn(ra, try in(table, node, 0), node.attrFloat("alpha", 0.0001), node.attrFloat("beta", 0.75), node.attrFloat("bias", 1.0), node.attrInt("size", 5));
     if (eq(op, "ConvTranspose")) return convTranspose(ra, node, table);
     if (eq(op, "Resize")) return resize(ra, node, table);
     if (eq(op, "InstanceNormalization")) return instanceNorm(ra, node, table);
@@ -1211,6 +1214,40 @@ pub fn in(table: *const std.StringHashMapUnmanaged(Tensor), node: *const Node, i
 pub fn copyTensor(ra: std.mem.Allocator, t: Tensor) Error!Tensor {
     const out = try newTensor(ra, t.dims);
     @memcpy(out.data, t.data);
+    return out;
+}
+
+/// Local response normalisation across channels: each value is divided by
+/// (bias + alpha / size * the sum of squares over its channel window) ^ beta,
+/// the window reaching floor((size-1)/2) below and ceil((size-1)/2) above.
+fn lrn(ra: std.mem.Allocator, x: Tensor, alpha: f32, beta: f32, bias: f32, size_in: i64) Error!Tensor {
+    if (x.dims.len < 2) return error.TensorShapeMismatch;
+    if (!(std.math.isFinite(alpha) and std.math.isFinite(beta) and std.math.isFinite(bias))) return error.ModelRejected;
+    const size = try posAttr(size_in);
+    const batch = extent(x, 0);
+    const channels = extent(x, 1);
+    var inner: usize = 1;
+    for (2..x.dims.len) |d| inner *= extent(x, d);
+    const out = try newTensor(ra, x.dims);
+    const below = (size - 1) / 2;
+    const above = size / 2;
+    const scale = alpha / @as(f32, @floatFromInt(size));
+    for (0..batch) |b| {
+        for (0..channels) |ch| {
+            const lo = ch -| below;
+            const hi = @min(channels - 1, ch + above);
+            for (0..inner) |i| {
+                var sum: f32 = 0;
+                for (lo..hi + 1) |k| {
+                    const v = x.data[(b * channels + k) * inner + i];
+                    sum += v * v;
+                }
+                const denom = bias + scale * sum;
+                const at = (b * channels + ch) * inner + i;
+                out.data[at] = if (denom > 0) x.data[at] / std.math.pow(f32, denom, beta) else 0;
+            }
+        }
+    }
     return out;
 }
 
@@ -2625,6 +2662,39 @@ test "onnx parses and runs a gemm + relu classifier with an exact reference" {
     try testing.expectEqual(@as(usize, 2), y.len);
     try testing.expectApproxEqAbs(@as(f32, 6.5), y[0], 1e-5);
     try testing.expectApproxEqAbs(@as(f32, 0.0), y[1], 1e-5);
+}
+
+test "onnx normalises across channels with LRN and passes Dropout through" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+
+    const lrn_node = nodeProto(a, .{
+        .op = "LRN",
+        .inputs = &.{"x"},
+        .outputs = &.{"y"},
+        .attrs = &.{ .{ .name = "size", .i = 3 }, .{ .name = "alpha", .f = 1.0 }, .{ .name = "beta", .f = 1.0 }, .{ .name = "bias", .f = 1.0 } },
+    });
+    const drop_node = nodeProto(a, .{ .op = "Dropout", .inputs = &.{"y"}, .outputs = &.{"z"} });
+    const model = modelProto(a, .{
+        .nodes = &.{ lrn_node, drop_node },
+        .inits = &.{},
+        .inputs = &.{valueInfo(a, "x", &.{ 1, 3, 1, 1 })},
+        .outputs = &.{valueInfo(a, "z", &.{ 1, 3, 1, 1 })},
+    });
+    var engine = try Engine.init(testing.allocator, model);
+    defer engine.deinit();
+
+    // Windows of three over channels 1, 2, 3: squares summed 5, 14 and 13,
+    // each scaled by alpha over size, under a bias of one.
+    const x = [_]f32{ 1, 2, 3 };
+    try engine.writeInput(0, std.mem.sliceAsBytes(&x));
+    try engine.invoke();
+    const z = try engine.outputFloats(0);
+    try testing.expectEqual(@as(usize, 3), z.len);
+    try testing.expectApproxEqAbs(@as(f32, 1.0 / (1.0 + 5.0 / 3.0)), z[0], 1e-5);
+    try testing.expectApproxEqAbs(@as(f32, 2.0 / (1.0 + 14.0 / 3.0)), z[1], 1e-5);
+    try testing.expectApproxEqAbs(@as(f32, 3.0 / (1.0 + 13.0 / 3.0)), z[2], 1e-5);
 }
 
 test "onnx runs a 1-channel conv with known weights" {
