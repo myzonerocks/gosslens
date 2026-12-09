@@ -19,6 +19,9 @@ A release moves that section under its tag with the date, and the release notes 
   buffer. The Swift, Kotlin and TypeScript SDKs check their own allocations against it.
 - The inference planes are wiped before they are freed: a model's input tensor is a face a host
   handed over, and a freed page is readable until something writes it again.
+- The gate lane's budget is the cold build's rather than the warm one's. A job that times out
+  never reaches its cache save, so one run too slow to finish left every run after it just as
+  cold, and a compiler-mode change to the inference kernels was enough to start that.
 - The Kotlin SDK's Gradle check runs the same ktlint the hosted lane runs standalone. The two
   took different versions, so a local check passed while the lane refused the same file.
 - The clothing proof feeds the segmenter at a camera's pace instead of as fast as it can. A

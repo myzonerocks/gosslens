@@ -58,7 +58,10 @@ jobs:
 
   gates:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    # A job that times out never reaches its cache save, so a cold run that
+    # cannot finish in the budget leaves the next one just as cold. The budget
+    # is the cold build's, not the warm one's.
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
         with:
