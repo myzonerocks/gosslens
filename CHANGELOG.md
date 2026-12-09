@@ -19,6 +19,9 @@ A release moves that section under its tag with the date, and the release notes 
   buffer. The Swift, Kotlin and TypeScript SDKs check their own allocations against it.
 - The inference planes are wiped before they are freed: a model's input tensor is a face a host
   handed over, and a freed page is readable until something writes it again.
+- A release's Apple job reads the build cache rather than writing it. Saving a mac's vendor
+  tree and compiler cache back ran past the job's whole budget after the artifacts were
+  already built, so a release could finish every step and still carry no Apple asset.
 - The engine builds on the development compiler the shadow lane tracks: the bit-packed
   structs are ordinary structs with their bit order written down as the contract it always was,
   a directory walk closes through one compatibility shim rather than a spelling that moved, and
