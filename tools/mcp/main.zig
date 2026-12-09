@@ -1324,7 +1324,22 @@ fn beginAssurance(arena: std.mem.Allocator, live: *Live, arguments: ?std.json.Va
             try w.print("age model refused: {s}", .{@tagName(attached)});
             return true;
         }
-        try w.writeAll("assurance begun with the age model attached; read_assurance says what to prompt for");
+        const live_path = ".models/minifasnet_v2.onnx";
+        const live_bytes = std.Io.Dir.cwd().readFileAlloc(live.io, live_path, arena, .limited(16 << 20)) catch {
+            try w.print("cannot read {s}; run zig build fetch-models", .{live_path});
+            return true;
+        };
+        var live_binding: abi.AssuranceModel = .{};
+        if (abi.goss_assurance_liveness_binding(&live_binding) != .ok) {
+            try w.writeAll("the engine would not say how its liveness model is read");
+            return true;
+        }
+        const live_attached = abi.goss_session_assurance_attach_model(session, 1, live_bytes.ptr, live_bytes.len, &live_binding);
+        if (live_attached != .ok) {
+            try w.print("liveness model refused: {s}", .{@tagName(live_attached)});
+            return true;
+        }
+        try w.writeAll("assurance begun with the age and liveness models attached; read_assurance says what to prompt for");
         return false;
     }
     try w.writeAll("assurance begun; read_assurance says what to prompt for");

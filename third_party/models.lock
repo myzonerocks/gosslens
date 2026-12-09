@@ -206,6 +206,12 @@
             .license = "Apache-2.0",
         },
         .{
+            .name = "minifasnet_v2.onnx",
+            .url = "https://github.com/myzonerocks/gosslens/releases/download/models-minifasnet-1/minifasnet_v2.onnx",
+            .sha256 = "1cb86b65b7e204950a10a868049e1012c0892f6f908dc93587f29cf3b3794419",
+            .license = "Apache-2.0",
+        },
+        .{
             .name = "text_keys.txt",
             .url = "https://huggingface.co/webnn/PP-OCRv4-ONNX/resolve/main/ch_PP-OCR_keys_v1.txt",
             .sha256 = "28b2362ad4ab2dc38769aa72feb535e3a9ddb3fd2a7585a05920e6393b1dc7f7",

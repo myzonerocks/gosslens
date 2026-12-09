@@ -70,7 +70,7 @@ private func storeFloats(_ values: [Float], into bytes: UnsafeMutableRawBufferPo
 public extension GossAssuranceConfig {
     /// A run over the given age thresholds, asking for the challenges in order.
     /// A margin of zero takes the attached model's own stated error.
-    init(thresholds: [Float], challenges: [GossAssuranceChallenge] = [], marginYears: Float = 0, window: UInt32 = 8, minFaceFraction: Float = 0.12, minSharpness: Float = 0.15, challengeFrames: UInt32 = 150, stillFrames: UInt32 = 90, spoofFloor: Float = 0.5) {
+    init(thresholds: [Float], challenges: [GossAssuranceChallenge] = [], marginYears: Float = 0, window: UInt32 = 8, minFaceFraction: Float = 0.12, minSharpness: Float = 0.15, challengeFrames: UInt32 = 150, stillFrames: UInt32 = 90, spoofFloor: Float = 0.5, inferEvery: UInt32 = 0) {
         self.init()
         let kept = Array(thresholds.prefix(4))
         withUnsafeMutableBytes(of: &self.thresholds) { storeFloats(kept, into: $0, limit: 4) }
@@ -89,6 +89,7 @@ public extension GossAssuranceConfig {
         challenge_frames = challengeFrames
         still_frames = stillFrames
         spoof_floor = spoofFloor
+        infer_every = inferEvery
     }
 }
 
@@ -98,6 +99,13 @@ public extension GossAssuranceModel {
     static func ageBinding() -> GossAssuranceModel? {
         var binding = GossAssuranceModel()
         guard goss_assurance_age_binding(&binding) == GOSS_OK else { return nil }
+        return binding
+    }
+
+    /// The binding for the passive liveness model the engine pins.
+    static func livenessBinding() -> GossAssuranceModel? {
+        var binding = GossAssuranceModel()
+        guard goss_assurance_liveness_binding(&binding) == GOSS_OK else { return nil }
         return binding
     }
 

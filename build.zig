@@ -3344,7 +3344,10 @@ fn onnxModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.bui
     return b.createModule(.{
         .root_source_file = b.path("adapters/tracking/onnx.zig"),
         .target = target,
-        .optimize = optimize,
+        // The kernels keep their safety checks but run optimized in a debug
+        // build: unoptimized they turn a one-second inference into a minute,
+        // which no proof over a real model can wait for.
+        .optimize = if (optimize == .debug) .safe else optimize,
     });
 }
 

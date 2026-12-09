@@ -717,10 +717,10 @@ export const GOSS_CUT_BYTES = 88;
 export const GOSS_PLAN_BYTES = 40;
 export const GOSS_MAX_SECTIONS = 32;
 export const GOSS_AUTOCUT_MODEL_BYTES = 116;
-export const GOSS_ASSURANCE_CONFIG_BYTES = 68;
-export const GOSS_ASSURANCE_MODEL_BYTES = 136;
+export const GOSS_ASSURANCE_CONFIG_BYTES = 72;
+export const GOSS_ASSURANCE_MODEL_BYTES = 140;
 export const GOSS_ASSURANCE_STATE_BYTES = 36;
-export const GOSS_ASSURANCE_RESULT_BYTES = 88;
+export const GOSS_ASSURANCE_RESULT_BYTES = 96;
 export const GOSS_ASSURANCE_INCONCLUSIVE = 0;
 export const GOSS_ASSURANCE_PASS = 1;
 export const GOSS_ASSURANCE_FAIL = 2;
@@ -865,6 +865,8 @@ export interface GossAssuranceConfig {
   challengeFrames?: number;
   stillFrames?: number;
   spoofFloor?: number;
+  /// Tracked frames between the ones the models read; zero takes four.
+  inferEvery?: number;
 }
 
 /// How an attached assurance model's output is read: `count` entries from
@@ -887,6 +889,8 @@ export interface GossAssuranceModel {
   threads?: number;
   inputMean?: number[];
   inputStd?: number[];
+  /// The face box is grown by this before sampling; zero takes the run's own crop.
+  cropScale?: number;
 }
 
 /// Where an assurance run stands, for prompting the person.
@@ -918,6 +922,8 @@ export interface GossAssuranceResult {
   estimateCount: number;
   ageModelDigest: bigint;
   liveModelDigest: bigint;
+  liveScores: number;
+  liveLow: number;
 }
 
 /// Where an attached model's outputs go. Each hint names an output tensor and
@@ -4110,6 +4116,7 @@ export class GossSession {
     v.setUint32(56, config.challengeFrames ?? 150, true);
     v.setUint32(60, config.stillFrames ?? 90, true);
     v.setFloat32(64, config.spoofFloor ?? 0.5, true);
+    v.setUint32(68, config.inferEvery ?? 0, true);
     const status = this.mod.ccall("goss_session_assurance_begin", "number", ["number", "number"], [this.handle, ptr]) as number;
     this.freeScratch(ptr, GOSS_ASSURANCE_CONFIG_BYTES);
     return status === 0;
@@ -4134,6 +4141,7 @@ export class GossSession {
       v.setFloat32(112 + i * 4, binding.inputMean?.[i] ?? 0, true);
       v.setFloat32(124 + i * 4, binding.inputStd?.[i] ?? 1, true);
     }
+    v.setFloat32(136, binding.cropScale ?? 0, true);
   }
 
   private readAssuranceModel(ptr: number): GossAssuranceModel {
@@ -4156,6 +4164,7 @@ export class GossSession {
       threads: v.getInt32(108, true),
       inputMean: [v.getFloat32(112, true), v.getFloat32(116, true), v.getFloat32(120, true)],
       inputStd: [v.getFloat32(124, true), v.getFloat32(128, true), v.getFloat32(132, true)],
+      cropScale: v.getFloat32(136, true),
     };
   }
 
@@ -4231,6 +4240,8 @@ export class GossSession {
       estimateCount: v.getUint32(68, true),
       ageModelDigest: v.getBigUint64(72, true),
       liveModelDigest: v.getBigUint64(80, true),
+      liveScores: v.getUint32(88, true),
+      liveLow: v.getUint32(92, true),
     };
     this.freeScratch(ptr, GOSS_ASSURANCE_RESULT_BYTES);
     return out;
@@ -4246,6 +4257,15 @@ export class GossSession {
   ageModelBinding(): GossAssuranceModel | null {
     const ptr = this.allocScratch(GOSS_ASSURANCE_MODEL_BYTES);
     const status = this.mod.ccall("goss_assurance_age_binding", "number", ["number"], [ptr]) as number;
+    const out = status === 0 ? this.readAssuranceModel(ptr) : null;
+    this.freeScratch(ptr, GOSS_ASSURANCE_MODEL_BYTES);
+    return out;
+  }
+
+  /// The binding for the passive liveness model the engine pins.
+  livenessModelBinding(): GossAssuranceModel | null {
+    const ptr = this.allocScratch(GOSS_ASSURANCE_MODEL_BYTES);
+    const status = this.mod.ccall("goss_assurance_liveness_binding", "number", ["number"], [ptr]) as number;
     const out = status === 0 ? this.readAssuranceModel(ptr) : null;
     this.freeScratch(ptr, GOSS_ASSURANCE_MODEL_BYTES);
     return out;

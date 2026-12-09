@@ -237,7 +237,7 @@ const tools = [_]Tool{
     },
     .{
         .name = "begin_assurance",
-        .description = "Start an age-assurance run over the tracked face: thresholds in years, challenges in order (blink, turn_left, turn_right, smile, nod), and the pinned age model attached when with_model is true. Turn the face tracker on first; read_assurance says what to prompt for.",
+        .description = "Start an age-assurance run over the tracked face: thresholds in years, challenges in order (blink, turn_left, turn_right, smile, nod), and the pinned age and liveness models attached when with_model is true. Turn the face tracker on first; read_assurance says what to prompt for.",
         .schema =
         \\{"type":"object","properties":{"thresholds":{"type":"array","items":{"type":"number"}},"challenges":{"type":"array","items":{"type":"string","enum":["blink","turn_left","turn_right","smile","nod"]}},"with_model":{"type":"boolean"},"window":{"type":"integer"}},"required":["thresholds"]}
         ,
