@@ -5,6 +5,24 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- Age assurance decides on evidence it can name. A threshold is answered as a probability
+  integrated from a banded model's own distribution against a confidence, where before only a
+  single estimate and a margin were available; a host can require the passive model's readings,
+  a minimum number of them and of age readings, and a budget for the whole run; the result says
+  whether it is final, so no decision rests on a progress report; a face that jumps is a
+  different face and ends the run; half the passive readings calling it a spoof is a refusal;
+  attaching a model mid-run forgets what the previous one read; and each model is identified by
+  SHA-256 rather than a checksum, the whole digest readable through a new op.
+- Every struct that crosses the ABI reports the size this build gives it
+  (`goss_abi_struct_count`, `goss_abi_struct_bytes`, `goss_abi_struct_name`), so a wrapper and a
+  native library from different versions disagree at a call rather than past the end of a
+  buffer. The Swift, Kotlin and TypeScript SDKs check their own allocations against it.
+- The inference planes are wiped before they are freed: a model's input tensor is a face a host
+  handed over, and a freed page is readable until something writes it again.
+- The engine builds on the development compiler the shadow lane tracks: the three bit-packed
+  structs are ordinary structs with their bit order written down as the contract it always was,
+  a directory walk closes through one compatibility shim rather than a spelling that moved, and
+  a shift beside an or is parenthesised.
 - The server C SDK. `zig build c-tracking` stages `libgosslens` on the real tracking tier with
   the inference runtime folded into the shared object, so a cgo or C service tracks faces and
   runs age assurance headless off the frames a client sends it. Each release attaches it built

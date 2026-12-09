@@ -260,7 +260,16 @@ pub const Core = struct {
         return core;
     }
 
+    /// Frees what the model held, wiping the planes first: an input tensor is
+    /// a face the host handed over, and a freed page is readable until it is
+    /// written again.
     pub fn deinit(core: *Core) void {
+        @memset(core.input_tensor, 0);
+        @memset(core.nchw_scratch, 0);
+        @memset(core.aux_tensor, 0);
+        @memset(core.aux_nchw_scratch, 0);
+        @memset(core.prev_input1, 0);
+        for (core.outputs[0..core.output_count]) |buf| @memset(buf, 0);
         const gpa = core.gpa;
         for (core.outputs[0..core.output_count]) |buf| gpa.free(buf);
         core.engine.deinit();

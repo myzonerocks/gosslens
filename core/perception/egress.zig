@@ -21,7 +21,7 @@ pub const Source = enum(u32) {
 /// When a frame is worth sending. Combinable, because "every keyframe, plus
 /// anything that changed, plus anything a perception event touched" is one
 /// sensible policy rather than three.
-pub const Trigger = packed struct(u32) {
+pub const Trigger = struct {
     /// Every frame the rate allows.
     always: bool = false,
     /// The change score crossed the threshold.
@@ -32,7 +32,26 @@ pub const Trigger = packed struct(u32) {
     on_interval: bool = false,
     /// The host asked for one.
     on_request: bool = false,
-    _reserved: u27 = 0,
+
+    /// The order the fields take in the GOSS_EGRESS_ON_* word, lowest bit
+    /// first, which is the contract a host writes against.
+    pub const bit_order = [_][]const u8{ "always", "on_change", "on_event", "on_interval", "on_request" };
+
+    pub fn bits(self: Trigger) u32 {
+        var word: u32 = 0;
+        inline for (bit_order, 0..) |name, i| {
+            if (@field(self, name)) word |= @as(u32, 1) << @intCast(i);
+        }
+        return word;
+    }
+
+    pub fn fromBits(word: u32) Trigger {
+        var self: Trigger = .{};
+        inline for (bit_order, 0..) |name, i| {
+            if (word & (@as(u32, 1) << @intCast(i)) != 0) @field(self, name) = true;
+        }
+        return self;
+    }
 };
 
 /// Why a frame was or was not sent, carried in the metadata so a gateway can

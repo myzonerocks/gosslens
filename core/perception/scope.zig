@@ -74,7 +74,7 @@ pub fn verbName(verb: Verb) []const u8 {
 pub const verb_count: u32 = @typeInfo(Verb).@"enum".field_names.len;
 
 /// A scope, small enough to pass by value and to cross the ABI as two words.
-pub const Scope = packed struct(u64) {
+pub const Scope = struct {
     /// Which snapshot sections may be read, in the same bit order as Select so
     /// the intersection is one instruction.
     sections: u32 = std.math.maxInt(u32),
@@ -101,8 +101,7 @@ pub const Scope = packed struct(u64) {
     /// asking for everything gets what it is entitled to instead of an error it
     /// cannot act on.
     pub fn narrow(s: Scope, select: snapshot.Select) snapshot.Select {
-        const asked: u32 = @bitCast(select);
-        return @bitCast(asked & s.sections);
+        return snapshot.Select.fromBits(select.bits() & s.sections);
     }
 
     /// Narrowed by another scope, never widened. A session hands its scope to
@@ -133,9 +132,7 @@ pub const Scope = packed struct(u64) {
 fn bitFor(tag: snapshot.Tag) ?u32 {
     // Compared as integers, not by name: the tag set is non-exhaustive, and
     // asking an unnamed value for its name is not a question it can answer.
-    const names = comptime std.meta.fieldNames(snapshot.Select);
-    inline for (names, 0..) |name, i| {
-        if (comptime std.mem.startsWith(u8, name, "_")) continue;
+    inline for (snapshot.Select.bit_order, 0..) |name, i| {
         if (!comptime @hasField(snapshot.Tag, name)) continue;
         if (@backingInt(tag) == @backingInt(@field(snapshot.Tag, name))) return @as(u32, 1) << @intCast(i);
     }
@@ -154,7 +151,7 @@ test "a scope opens fully and narrows to nothing" {
     // Nothing readable means a request for everything comes back empty rather
     // than failing, so a caller gets what it is entitled to.
     const narrowed = Scope.none.narrow(snapshot.Select.all);
-    try testing.expectEqual(@as(u32, 0), @as(u32, @bitCast(narrowed)));
+    try testing.expectEqual(@as(u32, 0), narrowed.bits());
 }
 
 test "one section can be withheld while the rest stay readable" {

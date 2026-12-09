@@ -40,7 +40,7 @@ pub const Tag = enum(u16) {
 /// Which sections a caller wants. A snapshot is read every frame by an agent that
 /// usually cares about two of them, and writing every one to be ignored is the
 /// cost this avoids.
-pub const Select = packed struct(u32) {
+pub const Select = struct {
     frame: bool = false,
     faces: bool = false,
     hands: bool = false,
@@ -55,7 +55,32 @@ pub const Select = packed struct(u32) {
     engine: bool = false,
     embedding: bool = false,
     detections: bool = false,
-    _reserved: u18 = 0,
+
+    /// The order the fields take in the word this crosses as, lowest bit
+    /// first. Written down rather than taken from a bit-packed layout: the
+    /// order is a contract a caller reads from the header, and how a compiler
+    /// spells a bit-packed struct is not.
+    pub const bit_order = [_][]const u8{
+        "frame",  "faces", "hands", "bodies",   "segmentation", "world",      "depth",
+        "scene",  "text",  "audio", "lens",     "engine",       "embedding",  "detections",
+    };
+
+    /// The word a caller passes and the engine reads back.
+    pub fn bits(s: Select) u32 {
+        var word: u32 = 0;
+        inline for (bit_order, 0..) |name, i| {
+            if (@field(s, name)) word |= @as(u32, 1) << @intCast(i);
+        }
+        return word;
+    }
+
+    pub fn fromBits(word: u32) Select {
+        var s: Select = .{};
+        inline for (bit_order, 0..) |name, i| {
+            if (word & (@as(u32, 1) << @intCast(i)) != 0) @field(s, name) = true;
+        }
+        return s;
+    }
 
     pub const all: Select = .{
         .frame = true,

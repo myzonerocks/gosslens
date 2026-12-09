@@ -9,6 +9,8 @@ pub const max_thresholds = 4;
 pub const max_challenges = 4;
 /// Estimates kept for the median; a wider window a host asks for is clamped.
 pub const max_window = 32;
+/// Age bands a banded model may report, which bounds the calibration arrays.
+pub const max_bands = 16;
 
 pub const Outcome = enum(u32) { inconclusive = 0, pass = 1, fail = 2 };
 
@@ -26,6 +28,12 @@ pub const LivenessReason = enum(u32) {
     spoof_score = 4,
     face_lost = 5,
     not_asked = 6,
+    /// The face in view stopped being the one the run started on.
+    subject_changed = 7,
+    /// A passive model was required and did not produce enough readings.
+    no_passive_evidence = 8,
+    /// Passive scores alone carried it, no challenge having been asked for.
+    passive_scores = 9,
 };
 
 pub const quality_no_face: u32 = 1 << 0;
@@ -55,6 +63,20 @@ pub const Config = struct {
     still_frames: u32 = 90,
     /// A passive live score below this marks a presentation attack.
     spoof_floor: f32 = 0.5,
+    /// Liveness may not pass on challenges alone: a passive model's readings
+    /// are required, and too few of them leave the run inconclusive.
+    require_passive: bool = false,
+    /// The fewest passive readings and age estimates a decision may rest on.
+    min_live_scores: u32 = 0,
+    min_estimates: u32 = 0,
+    /// The whole run's frame budget, zero for none, so a run that never
+    /// reaches its models ends rather than waiting for ever.
+    max_frames: u32 = 0,
+    /// How sure a banded estimate must be before it decides a threshold.
+    confidence: f32 = 0.9,
+    /// How far the face may move between frames, as a fraction of its own
+    /// side, before it reads as a different person.
+    subject_jump: f32 = 0.5,
 };
 
 /// One tracked frame reduced to the numbers the run needs.
@@ -76,6 +98,11 @@ pub const Observation = struct {
     age: ?f32 = null,
     /// A fresh passive liveness score, one for live.
     live: ?f32 = null,
+    /// How far the face moved since the last frame, as a fraction of its side.
+    jump: f32 = 0,
+    /// A fresh age-band distribution, when the model reports one.
+    bands: ?[max_bands]f32 = null,
+    band_count: u32 = 0,
 };
 
 fn finiteOr(v: f32, fallback: f32) f32 {
@@ -105,6 +132,14 @@ pub const Assurance = struct {
     live_low: u32 = 0,
     /// The attached age model's stated error, the margin when none is configured.
     error_years: f32 = 0,
+    /// The age bands summed over every reading, with the edges each covers, so
+    /// a threshold is answered as a probability rather than a margin around one
+    /// number.
+    band_total: [max_bands]f32 = @splat(0),
+    band_low: [max_bands]f32 = @splat(0),
+    band_high: [max_bands]f32 = @splat(0),
+    band_count: u32 = 0,
+    band_reads: u32 = 0,
 
     pub fn begin(config_in: Config) Assurance {
         var config = config_in;
@@ -117,6 +152,10 @@ pub const Assurance = struct {
         config.spoof_floor = std.math.clamp(finiteOr(config.spoof_floor, 0.5), 0, 1);
         config.challenge_frames = @max(1, config.challenge_frames);
         config.still_frames = @max(1, config.still_frames);
+        config.confidence = std.math.clamp(finiteOr(config.confidence, 0.9), 0.5, 1.0);
+        config.subject_jump = @max(0, finiteOr(config.subject_jump, 0.5));
+        config.min_live_scores = @min(config.min_live_scores, 1000);
+        config.min_estimates = @min(config.min_estimates, max_window);
         for (&config.thresholds) |*years| years.* = @max(0, finiteOr(years.*, 0));
         return .{ .config = config, .phase = .quality };
     }
@@ -179,16 +218,97 @@ pub const Assurance = struct {
         a.phase = .done;
     }
 
+    /// Takes the band centres an attached model reports and turns them into
+    /// the edges each band covers, each boundary the midpoint between two
+    /// centres, so the distribution integrates against an age.
+    pub fn setBands(a: *Assurance, centres: []const f32, floor: f32, ceiling: f32) void {
+        a.band_count = 0;
+        a.band_reads = 0;
+        a.band_total = @splat(0);
+        const n = @min(centres.len, max_bands);
+        if (n == 0) return;
+        for (0..n) |i| {
+            if (!std.math.isFinite(centres[i])) return;
+            if (i > 0 and !(centres[i] > centres[i - 1])) return;
+        }
+        for (0..n) |i| {
+            a.band_low[i] = if (i == 0) floor else (centres[i - 1] + centres[i]) * 0.5;
+            a.band_high[i] = if (i + 1 == n) @max(ceiling, centres[i]) else (centres[i] + centres[i + 1]) * 0.5;
+        }
+        a.band_count = @intCast(n);
+    }
+
+    fn keepBands(a: *Assurance, bands: [max_bands]f32, count: u32) void {
+        if (a.band_count == 0 or count != a.band_count) return;
+        var total: f32 = 0;
+        for (bands[0..a.band_count]) |p| {
+            if (!(p >= 0 and p <= 1)) return;
+            total += p;
+        }
+        if (!(total > 0)) return;
+        for (0..a.band_count) |i| a.band_total[i] += bands[i] / total;
+        a.band_reads +|= 1;
+    }
+
+    /// How likely the person is at least `threshold` years old, read off the
+    /// mean band distribution with an even spread inside each band. Null when
+    /// no banded reading landed.
+    pub fn probability(a: *const Assurance, threshold: f32) ?f32 {
+        if (a.band_reads == 0 or a.band_count == 0) return null;
+        const reads: f32 = @floatFromInt(a.band_reads);
+        var above: f32 = 0;
+        var total: f32 = 0;
+        for (0..a.band_count) |i| {
+            const p = a.band_total[i] / reads;
+            total += p;
+            const low = a.band_low[i];
+            const high = a.band_high[i];
+            const span = high - low;
+            const share: f32 = if (!(span > 0))
+                (if (low >= threshold) 1 else 0)
+            else
+                std.math.clamp((high - threshold) / span, 0, 1);
+            above += p * share;
+        }
+        if (!(total > 0)) return null;
+        const value = above / total;
+        return if (std.math.isFinite(value)) std.math.clamp(value, 0, 1) else null;
+    }
+
     fn keepEstimate(a: *Assurance, years: f32) void {
         if (!std.math.isFinite(years) or a.estimate_count >= a.config.window) return;
         a.estimates[a.estimate_count] = std.math.clamp(years, 0, 120);
         a.estimate_count += 1;
     }
 
+    /// Forgets every reading taken so far, which is what a model arriving
+    /// mid-run forces: evidence from two different nets is not one body of
+    /// evidence, and mixing them would decide on neither.
+    pub fn forgetEvidence(a: *Assurance) void {
+        a.estimate_count = 0;
+        a.estimates = @splat(0);
+        a.band_total = @splat(0);
+        a.band_reads = 0;
+        a.live_scores = 0;
+        a.live_low = 0;
+    }
+
     pub fn step(a: *Assurance, obs: Observation) void {
         if (a.phase == .done or a.phase == .idle) return;
         a.frames +|= 1;
         a.phase_frames +|= 1;
+        // The whole run is bounded, not only each challenge: a person who never
+        // clears the quality gate gets an answer rather than an open session.
+        if (a.config.max_frames > 0 and a.frames >= a.config.max_frames) {
+            a.finish(.inconclusive, .timed_out);
+            return;
+        }
+        // A face that jumps across the frame is a different face. The first
+        // tracked frame has nothing to jump from.
+        if (obs.faces == 1 and a.face_frames > 0 and obs.jump > a.config.subject_jump) {
+            a.finish(.fail, .subject_changed);
+            return;
+        }
         a.quality = a.qualityOf(obs);
         const good = a.quality == 0;
         if (obs.faces == 1) {
@@ -203,6 +323,7 @@ pub const Assurance = struct {
         // frames also feed the median and the person waits less.
         if (good) {
             if (obs.age) |years| a.keepEstimate(years);
+            if (obs.bands) |bands| a.keepBands(bands, obs.band_count);
         }
         // A face that never moves across the whole window is a picture, whatever
         // the model thinks of it. Only a run that asked for liveness judges it.
@@ -235,7 +356,7 @@ pub const Assurance = struct {
                         a.phase_frames = 0;
                         if (a.challenge_index >= a.config.challenge_count) {
                             a.phase = .estimating;
-                            if (a.estimate_count >= a.config.window) a.settle();
+                            if (@max(a.estimate_count, a.band_reads) >= a.config.window) a.settle();
                         }
                         return;
                     }
@@ -243,7 +364,10 @@ pub const Assurance = struct {
                 if (a.phase_frames >= a.config.challenge_frames) a.finish(.inconclusive, .timed_out);
             },
             .estimating => {
-                if (a.estimate_count >= a.config.window or a.phase_frames >= a.config.challenge_frames) a.settle();
+                // A banded model may report only its distribution, so either
+                // kind of reading fills the window.
+                const reads = @max(a.estimate_count, a.band_reads);
+                if (reads >= a.config.window or a.phase_frames >= a.config.challenge_frames) a.settle();
             },
             .idle, .done => {},
         }
@@ -252,11 +376,18 @@ pub const Assurance = struct {
     /// Closes a run whose challenges are all met: the passive score has the
     /// last word, then the challenges themselves.
     fn settle(a: *Assurance) void {
+        // Half the readings calling it a spoof is not a pass: an attempt has to
+        // clear the floor on most of them, not merely tie.
+        if (a.live_scores > 0 and a.live_low * 2 >= a.live_scores) return a.finish(.fail, .spoof_score);
+        // A passive model that was required and produced too little is an
+        // absence of evidence, which decides nothing either way.
+        if (a.config.require_passive and a.live_scores < @max(1, a.config.min_live_scores)) {
+            return a.finish(.inconclusive, .no_passive_evidence);
+        }
         if (a.config.challenge_count == 0) {
-            if (a.live_scores > 0 and a.live_low * 2 > a.live_scores) return a.finish(.fail, .spoof_score);
+            if (a.config.require_passive) return a.finish(.pass, .passive_scores);
             return a.finish(.inconclusive, .not_asked);
         }
-        if (a.live_scores > 0 and a.live_low * 2 > a.live_scores) return a.finish(.fail, .spoof_score);
         a.finish(.pass, .challenges_met);
     }
 
@@ -287,7 +418,23 @@ pub const Assurance = struct {
         return @max(1, finiteOr(a.error_years, 1));
     }
 
+    /// Whether enough of what the run was told to gather actually landed.
+    pub fn evidenceEnough(a: *const Assurance) bool {
+        if (a.estimate_count < a.config.min_estimates) return false;
+        if (a.config.require_passive and a.live_scores < @max(1, a.config.min_live_scores)) return false;
+        return true;
+    }
+
+    /// Pass, inconclusive or fail at one age. A model reporting bands is
+    /// answered as a probability against the run's confidence; one reporting a
+    /// number falls back to the margin around it.
     pub fn outcome(a: *const Assurance, threshold: f32) Outcome {
+        if (!a.evidenceEnough()) return .inconclusive;
+        if (a.probability(threshold)) |p| {
+            if (p >= a.config.confidence) return .pass;
+            if (p <= 1 - a.config.confidence) return .fail;
+            return .inconclusive;
+        }
         const years = a.estimate() orelse return .inconclusive;
         const m = a.margin();
         if (years - m >= threshold) return .pass;
@@ -380,6 +527,114 @@ test "a face that never moves is a picture, and a low passive score is a spoof" 
     try t.expect(b.done());
     try t.expectEqual(Outcome.fail, b.liveness);
     try t.expectEqual(LivenessReason.spoof_score, b.reason);
+}
+
+fn bandedFace(bands: [max_bands]f32, count: u32) Observation {
+    var obs = goodFace(null);
+    obs.bands = bands;
+    obs.band_count = count;
+    return obs;
+}
+
+test "a banded estimate answers a threshold as a probability, not a margin" {
+    var a = Assurance.begin(.{ .thresholds = .{ 18, 0, 0, 0 }, .threshold_count = 1, .window = 2, .confidence = 0.9 });
+    // Bands centred like a published age model's, mostly adult.
+    a.setBands(&.{ 1, 5, 10, 17.5, 28.5, 40.5, 50.5, 80 }, 0, 100);
+    var p: [max_bands]f32 = @splat(0);
+    p[4] = 0.8;
+    p[5] = 0.2;
+    for (0..3) |_| a.step(goodFace(null));
+    a.step(bandedFace(p, 8));
+    a.step(bandedFace(p, 8));
+    try t.expect(a.done());
+    // Every band sits above 23, so eighteen is cleared outright where an
+    // eight-year margin around the mean could not have decided it.
+    try t.expectApproxEqAbs(@as(f32, 1.0), a.probability(18).?, 0.001);
+    try t.expectEqual(Outcome.pass, a.outcome(18));
+    try t.expectEqual(Outcome.fail, a.outcome(60));
+    // Half the mass under a threshold decides neither way.
+    var split: [max_bands]f32 = @splat(0);
+    split[3] = 0.5;
+    split[4] = 0.5;
+    var b = Assurance.begin(.{ .thresholds = .{ 18, 0, 0, 0 }, .threshold_count = 1, .window = 1, .confidence = 0.9 });
+    b.setBands(&.{ 1, 5, 10, 17.5, 28.5, 40.5, 50.5, 80 }, 0, 100);
+    for (0..3) |_| b.step(goodFace(null));
+    b.step(bandedFace(split, 8));
+    try t.expectEqual(Outcome.inconclusive, b.outcome(18));
+}
+
+test "a required passive model that says nothing leaves liveness inconclusive" {
+    var a = Assurance.begin(.{
+        .challenges = .{ .blink, .none, .none, .none },
+        .challenge_count = 1,
+        .window = 1,
+        .require_passive = true,
+        .min_live_scores = 3,
+    });
+    for (0..3) |_| a.step(goodFace(30));
+    var open = goodFace(30);
+    open.blink = 0.1;
+    var shut = goodFace(30);
+    shut.blink = 0.9;
+    a.step(open);
+    a.step(shut);
+    a.step(open);
+    try t.expect(a.done());
+    try t.expectEqual(Outcome.inconclusive, a.liveness);
+    try t.expectEqual(LivenessReason.no_passive_evidence, a.reason);
+    // And the age outcome refuses to stand on evidence the run required.
+    try t.expectEqual(Outcome.inconclusive, a.outcome(18));
+
+    // Exactly half the readings calling it a spoof is a refusal, not a pass.
+    var b = Assurance.begin(.{ .challenges = .{ .smile, .none, .none, .none }, .challenge_count = 1, .window = 1 });
+    for (0..3) |_| b.step(goodFace(30));
+    var low = goodFace(30);
+    low.live = 0.1;
+    var high = goodFace(30);
+    high.live = 0.9;
+    b.step(low);
+    b.step(high);
+    var grin = goodFace(30);
+    grin.smile = 0.9;
+    b.step(grin);
+    try t.expect(b.done());
+    try t.expectEqual(Outcome.fail, b.liveness);
+    try t.expectEqual(LivenessReason.spoof_score, b.reason);
+}
+
+test "a passive-only run passes on its scores, and a swapped model forgets what it read" {
+    var a = Assurance.begin(.{ .thresholds = .{ 18, 0, 0, 0 }, .threshold_count = 1, .window = 2, .require_passive = true, .min_live_scores = 2 });
+    for (0..3) |_| a.step(goodFace(null));
+    var live = goodFace(30);
+    live.live = 0.9;
+    a.step(live);
+    a.step(live);
+    try t.expect(a.done());
+    try t.expectEqual(Outcome.pass, a.liveness);
+    try t.expectEqual(LivenessReason.passive_scores, a.reason);
+    try t.expectEqual(@as(u32, 2), a.live_scores);
+
+    a.forgetEvidence();
+    try t.expectEqual(@as(u32, 0), a.estimate_count);
+    try t.expectEqual(@as(u32, 0), a.live_scores);
+    try t.expectEqual(@as(?f32, null), a.estimate());
+}
+
+test "a face that jumps is a different face, and a run that never settles ends" {
+    var a = Assurance.begin(.{ .thresholds = .{ 18, 0, 0, 0 }, .threshold_count = 1, .subject_jump = 0.4 });
+    for (0..3) |_| a.step(goodFace(null));
+    var jumped = goodFace(null);
+    jumped.jump = 0.9;
+    a.step(jumped);
+    try t.expect(a.done());
+    try t.expectEqual(Outcome.fail, a.liveness);
+    try t.expectEqual(LivenessReason.subject_changed, a.reason);
+
+    var b = Assurance.begin(.{ .thresholds = .{ 18, 0, 0, 0 }, .threshold_count = 1, .max_frames = 5 });
+    for (0..6) |_| b.step(.{ .faces = 0 });
+    try t.expect(b.done());
+    try t.expectEqual(LivenessReason.timed_out, b.reason);
+    try t.expectEqual(Outcome.inconclusive, b.outcome(18));
 }
 
 test "the configuration is clamped and a hostile number cannot reach a cast" {

@@ -16,6 +16,36 @@ public enum Gosslens {
         try checked(goss_abi_check(UInt32(GOSS_ABI_VERSION)))
     }
 
+    /// Any-thread. The byte size the loaded engine gives one ABI struct, by
+    /// the header's own name, or nil when it has no struct of that name.
+    public static func abiStructBytes(_ name: String) -> UInt32? {
+        var buffer = [UInt8](repeating: 0, count: 64)
+        for index in 0..<goss_abi_struct_count() {
+            var length = 0
+            let matched: Bool = buffer.withUnsafeMutableBufferPointer { out in
+                guard goss_abi_struct_name(index, out.baseAddress, out.count, &length) == GOSS_OK else { return false }
+                return String(decoding: UnsafeBufferPointer(start: out.baseAddress, count: length), as: UTF8.self) == name
+            }
+            if matched { return goss_abi_struct_bytes(index) }
+        }
+        return nil
+    }
+
+    /// Any-thread. Every struct this package allocates, checked against the
+    /// engine it linked: a header and a binary from different versions
+    /// disagree here rather than past the end of a buffer. The names that
+    /// disagree, empty when they all match.
+    public static func abiLayoutMismatches() -> [String] {
+        let expected: [(String, Int)] = [
+            ("goss_assurance_config", MemoryLayout<goss_assurance_config>.size),
+            ("goss_assurance_model", MemoryLayout<goss_assurance_model>.size),
+            ("goss_assurance_state", MemoryLayout<goss_assurance_state>.size),
+            ("goss_assurance_result", MemoryLayout<goss_assurance_result>.size),
+            ("goss_autocut_model", MemoryLayout<goss_autocut_model>.size),
+        ]
+        return expected.filter { abiStructBytes($0.0).map { Int($0) } != $0.1 }.map(\.0)
+    }
+
     /// Any-thread. The rails a lens declares that this build lacks, as GossCapability
     /// bits; empty means every one it asked for is here. A catalogue filters on this
     /// rather than activating a lens to find out.

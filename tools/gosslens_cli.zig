@@ -3,6 +3,7 @@
 //! verify (Ed25519 beside an archive), and preview and test, which drive the
 //! built conformance binary. selftest runs the whole chain on a scratch dir.
 
+const compat = @import("compat");
 const std = @import("std");
 const validator = @import("validator");
 const manifest = @import("manifest");
@@ -268,7 +269,7 @@ fn collectTree(io: std.Io, arena: std.mem.Allocator, root: []const u8) ![]ZipEnt
     var dir = try std.Io.Dir.cwd().openDir(io, root, .{ .iterate = true });
     defer dir.close(io);
     var walker = try dir.walk(arena);
-    defer walker.deinit();
+    defer compat.closeWalker(&walker, io);
     var entries: std.ArrayList(ZipEntry) = .empty;
     while (try walker.next(io)) |entry| {
         if (entry.kind != .file) continue;

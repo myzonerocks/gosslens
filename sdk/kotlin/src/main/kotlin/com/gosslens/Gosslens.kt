@@ -134,6 +134,11 @@ data class GossAssuranceResult(
     val liveModelDigest: Long,
     val liveScores: Int,
     val liveLow: Int,
+    /** True once the run is over: a decision rests on a final result. */
+    val isFinal: Boolean,
+    /** How likely the person is at least each threshold's age, from a banded
+     * model's own distribution; zero where the model reports no bands. */
+    val probabilities: FloatArray,
 )
 
 /** What this build's media backend declares it encodes. */
@@ -1197,6 +1202,44 @@ object Gosslens {
 
     internal external fun nativeAssuranceLivenessBinding(outBuffer: ByteBuffer): Int
 
+    internal external fun nativeAssuranceModelDigest(session: Long, kind: Int, outBuffer: ByteBuffer): Int
+
+    internal external fun nativeAbiStructCount(): Int
+
+    internal external fun nativeAbiStructBytes(index: Int): Int
+
+    internal external fun nativeAbiStructName(index: Int, outBuffer: ByteBuffer, capacity: Int): Int
+
+    /** The byte size the loaded engine gives one ABI struct, by the header's
+     * own name, or -1 when it has no struct of that name. */
+    fun abiStructBytes(name: String): Int {
+        val buffer = ByteBuffer.allocateDirect(64).order(ByteOrder.nativeOrder())
+        for (i in 0 until nativeAbiStructCount()) {
+            val len = nativeAbiStructName(i, buffer, 64)
+            if (len <= 0) continue
+            buffer.rewind()
+            val raw = ByteArray(len)
+            buffer.get(raw)
+            if (String(raw) == name) return nativeAbiStructBytes(i)
+        }
+        return -1
+    }
+
+    /** Every struct this wrapper allocates for itself, checked against the
+     * engine it loaded: a wrapper and a native library from different versions
+     * disagree here rather than past the end of a buffer. Returns the names
+     * that disagree, empty when they all match. */
+    fun abiLayoutMismatches(): List<String> {
+        val expected = mapOf(
+            "goss_assurance_config" to ASSURANCE_CONFIG_BYTES,
+            "goss_assurance_model" to ASSURANCE_MODEL_BYTES,
+            "goss_assurance_state" to ASSURANCE_STATE_BYTES,
+            "goss_assurance_result" to ASSURANCE_RESULT_BYTES,
+            "goss_autocut_model" to AUTOCUT_MODEL_BYTES,
+        )
+        return expected.filter { abiStructBytes(it.key) != it.value }.keys.toList()
+    }
+
     internal external fun nativeBodyJoint(
         session: Long,
         joint: Int,
@@ -2108,10 +2151,13 @@ object Gosslens {
 
     /** The attached-model binding's frozen size, and which hint each slot feeds. */
     const val AUTOCUT_MODEL_BYTES = 116
-    const val ASSURANCE_CONFIG_BYTES = 72
+    const val ASSURANCE_CONFIG_BYTES = 96
     const val ASSURANCE_MODEL_BYTES = 140
     const val ASSURANCE_STATE_BYTES = 36
-    const val ASSURANCE_RESULT_BYTES = 96
+    const val ASSURANCE_RESULT_BYTES = 120
+    const val ASSURANCE_REASON_SUBJECT_CHANGED = 7
+    const val ASSURANCE_REASON_NO_PASSIVE_EVIDENCE = 8
+    const val ASSURANCE_REASON_PASSIVE_SCORES = 9
     const val ASSURANCE_INCONCLUSIVE = 0
     const val ASSURANCE_PASS = 1
     const val ASSURANCE_FAIL = 2
@@ -3884,6 +3930,12 @@ class GossSession private constructor(
         stillFrames: Int = 90,
         spoofFloor: Float = 0.5f,
         inferEvery: Int = 0,
+        requirePassive: Boolean = false,
+        minLiveScores: Int = 0,
+        minEstimates: Int = 0,
+        maxFrames: Int = 0,
+        confidence: Float = 0.9f,
+        subjectJump: Float = 0.5f,
     ): Boolean {
         val config = ByteBuffer.allocateDirect(Gosslens.ASSURANCE_CONFIG_BYTES).order(ByteOrder.nativeOrder())
         val keptThresholds = minOf(thresholds.size, 4)
@@ -3900,6 +3952,12 @@ class GossSession private constructor(
         config.putInt(stillFrames)
         config.putFloat(spoofFloor)
         config.putInt(inferEvery)
+        config.putInt(if (requirePassive) 1 else 0)
+        config.putInt(minLiveScores)
+        config.putInt(minEstimates)
+        config.putInt(maxFrames)
+        config.putFloat(confidence)
+        config.putFloat(subjectJump)
         config.rewind()
         return Gosslens.nativeAssuranceBegin(handle, config) == 0
     }
@@ -3955,6 +4013,8 @@ class GossSession private constructor(
         val liveDigest = out.getLong()
         val liveScores = out.getInt()
         val liveLow = out.getInt()
+        val isFinal = out.getInt() != 0
+        val probabilities = FloatArray(4) { out.getFloat() }
         val kept = count.coerceIn(0, 4)
         return GossAssuranceResult(
             outcomes = outcomes.copyOf(kept),
@@ -3971,6 +4031,8 @@ class GossSession private constructor(
             liveModelDigest = liveDigest,
             liveScores = liveScores,
             liveLow = liveLow,
+            isFinal = isFinal,
+            probabilities = probabilities.copyOf(kept),
         )
     }
 
@@ -3992,6 +4054,17 @@ class GossSession private constructor(
         val out = ByteBuffer.allocateDirect(Gosslens.ASSURANCE_MODEL_BYTES).order(ByteOrder.nativeOrder())
         if (Gosslens.nativeAssuranceLivenessBinding(out) != 0) return null
         return GossAssuranceModel.fromBuffer(out)
+    }
+
+    /** The whole SHA-256 of the model a run is using, so a record of a
+     * decision names what produced it; null until one is attached. */
+    fun assuranceModelDigest(kind: Int): ByteArray? {
+        val out = ByteBuffer.allocateDirect(32).order(ByteOrder.nativeOrder())
+        if (Gosslens.nativeAssuranceModelDigest(handle, kind, out) != 0) return null
+        out.rewind()
+        val bytes = ByteArray(32)
+        out.get(bytes)
+        return bytes
     }
 
     /** Stands the hand tracking worker up from a hand landmarker or

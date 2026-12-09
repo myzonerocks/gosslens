@@ -634,6 +634,8 @@ described in [AGE-ASSURANCE.md](AGE-ASSURANCE.md).
 | `goss_session_assurance_end` | `endAssurance()`, frees everything the run held, models included | all SDKs |
 | `goss_assurance_age_binding` | `ageModelBinding()` (`GossAssuranceModel.ageBinding()` in Swift), the binding for the age model the engine pins | all SDKs |
 | `goss_assurance_liveness_binding` | `livenessModelBinding()` (`GossAssuranceModel.livenessBinding()` in Swift), the binding for the passive liveness model the engine pins | all SDKs |
+| `goss_session_assurance_model_digest` | `assuranceModelDigest(kind)`, the whole SHA-256 of the model a run is using, so a record of a decision names what produced it | all SDKs |
+| `goss_abi_struct_count` / `goss_abi_struct_bytes` / `goss_abi_struct_name` | `abiStructBytes(name)` and `abiLayoutMismatches()`, what this build expects a caller to allocate for each struct that crosses the ABI, so a wrapper and a native library from different versions disagree here rather than past the end of a buffer | all SDKs |
 
 ## Media additions
 

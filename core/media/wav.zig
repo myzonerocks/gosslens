@@ -90,7 +90,7 @@ pub fn decode(gpa: std.mem.Allocator, bytes: []const u8) Error!Decoded {
             8 => (@as(f32, @floatFromInt(src[0])) - 128.0) / 128.0,
             16 => @as(f32, @floatFromInt(std.mem.readInt(i16, src[0..2], .little))) / 32768.0,
             24 => blk: {
-                const raw: i32 = (@as(i32, src[2]) << 24 | @as(i32, src[1]) << 16 | @as(i32, src[0]) << 8) >> 8;
+                const raw: i32 = ((@as(i32, src[2]) << 24) | (@as(i32, src[1]) << 16) | (@as(i32, src[0]) << 8)) >> 8;
                 break :blk @as(f32, @floatFromInt(raw)) / 8_388_608.0;
             },
             32 => if (is_float)

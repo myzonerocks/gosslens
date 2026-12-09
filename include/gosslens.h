@@ -33,7 +33,7 @@ extern "C" {
 #endif
 
 #define GOSS_ABI_MAJOR 0u
-#define GOSS_ABI_MINOR 378u
+#define GOSS_ABI_MINOR 390u
 #define GOSS_ABI_VERSION ((GOSS_ABI_MAJOR << 16) | GOSS_ABI_MINOR)
 
 /* Any-thread. Compare the high 16 bits against GOSS_ABI_MAJOR. */
@@ -1315,6 +1315,18 @@ typedef struct goss_assurance_config {
     float spoof_floor;
     /* Tracked frames between the ones the models read; zero takes four. */
     uint32_t infer_every;
+    /* Nonzero requires a passive model's readings: liveness cannot pass on
+     * challenges alone, and too few readings leave the run inconclusive. */
+    uint32_t require_passive;
+    /* The fewest passive readings and age estimates a decision may rest on. */
+    uint32_t min_live_scores;
+    uint32_t min_estimates;
+    /* The whole run's frame budget, zero for none. */
+    uint32_t max_frames;
+    /* How sure a banded estimate must be before it decides a threshold. */
+    float confidence;
+    /* How far the face may move between frames, as a fraction of its own side. */
+    float subject_jump;
 } goss_assurance_config;
 
 /* How an attached model's output is read: count entries from index of tensor,
@@ -1371,11 +1383,19 @@ typedef struct goss_assurance_result {
     uint32_t frames;
     uint32_t face_frames;
     uint32_t estimate_count;
+    /* The first eight bytes of each model's SHA-256; the whole of it comes
+     * from goss_session_assurance_model_digest. */
     uint64_t age_model_digest;
     uint64_t live_model_digest;
     /* How many passive scores landed, and how many read as a spoof. */
     uint32_t live_scores;
     uint32_t live_low;
+    /* Nonzero once the run is over: a decision rests on a final result, never
+     * on one read while the run was still gathering. */
+    uint32_t final;
+    /* How likely the person is at least each threshold's age, from a banded
+     * model's own distribution; zero where the model reports no bands. */
+    float probabilities[4];
 } goss_assurance_result;
 
 /* Starts a run on the session's tracked face, replacing one in progress. The
@@ -1405,6 +1425,19 @@ goss_status goss_assurance_age_binding(goss_assurance_model *out_binding);
 /* The binding for the passive liveness model this engine pins, a MiniFASNet
  * anti-spoof net (minifasnet_v2.onnx): the live class of its softmax. */
 goss_status goss_assurance_liveness_binding(goss_assurance_model *out_binding);
+
+/* The whole SHA-256 of the model a run is using, kind GOSS_ASSURANCE_MODEL_AGE
+ * or GOSS_ASSURANCE_MODEL_LIVENESS, so a record of a decision names what
+ * produced it. out_digest takes 32 bytes. */
+goss_status goss_session_assurance_model_digest(goss_session *session, uint32_t kind, uint8_t *out_digest);
+
+/* The structs that cross this ABI and the size this build gives each, so a
+ * caller built against an older header asks the library it loaded what it
+ * expects rather than handing it a buffer the engine writes past. The index
+ * runs below goss_abi_struct_count(); the name is the header's own spelling. */
+uint32_t goss_abi_struct_count(void);
+uint32_t goss_abi_struct_bytes(uint32_t index);
+goss_status goss_abi_struct_name(uint32_t index, uint8_t *out, size_t capacity, size_t *out_len);
 
 /* Graph thread. Stands the pet tracking worker up from two raw models: the
  * object detector that finds a cat or dog and the animal keypoint model that

@@ -12,6 +12,7 @@
 //! Exceptions are named below, in code, with the reason. An exception with no
 //! reason is drift wearing a waiver's clothes.
 
+const compat = @import("compat");
 const std = @import("std");
 const Io = std.Io;
 const Allocator = std.mem.Allocator;
@@ -170,7 +171,7 @@ const Check = struct {
         };
         defer dir.close(c.io);
         var walker = dir.walk(c.arena) catch return error.MissingInput;
-        defer walker.deinit();
+        defer compat.closeWalker(&walker, c.io);
         while (walker.next(c.io) catch null) |entry| {
             if (entry.kind != .file) continue;
             var matches = false;

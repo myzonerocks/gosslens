@@ -237,14 +237,14 @@ const tools = [_]Tool{
     },
     .{
         .name = "begin_assurance",
-        .description = "Start an age-assurance run over the tracked face: thresholds in years, challenges in order (blink, turn_left, turn_right, smile, nod), and the pinned age and liveness models attached when with_model is true. Turn the face tracker on first; read_assurance says what to prompt for.",
+        .description = "Start an age-assurance run over the tracked face: thresholds in years, challenges in order (blink, turn_left, turn_right, smile, nod), and the pinned age and liveness models attached when with_model is true. strict requires the passive model's own readings before liveness can pass. Turn the face tracker on first; read_assurance says what to prompt for.",
         .schema =
-        \\{"type":"object","properties":{"thresholds":{"type":"array","items":{"type":"number"}},"challenges":{"type":"array","items":{"type":"string","enum":["blink","turn_left","turn_right","smile","nod"]}},"with_model":{"type":"boolean"},"window":{"type":"integer"}},"required":["thresholds"]}
+        \\{"type":"object","properties":{"thresholds":{"type":"array","items":{"type":"number"}},"challenges":{"type":"array","items":{"type":"string","enum":["blink","turn_left","turn_right","smile","nod"]}},"with_model":{"type":"boolean"},"window":{"type":"integer"},"strict":{"type":"boolean"}},"required":["thresholds"]}
         ,
     },
     .{
         .name = "read_assurance",
-        .description = "Where the age-assurance run stands and what it has concluded: the phase, the challenge to prompt for, the quality flags, an outcome per threshold, the estimate with its margin, and liveness with its reason.",
+        .description = "Where the age-assurance run stands and what it has concluded: the phase, the challenge to prompt for, the quality flags, an outcome and a probability per threshold, the estimate with its margin, liveness with its reason, whether the run is final, and the models that produced it.",
         .schema =
         \\{"type":"object","properties":{}}
         ,
