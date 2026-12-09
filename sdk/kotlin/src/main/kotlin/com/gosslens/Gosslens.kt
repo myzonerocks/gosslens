@@ -36,7 +36,6 @@ enum class Interruption(
     THERMAL(4),
 }
 
-/** What this build's media backend declares it encodes. */
 /** How an attached assurance model's output is read: [count] entries from
  * [index] of [tensor], [map] 0 as they are, 1 through a logistic, 2 as a
  * softmax; an age model with [mode] 1 is the expectation over [binCentre],
@@ -60,7 +59,13 @@ data class GossAssuranceModel(
 ) {
     internal fun toBuffer(): ByteBuffer {
         val out = ByteBuffer.allocateDirect(Gosslens.ASSURANCE_MODEL_BYTES).order(ByteOrder.nativeOrder())
-        out.putInt(tensor).putInt(index).putInt(count).putInt(pick).putInt(map).putInt(mode)
+        out
+            .putInt(tensor)
+            .putInt(index)
+            .putInt(count)
+            .putInt(pick)
+            .putInt(map)
+            .putInt(mode)
         out.putFloat(scale).putFloat(offset).putFloat(errorYears)
         for (i in 0 until 16) out.putFloat(binCentre.getOrElse(i) { 0f })
         out.putInt(inputRange).putInt(if (bgr) 1 else 0).putInt(threads)
@@ -125,6 +130,7 @@ data class GossAssuranceResult(
     val liveModelDigest: Long,
 )
 
+/** What this build's media backend declares it encodes. */
 data class MediaCapabilities(
     val videoCodecs: Int,
     val audioCodecs: Int,
@@ -1156,7 +1162,10 @@ object Gosslens {
         outBuffer: ByteBuffer,
     ): Int
 
-    internal external fun nativeAssuranceBegin(session: Long, config: ByteBuffer): Int
+    internal external fun nativeAssuranceBegin(
+        session: Long,
+        config: ByteBuffer,
+    ): Int
 
     internal external fun nativeAssuranceAttachModel(
         session: Long,
@@ -1166,9 +1175,15 @@ object Gosslens {
         binding: ByteBuffer,
     ): Int
 
-    internal external fun nativeAssuranceState(session: Long, outBuffer: ByteBuffer): Int
+    internal external fun nativeAssuranceState(
+        session: Long,
+        outBuffer: ByteBuffer,
+    ): Int
 
-    internal external fun nativeAssuranceResult(session: Long, outBuffer: ByteBuffer): Int
+    internal external fun nativeAssuranceResult(
+        session: Long,
+        outBuffer: ByteBuffer,
+    ): Int
 
     internal external fun nativeAssuranceEnd(session: Long): Int
 
@@ -3881,7 +3896,12 @@ class GossSession private constructor(
 
     /** Attaches a model to the run, ASSURANCE_MODEL_AGE or ASSURANCE_MODEL_LIVENESS;
      * TFLite or ONNX by its own bytes. Needs load_model in scope. */
-    fun attachAssuranceModel(kind: Int, model: ByteBuffer, modelLen: Int, binding: GossAssuranceModel): Boolean {
+    fun attachAssuranceModel(
+        kind: Int,
+        model: ByteBuffer,
+        modelLen: Int,
+        binding: GossAssuranceModel,
+    ): Boolean {
         val raw = binding.toBuffer()
         return Gosslens.nativeAssuranceAttachModel(handle, kind, model, modelLen, raw) == 0
     }
