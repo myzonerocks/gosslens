@@ -23730,7 +23730,9 @@ fn proveAssuranceEvidence(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     if (abi.goss_session_assurance_begin(session, &config) != .ok) return error.AssuranceBeginFailed;
     if (abi.goss_session_assurance_attach_model(session, 0, model_bytes.ptr, model_bytes.len, &binding) != .ok) return error.AttachFailed;
     frames = 0;
-    while (frames < 400) : (frames += 1) {
+    // The model takes about a second an inference and reads every few frames,
+    // so a loaded runner needs the same budget the rest of the proof gets.
+    while (frames < 4000) : (frames += 1) {
         desc.timestamp_us = 400_000_000 + @as(i64, frames) * 33_333;
         if (abi.goss_session_track_frame(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.TrackFrameFailed;
         while (abi.goss_session_face_result(session, &tracked) == .again) std.Thread.yield() catch {};
