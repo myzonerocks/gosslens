@@ -131,6 +131,9 @@ def main():
     os.makedirs(os.path.dirname(args.out) or ".", exist_ok=True)
     net = net.to("cpu").eval()
     example = torch.zeros(1, 3, args.size, args.size)
+    # The legacy path: the dynamo one writes weights as external data with no
+    # sidecar beside them, which produces a file that looks like a model and
+    # holds none of it.
     torch.onnx.export(
         net,
         example,
@@ -138,7 +141,7 @@ def main():
         input_names=["pixels"],
         output_names=["logits"],
         opset_version=17,
-        dynamic_axes={"pixels": {0: "batch"}, "logits": {0: "batch"}},
+        dynamo=False,
     )
     with open(args.labels_out, "w") as handle:
         for name in labels:
