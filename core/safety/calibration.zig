@@ -24,9 +24,22 @@ pub const Row = struct {
     false_positive: f32,
 };
 
-/// Every measurement this build rests on. Nothing has been measured yet, and
-/// an empty table is why every reading is raw.
-pub const rows = [_]Row{};
+/// Every measurement this build rests on. One row: fire, whose curve is in
+/// docs/VALIDATION.md. Seventy-one positives is above the floor and still a
+/// small number, so the interval around those rates is wide and the row says
+/// what it measured rather than what it proves.
+
+// Everything else is raw, the smoke category included: the same net names an
+// output for smoke and never uses it.
+pub const rows = [_]Row{
+    .{
+        .category = 50, // hazard.fire
+        .corpus_sha256 = "f24cc590c6c1849331e591464fefa8699992c886bcb62dfba37f55c47fa02c9f",
+        .threshold = 0.55,
+        .recall = 0.9437,
+        .false_positive = 0.0548,
+    },
+};
 
 /// Whether a reading of this category in this language may call itself
 /// calibrated. No row, no claim.
@@ -51,9 +64,17 @@ pub fn rowFor(category: u16, language: []const u8) ?Row {
 
 const t = std.testing;
 
-test "nothing is calibrated, which is the honest state and is recorded" {
-    try t.expectEqual(@as(usize, 0), rows.len);
+test "a category is calibrated only where a row measured it" {
+    const fire = taxonomy.byName("hazard.fire").?.id;
+    try t.expect(allows(fire, ""));
+    try t.expect(allows(fire, "en"));
+    const measured = rowFor(fire, "").?;
+    try t.expect(measured.recall > 0.9);
+    try t.expect(measured.false_positive < 0.1);
+    // Everything else, including the smoke the same net names an output for
+    // and never uses, is raw.
     for (taxonomy.categories) |c| {
+        if (c.id == fire) continue;
         try t.expect(!allows(c.id, ""));
         try t.expect(!allows(c.id, "en"));
         try t.expect(rowFor(c.id, "en") == null);

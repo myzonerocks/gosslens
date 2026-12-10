@@ -23894,17 +23894,40 @@ fn proveSafetyMatching(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     {
         var cal_config: abi.SafetyConfig = .{ .threshold = 0.5, .enter = 1, .leave = 2, .decay_over = 8 };
         if (abi.goss_session_safety_begin(session, &cal_config) != .ok) return error.SafetyBeginFailed;
+        // A category answers calibrated only where a row measured it, and the
+        // answer carries both halves rather than a single reassuring number.
         var walked: u32 = 0;
         var claimed: u32 = 0;
+        var fire_recall: f32 = 0;
+        var fire_false: f32 = 0;
         while (walked < abi.goss_safety_category_count()) : (walked += 1) {
             var id: u32 = 0;
-            if (abi.goss_safety_category_at(walked, &id, null, null, null, 0, null) != .ok) continue;
+            var name_buf: [64]u8 = undefined;
+            var name_len: usize = 0;
+            if (abi.goss_safety_category_at(walked, &id, null, null, &name_buf, name_buf.len, &name_len) != .ok) continue;
             var recall: f32 = 0;
             var false_positive: f32 = 0;
-            if (abi.goss_safety_calibrated(id, null, 0, &recall, &false_positive) == .ok) claimed += 1;
+            const answered = abi.goss_safety_calibrated(id, null, 0, &recall, &false_positive) == .ok;
+            const is_fire = std.mem.eql(u8, name_buf[0..@min(name_len, name_buf.len)], "hazard.fire");
+            if (answered) {
+                claimed += 1;
+                if (!is_fire) {
+                    std.debug.print("conformance: FAIL category {d} claims a measurement nobody made\n", .{id});
+                    return false;
+                }
+                fire_recall = recall;
+                fire_false = false_positive;
+            } else if (is_fire) {
+                std.debug.print("conformance: FAIL the one measured category answers that it is not\n", .{});
+                return false;
+            }
         }
-        if (claimed != 0) {
-            std.debug.print("conformance: FAIL {d} categories claim a measurement that does not exist\n", .{claimed});
+        if (claimed != 1) {
+            std.debug.print("conformance: FAIL {d} categories claim a measurement, expected the one that has it\n", .{claimed});
+            return false;
+        }
+        if (!(fire_recall > 0 and fire_recall <= 1 and fire_false >= 0 and fire_false < 1)) {
+            std.debug.print("conformance: FAIL a measurement read {d:.4} and {d:.4}, which are not rates\n", .{ fire_recall, fire_false });
             return false;
         }
         if (abi.goss_safety_calibrated(0, null, 0, null, null) != .invalid_argument) {
@@ -23921,7 +23944,7 @@ fn proveSafetyMatching(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
             return false;
         }
         if (abi.goss_session_safety_end(session) != .ok) return error.SafetyEndFailed;
-        std.debug.print("conformance: PROOF nothing calls itself calibrated without a measurement: every one of the {d} categories answers that none exists, a category nobody declared is refused rather than answered for, and a binding labelling its own guess a probability is refused at attach rather than believed\n", .{walked});
+        std.debug.print("conformance: PROOF a reading calls itself calibrated only where a measurement says what it means: of {d} categories exactly one answers with a measurement, reporting {d:.3} of annotated positives found against {d:.3} of negatives called positive rather than one reassuring number, every other category answers that none exists, a category nobody declared is refused rather than answered for, and a binding labelling its own guess a probability is refused at attach\n", .{ walked, fire_recall, fire_false });
     }
 
     // A transcript is a guess with a number on it, so the floor decides

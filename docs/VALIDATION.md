@@ -1,13 +1,40 @@
 # Validation
 
-Nothing this engine reports is calibrated. Every reading is raw, which means
-the number orders observations and says nothing about how often it is right.
-That is the honest state and it is enforced rather than written down: a
-binding that labels its own output a probability is refused when it attaches,
-and the op that answers what a claim rests on answers that nothing does, for
-every category.
+One capability is calibrated. Every other reading is raw, which means the
+number orders observations and says nothing about how often it is right. That
+is enforced rather than written down: a binding that labels its own output a
+probability is refused when it attaches, and the op that answers what a claim
+rests on answers that nothing does, for every category but the one.
 
-This document is how that changes.
+## The measurement there is
+
+Fire, scored over a corpus of 1001 annotated pictures carrying 71 fire
+positives, digest `f24cc590c6c1849331e591464fefa8699992c886bcb62dfba37f55c47fa02c9f`.
+Both halves at every threshold:
+
+| Threshold | Positives found | Negatives called positive |
+|---|---|---|
+| 0.05 | 0.972 | 0.156 |
+| 0.20 | 0.972 | 0.084 |
+| 0.40 | 0.958 | 0.065 |
+| 0.55 | 0.944 | 0.055 |
+| 0.70 | 0.930 | 0.048 |
+| 0.85 | 0.930 | 0.039 |
+| 0.95 | 0.916 | 0.029 |
+
+The row in the engine records 0.55, and that is a default rather than an
+answer. Seventy-one positives is above the floor and is still a small number,
+so the interval around every rate here is wide: the row says what it measured,
+not what it proves.
+
+Two things the same measurement said that are worth as much as the rates. The
+net's third output, the one its config names for smoke, read 0.0004 on smoke
+positives while its fire output read 0.58 on those same pictures: it reports
+smoke as fire and never uses that output, so nothing maps it. And a candidate
+violence net answered about two thirds on one output whatever it was shown,
+which is why the engine recommends no binding for that category.
+
+The rest of this document is how the remaining capabilities join it.
 
 ## What a measurement is
 

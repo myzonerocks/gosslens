@@ -99,6 +99,14 @@ def main():
     measured = 0
     for category in categories:
         positives = {name for name, names in truth.items() if category in names}
+        # A category the scores never carry has not been measured: every score
+        # defaults to zero, every rate comes out zero, and a row of zeroes
+        # reads as a net that finds nothing and is wrong about nothing. That is
+        # a claim, not a result, so it is not written.
+        carried = sum(1 for name in truth if category in scores.get(name, {}))
+        if carried == 0:
+            print(f"// {category}: the scores do not carry it, so it is not measured")
+            continue
         scored = {name: float(scores.get(name, {}).get(category, 0.0)) for name in truth}
         if len(positives) < args.min_positives:
             print(f"// {category}: {len(positives)} positives, below the floor, not measured")

@@ -11977,11 +11977,15 @@ fn visionBinding(outputs: u32, map: u32) SafetyModel {
     };
 }
 
-/// Fire, Normal, Smoke in that order, so the middle output is the absence.
+/// Fire, Normal, Smoke in that order, and only the first is mapped.
+
+// The third output is dead: measured over a thousand pictures it read 0.0004
+// on smoke positives while the first read 0.58 on those same ones. This net
+// reports smoke as fire, so mapping that output would declare a category that
+// can never fire while real smoke arrived under another.
 const safety_fire_binding = blk: {
     var b = visionBinding(3, 2);
     b.category[0] = 50;
-    b.category[2] = 51;
     break :blk b;
 };
 

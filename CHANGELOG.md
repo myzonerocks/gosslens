@@ -5,6 +5,19 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- One capability is calibrated, which is the first time anything in this engine has been.
+  Fire was scored over a thousand annotated pictures carrying 71 fire positives: at the
+  threshold the row records it finds nineteen of every twenty fires and calls one picture in
+  eighteen a fire that is not, and the whole curve is in docs/VALIDATION.md so a consumer picks
+  the threshold its own use can afford rather than inheriting ours. The row carries the corpus
+  digest, so the claim names the data it rests on, and it says what it measured rather than
+  what it proves: 71 positives is above the floor and still a small number, so the interval
+  around every rate is wide.
+- The same measurement found a dead output. The fire net's third output, the one its config
+  names for smoke, reads four ten-thousandths on smoke positives while its fire output reads
+  more than half on those same pictures: it reports smoke as fire and never uses that output.
+  Nothing maps it now, because a mapping there would declare a category that can never fire
+  while real smoke arrived under a different one.
 - Text findings now include an identity document and a card number, both found by patterns that
   cannot be stumbled into. A card number is read off the checksum every payment card prints on
   itself, so sixteen digits is a coincidence and sixteen digits satisfying that checksum is not;
