@@ -1,13 +1,11 @@
 //! The declared prompt set for the categories no trained classifier covers.
-//!
 //! An image-text model answers a category by how close a picture sits to a
-//! sentence. The sentences are declared here rather than invented at runtime,
-//! because a prompt is the question asked and a question nobody wrote down is
-//! a measurement nobody can repeat.
-//!
-//! Only the text side needs a tokenizer, and it needs it once: the sentences
-//! are embedded offline and shipped as a small table, so a device runs the
-//! image tower and a dot product and carries no tokenizer at all.
+//! sentence, and a question nobody wrote down is a measurement nobody can
+//! repeat, so the sentences live here rather than in a runtime string.
+
+// The text side needs a tokenizer once, at export: the sentences are embedded
+// offline and shipped as a table, so a device runs the image tower and a dot
+// product and carries no tokenizer at all.
 
 const std = @import("std");
 const taxonomy = @import("taxonomy.zig");

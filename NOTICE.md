@@ -167,15 +167,16 @@ licence asks for.
   and manipulated imagery.
 - **self_harm_detection** (Apache-2.0, hanad) gives self-harm imagery.
 - **DETR ResNet-50** (Apache-2.0, Facebook AI) gives objects with boxes.
-- **Whisper** (Apache-2.0, OpenAI) gives speech to text and language
-  identification.
+- **Whisper** (Apache-2.0, as published by its authors) gives speech to text
+  and language identification.
 - **M2M100** (MIT, Facebook AI) gives translation between a hundred languages.
 - **BLIP image captioning** (BSD-3-Clause, Salesforce) gives accessibility
   descriptions.
 - **MoViNet-A0 Stream** (Apache-2.0, Google, as published by the LiteRT
   community) gives activity over time.
 - **CLIP ViT-B-32 laion2B** (MIT, LAION) answers a declared prompt set for the
-  categories no trained classifier covers, at raw calibration.
+  categories no trained classifier covers, at raw calibration. The sentences
+  are embedded once at export so no tokenizer ships to a device.
 - **eDifFIQA** (CC BY 4.0, Ziga Babnik, Peter Peer and Vitomir Struc, as
   published by OpenCV) gives face picture quality. Attribution is required by
   its licence and is given here.
