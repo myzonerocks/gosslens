@@ -2676,6 +2676,7 @@ fn physicsModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.
 fn buildQuickjsLib(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) *std.Build.Step.Compile {
     const root = ".vendor/quickjs-ng";
     const module = b.createModule(.{ .target = target, .optimize = optimize });
+    if (needsPic(target)) module.pic = true;
     module.link_libc = true;
     module.addIncludePath(b.path(root));
     addCTargetSysroot(b, module, target);
@@ -3590,7 +3591,7 @@ fn listFilesRecursive(b: *std.Build, dir_path: []const u8, suffix: []const u8, e
 fn buildAbseilLib(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, libc: ?std.Build.LazyPath) *std.Build.Step.Compile {
     const module = b.createModule(.{ .target = target, .optimize = optimize });
     module.link_libcpp = true;
-    if (target.result.abi.isAndroid()) module.pic = true;
+    if (needsPic(target)) module.pic = true;
     if (target.result.os.tag == .ios) addAppleSdkPaths(b, module);
     if (target.result.cpu.arch.isWasm()) module.addIncludePath(b.path("adapters/tracking/wasi_std"));
     module.addIncludePath(b.path(".vendor/abseil"));
@@ -3630,7 +3631,7 @@ fn buildAbseilLib(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std
 fn buildCpuinfoLib(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, libc: ?std.Build.LazyPath) *std.Build.Step.Compile {
     const module = b.createModule(.{ .target = target, .optimize = optimize });
     module.link_libc = true;
-    if (target.result.abi.isAndroid()) module.pic = true;
+    if (needsPic(target)) module.pic = true;
     if (target.result.os.tag == .ios) addAppleSdkPaths(b, module);
     module.addIncludePath(b.path(".vendor/cpuinfo/include"));
     module.addIncludePath(b.path(".vendor/cpuinfo/src"));
@@ -3690,7 +3691,7 @@ fn buildCpuinfoLib(b: *std.Build, target: std.Build.ResolvedTarget, optimize: st
 fn buildPthreadpoolLib(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, libc: ?std.Build.LazyPath) *std.Build.Step.Compile {
     const module = b.createModule(.{ .target = target, .optimize = optimize });
     module.link_libc = true;
-    if (target.result.abi.isAndroid()) module.pic = true;
+    if (needsPic(target)) module.pic = true;
     if (target.result.os.tag == .ios) addAppleSdkPaths(b, module);
     module.addIncludePath(b.path(".vendor/pthreadpool/include"));
     module.addIncludePath(b.path(".vendor/pthreadpool/src"));
@@ -3711,7 +3712,7 @@ fn buildPthreadpoolLib(b: *std.Build, target: std.Build.ResolvedTarget, optimize
 fn buildRuyLib(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, libc: ?std.Build.LazyPath) *std.Build.Step.Compile {
     const module = b.createModule(.{ .target = target, .optimize = optimize });
     module.link_libcpp = true;
-    if (target.result.abi.isAndroid()) module.pic = true;
+    if (needsPic(target)) module.pic = true;
     if (target.result.os.tag == .ios) addAppleSdkPaths(b, module);
     if (target.result.cpu.arch.isWasm()) module.addIncludePath(b.path("adapters/tracking/wasi_std"));
     module.addIncludePath(b.path(".vendor/ruy"));
@@ -3855,7 +3856,7 @@ fn buildGpupixelLib(b: *std.Build, target: std.Build.ResolvedTarget, optimize: s
     const module = b.createModule(.{ .target = target, .optimize = optimize });
     module.link_libc = true;
     module.link_libcpp = true;
-    if (target.result.abi.isAndroid()) module.pic = true;
+    if (needsPic(target)) module.pic = true;
     if (target.result.os.tag == .ios) addAppleSdkPaths(b, module);
     for ([_][]const u8{
         ".vendor/gpupixel/include",
@@ -4023,6 +4024,7 @@ fn joltFlags(b: *std.Build, target: std.Build.ResolvedTarget) []const []const u8
 
 fn buildJoltLib(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) *std.Build.Step.Compile {
     const module = b.createModule(.{ .target = target, .optimize = optimize });
+    if (needsPic(target)) module.pic = true;
     module.link_libc = true;
     module.link_libcpp = true;
     module.addIncludePath(b.path(".vendor/jolt"));
@@ -4050,10 +4052,10 @@ fn buildLibyuvLib(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std
         break :blk b.resolveTargetQuery(query);
     } else target;
     const module = b.createModule(.{ .target = yuv_target, .optimize = optimize });
+    if (needsPic(target)) module.pic = true;
     module.link_libc = true;
     module.link_libcpp = true;
     if (target.result.abi.isAndroid()) {
-        module.pic = true;
         // The pinned libyuv pulls libc headers gpupixel's older bundled
         // copy never did; like every other android C++ module, it needs
         // the NDK sysroot includes.
@@ -4082,10 +4084,25 @@ fn buildLibyuvLib(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std
     return lib;
 }
 
+/// Whether a vendored library's objects must be position independent. Android
+/// has always needed it for its .so; so does any other ELF target whose
+/// objects reach a shared library, which is what the server build links.
+fn needsPic(target: std.Build.ResolvedTarget) bool {
+    return target.result.abi.isAndroid() or target.result.os.tag == .linux;
+}
+
+/// flatbuffers reads _XOPEN_VERSION to decide it may call strtoull_l and its
+/// siblings. musl defines that version and provides no such function, so every
+/// module that compiles a flatbuffers header says which it has rather than
+/// letting a feature macro guess.
+fn addFlatbuffersLocale(module: *std.Build.Module, target: std.Build.ResolvedTarget) void {
+    module.addCMacro("FLATBUFFERS_LOCALE_INDEPENDENT", if (target.result.abi.isMusl()) "0" else "1");
+}
+
 fn buildFlatbuffersLib(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, libc: ?std.Build.LazyPath) *std.Build.Step.Compile {
     const module = b.createModule(.{ .target = target, .optimize = optimize });
     module.link_libcpp = true;
-    if (target.result.abi.isAndroid()) module.pic = true;
+    if (needsPic(target)) module.pic = true;
     if (target.result.os.tag == .ios) addAppleSdkPaths(b, module);
     if (target.result.cpu.arch.isWasm()) module.addIncludePath(b.path("adapters/tracking/wasi_std"));
     module.addIncludePath(b.path(".vendor/flatbuffers/include"));
@@ -4093,6 +4110,7 @@ fn buildFlatbuffersLib(b: *std.Build, target: std.Build.ResolvedTarget, optimize
         .file = b.path(".vendor/flatbuffers/src/util.cpp"),
         .flags = &.{ "-std=c++17", "-fno-exceptions", "-fno-sanitize=undefined", "-w" },
     });
+    addFlatbuffersLocale(module, target);
     const lib = b.addLibrary(.{ .name = "flatbuffers", .linkage = .static, .root_module = module });
     if (libc) |file| lib.setLibCFile(file);
     return lib;
@@ -4101,7 +4119,7 @@ fn buildFlatbuffersLib(b: *std.Build, target: std.Build.ResolvedTarget, optimize
 fn buildFarmhashLib(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, libc: ?std.Build.LazyPath) *std.Build.Step.Compile {
     const module = b.createModule(.{ .target = target, .optimize = optimize });
     module.link_libcpp = true;
-    if (target.result.abi.isAndroid()) module.pic = true;
+    if (needsPic(target)) module.pic = true;
     if (target.result.os.tag == .ios) addAppleSdkPaths(b, module);
     module.addIncludePath(b.path(".vendor/farmhash/src"));
     module.addCSourceFile(.{
@@ -4222,7 +4240,7 @@ fn xnnpackConfigureModule(b: *std.Build, module: *std.Build.Module, target: std.
         // mapping syscall.
         module.addCMacro("XNN_HAS_MMAP", "0");
     }
-    if (target.result.abi.isAndroid()) module.pic = true;
+    if (needsPic(target)) module.pic = true;
     if (target.result.os.tag == .ios) addAppleSdkPaths(b, module);
     for ([_][]const u8{
         ".vendor/xnnpack",             ".vendor/xnnpack/include", ".vendor/xnnpack/src",
@@ -4417,7 +4435,7 @@ fn buildXnnpackLib(b: *std.Build, target: std.Build.ResolvedTarget, optimize: st
 fn buildFft2dLib(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, libc: ?std.Build.LazyPath) *std.Build.Step.Compile {
     const module = b.createModule(.{ .target = target, .optimize = optimize });
     module.link_libc = true;
-    if (target.result.abi.isAndroid()) module.pic = true;
+    if (needsPic(target)) module.pic = true;
     if (target.result.os.tag == .ios) addAppleSdkPaths(b, module);
     const flags = [_][]const u8{ "-std=gnu99", "-fno-sanitize=undefined", "-w" };
     for ([_][]const u8{ "alloc.c", "fftsg.c", "fftsg2d.c" }) |file| {
@@ -4500,7 +4518,7 @@ fn buildTfliteLib(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std
     const module = b.createModule(.{ .target = target, .optimize = optimize });
     module.link_libc = true;
     module.link_libcpp = true;
-    if (target.result.abi.isAndroid()) module.pic = true;
+    if (needsPic(target)) module.pic = true;
     if (target.result.os.tag == .ios) addAppleSdkPaths(b, module);
     // The single-thread standard thread surface: the wasi standard library
     // omits these headers, and this module runs on one thread by design.
@@ -4511,6 +4529,7 @@ fn buildTfliteLib(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std
         module.addCMacro("_WASI_EMULATED_MMAN", "1");
         wasm_compat_flags = &.{ "-include", fromRoot(b, "adapters/tracking/wasi_std/wasi_compat.h") };
     }
+    addFlatbuffersLocale(module, target);
     for ([_][]const u8{
         ".vendor/litert",              ".vendor/tensorflow", ".vendor/tensorflow/third_party/xla",
         ".vendor/flatbuffers/include", ".vendor/abseil",     ".vendor/eigen",

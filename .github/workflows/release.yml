@@ -222,16 +222,28 @@ jobs:
         run: |
           tools/ci-headroom zig build c-tracking
           (cd zig-out/c-tracking && zip -r ../../gosslens-c-linux-x86_64.zip include lib)
+      # The same library against musl, for an alpine image that links it
+      # directly rather than running a glibc process beside itself. Stripped,
+      # because the symbols a debugger wants are a third of a gigabyte.
+      - name: build the server library for musl
+        run: |
+          rm -rf zig-out/c-tracking
+          tools/ci-headroom zig build c-tracking -Dtarget=x86_64-linux-musl
+          strip -s zig-out/c-tracking/lib/libgosslens.so
+          (cd zig-out/c-tracking && zip -r ../../gosslens-c-linux-x86_64-musl.zip include lib)
       - name: exported symbols gate
         run: |
           set -euo pipefail
           so=zig-out/c-tracking/lib/libgosslens.so
           [ -e "$so" ] || { echo "FAIL: missing $so"; exit 1; }
           nm -D --defined-only "$so" | grep -q " goss_session_enable_face_tracking$" || { echo "FAIL: the server library does not export the face tracker"; exit 1; }
+          nm -D --defined-only "$so" | grep -q " goss_session_assurance_begin$" || { echo "FAIL: the server library does not export age assurance"; exit 1; }
       - uses: actions/upload-artifact@v4
         with:
           name: server
-          path: gosslens-c-linux-x86_64.zip
+          path: |
+            gosslens-c-linux-x86_64.zip
+            gosslens-c-linux-x86_64-musl.zip
           if-no-files-found: error
 
   web:
@@ -348,7 +360,7 @@ jobs:
           notes="$(./tools/changelog-cut.sh "${RELEASE_TAG}")"
           checksum="SwiftPM binaryTarget checksum: $(cat dist/apple/GosslensKit.checksum.txt)"
           notes="${notes}"$'\n\n'"${checksum}"
-          assets=(dist/android/gosslens-android-jniLibs.zip dist/apple/GosslensKit.xcframework.zip dist/web/*.tgz dist/server/gosslens-c-linux-x86_64.zip dist/apple/gosslens-c-macos-arm64.zip)
+          assets=(dist/android/gosslens-android-jniLibs.zip dist/apple/GosslensKit.xcframework.zip dist/web/*.tgz dist/server/gosslens-c-linux-x86_64.zip dist/server/gosslens-c-linux-x86_64-musl.zip dist/apple/gosslens-c-macos-arm64.zip)
           [ -f dist/web/gosslens-web-engine.zip ] && assets+=(dist/web/gosslens-web-engine.zip)
           # A version with a pre-release label is a pre-release on GitHub too.
           case "${RELEASE_TAG#v}" in *-*) target+=(--prerelease) ;; esac

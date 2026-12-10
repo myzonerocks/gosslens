@@ -102,9 +102,11 @@ needs a surface reports `GOSS_ERROR_RENDERER_UNAVAILABLE` as the host library
 does; frames reach the trackers through `goss_session_track_frame` and faces a
 client tracked reach the engine through `goss_session_submit_faces`.
 
-Each release attaches it built: `gosslens-c-linux-x86_64.zip` for a server and
-`gosslens-c-macos-arm64.zip` for a mac a service is developed on, each holding
-`include/` and `lib/`. A Go service binds the header with cgo and links the
+Each release attaches it built: `gosslens-c-linux-x86_64.zip` for a server,
+`gosslens-c-linux-x86_64-musl.zip` stripped for an alpine image that links it
+rather than running a second process, and `gosslens-c-macos-arm64.zip` for a
+mac a service is developed on, each holding `include/` and `lib/`. Build any of
+them locally by naming the target: `zig build c-tracking -Dtarget=x86_64-linux-musl`. A Go service binds the header with cgo and links the
 shared library; the models a tracker needs are fetched by the service from the
 same pinned urls `third_party/models.lock` names.
 
