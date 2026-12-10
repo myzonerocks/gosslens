@@ -755,6 +755,8 @@ export const GOSS_SAFETY_CONFIG_BYTES = 16;
 export const GOSS_SAFETY_MODEL_BYTES = 196;
 export const GOSS_SAFETY_REFERENCE_BYTES = 16;
 export const GOSS_SAFETY_REDACTION_BYTES = 28;
+export const GOSS_SAFETY_AUDIO_MODEL_BYTES = 280;
+export const GOSS_SAFETY_AUDIO_MAX_MAPPED = 32;
 export const GOSS_REDACT_FILL = 0;
 export const GOSS_REDACT_PIXELATE = 1;
 export const GOSS_REDACT_BLUR = 2;
@@ -784,6 +786,23 @@ export const GOSS_SAFETY_FALLING = 3;
 /** What a host declares when it attaches a visual classifier. `category` holds
  * the taxonomy number each output means, and zero marks an output saying the
  * content holds nothing. */
+/** One mapped output of a sound-event net: which index of its output vector
+ * carries the class, and which category that class means. */
+export interface GossSafetyAudioMapping {
+  index: number;
+  category: number;
+}
+
+/** What a host declares when it attaches a sound-event net. */
+export interface GossSafetyAudioModel {
+  mapped: number;
+  entries: GossSafetyAudioMapping[];
+  threads?: number;
+  tensor?: number;
+  map?: number;
+  calibration?: number;
+}
+
 /** One region to remove from a picture, normalized, with the treatment and how
  * much of it. `rgba` is used by a fill. */
 export interface GossSafetyRedaction {
@@ -4606,6 +4625,52 @@ export class GossSession {
     const out = status === 0 ? { frames: v.getUint32(0, true), answers: v.getUint32(4, true) } : null;
     this.freeScratch(ptr, 8);
     return out;
+  }
+
+  /// Attaches a sound-event net and declares which of its outputs mean which
+  /// categories. A net publishes hundreds of classes and a caller wants a
+  /// handful scattered across them, which is what a mapping names.
+  attachSafetyAudio(model: Uint8Array, binding: GossSafetyAudioModel): boolean {
+    const modelPtr = this.allocScratch(Math.max(model.length, 1));
+    const bindPtr = this.allocScratch(GOSS_SAFETY_AUDIO_MODEL_BYTES);
+    this.mod.HEAPU8.set(model, modelPtr);
+    const v = new DataView(this.mod.HEAPU8.buffer, bindPtr, GOSS_SAFETY_AUDIO_MODEL_BYTES);
+    v.setUint32(0, binding.threads ?? 1, true);
+    v.setUint32(4, binding.tensor ?? 0, true);
+    v.setUint32(8, binding.mapped, true);
+    v.setUint32(12, binding.map ?? 0, true);
+    v.setUint32(16, binding.calibration ?? GOSS_SAFETY_RAW, true);
+    v.setUint32(20, 0, true);
+    for (let i = 0; i < GOSS_SAFETY_AUDIO_MAX_MAPPED; i += 1) {
+      const entry = binding.entries[i];
+      v.setUint32(24 + i * 8, entry?.index ?? 0, true);
+      v.setUint32(28 + i * 8, entry?.category ?? 0, true);
+    }
+    const status = this.mod.ccall(
+      "goss_session_safety_attach_audio",
+      "number",
+      ["number", "number", "number", "number"],
+      [this.handle, modelPtr, model.length, bindPtr],
+    ) as number;
+    this.freeScratch(modelPtr, Math.max(model.length, 1));
+    this.freeScratch(bindPtr, GOSS_SAFETY_AUDIO_MODEL_BYTES);
+    return status === 0;
+  }
+
+  /// Feeds one window of mono audio to that net. Sound arrives on its own
+  /// clock, so a window is submitted rather than taken from the camera.
+  submitSafetyAudio(samples: Float32Array, timestampUs = 0): boolean {
+    const bytes = Math.max(samples.length * 4, 4);
+    const ptr = this.allocScratch(bytes);
+    new Float32Array(this.mod.HEAPU8.buffer, ptr, samples.length).set(samples);
+    const status = this.mod.ccall(
+      "goss_session_safety_submit_audio",
+      "number",
+      ["number", "number", "number", "number"],
+      [this.handle, ptr, samples.length, timestampUs],
+    ) as number;
+    this.freeScratch(ptr, bytes);
+    return status === 0;
   }
 
   /// Attaches the prompted rail: an image tower and the embedded sentence

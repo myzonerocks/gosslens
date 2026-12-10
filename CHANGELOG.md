@@ -5,6 +5,13 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- A sound-event net can be attached to a run, and its binding has a different shape from the
+  visual one for a reason: such a net publishes hundreds of classes and a host wants a handful
+  scattered across them, so a mapping names an output index per category rather than a
+  contiguous run, and a net narrower than the widest index a binding reads is refused before a
+  window is fed. Sound arrives on its own clock, so a window is submitted rather than taken
+  from the camera path. Where a net needs a softmax it is taken over the whole output vector
+  and not the mapped subset, because a distribution over part of a net's classes is not one.
 - The categories no permissively licensed classifier covers are answered by a question instead
   of being left out. An image-text model scores a picture against sentences declared in the
   repository, one set saying a category is present and one saying it is not, and the score is

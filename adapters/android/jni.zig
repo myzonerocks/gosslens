@@ -1815,6 +1815,21 @@ export fn Java_com_gosslens_Gosslens_nativeSafetyExplicitBinding(env: *JniEnv, c
 }
 
 /// Writes the tensor count then the named tensor's length into the buffer.
+export fn Java_com_gosslens_Gosslens_nativeSafetyAttachAudio(env: *JniEnv, cls: jobject, session: i64, model: jobject, length: i32, binding: jobject) i32 {
+    _ = cls;
+    const model_bytes = getDirectBufferAddress(env, model) orelse return @backingInt(abi.Status.invalid_argument);
+    const bind_bytes = getDirectBufferAddress(env, binding) orelse return @backingInt(abi.Status.invalid_argument);
+    const want: *const abi.SafetyAudioModel = @ptrCast(@alignCast(bind_bytes));
+    return @backingInt(abi.goss_session_safety_attach_audio(sessionFromHandle(session), model_bytes, @intCast(@max(length, 0)), want));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeSafetySubmitAudio(env: *JniEnv, cls: jobject, session: i64, samples: jobject, frame_count: i32, timestamp_us: i64) i32 {
+    _ = cls;
+    const bytes = getDirectBufferAddress(env, samples) orelse return @backingInt(abi.Status.invalid_argument);
+    const floats: [*]const f32 = @ptrCast(@alignCast(bytes));
+    return @backingInt(abi.goss_session_safety_submit_audio(sessionFromHandle(session), floats, @intCast(@max(frame_count, 0)), timestamp_us));
+}
+
 export fn Java_com_gosslens_Gosslens_nativeSafetyAttachPrompts(env: *JniEnv, cls: jobject, session: i64, model: jobject, model_length: i32, table: jobject, table_length: i32, binding: jobject) i32 {
     _ = cls;
     const model_bytes = getDirectBufferAddress(env, model) orelse return @backingInt(abi.Status.invalid_argument);

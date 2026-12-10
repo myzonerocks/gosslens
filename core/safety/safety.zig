@@ -10,6 +10,7 @@ pub const match = @import("match.zig");
 pub const redact = @import("redact.zig");
 pub const quality = @import("quality.zig");
 pub const text = @import("text.zig");
+pub const audio = @import("audio.zig");
 pub const prompts = @import("prompts.zig");
 
 pub const version = taxonomy.version;
@@ -33,5 +34,6 @@ test {
     _ = redact;
     _ = quality;
     _ = text;
+    _ = audio;
     _ = prompts;
 }

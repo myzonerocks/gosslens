@@ -36,6 +36,23 @@ enum class Interruption(
     THERMAL(4),
 }
 
+/** One mapped output of a sound-event net: which index of its output vector
+ * carries the class, and which category that class means. */
+data class GossSafetyAudioMapping(
+    val index: Int,
+    val category: Int,
+)
+
+/** What a host declares when it attaches a sound-event net. */
+data class GossSafetyAudioModel(
+    val mapped: Int,
+    val entries: List<GossSafetyAudioMapping>,
+    val threads: Int = 1,
+    val tensor: Int = 0,
+    val map: Int = 0,
+    val calibration: Int = Gosslens.SAFETY_RAW,
+)
+
 /** One region to remove from a picture, normalized, with the treatment and how
  * much of it. The colour is used by a fill. */
 data class GossRedaction(
@@ -1410,6 +1427,10 @@ object Gosslens {
 
     internal external fun nativeSafetyPromptedCount(): Int
 
+    internal external fun nativeSafetyAttachAudio(session: Long, model: ByteBuffer, length: Int, binding: ByteBuffer): Int
+
+    internal external fun nativeSafetySubmitAudio(session: Long, samples: ByteBuffer, frameCount: Int, timestampUs: Long): Int
+
     internal external fun nativeSafetyPromptedAt(index: Int, outBuffer: ByteBuffer, capacity: Int): Int
 
     /** Which categories this build answers by prompt rather than by a trained
@@ -2470,6 +2491,8 @@ object Gosslens {
     const val SAFETY_MODEL_BYTES = 196
     const val SAFETY_REFERENCE_BYTES = 16
     const val SAFETY_REDACTION_BYTES = 28
+    const val SAFETY_AUDIO_MODEL_BYTES = 280
+    const val SAFETY_AUDIO_MAX_MAPPED = 32
     const val REDACT_FILL = 0
     const val REDACT_PIXELATE = 1
     const val REDACT_BLUR = 2
@@ -4492,6 +4515,33 @@ class GossSession private constructor(
         if (Gosslens.nativeSafetyProgress(handle, buffer) != 0) return null
         buffer.rewind()
         return Pair(buffer.int, buffer.int)
+    }
+
+    /** Attaches a sound-event net and declares which of its outputs mean which
+     * categories. A net publishes hundreds of classes and a caller wants a
+     * handful scattered across them, which is what a mapping names. */
+    fun attachSafetyAudio(model: ByteArray, binding: GossSafetyAudioModel): Boolean {
+        val bytes = ByteBuffer.allocateDirect(maxOf(model.size, 1)).order(ByteOrder.nativeOrder())
+        bytes.put(model)
+        bytes.rewind()
+        val b = ByteBuffer.allocateDirect(Gosslens.SAFETY_AUDIO_MODEL_BYTES).order(ByteOrder.nativeOrder())
+        b.putInt(binding.threads).putInt(binding.tensor).putInt(binding.mapped)
+        b.putInt(binding.map).putInt(binding.calibration).putInt(0)
+        for (i in 0 until Gosslens.SAFETY_AUDIO_MAX_MAPPED) {
+            val entry = binding.entries.getOrNull(i)
+            b.putInt(entry?.index ?: 0).putInt(entry?.category ?: 0)
+        }
+        b.rewind()
+        return Gosslens.nativeSafetyAttachAudio(handle, bytes, model.size, b) == 0
+    }
+
+    /** Feeds one window of mono audio to that net. Sound arrives on its own
+     * clock, so a window is submitted rather than taken from the camera. */
+    fun submitSafetyAudio(samples: FloatArray, timestampUs: Long = 0): Boolean {
+        val buffer = ByteBuffer.allocateDirect(maxOf(samples.size, 1) * 4).order(ByteOrder.nativeOrder())
+        for (v in samples) buffer.putFloat(v)
+        buffer.rewind()
+        return Gosslens.nativeSafetySubmitAudio(handle, buffer, samples.size, timestampUs) == 0
     }
 
     /** Attaches the prompted rail: an image tower and the embedded sentence

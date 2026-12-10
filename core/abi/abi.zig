@@ -256,6 +256,27 @@ pub const SafetyRedaction = extern struct {
     rgba: [4]u8 = .{ 0, 0, 0, 255 },
 };
 
+/// One mapped output of a sound-event net: which index of its output vector
+/// carries the class, and which category that class means. A zero category
+/// marks an index a host wants ignored.
+pub const SafetyAudioMapping = extern struct {
+    index: u32 = 0,
+    category: u32 = 0,
+};
+
+/// What a host declares when it attaches a sound-event net. The shape differs
+/// from the visual binding on purpose: such a net publishes hundreds of
+/// classes and a host wants a handful scattered across them.
+pub const SafetyAudioModel = extern struct {
+    threads: u32 = 1,
+    tensor: u32 = 0,
+    mapped: u32 = 0,
+    map: u32 = 0,
+    calibration: u32 = 0,
+    reserved: u32 = 0,
+    entries: [safety.audio.max_mapped]SafetyAudioMapping = @splat(.{}),
+};
+
 /// One thing an analysis saw: a category, a score, where in the frame, over
 /// what span, how much the score means, and the first eight bytes of the
 /// SHA-256 of whatever produced it.
@@ -393,7 +414,7 @@ pub const AssuranceResult = extern struct {
     probabilities: [perception_mod.assurance.max_thresholds]f32 = @splat(0),
 };
 
-pub const abi_surface_types = .{ FrameDesc, Landmarks, EngineConfig, SessionConfig, RendererDesc, FramePlanes, FaceResult, HandResult, PoseResult, PetResult, PetFaceResult, ObjectResult, LensSignals, CameraControls, RecordingPolicy, CaptureUiIntent, CaptionSegment, CaptureGuidance, NodeReport, EngineReport, SessionReport, AnnotationDesc, CaptureConfig, ClipInfo, EgressConfig, EgressDecision, Event, Footprint, MediaCapabilities, Occupant, Placement, RecordingConfig, RecordingReport, ScreenSurface, SharedLandmark, TextEntry, WorldAnchor, WorldLight, WorldPlane, WorldState, TrackingFilter, BeatGrid, Vibe, EditShot, EditTemplate, AutoCutItem, AutoCutSound, AutoCutCut, AutoCutPlan, AutoCutModel, SafetyConfig, SafetyModel, SafetyReference, SafetyRedaction, SafetyObservation, SafetyVerdict, AssuranceConfig, AssuranceModel, AssuranceState, AssuranceResult };
+pub const abi_surface_types = .{ FrameDesc, Landmarks, EngineConfig, SessionConfig, RendererDesc, FramePlanes, FaceResult, HandResult, PoseResult, PetResult, PetFaceResult, ObjectResult, LensSignals, CameraControls, RecordingPolicy, CaptureUiIntent, CaptionSegment, CaptureGuidance, NodeReport, EngineReport, SessionReport, AnnotationDesc, CaptureConfig, ClipInfo, EgressConfig, EgressDecision, Event, Footprint, MediaCapabilities, Occupant, Placement, RecordingConfig, RecordingReport, ScreenSurface, SharedLandmark, TextEntry, WorldAnchor, WorldLight, WorldPlane, WorldState, TrackingFilter, BeatGrid, Vibe, EditShot, EditTemplate, AutoCutItem, AutoCutSound, AutoCutCut, AutoCutPlan, AutoCutModel, SafetyConfig, SafetyModel, SafetyAudioModel, SafetyAudioMapping, SafetyReference, SafetyRedaction, SafetyObservation, SafetyVerdict, AssuranceConfig, AssuranceModel, AssuranceState, AssuranceResult };
 
 /// What each surface struct is called in the frozen header. An SDK compiles
 /// against that spelling, so the runtime layout op and the baseline dump read
@@ -416,7 +437,8 @@ pub const abi_surface_type_names = [abi_surface_types.len][]const u8{
     "goss_vibe",            "goss_shot",               "goss_edit_template",
     "goss_autocut_item",    "goss_autocut_sound",      "goss_autocut_cut",
     "goss_autocut_plan",    "goss_autocut_model",      "goss_safety_config",
-    "goss_safety_model",    "goss_safety_reference",   "goss_safety_redaction",
+    "goss_safety_model",    "goss_safety_audio_model", "goss_safety_audio_mapping",
+    "goss_safety_reference",   "goss_safety_redaction",
     "goss_safety_observation",
     "goss_safety_verdict",  "goss_assurance_config",
     "goss_assurance_model", "goss_assurance_state",    "goss_assurance_result",
@@ -707,6 +729,8 @@ pub const abi_functions = [_][]const u8{
     "goss_status goss_session_safety_end(goss_session *session)",
     "goss_status goss_session_safety_attach_model(goss_session *session, const uint8_t *model_bytes, size_t model_len, const goss_safety_model *binding)",
     "goss_status goss_session_safety_attach_prompts(goss_session *session, const uint8_t *model_bytes, size_t model_len, const uint8_t *table_bytes, size_t table_len, const goss_safety_model *binding)",
+    "goss_status goss_session_safety_attach_audio(goss_session *session, const uint8_t *model_bytes, size_t model_len, const goss_safety_audio_model *binding)",
+    "goss_status goss_session_safety_submit_audio(goss_session *session, const float *samples, size_t frame_count, int64_t timestamp_us)",
     "uint32_t goss_safety_prompted_count(void)",
     "goss_status goss_safety_prompted_at(uint32_t index, uint8_t *out_name, size_t capacity, size_t *out_len)",
     "goss_status goss_session_safety_model_digest(goss_session *session, uint8_t *out_digest)",
@@ -12071,6 +12095,11 @@ const SafetyRun = struct {
     tower_serial: u32 = 0,
     tower_digest: u64 = 0,
     tower_since: u32 = 0,
+    /// The sound-event net, which answers on windows a host submits rather
+    /// than on the camera, because sound arrives on its own clock.
+    ear: ?*ml_infer.AudioInfer = null,
+    ear_binding: SafetyAudioModel = .{},
+    ear_digest: u64 = 0,
     table_bytes: ?[]u8 = null,
     prompted: safety.Analysis = .{},
     /// References the host registered, bounded because a set a caller grows
@@ -12265,6 +12294,7 @@ fn safetyEnd(s: *Session) void {
     if (s.safety) |run| {
         if (run.model) |w| ml_infer.destroy(w);
         if (run.tower) |w| ml_infer.destroy(w);
+        if (run.ear) |w| ml_infer.audioDestroy(w);
         if (run.table_bytes) |bytes| s.engine.gpa.free(bytes);
         @memset(std.mem.asBytes(run), 0);
         s.engine.gpa.destroy(run);
@@ -12344,6 +12374,71 @@ pub export fn goss_session_safety_verdicts(session: ?*Session, out: ?[*]SafetyVe
             .mixed_models = if (held.mixed_models) 1 else 0,
         };
     }
+    return .ok;
+}
+
+/// Attaches a sound-event net to the open run and declares which of its
+/// outputs mean which categories. Replacing one starts those readings again.
+pub export fn goss_session_safety_attach_audio(session: ?*Session, model_bytes: ?[*]const u8, model_len: usize, binding: ?*const SafetyAudioModel) Status {
+    const s = session orelse return .invalid_argument;
+    if (!s.scope.allowsVerb(.classify)) return .out_of_scope;
+    if (!s.scope.allowsVerb(.load_model)) return .out_of_scope;
+    const run = s.safety orelse return .invalid_argument;
+    const src = model_bytes orelse return .invalid_argument;
+    const want = binding orelse return .invalid_argument;
+    if (model_len == 0) return .invalid_argument;
+    if (!ml_infer.supported) return .unsupported;
+    if (want.threads == 0 or want.threads > 32 or want.map > 2 or want.calibration > 1) return .invalid_argument;
+    if (!safetyAudioBinding(want).valid()) return .invalid_argument;
+    const worker = ml_infer.audioCreate(s.engine.gpa, src[0..model_len], .{}, @intCast(want.threads)) catch return .invalid_argument;
+    var sha: [32]u8 = undefined;
+    std.crypto.hash.sha2.Sha256.hash(src[0..model_len], &sha, .{});
+    if (run.ear) |old| ml_infer.audioDestroy(old);
+    run.ear = worker;
+    run.ear_binding = want.*;
+    run.ear_digest = std.mem.readInt(u64, sha[0..8], .little);
+    return .ok;
+}
+
+fn safetyAudioBinding(b: *const SafetyAudioModel) safety.audio.Binding {
+    var out: safety.audio.Binding = .{
+        .mapped = b.mapped,
+        .map = switch (b.map) {
+            1 => .logistic,
+            2 => .softmax,
+            else => .direct,
+        },
+        .calibration = if (b.calibration == 1) .calibrated else .raw,
+    };
+    for (b.entries[0..@min(b.mapped, safety.audio.max_mapped)], 0..) |entry, i| {
+        out.entries[i] = .{
+            .index = entry.index,
+            .category = @intCast(@min(entry.category, std.math.maxInt(u16))),
+        };
+    }
+    return out;
+}
+
+/// Feeds one window of mono audio to the attached net and steps the run with
+/// what it answered. Sound arrives on its own clock, so a window is submitted
+/// rather than taken from the camera path.
+pub export fn goss_session_safety_submit_audio(session: ?*Session, samples: ?[*]const f32, frame_count: usize, timestamp_us: i64) Status {
+    const s = session orelse return .invalid_argument;
+    if (!s.scope.allowsVerb(.classify)) return .out_of_scope;
+    const run = s.safety orelse return .invalid_argument;
+    const worker = run.ear orelse return .invalid_argument;
+    const src = samples orelse return .invalid_argument;
+    if (frame_count == 0 or frame_count > 1 << 22) return .invalid_argument;
+    if (!ml_infer.audioCompute(worker, src[0..frame_count])) return .again;
+    const outputs = ml_infer.audioOutputSlice(worker, run.ear_binding.tensor);
+    if (outputs.len == 0) return .again;
+    const scratch = s.engine.gpa.alloc(f32, outputs.len) catch return .out_of_memory;
+    defer s.engine.gpa.free(scratch);
+    var analysis: safety.Analysis = .{};
+    const binding = safetyAudioBinding(&run.ear_binding);
+    if (!safety.audio.observe(&binding, outputs, timestamp_us, timestamp_us, run.ear_digest, scratch, &analysis)) return .again;
+    run.last = analysis;
+    run.run.step(&run.last);
     return .ok;
 }
 

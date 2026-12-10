@@ -1,4 +1,4 @@
-abi 0.466
+abi 0.477
 type abi.FrameDesc size=32 align=8
   field width offset=0 size=4
   field height offset=4 size=4
@@ -410,6 +410,17 @@ type abi.SafetyModel size=196 align=4
   field infer_every offset=60 size=4
   field crop offset=64 size=4
   field category offset=68 size=128
+type abi.SafetyAudioModel size=280 align=4
+  field threads offset=0 size=4
+  field tensor offset=4 size=4
+  field mapped offset=8 size=4
+  field map offset=12 size=4
+  field calibration offset=16 size=4
+  field reserved offset=20 size=4
+  field entries offset=24 size=256
+type abi.SafetyAudioMapping size=8 align=4
+  field index offset=0 size=4
+  field category offset=4 size=4
 type abi.SafetyReference size=16 align=8
   field hash offset=0 size=8
   field id offset=8 size=4
@@ -794,6 +805,8 @@ fn goss_status goss_session_safety_verdicts(goss_session *session, goss_safety_v
 fn goss_status goss_session_safety_end(goss_session *session)
 fn goss_status goss_session_safety_attach_model(goss_session *session, const uint8_t *model_bytes, size_t model_len, const goss_safety_model *binding)
 fn goss_status goss_session_safety_attach_prompts(goss_session *session, const uint8_t *model_bytes, size_t model_len, const uint8_t *table_bytes, size_t table_len, const goss_safety_model *binding)
+fn goss_status goss_session_safety_attach_audio(goss_session *session, const uint8_t *model_bytes, size_t model_len, const goss_safety_audio_model *binding)
+fn goss_status goss_session_safety_submit_audio(goss_session *session, const float *samples, size_t frame_count, int64_t timestamp_us)
 fn uint32_t goss_safety_prompted_count(void)
 fn goss_status goss_safety_prompted_at(uint32_t index, uint8_t *out_name, size_t capacity, size_t *out_len)
 fn goss_status goss_session_safety_model_digest(goss_session *session, uint8_t *out_digest)

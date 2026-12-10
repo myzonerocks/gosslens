@@ -33,7 +33,7 @@ extern "C" {
 #endif
 
 #define GOSS_ABI_MAJOR 0u
-#define GOSS_ABI_MINOR 466u
+#define GOSS_ABI_MINOR 477u
 #define GOSS_ABI_VERSION ((GOSS_ABI_MAJOR << 16) | GOSS_ABI_MINOR)
 
 /* Any-thread. Compare the high 16 bits against GOSS_ABI_MAJOR. */
@@ -1375,6 +1375,37 @@ uint32_t goss_safety_recommended_count(void);
  * non-sexual ones declared absences. The weights are the host's to fetch and
  * licence; this is the preparation and the mapping they need. */
 goss_status goss_safety_explicit_binding(goss_safety_model *out_binding);
+
+/* One mapped output of a sound-event net: which index of its output vector
+ * carries the class, and which category that class means. A zero category
+ * marks an index a host wants ignored. */
+typedef struct goss_safety_audio_mapping {
+    uint32_t index;
+    uint32_t category;
+} goss_safety_audio_mapping;
+
+/* What a host declares when it attaches a sound-event net. The shape differs
+ * from the visual binding on purpose: such a net publishes hundreds of classes
+ * and a host wants a handful scattered across them, so a mapping names an
+ * output index per category rather than a contiguous run. */
+typedef struct goss_safety_audio_model {
+    uint32_t threads;
+    uint32_t tensor;
+    uint32_t mapped;
+    uint32_t map;
+    uint32_t calibration;
+    uint32_t reserved;
+    goss_safety_audio_mapping entries[32];
+} goss_safety_audio_model;
+
+/* Attaches a sound-event net to the open run and declares which of its outputs
+ * mean which categories. Needs the classify and load_model verbs. */
+goss_status goss_session_safety_attach_audio(goss_session *session, const uint8_t *model_bytes, size_t model_len, const goss_safety_audio_model *binding);
+
+/* Feeds one window of mono audio to that net and steps the run with what it
+ * answered. Sound arrives on its own clock, so a window is submitted rather
+ * than taken from the camera path. */
+goss_status goss_session_safety_submit_audio(goss_session *session, const float *samples, size_t frame_count, int64_t timestamp_us);
 
 /* Attaches the prompted rail: an image tower and the embedded sentence table
  * its answers are compared against. A table for a different prompt set is

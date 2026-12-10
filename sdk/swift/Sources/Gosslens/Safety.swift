@@ -11,6 +11,8 @@ public typealias GossSafetyVerdict = goss_safety_verdict
 public typealias GossSafetyModel = goss_safety_model
 public typealias GossSafetyReference = goss_safety_reference
 public typealias GossSafetyRedaction = goss_safety_redaction
+public typealias GossSafetyAudioModel = goss_safety_audio_model
+public typealias GossSafetyAudioMapping = goss_safety_audio_mapping
 
 /// How a region is removed from a picture. None of the three can be undone
 /// from the result.
@@ -279,6 +281,25 @@ public extension GossSession {
         var answers: UInt32 = 0
         guard goss_session_safety_progress(handle, &frames, &answers) == GOSS_OK else { return nil }
         return (frames, answers)
+    }
+
+    /// Attaches a sound-event net and declares which of its outputs mean which
+    /// categories. A net publishes hundreds of classes and a caller wants a
+    /// handful scattered across them, which is what a mapping names.
+    func attachSafetyAudio(_ model: Data, binding: GossSafetyAudioModel) throws {
+        var value = binding
+        try model.withUnsafeBytes { raw in
+            try checked(goss_session_safety_attach_audio(handle, raw.bindMemory(to: UInt8.self).baseAddress, model.count, &value))
+        }
+    }
+
+    /// Feeds one window of mono audio to that net. Sound arrives on its own
+    /// clock, so a window is submitted rather than taken from the camera.
+    func submitSafetyAudio(_ samples: [Float], timestampUs: Int64 = 0) throws {
+        var values = samples
+        try values.withUnsafeMutableBufferPointer { buffer in
+            try checked(goss_session_safety_submit_audio(handle, buffer.baseAddress, buffer.count, timestampUs))
+        }
     }
 
     /// Attaches the prompted rail: an image tower and the embedded sentence

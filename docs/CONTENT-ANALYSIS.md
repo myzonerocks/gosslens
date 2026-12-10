@@ -215,6 +215,19 @@ for it.
 What should be hidden is still the consumer's. The engine will remove a region
 it is told to remove and never choose one.
 
+## Sound
+
+A sound-event net attaches the same way a visual one does, with one difference
+in the shape of its binding: such a net publishes hundreds of classes and a
+host wants a handful scattered across them, so a mapping names an output index
+per category rather than a contiguous run. A net narrower than the widest index
+a binding reads is refused before a single window is fed.
+
+Sound arrives on its own clock rather than the camera's, so a window is
+submitted rather than taken from the frame path. A softmax, where a net needs
+one, is taken over the whole output vector and not over the mapped subset,
+because a distribution over part of a net's classes is not a distribution.
+
 ## Text, with no camera
 
 Text reaches a run directly. Two things happen to it, and the first matters
