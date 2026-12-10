@@ -5,6 +5,12 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- The server library builds against musl, so a service on an alpine image links it directly
+  instead of running a glibc process beside itself. Three things were in the way: flatbuffers
+  decided it could call the locale-aware string conversions from a feature macro musl defines
+  without providing them, and the vendored physics, script, image and inference libraries only
+  compiled position-independent objects for Android, so nothing could reach a shared object on
+  any other ELF target. Each release now attaches the musl slice stripped beside the glibc one.
 - Age assurance decides on evidence it can name. A threshold is answered as a probability
   integrated from a banded model's own distribution against a confidence, where before only a
   single estimate and a margin were available; a host can require the passive model's readings,
