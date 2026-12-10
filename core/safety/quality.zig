@@ -132,6 +132,35 @@ pub fn observe(r: Reading, limits: Limits, start_us: i64, end_us: i64) ?evidence
     };
 }
 
+/// How far two sampled grids of the same scene differ, from zero to one. A
+/// cut reads near one, a pan reads in the middle, and a still camera reads
+/// near zero whatever is moving in front of it.
+pub fn change(before: *const [grid * grid]u8, after: *const [grid * grid]u8) f32 {
+    var total: u32 = 0;
+    for (before, after) |a, b| {
+        total += @abs(@as(i32, a) - @as(i32, b));
+    }
+    const mean = @as(f32, @floatFromInt(total)) / @as(f32, @floatFromInt(grid * grid));
+    // Sixty-four steps of mean difference is a different picture, not a
+    // changed one, so that is where the reading saturates.
+    return std.math.clamp(mean / 64.0, 0, 1);
+}
+
+/// The observation for a scene that changed enough to be worth saying so, and
+/// none for one that did not. A consumer uses this to localise an event to the
+/// moment it began rather than to the frame a classifier happened to answer on.
+pub fn observeChange(amount: f32, threshold: f32, start_us: i64, end_us: i64) ?evidence.Observation {
+    if (!(amount >= threshold) or !(threshold > 0)) return null;
+    const category = taxonomy.byName("temporal.scene_change") orelse return null;
+    return .{
+        .category = category.id,
+        .score = std.math.clamp(amount, 0, 1),
+        .calibration = .raw,
+        .start_us = start_us,
+        .end_us = end_us,
+    };
+}
+
 const t = std.testing;
 
 fn flat(value: u8, buf: []u8) void {
@@ -197,4 +226,27 @@ test "a plane that cannot hold its own geometry is refused" {
     try t.expect(!read(&tiny, 128, 96, 128, &r, &cells));
     try t.expect(!read(&tiny, 0, 96, 0, &r, &cells));
     try t.expect(!read(&tiny, 4, 4, 2, &r, &cells));
+}
+
+test "a cut reads as a change and a still camera does not" {
+    var a: [grid * grid]u8 = @splat(40);
+    var b: [grid * grid]u8 = @splat(40);
+    try t.expectEqual(@as(f32, 0), change(&a, &b));
+    try t.expect(observeChange(change(&a, &b), 0.2, 0, 0) == null);
+    // One cell moving is movement in the frame, not a new scene.
+    b[0] = 240;
+    try t.expect(change(&a, &b) < 0.2);
+    @memset(&b, 200);
+    const cut = change(&a, &b);
+    try t.expect(cut > 0.9);
+    const o = observeChange(cut, 0.2, 5, 9).?;
+    try t.expect(o.valid());
+    try t.expectEqual(taxonomy.byName("temporal.scene_change").?.id, o.category);
+    try t.expectEqual(@as(i64, 9), o.end_us);
+}
+
+test "a threshold of zero reports nothing rather than everything" {
+    var a: [grid * grid]u8 = @splat(0);
+    var b: [grid * grid]u8 = @splat(255);
+    try t.expect(observeChange(change(&a, &b), 0, 0, 0) == null);
 }

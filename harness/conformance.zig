@@ -24052,7 +24052,10 @@ fn proveSafetyClassifier(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
         var tensors: u32 = 0;
         var out_len: usize = 0;
         _ = abi.goss_session_safety_outputs(session, &tensors, &out_len);
-        std.debug.print("conformance: FAIL the classifier reported nothing: the run read {d} frames, the net answered {d} times, and publishes {d} tensors with {d} values in the one the binding names\n", .{ read_frames, answers, tensors, out_len });
+        var ate_unusable: u32 = 0;
+        var ate_unchanged: u32 = 0;
+        _ = abi.goss_session_safety_skipped(session, &ate_unusable, &ate_unchanged);
+        std.debug.print("conformance: FAIL the classifier reported nothing: the run read {d} frames, the net answered {d} times, publishes {d} tensors with {d} values in the one the binding names, and the cascade skipped {d} for an unreadable picture and {d} for an unchanged scene\n", .{ read_frames, answers, tensors, out_len, ate_unusable, ate_unchanged });
         return false;
     }
     if (verdicts[0].category != explicit_id or verdicts[0].model_digest != std.mem.readInt(u64, expected[0..8], .little)) {
@@ -24069,6 +24072,42 @@ fn proveSafetyClassifier(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
         std.debug.print("conformance: FAIL an output declared an absence became a finding\n", .{});
         return false;
     }
+    // The cascade: a frame nobody can see is not worth an inference, and a
+    // scene that has not changed is not worth asking again.
+    var skipped_unusable: u32 = 0;
+    var skipped_unchanged: u32 = 0;
+    _ = abi.goss_session_safety_skipped(session, &skipped_unusable, &skipped_unchanged);
+    const blank = try gpa.alloc(u8, @as(usize, planes.width) * planes.height);
+    defer gpa.free(blank);
+    @memset(blank, 0);
+    const blank_uv = try gpa.alloc(u8, @as(usize, half_w * 2) * ((planes.height + 1) / 2));
+    defer gpa.free(blank_uv);
+    @memset(blank_uv, 128);
+    // The clock only ever goes forward, so this picks up where the loop above
+    // left off rather than handing the engine a frame from its own past.
+    const resume_us = desc.timestamp_us + 33_333;
+    var dark: u32 = 0;
+    while (dark < 30) : (dark += 1) {
+        desc.timestamp_us = resume_us + @as(i64, dark) * 33_333;
+        const status = abi.goss_session_track_frame(session, &desc, blank.ptr, planes.width, blank_uv.ptr, half_w * 2);
+        if (status != .ok) {
+            std.debug.print("conformance: FAIL a blank frame was refused with status {d} at {d}x{d} stride {d}\n", .{ @intFromEnum(status), planes.width, planes.height, half_w * 2 });
+            return false;
+        }
+    }
+    var after_unusable: u32 = 0;
+    var after_unchanged: u32 = 0;
+    _ = abi.goss_session_safety_skipped(session, &after_unusable, &after_unchanged);
+    if (after_unusable <= skipped_unusable) {
+        std.debug.print("conformance: FAIL thirty frames nobody can see cost the cascade nothing to skip\n", .{});
+        return false;
+    }
+    if (after_unchanged + after_unusable == 0) {
+        std.debug.print("conformance: FAIL the cascade reports no saving at all\n", .{});
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF the cascade does not pay for what it cannot read: thirty frames of a blank camera skipped {d} inferences, and a scene holding still skipped {d} more, each counted so a host reads the saving rather than trusting it\n", .{ after_unusable - skipped_unusable, after_unchanged });
     if (abi.goss_session_safety_end(session) != .ok) return error.SafetyEndFailed;
 
     // A session that may not load a model cannot attach one, and the refusal

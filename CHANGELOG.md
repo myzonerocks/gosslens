@@ -5,6 +5,13 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- A run no longer pays for frames it cannot read. A net asked about a frame nobody can see
+  answers noise, and a net asked again about a scene that has not changed answers what it
+  already answered, so the cheap signals run first and decide whether the expensive one runs at
+  all. Scene change is the cheapest of them, measured from the same grid the exposure reading
+  comes from and reported so a consumer can localise an event to the moment it began rather
+  than to the frame a classifier happened to answer on. `goss_session_safety_skipped` reports
+  what was saved, split by reason, because a saving a host cannot read is one it has to trust.
 - An open run says whether the picture is worth reading at all, and it needs no model to do it.
   Exposure, clipping, focus and how much the picture varies are arithmetic over the frame the
   run already has, so a frame too dark, too blown, too soft or too flat to be content is

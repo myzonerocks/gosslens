@@ -229,6 +229,16 @@ public extension GossSession {
         return (tensors, length)
     }
 
+    /// What the cascade did not pay for: inferences skipped because the
+    /// picture was not worth reading, and because the scene had not changed
+    /// since the answer the run is still holding.
+    func safetySkipped() -> (unusable: UInt32, unchanged: UInt32)? {
+        var unusable: UInt32 = 0
+        var unchanged: UInt32 = 0
+        guard goss_session_safety_skipped(handle, &unusable, &unchanged) == GOSS_OK else { return nil }
+        return (unusable, unchanged)
+    }
+
     /// Frames the run has read, and times the attached classifier answered. An
     /// empty verdict list means a net that never ran or one that ran and found
     /// nothing, and these tell those apart.

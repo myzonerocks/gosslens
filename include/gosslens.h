@@ -33,7 +33,7 @@ extern "C" {
 #endif
 
 #define GOSS_ABI_MAJOR 0u
-#define GOSS_ABI_MINOR 460u
+#define GOSS_ABI_MINOR 461u
 #define GOSS_ABI_VERSION ((GOSS_ABI_MAJOR << 16) | GOSS_ABI_MINOR)
 
 /* Any-thread. Compare the high 16 bits against GOSS_ABI_MAJOR. */
@@ -1392,6 +1392,12 @@ goss_status goss_session_safety_model_digest(goss_session *session, uint8_t *out
  * reads this rather than guessing which tensor and index its scores are at.
  * Either pointer may be null. */
 goss_status goss_session_safety_outputs(goss_session *session, uint32_t *out_tensors, size_t *out_len);
+
+/* What the cascade did not pay for: inferences skipped because the picture was
+ * not worth reading, and because the scene had not changed since the answer
+ * the run is still holding. A host reads the saving rather than trusting it.
+ * Either pointer may be null. */
+goss_status goss_session_safety_skipped(goss_session *session, uint32_t *out_unusable, uint32_t *out_unchanged);
 
 /* How far the run has got: frames read, and times the attached classifier
  * answered. An empty verdict list means one of two different things, a net

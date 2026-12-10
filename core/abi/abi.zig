@@ -708,6 +708,7 @@ pub const abi_functions = [_][]const u8{
     "goss_status goss_session_safety_attach_model(goss_session *session, const uint8_t *model_bytes, size_t model_len, const goss_safety_model *binding)",
     "goss_status goss_session_safety_model_digest(goss_session *session, uint8_t *out_digest)",
     "goss_status goss_session_safety_progress(goss_session *session, uint32_t *out_frames, uint32_t *out_answers)",
+    "goss_status goss_session_safety_skipped(goss_session *session, uint32_t *out_unusable, uint32_t *out_unchanged)",
     "goss_status goss_session_safety_outputs(goss_session *session, uint32_t *out_tensors, size_t *out_len)",
     "goss_status goss_safety_explicit_binding(goss_safety_model *out_binding)",
     "goss_status goss_safety_recommended_binding(uint32_t kind, goss_safety_model *out_binding)",
@@ -12047,6 +12048,16 @@ const SafetyRun = struct {
     /// the run already has rather than asked of a model.
     judge_quality: bool = true,
     quality_limits: safety.quality.Limits = .{},
+    /// The last frame's sampled grid, and how much the one before it differed.
+    /// A scene that did not change is the cheapest signal there is, and it is
+    /// what lets the heavy pass be skipped rather than merely paced.
+    last_cells: [safety.quality.grid * safety.quality.grid]u8 = @splat(0),
+    have_cells: bool = false,
+    change_threshold: f32 = 0.2,
+    /// Inferences the cascade did not pay for, and why, which is how a host
+    /// sees the saving rather than taking it on trust.
+    skipped_unusable: u32 = 0,
+    skipped_unchanged: u32 = 0,
     /// References the host registered, bounded because a set a caller grows
     /// without end makes the engine allocate on its behalf.
     refs: [max_safety_references]safety.match.Reference = @splat(.{ .id = 0, .hash = 0 }),
@@ -12108,10 +12119,22 @@ fn safetyVisualBinding(b: *const SafetyModel) safety.visual.Binding {
 /// into `run.held`. A net answers every few frames, and its last answer is
 /// still its current one until it produces another, so holding it keeps a
 /// reading from being torn down between inferences.
-fn safetyClassify(run: *SafetyRun, d: *const FrameDesc, conversion: math.color.Conversion, y_plane: [*]const u8, y_stride: u32, uv_plane: [*]const u8, uv_stride: u32) void {
+fn safetyClassify(run: *SafetyRun, d: *const FrameDesc, conversion: math.color.Conversion, y_plane: [*]const u8, y_stride: u32, uv_plane: [*]const u8, uv_stride: u32, worth_reading: bool, changed: bool) void {
     const worker = run.model orelse return;
     run.since_infer +|= 1;
     if (run.since_infer >= run.binding.infer_every) {
+        // The cascade: a net asked about a frame nobody can see answers noise,
+        // and a net asked again about a scene that did not change answers what
+        // it already answered. Both are paid for in milliseconds a camera does
+        // not have, so neither is asked.
+        if (!worth_reading) {
+            run.skipped_unusable +|= 1;
+            return;
+        }
+        if (!changed and run.held.count > 0) {
+            run.skipped_unchanged +|= 1;
+            return;
+        }
         run.since_infer = 0;
         const w: f32 = @floatFromInt(d.width);
         const h: f32 = @floatFromInt(d.height);
@@ -12143,18 +12166,33 @@ fn safetyClassify(run: *SafetyRun, d: *const FrameDesc, conversion: math.color.C
 fn safetyObserve(s: *Session, d: *const FrameDesc, conversion: math.color.Conversion, y_plane: [*]const u8, y_stride: u32, uv_plane: [*]const u8, uv_stride: u32) void {
     const run = s.safety orelse return;
     if (run.model == null and run.ref_count == 0 and !run.judge_quality) return;
-    safetyClassify(run, d, conversion, y_plane, y_stride, uv_plane, uv_stride);
     var analysis: safety.Analysis = .{};
-    for (run.held.items()) |o| analysis.add(o);
-    if (safetyMatch(run, d, y_plane, y_stride)) |o| analysis.add(o);
-    if (run.judge_quality) {
-        var reading: safety.quality.Reading = .{};
-        var cells: [safety.quality.grid * safety.quality.grid]u8 = undefined;
-        const len = @as(usize, y_stride) * d.height;
-        if (safety.quality.read(y_plane[0..len], d.width, d.height, y_stride, &reading, &cells)) {
+    // The cheap signals first, because they decide whether the expensive one
+    // is asked at all.
+    var worth_reading = true;
+    var changed = true;
+    var cells: [safety.quality.grid * safety.quality.grid]u8 = undefined;
+    var reading: safety.quality.Reading = .{};
+    const len = @as(usize, y_stride) * d.height;
+    if (safety.quality.read(y_plane[0..len], d.width, d.height, y_stride, &reading, &cells)) {
+        const unusable = safety.quality.unusable(reading, run.quality_limits);
+        worth_reading = unusable < 1;
+        if (run.judge_quality) {
             if (safety.quality.observe(reading, run.quality_limits, d.timestamp_us, d.timestamp_us)) |o| analysis.add(o);
         }
+        if (run.have_cells) {
+            const amount = safety.quality.change(&run.last_cells, &cells);
+            changed = amount >= run.change_threshold;
+            if (run.judge_quality) {
+                if (safety.quality.observeChange(amount, run.change_threshold, d.timestamp_us, d.timestamp_us)) |o| analysis.add(o);
+            }
+        }
+        run.last_cells = cells;
+        run.have_cells = true;
     }
+    safetyClassify(run, d, conversion, y_plane, y_stride, uv_plane, uv_stride, worth_reading, changed);
+    for (run.held.items()) |o| analysis.add(o);
+    if (safetyMatch(run, d, y_plane, y_stride)) |o| analysis.add(o);
     run.last = analysis;
     run.run.step(&run.last);
 }
@@ -12282,6 +12320,9 @@ pub export fn goss_session_safety_attach_model(session: ?*Session, model_bytes: 
     run.held = .{};
     run.answers = 0;
     run.unreadable = 0;
+    run.skipped_unusable = 0;
+    run.skipped_unchanged = 0;
+    run.have_cells = false;
     run.run.forget();
     return .ok;
 }
@@ -12424,6 +12465,18 @@ pub export fn goss_session_safety_progress(session: ?*Session, out_frames: ?*u32
     const run = s.safety orelse return .invalid_argument;
     if (out_frames) |p| p.* = run.run.analyses;
     if (out_answers) |p| p.* = run.answers;
+    return .ok;
+}
+
+/// What the cascade did not pay for: inferences skipped because the picture
+/// was not worth reading, and because the scene had not changed since the
+/// answer the run is still holding. A host reads the saving rather than
+/// taking it on trust.
+pub export fn goss_session_safety_skipped(session: ?*Session, out_unusable: ?*u32, out_unchanged: ?*u32) Status {
+    const s = session orelse return .invalid_argument;
+    const run = s.safety orelse return .invalid_argument;
+    if (out_unusable) |p| p.* = run.skipped_unusable;
+    if (out_unchanged) |p| p.* = run.skipped_unchanged;
     return .ok;
 }
 

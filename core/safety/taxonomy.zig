@@ -103,6 +103,9 @@ pub const categories = [_]Category{
     // Whether the recording is worth reading at all.
     .{ .id = 110, .name = "quality.unusable", .modality = .visual, .sense = .quality },
     .{ .id = 111, .name = "quality.occluded", .modality = .visual, .sense = .quality },
+    // What changed rather than what is there, which is what lets a consumer
+    // localise an event to the moment it began.
+    .{ .id = 112, .name = "temporal.scene_change", .modality = .temporal, .sense = .quality },
     // Content that matches something the host already holds. The engine knows
     // nothing about who owns what: it reports a match against a reference it
     // was given, with where and how closely, and the host owns the rights.

@@ -1820,6 +1820,13 @@ export fn Java_com_gosslens_Gosslens_nativeSafetyOutputs(env: *JniEnv, cls: jobj
     return @backingInt(abi.goss_session_safety_outputs(sessionFromHandle(session), tensors, length));
 }
 
+export fn Java_com_gosslens_Gosslens_nativeSafetySkipped(env: *JniEnv, cls: jobject, session: i64, out_buffer: jobject) i32 {
+    _ = cls;
+    const bytes = getDirectBufferAddress(env, out_buffer) orelse return @backingInt(abi.Status.invalid_argument);
+    const words: [*]u32 = @ptrCast(@alignCast(bytes));
+    return @backingInt(abi.goss_session_safety_skipped(sessionFromHandle(session), &words[0], &words[1]));
+}
+
 export fn Java_com_gosslens_Gosslens_nativeSafetyProgress(env: *JniEnv, cls: jobject, session: i64, out_buffer: jobject) i32 {
     _ = cls;
     const bytes = getDirectBufferAddress(env, out_buffer) orelse return @backingInt(abi.Status.invalid_argument);

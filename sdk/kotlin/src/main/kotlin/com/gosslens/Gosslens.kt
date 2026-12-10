@@ -1304,6 +1304,8 @@ object Gosslens {
 
     internal external fun nativeSafetyProgress(session: Long, outBuffer: ByteBuffer): Int
 
+    internal external fun nativeSafetySkipped(session: Long, outBuffer: ByteBuffer): Int
+
     internal external fun nativeSafetyOutputs(session: Long, outBuffer: ByteBuffer): Int
 
     internal external fun nativeSafetyHashPicture(luma: ByteBuffer, width: Int, height: Int, stride: Int): Long
@@ -4414,6 +4416,16 @@ class GossSession private constructor(
         val tensors = buffer.int
         buffer.int
         return Pair(tensors, buffer.long.toInt())
+    }
+
+    /** What the cascade did not pay for: inferences skipped because the picture
+     * was not worth reading, and because the scene had not changed since the
+     * answer the run is still holding. */
+    fun safetySkipped(): Pair<Int, Int>? {
+        val buffer = ByteBuffer.allocateDirect(8).order(ByteOrder.nativeOrder())
+        if (Gosslens.nativeSafetySkipped(handle, buffer) != 0) return null
+        buffer.rewind()
+        return Pair(buffer.int, buffer.int)
     }
 
     /** Frames the run has read, and times the attached classifier answered. An

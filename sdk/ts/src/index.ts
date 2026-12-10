@@ -4602,6 +4602,18 @@ export class GossSession {
     return out;
   }
 
+  /// What the cascade did not pay for: inferences skipped because the picture
+  /// was not worth reading, and because the scene had not changed since the
+  /// answer the run is still holding.
+  safetySkipped(): { unusable: number; unchanged: number } | null {
+    const ptr = this.allocScratch(8);
+    const status = this.mod.ccall("goss_session_safety_skipped", "number", ["number", "number", "number"], [this.handle, ptr, ptr + 4]) as number;
+    const v = new DataView(this.mod.HEAPU8.buffer, ptr, 8);
+    const out = status === 0 ? { unusable: v.getUint32(0, true), unchanged: v.getUint32(4, true) } : null;
+    this.freeScratch(ptr, 8);
+    return out;
+  }
+
   /// Frames the run has read, and times the attached classifier answered. An
   /// empty verdict list means a net that never ran or one that ran and found
   /// nothing, and these tell those apart.

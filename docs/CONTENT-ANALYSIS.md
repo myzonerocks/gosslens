@@ -157,6 +157,21 @@ ruined one way is not ruined twice over, and the calibration is raw because
 this is a measurement of the recording rather than a probability about its
 subject.
 
+## What a run does not pay for
+
+A net asked about a frame nobody can see answers noise, and a net asked again
+about a scene that has not changed answers what it already answered. Both cost
+milliseconds a camera does not have, so neither is asked: the cheap signals
+run first and decide whether the expensive one runs at all.
+
+Scene change is the cheapest of them, measured from the same grid the exposure
+reading comes from, and reported as `temporal.scene_change` so a consumer can
+localise an event to the moment it began rather than to the frame a classifier
+happened to answer on.
+
+`goss_session_safety_skipped` reports what the cascade saved, split by reason,
+so a host reads the saving rather than taking it on trust.
+
 ## Removing a region
 
 Hiding something is drawing, not deciding, so the engine draws it: a caller
