@@ -5,6 +5,40 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- Age assurance decides on evidence it can name. A threshold is answered as a probability
+  integrated from a banded model's own distribution against a confidence, where before only a
+  single estimate and a margin were available; a host can require the passive model's readings,
+  a minimum number of them and of age readings, and a budget for the whole run; the result says
+  whether it is final, so no decision rests on a progress report; a face that jumps is a
+  different face and ends the run; half the passive readings calling it a spoof is a refusal;
+  attaching a model mid-run forgets what the previous one read; and each model is identified by
+  SHA-256 rather than a checksum, the whole digest readable through a new op.
+- Every struct that crosses the ABI reports the size this build gives it
+  (`goss_abi_struct_count`, `goss_abi_struct_bytes`, `goss_abi_struct_name`), so a wrapper and a
+  native library from different versions disagree at a call rather than past the end of a
+  buffer. The Swift, Kotlin and TypeScript SDKs check their own allocations against it.
+- The inference planes are wiped before they are freed: a model's input tensor is a face a host
+  handed over, and a freed page is readable until something writes it again.
+- The gate lane's budget is the cold build's rather than the warm one's. A job that times out
+  never reaches its cache save, so one run too slow to finish left every run after it just as
+  cold, and a compiler-mode change to the inference kernels was enough to start that.
+- The Kotlin SDK's Gradle check runs the same ktlint the hosted lane runs standalone. The two
+  took different versions, so a local check passed while the lane refused the same file.
+- The clothing proof feeds the segmenter at a camera's pace instead of as fast as it can. A
+  feeder spinning flat out takes the cores the inference needs, so the proof passed alone and
+  timed out after a full suite had loaded the machine; paced, it now finishes sooner than it
+  did before, and a failure says whether the mask never landed or the tint never drew.
+- A release's Apple job reads the build cache rather than writing it. Saving a mac's vendor
+  tree and compiler cache back ran past the job's whole budget after the artifacts were
+  already built, so a release could finish every step and still carry no Apple asset.
+- The engine builds on the development compiler the shadow lane tracks: the bit-packed
+  structs are ordinary structs with their bit order written down as the contract it always was,
+  a directory walk closes through one compatibility shim rather than a spelling that moved, and
+  a shift beside an or is parenthesised.
+- The public documents describe the engine as it stands: the readme names automatic editing,
+  pets, the server library and what the agent rail can do, each SDK guide gains an automatic
+  editing and an age assurance section, the lens format names source sprites and blue-first
+  models, and the roadmap carries the rows that had landed without one.
 - The server C SDK. `zig build c-tracking` stages `libgosslens` on the real tracking tier with
   the inference runtime folded into the shared object, so a cgo or C service tracks faces and
   runs age assurance headless off the frames a client sends it. Each release attaches it built

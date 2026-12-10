@@ -13,6 +13,7 @@
 //!
 //!   lens_validator <bundle-path>
 
+const compat = @import("compat");
 const std = @import("std");
 const manifest = @import("manifest");
 const trigger = @import("trigger");
@@ -62,7 +63,7 @@ fn walkCategory(
     defer category_dir.close(io);
 
     var walker = try category_dir.walk(gpa);
-    defer walker.deinit();
+    defer compat.closeWalker(&walker, io);
     while (try walker.next(io)) |entry| {
         if (entry.kind != .file) continue;
         const path = try std.fmt.allocPrint(diags.arena, "/{s}/{s}", .{ category, entry.path });
@@ -255,7 +256,7 @@ fn validateShaders(io: std.Io, gpa: std.mem.Allocator, diags: *manifest.Diagnost
     defer shaders_dir.close(io);
 
     var walker = try shaders_dir.walk(gpa);
-    defer walker.deinit();
+    defer compat.closeWalker(&walker, io);
     var ok = true;
     while (try walker.next(io)) |entry| {
         if (entry.kind != .file) continue;
@@ -313,7 +314,7 @@ fn validateAssets(io: std.Io, gpa: std.mem.Allocator, diags: *manifest.Diagnosti
     defer assets_dir.close(io);
 
     var walker = try assets_dir.walk(gpa);
-    defer walker.deinit();
+    defer compat.closeWalker(&walker, io);
     var ok = true;
     while (try walker.next(io)) |entry| {
         if (entry.kind != .file) continue;
@@ -456,7 +457,7 @@ fn validateModels(io: std.Io, gpa: std.mem.Allocator, diags: *manifest.Diagnosti
     defer assets_dir.close(io);
 
     var walker = try assets_dir.walk(gpa);
-    defer walker.deinit();
+    defer compat.closeWalker(&walker, io);
     var ok = true;
     while (try walker.next(io)) |entry| {
         if (entry.kind != .file) continue;
@@ -515,7 +516,7 @@ fn copyBundleTree(io: std.Io, gpa: std.mem.Allocator, bundle_path: []const u8, p
         var category_dir = src.openDir(io, category, .{ .iterate = true }) catch continue;
         defer category_dir.close(io);
         var walker = try category_dir.walk(gpa);
-        defer walker.deinit();
+        defer compat.closeWalker(&walker, io);
         while (try walker.next(io)) |entry| {
             if (entry.kind != .file) continue;
             const dest_path = try std.fmt.allocPrint(gpa, "{s}/{s}/{s}", .{ package_dir, category, entry.path });

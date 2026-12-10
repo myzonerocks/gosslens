@@ -70,7 +70,7 @@ private func storeFloats(_ values: [Float], into bytes: UnsafeMutableRawBufferPo
 public extension GossAssuranceConfig {
     /// A run over the given age thresholds, asking for the challenges in order.
     /// A margin of zero takes the attached model's own stated error.
-    init(thresholds: [Float], challenges: [GossAssuranceChallenge] = [], marginYears: Float = 0, window: UInt32 = 8, minFaceFraction: Float = 0.12, minSharpness: Float = 0.15, challengeFrames: UInt32 = 150, stillFrames: UInt32 = 90, spoofFloor: Float = 0.5, inferEvery: UInt32 = 0) {
+    init(thresholds: [Float], challenges: [GossAssuranceChallenge] = [], marginYears: Float = 0, window: UInt32 = 8, minFaceFraction: Float = 0.12, minSharpness: Float = 0.15, challengeFrames: UInt32 = 150, stillFrames: UInt32 = 90, spoofFloor: Float = 0.5, inferEvery: UInt32 = 0, requirePassive: Bool = false, minLiveScores: UInt32 = 0, minEstimates: UInt32 = 0, maxFrames: UInt32 = 0, confidence: Float = 0.9, subjectJump: Float = 0.5) {
         self.init()
         let kept = Array(thresholds.prefix(4))
         withUnsafeMutableBytes(of: &self.thresholds) { storeFloats(kept, into: $0, limit: 4) }
@@ -90,6 +90,12 @@ public extension GossAssuranceConfig {
         still_frames = stillFrames
         spoof_floor = spoofFloor
         infer_every = inferEvery
+        require_passive = requirePassive ? 1 : 0
+        min_live_scores = minLiveScores
+        min_estimates = minEstimates
+        max_frames = maxFrames
+        self.confidence = confidence
+        subject_jump = subjectJump
     }
 }
 
@@ -148,6 +154,17 @@ public extension GossAssuranceResult {
 
     /// The median estimate in years, nil before the first.
     var estimate: Float? { has_estimate != 0 ? estimate_years : nil }
+
+    /// True once the run is over: a decision rests on a final result.
+    var isFinal: Bool { final != 0 }
+
+    /// How likely the person is at least each threshold's age, from a banded
+    /// model's own distribution; zero where the model reports no bands.
+    var probabilityList: [Float] {
+        var value = self
+        let count = Int(min(threshold_count, 4))
+        return withUnsafeBytes(of: &value.probabilities) { Array($0.bindMemory(to: Float.self).prefix(count)) }
+    }
     var livenessOutcome: GossAssuranceOutcome { GossAssuranceOutcome(rawValue: liveness) ?? .inconclusive }
     var livenessReason: GossAssuranceReason { GossAssuranceReason(rawValue: reason) ?? .none }
     var qualityFlags: GossAssuranceQuality { GossAssuranceQuality(rawValue: quality) }
@@ -187,5 +204,15 @@ public extension GossSession {
     /// Ends the run and frees everything it held, models included.
     func endAssurance() {
         goss_session_assurance_end(handle)
+    }
+
+    /// The whole SHA-256 of the model a run is using, so a record of a decision
+    /// names what produced it; nil until one is attached.
+    func assuranceModelDigest(_ kind: GossAssuranceModelKind) -> Data? {
+        var digest = [UInt8](repeating: 0, count: 32)
+        let ok = digest.withUnsafeMutableBufferPointer { buffer in
+            goss_session_assurance_model_digest(handle, kind.rawValue, buffer.baseAddress) == GOSS_OK
+        }
+        return ok ? Data(digest) : nil
     }
 }

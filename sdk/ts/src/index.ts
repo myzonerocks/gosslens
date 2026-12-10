@@ -613,6 +613,40 @@ export class Gosslens {
     return this.version;
   }
 
+  /// The byte size the loaded engine gives one ABI struct, by the header's own
+  /// name, or -1 when it has no struct of that name.
+  abiStructBytes(name: string): number {
+    const count = this.mod.ccall("goss_abi_struct_count", "number", [], []) as number;
+    const namePtr = this.mod.ccall("goss_alloc", "number", ["number"], [64]) as number;
+    const lenPtr = this.mod.ccall("goss_alloc", "number", ["number"], [4]) as number;
+    let found = -1;
+    for (let i = 0; i < count && found < 0; i += 1) {
+      const status = this.mod.ccall("goss_abi_struct_name", "number", ["number", "number", "number", "number"], [i, namePtr, 64, lenPtr]) as number;
+      if (status !== 0) continue;
+      const len = new DataView(this.mod.HEAPU8.buffer, lenPtr, 4).getUint32(0, true);
+      const text = new TextDecoder().decode(this.mod.HEAPU8.subarray(namePtr, namePtr + len));
+      if (text === name) found = this.mod.ccall("goss_abi_struct_bytes", "number", ["number"], [i]) as number;
+    }
+    this.mod.ccall("goss_free", null, ["number", "number"], [namePtr, 64]);
+    this.mod.ccall("goss_free", null, ["number", "number"], [lenPtr, 4]);
+    return found;
+  }
+
+  /// Every struct this wrapper allocates for itself, checked against the engine
+  /// it loaded: a wrapper and a wasm core from different versions disagree here
+  /// rather than past the end of a buffer. The names that disagree, empty when
+  /// they all match.
+  abiLayoutMismatches(): string[] {
+    const expected: Array<[string, number]> = [
+      ["goss_assurance_config", GOSS_ASSURANCE_CONFIG_BYTES],
+      ["goss_assurance_model", GOSS_ASSURANCE_MODEL_BYTES],
+      ["goss_assurance_state", GOSS_ASSURANCE_STATE_BYTES],
+      ["goss_assurance_result", GOSS_ASSURANCE_RESULT_BYTES],
+      ["goss_autocut_model", GOSS_AUTOCUT_MODEL_BYTES],
+    ];
+    return expected.filter(([name, bytes]) => this.abiStructBytes(name) !== bytes).map(([name]) => name);
+  }
+
   /// Which capabilities this build compiled real, as GOSS_CAP_* bits. A stub
   /// build shares the full one's filename and abi version, so check the rail
   /// you need here before feeding real bytes to an enable call.
@@ -717,10 +751,13 @@ export const GOSS_CUT_BYTES = 88;
 export const GOSS_PLAN_BYTES = 40;
 export const GOSS_MAX_SECTIONS = 32;
 export const GOSS_AUTOCUT_MODEL_BYTES = 116;
-export const GOSS_ASSURANCE_CONFIG_BYTES = 72;
+export const GOSS_ASSURANCE_CONFIG_BYTES = 96;
 export const GOSS_ASSURANCE_MODEL_BYTES = 140;
 export const GOSS_ASSURANCE_STATE_BYTES = 36;
-export const GOSS_ASSURANCE_RESULT_BYTES = 96;
+export const GOSS_ASSURANCE_RESULT_BYTES = 120;
+export const GOSS_ASSURANCE_REASON_SUBJECT_CHANGED = 7;
+export const GOSS_ASSURANCE_REASON_NO_PASSIVE_EVIDENCE = 8;
+export const GOSS_ASSURANCE_REASON_PASSIVE_SCORES = 9;
 export const GOSS_ASSURANCE_INCONCLUSIVE = 0;
 export const GOSS_ASSURANCE_PASS = 1;
 export const GOSS_ASSURANCE_FAIL = 2;
@@ -867,6 +904,18 @@ export interface GossAssuranceConfig {
   spoofFloor?: number;
   /// Tracked frames between the ones the models read; zero takes four.
   inferEvery?: number;
+  /// Liveness may not pass on challenges alone: a passive model's readings are
+  /// required, and too few leave the run inconclusive.
+  requirePassive?: boolean;
+  /// The fewest passive readings and age estimates a decision may rest on.
+  minLiveScores?: number;
+  minEstimates?: number;
+  /// The whole run's frame budget, zero for none.
+  maxFrames?: number;
+  /// How sure a banded estimate must be before it decides a threshold.
+  confidence?: number;
+  /// How far the face may move between frames, as a fraction of its own side.
+  subjectJump?: number;
 }
 
 /// How an attached assurance model's output is read: `count` entries from
@@ -924,6 +973,11 @@ export interface GossAssuranceResult {
   liveModelDigest: bigint;
   liveScores: number;
   liveLow: number;
+  /// True once the run is over: a decision rests on a final result.
+  final: boolean;
+  /// How likely the person is at least each threshold's age, from a banded
+  /// model's own distribution; zero where the model reports no bands.
+  probabilities: number[];
 }
 
 /// Where an attached model's outputs go. Each hint names an output tensor and
@@ -4117,6 +4171,12 @@ export class GossSession {
     v.setUint32(60, config.stillFrames ?? 90, true);
     v.setFloat32(64, config.spoofFloor ?? 0.5, true);
     v.setUint32(68, config.inferEvery ?? 0, true);
+    v.setUint32(72, config.requirePassive ? 1 : 0, true);
+    v.setUint32(76, config.minLiveScores ?? 0, true);
+    v.setUint32(80, config.minEstimates ?? 0, true);
+    v.setUint32(84, config.maxFrames ?? 0, true);
+    v.setFloat32(88, config.confidence ?? 0.9, true);
+    v.setFloat32(92, config.subjectJump ?? 0.5, true);
     const status = this.mod.ccall("goss_session_assurance_begin", "number", ["number", "number"], [this.handle, ptr]) as number;
     this.freeScratch(ptr, GOSS_ASSURANCE_CONFIG_BYTES);
     return status === 0;
@@ -4223,9 +4283,11 @@ export class GossSession {
     const count = Math.min(v.getUint32(32, true), 4);
     const outcomes: number[] = [];
     const thresholds: number[] = [];
+    const probabilities: number[] = [];
     for (let i = 0; i < count; i += 1) {
       outcomes.push(v.getUint32(i * 4, true));
       thresholds.push(v.getFloat32(16 + i * 4, true));
+      probabilities.push(v.getFloat32(100 + i * 4, true));
     }
     const out: GossAssuranceResult = {
       outcomes,
@@ -4242,6 +4304,8 @@ export class GossSession {
       liveModelDigest: v.getBigUint64(80, true),
       liveScores: v.getUint32(88, true),
       liveLow: v.getUint32(92, true),
+      final: v.getUint32(96, true) !== 0,
+      probabilities,
     };
     this.freeScratch(ptr, GOSS_ASSURANCE_RESULT_BYTES);
     return out;
@@ -4259,6 +4323,16 @@ export class GossSession {
     const status = this.mod.ccall("goss_assurance_age_binding", "number", ["number"], [ptr]) as number;
     const out = status === 0 ? this.readAssuranceModel(ptr) : null;
     this.freeScratch(ptr, GOSS_ASSURANCE_MODEL_BYTES);
+    return out;
+  }
+
+  /// The whole SHA-256 of the model a run is using, so a record of a decision
+  /// names what produced it; null until one is attached.
+  assuranceModelDigest(kind: number): Uint8Array | null {
+    const ptr = this.allocScratch(32);
+    const status = this.mod.ccall("goss_session_assurance_model_digest", "number", ["number", "number", "number"], [this.handle, kind, ptr]) as number;
+    const out = status === 0 ? this.mod.HEAPU8.slice(ptr, ptr + 32) : null;
+    this.freeScratch(ptr, 32);
     return out;
   }
 

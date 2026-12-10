@@ -1256,7 +1256,7 @@ fn assuranceWord(comptime names: []const []const u8, value: u32) []const u8 {
 const assurance_phases = [_][]const u8{ "idle", "quality", "challenge", "estimating", "done" };
 const assurance_challenges = [_][]const u8{ "none", "blink", "turn_left", "turn_right", "smile", "nod" };
 const assurance_outcomes = [_][]const u8{ "inconclusive", "pass", "fail" };
-const assurance_reasons = [_][]const u8{ "none", "challenges_met", "still_picture", "timed_out", "spoof_score", "face_lost", "not_asked" };
+const assurance_reasons = [_][]const u8{ "none", "challenges_met", "still_picture", "timed_out", "spoof_score", "face_lost", "not_asked", "subject_changed", "no_passive_evidence", "passive_scores" };
 const assurance_quality_names = [_][]const u8{ "no_face", "many_faces", "too_small", "too_blurry", "too_dark", "too_bright", "turned_away" };
 
 fn beginAssurance(arena: std.mem.Allocator, live: *Live, arguments: ?std.json.Value, w: *std.Io.Writer) !bool {
@@ -1303,6 +1303,13 @@ fn beginAssurance(arena: std.mem.Allocator, live: *Live, arguments: ?std.json.Va
         }
     }
     if (intArg(arguments, "window")) |n| config.window = @intCast(std.math.clamp(n, 1, 32));
+    // Strict is what a host acting on the answer asks for: the passive model's
+    // own readings, enough of them, and enough age readings behind a threshold.
+    if (boolArg(arguments, "strict") orelse false) {
+        config.require_passive = 1;
+        config.min_live_scores = 3;
+        config.min_estimates = 2;
+    }
     const status = abi.goss_session_assurance_begin(session, &config);
     if (status != .ok) {
         try w.print("assurance refused: {s}", .{@tagName(status)});
@@ -1377,7 +1384,12 @@ fn readAssurance(live: *Live, w: *std.Io.Writer) !bool {
     } else {
         try w.writeAll("\"estimate_years\":null,");
     }
-    try w.print("\"margin_years\":{d:.1},\"liveness\":\"{s}\",\"reason\":\"{s}\",\"frames\":{d},\"estimates\":{d}}}", .{ result.margin_years, assuranceWord(&assurance_outcomes, result.liveness), assuranceWord(&assurance_reasons, result.reason), result.frames, result.estimate_count });
+    try w.print("\"margin_years\":{d:.1},\"liveness\":\"{s}\",\"reason\":\"{s}\",\"frames\":{d},\"estimates\":{d},\"live_scores\":{d},\"live_low\":{d},\"final\":{s},\"probabilities\":[", .{ result.margin_years, assuranceWord(&assurance_outcomes, result.liveness), assuranceWord(&assurance_reasons, result.reason), result.frames, result.estimate_count, result.live_scores, result.live_low, if (result.final != 0) "true" else "false" });
+    for (0..@min(result.threshold_count, result.probabilities.len)) |i| {
+        if (i > 0) try w.writeAll(",");
+        try w.print("{d:.3}", .{result.probabilities[i]});
+    }
+    try w.print("],\"age_model\":\"{x:0>16}\",\"liveness_model\":\"{x:0>16}\"}}", .{ result.age_model_digest, result.live_model_digest });
     return false;
 }
 

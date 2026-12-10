@@ -36,16 +36,49 @@ A face that never moves across the still window is a picture, whatever the
 model thinks of it, and liveness fails with that reason. A face that leaves
 for a whole budget fails as lost.
 
-## Thresholds and the margin
+## Thresholds, probabilities and the margin
 
-Each threshold is an age in years. The outcome is pass when the estimate minus
-the margin clears it, fail when the estimate plus the margin falls short, and
-inconclusive between. The margin is the host's, or when the host gives none,
-the attached model's own stated error, and never less than a year. An estimate
-is a measurement with an error bar, and the outcome says so rather than
-rounding it to a verdict.
+Each threshold is an age in years, and each is decided on its own.
 
-A run with no estimate yet answers inconclusive on every threshold.
+A model that reports a distribution over age bands is answered as a
+probability: the bands are integrated against the threshold, with an even
+spread inside each band and its edges taken as the midpoints between the
+centres the binding names, and the run reports how likely the person is to be
+at least that age. The outcome is pass above the run's confidence, fail below
+one minus it, and inconclusive between. This is what lets a threshold be
+decided when a single number plus an error bar could not: a distribution whose
+whole mass sits above eighteen clears eighteen, however coarse the model's
+average error.
+
+A model that reports only a number falls back to the margin: pass when the
+estimate minus the margin clears the threshold, fail when the estimate plus the
+margin falls short, inconclusive between. The margin is the host's, or when the
+host gives none, the model's own stated error, and never less than a year.
+
+A run with no reading yet answers inconclusive on every threshold, as does one
+whose evidence falls short of what it was told to require.
+
+## Strict evidence
+
+A host that will act on the answer says what the answer must rest on:
+
+- `require_passive` means liveness cannot pass on challenges alone. A run whose
+  passive model produced fewer than `min_live_scores` readings ends
+  inconclusive, with the reason naming the absent evidence rather than a spoof.
+- `min_estimates` is the fewest age readings a threshold may be decided on.
+- `max_frames` bounds the whole run, not only each challenge, so a person who
+  never clears the quality gate gets an answer rather than an open session.
+- The result carries `final`, which is set only once the run is over. A
+  decision rests on a final result; one read while the run is still gathering
+  is a progress report.
+
+Two more rules hold whatever the configuration. Half the passive readings
+calling it a spoof is a refusal, not a pass. And a face that jumps further than
+`subject_jump` of its own width between frames is a different face: the run
+fails with that reason rather than finishing on evidence from two people.
+
+Attaching a model to a run that has already read frames forgets every reading
+taken so far. Evidence from two different nets is not one body of evidence.
 
 ## Liveness
 
@@ -81,8 +114,10 @@ the face. The age model's stated error is coarse, which is what the margin is
 for; a host with a better model attaches that instead and the rest of the run
 is unchanged.
 
-A model's bytes are digested at attach, and the digest is in the result, so a
-record of a decision can say which model made it without keeping the model.
+A model's bytes are digested with SHA-256 at attach. The result carries the
+first eight bytes of each digest, and `goss_session_assurance_model_digest`
+reads the whole of it, so a record of a decision names what produced it against
+the same digest the model lock pins, without keeping the model.
 
 ## What is kept
 

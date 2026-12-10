@@ -1722,6 +1722,33 @@ export fn Java_com_gosslens_Gosslens_nativeAssuranceAgeBinding(env: *JniEnv, cls
     return @backingInt(abi.goss_assurance_age_binding(out));
 }
 
+export fn Java_com_gosslens_Gosslens_nativeAssuranceModelDigest(env: *JniEnv, cls: jobject, session: i64, kind: i32, out_buffer: jobject) i32 {
+    _ = cls;
+    const bytes = getDirectBufferAddress(env, out_buffer) orelse return @backingInt(abi.Status.invalid_argument);
+    const out: *[32]u8 = @ptrCast(bytes);
+    return @backingInt(abi.goss_session_assurance_model_digest(sessionFromHandle(session), @intCast(@max(kind, 0)), out));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeAbiStructCount(env: *JniEnv, cls: jobject) i32 {
+    _ = env;
+    _ = cls;
+    return @intCast(abi.goss_abi_struct_count());
+}
+
+export fn Java_com_gosslens_Gosslens_nativeAbiStructBytes(env: *JniEnv, cls: jobject, index: i32) i32 {
+    _ = env;
+    _ = cls;
+    return @intCast(abi.goss_abi_struct_bytes(@intCast(@max(index, 0))));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeAbiStructName(env: *JniEnv, cls: jobject, index: i32, out_buffer: jobject, capacity: i32) i32 {
+    _ = cls;
+    const bytes = getDirectBufferAddress(env, out_buffer) orelse return 0;
+    var len: usize = 0;
+    if (abi.goss_abi_struct_name(@intCast(@max(index, 0)), bytes, @intCast(@max(capacity, 0)), &len) != .ok) return 0;
+    return @intCast(@min(len, std.math.maxInt(i32)));
+}
+
 export fn Java_com_gosslens_Gosslens_nativeAssuranceLivenessBinding(env: *JniEnv, cls: jobject, out_buffer: jobject) i32 {
     _ = cls;
     const bytes = getDirectBufferAddress(env, out_buffer) orelse return @backingInt(abi.Status.invalid_argument);

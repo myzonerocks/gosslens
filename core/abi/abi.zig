@@ -218,6 +218,18 @@ pub const AssuranceConfig = extern struct {
     spoof_floor: f32 = 0.5,
     /// Tracked frames between the ones the models read; zero takes four.
     infer_every: u32 = 0,
+    /// Nonzero requires a passive model's readings: liveness cannot pass on
+    /// challenges alone, and too few readings leave the run inconclusive.
+    require_passive: u32 = 0,
+    /// The fewest passive readings and age estimates a decision may rest on.
+    min_live_scores: u32 = 0,
+    min_estimates: u32 = 0,
+    /// The whole run's frame budget, zero for none.
+    max_frames: u32 = 0,
+    /// How sure a banded estimate must be before it decides a threshold.
+    confidence: f32 = 0.9,
+    /// How far the face may move between frames, as a fraction of its own side.
+    subject_jump: f32 = 0.5,
 };
 
 /// How an attached model's output is read: `count` entries from `index` of
@@ -276,14 +288,46 @@ pub const AssuranceResult = extern struct {
     frames: u32 = 0,
     face_frames: u32 = 0,
     estimate_count: u32 = 0,
+    /// The first eight bytes of each model's SHA-256, the whole of which
+    /// goss_session_assurance_model_digest reads.
     age_model_digest: u64 = 0,
     live_model_digest: u64 = 0,
     /// How many passive scores landed, and how many read as a spoof.
     live_scores: u32 = 0,
     live_low: u32 = 0,
+    /// Nonzero once the run is over: a decision rests on a final result, never
+    /// on one read while the run was still gathering.
+    final: u32 = 0,
+    /// How likely the person is at least each threshold's age, from a banded
+    /// model's own distribution; zero where the model reports no bands.
+    probabilities: [perception_mod.assurance.max_thresholds]f32 = @splat(0),
 };
 
 pub const abi_surface_types = .{ FrameDesc, Landmarks, EngineConfig, SessionConfig, RendererDesc, FramePlanes, FaceResult, HandResult, PoseResult, PetResult, PetFaceResult, ObjectResult, LensSignals, CameraControls, RecordingPolicy, CaptureUiIntent, CaptionSegment, CaptureGuidance, NodeReport, EngineReport, SessionReport, AnnotationDesc, CaptureConfig, ClipInfo, EgressConfig, EgressDecision, Event, Footprint, MediaCapabilities, Occupant, Placement, RecordingConfig, RecordingReport, ScreenSurface, SharedLandmark, TextEntry, WorldAnchor, WorldLight, WorldPlane, WorldState, TrackingFilter, BeatGrid, Vibe, EditShot, EditTemplate, AutoCutItem, AutoCutSound, AutoCutCut, AutoCutPlan, AutoCutModel, AssuranceConfig, AssuranceModel, AssuranceState, AssuranceResult };
+
+/// What each surface struct is called in the frozen header. An SDK compiles
+/// against that spelling, so the runtime layout op and the baseline dump read
+/// one list rather than two that can drift.
+pub const abi_surface_type_names = [abi_surface_types.len][]const u8{
+    "goss_frame_desc",      "goss_landmarks",          "goss_engine_config",
+    "goss_session_config",  "goss_renderer_desc",      "goss_frame_planes",
+    "goss_face_result",     "goss_hand_result",        "goss_pose_result",
+    "goss_pet_result",      "goss_pet_face_result",    "goss_object_result",
+    "goss_lens_signals",    "goss_camera_controls",    "goss_recording_policy",
+    "goss_capture_ui",      "goss_caption_segment",    "goss_capture_guidance",
+    "goss_node_report",     "goss_engine_report",      "goss_session_report",
+    "goss_annotation",      "goss_capture_config",     "goss_clip_info",
+    "goss_egress_config",   "goss_egress_decision",    "goss_event",
+    "goss_footprint",       "goss_media_capabilities", "goss_occupant",
+    "goss_placement",       "goss_recording_config",   "goss_recording_report",
+    "goss_screen_surface",  "goss_shared_landmark",    "goss_text_entry",
+    "goss_world_anchor",    "goss_world_light",        "goss_world_plane",
+    "goss_world_state",     "goss_tracking_filter",    "goss_beat_grid",
+    "goss_vibe",            "goss_shot",               "goss_edit_template",
+    "goss_autocut_item",    "goss_autocut_sound",      "goss_autocut_cut",
+    "goss_autocut_plan",    "goss_autocut_model",      "goss_assurance_config",
+    "goss_assurance_model", "goss_assurance_state",    "goss_assurance_result",
+};
 
 pub const abi_functions = [_][]const u8{
     "uint32_t goss_abi_version(void)",
@@ -565,6 +609,10 @@ pub const abi_functions = [_][]const u8{
     "goss_status goss_session_assurance_end(goss_session *session)",
     "goss_status goss_assurance_age_binding(goss_assurance_model *out_binding)",
     "goss_status goss_assurance_liveness_binding(goss_assurance_model *out_binding)",
+    "goss_status goss_session_assurance_model_digest(goss_session *session, uint32_t kind, uint8_t *out_digest)",
+    "uint32_t goss_abi_struct_count(void)",
+    "uint32_t goss_abi_struct_bytes(uint32_t index)",
+    "goss_status goss_abi_struct_name(uint32_t index, uint8_t *out, size_t capacity, size_t *out_len)",
 };
 
 // The minor advances from the surface, never by hand: a new op lengthens
@@ -9717,7 +9765,7 @@ pub export fn goss_session_perception_snapshot(session: ?*Session, select: u32, 
     const buffer: []u8 = if (out) |p| p[0..capacity] else &.{};
     // Narrowed rather than refused: an agent asking for everything gets what it
     // is entitled to instead of an error it cannot act on.
-    const want: perception.Select = s.scope.narrow(@bitCast(select));
+    const want: perception.Select = s.scope.narrow(perception.Select.fromBits(select));
 
     const now_us = if (s.current) |cur| cur.desc.timestamp_us else 0;
     var w = perception.Writer.init(buffer, now_us);
@@ -10076,7 +10124,7 @@ pub export fn goss_session_egress_configure(session: ?*Session, config: ?*const 
             5 => .depth,
             else => return .invalid_argument,
         },
-        .trigger = @bitCast(c_.trigger),
+        .trigger = perception_mod.egress.Trigger.fromBits(c_.trigger),
         .change_threshold = c_.change_threshold,
         .keyframe_interval_us = c_.keyframe_interval_us,
     };
@@ -11179,10 +11227,12 @@ const AssuranceRun = struct {
     age: ?*ml_infer.MlInfer = null,
     age_binding: AssuranceModel = .{},
     age_digest: u64 = 0,
+    age_sha: [32]u8 = @splat(0),
     age_serial: u32 = 0,
     live: ?*ml_infer.MlInfer = null,
     live_binding: AssuranceModel = .{},
     live_digest: u64 = 0,
+    live_sha: [32]u8 = @splat(0),
     live_serial: u32 = 0,
     last_landmarks: [face.landmark_count * 3]f32 = @splat(0),
     have_last: bool = false,
@@ -11269,7 +11319,7 @@ fn assuranceBindingValid(b: *const AssuranceModel) bool {
 /// Reads an attached model's newest output through its binding: years for an
 /// age model, a live score for a liveness model. Null when the output does not
 /// amount to a number.
-fn assuranceReadModel(worker: *ml_infer.MlInfer, b: *const AssuranceModel) ?f32 {
+fn assuranceReadModel(worker: *ml_infer.MlInfer, b: *const AssuranceModel, out_bands: ?*[assurance_mod.max_bands]f32) ?f32 {
     const tensor: u32 = @intCast(b.tensor);
     const base: u32 = @intCast(b.index);
     const count: usize = @intCast(b.count);
@@ -11302,6 +11352,12 @@ fn assuranceReadModel(worker: *ml_infer.MlInfer, b: *const AssuranceModel) ?f32 
             den += p;
         }
         if (!(den > 0)) return null;
+        // The whole distribution goes out beside the mean: a threshold is
+        // answered from the bands, and the mean is only the fallback.
+        if (out_bands) |bands| {
+            bands.* = @splat(0);
+            for (0..count) |i| bands[i] = @max(values[i], 0) / den;
+        }
         const years = num / den;
         return if (std.math.isFinite(years)) years else null;
     }
@@ -11349,6 +11405,8 @@ fn assuranceGeometry(run: *AssuranceRun, result: *const face.Result, width: u32,
         return;
     }
     const side = @max(max_x - min_x, max_y - min_y);
+    const prev_cx = run.box_cx;
+    const prev_cy = run.box_cy;
     run.box_cx = (min_x + max_x) * 0.5;
     run.box_cy = (min_y + max_y) * 0.5;
     run.box_side = side;
@@ -11382,6 +11440,12 @@ fn assuranceGeometry(run: *AssuranceRun, result: *const face.Result, width: u32,
         }
         const per_point = moved / @as(f32, @floatFromInt(face.landmark_count));
         obs.motion = if (side > 0) per_point / side else 0;
+        // The box's own displacement, which a different face entering the
+        // frame shows as a jump the subject's own movement never does.
+        const jx = run.box_cx - prev_cx;
+        const jy = run.box_cy - prev_cy;
+        const jump = @sqrt(jx * jx + jy * jy);
+        obs.jump = if (side > 0 and std.math.isFinite(jump)) jump / side else 0;
     }
     run.last_landmarks = lm.*;
     run.have_last = true;
@@ -11423,14 +11487,19 @@ fn assuranceReadModels(run: *AssuranceRun, obs: *assurance_mod.Observation) void
         const serial = ml_infer.publishSerial(w);
         if (serial != run.age_serial) {
             run.age_serial = serial;
-            obs.age = assuranceReadModel(w, &run.age_binding);
+            var bands: [assurance_mod.max_bands]f32 = @splat(0);
+            obs.age = assuranceReadModel(w, &run.age_binding, &bands);
+            if (obs.age != null and run.age_binding.mode == 1) {
+                obs.bands = bands;
+                obs.band_count = @intCast(@max(run.age_binding.count, 0));
+            }
         }
     }
     if (run.live) |w| {
         const serial = ml_infer.publishSerial(w);
         if (serial != run.live_serial) {
             run.live_serial = serial;
-            obs.live = assuranceReadModel(w, &run.live_binding);
+            obs.live = assuranceReadModel(w, &run.live_binding, null);
         }
     }
 }
@@ -11512,6 +11581,9 @@ pub export fn goss_session_assurance_begin(session: ?*Session, config: ?*const A
     if (!(c.spoof_floor >= 0 and c.spoof_floor <= 1)) return .invalid_argument;
     if (c.window == 0 or c.challenge_frames == 0 or c.still_frames == 0) return .invalid_argument;
     if (c.challenge_frames > 100_000 or c.still_frames > 100_000 or c.infer_every > 1000) return .invalid_argument;
+    if (c.max_frames > 10_000_000) return .invalid_argument;
+    if (!(c.confidence >= 0.5 and c.confidence <= 1)) return .invalid_argument;
+    if (!(c.subject_jump >= 0 and c.subject_jump <= 10)) return .invalid_argument;
 
     var cfg: assurance_mod.Config = .{
         .threshold_count = c.threshold_count,
@@ -11523,6 +11595,12 @@ pub export fn goss_session_assurance_begin(session: ?*Session, config: ?*const A
         .challenge_frames = c.challenge_frames,
         .still_frames = c.still_frames,
         .spoof_floor = c.spoof_floor,
+        .require_passive = c.require_passive != 0,
+        .min_live_scores = c.min_live_scores,
+        .min_estimates = c.min_estimates,
+        .max_frames = c.max_frames,
+        .confidence = c.confidence,
+        .subject_jump = c.subject_jump,
     };
     for (0..c.threshold_count) |i| cfg.thresholds[i] = c.thresholds[i];
     for (0..c.challenge_count) |i| cfg.challenges[i] = @fromBackingInt(@intCast(c.challenges[i]));
@@ -11556,21 +11634,51 @@ pub export fn goss_session_assurance_attach_model(session: ?*Session, kind: u32,
         .bgr = want.bgr != 0,
     };
     const worker = ml_infer.create(s.engine.gpa, src[0..model_len], .{}, want.threads, norm, null, 0, 0, false) catch return .invalid_argument;
-    const digest = std.hash.Fnv1a_64.hash(src[0..model_len]);
+    // The identity of a model that produced evidence is cryptographic, not a
+    // checksum: the result names the first eight bytes and the digest op reads
+    // the whole of it, against the same SHA-256 the model lock pins.
+    var sha: [32]u8 = undefined;
+    std.crypto.hash.sha2.Sha256.hash(src[0..model_len], &sha, .{});
+    const digest = std.mem.readInt(u64, sha[0..8], .little);
+    // A model arriving over one that already read frames invalidates what it
+    // read: the run starts its evidence again rather than mixing two nets.
+    run.run.forgetEvidence();
     if (kind == 0) {
         if (run.age) |old| ml_infer.destroy(old);
         run.age = worker;
         run.age_binding = want.*;
         run.age_digest = digest;
+        run.age_sha = sha;
         run.age_serial = 0;
         run.run.error_years = want.error_years;
+        if (want.mode == 1) {
+            const count: usize = @intCast(@max(want.count, 0));
+            run.run.setBands(want.bin_centre[0..@min(count, want.bin_centre.len)], 0, 100);
+        } else {
+            run.run.setBands(&.{}, 0, 100);
+        }
     } else {
         if (run.live) |old| ml_infer.destroy(old);
         run.live = worker;
         run.live_binding = want.*;
         run.live_digest = digest;
+        run.live_sha = sha;
         run.live_serial = 0;
     }
+    return .ok;
+}
+
+/// The whole SHA-256 of the model a run is using, kind 0 for the age model and
+/// 1 for the liveness model, so a record of a decision names what produced it
+/// by the same digest the model lock pins. Again when no such model is attached.
+pub export fn goss_session_assurance_model_digest(session: ?*Session, kind: u32, out_digest: ?*[32]u8) Status {
+    const s = session orelse return .invalid_argument;
+    const out = out_digest orelse return .invalid_argument;
+    const run = s.assurance orelse return .invalid_argument;
+    if (kind > 1) return .invalid_argument;
+    const attached = if (kind == 0) run.age != null else run.live != null;
+    if (!attached) return .again;
+    out.* = if (kind == 0) run.age_sha else run.live_sha;
     return .ok;
 }
 
@@ -11613,6 +11721,7 @@ pub export fn goss_session_assurance_result(session: ?*Session, out_result: ?*As
         .live_model_digest = run.live_digest,
         .live_scores = a.live_scores,
         .live_low = a.live_low,
+        .final = if (a.done()) 1 else 0,
     };
     if (a.estimate()) |years| {
         out.has_estimate = 1;
@@ -11621,6 +11730,7 @@ pub export fn goss_session_assurance_result(session: ?*Session, out_result: ?*As
     for (0..a.config.threshold_count) |i| {
         out.thresholds[i] = a.config.thresholds[i];
         out.outcomes[i] = @backingInt(a.outcome(a.config.thresholds[i]));
+        out.probabilities[i] = a.probability(a.config.thresholds[i]) orelse 0;
     }
     return .ok;
 }
@@ -11639,6 +11749,38 @@ pub export fn goss_assurance_age_binding(out_binding: ?*AssuranceModel) Status {
     const out = out_binding orelse return .invalid_argument;
     out.* = assurance_age_binding;
     return .ok;
+}
+
+/// How many structs cross this ABI, which bounds the index the two calls
+/// below take. A caller allocates one of these per op it uses, so a caller
+/// built against an older header can ask the library it loaded what size it
+/// expects rather than passing a buffer the engine writes past.
+pub export fn goss_abi_struct_count() u32 {
+    return abi_surface_types.len;
+}
+
+/// The byte size this build gives struct `index`, zero past the end.
+pub export fn goss_abi_struct_bytes(index: u32) u32 {
+    inline for (abi_surface_types, 0..) |T, i| {
+        if (index == i) return @sizeOf(T);
+    }
+    return 0;
+}
+
+/// The name of struct `index` as the header spells it, so a mismatch names
+/// itself rather than arriving as a number.
+pub export fn goss_abi_struct_name(index: u32, out: ?[*]u8, capacity: usize, out_len: ?*usize) Status {
+    const dst = out orelse return .invalid_argument;
+    const len_out = out_len orelse return .invalid_argument;
+    inline for (abi_surface_type_names, 0..) |name, i| {
+        if (index == i) {
+            len_out.* = name.len;
+            if (capacity < name.len) return .invalid_argument;
+            @memcpy(dst[0..name.len], name);
+            return .ok;
+        }
+    }
+    return .invalid_argument;
 }
 
 /// The binding for the passive liveness model this engine pins.
@@ -12700,7 +12842,7 @@ pub export fn goss_session_memory_save(session: ?*Session, out: ?[*]u8, capacity
 /// for all of them. A hand-written one goes stale the moment a section is added,
 /// which is how the embedding section came to be excluded from every SDK.
 pub export fn goss_perception_select_all() u32 {
-    return @bitCast(perception.Select.all);
+    return perception.Select.all.bits();
 }
 
 /// Writes the memory sealed under a host key. An index of embeddings records what

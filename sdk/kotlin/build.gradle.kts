@@ -7,6 +7,13 @@ plugins {
     id("com.vanniktech.maven.publish") version "0.30.0"
 }
 
+// The same ktlint the hosted lane runs standalone. Without the pin the plugin
+// takes its own default, the two disagree on a rule, and a local check passes
+// while the lane that matters refuses the same file.
+ktlint {
+    version.set("1.8.0")
+}
+
 android {
     namespace = "com.gosslens"
     // The platform the current Android Gradle plugin line compiles against; the AAR's compile floor

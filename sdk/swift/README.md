@@ -25,7 +25,7 @@ For a `Package.swift`, name the oldest version you support and SwiftPM resolves
 forward on its own:
 
 ```swift
-.package(url: "https://github.com/myzonerocks/gosslens", from: "0.14.0")
+.package(url: "https://github.com/myzonerocks/gosslens", from: "0.15.0")
 ```
 
 Two products come with it. `Gosslens` is the Swift SDK every app wants. Add
@@ -573,6 +573,60 @@ node's id, for the app to draw as a live subtitle:
 
 ```swift
 if let line = session.captionText("caption") { subtitleLabel.text = line }
+```
+
+## Automatic editing
+
+The engine measures media and music once, a template says how a cut is paced,
+and the planner returns an ordered cut list on the beat. The same inputs and
+seed always plan the same edit. The template format is
+[docs/EDIT-TEMPLATE-FORMAT.md](../../docs/EDIT-TEMPLATE-FORMAT.md).
+
+```swift
+let edit = try engine.openAutoCut()
+defer { edit.close() }
+for photo in photos { _ = try edit.addPhoto(rgba: photo.rgba, width: photo.width, height: photo.height) }
+let track = try edit.addSound(id: 1, samples: samples, sampleRate: 44_100, channels: 1)
+let plan = try edit.plan(templateId: "goss.template.punch", soundIndex: track)
+for cut in try edit.cuts(of: plan) { print(cut.item, cut.start_us, cut.end_us) }
+
+// A model of your own sharpens what the engine measured: the score, the focus
+// point, the feel. Or write the plan as a lens the engine draws itself.
+try edit.attachModel(modelBytes, binding: GossAutoCut.modelBinding(threads: 2))
+let lensJson = try edit.lens(sourcePrefix: "item")
+```
+
+## Age assurance
+
+A run over the tracked face: a quality gate, challenges the person answers with
+a blink or a turn, a still-picture rule, an age estimate through a model, and
+pass, inconclusive or fail per age threshold with the model's error as the
+margin. Nothing about the face is kept past the run; the whole capability is
+described in [docs/AGE-ASSURANCE.md](../../docs/AGE-ASSURANCE.md), and what a
+host does with the answer is the host's policy.
+
+A host that will act on the answer says what it must rest on: `requirePassive`
+with a minimum number of readings, a minimum number of age estimates, and a
+budget for the whole run. The result carries `final`, set only once the run is
+over, and a probability per threshold when the model reports age bands.
+
+```swift
+try session.enableFaceTracking(taskBundle: faceBundle, threads: 2)
+try session.beginAssurance(GossAssuranceConfig(thresholds: [16, 18], challenges: [.blink, .turnLeft], requirePassive: true, minLiveScores: 3, minEstimates: 2))
+if let binding = GossAssuranceModel.ageBinding() {
+    try session.attachAssuranceModel(.age, model: ageModelBytes, binding: binding)
+}
+if let binding = GossAssuranceModel.livenessBinding() {
+    try session.attachAssuranceModel(.liveness, model: livenessModelBytes, binding: binding)
+}
+// Every tracked frame feeds the run; prompt from its state until it is done.
+if let state = session.assuranceState(), state.currentPhase == .challenge {
+    prompt(state.currentChallenge)
+}
+if let result = session.assuranceResult(), result.isFinal {
+    print(result.outcomeList, result.probabilityList, result.livenessOutcome, result.livenessReason)
+}
+session.endAssurance()
 ```
 
 ## Method names

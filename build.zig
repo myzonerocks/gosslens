@@ -29,6 +29,15 @@ pub fn build(b: *std.Build) void {
         .optimize = optimize,
     });
 
+    // The spellings that differ between the pinned compiler and the
+    // development one the shadow lane builds with, created once because two
+    // modules over one file is an error.
+    const zig_compat_module = b.createModule(.{
+        .root_source_file = b.path("tools/zig_compat.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+
     const gate_exe = b.addExecutable(.{
         .name = "gate",
         .root_module = gate_module,
@@ -47,6 +56,7 @@ pub fn build(b: *std.Build) void {
         .root_source_file = b.path("tools/api_check.zig"),
         .target = target,
         .optimize = optimize,
+        .imports = &.{.{ .name = "compat", .module = zig_compat_module }},
     });
     const api_check_exe = b.addExecutable(.{
         .name = "api-check",
@@ -445,6 +455,7 @@ pub fn build(b: *std.Build) void {
             .{ .name = "manifest", .module = lens_manifest_module },
             .{ .name = "trigger", .module = lens_trigger_module },
             .{ .name = "material", .module = material_module },
+            .{ .name = "compat", .module = zig_compat_module },
         },
     });
     const lens_validator_exe = b.addExecutable(.{
@@ -463,6 +474,7 @@ pub fn build(b: *std.Build) void {
     });
     cli_module.addImport("validator", lens_validator_module);
     cli_module.addImport("manifest", lens_manifest_module);
+    cli_module.addImport("compat", zig_compat_module);
     const cli_exe = b.addExecutable(.{
         .name = "gosslens",
         .root_module = cli_module,
@@ -902,6 +914,7 @@ pub fn build(b: *std.Build) void {
         .imports = &.{
             .{ .name = "manifest", .module = lens_manifest_module },
             .{ .name = "trigger", .module = lens_trigger_module },
+            .{ .name = "compat", .module = zig_compat_module },
         },
     });
     const lens_test_options = b.addOptions();

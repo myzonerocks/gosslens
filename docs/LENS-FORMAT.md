@@ -50,12 +50,13 @@ writes it, and the renderer reads it. Nothing else about a running lens changes.
 `nodes` is the effect graph. Every node has a `type` and an `id`, and each type
 adds its own fields. The types group into a few families:
 
-- **Content**: a glTF model (`model.gltf`), a 2D sprite (`sprite.2d`), 2D text
-  (`text.2d`, in the built-in font or any TrueType font the bundle ships), a
-  vector shape (`shape.2d`, a path of lines and curves filled and stroked), a
-  video texture (`video.texture`), an audio meter (`meter.2d`, spectrum bars, a
-  waveform or a level bar painted from the submitted audio) - the things a lens
-  draws.
+- **Content**: a glTF model (`model.gltf`), a 2D sprite (`sprite.2d`, from a
+  bundled image or from a host source by name, drawn through a `crop` whose
+  edges parameters can move), 2D text (`text.2d`, in the built-in font or any
+  TrueType font the bundle ships), a vector shape (`shape.2d`, a path of lines
+  and curves filled and stroked), a video texture (`video.texture`), an audio
+  meter (`meter.2d`, spectrum bars, a waveform or a level bar painted from the
+  submitted audio) - the things a lens draws.
 - **Image passes**: colour, blur, bloom, grade, relight, stylize, inpaint, and
   the rest of the `*.pass` family - full-frame effects composited in order.
 - **Model slots**: `ml.infer` and the ONNX/TFLite variants - a bring-your-own
@@ -67,7 +68,8 @@ adds its own fields. The types group into a few families:
   trained. `input_range` takes `unit` for zero to one, the default, `symmetric` for
   minus one to one, and `byte` for zero to two hundred and fifty five, which is what
   a detector exported from TensorFlow with a float placeholder wants: give one of
-  those the wrong range and it runs, finds nothing, and reads as working. A `detect`
+  those the wrong range and it runs, finds nothing, and reads as working; `input_bgr`
+  hands the planes over blue first for a net exported from a Caffe-style toolchain. A `detect`
   block names which tensors hold the boxes, scores, classes and count, and the engine
   then reads what is in frame into the record's `detections` section and publishes a
   detection arriving, leaving, or changing what it is.
