@@ -1372,12 +1372,31 @@ object Gosslens {
 
     internal external fun nativeSafetyExplicitBinding(outBuffer: ByteBuffer): Int
 
+    internal external fun nativeSafetyRecommendedBinding(kind: Int, outBuffer: ByteBuffer): Int
+
+    internal external fun nativeSafetyRecommendedCount(): Int
+
+    /** How many recommended classifiers this build knows. */
+    fun safetyRecommendedCount(): Int = nativeSafetyRecommendedCount()
+
+    /** The binding for one of the classifiers this engine recommends. The
+     * weights stay the caller's to fetch and licence. */
+    fun safetyRecommendedBinding(kind: Int): GossSafetyModel? {
+        val b = ByteBuffer.allocateDirect(SAFETY_MODEL_BYTES).order(ByteOrder.nativeOrder())
+        if (nativeSafetyRecommendedBinding(kind, b) != 0) return null
+        return readSafetyModel(b)
+    }
+
     /** The binding for the explicit-imagery classifier this engine recommends.
      * The weights are the caller's to fetch and licence; this is the
      * preparation and the mapping they need. */
     fun safetyExplicitBinding(): GossSafetyModel? {
         val b = ByteBuffer.allocateDirect(SAFETY_MODEL_BYTES).order(ByteOrder.nativeOrder())
         if (nativeSafetyExplicitBinding(b) != 0) return null
+        return readSafetyModel(b)
+    }
+
+    private fun readSafetyModel(b: ByteBuffer): GossSafetyModel {
         b.rewind()
         val inputSize = b.int
         val inputRange = b.int

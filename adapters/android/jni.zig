@@ -1799,6 +1799,19 @@ export fn Java_com_gosslens_Gosslens_nativeSafetyExplicitBinding(env: *JniEnv, c
 }
 
 /// Writes the tensor count then the named tensor's length into the buffer.
+export fn Java_com_gosslens_Gosslens_nativeSafetyRecommendedBinding(env: *JniEnv, cls: jobject, kind: i32, out_buffer: jobject) i32 {
+    _ = cls;
+    const bytes = getDirectBufferAddress(env, out_buffer) orelse return @backingInt(abi.Status.invalid_argument);
+    const out: *abi.SafetyModel = @ptrCast(@alignCast(bytes));
+    return @backingInt(abi.goss_safety_recommended_binding(@intCast(@max(kind, 0)), out));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeSafetyRecommendedCount(env: *JniEnv, cls: jobject) i32 {
+    _ = env;
+    _ = cls;
+    return @intCast(abi.goss_safety_recommended_count());
+}
+
 export fn Java_com_gosslens_Gosslens_nativeSafetyOutputs(env: *JniEnv, cls: jobject, session: i64, out_buffer: jobject) i32 {
     _ = cls;
     const bytes = getDirectBufferAddress(env, out_buffer) orelse return @backingInt(abi.Status.invalid_argument);

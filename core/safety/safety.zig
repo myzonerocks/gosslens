@@ -8,6 +8,8 @@ pub const evidence = @import("evidence.zig");
 pub const visual = @import("visual.zig");
 pub const match = @import("match.zig");
 pub const redact = @import("redact.zig");
+pub const quality = @import("quality.zig");
+pub const prompts = @import("prompts.zig");
 
 pub const version = taxonomy.version;
 pub const Category = taxonomy.Category;
@@ -28,4 +30,6 @@ test {
     _ = visual;
     _ = match;
     _ = redact;
+    _ = quality;
+    _ = prompts;
 }

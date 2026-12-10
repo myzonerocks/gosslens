@@ -33,7 +33,7 @@ extern "C" {
 #endif
 
 #define GOSS_ABI_MAJOR 0u
-#define GOSS_ABI_MINOR 458u
+#define GOSS_ABI_MINOR 460u
 #define GOSS_ABI_VERSION ((GOSS_ABI_MAJOR << 16) | GOSS_ABI_MINOR)
 
 /* Any-thread. Compare the high 16 bits against GOSS_ABI_MAJOR. */
@@ -1353,6 +1353,21 @@ typedef struct goss_safety_model {
     float crop;
     uint32_t category[GOSS_SAFETY_MAX_OUTPUTS];
 } goss_safety_model;
+
+/* Which recommended classifier a binding is for. The weights stay the host's
+ * to fetch and licence, which is what makes a recommendation not a dependency. */
+#define GOSS_SAFETY_NET_EXPLICIT 0u
+#define GOSS_SAFETY_NET_FIRE 1u
+#define GOSS_SAFETY_NET_VIOLENCE 2u
+#define GOSS_SAFETY_NET_SYNTHETIC 3u
+#define GOSS_SAFETY_NET_SELF_HARM 4u
+
+/* The binding for one of the classifiers this engine recommends, each being
+ * the preparation and the label mapping that model's own config declares, so a
+ * host wires a net by asking rather than copying numbers from a document that
+ * goes stale. goss_safety_recommended_count bounds the kind. */
+goss_status goss_safety_recommended_binding(uint32_t kind, goss_safety_model *out_binding);
+uint32_t goss_safety_recommended_count(void);
 
 /* The binding for the explicit-imagery classifier this engine recommends: a
  * vision transformer over a square crop under a symmetric range, whose five

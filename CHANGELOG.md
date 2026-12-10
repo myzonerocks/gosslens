@@ -5,6 +5,17 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- An open run says whether the picture is worth reading at all, and it needs no model to do it.
+  Exposure, clipping, focus and how much the picture varies are arithmetic over the frame the
+  run already has, so a frame too dark, too blown, too soft or too flat to be content is
+  reported as unusable rather than handed to a classifier that would report noise with the same
+  confidence it reports a finding. The score is the worst reason rather than the sum, because a
+  frame ruined one way is not ruined twice over.
+- The engine hands out the binding for each classifier it recommends, not only the explicit one:
+  fire and smoke, graphic violence, synthetic and manipulated imagery, and self-harm imagery,
+  each being the preparation and label mapping that model's own config declares. A host walks
+  them by count rather than pinning a number that later changes under it, and the weights stay
+  the host's to fetch and licence, which is what makes a recommendation not a dependency.
 - A release publishes the SHA-256 of every asset beside them, so a consumer that pins an
   artefact by digest rather than by tag reads the digest from the release instead of computing
   it from whatever it happened to download.

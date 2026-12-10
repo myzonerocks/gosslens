@@ -4710,20 +4710,39 @@ export class GossSession {
     this.mod.ccall("goss_session_safety_end", "number", ["number"], [this.handle]);
   }
 
+  /// How many recommended classifiers this build knows.
+  safetyRecommendedCount(): number {
+    return this.mod.ccall("goss_safety_recommended_count", "number", [], []) as number;
+  }
+
+  /// The binding for one of the classifiers this engine recommends. The
+  /// weights stay the caller's to fetch and licence.
+  safetyRecommendedBinding(kind: number): GossSafetyModel | null {
+    const ptr = this.allocScratch(GOSS_SAFETY_MODEL_BYTES);
+    const status = this.mod.ccall("goss_safety_recommended_binding", "number", ["number", "number"], [kind, ptr]) as number;
+    const out = status === 0 ? this.readSafetyModel(ptr) : null;
+    this.freeScratch(ptr, GOSS_SAFETY_MODEL_BYTES);
+    return out;
+  }
+
   /// The binding for the explicit-imagery classifier this engine recommends.
   /// The weights are the caller's to fetch and licence; this is the
   /// preparation and the mapping they need.
   safetyExplicitBinding(): GossSafetyModel | null {
     const ptr = this.allocScratch(GOSS_SAFETY_MODEL_BYTES);
     const status = this.mod.ccall("goss_safety_explicit_binding", "number", ["number"], [ptr]) as number;
-    if (status !== 0) {
-      this.freeScratch(ptr, GOSS_SAFETY_MODEL_BYTES);
-      return null;
-    }
+    const out = status === 0 ? this.readSafetyModel(ptr) : null;
+    this.freeScratch(ptr, GOSS_SAFETY_MODEL_BYTES);
+    return out;
+  }
+
+  /// One binding read out of wasm memory, shared by every op that hands one
+  /// out so a field offset lives in one place.
+  private readSafetyModel(ptr: number): GossSafetyModel {
     const v = new DataView(this.mod.HEAPU8.buffer, ptr, GOSS_SAFETY_MODEL_BYTES);
     const category: number[] = [];
     for (let i = 0; i < GOSS_SAFETY_MAX_OUTPUTS; i += 1) category.push(v.getUint32(68 + i * 4, true));
-    const out: GossSafetyModel = {
+    return {
       inputSize: v.getUint32(0, true),
       inputRange: v.getUint32(4, true),
       inputMean: [v.getFloat32(8, true), v.getFloat32(12, true), v.getFloat32(16, true)],
@@ -4739,8 +4758,6 @@ export class GossSession {
       crop: v.getFloat32(64, true),
       category,
     };
-    this.freeScratch(ptr, GOSS_SAFETY_MODEL_BYTES);
-    return out;
   }
 
 

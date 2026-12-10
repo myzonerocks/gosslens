@@ -108,6 +108,17 @@ public extension Gosslens {
 
     static var safetyTaxonomyVersion: UInt32 { goss_safety_taxonomy_version() }
 
+    /// Any-thread. How many recommended classifiers this build knows.
+    static var safetyRecommendedCount: UInt32 { goss_safety_recommended_count() }
+
+    /// Any-thread. The binding for one of the classifiers this engine
+    /// recommends. The weights stay the caller's to fetch and licence.
+    static func safetyRecommendedBinding(_ kind: UInt32) -> GossSafetyModel? {
+        var out = GossSafetyModel()
+        guard goss_safety_recommended_binding(kind, &out) == GOSS_OK else { return nil }
+        return out
+    }
+
     /// Any-thread. The binding for the explicit-imagery classifier this engine
     /// recommends. The weights are the caller's to fetch and licence; this is
     /// the preparation and the mapping they need.

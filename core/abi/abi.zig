@@ -710,6 +710,8 @@ pub const abi_functions = [_][]const u8{
     "goss_status goss_session_safety_progress(goss_session *session, uint32_t *out_frames, uint32_t *out_answers)",
     "goss_status goss_session_safety_outputs(goss_session *session, uint32_t *out_tensors, size_t *out_len)",
     "goss_status goss_safety_explicit_binding(goss_safety_model *out_binding)",
+    "goss_status goss_safety_recommended_binding(uint32_t kind, goss_safety_model *out_binding)",
+    "uint32_t goss_safety_recommended_count(void)",
     "uint32_t goss_safety_redact(goss_engine *engine, uint8_t *pixels, uint32_t width, uint32_t height, uint32_t stride, const goss_safety_redaction *regions, uint32_t count)",
     "goss_status goss_safety_hash_text(const uint8_t *text, size_t len, uint64_t *out_hash)",
     "goss_status goss_safety_hash_audio(const float *samples, size_t frame_count, uint64_t *out_hash)",
@@ -11894,6 +11896,84 @@ const safety_explicit_binding = blk: {
     break :blk b;
 };
 
+/// The bindings for the classifiers this engine recommends. Each is the
+/// preparation and the label mapping its own model card and config declare,
+/// read at the source, so a host wires a net by asking rather than copying
+/// numbers out of a document that goes stale.
+fn visionBinding(outputs: u32, map: u32) SafetyModel {
+    return .{
+        .input_size = 224,
+        .input_range = 1,
+        .input_mean = .{ 0, 0, 0 },
+        .input_std = .{ 1, 1, 1 },
+        .bgr = 0,
+        .threads = 2,
+        .tensor = 0,
+        .index = 0,
+        .outputs = outputs,
+        .map = map,
+        .calibration = 0,
+        .infer_every = 3,
+        .crop = 1,
+        .category = @splat(0),
+    };
+}
+
+/// Fire, Normal, Smoke in that order, so the middle output is the absence.
+const safety_fire_binding = blk: {
+    var b = visionBinding(3, 2);
+    b.category[0] = 50;
+    b.category[2] = 51;
+    break :blk b;
+};
+
+/// A two-class violence net. Its label order is the one thing a name cannot
+/// tell, so the mapping is declared and a host that attaches different weights
+/// declares its own rather than inheriting this.
+const safety_violence_binding = blk: {
+    var b = visionBinding(2, 2);
+    b.category[1] = 10;
+    break :blk b;
+};
+
+/// Real, Fake in that order, so the first output is the declared absence.
+const safety_synthetic_binding = blk: {
+    var b = visionBinding(2, 2);
+    b.category[1] = 60;
+    break :blk b;
+};
+
+/// A two-class self-harm net, kept apart from violence because the response
+/// differs: one is content to act on, the other is a person who may need help.
+const safety_self_harm_binding = blk: {
+    var b = visionBinding(2, 2);
+    b.category[1] = 20;
+    break :blk b;
+};
+
+/// The binding for one of the classifiers this engine recommends, by kind:
+/// 0 explicit imagery, 1 fire and smoke, 2 graphic violence, 3 synthetic and
+/// manipulated, 4 self-harm imagery. The weights stay the host's to fetch and
+/// licence, which is what makes a recommendation not a dependency.
+pub export fn goss_safety_recommended_binding(kind: u32, out_binding: ?*SafetyModel) Status {
+    const out = out_binding orelse return .invalid_argument;
+    out.* = switch (kind) {
+        0 => safety_explicit_binding,
+        1 => safety_fire_binding,
+        2 => safety_violence_binding,
+        3 => safety_synthetic_binding,
+        4 => safety_self_harm_binding,
+        else => return .invalid_argument,
+    };
+    return .ok;
+}
+
+/// How many recommended bindings this build knows, so a host walks them rather
+/// than pinning a number that later changes under it.
+pub export fn goss_safety_recommended_count() u32 {
+    return 5;
+}
+
 /// The binding above, so a host wires the classifier by asking rather than by
 /// copying numbers out of a document that goes stale.
 pub export fn goss_safety_explicit_binding(out_binding: ?*SafetyModel) Status {
@@ -11963,6 +12043,10 @@ const SafetyRun = struct {
     held: safety.Analysis = .{},
     answers: u32 = 0,
     unreadable: u32 = 0,
+    /// Whether the picture itself is worth reading, measured from the frame
+    /// the run already has rather than asked of a model.
+    judge_quality: bool = true,
+    quality_limits: safety.quality.Limits = .{},
     /// References the host registered, bounded because a set a caller grows
     /// without end makes the engine allocate on its behalf.
     refs: [max_safety_references]safety.match.Reference = @splat(.{ .id = 0, .hash = 0 }),
@@ -12058,11 +12142,19 @@ fn safetyClassify(run: *SafetyRun, d: *const FrameDesc, conversion: math.color.C
 /// matching would have stayed present for ever.
 fn safetyObserve(s: *Session, d: *const FrameDesc, conversion: math.color.Conversion, y_plane: [*]const u8, y_stride: u32, uv_plane: [*]const u8, uv_stride: u32) void {
     const run = s.safety orelse return;
-    if (run.model == null and run.ref_count == 0) return;
+    if (run.model == null and run.ref_count == 0 and !run.judge_quality) return;
     safetyClassify(run, d, conversion, y_plane, y_stride, uv_plane, uv_stride);
     var analysis: safety.Analysis = .{};
     for (run.held.items()) |o| analysis.add(o);
     if (safetyMatch(run, d, y_plane, y_stride)) |o| analysis.add(o);
+    if (run.judge_quality) {
+        var reading: safety.quality.Reading = .{};
+        var cells: [safety.quality.grid * safety.quality.grid]u8 = undefined;
+        const len = @as(usize, y_stride) * d.height;
+        if (safety.quality.read(y_plane[0..len], d.width, d.height, y_stride, &reading, &cells)) {
+            if (safety.quality.observe(reading, run.quality_limits, d.timestamp_us, d.timestamp_us)) |o| analysis.add(o);
+        }
+    }
     run.last = analysis;
     run.run.step(&run.last);
 }

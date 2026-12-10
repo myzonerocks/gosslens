@@ -143,6 +143,20 @@ resemblance means for a right to publish is the consumer's: the engine reports
 that two pictures look alike and how closely, and never that one is a copy of
 the other or that anybody owns either.
 
+## Whether the picture is worth reading
+
+This needs no model. Exposure, clipping, focus and how much the picture varies
+at all are arithmetic over the frame the run already has, and a classifier
+asked about a picture nobody can see reports noise with the same confidence it
+reports a finding. An open run measures every frame it reads and reports
+`quality.unusable` when the picture is too dark, too blown, too soft, or too
+flat to be content.
+
+The score is the worst reason rather than the sum of them, because a frame
+ruined one way is not ruined twice over, and the calibration is raw because
+this is a measurement of the recording rather than a probability about its
+subject.
+
 ## Removing a region
 
 Hiding something is drawing, not deciding, so the engine draws it: a caller
