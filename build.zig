@@ -125,6 +125,24 @@ pub fn build(b: *std.Build) void {
         b.step("schema-update", "Rewrite the snapshot schema baseline").dependOn(&update.step);
     }
 
+    {
+        // The declared prompt set, printed from the engine's own declaration.
+        // The exporter that embeds the sentences reads them from here rather
+        // than parsing a source file and drifting from it.
+        const prompt_dump = b.addExecutable(.{
+            .name = "prompt_dump",
+            .root_module = b.createModule(.{
+                .root_source_file = b.path("tools/prompt_dump.zig"),
+                .target = target,
+                .optimize = optimize,
+            }),
+        });
+        prompt_dump.root_module.addImport("safety", safetyModule(b, target, optimize));
+        const print = b.addRunArtifact(prompt_dump);
+        print.setCwd(b.path("."));
+        b.step("prompt-dump", "Print the declared prompt set, one sentence a line").dependOn(&print.step);
+    }
+
     const sdk_check_step = b.step("sdk-check", "Typecheck every SDK where its toolchain exists");
     if (swiftTypecheckCommand(b)) |cmd| {
         sdk_check_step.dependOn(&cmd.step);

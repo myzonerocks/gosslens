@@ -61,7 +61,11 @@ def main():
 
     with torch.no_grad():
         tokens = processor(text=[r[2] for r in rows], return_tensors="pt", padding=True)
-        features = model.get_text_features(**tokens)
+        # The projection written out rather than get_text_features, which
+        # returns a different shape across versions: the text tower, its
+        # pooled output, then the projection into the shared space.
+        pooled = model.text_model(**tokens).pooler_output
+        features = model.text_projection(pooled)
         # Normalised once here, so the runtime comparison is a dot product and
         # not a cosine with a division per category per frame.
         features = features / features.norm(dim=-1, keepdim=True)
@@ -82,12 +86,19 @@ def main():
             self.clip = clip
 
         def forward(self, pixels):
-            features = self.clip.get_image_features(pixel_values=pixels)
+            # The projection written out rather than get_image_features, which
+            # returns a different shape across versions: the vision tower, its
+            # pooled output, then the projection into the shared space.
+            pooled = self.clip.vision_model(pixel_values=pixels).pooler_output
+            features = self.clip.visual_projection(pooled)
             return features / features.norm(dim=-1, keepdim=True)
 
     tower = ImageTower(model).eval()
     example = torch.zeros(1, 3, 224, 224)
     with torch.no_grad():
+        # The legacy path, not the dynamo one: dynamo wrote 201 of 214 weight
+        # tensors as external data with no sidecar beside them, which produced
+        # a 1.4 MB file that looks like a model and holds no weights.
         torch.onnx.export(
             tower,
             example,
@@ -95,7 +106,7 @@ def main():
             input_names=["pixels"],
             output_names=["embedding"],
             opset_version=17,
-            dynamic_axes={"pixels": {0: "batch"}, "embedding": {0: "batch"}},
+            dynamo=False,
         )
     print(f"wrote {args.image_out}")
     mean = processor.image_processor.image_mean

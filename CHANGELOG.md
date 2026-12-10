@@ -5,6 +5,14 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- The prompted rail has weights. The image side of an MIT-licensed image-text model is published
+  and pinned alongside the sentence table built from the engine's own declaration, so the
+  categories no permissively licensed classifier covers are answered rather than left out, and a
+  device runs the tower and a dot product while shipping no tokenizer. The table records the row
+  count of the set it was built from and the engine refuses one built from a different set.
+  Every prompted reading is raw.
+- The step that prints the declared prompt set is wired into the build, which is how the table
+  and the engine are held to the same sentences rather than one drifting from the other.
 - One capability is calibrated, which is the first time anything in this engine has been.
   Fire was scored over a thousand annotated pictures carrying 71 fire positives: at the
   threshold the row records it finds nineteen of every twenty fires and calls one picture in

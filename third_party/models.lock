@@ -236,6 +236,18 @@
             .license = "Apache-2.0",
         },
         .{
+            .name = "clip_image.onnx",
+            .url = "https://github.com/myzonerocks/gosslens/releases/download/models-prompts-1/clip_image.onnx",
+            .sha256 = "2e366f03250c4878ece323bf17e48a277594b91bf66ceb16273192efca72dba9",
+            .license = "MIT",
+        },
+        .{
+            .name = "prompts.bin",
+            .url = "https://github.com/myzonerocks/gosslens/releases/download/models-prompts-1/prompts.bin",
+            .sha256 = "bf3c328f46f8a62b3ac393841e043564e70c0eaba4987f6fbe8928cbe8dfcdfd",
+            .license = "MIT",
+        },
+        .{
             .name = "text_keys.txt",
             .url = "https://huggingface.co/webnn/PP-OCRv4-ONNX/resolve/main/ch_PP-OCR_keys_v1.txt",
             .sha256 = "28b2362ad4ab2dc38769aa72feb535e3a9ddb3fd2a7585a05920e6393b1dc7f7",
