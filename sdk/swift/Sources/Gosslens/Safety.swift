@@ -189,6 +189,15 @@ public extension Gosslens {
         return String(decoding: out[0..<wrote], as: UTF8.self)
     }
 
+    /// Any-thread. The confidence to act on for a chain of two guesses, so a
+    /// caller reads the product rather than multiplying it itself and perhaps
+    /// not. Two nine-tenths steps make an eight-tenths sentence.
+    static func compoundConfidence(heard: Float, translation: Float) -> Float {
+        var out: Float = 0
+        guard goss_safety_compound_confidence(heard, translation, &out) == GOSS_OK else { return 0 }
+        return out
+    }
+
     /// Any-thread. A similarity hash of a text, for matching a copy against
     /// references a caller holds. Nil for a text with almost no words in it.
     /// It finds a copy and a lightly edited copy, never a paraphrase.
@@ -275,6 +284,16 @@ public extension GossSession {
         var length = 0
         guard goss_session_safety_outputs(handle, &tensors, &length) == GOSS_OK else { return nil }
         return (tensors, length)
+    }
+
+    /// How much of the frame moved last time it was read, as tiles out of the
+    /// total, so a caller tells something moving in front of the camera from
+    /// the camera moving.
+    func safetyMotion() -> (tiles: UInt32, total: UInt32)? {
+        var moved: UInt32 = 0
+        var total: UInt32 = 0
+        guard goss_session_safety_motion(handle, &moved, &total) == GOSS_OK else { return nil }
+        return (moved, total)
     }
 
     /// What the cascade did not pay for: inferences skipped because the
@@ -397,6 +416,20 @@ public extension GossSession {
         return text.withUnsafeMutableBufferPointer { body in
             tag.withUnsafeMutableBufferPointer { name in
                 goss_session_safety_submit_transcript(handle, body.baseAddress, body.count, confidence, name.baseAddress, name.count, timestampUs) == GOSS_OK
+            }
+        }
+    }
+
+    /// Feeds a translated transcript. The recogniser's guess and the
+    /// translator's compound, so the confidence acted on is their product and
+    /// a floor of nine tenths turns away a chain of two nine-tenths steps.
+    /// Returns false when the floor turned it away.
+    func submitTranslation(_ translated: String, heardConfidence: Float, translationConfidence: Float, into: String = "", timestampUs: Int64 = 0) -> Bool {
+        var body = Array(translated.utf8)
+        var tag = Array(into.utf8)
+        return body.withUnsafeMutableBufferPointer { text in
+            tag.withUnsafeMutableBufferPointer { name in
+                goss_session_safety_submit_translation(handle, text.baseAddress, text.count, heardConfidence, translationConfidence, name.baseAddress, name.count, timestampUs) == GOSS_OK
             }
         }
     }

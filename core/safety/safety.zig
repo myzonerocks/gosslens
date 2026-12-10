@@ -9,6 +9,7 @@ pub const visual = @import("visual.zig");
 pub const match = @import("match.zig");
 pub const redact = @import("redact.zig");
 pub const quality = @import("quality.zig");
+pub const change = @import("change.zig");
 pub const text = @import("text.zig");
 pub const audio = @import("audio.zig");
 pub const speech = @import("speech.zig");
@@ -35,6 +36,7 @@ test {
     _ = match;
     _ = redact;
     _ = quality;
+    _ = change;
     _ = text;
     _ = audio;
     _ = speech;

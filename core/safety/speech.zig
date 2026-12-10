@@ -50,6 +50,42 @@ pub const Refusal = enum {
     empty,
 };
 
+/// A translated transcript carries two guesses: what a recogniser heard and
+/// what a translator made of it. They compound, so the confidence that matters
+/// is their product, and two nine-tenths steps make an eight-tenths sentence.
+pub const Translated = struct {
+    heard: Transcript = .{},
+    /// How sure the translator is, from zero to one.
+    translation: f32 = 0,
+    /// The language it was translated into. Empty means it did not say, which
+    /// is treated the same as an untagged transcript.
+    into: [max_language]u8 = @splat(0),
+    into_len: usize = 0,
+
+    pub fn target(tx: *const Translated) []const u8 {
+        return tx.into[0..@min(tx.into_len, max_language)];
+    }
+
+    /// The confidence a consumer should act on: the product, because two steps
+    /// each nearly certain are together less certain than either.
+    pub fn compounded(tx: *const Translated) f32 {
+        if (!std.math.isFinite(tx.heard.confidence) or !std.math.isFinite(tx.translation)) return 0;
+        const a = std.math.clamp(tx.heard.confidence, 0, 1);
+        const b = std.math.clamp(tx.translation, 0, 1);
+        return a * b;
+    }
+
+    /// The transcript this translation should be read as: the translated text,
+    /// in the language it was translated into, at the compounded confidence.
+    pub fn asTranscript(tx: *const Translated) Transcript {
+        var out: Transcript = .{ .confidence = tx.compounded() };
+        const have = tx.target();
+        @memcpy(out.language[0..have.len], have);
+        out.language_len = have.len;
+        return out;
+    }
+};
+
 pub fn admits(tr: *const Transcript, said: []const u8, require: Require) Refusal {
     if (said.len == 0) return .empty;
     if (!std.math.isFinite(tr.confidence)) return .unsure;
@@ -176,4 +212,39 @@ test "nothing said is its own refusal, and an unmeasured language is visible" {
     const o = observeUndeclared(5, 9).?;
     try t.expect(o.valid());
     try t.expectEqual(@as(i64, 9), o.end_us);
+}
+
+test "two guesses compound rather than one standing for both" {
+    var tx: Translated = .{ .heard = transcriptOf(0.9, "sw"), .translation = 0.9 };
+    const into = "en";
+    @memcpy(tx.into[0..into.len], into);
+    tx.into_len = into.len;
+    // Nine tenths twice is eight tenths, not nine.
+    try t.expectApproxEqAbs(@as(f32, 0.81), tx.compounded(), 0.0001);
+    const as = tx.asTranscript();
+    try t.expectEqualStrings("en", as.tag());
+    try t.expectApproxEqAbs(@as(f32, 0.81), as.confidence, 0.0001);
+    // And a chain of two near-certainties cannot pass a floor of nine tenths,
+    // which is the point: a translated sentence is a longer guess.
+    try t.expectEqual(Refusal.unsure, admits(&as, "something said", .{ .floor = 0.9 }));
+}
+
+test "a broken number in either half compounds to nothing" {
+    var tx: Translated = .{ .heard = transcriptOf(std.math.nan(f32), "sw"), .translation = 1 };
+    try t.expectEqual(@as(f32, 0), tx.compounded());
+    tx.heard = transcriptOf(1, "sw");
+    tx.translation = std.math.nan(f32);
+    try t.expectEqual(@as(f32, 0), tx.compounded());
+    tx.translation = 7;
+    try t.expectEqual(@as(f32, 1), tx.compounded());
+}
+
+test "a translation into a language nobody measured is refused by the target" {
+    var tx: Translated = .{ .heard = transcriptOf(1, "sw"), .translation = 1 };
+    const into = "fr";
+    @memcpy(tx.into[0..into.len], into);
+    tx.into_len = into.len;
+    const declared = [_][]const u8{"en"};
+    const as = tx.asTranscript();
+    try t.expectEqual(Refusal.undeclared_language, admits(&as, "something said", .{ .floor = 0.5, .declared = &declared }));
 }

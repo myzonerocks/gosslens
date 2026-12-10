@@ -758,6 +758,7 @@ pub const abi_functions = [_][]const u8{
     "goss_status goss_session_safety_model_digest(goss_session *session, uint8_t *out_digest)",
     "goss_status goss_session_safety_progress(goss_session *session, uint32_t *out_frames, uint32_t *out_answers)",
     "goss_status goss_session_safety_skipped(goss_session *session, uint32_t *out_unusable, uint32_t *out_unchanged)",
+    "goss_status goss_session_safety_motion(goss_session *session, uint32_t *out_tiles, uint32_t *out_total)",
     "goss_status goss_session_safety_outputs(goss_session *session, uint32_t *out_tensors, size_t *out_len)",
     "goss_status goss_safety_explicit_binding(goss_safety_model *out_binding)",
     "goss_status goss_safety_recommended_binding(uint32_t kind, goss_safety_model *out_binding)",
@@ -768,6 +769,8 @@ pub const abi_functions = [_][]const u8{
     "goss_status goss_safety_calibrated(uint32_t category, const uint8_t *language, size_t language_len, float *out_recall, float *out_false_positive)",
     "goss_status goss_session_safety_require_transcript(goss_session *session, float floor, const uint8_t *languages, size_t languages_len)",
     "goss_status goss_session_safety_submit_transcript(goss_session *session, const uint8_t *said, size_t len, float confidence, const uint8_t *language, size_t language_len, int64_t timestamp_us)",
+    "goss_status goss_session_safety_submit_translation(goss_session *session, const uint8_t *translated, size_t translated_len, float heard_confidence, float translation_confidence, const uint8_t *into_language, size_t into_language_len, int64_t timestamp_us)",
+    "goss_status goss_safety_compound_confidence(float heard, float translation, float *out_confidence)",
     "goss_status goss_safety_normalise_text(const uint8_t *text, size_t len, uint8_t *out, size_t capacity, size_t *out_len)",
     "goss_status goss_safety_hash_audio(const float *samples, size_t frame_count, uint64_t *out_hash)",
     "uint32_t goss_safety_audio_window(void)",
@@ -12108,6 +12111,9 @@ const SafetyRun = struct {
     last_cells: [safety.quality.grid * safety.quality.grid]u8 = @splat(0),
     have_cells: bool = false,
     change_threshold: f32 = 0.2,
+    /// How many tiles of the frame moved last time it was read. One tile is a
+    /// thing moving in front of the camera; most of them is the camera.
+    changed_tiles: u32 = 0,
     /// Inferences the cascade did not pay for, and why, which is how a host
     /// sees the saving rather than taking it on trust.
     skipped_unusable: u32 = 0,
@@ -12346,6 +12352,14 @@ fn safetyObserve(s: *Session, d: *const FrameDesc, conversion: math.color.Conver
             changed = amount >= run.change_threshold;
             if (run.judge_quality) {
                 if (safety.quality.observeChange(amount, run.change_threshold, d.timestamp_us, d.timestamp_us)) |o| analysis.add(o);
+                // Where it changed, not only that it did. A consumer
+                // inspecting a structure or a shoreline needs the region, and
+                // the tiles come off the grid the exposure reading already
+                // produced, so this costs nothing the frame was not paying.
+                var localised: [safety.change.tiles * safety.change.tiles]safety.change.Tile = undefined;
+                safety.change.tileChange(&run.last_cells, &cells, &localised);
+                if (safety.change.observe(&localised, run.change_threshold, d.timestamp_us, d.timestamp_us)) |o| analysis.add(o);
+                run.changed_tiles = safety.change.spread(&localised, run.change_threshold);
             }
         }
         run.last_cells = cells;
@@ -12696,6 +12710,7 @@ pub export fn goss_session_safety_attach_model(session: ?*Session, model_bytes: 
     run.skipped_unusable = 0;
     run.skipped_unchanged = 0;
     run.have_cells = false;
+    run.changed_tiles = 0;
     run.acted = .{};
     run.run.forget();
     return .ok;
@@ -12843,6 +12858,76 @@ pub export fn goss_session_safety_submit_transcript(session: ?*Session, said: ?[
     return .ok;
 }
 
+/// Feeds a translated transcript: what was heard, how sure the recogniser was,
+/// what the translation says, how sure the translator was, and the language it
+/// was translated into. The two guesses compound, so the confidence acted on
+/// is their product: two nine-tenths steps are an eight-tenths sentence.
+pub export fn goss_session_safety_submit_translation(
+    session: ?*Session,
+    translated: ?[*]const u8,
+    translated_len: usize,
+    heard_confidence: f32,
+    translation_confidence: f32,
+    into_language: ?[*]const u8,
+    into_language_len: usize,
+    timestamp_us: i64,
+) Status {
+    const s = session orelse return .invalid_argument;
+    if (!s.scope.allowsVerb(.classify)) return .out_of_scope;
+    const run = s.safety orelse return .invalid_argument;
+    const src = translated orelse return .invalid_argument;
+    if (translated_len == 0 or translated_len > safety.text.max_text) return .invalid_argument;
+    if (into_language_len > safety.speech.max_language) return .invalid_argument;
+    var chain: safety.speech.Translated = .{
+        .heard = .{ .confidence = heard_confidence },
+        .translation = translation_confidence,
+    };
+    if (into_language) |tag| {
+        if (into_language_len > 0) {
+            @memcpy(chain.into[0..into_language_len], tag[0..into_language_len]);
+            chain.into_len = into_language_len;
+        }
+    }
+    const transcript = chain.asTranscript();
+    var declared: [max_declared_languages][]const u8 = undefined;
+    const count = @min(run.declared_count, max_declared_languages);
+    for (0..count) |i| declared[i] = run.declared_languages[i][0..run.declared_lengths[i]];
+    const raw = src[0..translated_len];
+    const buffer = s.engine.gpa.alloc(u8, translated_len) catch return .out_of_memory;
+    defer s.engine.gpa.free(buffer);
+    const normalised = buffer[0..safety.text.normalise(raw, buffer)];
+    var analysis: safety.Analysis = .{};
+    const verdict = safety.speech.observe(
+        &transcript,
+        raw,
+        normalised,
+        .{ .floor = run.transcript_floor, .declared = declared[0..count] },
+        timestamp_us,
+        timestamp_us,
+        &analysis,
+    );
+    if (verdict != .accepted) {
+        if (verdict == .undeclared_language) {
+            if (safety.speech.observeUndeclared(timestamp_us, timestamp_us)) |o| analysis.add(o);
+            run.last = analysis;
+            run.run.step(&run.last);
+        }
+        return .again;
+    }
+    run.last = analysis;
+    run.run.step(&run.last);
+    return .ok;
+}
+
+/// The confidence a consumer should act on for a chain of two guesses, so a
+/// host sees the product rather than multiplying it itself and perhaps not.
+pub export fn goss_safety_compound_confidence(heard: f32, translation: f32, out_confidence: ?*f32) Status {
+    const dst = out_confidence orelse return .invalid_argument;
+    const chain: safety.speech.Translated = .{ .heard = .{ .confidence = heard }, .translation = translation };
+    dst.* = chain.compounded();
+    return .ok;
+}
+
 /// Reads text with no camera: the shape of a scam, a way to reach a person,
 /// something that looks like a secret. The text is normalised first, because
 /// obfuscated text is how a filter is walked past, and every reading is raw.
@@ -12971,6 +13056,17 @@ pub export fn goss_session_safety_progress(session: ?*Session, out_frames: ?*u32
     const run = s.safety orelse return .invalid_argument;
     if (out_frames) |p| p.* = run.run.analyses;
     if (out_answers) |p| p.* = run.answers;
+    return .ok;
+}
+
+/// How much of the frame moved last time it was read, as a count of tiles out
+/// of the total, so a host can tell something moving in front of the camera
+/// from the camera moving.
+pub export fn goss_session_safety_motion(session: ?*Session, out_tiles: ?*u32, out_total: ?*u32) Status {
+    const s = session orelse return .invalid_argument;
+    const run = s.safety orelse return .invalid_argument;
+    if (out_tiles) |p| p.* = run.changed_tiles;
+    if (out_total) |p| p.* = safety.change.tiles * safety.change.tiles;
     return .ok;
 }
 

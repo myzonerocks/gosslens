@@ -4621,6 +4621,18 @@ export class GossSession {
     return out;
   }
 
+  /// How much of the frame moved last time it was read, as tiles out of the
+  /// total, so a caller tells something moving in front of the camera from the
+  /// camera moving.
+  safetyMotion(): { tiles: number; total: number } | null {
+    const ptr = this.allocScratch(8);
+    const status = this.mod.ccall("goss_session_safety_motion", "number", ["number", "number", "number"], [this.handle, ptr, ptr + 4]) as number;
+    const v = new DataView(this.mod.HEAPU8.buffer, ptr, 8);
+    const out = status === 0 ? { tiles: v.getUint32(0, true), total: v.getUint32(4, true) } : null;
+    this.freeScratch(ptr, 8);
+    return out;
+  }
+
   /// What the cascade did not pay for: inferences skipped because the picture
   /// was not worth reading, and because the scene had not changed since the
   /// answer the run is still holding.
@@ -4823,6 +4835,16 @@ export class GossSession {
     return out;
   }
 
+  /// The confidence to act on for a chain of two guesses, so a caller reads
+  /// the product rather than multiplying it itself and perhaps not.
+  compoundConfidence(heard: number, translation: number): number {
+    const ptr = this.allocScratch(4);
+    const status = this.mod.ccall("goss_safety_compound_confidence", "number", ["number", "number", "number"], [heard, translation, ptr]) as number;
+    const out = status === 0 ? new DataView(this.mod.HEAPU8.buffer, ptr, 4).getFloat32(0, true) : 0;
+    this.freeScratch(ptr, 4);
+    return out;
+  }
+
   /// A similarity hash of a text, for matching a copy against references the
   /// caller holds. Null for a text with almost no words in it. It finds a copy
   /// and a lightly edited copy, never a paraphrase.
@@ -4937,6 +4959,27 @@ export class GossSession {
       "number",
       ["number", "number", "number", "number", "number", "number", "number"],
       [this.handle, bodyPtr, body.length, confidence, tagPtr, tag.length, timestampUs],
+    ) as number;
+    this.freeScratch(bodyPtr, Math.max(body.length, 1));
+    this.freeScratch(tagPtr, Math.max(tag.length, 1));
+    return status === 0;
+  }
+
+  /// Feeds a translated transcript. The recogniser's guess and the
+  /// translator's compound, so the confidence acted on is their product and a
+  /// floor of nine tenths turns away a chain of two nine-tenths steps.
+  submitTranslation(translated: string, heardConfidence: number, translationConfidence: number, into = "", timestampUs = 0): boolean {
+    const body = new TextEncoder().encode(translated);
+    const tag = new TextEncoder().encode(into);
+    const bodyPtr = this.allocScratch(Math.max(body.length, 1));
+    const tagPtr = this.allocScratch(Math.max(tag.length, 1));
+    this.mod.HEAPU8.set(body, bodyPtr);
+    this.mod.HEAPU8.set(tag, tagPtr);
+    const status = this.mod.ccall(
+      "goss_session_safety_submit_translation",
+      "number",
+      ["number", "number", "number", "number", "number", "number", "number", "number"],
+      [this.handle, bodyPtr, body.length, heardConfidence, translationConfidence, tagPtr, tag.length, timestampUs],
     ) as number;
     this.freeScratch(bodyPtr, Math.max(body.length, 1));
     this.freeScratch(tagPtr, Math.max(tag.length, 1));

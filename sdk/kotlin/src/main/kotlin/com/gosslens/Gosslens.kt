@@ -1340,11 +1340,30 @@ object Gosslens {
 
     internal external fun nativeSafetySkipped(session: Long, outBuffer: ByteBuffer): Int
 
+    internal external fun nativeSafetyMotion(session: Long, outBuffer: ByteBuffer): Int
+
     internal external fun nativeSafetyOutputs(session: Long, outBuffer: ByteBuffer): Int
 
     internal external fun nativeSafetyHashPicture(luma: ByteBuffer, width: Int, height: Int, stride: Int): Long
 
     internal external fun nativeSafetyHashText(text: ByteBuffer, length: Int): Long
+
+    internal external fun nativeSafetyCompoundConfidence(heard: Float, translation: Float): Float
+
+    internal external fun nativeSafetySubmitTranslation(
+        session: Long,
+        translated: ByteBuffer,
+        length: Int,
+        heardConfidence: Float,
+        translationConfidence: Float,
+        into: ByteBuffer,
+        intoLength: Int,
+        timestampUs: Long,
+    ): Int
+
+    /** The confidence to act on for a chain of two guesses, so a caller reads
+     * the product rather than multiplying it itself and perhaps not. */
+    fun compoundConfidence(heard: Float, translation: Float): Float = nativeSafetyCompoundConfidence(heard, translation)
 
     internal external fun nativeSafetyNormaliseText(text: ByteBuffer, length: Int, out: ByteBuffer, capacity: Int): Int
 
@@ -4547,6 +4566,16 @@ class GossSession private constructor(
         return Pair(tensors, buffer.long.toInt())
     }
 
+    /** How much of the frame moved last time it was read, as tiles out of the
+     * total, so a caller tells something moving in front of the camera from
+     * the camera moving. */
+    fun safetyMotion(): Pair<Int, Int>? {
+        val buffer = ByteBuffer.allocateDirect(8).order(ByteOrder.nativeOrder())
+        if (Gosslens.nativeSafetyMotion(handle, buffer) != 0) return null
+        buffer.rewind()
+        return Pair(buffer.int, buffer.int)
+    }
+
     /** What the cascade did not pay for: inferences skipped because the picture
      * was not worth reading, and because the scene had not changed since the
      * answer the run is still holding. */
@@ -4689,6 +4718,29 @@ class GossSession private constructor(
         tagBuffer.put(tag)
         tagBuffer.rewind()
         return Gosslens.nativeSafetySubmitTranscript(handle, bodyBuffer, body.size, confidence, tagBuffer, tag.size, timestampUs) == 0
+    }
+
+    /** Feeds a translated transcript. The recogniser's guess and the
+     * translator's compound, so the confidence acted on is their product and a
+     * floor of nine tenths turns away a chain of two nine-tenths steps. */
+    fun submitTranslation(
+        translated: String,
+        heardConfidence: Float,
+        translationConfidence: Float,
+        into: String = "",
+        timestampUs: Long = 0,
+    ): Boolean {
+        val body = translated.toByteArray()
+        val tag = into.toByteArray()
+        val bodyBuffer = ByteBuffer.allocateDirect(maxOf(body.size, 1)).order(ByteOrder.nativeOrder())
+        bodyBuffer.put(body)
+        bodyBuffer.rewind()
+        val tagBuffer = ByteBuffer.allocateDirect(maxOf(tag.size, 1)).order(ByteOrder.nativeOrder())
+        tagBuffer.put(tag)
+        tagBuffer.rewind()
+        return Gosslens.nativeSafetySubmitTranslation(
+            handle, bodyBuffer, body.size, heardConfidence, translationConfidence, tagBuffer, tag.size, timestampUs,
+        ) == 0
     }
 
     /** Reads text with no camera and feeds the run what a pattern can honestly

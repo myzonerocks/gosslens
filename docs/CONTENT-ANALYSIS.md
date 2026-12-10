@@ -231,6 +231,27 @@ much of the window has arrived, because a clip classifier says nothing until
 its window fills and a host should know it is waiting rather than reading
 nothing.
 
+## Where it changed, not only that it did
+
+A whole-frame number says a scene moved. A consumer inspecting a structure, a
+shoreline or a shelf needs to know which part of it moved and by how much, so
+the frame is divided into tiles and the change is reported with the region it
+happened in. The tiles come off the same grid the exposure reading already
+produces, so localising costs nothing the frame was not already paying.
+
+Most of the frame moving is the camera, not a thing, and that reports no
+region at all: the whole-frame reading already says the scene changed, and
+pointing at a region when everything moved would be pointing at nothing.
+`goss_session_safety_motion` reports how many tiles moved out of the total, so
+a host can tell the two apart itself.
+
+One detail worth knowing, because it decides what the answer means. The
+reported score saturates at the same point the whole-frame one does, so a
+number reads the same at both scales. Once two tiles both saturate, that score
+can no longer say which moved more, and "where did it change most" is exactly
+the question. So ordering compares the unsaturated difference while reporting
+keeps the shared scale.
+
 ## Sound
 
 A sound-event net attaches the same way a visual one does, with one difference
@@ -267,6 +288,25 @@ one.
 Refusal and silence are distinguishable at the call: a transcript the floor
 turned away answers again rather than ok, so a caller never mistakes one for
 the other.
+
+## A translation is a longer guess
+
+A translated transcript carries two guesses, not one: what a recogniser heard,
+and what a translator made of it. They compound, so the confidence acted on is
+their product. Two nine-tenths steps make an eight-tenths sentence, and a floor
+of nine tenths turns that away.
+
+That is the point rather than a flaw. A translated sentence has been through
+two chances to be wrong, and reporting either half alone is the dishonesty the
+calibration field exists to prevent. The engine takes both halves and does the
+multiplication, so a host reads the product rather than multiplying it itself
+and perhaps not; `goss_safety_compound_confidence` is that arithmetic on its
+own for a host that wants it before deciding whether to submit at all.
+
+The language that matters is the one translated into, because that is the
+language of the sentence being read. A deployment that has measured itself
+against English reads an English translation of Swahili speech, and refuses
+Swahili speech directly, which is the correct way round.
 
 ## Text, with no camera
 

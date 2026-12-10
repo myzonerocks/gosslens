@@ -1,4 +1,4 @@
-abi 0.494
+abi 0.497
 type abi.FrameDesc size=32 align=8
   field width offset=0 size=4
   field height offset=4 size=4
@@ -827,6 +827,7 @@ fn goss_status goss_safety_prompted_at(uint32_t index, uint8_t *out_name, size_t
 fn goss_status goss_session_safety_model_digest(goss_session *session, uint8_t *out_digest)
 fn goss_status goss_session_safety_progress(goss_session *session, uint32_t *out_frames, uint32_t *out_answers)
 fn goss_status goss_session_safety_skipped(goss_session *session, uint32_t *out_unusable, uint32_t *out_unchanged)
+fn goss_status goss_session_safety_motion(goss_session *session, uint32_t *out_tiles, uint32_t *out_total)
 fn goss_status goss_session_safety_outputs(goss_session *session, uint32_t *out_tensors, size_t *out_len)
 fn goss_status goss_safety_explicit_binding(goss_safety_model *out_binding)
 fn goss_status goss_safety_recommended_binding(uint32_t kind, goss_safety_model *out_binding)
@@ -837,6 +838,8 @@ fn goss_status goss_session_safety_submit_text(goss_session *session, const uint
 fn goss_status goss_safety_calibrated(uint32_t category, const uint8_t *language, size_t language_len, float *out_recall, float *out_false_positive)
 fn goss_status goss_session_safety_require_transcript(goss_session *session, float floor, const uint8_t *languages, size_t languages_len)
 fn goss_status goss_session_safety_submit_transcript(goss_session *session, const uint8_t *said, size_t len, float confidence, const uint8_t *language, size_t language_len, int64_t timestamp_us)
+fn goss_status goss_session_safety_submit_translation(goss_session *session, const uint8_t *translated, size_t translated_len, float heard_confidence, float translation_confidence, const uint8_t *into_language, size_t into_language_len, int64_t timestamp_us)
+fn goss_status goss_safety_compound_confidence(float heard, float translation, float *out_confidence)
 fn goss_status goss_safety_normalise_text(const uint8_t *text, size_t len, uint8_t *out, size_t capacity, size_t *out_len)
 fn goss_status goss_safety_hash_audio(const float *samples, size_t frame_count, uint64_t *out_hash)
 fn uint32_t goss_safety_audio_window(void)

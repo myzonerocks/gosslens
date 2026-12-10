@@ -5,6 +5,22 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- Change is reported with the region it happened in, not only as a whole-frame number, because
+  a consumer inspecting a structure or a shoreline needs to know which part moved. The tiles
+  come off the grid the exposure reading already produces, so localising costs nothing the
+  frame was not paying. Most of the frame moving is the camera and reports no region, since
+  pointing at a region when everything moved points at nothing, and a new report says how many
+  tiles moved out of the total so a host can tell the two apart. The reported score saturates
+  at the point the whole-frame one does, so ordering compares the unsaturated difference: once
+  two tiles both saturate, the score can no longer say which moved more.
+- A translated transcript carries two guesses and they compound, so the confidence acted on is
+  their product. Two nine-tenths steps make an eight-tenths sentence, which a floor of nine
+  tenths turns away, and that is the point: a translated sentence has been through two chances
+  to be wrong and reporting either half alone is the dishonesty the calibration field exists to
+  prevent. The engine does the multiplication so a host reads the product rather than
+  multiplying it itself and perhaps not. The language that matters is the one translated into,
+  so a deployment measured against English reads an English translation of speech it would
+  refuse in the original, which is the correct way round.
 - The agent rail reaches the content work rather than only naming its categories. An agent can
   fold a text, read what a pattern says about one with no camera involved, read what the open
   run holds, and ask whether a reading may call itself calibrated. That last one matters most:

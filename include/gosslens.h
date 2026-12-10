@@ -33,7 +33,7 @@ extern "C" {
 #endif
 
 #define GOSS_ABI_MAJOR 0u
-#define GOSS_ABI_MINOR 494u
+#define GOSS_ABI_MINOR 497u
 #define GOSS_ABI_VERSION ((GOSS_ABI_MAJOR << 16) | GOSS_ABI_MINOR)
 
 /* Any-thread. Compare the high 16 bits against GOSS_ABI_MAJOR. */
@@ -1464,6 +1464,11 @@ goss_status goss_session_safety_model_digest(goss_session *session, uint8_t *out
  * Either pointer may be null. */
 goss_status goss_session_safety_outputs(goss_session *session, uint32_t *out_tensors, size_t *out_len);
 
+/* How much of the frame moved last time it was read, as a count of tiles out
+ * of the total, so a host can tell something moving in front of the camera
+ * from the camera moving. Either pointer may be null. */
+goss_status goss_session_safety_motion(goss_session *session, uint32_t *out_tiles, uint32_t *out_total);
+
 /* What the cascade did not pay for: inferences skipped because the picture was
  * not worth reading, and because the scene had not changed since the answer
  * the run is still holding. A host reads the saving rather than trusting it.
@@ -1531,6 +1536,17 @@ goss_status goss_session_safety_require_transcript(goss_session *session, float 
  * worse than not hearing it, and what is read carries the confidence in its
  * score. Answers again for a refusal, so it is not read as silence. */
 goss_status goss_session_safety_submit_transcript(goss_session *session, const uint8_t *said, size_t len, float confidence, const uint8_t *language, size_t language_len, int64_t timestamp_us);
+
+/* Feeds a translated transcript: the translation, how sure the recogniser was,
+ * how sure the translator was, and the language it was translated into. The
+ * two guesses compound, so the confidence acted on is their product: two
+ * nine-tenths steps make an eight-tenths sentence, and a floor of nine tenths
+ * turns that away, which is the point. */
+goss_status goss_session_safety_submit_translation(goss_session *session, const uint8_t *translated, size_t translated_len, float heard_confidence, float translation_confidence, const uint8_t *into_language, size_t into_language_len, int64_t timestamp_us);
+
+/* The confidence to act on for a chain of two guesses, so a host reads the
+ * product rather than multiplying it itself and perhaps not. */
+goss_status goss_safety_compound_confidence(float heard, float translation, float *out_confidence);
 
 /* Reads text with no camera and feeds the run what a pattern can honestly say
  * about it: the shape of a scam, a way to reach a person, something that looks

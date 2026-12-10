@@ -1772,6 +1772,21 @@ export fn Java_com_gosslens_Gosslens_nativeSafetyCalibrated(env: *JniEnv, cls: j
     return @backingInt(abi.goss_safety_calibrated(@intCast(@max(category, 0)), tag, @intCast(@max(language_length, 0)), &floats[0], &floats[1]));
 }
 
+export fn Java_com_gosslens_Gosslens_nativeSafetyCompoundConfidence(env: *JniEnv, cls: jobject, heard: f32, translation: f32) f32 {
+    _ = env;
+    _ = cls;
+    var out: f32 = 0;
+    if (abi.goss_safety_compound_confidence(heard, translation, &out) != .ok) return 0;
+    return out;
+}
+
+export fn Java_com_gosslens_Gosslens_nativeSafetySubmitTranslation(env: *JniEnv, cls: jobject, session: i64, translated: jobject, length: i32, heard_confidence: f32, translation_confidence: f32, into: jobject, into_length: i32, timestamp_us: i64) i32 {
+    _ = cls;
+    const body = getDirectBufferAddress(env, translated) orelse return @backingInt(abi.Status.invalid_argument);
+    const tag = getDirectBufferAddress(env, into);
+    return @backingInt(abi.goss_session_safety_submit_translation(sessionFromHandle(session), body, @intCast(@max(length, 0)), heard_confidence, translation_confidence, tag, @intCast(@max(into_length, 0)), timestamp_us));
+}
+
 export fn Java_com_gosslens_Gosslens_nativeSafetyRequireTranscript(env: *JniEnv, cls: jobject, session: i64, floor: f32, languages: jobject, length: i32) i32 {
     _ = cls;
     const bytes = getDirectBufferAddress(env, languages);
@@ -1909,6 +1924,13 @@ export fn Java_com_gosslens_Gosslens_nativeSafetyOutputs(env: *JniEnv, cls: jobj
     const tensors: *u32 = @ptrCast(@alignCast(bytes));
     const length: *usize = @ptrFromInt(@intFromPtr(bytes) + 8);
     return @backingInt(abi.goss_session_safety_outputs(sessionFromHandle(session), tensors, length));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeSafetyMotion(env: *JniEnv, cls: jobject, session: i64, out_buffer: jobject) i32 {
+    _ = cls;
+    const bytes = getDirectBufferAddress(env, out_buffer) orelse return @backingInt(abi.Status.invalid_argument);
+    const words: [*]u32 = @ptrCast(@alignCast(bytes));
+    return @backingInt(abi.goss_session_safety_motion(sessionFromHandle(session), &words[0], &words[1]));
 }
 
 export fn Java_com_gosslens_Gosslens_nativeSafetySkipped(env: *JniEnv, cls: jobject, session: i64, out_buffer: jobject) i32 {
