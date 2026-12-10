@@ -131,6 +131,22 @@ public extension Gosslens {
     /// How many references one run may hold.
     static var safetyMaxReferences: UInt32 { goss_safety_max_references() }
 
+    /// Any-thread. Which categories this build answers by prompt rather than
+    /// by a trained net, so a caller can treat those readings accordingly.
+    static func safetyPromptedCategories() -> [String] {
+        var out: [String] = []
+        var buffer = [UInt8](repeating: 0, count: 64)
+        for index in 0..<goss_safety_prompted_count() {
+            var length = 0
+            let name: String? = buffer.withUnsafeMutableBufferPointer { raw in
+                guard goss_safety_prompted_at(index, raw.baseAddress, raw.count, &length) == GOSS_OK else { return nil }
+                return String(decoding: UnsafeBufferPointer(start: raw.baseAddress, count: length), as: UTF8.self)
+            }
+            if let name { out.append(name) }
+        }
+        return out
+    }
+
     /// Removes regions from an RGBA picture in place and answers how many it
     /// removed. What should be hidden is the caller's; this draws it. A region
     /// nobody can read is skipped rather than widened.
@@ -263,6 +279,25 @@ public extension GossSession {
         var answers: UInt32 = 0
         guard goss_session_safety_progress(handle, &frames, &answers) == GOSS_OK else { return nil }
         return (frames, answers)
+    }
+
+    /// Attaches the prompted rail: an image tower and the embedded sentence
+    /// table its answers are compared against. A table for a different prompt
+    /// set is refused rather than scored against the wrong sentences.
+    func attachSafetyPrompts(model: Data, table: Data, binding: GossSafetyModel) throws {
+        var value = binding
+        try model.withUnsafeBytes { modelRaw in
+            try table.withUnsafeBytes { tableRaw in
+                try checked(goss_session_safety_attach_prompts(
+                    handle,
+                    modelRaw.bindMemory(to: UInt8.self).baseAddress,
+                    model.count,
+                    tableRaw.bindMemory(to: UInt8.self).baseAddress,
+                    table.count,
+                    &value
+                ))
+            }
+        }
     }
 
     /// The whole SHA-256 of the classifier the run is using; nil without one.

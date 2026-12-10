@@ -4560,25 +4560,7 @@ export class GossSession {
     const ptr = this.allocScratch(model.length);
     const bindPtr = this.allocScratch(GOSS_SAFETY_MODEL_BYTES);
     this.mod.HEAPU8.set(model, ptr);
-    const v = new DataView(this.mod.HEAPU8.buffer, bindPtr, GOSS_SAFETY_MODEL_BYTES);
-    v.setUint32(0, binding.inputSize ?? 224, true);
-    v.setUint32(4, binding.inputRange ?? 0, true);
-    for (let i = 0; i < 3; i += 1) {
-      v.setFloat32(8 + i * 4, binding.inputMean?.[i] ?? 0, true);
-      v.setFloat32(20 + i * 4, binding.inputStd?.[i] ?? 1, true);
-    }
-    v.setUint32(32, binding.bgr ? 1 : 0, true);
-    v.setUint32(36, binding.threads ?? 1, true);
-    v.setUint32(40, binding.tensor ?? 0, true);
-    v.setUint32(44, binding.index ?? 0, true);
-    v.setUint32(48, binding.outputs, true);
-    v.setUint32(52, binding.map ?? GOSS_SAFETY_MAP_DIRECT, true);
-    v.setUint32(56, binding.calibration ?? GOSS_SAFETY_RAW, true);
-    v.setUint32(60, binding.inferEvery ?? 3, true);
-    v.setFloat32(64, binding.crop ?? 1, true);
-    for (let i = 0; i < GOSS_SAFETY_MAX_OUTPUTS; i += 1) {
-      v.setUint32(68 + i * 4, binding.category[i] ?? 0, true);
-    }
+    this.writeSafetyModel(bindPtr, binding);
     const status = this.mod.ccall(
       "goss_session_safety_attach_model",
       "number",
@@ -4623,6 +4605,51 @@ export class GossSession {
     const v = new DataView(this.mod.HEAPU8.buffer, ptr, 8);
     const out = status === 0 ? { frames: v.getUint32(0, true), answers: v.getUint32(4, true) } : null;
     this.freeScratch(ptr, 8);
+    return out;
+  }
+
+  /// Attaches the prompted rail: an image tower and the embedded sentence
+  /// table its answers are compared against. A table for a different prompt
+  /// set is refused rather than scored against the wrong sentences.
+  attachSafetyPrompts(model: Uint8Array, table: Uint8Array, binding: GossSafetyModel): boolean {
+    const modelPtr = this.allocScratch(Math.max(model.length, 1));
+    const tablePtr = this.allocScratch(Math.max(table.length, 1));
+    const bindPtr = this.allocScratch(GOSS_SAFETY_MODEL_BYTES);
+    this.mod.HEAPU8.set(model, modelPtr);
+    this.mod.HEAPU8.set(table, tablePtr);
+    this.writeSafetyModel(bindPtr, binding);
+    const status = this.mod.ccall(
+      "goss_session_safety_attach_prompts",
+      "number",
+      ["number", "number", "number", "number", "number", "number"],
+      [this.handle, modelPtr, model.length, tablePtr, table.length, bindPtr],
+    ) as number;
+    this.freeScratch(modelPtr, Math.max(model.length, 1));
+    this.freeScratch(tablePtr, Math.max(table.length, 1));
+    this.freeScratch(bindPtr, GOSS_SAFETY_MODEL_BYTES);
+    return status === 0;
+  }
+
+  /// Which categories this build answers by prompt rather than by a trained
+  /// net, so a caller can treat those readings accordingly.
+  safetyPromptedCategories(): string[] {
+    const count = this.mod.ccall("goss_safety_prompted_count", "number", [], []) as number;
+    const namePtr = this.allocScratch(64);
+    const lenPtr = this.allocScratch(8);
+    const out: string[] = [];
+    for (let i = 0; i < count; i += 1) {
+      const status = this.mod.ccall(
+        "goss_safety_prompted_at",
+        "number",
+        ["number", "number", "number", "number"],
+        [i, namePtr, 64, lenPtr],
+      ) as number;
+      if (status !== 0) continue;
+      const wrote = Number(new DataView(this.mod.HEAPU8.buffer, lenPtr, 8).getBigUint64(0, true));
+      out.push(new TextDecoder().decode(this.mod.HEAPU8.subarray(namePtr, namePtr + wrote)));
+    }
+    this.freeScratch(namePtr, 64);
+    this.freeScratch(lenPtr, 8);
     return out;
   }
 
@@ -4788,6 +4815,30 @@ export class GossSession {
     const out = status === 0 ? this.readSafetyModel(ptr) : null;
     this.freeScratch(ptr, GOSS_SAFETY_MODEL_BYTES);
     return out;
+  }
+
+  /// One binding written into wasm memory, shared by every op that takes one
+  /// so a field offset lives in one place.
+  private writeSafetyModel(ptr: number, binding: GossSafetyModel): void {
+    const v = new DataView(this.mod.HEAPU8.buffer, ptr, GOSS_SAFETY_MODEL_BYTES);
+    v.setUint32(0, binding.inputSize ?? 224, true);
+    v.setUint32(4, binding.inputRange ?? 0, true);
+    for (let i = 0; i < 3; i += 1) {
+      v.setFloat32(8 + i * 4, binding.inputMean?.[i] ?? 0, true);
+      v.setFloat32(20 + i * 4, binding.inputStd?.[i] ?? 1, true);
+    }
+    v.setUint32(32, binding.bgr ? 1 : 0, true);
+    v.setUint32(36, binding.threads ?? 1, true);
+    v.setUint32(40, binding.tensor ?? 0, true);
+    v.setUint32(44, binding.index ?? 0, true);
+    v.setUint32(48, binding.outputs, true);
+    v.setUint32(52, binding.map ?? GOSS_SAFETY_MAP_DIRECT, true);
+    v.setUint32(56, binding.calibration ?? GOSS_SAFETY_RAW, true);
+    v.setUint32(60, binding.inferEvery ?? 3, true);
+    v.setFloat32(64, binding.crop ?? 1, true);
+    for (let i = 0; i < GOSS_SAFETY_MAX_OUTPUTS; i += 1) {
+      v.setUint32(68 + i * 4, binding.category[i] ?? 0, true);
+    }
   }
 
   /// One binding read out of wasm memory, shared by every op that hands one

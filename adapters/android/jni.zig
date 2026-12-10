@@ -1815,6 +1815,30 @@ export fn Java_com_gosslens_Gosslens_nativeSafetyExplicitBinding(env: *JniEnv, c
 }
 
 /// Writes the tensor count then the named tensor's length into the buffer.
+export fn Java_com_gosslens_Gosslens_nativeSafetyAttachPrompts(env: *JniEnv, cls: jobject, session: i64, model: jobject, model_length: i32, table: jobject, table_length: i32, binding: jobject) i32 {
+    _ = cls;
+    const model_bytes = getDirectBufferAddress(env, model) orelse return @backingInt(abi.Status.invalid_argument);
+    const table_bytes = getDirectBufferAddress(env, table) orelse return @backingInt(abi.Status.invalid_argument);
+    const bind_bytes = getDirectBufferAddress(env, binding) orelse return @backingInt(abi.Status.invalid_argument);
+    const want: *const abi.SafetyModel = @ptrCast(@alignCast(bind_bytes));
+    return @backingInt(abi.goss_session_safety_attach_prompts(sessionFromHandle(session), model_bytes, @intCast(@max(model_length, 0)), table_bytes, @intCast(@max(table_length, 0)), want));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeSafetyPromptedCount(env: *JniEnv, cls: jobject) i32 {
+    _ = env;
+    _ = cls;
+    return @intCast(abi.goss_safety_prompted_count());
+}
+
+/// Answers how many bytes the name took, or a negative number on refusal.
+export fn Java_com_gosslens_Gosslens_nativeSafetyPromptedAt(env: *JniEnv, cls: jobject, index: i32, out_buffer: jobject, capacity: i32) i32 {
+    _ = cls;
+    const bytes = getDirectBufferAddress(env, out_buffer) orelse return -1;
+    var wrote: usize = 0;
+    if (abi.goss_safety_prompted_at(@intCast(@max(index, 0)), bytes, @intCast(@max(capacity, 0)), &wrote) != .ok) return -1;
+    return @intCast(@min(wrote, std.math.maxInt(i32)));
+}
+
 export fn Java_com_gosslens_Gosslens_nativeSafetyRecommendedBinding(env: *JniEnv, cls: jobject, kind: i32, out_buffer: jobject) i32 {
     _ = cls;
     const bytes = getDirectBufferAddress(env, out_buffer) orelse return @backingInt(abi.Status.invalid_argument);

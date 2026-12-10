@@ -1399,6 +1399,35 @@ object Gosslens {
 
     internal external fun nativeSafetyRecommendedCount(): Int
 
+    internal external fun nativeSafetyAttachPrompts(
+        session: Long,
+        model: ByteBuffer,
+        modelLength: Int,
+        table: ByteBuffer,
+        tableLength: Int,
+        binding: ByteBuffer,
+    ): Int
+
+    internal external fun nativeSafetyPromptedCount(): Int
+
+    internal external fun nativeSafetyPromptedAt(index: Int, outBuffer: ByteBuffer, capacity: Int): Int
+
+    /** Which categories this build answers by prompt rather than by a trained
+     * net, so a caller can treat those readings accordingly. */
+    fun safetyPromptedCategories(): List<String> {
+        val out = ArrayList<String>()
+        val buffer = ByteBuffer.allocateDirect(64).order(ByteOrder.nativeOrder())
+        for (i in 0 until nativeSafetyPromptedCount()) {
+            val len = nativeSafetyPromptedAt(i, buffer, 64)
+            if (len <= 0) continue
+            val name = ByteArray(len)
+            buffer.rewind()
+            buffer.get(name)
+            out.add(String(name))
+        }
+        return out
+    }
+
     /** How many recommended classifiers this build knows. */
     fun safetyRecommendedCount(): Int = nativeSafetyRecommendedCount()
 
@@ -4412,6 +4441,12 @@ class GossSession private constructor(
         val bytes = ByteBuffer.allocateDirect(model.size).order(ByteOrder.nativeOrder())
         bytes.put(model)
         bytes.rewind()
+        return Gosslens.nativeSafetyAttachModel(handle, bytes, model.size, writeSafetyModel(binding)) == 0
+    }
+
+    /** One binding written for the native side, shared by every op that takes
+     * one so a field offset lives in one place. */
+    private fun writeSafetyModel(binding: GossSafetyModel): ByteBuffer {
         val b = ByteBuffer.allocateDirect(Gosslens.SAFETY_MODEL_BYTES).order(ByteOrder.nativeOrder())
         b.putInt(binding.inputSize).putInt(binding.inputRange)
         for (v in binding.inputMean) b.putFloat(v)
@@ -4424,7 +4459,7 @@ class GossSession private constructor(
             b.putInt(if (i < binding.category.size) binding.category[i] else 0)
         }
         b.rewind()
-        return Gosslens.nativeSafetyAttachModel(handle, bytes, model.size, b) == 0
+        return b
     }
 
     /** What the attached classifier publishes: how many output tensors it has,
@@ -4457,6 +4492,20 @@ class GossSession private constructor(
         if (Gosslens.nativeSafetyProgress(handle, buffer) != 0) return null
         buffer.rewind()
         return Pair(buffer.int, buffer.int)
+    }
+
+    /** Attaches the prompted rail: an image tower and the embedded sentence
+     * table its answers are compared against. A table for a different prompt
+     * set is refused rather than scored against the wrong sentences. */
+    fun attachSafetyPrompts(model: ByteArray, table: ByteArray, binding: GossSafetyModel): Boolean {
+        val modelBuffer = ByteBuffer.allocateDirect(maxOf(model.size, 1)).order(ByteOrder.nativeOrder())
+        modelBuffer.put(model)
+        modelBuffer.rewind()
+        val tableBuffer = ByteBuffer.allocateDirect(maxOf(table.size, 1)).order(ByteOrder.nativeOrder())
+        tableBuffer.put(table)
+        tableBuffer.rewind()
+        val b = writeSafetyModel(binding)
+        return Gosslens.nativeSafetyAttachPrompts(handle, modelBuffer, model.size, tableBuffer, table.size, b) == 0
     }
 
     /** The whole SHA-256 of the classifier the run is using; null without one. */

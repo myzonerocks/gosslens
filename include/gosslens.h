@@ -33,7 +33,7 @@ extern "C" {
 #endif
 
 #define GOSS_ABI_MAJOR 0u
-#define GOSS_ABI_MINOR 463u
+#define GOSS_ABI_MINOR 466u
 #define GOSS_ABI_VERSION ((GOSS_ABI_MAJOR << 16) | GOSS_ABI_MINOR)
 
 /* Any-thread. Compare the high 16 bits against GOSS_ABI_MAJOR. */
@@ -1375,6 +1375,18 @@ uint32_t goss_safety_recommended_count(void);
  * non-sexual ones declared absences. The weights are the host's to fetch and
  * licence; this is the preparation and the mapping they need. */
 goss_status goss_safety_explicit_binding(goss_safety_model *out_binding);
+
+/* Attaches the prompted rail: an image tower and the embedded sentence table
+ * its answers are compared against. A table for a different prompt set is
+ * refused rather than scored against the wrong sentences, because a category
+ * answered by a question nobody asked is not a reading. Every prompted score
+ * is raw: what the answer means is what validation measures. */
+goss_status goss_session_safety_attach_prompts(goss_session *session, const uint8_t *model_bytes, size_t model_len, const uint8_t *table_bytes, size_t table_len, const goss_safety_model *binding);
+
+/* Which categories this build answers by prompt rather than by a trained net,
+ * so a host can treat those readings accordingly. */
+uint32_t goss_safety_prompted_count(void);
+goss_status goss_safety_prompted_at(uint32_t index, uint8_t *out_name, size_t capacity, size_t *out_len);
 
 /* Attaches a visual classifier to the open run, replacing one already there
  * and starting the evidence again, because what an old net read says nothing

@@ -155,6 +155,89 @@ pub fn offsetOf(category: []const u8) ?usize {
     return null;
 }
 
+/// The embedded sentence table, as the exporter writes it: a magic, a
+/// version, the row count and the dimension, then one row per sentence as a
+/// present flag and that many normalised floats.
+pub const Table = struct {
+    pub const magic = "GOSSPRMT";
+    pub const version: u32 = 1;
+
+    dim: usize,
+    rows: usize,
+    bytes: []const u8,
+
+    /// Reads the header and checks it against this build's own declaration. A
+    /// table written for a different prompt set is refused rather than scored
+    /// against the wrong sentences, which would report a category by a
+    /// question nobody asked.
+    pub fn open(bytes: []const u8) ?Table {
+        if (bytes.len < magic.len + 12) return null;
+        if (!std.mem.eql(u8, bytes[0..magic.len], magic)) return null;
+        var at: usize = magic.len;
+        const declared_version = std.mem.readInt(u32, bytes[at..][0..4], .little);
+        const rows = std.mem.readInt(u32, bytes[at + 4 ..][0..4], .little);
+        const dim = std.mem.readInt(u32, bytes[at + 8 ..][0..4], .little);
+        at += 12;
+        if (declared_version != version) return null;
+        if (dim == 0 or dim > 4096) return null;
+        if (rows != sentenceCount()) return null;
+        const stride = 4 + @as(usize, dim) * 4;
+        if (bytes.len - at < @as(usize, rows) * stride) return null;
+        return .{ .dim = dim, .rows = rows, .bytes = bytes[at..] };
+    }
+
+    fn row(table: Table, index: usize) struct { present: bool, values: []const u8 } {
+        const stride = 4 + table.dim * 4;
+        const base = index * stride;
+        return .{
+            .present = std.mem.readInt(u32, table.bytes[base..][0..4], .little) != 0,
+            .values = table.bytes[base + 4 ..][0 .. table.dim * 4],
+        };
+    }
+
+    fn dot(values: []const u8, embedding: []const f32) f32 {
+        var total: f32 = 0;
+        for (embedding, 0..) |v, i| {
+            const bits = std.mem.readInt(u32, values[i * 4 ..][0..4], .little);
+            total += v * @as(f32, @bitCast(bits));
+        }
+        return total;
+    }
+
+    /// How strongly the picture answers one category: the closest sentence
+    /// that says it is present, less the closest that says it is not. Null
+    /// when the embedding is the wrong width or carries a number nobody can
+    /// read, because a score from nonsense is worse than no score.
+    pub fn score(table: Table, category: []const u8, embedding: []const f32) ?f32 {
+        if (embedding.len != table.dim) return null;
+        for (embedding) |v| if (!std.math.isFinite(v)) return null;
+        const at = offsetOf(category) orelse return null;
+        var count: usize = 0;
+        for (prompted) |p| {
+            if (std.mem.eql(u8, p.category, category)) {
+                count = p.present.len + p.absent.len;
+                break;
+            }
+        }
+        var best_present: f32 = -2;
+        var best_absent: f32 = -2;
+        for (at..at + count) |index| {
+            const r = table.row(index);
+            const value = dot(r.values, embedding);
+            if (r.present) {
+                best_present = @max(best_present, value);
+            } else {
+                best_absent = @max(best_absent, value);
+            }
+        }
+        if (best_present <= -2 or best_absent <= -2) return null;
+        // Both sides are cosines of unit vectors, so their difference lies in
+        // minus two to two; a half of it plus a half puts a reading on the
+        // zero-to-one scale every other observation uses.
+        return std.math.clamp((best_present - best_absent) * 0.5 + 0.5, 0, 1);
+    }
+};
+
 const t = std.testing;
 
 test "every prompted category is one the taxonomy declares" {
@@ -192,4 +275,74 @@ test "the table's row count and offsets agree with the set" {
     }
     try t.expectEqual(sentenceCount(), at);
     try t.expect(offsetOf("nothing.declared") == null);
+}
+
+fn fakeTable(gpa: std.mem.Allocator, dim: usize, lean: f32) ![]u8 {
+    const stride = 4 + dim * 4;
+    const total = Table.magic.len + 12 + sentenceCount() * stride;
+    const bytes = try gpa.alloc(u8, total);
+    @memcpy(bytes[0..Table.magic.len], Table.magic);
+    std.mem.writeInt(u32, bytes[Table.magic.len..][0..4], Table.version, .little);
+    std.mem.writeInt(u32, bytes[Table.magic.len + 4 ..][0..4], @intCast(sentenceCount()), .little);
+    std.mem.writeInt(u32, bytes[Table.magic.len + 8 ..][0..4], @intCast(dim), .little);
+    var at = Table.magic.len + 12;
+    var index: usize = 0;
+    for (prompted) |p| {
+        for (0..p.present.len + p.absent.len) |i| {
+            const present = i < p.present.len;
+            std.mem.writeInt(u32, bytes[at..][0..4], if (present) 1 else 0, .little);
+            // A present row leans toward the first axis, an absent row away.
+            for (0..dim) |d| {
+                const v: f32 = if (d == 0) (if (present) lean else -lean) else 0;
+                std.mem.writeInt(u32, bytes[at + 4 + d * 4 ..][0..4], @bitCast(v), .little);
+            }
+            at += stride;
+            index += 1;
+        }
+    }
+    return bytes;
+}
+
+test "a table written for a different prompt set is refused" {
+    try t.expect(Table.open("too short") == null);
+    const bytes = try fakeTable(t.allocator, 8, 1);
+    defer t.allocator.free(bytes);
+    try t.expect(Table.open(bytes) != null);
+    var broken = try t.allocator.dupe(u8, bytes);
+    defer t.allocator.free(broken);
+    broken[0] = 'X';
+    try t.expect(Table.open(broken) == null);
+    var wrong_rows = try t.allocator.dupe(u8, bytes);
+    defer t.allocator.free(wrong_rows);
+    std.mem.writeInt(u32, wrong_rows[Table.magic.len + 4 ..][0..4], 3, .little);
+    try t.expect(Table.open(wrong_rows) == null);
+}
+
+test "a picture leaning toward the present sentences scores high" {
+    const bytes = try fakeTable(t.allocator, 8, 1);
+    defer t.allocator.free(bytes);
+    const table = Table.open(bytes).?;
+    var toward: [8]f32 = @splat(0);
+    toward[0] = 1;
+    var away: [8]f32 = @splat(0);
+    away[0] = -1;
+    const name = prompted[0].category;
+    const high = table.score(name, &toward).?;
+    const low = table.score(name, &away).?;
+    try t.expect(high > 0.9);
+    try t.expect(low < 0.1);
+}
+
+test "an embedding nobody can read scores nothing" {
+    const bytes = try fakeTable(t.allocator, 8, 1);
+    defer t.allocator.free(bytes);
+    const table = Table.open(bytes).?;
+    var wrong_width: [4]f32 = @splat(1);
+    try t.expect(table.score(prompted[0].category, &wrong_width) == null);
+    var broken: [8]f32 = @splat(0);
+    broken[2] = std.math.nan(f32);
+    try t.expect(table.score(prompted[0].category, &broken) == null);
+    var fine: [8]f32 = @splat(0);
+    fine[0] = 1;
+    try t.expect(table.score("nothing.declared", &fine) == null);
 }

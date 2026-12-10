@@ -143,6 +143,27 @@ resemblance means for a right to publish is the consumer's: the engine reports
 that two pictures look alike and how closely, and never that one is a copy of
 the other or that anybody owns either.
 
+## Categories answered by a question
+
+Some categories have no trained classifier anyone has published under a
+licence this repository accepts. Leaving them out is not the answer and neither
+is pretending a weight exists, so those are answered by an image-text model
+against sentences declared in the repository: a set that says the category is
+present and a set that says it is not. A category's score is the closest
+present sentence less the closest absent one, put on the same zero-to-one
+scale every other observation uses.
+
+The sentences are embedded once at export, so a device runs the image tower and
+a dot product and carries no tokenizer. The table records the row count of the
+prompt set it was built from, and a table built from a different set is refused
+rather than scored against the wrong sentences: a category answered by a
+question nobody asked is not a reading.
+
+Every prompted score is raw and will stay raw until a corpus measures it.
+`goss_safety_prompted_count` and `goss_safety_prompted_at` name which
+categories came from a question rather than from a trained net, so a consumer
+can treat them accordingly rather than having to know.
+
 ## Whether the picture is worth reading
 
 This needs no model. Exposure, clipping, focus and how much the picture varies

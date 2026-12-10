@@ -5,6 +5,15 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- The categories no permissively licensed classifier covers are answered by a question instead
+  of being left out. An image-text model scores a picture against sentences declared in the
+  repository, one set saying a category is present and one saying it is not, and the score is
+  the closest present sentence less the closest absent one. The sentences are embedded once at
+  export, so a device runs the image tower and a dot product and ships no tokenizer at all. A
+  table built from a different prompt set is refused rather than scored against the wrong
+  sentences, because a category answered by a question nobody asked is not a reading. Every
+  prompted score is raw and stays raw until a corpus measures it, and two ops name which
+  categories came from a question so a consumer does not have to know.
 - Text reaches a run with no camera. It is normalised first, because obfuscated text is how a
   filter is walked past: zero-width characters dropped, digits and symbols standing in for
   letters restored, runs collapsed, so FR33 M0N3Y and free money arrive as one sentence, and the

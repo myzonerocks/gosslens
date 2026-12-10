@@ -706,6 +706,9 @@ pub const abi_functions = [_][]const u8{
     "goss_status goss_session_safety_verdicts(goss_session *session, goss_safety_verdict *out, uint32_t capacity, uint32_t *out_count)",
     "goss_status goss_session_safety_end(goss_session *session)",
     "goss_status goss_session_safety_attach_model(goss_session *session, const uint8_t *model_bytes, size_t model_len, const goss_safety_model *binding)",
+    "goss_status goss_session_safety_attach_prompts(goss_session *session, const uint8_t *model_bytes, size_t model_len, const uint8_t *table_bytes, size_t table_len, const goss_safety_model *binding)",
+    "uint32_t goss_safety_prompted_count(void)",
+    "goss_status goss_safety_prompted_at(uint32_t index, uint8_t *out_name, size_t capacity, size_t *out_len)",
     "goss_status goss_session_safety_model_digest(goss_session *session, uint8_t *out_digest)",
     "goss_status goss_session_safety_progress(goss_session *session, uint32_t *out_frames, uint32_t *out_answers)",
     "goss_status goss_session_safety_skipped(goss_session *session, uint32_t *out_unusable, uint32_t *out_unchanged)",
@@ -12060,6 +12063,16 @@ const SafetyRun = struct {
     /// sees the saving rather than taking it on trust.
     skipped_unusable: u32 = 0,
     skipped_unchanged: u32 = 0,
+    /// The prompted rail: an image tower and the embedded sentence table its
+    /// answers are compared against. The engine owns the table's bytes because
+    /// a run outlives the call that attached it.
+    tower: ?*ml_infer.MlInfer = null,
+    tower_binding: SafetyModel = .{},
+    tower_serial: u32 = 0,
+    tower_digest: u64 = 0,
+    tower_since: u32 = 0,
+    table_bytes: ?[]u8 = null,
+    prompted: safety.Analysis = .{},
     /// References the host registered, bounded because a set a caller grows
     /// without end makes the engine allocate on its behalf.
     refs: [max_safety_references]safety.match.Reference = @splat(.{ .id = 0, .hash = 0 }),
@@ -12161,6 +12174,53 @@ fn safetyClassify(run: *SafetyRun, d: *const FrameDesc, conversion: math.color.C
     safety.visual.observe(&run.visual, scores[0..count], .{}, d.timestamp_us, d.timestamp_us, run.digest, &run.held);
 }
 
+/// Scores every prompted category from the image tower's newest embedding.
+/// The same cascade applies: a frame nobody can see and a scene that has not
+/// changed are not worth an inference, and the last answer stands until a new
+/// one arrives.
+fn safetyPrompted(run: *SafetyRun, d: *const FrameDesc, conversion: math.color.Conversion, y_plane: [*]const u8, y_stride: u32, uv_plane: [*]const u8, uv_stride: u32, worth_reading: bool, changed: bool) void {
+    const worker = run.tower orelse return;
+    const bytes = run.table_bytes orelse return;
+    run.tower_since +|= 1;
+    if (run.tower_since >= run.tower_binding.infer_every) {
+        if (!worth_reading) {
+            run.skipped_unusable +|= 1;
+            return;
+        }
+        if (!changed and run.prompted.count > 0) {
+            run.skipped_unchanged +|= 1;
+            return;
+        }
+        run.tower_since = 0;
+        const w: f32 = @floatFromInt(d.width);
+        const h: f32 = @floatFromInt(d.height);
+        const region: ml_infer.Region = .{ .center_x = w * 0.5, .center_y = h * 0.5, .side = @min(w, h) * run.tower_binding.crop, .rotation = 0 };
+        ml_infer.submitNv12Region(worker, d.width, d.height, d.timestamp_us, conversion, y_plane, y_stride, uv_plane, uv_stride, region);
+    }
+    const serial = ml_infer.publishSerial(worker);
+    if (serial == run.tower_serial) return;
+    run.tower_serial = serial;
+    const table = safety.prompts.Table.open(bytes) orelse return;
+    var embedding: [max_embedding_dim]f32 = @splat(0);
+    if (table.dim > embedding.len) return;
+    if (ml_infer.copyEmbedding(worker, run.tower_binding.tensor, embedding[0..table.dim]) != table.dim) return;
+    run.prompted = .{};
+    for (safety.prompts.prompted) |p| {
+        const value = table.score(p.category, embedding[0..table.dim]) orelse continue;
+        const category = safety.taxonomy.byName(p.category) orelse continue;
+        run.prompted.add(.{
+            .category = category.id,
+            .score = value,
+            // Raw, always: a prompt is a question, and what its answer means
+            // is what the validation work measures rather than assumes.
+            .calibration = .raw,
+            .start_us = d.timestamp_us,
+            .end_us = d.timestamp_us,
+            .model_digest = run.tower_digest,
+        });
+    }
+}
+
 /// One frame, one step. The classifier's held answer and this frame's
 /// resemblance go into the same analysis, because stepping twice would count
 /// one frame twice, and not stepping at all is why a match that stopped
@@ -12193,7 +12253,9 @@ fn safetyObserve(s: *Session, d: *const FrameDesc, conversion: math.color.Conver
         run.have_cells = true;
     }
     safetyClassify(run, d, conversion, y_plane, y_stride, uv_plane, uv_stride, worth_reading, changed);
+    safetyPrompted(run, d, conversion, y_plane, y_stride, uv_plane, uv_stride, worth_reading, changed);
     for (run.held.items()) |o| analysis.add(o);
+    for (run.prompted.items()) |o| analysis.add(o);
     if (safetyMatch(run, d, y_plane, y_stride)) |o| analysis.add(o);
     run.last = analysis;
     run.run.step(&run.last);
@@ -12202,6 +12264,8 @@ fn safetyObserve(s: *Session, d: *const FrameDesc, conversion: math.color.Conver
 fn safetyEnd(s: *Session) void {
     if (s.safety) |run| {
         if (run.model) |w| ml_infer.destroy(w);
+        if (run.tower) |w| ml_infer.destroy(w);
+        if (run.table_bytes) |bytes| s.engine.gpa.free(bytes);
         @memset(std.mem.asBytes(run), 0);
         s.engine.gpa.destroy(run);
     }
@@ -12280,6 +12344,70 @@ pub export fn goss_session_safety_verdicts(session: ?*Session, out: ?[*]SafetyVe
             .mixed_models = if (held.mixed_models) 1 else 0,
         };
     }
+    return .ok;
+}
+
+/// Attaches the prompted rail: an image tower and the embedded sentence table
+/// its answers are compared against. Replacing either starts those readings
+/// again, and a table built from a different prompt set is refused rather than
+/// scored against the wrong sentences.
+pub export fn goss_session_safety_attach_prompts(session: ?*Session, model_bytes: ?[*]const u8, model_len: usize, table_bytes: ?[*]const u8, table_len: usize, binding: ?*const SafetyModel) Status {
+    const s = session orelse return .invalid_argument;
+    if (!s.scope.allowsVerb(.classify)) return .out_of_scope;
+    if (!s.scope.allowsVerb(.load_model)) return .out_of_scope;
+    const run = s.safety orelse return .invalid_argument;
+    const model = model_bytes orelse return .invalid_argument;
+    const table = table_bytes orelse return .invalid_argument;
+    const want = binding orelse return .invalid_argument;
+    if (model_len == 0 or table_len == 0 or table_len > 1 << 26) return .invalid_argument;
+    if (!ml_infer.supported) return .unsupported;
+    if (!safetyBindingValid(want)) return .invalid_argument;
+    if (safety.prompts.Table.open(table[0..table_len]) == null) return .invalid_argument;
+    const norm: ml_infer.Norm = .{
+        .range = switch (want.input_range) {
+            1 => .symmetric,
+            2 => .byte,
+            else => .unit,
+        },
+        .mean = want.input_mean,
+        .std_dev = want.input_std,
+        .bgr = want.bgr != 0,
+    };
+    const worker = ml_infer.create(s.engine.gpa, model[0..model_len], .{}, @intCast(want.threads), norm, null, 0, 0, false) catch return .invalid_argument;
+    const kept = s.engine.gpa.dupe(u8, table[0..table_len]) catch {
+        ml_infer.destroy(worker);
+        return .out_of_memory;
+    };
+    var sha: [32]u8 = undefined;
+    std.crypto.hash.sha2.Sha256.hash(model[0..model_len], &sha, .{});
+    if (run.tower) |old| ml_infer.destroy(old);
+    if (run.table_bytes) |old| s.engine.gpa.free(old);
+    run.tower = worker;
+    run.tower_binding = want.*;
+    run.table_bytes = kept;
+    run.tower_digest = std.mem.readInt(u64, sha[0..8], .little);
+    run.tower_serial = 0;
+    run.tower_since = 0;
+    run.prompted = .{};
+    return .ok;
+}
+
+/// How many categories this build answers by prompt, and the dotted name of
+/// one, so a host sees which readings came from a question rather than from a
+/// trained net and can treat them accordingly.
+pub export fn goss_safety_prompted_count() u32 {
+    return @intCast(safety.prompts.prompted.len);
+}
+
+pub export fn goss_safety_prompted_at(index: u32, out_name: ?[*]u8, capacity: usize, out_len: ?*usize) Status {
+    if (index >= safety.prompts.prompted.len) return .invalid_argument;
+    const name = safety.prompts.prompted[index].category;
+    const wrote = out_len orelse return .invalid_argument;
+    const dst = out_name orelse return .invalid_argument;
+    if (capacity == 0) return .invalid_argument;
+    const take = @min(name.len, capacity);
+    @memcpy(dst[0..take], name[0..take]);
+    wrote.* = take;
     return .ok;
 }
 
