@@ -208,6 +208,16 @@ public extension GossSession {
         }
     }
 
+    /// What the attached classifier publishes: how many output tensors it has,
+    /// and how many values the one the binding names holds. A caller wiring a
+    /// binding reads this rather than guessing where its scores are.
+    func safetyOutputs() -> (tensors: UInt32, length: Int)? {
+        var tensors: UInt32 = 0
+        var length = 0
+        guard goss_session_safety_outputs(handle, &tensors, &length) == GOSS_OK else { return nil }
+        return (tensors, length)
+    }
+
     /// Frames the run has read, and times the attached classifier answered. An
     /// empty verdict list means a net that never ran or one that ran and found
     /// nothing, and these tell those apart.

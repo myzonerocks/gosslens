@@ -1304,6 +1304,8 @@ object Gosslens {
 
     internal external fun nativeSafetyProgress(session: Long, outBuffer: ByteBuffer): Int
 
+    internal external fun nativeSafetyOutputs(session: Long, outBuffer: ByteBuffer): Int
+
     internal external fun nativeSafetyHashPicture(luma: ByteBuffer, width: Int, height: Int, stride: Int): Long
 
     internal external fun nativeSafetyHashText(text: ByteBuffer, length: Int): Long
@@ -4381,6 +4383,18 @@ class GossSession private constructor(
         }
         b.rewind()
         return Gosslens.nativeSafetyAttachModel(handle, bytes, model.size, b) == 0
+    }
+
+    /** What the attached classifier publishes: how many output tensors it has,
+     * and how many values the one the binding names holds. A caller wiring a
+     * binding reads this rather than guessing where its scores are. */
+    fun safetyOutputs(): Pair<Int, Int>? {
+        val buffer = ByteBuffer.allocateDirect(16).order(ByteOrder.nativeOrder())
+        if (Gosslens.nativeSafetyOutputs(handle, buffer) != 0) return null
+        buffer.rewind()
+        val tensors = buffer.int
+        buffer.int
+        return Pair(tensors, buffer.long.toInt())
     }
 
     /** Frames the run has read, and times the attached classifier answered. An

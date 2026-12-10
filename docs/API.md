@@ -637,6 +637,8 @@ capability is described in [CONTENT-ANALYSIS.md](CONTENT-ANALYSIS.md).
 | `goss_safety_hash_text` | `hashText(text)`, a similarity hash over a text's words; finds a copy and a lightly edited copy, never a paraphrase, and refuses a text with almost no words in it | all SDKs |
 | `goss_safety_hash_audio` / `goss_safety_audio_window` | `hashAudio(samples)`, one window of mono audio hashed by the shape of its spectrum rather than its volume; silence is refused | all SDKs |
 | `goss_safety_max_references` / `goss_session_safety_references` | `safetyReferences(references, threshold)`, replaces the run's whole reference set and the similarity a resemblance must reach; an empty set turns matching off | all SDKs |
+| `goss_session_safety_progress` | `safetyProgress()`, frames the run has read and times the attached classifier answered, which is what separates a net that never ran from one that ran and found nothing | all SDKs |
+| `goss_session_safety_outputs` | `safetyOutputs()`, the tensors the attached classifier publishes and the length of the one the binding names, so a host wires a binding by reading the model rather than guessing | all SDKs |
 | `goss_session_safety_end` | `endSafety()`, ends the run and frees what it held | all SDKs |
 | `goss_safety_category_count` / `goss_safety_category_at` | `safetyCategories()`, the categories this build can report, walked rather than hard-coded | all SDKs |
 | `goss_safety_taxonomy_version` | `safetyTaxonomyVersion()`, the version a record declares, so a consumer knows which numbers it may trust | all SDKs |

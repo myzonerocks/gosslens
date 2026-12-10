@@ -4590,6 +4590,18 @@ export class GossSession {
     return status === 0;
   }
 
+  /// What the attached classifier publishes: how many output tensors it has,
+  /// and how many values the one the binding names holds. A caller wiring a
+  /// binding reads this rather than guessing where its scores are.
+  safetyOutputs(): { tensors: number; length: number } | null {
+    const ptr = this.allocScratch(16);
+    const status = this.mod.ccall("goss_session_safety_outputs", "number", ["number", "number", "number"], [this.handle, ptr, ptr + 8]) as number;
+    const v = new DataView(this.mod.HEAPU8.buffer, ptr, 16);
+    const out = status === 0 ? { tensors: v.getUint32(0, true), length: Number(v.getBigUint64(8, true)) } : null;
+    this.freeScratch(ptr, 16);
+    return out;
+  }
+
   /// Frames the run has read, and times the attached classifier answered. An
   /// empty verdict list means a net that never ran or one that ran and found
   /// nothing, and these tell those apart.
