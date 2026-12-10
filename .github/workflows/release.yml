@@ -375,6 +375,11 @@ jobs:
           notes="${notes}"$'\n\n'"${checksum}"
           assets=(dist/android/gosslens-android-jniLibs.zip dist/apple/GosslensKit.xcframework.zip dist/web/*.tgz dist/server/gosslens-c-linux-x86_64.zip dist/server/gosslens-c-linux-x86_64-musl.zip dist/apple/gosslens-c-macos-arm64.zip)
           [ -f dist/web/gosslens-web-engine.zip ] && assets+=(dist/web/gosslens-web-engine.zip)
+          # A consumer that pins an artefact by digest rather than by tag needs
+          # the digest published beside it, not computed from whatever it
+          # happened to download.
+          ( cd dist && sha256sum $(for a in "${assets[@]}"; do echo "${a#dist/}"; done) ) > dist/SHA256SUMS.txt
+          assets+=(dist/SHA256SUMS.txt)
           # A version with a pre-release label is a pre-release on GitHub too.
           case "${RELEASE_TAG#v}" in *-*) target+=(--prerelease) ;; esac
           # A release that already exists is not a failure: put this run's assets

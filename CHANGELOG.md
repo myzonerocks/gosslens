@@ -5,6 +5,9 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- A release publishes the SHA-256 of every asset beside them, so a consumer that pins an
+  artefact by digest rather than by tag reads the digest from the release instead of computing
+  it from whatever it happened to download.
 - Text and sound can be matched against references a host holds, the same way a picture can.
   A text is hashed so that changing a few words moves a few bits rather than all of them, which
   finds a copy and a lightly edited copy and does not find a paraphrase. A window of audio is
