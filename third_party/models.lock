@@ -212,6 +212,12 @@
             .license = "Apache-2.0",
         },
         .{
+            .name = "nsfw_vit.onnx",
+            .url = "https://github.com/myzonerocks/gosslens/releases/download/models-nsfw-1/nsfw_vit.onnx",
+            .sha256 = "e1f0ee62bdfdbf6ff1a09672ced75125016f0947d3c290f5cdc91d25e0ed736f",
+            .license = "Apache-2.0",
+        },
+        .{
             .name = "text_keys.txt",
             .url = "https://huggingface.co/webnn/PP-OCRv4-ONNX/resolve/main/ch_PP-OCR_keys_v1.txt",
             .sha256 = "28b2362ad4ab2dc38769aa72feb535e3a9ddb3fd2a7585a05920e6393b1dc7f7",

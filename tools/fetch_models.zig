@@ -21,7 +21,11 @@ const Lock = struct {
     models: []const Model,
 };
 
-const max_model_bytes: usize = 1 << 28;
+/// The largest model this tool holds in memory to hash. A transformer at full
+/// precision runs to a third of a gigabyte, so a cap below that truncates the
+/// read and the digest then disagrees for a reason that has nothing to do with
+/// the bytes anybody published.
+const max_model_bytes: usize = 1 << 30;
 
 fn sha256Hex(data: []const u8) [64]u8 {
     var digest: [32]u8 = undefined;
@@ -40,9 +44,25 @@ const Fetch = struct {
         std.debug.print("fetch-models: " ++ fmt ++ "\n", args);
     }
 
+    /// Whether the file on disk hashes to what the lock pins. Silent: a file
+    /// that is absent or wrong is the ordinary reason to download one.
     fn digestMatches(f: *Fetch, path: []const u8, expected: []const u8) bool {
         const data = Io.Dir.cwd().readFileAlloc(f.io, path, f.arena, .limited(max_model_bytes)) catch return false;
         return std.mem.eql(u8, &sha256Hex(data), expected);
+    }
+
+    /// The same question after a download, where a mismatch is a failure and
+    /// the numbers belong in the message. A cap smaller than the file
+    /// truncates the read, and a bare mismatch then points at whoever
+    /// published the bytes rather than at the limit that caused it.
+    fn digestMatchesDownload(f: *Fetch, path: []const u8, expected: []const u8) bool {
+        const data = Io.Dir.cwd().readFileAlloc(f.io, path, f.arena, .limited(max_model_bytes)) catch |err| {
+            f.fail("{s}: could not be read back to hash it ({s}); the limit is {d} bytes", .{ path, @errorName(err), max_model_bytes });
+            return false;
+        };
+        if (std.mem.eql(u8, &sha256Hex(data), expected)) return true;
+        f.fail("{s}: hashed {s} over {d} bytes, expected {s}", .{ path, sha256Hex(data), data.len, expected });
+        return false;
     }
 
     fn licenseAllowed(license: []const u8) bool {
@@ -94,8 +114,7 @@ const Fetch = struct {
                 return;
             },
         }
-        if (!f.digestMatches(path, model.sha256)) {
-            f.fail("{s}: digest mismatch after download", .{model.name});
+        if (!f.digestMatchesDownload(path, model.sha256)) {
             Io.Dir.cwd().deleteFile(f.io, path) catch {}; // failure ignored: the digest mismatch above is already fatal; a stale file is rejected the same way next run
         } else {
             std.debug.print("fetch-models: {s} synced\n", .{model.name});
