@@ -5,6 +5,30 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- Content can be matched against references a host already holds. A reference is a number the
+  host chose and a picture's hash, and the engine learns nothing about what the number names.
+  The hash is the low-frequency block of a cosine transform over a sampled luma grid with the
+  brightness term held out, so it survives rescaling, recompression and a change in exposure,
+  and it finds a re-upload rather than a redraw. A picture with almost no structure is refused
+  rather than hashed, because every blank frame hashes alike and matching one against another
+  would call two walls the same work. A hit is reported as a resemblance with how close it is
+  and aggregates like any other reading, so one frame is a flicker. `goss_safety_hash_picture`
+  is the same function the engine matches with, so a host enrols its library with it instead of
+  reimplementing one that drifts. What a resemblance means for a right to publish is the
+  consumer's: the engine never says that one picture is a copy of another.
+- A session that wants only content analysis no longer has to turn on a tracker it does not
+  need. An open run is a reader of frames like any worker, so submitting one is accepted on its
+  own; with nothing reading, a frame is still declined rather than silently dropped.
+- A visual classifier can be attached to a content-analysis run. The host supplies the weights
+  and declares what they say: the input size and normalisation, the tensor and index the scores
+  start at, whether the outputs are probabilities, independent logits or one distribution, and
+  the category each output reports. The engine feeds the camera to it and turns its answers into
+  observations that aggregate like any other. An output mapped to no category is declared an
+  absence and reported as no finding, which is how a neutral class ends a run instead of becoming
+  a claim. A binding naming an input nobody can prepare, an output nobody can read, or a category
+  the build does not know is refused whole, since a model reporting less than was asked for is
+  worse than one that will not load. Attaching needs both the classify and load_model
+  permissions, and `goss_session_safety_model_digest` reads the whole SHA-256 of what is running.
 - Content analysis, the rail every classifier will report through. A category taxonomy that is
   data rather than an enum, numbered append-only so a stored observation outlives the build
   that wrote it, and declaring for each whether it says what the content holds or how it is

@@ -1754,6 +1754,50 @@ export fn Java_com_gosslens_Gosslens_nativeSafetyVerdicts(env: *JniEnv, cls: job
     return @intCast(@min(count, std.math.maxInt(i32)));
 }
 
+/// Answers the picture's hash, or zero when it carries too little structure
+/// to tell from any other blank one.
+export fn Java_com_gosslens_Gosslens_nativeSafetyProgress(env: *JniEnv, cls: jobject, session: i64, out_buffer: jobject) i32 {
+    _ = cls;
+    const bytes = getDirectBufferAddress(env, out_buffer) orelse return @backingInt(abi.Status.invalid_argument);
+    const words: [*]u32 = @ptrCast(@alignCast(bytes));
+    return @backingInt(abi.goss_session_safety_progress(sessionFromHandle(session), &words[0], &words[1]));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeSafetyHashPicture(env: *JniEnv, cls: jobject, luma: jobject, width: i32, height: i32, stride: i32) i64 {
+    _ = cls;
+    const bytes = getDirectBufferAddress(env, luma) orelse return 0;
+    var out: u64 = 0;
+    if (abi.goss_safety_hash_picture(bytes, @intCast(@max(width, 0)), @intCast(@max(height, 0)), @intCast(@max(stride, 0)), &out) != .ok) return 0;
+    return @bitCast(out);
+}
+
+export fn Java_com_gosslens_Gosslens_nativeSafetyReferences(env: *JniEnv, cls: jobject, session: i64, references: jobject, count: i32, threshold: f32) i32 {
+    _ = cls;
+    const bytes = getDirectBufferAddress(env, references) orelse return @backingInt(abi.Status.invalid_argument);
+    const src: [*]const abi.SafetyReference = @ptrCast(@alignCast(bytes));
+    return @backingInt(abi.goss_session_safety_references(sessionFromHandle(session), src, @intCast(@max(count, 0)), threshold));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeSafetyMaxReferences(env: *JniEnv, cls: jobject) i32 {
+    _ = env;
+    _ = cls;
+    return @intCast(abi.goss_safety_max_references());
+}
+
+export fn Java_com_gosslens_Gosslens_nativeSafetyAttachModel(env: *JniEnv, cls: jobject, session: i64, model: jobject, length: i32, binding: jobject) i32 {
+    _ = cls;
+    const model_bytes = getDirectBufferAddress(env, model) orelse return @backingInt(abi.Status.invalid_argument);
+    const bind_bytes = getDirectBufferAddress(env, binding) orelse return @backingInt(abi.Status.invalid_argument);
+    const want: *const abi.SafetyModel = @ptrCast(@alignCast(bind_bytes));
+    return @backingInt(abi.goss_session_safety_attach_model(sessionFromHandle(session), model_bytes, @intCast(@max(length, 0)), want));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeSafetyModelDigest(env: *JniEnv, cls: jobject, session: i64, out_buffer: jobject) i32 {
+    _ = cls;
+    const bytes = getDirectBufferAddress(env, out_buffer) orelse return @backingInt(abi.Status.invalid_argument);
+    return @backingInt(abi.goss_session_safety_model_digest(sessionFromHandle(session), bytes));
+}
+
 export fn Java_com_gosslens_Gosslens_nativeSafetyEnd(env: *JniEnv, cls: jobject, session: i64) i32 {
     _ = env;
     _ = cls;

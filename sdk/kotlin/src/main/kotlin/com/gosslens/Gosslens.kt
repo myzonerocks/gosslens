@@ -36,6 +36,33 @@ enum class Interruption(
     THERMAL(4),
 }
 
+/** One reference a host registered: a number that means something to the host
+ * and nothing to the engine, and a picture's hash from [Gosslens.hashPicture]. */
+data class GossSafetyReference(
+    val id: Int,
+    val hash: Long,
+)
+
+/** What a host declares when it attaches a visual classifier. [category] holds
+ * the taxonomy number each output means, and zero marks an output saying the
+ * content holds nothing. */
+data class GossSafetyModel(
+    val outputs: Int,
+    val category: IntArray,
+    val inputSize: Int = 224,
+    val inputRange: Int = 0,
+    val inputMean: FloatArray = floatArrayOf(0f, 0f, 0f),
+    val inputStd: FloatArray = floatArrayOf(1f, 1f, 1f),
+    val bgr: Boolean = false,
+    val threads: Int = 1,
+    val tensor: Int = 0,
+    val index: Int = 0,
+    val map: Int = Gosslens.SAFETY_MAP_DIRECT,
+    val calibration: Int = Gosslens.SAFETY_RAW,
+    val inferEvery: Int = 3,
+    val crop: Float = 1f,
+)
+
 /** One category the engine can report: its number, its dotted name, the
  * modality it is observed in, and whether it says what the content holds or
  * how it is framed. */
@@ -1256,6 +1283,29 @@ object Gosslens {
 
     internal external fun nativeSafetyEnd(session: Long): Int
 
+    internal external fun nativeSafetyAttachModel(session: Long, model: ByteBuffer, length: Int, binding: ByteBuffer): Int
+
+    internal external fun nativeSafetyModelDigest(session: Long, outBuffer: ByteBuffer): Int
+
+    internal external fun nativeSafetyProgress(session: Long, outBuffer: ByteBuffer): Int
+
+    internal external fun nativeSafetyHashPicture(luma: ByteBuffer, width: Int, height: Int, stride: Int): Long
+
+    internal external fun nativeSafetyReferences(session: Long, references: ByteBuffer, count: Int, threshold: Float): Int
+
+    internal external fun nativeSafetyMaxReferences(): Int
+
+    /** How many references one run may hold. */
+    fun safetyMaxReferences(): Int = nativeSafetyMaxReferences()
+
+    /** The perceptual hash of one picture's luma plane, the same function the
+     * engine matches with. Null for a picture with too little structure to
+     * tell from any other blank one. */
+    fun hashPicture(luma: ByteBuffer, width: Int, height: Int, stride: Int): Long? {
+        val h = nativeSafetyHashPicture(luma, width, height, stride)
+        return if (h == 0L) null else h
+    }
+
     internal external fun nativeSafetyCategoryCount(): Int
 
     internal external fun nativeSafetyCategoryAt(index: Int, outBuffer: ByteBuffer, capacity: Int): Int
@@ -2236,6 +2286,12 @@ object Gosslens {
     /** The attached-model binding's frozen size, and which hint each slot feeds. */
     const val AUTOCUT_MODEL_BYTES = 116
     const val SAFETY_CONFIG_BYTES = 16
+    const val SAFETY_MODEL_BYTES = 196
+    const val SAFETY_REFERENCE_BYTES = 16
+    const val SAFETY_MAX_OUTPUTS = 32
+    const val SAFETY_MAP_DIRECT = 0
+    const val SAFETY_MAP_LOGISTIC = 1
+    const val SAFETY_MAP_SOFTMAX = 2
     const val SAFETY_OBSERVATION_BYTES = 56
     const val SAFETY_VERDICT_BYTES = 56
     const val SAFETY_VISUAL = 0
@@ -4191,6 +4247,60 @@ class GossSession private constructor(
             out.add(GossSafetyVerdict(category, presence, readings, calibration, mean, peak, beganUs, lastUs, digest, mixed != 0))
         }
         return out
+    }
+
+    /** Attaches a visual classifier to the open run, replacing one already
+     * there and starting the evidence again. The weights are the caller's and
+     * so is the mapping from an output to a category. */
+    fun attachSafetyModel(model: ByteArray, binding: GossSafetyModel): Boolean {
+        val bytes = ByteBuffer.allocateDirect(model.size).order(ByteOrder.nativeOrder())
+        bytes.put(model)
+        bytes.rewind()
+        val b = ByteBuffer.allocateDirect(Gosslens.SAFETY_MODEL_BYTES).order(ByteOrder.nativeOrder())
+        b.putInt(binding.inputSize).putInt(binding.inputRange)
+        for (v in binding.inputMean) b.putFloat(v)
+        for (v in binding.inputStd) b.putFloat(v)
+        b.putInt(if (binding.bgr) 1 else 0).putInt(binding.threads)
+        b.putInt(binding.tensor).putInt(binding.index).putInt(binding.outputs)
+        b.putInt(binding.map).putInt(binding.calibration).putInt(binding.inferEvery)
+        b.putFloat(binding.crop)
+        for (i in 0 until Gosslens.SAFETY_MAX_OUTPUTS) {
+            b.putInt(if (i < binding.category.size) binding.category[i] else 0)
+        }
+        b.rewind()
+        return Gosslens.nativeSafetyAttachModel(handle, bytes, model.size, b) == 0
+    }
+
+    /** Frames the run has read, and times the attached classifier answered. An
+     * empty verdict list means a net that never ran or one that ran and found
+     * nothing, and these tell those apart. */
+    fun safetyProgress(): Pair<Int, Int>? {
+        val buffer = ByteBuffer.allocateDirect(8).order(ByteOrder.nativeOrder())
+        if (Gosslens.nativeSafetyProgress(handle, buffer) != 0) return null
+        buffer.rewind()
+        return Pair(buffer.int, buffer.int)
+    }
+
+    /** The whole SHA-256 of the classifier the run is using; null without one. */
+    fun safetyModelDigest(): ByteArray? {
+        val buffer = ByteBuffer.allocateDirect(32).order(ByteOrder.nativeOrder())
+        if (Gosslens.nativeSafetyModelDigest(handle, buffer) != 0) return null
+        val out = ByteArray(32)
+        buffer.rewind()
+        buffer.get(out)
+        return out
+    }
+
+    /** Replaces the run's whole reference set and the similarity a resemblance
+     * must reach. An empty set turns matching off. A hit says two pictures look
+     * alike and how closely, never that one is a copy of the other. */
+    fun safetyReferences(references: List<GossSafetyReference>, threshold: Float = 0.9f): Boolean {
+        val buffer = ByteBuffer
+            .allocateDirect(Gosslens.SAFETY_REFERENCE_BYTES * maxOf(references.size, 1))
+            .order(ByteOrder.nativeOrder())
+        for (r in references) buffer.putLong(r.hash).putInt(r.id).putInt(0)
+        buffer.rewind()
+        return Gosslens.nativeSafetyReferences(handle, buffer, references.size, threshold) == 0
     }
 
     /** Ends the run and frees what it held. */

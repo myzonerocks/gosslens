@@ -1,4 +1,4 @@
-abi 0.422
+abi 0.446
 type abi.FrameDesc size=32 align=8
   field width offset=0 size=4
   field height offset=4 size=4
@@ -395,6 +395,25 @@ type abi.SafetyConfig size=16 align=4
   field enter offset=4 size=4
   field leave offset=8 size=4
   field decay_over offset=12 size=4
+type abi.SafetyModel size=196 align=4
+  field input_size offset=0 size=4
+  field input_range offset=4 size=4
+  field input_mean offset=8 size=12
+  field input_std offset=20 size=12
+  field bgr offset=32 size=4
+  field threads offset=36 size=4
+  field tensor offset=40 size=4
+  field index offset=44 size=4
+  field outputs offset=48 size=4
+  field map offset=52 size=4
+  field calibration offset=56 size=4
+  field infer_every offset=60 size=4
+  field crop offset=64 size=4
+  field category offset=68 size=128
+type abi.SafetyReference size=16 align=8
+  field hash offset=0 size=8
+  field id offset=8 size=4
+  field reserved offset=12 size=4
 type abi.SafetyObservation size=56 align=8
   field category offset=0 size=4
   field score offset=4 size=4
@@ -765,6 +784,13 @@ fn goss_status goss_session_safety_begin(goss_session *session, const goss_safet
 fn goss_status goss_session_safety_submit(goss_session *session, const goss_safety_observation *observations, uint32_t count)
 fn goss_status goss_session_safety_verdicts(goss_session *session, goss_safety_verdict *out, uint32_t capacity, uint32_t *out_count)
 fn goss_status goss_session_safety_end(goss_session *session)
+fn goss_status goss_session_safety_attach_model(goss_session *session, const uint8_t *model_bytes, size_t model_len, const goss_safety_model *binding)
+fn goss_status goss_session_safety_model_digest(goss_session *session, uint8_t *out_digest)
+fn goss_status goss_session_safety_progress(goss_session *session, uint32_t *out_frames, uint32_t *out_answers)
+fn goss_status goss_session_safety_outputs(goss_session *session, uint32_t *out_tensors, size_t *out_len)
+fn goss_status goss_safety_hash_picture(const uint8_t *luma, uint32_t width, uint32_t height, uint32_t stride, uint64_t *out_hash)
+fn uint32_t goss_safety_max_references(void)
+fn goss_status goss_session_safety_references(goss_session *session, const goss_safety_reference *references, uint32_t count, float threshold)
 fn uint32_t goss_safety_category_count(void)
 fn goss_status goss_safety_category_at(uint32_t index, uint32_t *out_id, uint32_t *out_modality, uint32_t *out_sense, uint8_t *out_name, size_t capacity, size_t *out_len)
 fn uint32_t goss_safety_taxonomy_version(void)

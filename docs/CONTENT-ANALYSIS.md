@@ -65,6 +65,64 @@ it rather than naming one of them arbitrarily.
 Every category already being followed and not named in a submission is advanced
 as a reading below the threshold, because an absence is evidence too.
 
+## Running a classifier
+
+A host attaches a visual classifier to an open run and declares what its
+outputs mean: the input size and normalisation, which tensor and index the
+scores start at, how the outputs are read, and the category each one reports.
+The engine then feeds the camera to it, reads whatever it last published, and
+turns those numbers into observations that aggregate exactly as a host's own
+would.
+
+The mapping is the host's because only whoever trained a net knows what its
+outputs say. An output mapped to no category is declared an absence and
+reported as no finding at all, which is how a neutral class ends a run rather
+than becoming a claim that nothing is there.
+
+| Read as | For a net that emits |
+|---|---|
+| direct | probabilities already |
+| logistic | independent logits, one per label |
+| softmax | one distribution over its labels |
+
+Reading a net the wrong way turns a number into a measurement it is not, so
+the choice is declared rather than guessed. A binding naming an input nobody
+can prepare, an output nobody can read, or a category this build does not know
+is refused whole: a model that quietly reports less than the host asked for is
+worse than one that does not load.
+
+The weights are the host's. The engine ships none here, and attaching one
+needs both the `classify` and `load_model` permissions, so a session that may
+see frames and classify them still cannot be handed a net it did not ask for.
+`goss_session_safety_model_digest` reads the whole SHA-256 of what is attached,
+against the same digest a model lock pins.
+
+## Matching against what a host already holds
+
+A host can hand the run a set of references and ask whether the picture in
+front of the camera resembles one. A reference is a number the host chose and
+a hash of a picture, and the engine learns nothing about what the number
+names. `goss_safety_hash_picture` is the same function the engine matches
+with, so a host enrols its own library with it rather than reimplementing one
+that drifts.
+
+The hash is the low-frequency block of a cosine transform over a sampled grid
+of the picture's luma, thresholded against its own median, with the brightness
+term held out. That survives rescaling, recompression and a change in
+exposure. It does not survive a crop, a rotation or a redraw, and it says
+nothing about whether two pictures are the same work. It finds a re-upload.
+
+A picture carrying almost no structure is refused rather than hashed, because
+every blank frame hashes alike and matching one against another would call two
+walls the same work.
+
+A hit is reported as `match.reference_visual` with the similarity as its
+score, and it aggregates like any other observation, so a single frame that
+resembles a reference is a flicker and a run of them is a match. What a
+resemblance means for a right to publish is the consumer's: the engine reports
+that two pictures look alike and how closely, and never that one is a copy of
+the other or that anybody owns either.
+
 ## Scope
 
 Analysis is one permission: a session without the `classify` verb cannot start

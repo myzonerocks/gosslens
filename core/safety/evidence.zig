@@ -171,6 +171,15 @@ pub const Run = struct {
         return .{ .config = c };
     }
 
+    /// Drops every reading while keeping the run's own settings. What a model
+    /// read before it was replaced says nothing about what the new one would,
+    /// so the evidence starts again rather than two nets being averaged.
+    pub fn forget(r: *Run) void {
+        r.tracked = @splat(.{});
+        r.count = 0;
+        r.analyses = 0;
+    }
+
     fn slotFor(r: *Run, category: u16) ?*Tracked {
         for (r.tracked[0..r.count]) |*s| {
             if (s.category == category) return s;
@@ -369,4 +378,19 @@ test "a run follows more categories than it can hold without growing" {
     run.step(&a);
     try t.expect(run.count <= max_tracked);
     try t.expect(run.count > 0);
+}
+
+test "a run that forgets keeps its settings and drops its readings" {
+    const id = taxonomy.byName("hazard.fire").?.id;
+    var run = Run.begin(.{ .threshold = 0.4, .enter = 2, .leave = 3 });
+    var a: Analysis = .{};
+    a.add(.{ .category = id, .score = 0.9 });
+    run.step(&a);
+    run.step(&a);
+    try t.expect(run.present(id));
+    run.forget();
+    try t.expect(!run.present(id));
+    try t.expectEqual(@as(u32, 0), run.count);
+    try t.expectEqual(@as(f32, 0.4), run.config.threshold);
+    try t.expectEqual(@as(u32, 2), run.config.enter);
 }

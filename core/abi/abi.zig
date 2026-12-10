@@ -214,6 +214,35 @@ pub const SafetyConfig = extern struct {
     decay_over: u32 = 16,
 };
 
+/// What a host declares when it attaches a visual classifier: how its input
+/// is prepared, how its outputs are read, and which category each output
+/// means. A zero category marks an output saying the content holds nothing.
+pub const SafetyModel = extern struct {
+    input_size: u32 = 224,
+    input_range: u32 = 0,
+    input_mean: [3]f32 = @splat(0),
+    input_std: [3]f32 = @splat(1),
+    bgr: u32 = 0,
+    threads: u32 = 1,
+    tensor: u32 = 0,
+    index: u32 = 0,
+    outputs: u32 = 0,
+    map: u32 = 0,
+    calibration: u32 = 0,
+    infer_every: u32 = 3,
+    crop: f32 = 1,
+    category: [safety.visual.max_outputs]u32 = @splat(0),
+};
+
+/// One reference a host registered: a number that means something to the host
+/// and nothing to the engine, and the picture's hash from
+/// `goss_safety_hash_picture`.
+pub const SafetyReference = extern struct {
+    hash: u64 = 0,
+    id: u32 = 0,
+    reserved: u32 = 0,
+};
+
 /// One thing an analysis saw: a category from the engine's own taxonomy, a
 /// score, where in the frame, over what span, how much the score means, and
 /// the first eight bytes of the SHA-256 of whatever produced it.
@@ -351,7 +380,7 @@ pub const AssuranceResult = extern struct {
     probabilities: [perception_mod.assurance.max_thresholds]f32 = @splat(0),
 };
 
-pub const abi_surface_types = .{ FrameDesc, Landmarks, EngineConfig, SessionConfig, RendererDesc, FramePlanes, FaceResult, HandResult, PoseResult, PetResult, PetFaceResult, ObjectResult, LensSignals, CameraControls, RecordingPolicy, CaptureUiIntent, CaptionSegment, CaptureGuidance, NodeReport, EngineReport, SessionReport, AnnotationDesc, CaptureConfig, ClipInfo, EgressConfig, EgressDecision, Event, Footprint, MediaCapabilities, Occupant, Placement, RecordingConfig, RecordingReport, ScreenSurface, SharedLandmark, TextEntry, WorldAnchor, WorldLight, WorldPlane, WorldState, TrackingFilter, BeatGrid, Vibe, EditShot, EditTemplate, AutoCutItem, AutoCutSound, AutoCutCut, AutoCutPlan, AutoCutModel, SafetyConfig, SafetyObservation, SafetyVerdict, AssuranceConfig, AssuranceModel, AssuranceState, AssuranceResult };
+pub const abi_surface_types = .{ FrameDesc, Landmarks, EngineConfig, SessionConfig, RendererDesc, FramePlanes, FaceResult, HandResult, PoseResult, PetResult, PetFaceResult, ObjectResult, LensSignals, CameraControls, RecordingPolicy, CaptureUiIntent, CaptionSegment, CaptureGuidance, NodeReport, EngineReport, SessionReport, AnnotationDesc, CaptureConfig, ClipInfo, EgressConfig, EgressDecision, Event, Footprint, MediaCapabilities, Occupant, Placement, RecordingConfig, RecordingReport, ScreenSurface, SharedLandmark, TextEntry, WorldAnchor, WorldLight, WorldPlane, WorldState, TrackingFilter, BeatGrid, Vibe, EditShot, EditTemplate, AutoCutItem, AutoCutSound, AutoCutCut, AutoCutPlan, AutoCutModel, SafetyConfig, SafetyModel, SafetyReference, SafetyObservation, SafetyVerdict, AssuranceConfig, AssuranceModel, AssuranceState, AssuranceResult };
 
 /// What each surface struct is called in the frozen header. An SDK compiles
 /// against that spelling, so the runtime layout op and the baseline dump read
@@ -374,7 +403,8 @@ pub const abi_surface_type_names = [abi_surface_types.len][]const u8{
     "goss_vibe",            "goss_shot",               "goss_edit_template",
     "goss_autocut_item",    "goss_autocut_sound",      "goss_autocut_cut",
     "goss_autocut_plan",    "goss_autocut_model",      "goss_safety_config",
-    "goss_safety_observation", "goss_safety_verdict",  "goss_assurance_config",
+    "goss_safety_model",    "goss_safety_reference",   "goss_safety_observation",
+    "goss_safety_verdict",  "goss_assurance_config",
     "goss_assurance_model", "goss_assurance_state",    "goss_assurance_result",
 };
 
@@ -661,6 +691,13 @@ pub const abi_functions = [_][]const u8{
     "goss_status goss_session_safety_submit(goss_session *session, const goss_safety_observation *observations, uint32_t count)",
     "goss_status goss_session_safety_verdicts(goss_session *session, goss_safety_verdict *out, uint32_t capacity, uint32_t *out_count)",
     "goss_status goss_session_safety_end(goss_session *session)",
+    "goss_status goss_session_safety_attach_model(goss_session *session, const uint8_t *model_bytes, size_t model_len, const goss_safety_model *binding)",
+    "goss_status goss_session_safety_model_digest(goss_session *session, uint8_t *out_digest)",
+    "goss_status goss_session_safety_progress(goss_session *session, uint32_t *out_frames, uint32_t *out_answers)",
+    "goss_status goss_session_safety_outputs(goss_session *session, uint32_t *out_tensors, size_t *out_len)",
+    "goss_status goss_safety_hash_picture(const uint8_t *luma, uint32_t width, uint32_t height, uint32_t stride, uint64_t *out_hash)",
+    "uint32_t goss_safety_max_references(void)",
+    "goss_status goss_session_safety_references(goss_session *session, const goss_safety_reference *references, uint32_t count, float threshold)",
     "uint32_t goss_safety_category_count(void)",
     "goss_status goss_safety_category_at(uint32_t index, uint32_t *out_id, uint32_t *out_modality, uint32_t *out_sense, uint8_t *out_name, size_t capacity, size_t *out_len)",
     "uint32_t goss_safety_taxonomy_version(void)",
@@ -11041,7 +11078,10 @@ pub export fn goss_session_track_frame(session: ?*Session, desc: ?*const FrameDe
     const d = desc orelse return .invalid_argument;
     const y_plane = y orelse return .invalid_argument;
     const uv_plane = uv orelse return .invalid_argument;
-    if (s.face_tracking == null and s.hand_tracking == null and s.pose_tracking == null and s.pet_tracking == null and s.object_tracking == null and s.segmentation_worker == null and s.scene_worker == null and s.clothing_worker == null and s.ml_workers.items.len == 0 and s.temporal_workers.items.len == 0 and s.audio_workers.items.len == 0 and s.diffusion_workers.items.len == 0 and s.splat_workers.items.len == 0) return .again;
+    // An open content-analysis run is a reader of frames like any worker, so a
+    // session that wants only analysis never has to turn on a tracker it does
+    // not need just to hand the engine pixels.
+    if (s.safety == null and s.face_tracking == null and s.hand_tracking == null and s.pose_tracking == null and s.pet_tracking == null and s.object_tracking == null and s.segmentation_worker == null and s.scene_worker == null and s.clothing_worker == null and s.ml_workers.items.len == 0 and s.temporal_workers.items.len == 0 and s.audio_workers.items.len == 0 and s.diffusion_workers.items.len == 0 and s.splat_workers.items.len == 0) return .again;
     if (d.pixel_format != pixel_format_nv12) return .invalid_argument;
     if (!validDims(d.width, d.height)) return .invalid_argument;
     if (y_stride < d.width or uv_stride < ((d.width + 1) / 2) * 2) return .invalid_argument;
@@ -11121,6 +11161,7 @@ pub export fn goss_session_track_frame(session: ?*Session, desc: ?*const FrameDe
         }
     }
     assuranceObserve(s, d, conversion, y_plane, y_stride, uv_plane, uv_stride);
+    safetyObserve(s, d, conversion, y_plane, y_stride, uv_plane, uv_stride);
     return .ok;
 }
 
@@ -11849,10 +11890,132 @@ pub export fn goss_abi_struct_name(index: u32, out: ?[*]u8, capacity: usize, out
 const SafetyRun = struct {
     run: safety.Run,
     last: safety.Analysis = .{},
+    /// The attached visual classifier, if the host gave one. The engine never
+    /// ships weights of its own here: a host supplies the model it is licensed
+    /// to run and declares what its outputs mean.
+    model: ?*ml_infer.MlInfer = null,
+    binding: SafetyModel = .{},
+    visual: safety.visual.Binding = .{},
+    digest: u64 = 0,
+    sha: [32]u8 = @splat(0),
+    serial: u32 = 0,
+    since_infer: u32 = 0,
+    /// References the host registered, bounded because a set a caller can
+    /// grow without end is a way to make the engine allocate on its behalf.
+    /// The classifier's newest answer, held until it produces another, and how
+    /// many times it has answered, which is what tells a host debugging an
+    /// empty report whether the net ran at all or ran and found nothing.
+    held: safety.Analysis = .{},
+    answers: u32 = 0,
+    unreadable: u32 = 0,
+    refs: [max_safety_references]safety.match.Reference = @splat(.{ .id = 0, .hash = 0 }),
+    ref_count: u32 = 0,
+    ref_threshold: f32 = 0.9,
 };
+
+/// How many references one run may hold at a time.
+pub const max_safety_references = 256;
+
+/// Matches the frame against the references the host registered and reports a
+/// resemblance at or above the threshold. The engine says the picture looks
+/// like a reference and how closely; whether that means anything about a right
+/// to publish is the host's, and the engine never says.
+fn safetyMatch(run: *SafetyRun, d: *const FrameDesc, y_plane: [*]const u8, y_stride: u32) ?safety.evidence.Observation {
+    if (run.ref_count == 0) return null;
+    const len = @as(usize, y_stride) * d.height;
+    const h = safety.match.hash(y_plane[0..len], d.width, d.height, y_stride) orelse return null;
+    const hit = safety.match.best(run.refs[0..@min(run.ref_count, max_safety_references)], h) orelse return null;
+    return safety.match.observe(hit, run.ref_threshold, d.timestamp_us, d.timestamp_us, 0);
+}
+
+/// A binding is honoured whole or not at all: an input nobody can prepare, an
+/// output nobody can read, or a category this build does not know is a refusal
+/// rather than a model that quietly reports less than the host asked for.
+fn safetyBindingValid(b: *const SafetyModel) bool {
+    if (b.input_size == 0 or b.input_size > 4096) return false;
+    if (b.input_range > 2 or b.map > 2 or b.calibration > 1) return false;
+    if (b.infer_every == 0 or b.threads == 0 or b.threads > 32) return false;
+    if (!(b.crop > 0 and b.crop <= 4)) return false;
+    for (b.input_std) |v| if (!(v > 0 and std.math.isFinite(v))) return false;
+    for (b.input_mean) |v| if (!std.math.isFinite(v)) return false;
+    if (b.outputs == 0 or b.outputs > safety.visual.max_outputs) return false;
+    for (b.category[0..b.outputs]) |id| {
+        if (id == 0) continue;
+        if (id > std.math.maxInt(u16)) return false;
+        if (safety.taxonomy.byId(@intCast(id)) == null) return false;
+    }
+    return true;
+}
+
+fn safetyVisualBinding(b: *const SafetyModel) safety.visual.Binding {
+    var out: safety.visual.Binding = .{
+        .outputs = b.outputs,
+        .map = switch (b.map) {
+            1 => .logistic,
+            2 => .softmax,
+            else => .direct,
+        },
+        .calibration = if (b.calibration == 1) .calibrated else .raw,
+    };
+    for (b.category[0..@min(b.outputs, safety.visual.max_outputs)], 0..) |id, i| {
+        out.category[i] = @intCast(@min(id, std.math.maxInt(u16)));
+    }
+    return out;
+}
+
+/// Feeds the whole frame to the attached classifier and steps the run with
+/// whatever it last published. A net reads every few frames because one asked
+/// on every frame starves the trackers beside it.
+/// Reads the attached classifier's newest answer, if it has one since the last
+/// look, into `run.held`. A net answers every few frames, and its last answer
+/// is still its current one until it produces another, so holding it is what
+/// keeps a reading from being torn down between inferences.
+fn safetyClassify(run: *SafetyRun, d: *const FrameDesc, conversion: math.color.Conversion, y_plane: [*]const u8, y_stride: u32, uv_plane: [*]const u8, uv_stride: u32) void {
+    const worker = run.model orelse return;
+    run.since_infer +|= 1;
+    if (run.since_infer >= run.binding.infer_every) {
+        run.since_infer = 0;
+        const w: f32 = @floatFromInt(d.width);
+        const h: f32 = @floatFromInt(d.height);
+        const region: ml_infer.Region = .{ .center_x = w * 0.5, .center_y = h * 0.5, .side = @min(w, h) * run.binding.crop, .rotation = 0 };
+        ml_infer.submitNv12Region(worker, d.width, d.height, d.timestamp_us, conversion, y_plane, y_stride, uv_plane, uv_stride, region);
+    }
+    const serial = ml_infer.publishSerial(worker);
+    if (serial == run.serial) return;
+    run.serial = serial;
+    run.answers +|= 1;
+    var scores: [safety.visual.max_outputs]f32 = @splat(0);
+    const count = @min(run.binding.outputs, safety.visual.max_outputs);
+    for (0..count) |i| scores[i] = ml_infer.readOutput(worker, run.binding.tensor, run.binding.index + @as(u32, @intCast(i)));
+    // A net whose numbers cannot be read as scores reports nothing rather than
+    // having a guess recorded as a measurement, and the count of those is what
+    // separates a net that never ran from one read the wrong way.
+    if (!safety.visual.normalise(&run.visual, scores[0..count])) {
+        run.unreadable +|= 1;
+        return;
+    }
+    run.held = .{};
+    safety.visual.observe(&run.visual, scores[0..count], .{}, d.timestamp_us, d.timestamp_us, run.digest, &run.held);
+}
+
+/// One frame, one step. The classifier's held answer and this frame's
+/// resemblance go into the same analysis, because stepping twice would count
+/// one frame twice, and not stepping at all is why a match that stopped
+/// matching would have stayed present for ever.
+fn safetyObserve(s: *Session, d: *const FrameDesc, conversion: math.color.Conversion, y_plane: [*]const u8, y_stride: u32, uv_plane: [*]const u8, uv_stride: u32) void {
+    const run = s.safety orelse return;
+    if (run.model == null and run.ref_count == 0) return;
+    safetyClassify(run, d, conversion, y_plane, y_stride, uv_plane, uv_stride);
+    var analysis: safety.Analysis = .{};
+    for (run.held.items()) |o| analysis.add(o);
+    if (safetyMatch(run, d, y_plane, y_stride)) |o| analysis.add(o);
+    run.last = analysis;
+    run.run.step(&run.last);
+}
 
 fn safetyEnd(s: *Session) void {
     if (s.safety) |run| {
+        if (run.model) |w| ml_infer.destroy(w);
         @memset(std.mem.asBytes(run), 0);
         s.engine.gpa.destroy(run);
     }
@@ -11931,6 +12094,128 @@ pub export fn goss_session_safety_verdicts(session: ?*Session, out: ?[*]SafetyVe
             .mixed_models = if (held.mixed_models) 1 else 0,
         };
     }
+    return .ok;
+}
+
+/// Attaches a visual classifier to the open run, replacing one already there
+/// and starting the evidence again, because what an old net read says nothing
+/// about what a new one would. The weights are the host's and so is the
+/// mapping from an output to a category: only the host knows what it trained.
+pub export fn goss_session_safety_attach_model(session: ?*Session, model_bytes: ?[*]const u8, model_len: usize, binding: ?*const SafetyModel) Status {
+    const s = session orelse return .invalid_argument;
+    if (!s.scope.allowsVerb(.classify)) return .out_of_scope;
+    if (!s.scope.allowsVerb(.load_model)) return .out_of_scope;
+    const run = s.safety orelse return .invalid_argument;
+    const src = model_bytes orelse return .invalid_argument;
+    const want = binding orelse return .invalid_argument;
+    if (model_len == 0) return .invalid_argument;
+    if (!ml_infer.supported) return .unsupported;
+    if (!safetyBindingValid(want)) return .invalid_argument;
+    const norm: ml_infer.Norm = .{
+        .range = switch (want.input_range) {
+            1 => .symmetric,
+            2 => .byte,
+            else => .unit,
+        },
+        .mean = want.input_mean,
+        .std_dev = want.input_std,
+        .bgr = want.bgr != 0,
+    };
+    const worker = ml_infer.create(s.engine.gpa, src[0..model_len], .{}, @intCast(want.threads), norm, null, 0, 0, false) catch return .invalid_argument;
+    var sha: [32]u8 = undefined;
+    std.crypto.hash.sha2.Sha256.hash(src[0..model_len], &sha, .{});
+    if (run.model) |old| ml_infer.destroy(old);
+    run.model = worker;
+    run.binding = want.*;
+    run.visual = safetyVisualBinding(want);
+    run.sha = sha;
+    run.digest = std.mem.readInt(u64, sha[0..8], .little);
+    run.serial = 0;
+    run.since_infer = 0;
+    run.last = .{};
+    run.held = .{};
+    run.answers = 0;
+    run.unreadable = 0;
+    run.run.forget();
+    return .ok;
+}
+
+/// The whole SHA-256 of the classifier the run is using, so a record of what
+/// was reported names what produced it against the same digest a lock pins.
+pub export fn goss_session_safety_model_digest(session: ?*Session, out_digest: ?[*]u8) Status {
+    const s = session orelse return .invalid_argument;
+    const dst = out_digest orelse return .invalid_argument;
+    const run = s.safety orelse return .invalid_argument;
+    if (run.model == null) return .invalid_argument;
+    @memcpy(dst[0..32], &run.sha);
+    return .ok;
+}
+
+/// The perceptual hash of one picture's luma plane, for a host enrolling its
+/// own references with the same function the engine matches with. Refused when
+/// the picture carries too little structure to tell from any other blank one,
+/// because a hash nobody should compare is worse than none.
+pub export fn goss_safety_hash_picture(luma: ?[*]const u8, width: u32, height: u32, stride: u32, out_hash: ?*u64) Status {
+    const src = luma orelse return .invalid_argument;
+    const dst = out_hash orelse return .invalid_argument;
+    if (width == 0 or height == 0 or stride < width) return .invalid_argument;
+    if (width > 1 << 16 or height > 1 << 16) return .invalid_argument;
+    const len = @as(usize, stride) * height;
+    // A picture with nothing in it has no hash worth comparing, which is a
+    // refusal the caller can act on rather than a number that would match any
+    // other blank frame.
+    const h = safety.match.hash(src[0..len], width, height, stride) orelse return .again;
+    dst.* = h;
+    return .ok;
+}
+
+/// How many references one run may hold, which a host reads rather than
+/// assuming a number that later changes under it.
+pub export fn goss_safety_max_references() u32 {
+    return max_safety_references;
+}
+
+/// Replaces the run's whole reference set and the similarity a resemblance
+/// must reach. An empty set turns matching off. Needs the classify verb.
+pub export fn goss_session_safety_references(session: ?*Session, references: ?[*]const SafetyReference, count: u32, threshold: f32) Status {
+    const s = session orelse return .invalid_argument;
+    if (!s.scope.allowsVerb(.classify)) return .out_of_scope;
+    const run = s.safety orelse return .invalid_argument;
+    if (count > max_safety_references) return .invalid_argument;
+    if (!(threshold >= 0 and threshold <= 1)) return .invalid_argument;
+    if (count > 0 and references == null) return .invalid_argument;
+    run.ref_count = 0;
+    run.ref_threshold = threshold;
+    if (references) |src| {
+        for (0..count) |i| {
+            run.refs[i] = .{ .id = src[i].id, .hash = src[i].hash };
+        }
+        run.ref_count = count;
+    }
+    return .ok;
+}
+
+/// What the attached classifier publishes: how many output tensors it has, and
+/// how many values the one the binding names holds. A host wiring a binding
+/// reads this rather than guessing which tensor and index its scores are at.
+pub export fn goss_session_safety_outputs(session: ?*Session, out_tensors: ?*u32, out_len: ?*usize) Status {
+    const s = session orelse return .invalid_argument;
+    const run = s.safety orelse return .invalid_argument;
+    const worker = run.model orelse return .invalid_argument;
+    if (out_tensors) |p| p.* = ml_infer.outputCount(worker);
+    if (out_len) |p| p.* = ml_infer.outputLen(worker, run.binding.tensor);
+    return .ok;
+}
+
+/// How far the run has got: frames it has read, and times the attached
+/// classifier has answered. An empty verdict list means one of two different
+/// things, a net that never ran or a net that ran and found nothing, and
+/// without this a host cannot tell them apart.
+pub export fn goss_session_safety_progress(session: ?*Session, out_frames: ?*u32, out_answers: ?*u32) Status {
+    const s = session orelse return .invalid_argument;
+    const run = s.safety orelse return .invalid_argument;
+    if (out_frames) |p| p.* = run.run.analyses;
+    if (out_answers) |p| p.* = run.answers;
     return .ok;
 }
 

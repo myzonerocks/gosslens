@@ -8,6 +8,16 @@ import Foundation
 public typealias GossSafetyConfig = goss_safety_config
 public typealias GossSafetyObservation = goss_safety_observation
 public typealias GossSafetyVerdict = goss_safety_verdict
+public typealias GossSafetyModel = goss_safety_model
+public typealias GossSafetyReference = goss_safety_reference
+
+/// How a classifier's outputs are read. Reading a net the wrong way reports a
+/// number as a measurement when it is not one.
+public enum GossSafetyMap: UInt32, Sendable {
+    case direct = 0
+    case logistic = 1
+    case softmax = 2
+}
 
 public enum GossSafetyModality: UInt32, Sendable {
     case visual = 0
@@ -88,6 +98,19 @@ public extension Gosslens {
     }
 
     static var safetyTaxonomyVersion: UInt32 { goss_safety_taxonomy_version() }
+
+    /// How many references one run may hold.
+    static var safetyMaxReferences: UInt32 { goss_safety_max_references() }
+
+    /// Any-thread. The perceptual hash of one picture's luma plane, the same
+    /// function the engine matches with, so a caller enrols its own library
+    /// with it. Nil for a picture with too little structure to tell from any
+    /// other blank one.
+    static func hashPicture(_ luma: UnsafePointer<UInt8>, width: UInt32, height: UInt32, stride: UInt32) -> UInt64? {
+        var out: UInt64 = 0
+        guard goss_safety_hash_picture(luma, width, height, stride, &out) == GOSS_OK else { return nil }
+        return out
+    }
 }
 
 public extension GossSession {
@@ -118,6 +141,45 @@ public extension GossSession {
         }
         guard ok else { return [] }
         return Array(out.prefix(Int(count)))
+    }
+
+    /// Attaches a visual classifier to the open run, replacing one already
+    /// there and starting the evidence again. The weights are the caller's and
+    /// so is the mapping from an output to a category.
+    func attachSafetyModel(_ model: Data, binding: GossSafetyModel) throws {
+        var value = binding
+        try model.withUnsafeBytes { raw in
+            try checked(goss_session_safety_attach_model(handle, raw.bindMemory(to: UInt8.self).baseAddress, model.count, &value))
+        }
+    }
+
+    /// Frames the run has read, and times the attached classifier answered. An
+    /// empty verdict list means a net that never ran or one that ran and found
+    /// nothing, and these tell those apart.
+    func safetyProgress() -> (frames: UInt32, answers: UInt32)? {
+        var frames: UInt32 = 0
+        var answers: UInt32 = 0
+        guard goss_session_safety_progress(handle, &frames, &answers) == GOSS_OK else { return nil }
+        return (frames, answers)
+    }
+
+    /// The whole SHA-256 of the classifier the run is using; nil without one.
+    func safetyModelDigest() -> Data? {
+        var out = [UInt8](repeating: 0, count: 32)
+        let ok = out.withUnsafeMutableBufferPointer { buffer in
+            goss_session_safety_model_digest(handle, buffer.baseAddress) == GOSS_OK
+        }
+        return ok ? Data(out) : nil
+    }
+
+    /// Replaces the run's whole reference set and the similarity a resemblance
+    /// must reach. An empty set turns matching off. A hit says two pictures
+    /// look alike and how closely, never that one is a copy of the other.
+    func safetyReferences(_ references: [GossSafetyReference], threshold: Float = 0.9) throws {
+        var values = references
+        try values.withUnsafeMutableBufferPointer { buffer in
+            try checked(goss_session_safety_references(handle, buffer.baseAddress, UInt32(buffer.count), threshold))
+        }
     }
 
     /// Ends the run and frees what it held.

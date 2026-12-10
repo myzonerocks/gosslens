@@ -5,6 +5,8 @@
 
 pub const taxonomy = @import("taxonomy.zig");
 pub const evidence = @import("evidence.zig");
+pub const visual = @import("visual.zig");
+pub const match = @import("match.zig");
 
 pub const version = taxonomy.version;
 pub const Category = taxonomy.Category;
@@ -22,4 +24,6 @@ pub const Run = evidence.Run;
 test {
     _ = taxonomy;
     _ = evidence;
+    _ = visual;
+    _ = match;
 }

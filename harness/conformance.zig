@@ -23605,10 +23605,327 @@ const bs_blink_right_index: usize = 10;
 /// own band distribution rather than a margin, evidence the host required and
 /// did not get, a model swapped mid-run, the digests that name what decided, a
 /// face that jumps, and the layout every caller allocates against.
+/// Content matching through the real ABI: a reference enrolled with the
+/// engine's own hash reads back as a resemblance, a blank frame is refused
+/// rather than hashed, and a session that may not classify registers nothing.
+fn proveSafetyMatching(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const session = try abi.createSession(engine, .{ .frame_budget_us = 0, .reserved = 0 });
+    defer abi.destroySession(session);
+    defer settle(engine);
+
+    const corpus = try loadCorpusFrame(gpa, corpus_path);
+    defer corpus.deinit();
+    const planes = try rgbaToNv12(gpa, corpus.frame);
+    defer planes.deinit(gpa);
+    const half_w = (planes.width + 1) / 2;
+    var desc: abi.FrameDesc = .{ .width = planes.width, .height = planes.height, .pixel_format = 0, .color_standard = 0, .color_range = 1, .flags = 0, .timestamp_us = 1000 };
+
+    var match_id: u32 = 0;
+    var index: u32 = 0;
+    while (index < abi.goss_safety_category_count()) : (index += 1) {
+        var id: u32 = 0;
+        var name_buf: [64]u8 = undefined;
+        var len: usize = 0;
+        if (abi.goss_safety_category_at(index, &id, null, null, &name_buf, name_buf.len, &len) != .ok) continue;
+        if (std.mem.eql(u8, name_buf[0..@min(len, name_buf.len)], "match.reference_visual")) match_id = id;
+    }
+    if (match_id == 0) {
+        std.debug.print("conformance: FAIL the taxonomy does not name a visual-reference category\n", .{});
+        return false;
+    }
+
+    // The host enrols with the same function the engine matches with.
+    var reference: u64 = 0;
+    if (abi.goss_safety_hash_picture(planes.y.ptr, planes.width, planes.height, planes.width, &reference) != .ok) {
+        std.debug.print("conformance: FAIL the corpus picture could not be hashed\n", .{});
+        return false;
+    }
+    // A wall is refused rather than hashed, so two blanks never match.
+    const blank = try gpa.alloc(u8, @as(usize, planes.width) * planes.height);
+    defer gpa.free(blank);
+    @memset(blank, 128);
+    var blank_hash: u64 = 0;
+    if (abi.goss_safety_hash_picture(blank.ptr, planes.width, planes.height, planes.width, &blank_hash) == .ok) {
+        std.debug.print("conformance: FAIL a picture with nothing in it was hashed anyway\n", .{});
+        return false;
+    }
+    // A geometry the plane cannot hold is refused rather than read past.
+    if (abi.goss_safety_hash_picture(planes.y.ptr, 0, planes.height, planes.width, &reference) == .ok) {
+        std.debug.print("conformance: FAIL a picture with no width was hashed\n", .{});
+        return false;
+    }
+    _ = abi.goss_safety_hash_picture(planes.y.ptr, planes.width, planes.height, planes.width, &reference);
+
+    var config: abi.SafetyConfig = .{ .threshold = 0.5, .enter = 2, .leave = 4, .decay_over = 8 };
+    if (abi.goss_session_safety_begin(session, &config) != .ok) return error.SafetyBeginFailed;
+    // A set larger than the run may hold is refused rather than truncated.
+    const cap = abi.goss_safety_max_references();
+    if (cap == 0) {
+        std.debug.print("conformance: FAIL the engine says it can hold no reference at all\n", .{});
+        return false;
+    }
+    var refs = [_]abi.SafetyReference{.{ .id = 77, .hash = reference }};
+    if (abi.goss_session_safety_references(session, &refs, cap + 1, 0.9) != .invalid_argument) {
+        std.debug.print("conformance: FAIL a reference set past what the run holds was accepted\n", .{});
+        return false;
+    }
+    if (abi.goss_session_safety_references(session, &refs, refs.len, 0.9) != .ok) {
+        std.debug.print("conformance: FAIL the run would not take a reference\n", .{});
+        return false;
+    }
+
+    // The camera showing the enrolled picture reads as a resemblance.
+    var verdicts: [8]abi.SafetyVerdict = undefined;
+    var count: u32 = 0;
+    var frames: u32 = 0;
+    var similarity: f32 = 0;
+    while (frames < 60) : (frames += 1) {
+        desc.timestamp_us = 1000 + @as(i64, frames) * 33_333;
+        if (abi.goss_session_track_frame(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.TrackFrameFailed;
+        if (abi.goss_session_safety_verdicts(session, &verdicts, verdicts.len, &count) != .ok) return error.SafetyVerdictsFailed;
+        if (count > 0 and verdicts[0].presence == 2) break;
+    }
+    if (count == 0 or verdicts[0].category != match_id or verdicts[0].presence != 2) {
+        std.debug.print("conformance: FAIL the enrolled picture did not read as a resemblance in {d} frames\n", .{frames});
+        return false;
+    }
+    similarity = verdicts[0].peak;
+    if (!(similarity >= 0.9)) {
+        std.debug.print("conformance: FAIL a picture matched against itself scored {d:.2}\n", .{similarity});
+        return false;
+    }
+
+    // A reference nothing resembles lets the match go rather than holding it.
+    var other = [_]abi.SafetyReference{.{ .id = 78, .hash = ~reference }};
+    if (abi.goss_session_safety_references(session, &other, other.len, 0.9) != .ok) return error.SafetyReferencesFailed;
+    var let_go = false;
+    frames = 0;
+    while (frames < 60) : (frames += 1) {
+        desc.timestamp_us = 100_000 + @as(i64, frames) * 33_333;
+        if (abi.goss_session_track_frame(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.TrackFrameFailed;
+        _ = abi.goss_session_safety_verdicts(session, &verdicts, verdicts.len, &count);
+        if (count > 0 and verdicts[0].presence == 0) {
+            let_go = true;
+            break;
+        }
+    }
+    if (!let_go) {
+        var seen: u32 = 0;
+        _ = abi.goss_session_safety_progress(session, &seen, null);
+        std.debug.print("conformance: FAIL a reference nothing resembles kept the match present after {d} frames\n", .{seen});
+        return false;
+    }
+    if (abi.goss_session_safety_end(session) != .ok) return error.SafetyEndFailed;
+
+    // A session that may not classify cannot register a set.
+    const narrowed = try abi.createSession(engine, .{ .frame_budget_us = 0, .reserved = 0 });
+    defer abi.destroySession(narrowed);
+    if (abi.goss_session_safety_begin(narrowed, &config) != .ok) return error.SafetyBeginFailed;
+    var sections: u32 = 0;
+    var verbs: u32 = 0;
+    _ = abi.goss_session_scope(narrowed, &sections, &verbs);
+    var classify_bit: u32 = 0;
+    var verb: u32 = 0;
+    while (verb < abi.goss_scope_verb_count()) : (verb += 1) {
+        var name_buf: [32]u8 = undefined;
+        var len: usize = 0;
+        if (abi.goss_scope_verb_name(verb, &name_buf, name_buf.len, &len) != .ok) continue;
+        if (std.mem.eql(u8, name_buf[0..@min(len, name_buf.len)], "classify")) classify_bit = @as(u32, 1) << @intCast(verb);
+    }
+    if (abi.goss_session_set_scope(narrowed, sections, verbs & ~classify_bit) != .ok) return error.ScopeFailed;
+    if (abi.goss_session_safety_references(narrowed, &refs, refs.len, 0.9) != .out_of_scope) {
+        std.debug.print("conformance: FAIL a session without the classify verb registered a reference\n", .{});
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF content matching reports a resemblance and nothing about who owns it: the corpus picture enrolled through the engine's own hash read back at {d:.2} against itself, a frame with nothing in it was refused rather than hashed so two walls cannot match, a geometry the plane cannot hold was refused, a reference nothing resembles let the match go, a set past what the run holds was refused rather than truncated, and a session without the classify verb could not register one\n", .{similarity});
+    return true;
+}
+
+/// The visual-classifier rail through the real ABI: a binding honoured whole
+/// or refused, a model whose identity the run names, and live frames turning
+/// into readings. The net attached is one this engine pins for another
+/// purpose, so the rail is what is proven here, not any classifier.
+fn proveSafetyClassifier(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const session = try abi.createSession(engine, .{ .frame_budget_us = 0, .reserved = 0 });
+    defer abi.destroySession(session);
+    defer settle(engine);
+
+    const corpus = try loadCorpusFrame(gpa, corpus_path);
+    defer corpus.deinit();
+    const planes = try rgbaToNv12(gpa, corpus.frame);
+    defer planes.deinit(gpa);
+    const half_w = (planes.width + 1) / 2;
+    var desc: abi.FrameDesc = .{ .width = planes.width, .height = planes.height, .pixel_format = 0, .color_standard = 0, .color_range = 1, .flags = 0, .timestamp_us = 1000 };
+
+    var explicit_id: u32 = 0;
+    var index: u32 = 0;
+    while (index < abi.goss_safety_category_count()) : (index += 1) {
+        var id: u32 = 0;
+        var name_buf: [64]u8 = undefined;
+        var len: usize = 0;
+        if (abi.goss_safety_category_at(index, &id, null, null, &name_buf, name_buf.len, &len) != .ok) continue;
+        if (std.mem.eql(u8, name_buf[0..@min(len, name_buf.len)], "sexual.explicit")) explicit_id = id;
+    }
+    if (explicit_id == 0) {
+        std.debug.print("conformance: FAIL the taxonomy does not name an explicit-imagery category\n", .{});
+        return false;
+    }
+
+    // A session wanting only analysis must not have to turn on a tracker it
+    // does not need: with no run open there is nothing to read a frame for,
+    // and with one open the frame is worth taking.
+    desc.timestamp_us = 1;
+    if (abi.goss_session_track_frame(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .again) {
+        std.debug.print("conformance: FAIL a session reading nothing still took a frame\n", .{});
+        return false;
+    }
+    var config: abi.SafetyConfig = .{ .threshold = 0.0, .enter = 1, .leave = 2, .decay_over = 8 };
+    if (abi.goss_session_safety_begin(session, &config) != .ok) {
+        std.debug.print("conformance: FAIL analysis would not begin\n", .{});
+        return false;
+    }
+    if (abi.goss_session_track_frame(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) {
+        std.debug.print("conformance: FAIL an open analysis run would not take a frame without a tracker\n", .{});
+        return false;
+    }
+    // Nothing names a model until one is attached.
+    var digest: [32]u8 = @splat(0);
+    if (abi.goss_session_safety_model_digest(session, &digest) != .invalid_argument) {
+        std.debug.print("conformance: FAIL a run with no classifier named one\n", .{});
+        return false;
+    }
+
+    const model_bytes = try std.Io.Dir.cwd().readFileAlloc(harness_io, ".models/age_googlenet.onnx", gpa, .limited(64 << 20));
+    defer gpa.free(model_bytes);
+    // The net's own preparation, read from the model rather than invented: a
+    // byte range, blue first, the channel means it was trained on, and all
+    // eight outputs it publishes, of which one is mapped and the rest are
+    // declared absences.
+    var binding: abi.SafetyModel = .{
+        .input_size = 224,
+        .input_range = 2,
+        .bgr = 1,
+        .threads = 2,
+        .input_mean = .{ 104, 117, 123 },
+        .input_std = .{ 1, 1, 1 },
+        .outputs = 8,
+        .map = 0,
+        .infer_every = 3,
+        .crop = 1,
+    };
+    binding.category[4] = explicit_id;
+
+    // A binding is honoured whole or not at all.
+    var unknown = binding;
+    unknown.category[0] = 60000;
+    if (abi.goss_session_safety_attach_model(session, model_bytes.ptr, model_bytes.len, &unknown) != .invalid_argument) {
+        std.debug.print("conformance: FAIL a binding naming a category nobody declared was accepted\n", .{});
+        return false;
+    }
+    var empty = binding;
+    empty.outputs = 0;
+    if (abi.goss_session_safety_attach_model(session, model_bytes.ptr, model_bytes.len, &empty) != .invalid_argument) {
+        std.debug.print("conformance: FAIL a binding mapping no output was accepted\n", .{});
+        return false;
+    }
+    var rubbish = [_]u8{ 1, 2, 3, 4, 5, 6, 7, 8 };
+    if (abi.goss_session_safety_attach_model(session, &rubbish, rubbish.len, &binding) == .ok) {
+        std.debug.print("conformance: FAIL bytes that are not a model were attached\n", .{});
+        return false;
+    }
+    if (abi.goss_session_safety_attach_model(session, model_bytes.ptr, model_bytes.len, &binding) != .ok) {
+        std.debug.print("conformance: FAIL the classifier rail would not take a model this engine pins\n", .{});
+        return false;
+    }
+
+    // The run names what produced its readings, against the same digest a lock
+    // pins, rather than a checksum anybody could collide.
+    if (abi.goss_session_safety_model_digest(session, &digest) != .ok) {
+        std.debug.print("conformance: FAIL the run would not name its classifier\n", .{});
+        return false;
+    }
+    var expected: [32]u8 = undefined;
+    std.crypto.hash.sha2.Sha256.hash(model_bytes, &expected, .{});
+    if (!std.mem.eql(u8, &digest, &expected)) {
+        std.debug.print("conformance: FAIL the run names a digest that is not the model's\n", .{});
+        return false;
+    }
+
+    // Live frames turn into readings on their own, with no host submitting any.
+    var verdicts: [8]abi.SafetyVerdict = undefined;
+    var count: u32 = 0;
+    // Camera cadence, and a budget the net can actually answer inside: this
+    // model takes most of a second per inference on a host CPU, and a feeder
+    // spinning faster than that starves the thread doing the work.
+    var frames: u32 = 0;
+    while (frames < 1200) : (frames += 1) {
+        desc.timestamp_us = 1000 + @as(i64, frames) * 33_333;
+        if (abi.goss_session_track_frame(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.TrackFrameFailed;
+        if (abi.goss_session_safety_verdicts(session, &verdicts, verdicts.len, &count) != .ok) return error.SafetyVerdictsFailed;
+        if (count > 0) break;
+        std.Io.sleep(harness_io, std.Io.Duration.fromMilliseconds(33), .awake) catch {};
+    }
+    var read_frames: u32 = 0;
+    var answers: u32 = 0;
+    _ = abi.goss_session_safety_progress(session, &read_frames, &answers);
+    if (count == 0) {
+        var tensors: u32 = 0;
+        var out_len: usize = 0;
+        _ = abi.goss_session_safety_outputs(session, &tensors, &out_len);
+        std.debug.print("conformance: FAIL the classifier reported nothing: the run read {d} frames, the net answered {d} times, and publishes {d} tensors with {d} values in the one the binding names\n", .{ read_frames, answers, tensors, out_len });
+        return false;
+    }
+    if (verdicts[0].category != explicit_id or verdicts[0].model_digest != std.mem.readInt(u64, expected[0..8], .little)) {
+        std.debug.print("conformance: FAIL a reading did not carry the category and model it came from\n", .{});
+        return false;
+    }
+    const score = verdicts[0].peak;
+    if (!(score >= 0 and score <= 1)) {
+        std.debug.print("conformance: FAIL a reading of {d} is not a score\n", .{score});
+        return false;
+    }
+    // The output the binding marks as an absence is reported as no finding.
+    if (count != 1) {
+        std.debug.print("conformance: FAIL an output declared an absence became a finding\n", .{});
+        return false;
+    }
+    if (abi.goss_session_safety_end(session) != .ok) return error.SafetyEndFailed;
+
+    // A session that may not load a model cannot attach one, and the refusal
+    // names the permission rather than claiming the rail is missing.
+    const narrowed = try abi.createSession(engine, .{ .frame_budget_us = 0, .reserved = 0 });
+    defer abi.destroySession(narrowed);
+    if (abi.goss_session_safety_begin(narrowed, &config) != .ok) return error.SafetyBeginFailed;
+    var sections: u32 = 0;
+    var verbs: u32 = 0;
+    _ = abi.goss_session_scope(narrowed, &sections, &verbs);
+    var load_bit: u32 = 0;
+    var verb: u32 = 0;
+    while (verb < abi.goss_scope_verb_count()) : (verb += 1) {
+        var name_buf: [32]u8 = undefined;
+        var len: usize = 0;
+        if (abi.goss_scope_verb_name(verb, &name_buf, name_buf.len, &len) != .ok) continue;
+        if (std.mem.eql(u8, name_buf[0..@min(len, name_buf.len)], "load_model")) load_bit = @as(u32, 1) << @intCast(verb);
+    }
+    if (load_bit == 0) {
+        std.debug.print("conformance: FAIL the engine has no load_model verb to withhold\n", .{});
+        return false;
+    }
+    if (abi.goss_session_set_scope(narrowed, sections, verbs & ~load_bit) != .ok) return error.ScopeFailed;
+    if (abi.goss_session_safety_attach_model(narrowed, model_bytes.ptr, model_bytes.len, &binding) != .out_of_scope) {
+        std.debug.print("conformance: FAIL a session without the load_model verb attached a classifier\n", .{});
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF the visual-classifier rail carries a model's own answers and names what gave them: a binding naming a category nobody declared was refused whole, bytes that are not a model were refused, the run names the model's SHA-256 rather than a checksum, {d} camera frames turned into a reading of {d:.2} with no host submitting any, the output declared an absence became no finding, and a session without the load_model verb was refused rather than answered\n", .{ frames + 1, score });
+    return true;
+}
+
 /// Content analysis through the real ABI: the taxonomy a host walks, a
-/// category that needs a run of readings rather than one frame, an absence
-/// that ends it, a reading the engine refuses to guess at, two models never
-/// merged into one claim, and a session that may not classify at all.
+/// category needing a run of readings rather than one frame, an absence that
+/// ends it, a reading the engine refuses to guess at, and a session that may
+/// not classify at all.
 fn proveSafetyEvidence(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     _ = gpa;
     const session = try abi.createSession(engine, .{ .frame_budget_us = 0, .reserved = 0 });
@@ -26446,6 +26763,8 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveAutoCutLens(gpa, engine)) conformance_failures += 1;
         } else if (std.mem.eql(u8, only, "safety")) {
             if (!try proveSafetyEvidence(gpa, engine)) conformance_failures += 1;
+            if (!try proveSafetyClassifier(gpa, engine)) conformance_failures += 1;
+            if (!try proveSafetyMatching(gpa, engine)) conformance_failures += 1;
         } else if (std.mem.eql(u8, only, "clothing")) {
             if (!try proveClothing(gpa, engine)) conformance_failures += 1;
         } else if (std.mem.eql(u8, only, "age-assurance")) {
@@ -26787,6 +27106,8 @@ pub fn main(init_args: std.process.Init) !u8 {
     if (!try proveAgeAssurance(gpa, engine)) conformance_failures += 1;
     if (!try proveAssuranceEvidence(gpa, engine)) conformance_failures += 1;
     if (!try proveSafetyEvidence(gpa, engine)) conformance_failures += 1;
+    if (!try proveSafetyClassifier(gpa, engine)) conformance_failures += 1;
+    if (!try proveSafetyMatching(gpa, engine)) conformance_failures += 1;
     watchHold("body joints");
     if (!try proveHandJoints(gpa, engine)) conformance_failures += 1;
     watchHold("hand joints");

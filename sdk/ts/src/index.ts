@@ -752,6 +752,12 @@ export const GOSS_PLAN_BYTES = 40;
 export const GOSS_MAX_SECTIONS = 32;
 export const GOSS_AUTOCUT_MODEL_BYTES = 116;
 export const GOSS_SAFETY_CONFIG_BYTES = 16;
+export const GOSS_SAFETY_MODEL_BYTES = 196;
+export const GOSS_SAFETY_REFERENCE_BYTES = 16;
+export const GOSS_SAFETY_MAX_OUTPUTS = 32;
+export const GOSS_SAFETY_MAP_DIRECT = 0;
+export const GOSS_SAFETY_MAP_LOGISTIC = 1;
+export const GOSS_SAFETY_MAP_SOFTMAX = 2;
 export const GOSS_SAFETY_OBSERVATION_BYTES = 56;
 export const GOSS_SAFETY_VERDICT_BYTES = 56;
 export const GOSS_SAFETY_VISUAL = 0;
@@ -771,6 +777,33 @@ export const GOSS_SAFETY_FALLING = 3;
 /// How a content-analysis run settles. A reading at or above `threshold`
 /// counts toward a category; `enter` readings hold it present and `leave`
 /// readings let it go, higher on purpose.
+/** What a host declares when it attaches a visual classifier. `category` holds
+ * the taxonomy number each output means, and zero marks an output saying the
+ * content holds nothing. */
+/** One reference a host registered: a number that means something to the host
+ * and nothing to the engine, and a picture's hash from `hashPicture`. */
+export interface GossSafetyReference {
+  id: number;
+  hash: bigint;
+}
+
+export interface GossSafetyModel {
+  outputs: number;
+  category: number[];
+  inputSize?: number;
+  inputRange?: number;
+  inputMean?: number[];
+  inputStd?: number[];
+  bgr?: boolean;
+  threads?: number;
+  tensor?: number;
+  index?: number;
+  map?: number;
+  calibration?: number;
+  inferEvery?: number;
+  crop?: number;
+}
+
 export interface GossSafetyConfig {
   threshold?: number;
   enter?: number;
@@ -4470,6 +4503,111 @@ export class GossSession {
     this.freeScratch(ptr, bytes);
     this.freeScratch(countPtr, 4);
     return out;
+  }
+
+  /// Attaches a visual classifier to the open run, replacing one already there
+  /// and starting the evidence again. The weights are the caller's and so is
+  /// the mapping from an output to a category.
+  attachSafetyModel(model: Uint8Array, binding: GossSafetyModel): boolean {
+    const ptr = this.allocScratch(model.length);
+    const bindPtr = this.allocScratch(GOSS_SAFETY_MODEL_BYTES);
+    this.mod.HEAPU8.set(model, ptr);
+    const v = new DataView(this.mod.HEAPU8.buffer, bindPtr, GOSS_SAFETY_MODEL_BYTES);
+    v.setUint32(0, binding.inputSize ?? 224, true);
+    v.setUint32(4, binding.inputRange ?? 0, true);
+    for (let i = 0; i < 3; i += 1) {
+      v.setFloat32(8 + i * 4, binding.inputMean?.[i] ?? 0, true);
+      v.setFloat32(20 + i * 4, binding.inputStd?.[i] ?? 1, true);
+    }
+    v.setUint32(32, binding.bgr ? 1 : 0, true);
+    v.setUint32(36, binding.threads ?? 1, true);
+    v.setUint32(40, binding.tensor ?? 0, true);
+    v.setUint32(44, binding.index ?? 0, true);
+    v.setUint32(48, binding.outputs, true);
+    v.setUint32(52, binding.map ?? GOSS_SAFETY_MAP_DIRECT, true);
+    v.setUint32(56, binding.calibration ?? GOSS_SAFETY_RAW, true);
+    v.setUint32(60, binding.inferEvery ?? 3, true);
+    v.setFloat32(64, binding.crop ?? 1, true);
+    for (let i = 0; i < GOSS_SAFETY_MAX_OUTPUTS; i += 1) {
+      v.setUint32(68 + i * 4, binding.category[i] ?? 0, true);
+    }
+    const status = this.mod.ccall(
+      "goss_session_safety_attach_model",
+      "number",
+      ["number", "number", "number", "number"],
+      [this.handle, ptr, model.length, bindPtr],
+    ) as number;
+    this.freeScratch(ptr, model.length);
+    this.freeScratch(bindPtr, GOSS_SAFETY_MODEL_BYTES);
+    return status === 0;
+  }
+
+  /// Frames the run has read, and times the attached classifier answered. An
+  /// empty verdict list means a net that never ran or one that ran and found
+  /// nothing, and these tell those apart.
+  safetyProgress(): { frames: number; answers: number } | null {
+    const ptr = this.allocScratch(8);
+    const status = this.mod.ccall("goss_session_safety_progress", "number", ["number", "number", "number"], [this.handle, ptr, ptr + 4]) as number;
+    const v = new DataView(this.mod.HEAPU8.buffer, ptr, 8);
+    const out = status === 0 ? { frames: v.getUint32(0, true), answers: v.getUint32(4, true) } : null;
+    this.freeScratch(ptr, 8);
+    return out;
+  }
+
+  /// The whole SHA-256 of the classifier the run is using; null without one.
+  safetyModelDigest(): Uint8Array | null {
+    const ptr = this.allocScratch(32);
+    const status = this.mod.ccall("goss_session_safety_model_digest", "number", ["number", "number"], [this.handle, ptr]) as number;
+    const out = status === 0 ? new Uint8Array(this.mod.HEAPU8.subarray(ptr, ptr + 32)) : null;
+    this.freeScratch(ptr, 32);
+    return out;
+  }
+
+  /// How many references one run may hold.
+  safetyMaxReferences(): number {
+    return this.mod.ccall("goss_safety_max_references", "number", [], []) as number;
+  }
+
+  /// The perceptual hash of one picture's luma plane, the same function the
+  /// engine matches with. Null for a picture with too little structure to tell
+  /// from any other blank one.
+  hashPicture(luma: Uint8Array, width: number, height: number, stride: number): bigint | null {
+    const ptr = this.allocScratch(luma.length);
+    const outPtr = this.allocScratch(8);
+    this.mod.HEAPU8.set(luma, ptr);
+    const status = this.mod.ccall(
+      "goss_safety_hash_picture",
+      "number",
+      ["number", "number", "number", "number", "number"],
+      [ptr, width, height, stride, outPtr],
+    ) as number;
+    const out = status === 0 ? new DataView(this.mod.HEAPU8.buffer, outPtr, 8).getBigUint64(0, true) : null;
+    this.freeScratch(ptr, luma.length);
+    this.freeScratch(outPtr, 8);
+    return out;
+  }
+
+  /// Replaces the run's whole reference set and the similarity a resemblance
+  /// must reach. An empty set turns matching off. A hit says two pictures look
+  /// alike and how closely, never that one is a copy of the other.
+  safetyReferences(references: GossSafetyReference[], threshold = 0.9): boolean {
+    const bytes = GOSS_SAFETY_REFERENCE_BYTES * Math.max(references.length, 1);
+    const ptr = this.allocScratch(bytes);
+    const v = new DataView(this.mod.HEAPU8.buffer, ptr, bytes);
+    references.forEach((r, i) => {
+      const at = i * GOSS_SAFETY_REFERENCE_BYTES;
+      v.setBigUint64(at, r.hash, true);
+      v.setUint32(at + 8, r.id, true);
+      v.setUint32(at + 12, 0, true);
+    });
+    const status = this.mod.ccall(
+      "goss_session_safety_references",
+      "number",
+      ["number", "number", "number", "number"],
+      [this.handle, ptr, references.length, threshold],
+    ) as number;
+    this.freeScratch(ptr, bytes);
+    return status === 0;
   }
 
   /// Ends the run and frees what it held.

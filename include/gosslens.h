@@ -33,7 +33,7 @@ extern "C" {
 #endif
 
 #define GOSS_ABI_MAJOR 0u
-#define GOSS_ABI_MINOR 422u
+#define GOSS_ABI_MINOR 446u
 #define GOSS_ABI_VERSION ((GOSS_ABI_MAJOR << 16) | GOSS_ABI_MINOR)
 
 /* Any-thread. Compare the high 16 bits against GOSS_ABI_MAJOR. */
@@ -1320,6 +1320,87 @@ typedef struct goss_safety_verdict {
     uint32_t mixed_models;
     uint32_t reserved;
 } goss_safety_verdict;
+
+/* How a classifier's outputs are read: direct when the net already emits
+ * probabilities, logistic for independent logits, softmax for one
+ * distribution. Reading a net the wrong way reports a number as a
+ * measurement when it is not one. */
+#define GOSS_SAFETY_MAP_DIRECT 0u
+#define GOSS_SAFETY_MAP_LOGISTIC 1u
+#define GOSS_SAFETY_MAP_SOFTMAX 2u
+
+/* How many outputs of one classifier may be mapped to categories. */
+#define GOSS_SAFETY_MAX_OUTPUTS 32u
+
+/* What a host declares when it attaches a visual classifier. The weights are
+ * the host's and so is the mapping: only whoever trained a net knows what its
+ * outputs mean. category[i] is the taxonomy number output i reports, and zero
+ * marks an output saying the content holds nothing, which is reported as no
+ * observation rather than as a finding about an absence. */
+typedef struct goss_safety_model {
+    uint32_t input_size;
+    uint32_t input_range;
+    float input_mean[3];
+    float input_std[3];
+    uint32_t bgr;
+    uint32_t threads;
+    uint32_t tensor;
+    uint32_t index;
+    uint32_t outputs;
+    uint32_t map;
+    uint32_t calibration;
+    uint32_t infer_every;
+    float crop;
+    uint32_t category[GOSS_SAFETY_MAX_OUTPUTS];
+} goss_safety_model;
+
+/* Attaches a visual classifier to the open run, replacing one already there
+ * and starting the evidence again, because what an old net read says nothing
+ * about what a new one would. Needs the classify and load_model verbs. A
+ * binding naming an input nobody can prepare, an output nobody can read, or a
+ * category this build does not know is refused whole. */
+goss_status goss_session_safety_attach_model(goss_session *session, const uint8_t *model_bytes, size_t model_len, const goss_safety_model *binding);
+
+/* The whole SHA-256 of the classifier the run is using, into 32 bytes, so a
+ * record of what was reported names what produced it. */
+goss_status goss_session_safety_model_digest(goss_session *session, uint8_t *out_digest);
+
+/* What the attached classifier publishes: how many output tensors it has, and
+ * how many values the one the binding names holds. A host wiring a binding
+ * reads this rather than guessing which tensor and index its scores are at.
+ * Either pointer may be null. */
+goss_status goss_session_safety_outputs(goss_session *session, uint32_t *out_tensors, size_t *out_len);
+
+/* How far the run has got: frames read, and times the attached classifier
+ * answered. An empty verdict list means one of two different things, a net
+ * that never ran or a net that ran and found nothing, and without this a host
+ * cannot tell them apart. Either pointer may be null. */
+goss_status goss_session_safety_progress(goss_session *session, uint32_t *out_frames, uint32_t *out_answers);
+
+/* One reference a host registered: a number that means something to the host
+ * and nothing to the engine, and the picture's hash from
+ * goss_safety_hash_picture. */
+typedef struct goss_safety_reference {
+    uint64_t hash;
+    uint32_t id;
+    uint32_t reserved;
+} goss_safety_reference;
+
+/* The perceptual hash of one picture's luma plane, for a host enrolling its own
+ * references with the same function the engine matches with. Any thread, no
+ * session. Answers again when the picture carries too little structure to tell
+ * from any other blank one, because a hash nobody should compare is worse than
+ * none. */
+goss_status goss_safety_hash_picture(const uint8_t *luma, uint32_t width, uint32_t height, uint32_t stride, uint64_t *out_hash);
+
+/* How many references one run may hold, read rather than assumed. */
+uint32_t goss_safety_max_references(void);
+
+/* Replaces the run's whole reference set and the similarity a resemblance must
+ * reach. An empty set turns matching off. The engine reports that a picture
+ * resembles a reference and how closely; what that means for a right to
+ * publish is the host's, and the engine never says. Needs the classify verb. */
+goss_status goss_session_safety_references(goss_session *session, const goss_safety_reference *references, uint32_t count, float threshold);
 
 /* Starts a run, replacing one in progress. Needs the classify verb. */
 goss_status goss_session_safety_begin(goss_session *session, const goss_safety_config *config);
