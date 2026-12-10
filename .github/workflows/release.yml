@@ -111,7 +111,9 @@ jobs:
 
   apple:
     runs-on: macos-latest
-    timeout-minutes: 120
+    # A cold mac build of every slice runs past two hours, and the restore
+    # below can still miss, so the budget is what a cold one needs.
+    timeout-minutes: 240
     steps:
       - uses: actions/checkout@v4
       # The pinned toolchain, the synced vendors, and zig's incremental caches:
@@ -120,26 +122,24 @@ jobs:
         with:
           path: .local/zig
           key: zig-${{ runner.os }}-${{ hashFiles('.zigversion') }}
-      # Restored, never saved. Writing a mac's vendor tree and compiler cache
-      # back runs past the job's whole budget after the artifacts are built, so
-      # a release finished every step and still carried no Apple asset. The
-      # gates lane maintains these keys; a release only reads them.
+      # Restored, never saved: writing a mac's tree back runs past the budget
+      # after the artifacts are built, so a release finished every step and
+      # carried no Apple asset. These keys are the macOS gate's, because keys
+      # of its own are written by nothing and miss every time.
       - uses: actions/cache/restore@v4
         with:
           path: |
             .vendor
             .vendor-archives
-          key: vendor-apple-${{ runner.os }}-${{ hashFiles('third_party/**') }}
-          restore-keys: |
-            vendor-apple-${{ runner.os }}-
+          key: vendor-${{ hashFiles('third_party/**/pin.zon') }}
       - uses: actions/cache/restore@v4
         with:
           path: |
             .zig-cache
             ~/.cache/zig
-          key: zigbuild-apple-${{ runner.os }}-${{ hashFiles('.zigversion') }}-${{ github.sha }}
+          key: zigcache-conformance-${{ runner.os }}-${{ hashFiles('.zigversion') }}-${{ github.sha }}
           restore-keys: |
-            zigbuild-apple-${{ runner.os }}-${{ hashFiles('.zigversion') }}-
+            zigcache-conformance-${{ runner.os }}-${{ hashFiles('.zigversion') }}-
       - name: toolchain
         run: |
           tools/toolchain-sync

@@ -11900,14 +11900,14 @@ const SafetyRun = struct {
     sha: [32]u8 = @splat(0),
     serial: u32 = 0,
     since_infer: u32 = 0,
-    /// References the host registered, bounded because a set a caller can
-    /// grow without end is a way to make the engine allocate on its behalf.
     /// The classifier's newest answer, held until it produces another, and how
-    /// many times it has answered, which is what tells a host debugging an
-    /// empty report whether the net ran at all or ran and found nothing.
+    /// often it has answered, which tells a host debugging an empty report
+    /// whether the net ran at all or ran and found nothing.
     held: safety.Analysis = .{},
     answers: u32 = 0,
     unreadable: u32 = 0,
+    /// References the host registered, bounded because a set a caller grows
+    /// without end makes the engine allocate on its behalf.
     refs: [max_safety_references]safety.match.Reference = @splat(.{ .id = 0, .hash = 0 }),
     ref_count: u32 = 0,
     ref_threshold: f32 = 0.9,
@@ -11963,13 +11963,10 @@ fn safetyVisualBinding(b: *const SafetyModel) safety.visual.Binding {
     return out;
 }
 
-/// Feeds the whole frame to the attached classifier and steps the run with
-/// whatever it last published. A net reads every few frames because one asked
-/// on every frame starves the trackers beside it.
-/// Reads the attached classifier's newest answer, if it has one since the last
-/// look, into `run.held`. A net answers every few frames, and its last answer
-/// is still its current one until it produces another, so holding it is what
-/// keeps a reading from being torn down between inferences.
+/// Reads the classifier's newest answer, if it has one since the last look,
+/// into `run.held`. A net answers every few frames, and its last answer is
+/// still its current one until it produces another, so holding it keeps a
+/// reading from being torn down between inferences.
 fn safetyClassify(run: *SafetyRun, d: *const FrameDesc, conversion: math.color.Conversion, y_plane: [*]const u8, y_stride: u32, uv_plane: [*]const u8, uv_stride: u32) void {
     const worker = run.model orelse return;
     run.since_infer +|= 1;
