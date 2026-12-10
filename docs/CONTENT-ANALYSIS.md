@@ -340,6 +340,18 @@ list decides it; a way to reach a person; and something that looks like a
 secret, found by its shape because a long run mixing cases and digits with no
 spaces is what a key looks like and what a word never is.
 
+Two of the patterns earn more confidence than the rest, and it is worth
+saying why. A card number is found by the checksum every payment card prints
+on itself: sixteen digits is a coincidence, sixteen digits that satisfy that
+checksum is not. And a travel document's machine-readable band, a long run of
+capitals padded with angle brackets, looks like nothing else anybody writes.
+Those are patterns that cannot be stumbled into, which is a different thing
+from a word list that can.
+
+The word list for a document needs two of its words together, because one is
+ordinary prose: a sentence can mention a date of birth without being a
+passport.
+
 Every one of these is raw. A match is not a probability until a corpus says
 what it is, and the categories that need judgement wait for weights rather
 than being guessed at here.

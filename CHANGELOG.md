@@ -5,6 +5,14 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- Text findings now include an identity document and a card number, both found by patterns that
+  cannot be stumbled into. A card number is read off the checksum every payment card prints on
+  itself, so sixteen digits is a coincidence and sixteen digits satisfying that checksum is not;
+  a travel document is read off its machine-readable band, a long run of capitals padded with
+  angle brackets that looks like nothing else anybody writes. The word list for a document needs
+  two of its words together, because one is ordinary prose and a sentence can mention a date of
+  birth without being a passport. These report through the same text rail with no camera and no
+  model, and like every other pattern they are raw.
 - The classifiers the engine recommends are published as release assets of this repository,
   converted to ONNX from their permissively licensed weights, and pinned by url and digest so a
   build fails if the bytes at that url ever change. Explicit imagery, fire and smoke, synthetic

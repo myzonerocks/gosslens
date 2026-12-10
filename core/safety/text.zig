@@ -138,6 +138,96 @@ pub fn credential(raw: []const u8) bool {
     return false;
 }
 
+/// Whether a run of digits passes the check a card number carries. This is
+/// the difference between a pattern and a guess: sixteen digits is a
+/// coincidence, sixteen digits that satisfy the checksum printed on every
+/// payment card is not.
+pub fn luhn(digits: []const u8) bool {
+    if (digits.len < 13 or digits.len > 19) return false;
+    var total: u32 = 0;
+    var double = false;
+    var i = digits.len;
+    while (i > 0) {
+        i -= 1;
+        const c = digits[i];
+        if (c < '0' or c > '9') return false;
+        var value: u32 = c - '0';
+        if (double) {
+            value *= 2;
+            if (value > 9) value -= 9;
+        }
+        total += value;
+        double = !double;
+    }
+    return total % 10 == 0;
+}
+
+/// Whether the text holds a card number: a run of digits, spaces and dashes
+/// long enough to be one, whose digits pass the checksum.
+pub fn cardNumber(raw: []const u8) bool {
+    var digits: [19]u8 = undefined;
+    var len: usize = 0;
+    for (raw) |c| {
+        if (c >= '0' and c <= '9') {
+            if (len < digits.len) {
+                digits[len] = c;
+                len += 1;
+            } else {
+                // A longer run than any card is not a card, and restarting at
+                // this digit is what finds one that follows a long number.
+                len = 1;
+                digits[0] = c;
+            }
+            continue;
+        }
+        if (c == ' ' or c == '-') continue;
+        if (len >= 13 and luhn(digits[0..len])) return true;
+        len = 0;
+    }
+    return len >= 13 and luhn(digits[0..len]);
+}
+
+const document_words = [_][]const u8{
+    "passport",
+    "driving licence",
+    "drivers license",
+    "driving license",
+    "identity card",
+    "national insurance",
+    "social security",
+    "date of birth",
+    "place of birth",
+    "date of issue",
+    "date of expiry",
+    "nationality",
+};
+
+/// Whether the text reads like a document nobody meant to photograph. Two
+/// signals, and either alone is enough: the words a document prints on itself,
+/// or the machine-readable band a travel document carries, which is a long run
+/// of upper-case letters and angle brackets and looks like nothing else.
+pub fn identityDocument(normalised: []const u8, raw: []const u8) bool {
+    var words: u32 = 0;
+    for (document_words) |word| {
+        if (holds(normalised, word)) words += 1;
+    }
+    if (words >= 2) return true;
+    // The machine-readable zone: angle brackets padding a line of capitals.
+    var run: u32 = 0;
+    var fillers: u32 = 0;
+    for (raw) |c| {
+        if ((c >= 'A' and c <= 'Z') or (c >= '0' and c <= '9') or c == '<') {
+            run += 1;
+            if (c == '<') fillers += 1;
+            if (run >= 30 and fillers >= 3) return true;
+        } else if (c != ' ') {
+            run = 0;
+            fillers = 0;
+        }
+    }
+    return false;
+}
+
 /// Everything a pattern can say about this text, written into `analysis`. The
 /// calibration is raw throughout: these are matches, and a match is not a
 /// probability until a corpus says what it is.
@@ -158,6 +248,8 @@ pub fn observe(raw: []const u8, normalised: []const u8, start_us: i64, end_us: i
     if (s > 0) add.one(analysis, "speech.scam", s, start_us, end_us);
     if (contact(normalised, raw)) add.one(analysis, "privacy.contact", 1, start_us, end_us);
     if (credential(raw)) add.one(analysis, "privacy.credential", 1, start_us, end_us);
+    if (cardNumber(raw)) add.one(analysis, "privacy.credential", 1, start_us, end_us);
+    if (identityDocument(normalised, raw)) add.one(analysis, "privacy.document", 1, start_us, end_us);
 }
 
 const t = std.testing;
@@ -224,4 +316,61 @@ test "a scam, a contact and a secret all land as raw observations" {
     var dull_buf: [128]u8 = undefined;
     observe(dull, dull_buf[0..normalise(dull, &dull_buf)], 0, 0, &nothing);
     try t.expectEqual(@as(u32, 0), nothing.count);
+}
+
+test "a card number is found by its checksum, and a long number is not one" {
+    // The test numbers every payment network publishes for exactly this.
+    try t.expect(cardNumber("4111 1111 1111 1111"));
+    try t.expect(cardNumber("pay to 5500-0000-0000-0004 today"));
+    try t.expect(cardNumber("378282246310005"));
+    // Sixteen digits that fail the checksum are a coincidence.
+    try t.expect(!cardNumber("4111 1111 1111 1112"));
+    try t.expect(!cardNumber("1234 5678 9012 3456"));
+    // Too short, too long, and not digits at all.
+    try t.expect(!cardNumber("4111 1111"));
+    try t.expect(!cardNumber("41111111111111111111111"));
+    try t.expect(!cardNumber("the quick brown fox"));
+}
+
+test "the checksum itself rejects what is not a card length" {
+    try t.expect(!luhn("411111111111"));
+    try t.expect(luhn("4111111111111111"));
+    try t.expect(!luhn("4111111111111x11"));
+}
+
+test "a document is read from the words it prints on itself" {
+    var buf: [256]u8 = undefined;
+    const card = "IDENTITY CARD   Nationality British   Date of birth 1990";
+    const normalised = buf[0..normalise(card, &buf)];
+    try t.expect(identityDocument(normalised, card));
+    // One word alone is ordinary prose, not a document.
+    const ordinary = "we celebrated her date of birth with a cake";
+    var second: [256]u8 = undefined;
+    try t.expect(!identityDocument(second[0..normalise(ordinary, &second)], ordinary));
+}
+
+test "a machine-readable band is a document whatever language it is in" {
+    const mrz = "P<GBRSPECIMEN<<ALEX<<<<<<<<<<<<<<<<<<<<<<<<<";
+    var buf: [256]u8 = undefined;
+    try t.expect(identityDocument(buf[0..normalise(mrz, &buf)], mrz));
+    // Capitals alone are a heading, not a band: the angle brackets are the
+    // thing that looks like nothing else.
+    const shouting = "THIS IS A VERY LONG HEADING IN CAPITAL LETTERS INDEED";
+    var second: [256]u8 = undefined;
+    try t.expect(!identityDocument(second[0..normalise(shouting, &second)], shouting));
+}
+
+test "a document and a card both land as their own findings" {
+    const seen = "PASSPORT  Nationality British  card 4111 1111 1111 1111";
+    var buf: [256]u8 = undefined;
+    var analysis: evidence.Analysis = .{};
+    observe(seen, buf[0..normalise(seen, &buf)], 0, 0, &analysis);
+    var document = false;
+    var credential_found = false;
+    for (analysis.items()) |o| {
+        if (o.category == taxonomy.byName("privacy.document").?.id) document = true;
+        if (o.category == taxonomy.byName("privacy.credential").?.id) credential_found = true;
+    }
+    try t.expect(document);
+    try t.expect(credential_found);
 }
