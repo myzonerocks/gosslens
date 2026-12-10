@@ -151,3 +151,47 @@ and none is committed. The ONNX rail is proven against real published nets:
   gives the passive liveness score behind age assurance, converted to ONNX as a
   release asset of this repository.
 
+### Content analysis
+
+The engine ships no classifier of its own in the binary: a host supplies the
+weights it is licensed to run and declares what their outputs mean. These are
+the nets this repository recommends, pins or trains, with the attribution each
+licence asks for.
+
+- **nsfw-image-detector** (Apache-2.0, LukeJacob2023) gives explicit imagery,
+  and `goss_safety_explicit_binding` is its preparation and label mapping.
+- **vit-fire-detection** (Apache-2.0, EdBianchi) gives fire and smoke.
+- **vit-base-violence-detection** (Apache-2.0, jaranohaal) gives graphic
+  violence.
+- **deepfake_vs_real_image_detection** (Apache-2.0, dima806) gives synthetic
+  and manipulated imagery.
+- **self_harm_detection** (Apache-2.0, hanad) gives self-harm imagery.
+- **DETR ResNet-50** (Apache-2.0, Facebook AI) gives objects with boxes.
+- **Whisper** (Apache-2.0, OpenAI) gives speech to text and language
+  identification.
+- **M2M100** (MIT, Facebook AI) gives translation between a hundred languages.
+- **BLIP image captioning** (BSD-3-Clause, Salesforce) gives accessibility
+  descriptions.
+- **MoViNet-A0 Stream** (Apache-2.0, Google, as published by the LiteRT
+  community) gives activity over time.
+- **CLIP ViT-B-32 laion2B** (MIT, LAION) answers a declared prompt set for the
+  categories no trained classifier covers, at raw calibration.
+- **eDifFIQA** (CC BY 4.0, Ziga Babnik, Peter Peer and Vitomir Struc, as
+  published by OpenCV) gives face picture quality. Attribution is required by
+  its licence and is given here.
+- **Multilingual toxic XLM-RoBERTa** (Apache-2.0, Unitary, from Detoxify)
+  gives text toxicity in the seven languages it declares and no others.
+- **YAMNet** (Apache-2.0, Google) gives audio events. Its class-name map is
+  CC BY-SA 4.0 and is used under that licence, attributed to Google and the
+  AudioSet authors.
+
+### Training data for the engine's own classifier
+
+Where no checkpoint exists under a licence this repository accepts, the engine
+trains its own rather than leaving the capability out. That classifier is
+trained on **Open Images V7** (Google LLC), whose annotations are licensed
+CC BY 4.0 and whose images are listed as CC BY 2.0. Attribution is required by
+both licences and is given here, and each training image's own author and
+licence are recorded beside it by `tools/models/openimages_set.py` so the
+attribution travels with the data rather than resting on this file alone.
+
