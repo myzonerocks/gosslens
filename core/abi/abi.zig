@@ -243,9 +243,22 @@ pub const SafetyReference = extern struct {
     reserved: u32 = 0,
 };
 
-/// One thing an analysis saw: a category from the engine's own taxonomy, a
-/// score, where in the frame, over what span, how much the score means, and
-/// the first eight bytes of the SHA-256 of whatever produced it.
+/// One region to remove from a picture, and how. A fill destroys the content,
+/// a pixelate keeps the shape of what was there, and a blur keeps its colour;
+/// none of the three can be undone from the result.
+pub const SafetyRedaction = extern struct {
+    x: f32 = 0,
+    y: f32 = 0,
+    w: f32 = 0,
+    h: f32 = 0,
+    style: u32 = 0,
+    strength: u32 = 50,
+    rgba: [4]u8 = .{ 0, 0, 0, 255 },
+};
+
+/// One thing an analysis saw: a category, a score, where in the frame, over
+/// what span, how much the score means, and the first eight bytes of the
+/// SHA-256 of whatever produced it.
 pub const SafetyObservation = extern struct {
     category: u32 = 0,
     score: f32 = 0,
@@ -380,7 +393,7 @@ pub const AssuranceResult = extern struct {
     probabilities: [perception_mod.assurance.max_thresholds]f32 = @splat(0),
 };
 
-pub const abi_surface_types = .{ FrameDesc, Landmarks, EngineConfig, SessionConfig, RendererDesc, FramePlanes, FaceResult, HandResult, PoseResult, PetResult, PetFaceResult, ObjectResult, LensSignals, CameraControls, RecordingPolicy, CaptureUiIntent, CaptionSegment, CaptureGuidance, NodeReport, EngineReport, SessionReport, AnnotationDesc, CaptureConfig, ClipInfo, EgressConfig, EgressDecision, Event, Footprint, MediaCapabilities, Occupant, Placement, RecordingConfig, RecordingReport, ScreenSurface, SharedLandmark, TextEntry, WorldAnchor, WorldLight, WorldPlane, WorldState, TrackingFilter, BeatGrid, Vibe, EditShot, EditTemplate, AutoCutItem, AutoCutSound, AutoCutCut, AutoCutPlan, AutoCutModel, SafetyConfig, SafetyModel, SafetyReference, SafetyObservation, SafetyVerdict, AssuranceConfig, AssuranceModel, AssuranceState, AssuranceResult };
+pub const abi_surface_types = .{ FrameDesc, Landmarks, EngineConfig, SessionConfig, RendererDesc, FramePlanes, FaceResult, HandResult, PoseResult, PetResult, PetFaceResult, ObjectResult, LensSignals, CameraControls, RecordingPolicy, CaptureUiIntent, CaptionSegment, CaptureGuidance, NodeReport, EngineReport, SessionReport, AnnotationDesc, CaptureConfig, ClipInfo, EgressConfig, EgressDecision, Event, Footprint, MediaCapabilities, Occupant, Placement, RecordingConfig, RecordingReport, ScreenSurface, SharedLandmark, TextEntry, WorldAnchor, WorldLight, WorldPlane, WorldState, TrackingFilter, BeatGrid, Vibe, EditShot, EditTemplate, AutoCutItem, AutoCutSound, AutoCutCut, AutoCutPlan, AutoCutModel, SafetyConfig, SafetyModel, SafetyReference, SafetyRedaction, SafetyObservation, SafetyVerdict, AssuranceConfig, AssuranceModel, AssuranceState, AssuranceResult };
 
 /// What each surface struct is called in the frozen header. An SDK compiles
 /// against that spelling, so the runtime layout op and the baseline dump read
@@ -403,7 +416,8 @@ pub const abi_surface_type_names = [abi_surface_types.len][]const u8{
     "goss_vibe",            "goss_shot",               "goss_edit_template",
     "goss_autocut_item",    "goss_autocut_sound",      "goss_autocut_cut",
     "goss_autocut_plan",    "goss_autocut_model",      "goss_safety_config",
-    "goss_safety_model",    "goss_safety_reference",   "goss_safety_observation",
+    "goss_safety_model",    "goss_safety_reference",   "goss_safety_redaction",
+    "goss_safety_observation",
     "goss_safety_verdict",  "goss_assurance_config",
     "goss_assurance_model", "goss_assurance_state",    "goss_assurance_result",
 };
@@ -696,6 +710,7 @@ pub const abi_functions = [_][]const u8{
     "goss_status goss_session_safety_progress(goss_session *session, uint32_t *out_frames, uint32_t *out_answers)",
     "goss_status goss_session_safety_outputs(goss_session *session, uint32_t *out_tensors, size_t *out_len)",
     "goss_status goss_safety_explicit_binding(goss_safety_model *out_binding)",
+    "uint32_t goss_safety_redact(goss_engine *engine, uint8_t *pixels, uint32_t width, uint32_t height, uint32_t stride, const goss_safety_redaction *regions, uint32_t count)",
     "goss_status goss_safety_hash_picture(const uint8_t *luma, uint32_t width, uint32_t height, uint32_t stride, uint64_t *out_hash)",
     "uint32_t goss_safety_max_references(void)",
     "goss_status goss_session_safety_references(goss_session *session, const goss_safety_reference *references, uint32_t count, float threshold)",
@@ -12185,6 +12200,38 @@ pub export fn goss_session_safety_model_digest(session: ?*Session, out_digest: ?
     if (run.model == null) return .invalid_argument;
     @memcpy(dst[0..32], &run.sha);
     return .ok;
+}
+
+/// Removes regions from an RGBA picture in place and answers how many it
+/// removed. A caller names the regions and the treatment; what should be
+/// hidden is never decided here. A region nobody can read is skipped rather
+/// than widened, so an unreadable number hides nothing, never everything.
+pub export fn goss_safety_redact(engine: ?*Engine, pixels: ?[*]u8, width: u32, height: u32, stride: u32, regions: ?[*]const SafetyRedaction, count: u32) u32 {
+    const e = engine orelse return 0;
+    const dst = pixels orelse return 0;
+    const src = regions orelse return 0;
+    if (width == 0 or height == 0 or stride < width * 4) return 0;
+    if (width > 1 << 16 or height > 1 << 16) return 0;
+    const len = @as(usize, stride) * height;
+    const plane = dst[0..len];
+    // One scratch line serves every region, sized for the largest a picture
+    // this size could need, so a hostile count cannot make the engine allocate
+    // once per region.
+    const scratch = e.gpa.alloc(u8, @as(usize, @max(width, height)) * 4) catch return 0;
+    defer e.gpa.free(scratch);
+    var done: u32 = 0;
+    for (0..count) |i| {
+        const r = src[i];
+        if (r.style > 2) continue;
+        const style: safety.redact.Style = switch (r.style) {
+            1 => .pixelate,
+            2 => .blur,
+            else => .fill,
+        };
+        const region: safety.evidence.Region = .{ .x = r.x, .y = r.y, .w = r.w, .h = r.h };
+        if (safety.redact.apply(plane, width, height, stride, region, style, r.strength, r.rgba, scratch)) done += 1;
+    }
+    return done;
 }
 
 /// The perceptual hash of one picture's luma plane, for a host enrolling its

@@ -131,6 +131,28 @@ resemblance means for a right to publish is the consumer's: the engine reports
 that two pictures look alike and how closely, and never that one is a copy of
 the other or that anybody owns either.
 
+## Removing a region
+
+Hiding something is drawing, not deciding, so the engine draws it: a caller
+names regions of an RGBA picture and a treatment, and `goss_safety_redact`
+removes them in place and answers how many it removed. A fill destroys the
+content, a pixelate keeps the shape of what was there, and a blur keeps its
+colour and motion. None of the three can be undone from the result.
+
+The strength is one to a hundred and scales to the region, so the same number
+reads the same on a thumbnail and on a frame. Every pixel outside a region is
+left bit-identical.
+
+A region nobody can read hides nothing. That is worth stating because the
+opposite convention holds elsewhere: an observation with an unset region means
+the whole picture, since a classifier that read all of it said something about
+all of it. Carrying that default into redaction would black out a frame because
+a number arrived broken, so this validates the region instead of standing in
+for it.
+
+What should be hidden is still the consumer's. The engine will remove a region
+it is told to remove and never choose one.
+
 ## Scope
 
 Analysis is one permission: a session without the `classify` verb cannot start

@@ -243,7 +243,9 @@ What an agent needs sits on the same seams, not beside them.
   classifier to a run, declaring the input preparation and the category each
   output reports; the engine feeds the camera to it and turns its numbers into
   observations. The weights stay the host's, as does the mapping, because only
-  whoever trained a net knows what its outputs say.
+  whoever trained a net knows what its outputs say. Redaction sits beside it:
+  removing a region from a picture is drawing rather than deciding, so the
+  engine does it and never chooses the region.
 - **Age assurance** (`core/perception/assurance.zig`) is a run over the tracked
   face: a quality gate, challenges judged from the person's own rest pose, a
   still-picture rule, and an age estimate whose model error becomes the margin

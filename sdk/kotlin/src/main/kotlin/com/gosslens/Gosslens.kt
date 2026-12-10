@@ -36,6 +36,21 @@ enum class Interruption(
     THERMAL(4),
 }
 
+/** One region to remove from a picture, normalized, with the treatment and how
+ * much of it. The colour is used by a fill. */
+data class GossRedaction(
+    val x: Float,
+    val y: Float,
+    val w: Float,
+    val h: Float,
+    val style: Int = Gosslens.REDACT_BLUR,
+    val strength: Int = 50,
+    val red: Byte = 0,
+    val green: Byte = 0,
+    val blue: Byte = 0,
+    val alpha: Byte = -1,
+)
+
 /** One reference a host registered: a number that means something to the host
  * and nothing to the engine, and a picture's hash from [Gosslens.hashPicture]. */
 data class GossSafetyReference(
@@ -1295,6 +1310,16 @@ object Gosslens {
 
     internal external fun nativeSafetyMaxReferences(): Int
 
+    internal external fun nativeSafetyRedact(
+        engine: Long,
+        pixels: ByteBuffer,
+        width: Int,
+        height: Int,
+        stride: Int,
+        regions: ByteBuffer,
+        count: Int,
+    ): Int
+
     /** How many references one run may hold. */
     fun safetyMaxReferences(): Int = nativeSafetyMaxReferences()
 
@@ -1339,6 +1364,29 @@ object Gosslens {
             outputs, category, inputSize, inputRange, mean, std, bgr, threads,
             tensor, index, map, calibration, inferEvery, crop,
         )
+    }
+
+    /** Removes regions from an RGBA picture in place and answers how many it
+     * removed. What should be hidden is the caller's; this draws it. A region
+     * nobody can read is skipped rather than widened. */
+    fun redact(
+        engine: Long,
+        pixels: ByteBuffer,
+        width: Int,
+        height: Int,
+        stride: Int,
+        regions: List<GossRedaction>,
+    ): Int {
+        val buffer = ByteBuffer
+            .allocateDirect(SAFETY_REDACTION_BYTES * maxOf(regions.size, 1))
+            .order(ByteOrder.nativeOrder())
+        for (r in regions) {
+            buffer.putFloat(r.x).putFloat(r.y).putFloat(r.w).putFloat(r.h)
+            buffer.putInt(r.style).putInt(r.strength)
+            buffer.put(r.red).put(r.green).put(r.blue).put(r.alpha)
+        }
+        buffer.rewind()
+        return nativeSafetyRedact(engine, pixels, width, height, stride, buffer, regions.size)
     }
 
     /** The categories this build can report, walked rather than hard-coded. */
@@ -2317,6 +2365,10 @@ object Gosslens {
     const val SAFETY_CONFIG_BYTES = 16
     const val SAFETY_MODEL_BYTES = 196
     const val SAFETY_REFERENCE_BYTES = 16
+    const val SAFETY_REDACTION_BYTES = 28
+    const val REDACT_FILL = 0
+    const val REDACT_PIXELATE = 1
+    const val REDACT_BLUR = 2
     const val SAFETY_MAX_OUTPUTS = 32
     const val SAFETY_MAP_DIRECT = 0
     const val SAFETY_MAP_LOGISTIC = 1

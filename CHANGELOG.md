@@ -5,6 +5,15 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- A region can be removed from a picture at the engine, so a host that has to hide something
+  hides it once instead of every host writing the same blur. A fill destroys the content, a
+  pixelate keeps the shape of what was there, and a blur keeps its colour and motion, none of
+  them reversible from the result; the strength scales to the region so one number reads the
+  same on a thumbnail and on a frame, and every pixel outside a region is left bit-identical.
+  A region nobody can read hides nothing, which is deliberately the opposite of what an unset
+  region means on an observation: there it is the whole picture, because a classifier that read
+  all of it said something about all of it, and carrying that default here would black out a
+  frame because a number arrived broken. What should be hidden is still the consumer's.
 - The server library's static archive carries every vendored archive's objects, so a host with
   no loader set up links one file. It held only the engine's own objects before, which left a
   fully static consumer with inference and physics symbols nothing could resolve and no way to

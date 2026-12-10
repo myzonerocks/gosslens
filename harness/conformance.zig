@@ -23605,6 +23605,116 @@ const bs_blink_right_index: usize = 10;
 /// own band distribution rather than a margin, evidence the host required and
 /// did not get, a model swapped mid-run, the digests that name what decided, a
 /// face that jumps, and the layout every caller allocates against.
+/// Redaction through the real ABI: a region is removed, the rest of the
+/// picture is untouched, the three treatments differ from each other, and a
+/// region nobody can read hides nothing rather than everything.
+fn proveSafetyRedaction(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const side: u32 = 64;
+    const rows: u32 = 48;
+    const stride = side * 4;
+    const plain = try gpa.alloc(u8, @as(usize, stride) * rows);
+    defer gpa.free(plain);
+    for (0..rows) |y| {
+        for (0..side) |x| {
+            const on = ((x / 4) + (y / 4)) % 2 == 0;
+            const at = (y * side + x) * 4;
+            plain[at + 0] = if (on) 240 else 10;
+            plain[at + 1] = if (on) 200 else 30;
+            plain[at + 2] = if (on) 160 else 50;
+            plain[at + 3] = 255;
+        }
+    }
+    const spread = struct {
+        fn of(pixels: []const u8, s: u32, x0: u32, y0: u32, w: u32, h: u32) f64 {
+            var total: f64 = 0;
+            for (0..h) |row| {
+                const base = (@as(usize, y0) + row) * s + @as(usize, x0) * 4;
+                for (0..w) |col| total += @floatFromInt(pixels[base + col * 4]);
+            }
+            const n: f64 = @floatFromInt(w * h);
+            const mean = total / n;
+            var sum: f64 = 0;
+            for (0..h) |row| {
+                const base = (@as(usize, y0) + row) * s + @as(usize, x0) * 4;
+                for (0..w) |col| {
+                    const v: f64 = @floatFromInt(pixels[base + col * 4]);
+                    sum += (v - mean) * (v - mean);
+                }
+            }
+            return sum / n;
+        }
+    };
+    const busy = spread.of(plain, stride, 16, 12, 32, 24);
+    if (!(busy > 100)) {
+        std.debug.print("conformance: FAIL the test picture has nothing in it to hide\n", .{});
+        return false;
+    }
+
+    var results: [3]f64 = @splat(0);
+    var copies: [3][]u8 = undefined;
+    const styles = [_]u32{ 0, 1, 2 };
+    for (styles, 0..) |style, i| {
+        const copy = try gpa.alloc(u8, plain.len);
+        copies[i] = copy;
+        @memcpy(copy, plain);
+        // Full strength makes a pixelate one block, which is right and also
+        // indistinguishable from a fill; what tells them apart is a strength
+        // that leaves blocks to see.
+        const region = [_]abi.SafetyRedaction{.{ .x = 0.25, .y = 0.25, .w = 0.5, .h = 0.5, .style = style, .strength = 40 }};
+        if (abi.goss_safety_redact(engine, copy.ptr, side, rows, stride, &region, region.len) != 1) {
+            std.debug.print("conformance: FAIL treatment {d} removed nothing\n", .{style});
+            return false;
+        }
+        results[i] = spread.of(copy, stride, 16, 12, 32, 24);
+        // Outside the region the picture is exactly as it was.
+        if (!std.mem.eql(u8, copy[0..stride], plain[0..stride])) {
+            std.debug.print("conformance: FAIL treatment {d} changed the picture outside its region\n", .{style});
+            return false;
+        }
+    }
+    defer for (copies) |buf| gpa.free(buf);
+    // A fill leaves nothing; the other two flatten without emptying.
+    if (results[0] != 0) {
+        std.debug.print("conformance: FAIL a fill left {d:.1} of the region behind\n", .{results[0]});
+        return false;
+    }
+    if (!(results[1] < busy and results[1] > 0) or !(results[2] < busy and results[2] > 0)) {
+        std.debug.print("conformance: FAIL a pixelate read {d:.1} and a blur {d:.1} against {d:.1}\n", .{ results[1], results[2], busy });
+        return false;
+    }
+    if (std.mem.eql(u8, copies[1], copies[2])) {
+        std.debug.print("conformance: FAIL a pixelate and a blur drew the same thing\n", .{});
+        return false;
+    }
+
+    // A region nobody can read hides nothing, which is the opposite of what an
+    // unset region means on an observation.
+    const nonsense = [_]abi.SafetyRedaction{
+        .{ .x = 0, .y = 0, .w = 0, .h = 0, .style = 0 },
+        .{ .x = 0, .y = 0, .w = std.math.nan(f32), .h = 1, .style = 0 },
+        .{ .x = 0.25, .y = 0.25, .w = 0.5, .h = 0.5, .style = 99 },
+    };
+    const untouched = try gpa.alloc(u8, plain.len);
+    defer gpa.free(untouched);
+    @memcpy(untouched, plain);
+    if (abi.goss_safety_redact(engine, untouched.ptr, side, rows, stride, &nonsense, nonsense.len) != 0) {
+        std.debug.print("conformance: FAIL a region nobody can read was drawn anyway\n", .{});
+        return false;
+    }
+    if (!std.mem.eql(u8, untouched, plain)) {
+        std.debug.print("conformance: FAIL a picture changed under a redaction that removed nothing\n", .{});
+        return false;
+    }
+    // A picture that cannot hold its own geometry is refused.
+    if (abi.goss_safety_redact(engine, untouched.ptr, side, rows, 4, &nonsense, 1) != 0) {
+        std.debug.print("conformance: FAIL a stride too small for the picture was accepted\n", .{});
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF redaction removes what it is told and nothing else: over a region of {d:.1} spread a fill left 0.0, a pixelate {d:.1} and a blur {d:.1}, the three drew three different pictures, every pixel outside the region is bit-identical, and a region nobody can read hid nothing rather than everything\n", .{ busy, results[1], results[2] });
+    return true;
+}
+
 /// Content matching through the real ABI: a reference enrolled with the
 /// engine's own hash reads back as a resemblance, a blank frame is refused
 /// rather than hashed, and a session that may not classify registers nothing.
@@ -26765,6 +26875,7 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveSafetyEvidence(gpa, engine)) conformance_failures += 1;
             if (!try proveSafetyClassifier(gpa, engine)) conformance_failures += 1;
             if (!try proveSafetyMatching(gpa, engine)) conformance_failures += 1;
+            if (!try proveSafetyRedaction(gpa, engine)) conformance_failures += 1;
         } else if (std.mem.eql(u8, only, "clothing")) {
             if (!try proveClothing(gpa, engine)) conformance_failures += 1;
         } else if (std.mem.eql(u8, only, "age-assurance")) {
@@ -27108,6 +27219,7 @@ pub fn main(init_args: std.process.Init) !u8 {
     if (!try proveSafetyEvidence(gpa, engine)) conformance_failures += 1;
     if (!try proveSafetyClassifier(gpa, engine)) conformance_failures += 1;
     if (!try proveSafetyMatching(gpa, engine)) conformance_failures += 1;
+    if (!try proveSafetyRedaction(gpa, engine)) conformance_failures += 1;
     watchHold("body joints");
     if (!try proveHandJoints(gpa, engine)) conformance_failures += 1;
     watchHold("hand joints");

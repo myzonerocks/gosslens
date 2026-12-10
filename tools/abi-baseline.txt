@@ -1,4 +1,4 @@
-abi 0.447
+abi 0.455
 type abi.FrameDesc size=32 align=8
   field width offset=0 size=4
   field height offset=4 size=4
@@ -414,6 +414,14 @@ type abi.SafetyReference size=16 align=8
   field hash offset=0 size=8
   field id offset=8 size=4
   field reserved offset=12 size=4
+type abi.SafetyRedaction size=28 align=4
+  field x offset=0 size=4
+  field y offset=4 size=4
+  field w offset=8 size=4
+  field h offset=12 size=4
+  field style offset=16 size=4
+  field strength offset=20 size=4
+  field rgba offset=24 size=4
 type abi.SafetyObservation size=56 align=8
   field category offset=0 size=4
   field score offset=4 size=4
@@ -789,6 +797,7 @@ fn goss_status goss_session_safety_model_digest(goss_session *session, uint8_t *
 fn goss_status goss_session_safety_progress(goss_session *session, uint32_t *out_frames, uint32_t *out_answers)
 fn goss_status goss_session_safety_outputs(goss_session *session, uint32_t *out_tensors, size_t *out_len)
 fn goss_status goss_safety_explicit_binding(goss_safety_model *out_binding)
+fn uint32_t goss_safety_redact(goss_engine *engine, uint8_t *pixels, uint32_t width, uint32_t height, uint32_t stride, const goss_safety_redaction *regions, uint32_t count)
 fn goss_status goss_safety_hash_picture(const uint8_t *luma, uint32_t width, uint32_t height, uint32_t stride, uint64_t *out_hash)
 fn uint32_t goss_safety_max_references(void)
 fn goss_status goss_session_safety_references(goss_session *session, const goss_safety_reference *references, uint32_t count, float threshold)

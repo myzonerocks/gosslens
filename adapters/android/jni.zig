@@ -1756,6 +1756,16 @@ export fn Java_com_gosslens_Gosslens_nativeSafetyVerdicts(env: *JniEnv, cls: job
 
 /// Answers the picture's hash, or zero when it carries too little structure
 /// to tell from any other blank one.
+/// Answers how many regions were removed, or zero when none could be.
+export fn Java_com_gosslens_Gosslens_nativeSafetyRedact(env: *JniEnv, cls: jobject, engine: i64, pixels: jobject, width: i32, height: i32, stride: i32, regions: jobject, count: i32) i32 {
+    _ = cls;
+    const plane = getDirectBufferAddress(env, pixels) orelse return 0;
+    const bytes = getDirectBufferAddress(env, regions) orelse return 0;
+    const src: [*]const abi.SafetyRedaction = @ptrCast(@alignCast(bytes));
+    const done = abi.goss_safety_redact(engineFromHandle(engine), plane, @intCast(@max(width, 0)), @intCast(@max(height, 0)), @intCast(@max(stride, 0)), src, @intCast(@max(count, 0)));
+    return @intCast(@min(done, std.math.maxInt(i32)));
+}
+
 export fn Java_com_gosslens_Gosslens_nativeSafetyExplicitBinding(env: *JniEnv, cls: jobject, out_buffer: jobject) i32 {
     _ = cls;
     const bytes = getDirectBufferAddress(env, out_buffer) orelse return @backingInt(abi.Status.invalid_argument);

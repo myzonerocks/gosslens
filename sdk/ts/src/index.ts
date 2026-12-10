@@ -754,6 +754,10 @@ export const GOSS_AUTOCUT_MODEL_BYTES = 116;
 export const GOSS_SAFETY_CONFIG_BYTES = 16;
 export const GOSS_SAFETY_MODEL_BYTES = 196;
 export const GOSS_SAFETY_REFERENCE_BYTES = 16;
+export const GOSS_SAFETY_REDACTION_BYTES = 28;
+export const GOSS_REDACT_FILL = 0;
+export const GOSS_REDACT_PIXELATE = 1;
+export const GOSS_REDACT_BLUR = 2;
 export const GOSS_SAFETY_MAX_OUTPUTS = 32;
 export const GOSS_SAFETY_MAP_DIRECT = 0;
 export const GOSS_SAFETY_MAP_LOGISTIC = 1;
@@ -780,6 +784,18 @@ export const GOSS_SAFETY_FALLING = 3;
 /** What a host declares when it attaches a visual classifier. `category` holds
  * the taxonomy number each output means, and zero marks an output saying the
  * content holds nothing. */
+/** One region to remove from a picture, normalized, with the treatment and how
+ * much of it. `rgba` is used by a fill. */
+export interface GossSafetyRedaction {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  style?: number;
+  strength?: number;
+  rgba?: [number, number, number, number];
+}
+
 /** One reference a host registered: a number that means something to the host
  * and nothing to the engine, and a picture's hash from `hashPicture`. */
 export interface GossSafetyReference {
@@ -1637,6 +1653,38 @@ export class GossEngine {
     const id = table.getNewId(table.textures);
     table.textures[id] = texture;
     return id;
+  }
+
+  /// Removes regions from an RGBA picture in place and answers how many it
+  /// removed. What should be hidden is the caller's; this draws it. A region
+  /// nobody can read is skipped rather than widened.
+  redact(pixels: Uint8Array, width: number, height: number, stride: number, regions: GossSafetyRedaction[]): number {
+    const bytes = GOSS_SAFETY_REDACTION_BYTES * Math.max(regions.length, 1);
+    const pixelPtr = this.mod.ccall("goss_alloc", "number", ["number"], [pixels.length]) as number;
+    const ptr = this.mod.ccall("goss_alloc", "number", ["number"], [bytes]) as number;
+    this.mod.HEAPU8.set(pixels, pixelPtr);
+    const v = new DataView(this.mod.HEAPU8.buffer, ptr, bytes);
+    regions.forEach((r, i) => {
+      const at = i * GOSS_SAFETY_REDACTION_BYTES;
+      v.setFloat32(at, r.x, true);
+      v.setFloat32(at + 4, r.y, true);
+      v.setFloat32(at + 8, r.w, true);
+      v.setFloat32(at + 12, r.h, true);
+      v.setUint32(at + 16, r.style ?? GOSS_REDACT_BLUR, true);
+      v.setUint32(at + 20, r.strength ?? 50, true);
+      const rgba = r.rgba ?? [0, 0, 0, 255];
+      for (let c = 0; c < 4; c += 1) v.setUint8(at + 24 + c, rgba[c]);
+    });
+    const done = this.mod.ccall(
+      "goss_safety_redact",
+      "number",
+      ["number", "number", "number", "number", "number", "number", "number"],
+      [this.handle, pixelPtr, width, height, stride, ptr, regions.length],
+    ) as number;
+    pixels.set(this.mod.HEAPU8.subarray(pixelPtr, pixelPtr + pixels.length));
+    this.mod.ccall("goss_free", null, ["number", "number"], [pixelPtr, pixels.length]);
+    this.mod.ccall("goss_free", null, ["number", "number"], [ptr, bytes]);
+    return done;
   }
 
   /// Forgets a name adoptTexture handed out. The page deletes the texture itself.
@@ -4647,6 +4695,7 @@ export class GossSession {
     this.freeScratch(ptr, GOSS_SAFETY_MODEL_BYTES);
     return out;
   }
+
 
   /// The categories this build can report, walked rather than hard-coded.
   safetyCategories(): GossSafetyCategory[] {

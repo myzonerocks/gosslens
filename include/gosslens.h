@@ -33,7 +33,7 @@ extern "C" {
 #endif
 
 #define GOSS_ABI_MAJOR 0u
-#define GOSS_ABI_MINOR 447u
+#define GOSS_ABI_MINOR 455u
 #define GOSS_ABI_VERSION ((GOSS_ABI_MAJOR << 16) | GOSS_ABI_MINOR)
 
 /* Any-thread. Compare the high 16 bits against GOSS_ABI_MAJOR. */
@@ -1383,6 +1383,33 @@ goss_status goss_session_safety_outputs(goss_session *session, uint32_t *out_ten
  * that never ran or a net that ran and found nothing, and without this a host
  * cannot tell them apart. Either pointer may be null. */
 goss_status goss_session_safety_progress(goss_session *session, uint32_t *out_frames, uint32_t *out_answers);
+
+/* How a region is removed from a picture. A fill destroys the content, a
+ * pixelate keeps the shape of what was there, and a blur keeps its colour and
+ * motion. None of the three can be undone from the result. */
+#define GOSS_REDACT_FILL 0u
+#define GOSS_REDACT_PIXELATE 1u
+#define GOSS_REDACT_BLUR 2u
+
+/* One region to remove, normalized to the picture, with the treatment and how
+ * much of it: the block side for a pixelate and the window for a blur, one to
+ * a hundred, scaled to the region so the same number reads the same on a
+ * thumbnail and on a frame. rgba is used by a fill. */
+typedef struct goss_safety_redaction {
+    float x;
+    float y;
+    float w;
+    float h;
+    uint32_t style;
+    uint32_t strength;
+    uint8_t rgba[4];
+} goss_safety_redaction;
+
+/* Removes regions from an RGBA picture in place and answers how many it
+ * removed. What should be hidden is never decided here: a caller names the
+ * regions and the treatment. A region nobody can read is skipped rather than
+ * widened, because an unreadable number must hide nothing, never everything. */
+uint32_t goss_safety_redact(goss_engine *engine, uint8_t *pixels, uint32_t width, uint32_t height, uint32_t stride, const goss_safety_redaction *regions, uint32_t count);
 
 /* One reference a host registered: a number that means something to the host
  * and nothing to the engine, and the picture's hash from

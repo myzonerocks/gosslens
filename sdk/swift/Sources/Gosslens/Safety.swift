@@ -10,6 +10,15 @@ public typealias GossSafetyObservation = goss_safety_observation
 public typealias GossSafetyVerdict = goss_safety_verdict
 public typealias GossSafetyModel = goss_safety_model
 public typealias GossSafetyReference = goss_safety_reference
+public typealias GossSafetyRedaction = goss_safety_redaction
+
+/// How a region is removed from a picture. None of the three can be undone
+/// from the result.
+public enum GossRedactStyle: UInt32, Sendable {
+    case fill = 0
+    case pixelate = 1
+    case blur = 2
+}
 
 /// How a classifier's outputs are read. Reading a net the wrong way reports a
 /// number as a measurement when it is not one.
@@ -110,6 +119,16 @@ public extension Gosslens {
 
     /// How many references one run may hold.
     static var safetyMaxReferences: UInt32 { goss_safety_max_references() }
+
+    /// Removes regions from an RGBA picture in place and answers how many it
+    /// removed. What should be hidden is the caller's; this draws it. A region
+    /// nobody can read is skipped rather than widened.
+    static func redact(_ engine: OpaquePointer?, pixels: UnsafeMutablePointer<UInt8>, width: UInt32, height: UInt32, stride: UInt32, regions: [GossSafetyRedaction]) -> UInt32 {
+        var values = regions
+        return values.withUnsafeMutableBufferPointer { buffer in
+            goss_safety_redact(engine, pixels, width, height, stride, buffer.baseAddress, UInt32(buffer.count))
+        }
+    }
 
     /// Any-thread. The perceptual hash of one picture's luma plane, the same
     /// function the engine matches with, so a caller enrols its own library
