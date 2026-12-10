@@ -1729,6 +1729,61 @@ export fn Java_com_gosslens_Gosslens_nativeAssuranceModelDigest(env: *JniEnv, cl
     return @backingInt(abi.goss_session_assurance_model_digest(sessionFromHandle(session), @intCast(@max(kind, 0)), out));
 }
 
+export fn Java_com_gosslens_Gosslens_nativeSafetyBegin(env: *JniEnv, cls: jobject, session: i64, config: jobject) i32 {
+    _ = cls;
+    const bytes = getDirectBufferAddress(env, config) orelse return @backingInt(abi.Status.invalid_argument);
+    const cfg: *const abi.SafetyConfig = @ptrCast(@alignCast(bytes));
+    return @backingInt(abi.goss_session_safety_begin(sessionFromHandle(session), cfg));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeSafetySubmit(env: *JniEnv, cls: jobject, session: i64, observations: jobject, count: i32) i32 {
+    _ = cls;
+    const bytes = getDirectBufferAddress(env, observations) orelse return @backingInt(abi.Status.invalid_argument);
+    const src: [*]const abi.SafetyObservation = @ptrCast(@alignCast(bytes));
+    return @backingInt(abi.goss_session_safety_submit(sessionFromHandle(session), src, @intCast(@max(count, 0))));
+}
+
+/// Answers how many verdicts the run holds, or a negative number on refusal,
+/// writing up to capacity of them.
+export fn Java_com_gosslens_Gosslens_nativeSafetyVerdicts(env: *JniEnv, cls: jobject, session: i64, out_buffer: jobject, capacity: i32) i32 {
+    _ = cls;
+    const bytes = getDirectBufferAddress(env, out_buffer) orelse return -1;
+    const dst: [*]abi.SafetyVerdict = @ptrCast(@alignCast(bytes));
+    var count: u32 = 0;
+    if (abi.goss_session_safety_verdicts(sessionFromHandle(session), dst, @intCast(@max(capacity, 0)), &count) != .ok) return -1;
+    return @intCast(@min(count, std.math.maxInt(i32)));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeSafetyEnd(env: *JniEnv, cls: jobject, session: i64) i32 {
+    _ = env;
+    _ = cls;
+    return @backingInt(abi.goss_session_safety_end(sessionFromHandle(session)));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeSafetyCategoryCount(env: *JniEnv, cls: jobject) i32 {
+    _ = env;
+    _ = cls;
+    return @intCast(abi.goss_safety_category_count());
+}
+
+/// Writes the category's number, modality and sense as three words, then its
+/// name, and answers the name's length so one call carries the whole row.
+export fn Java_com_gosslens_Gosslens_nativeSafetyCategoryAt(env: *JniEnv, cls: jobject, index: i32, out_buffer: jobject, capacity: i32) i32 {
+    _ = cls;
+    const bytes = getDirectBufferAddress(env, out_buffer) orelse return 0;
+    const header: [*]u32 = @ptrCast(@alignCast(bytes));
+    const room: usize = @intCast(@max(capacity - 12, 0));
+    var len: usize = 0;
+    if (abi.goss_safety_category_at(@intCast(@max(index, 0)), &header[0], &header[1], &header[2], bytes + 12, room, &len) != .ok) return 0;
+    return @intCast(@min(len, std.math.maxInt(i32)));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeSafetyTaxonomyVersion(env: *JniEnv, cls: jobject) i32 {
+    _ = env;
+    _ = cls;
+    return @intCast(abi.goss_safety_taxonomy_version());
+}
+
 export fn Java_com_gosslens_Gosslens_nativeAbiStructCount(env: *JniEnv, cls: jobject) i32 {
     _ = env;
     _ = cls;

@@ -111,6 +111,7 @@ pub fn build(b: *std.Build) void {
             }),
         });
         schema_dump.root_module.addImport("perception", perceptionModule(b, target, optimize));
+        schema_dump.root_module.addImport("safety", safetyModule(b, target, optimize));
 
         const check = b.addRunArtifact(schema_dump);
         check.setCwd(b.path("."));
@@ -361,6 +362,7 @@ pub fn build(b: *std.Build) void {
     abi_module.addImport("media_recording", recordingModule(b, target, optimize, math_module));
     abi_module.addImport("media", mediaCoreModule(b, target, optimize, math_module));
     abi_module.addImport("perception", perceptionModule(b, target, optimize));
+    abi_module.addImport("safety", safetyModule(b, target, optimize));
     abi_module.addImport("spatial", spatialModule(b, target, optimize, math_module));
     abi_module.addImport("navmesh", navmeshModule(b, target, optimize));
     abi_module.addImport("text", textModule(b, target, optimize));
@@ -544,6 +546,7 @@ pub fn build(b: *std.Build) void {
     // here; this one was reached only as an import, where a module's tests never run, and
     // the section mask answering for a section it had been given went unnoticed for it.
     const perception_tests = b.addTest(.{ .root_module = perceptionModule(b, target, optimize) });
+    const safety_tests = b.addTest(.{ .root_module = safetyModule(b, target, optimize) });
     // The text rail's own sampler and crop tests, an import everywhere else and so a root nowhere.
     const text_infer_tests = b.addTest(.{ .root_module = textInferModule(b, target, optimize, mlInferOnnxModule(b, target, optimize, math_module, stub_ml_tensor_host, tracking_cores.sampler)) });
     const text_core_tests = b.addTest(.{ .root_module = textModule(b, target, optimize) });
@@ -647,6 +650,7 @@ pub fn build(b: *std.Build) void {
     ci_step.dependOn(test_step);
     test_step.dependOn(&b.addRunArtifact(media_core_tests).step);
     test_step.dependOn(&b.addRunArtifact(perception_tests).step);
+    test_step.dependOn(&b.addRunArtifact(safety_tests).step);
     test_step.dependOn(&b.addRunArtifact(text_infer_tests).step);
     test_step.dependOn(&b.addRunArtifact(text_core_tests).step);
     test_step.dependOn(&b.addRunArtifact(screen_core_tests).step);
@@ -1133,6 +1137,7 @@ pub fn build(b: *std.Build) void {
         abi_tracking_module.addImport("media_recording", recordingModule(b, target, optimize, math_module));
         abi_tracking_module.addImport("media", mediaCoreModule(b, target, optimize, math_module));
         abi_tracking_module.addImport("perception", perceptionModule(b, target, optimize));
+        abi_tracking_module.addImport("safety", safetyModule(b, target, optimize));
         abi_tracking_module.addImport("spatial", spatialModule(b, target, optimize, math_module));
         abi_tracking_module.addImport("navmesh", navmeshModule(b, target, optimize));
         abi_tracking_module.addImport("text", textModule(b, target, optimize));
@@ -1529,6 +1534,7 @@ pub fn build(b: *std.Build) void {
         abi_wasm.addImport("media_recording", recordingModule(b, wasm_target, .small, math_wasm));
         abi_wasm.addImport("media", mediaCoreModule(b, wasm_target, .small, math_wasm));
         abi_wasm.addImport("perception", perceptionModule(b, wasm_target, .small));
+        abi_wasm.addImport("safety", safetyModule(b, wasm_target, .small));
         abi_wasm.addImport("spatial", spatialModule(b, wasm_target, .small, math_wasm));
         abi_wasm.addImport("navmesh", navmeshModule(b, wasm_target, .small));
         abi_wasm.addImport("text", textModule(b, wasm_target, .small));
@@ -1770,6 +1776,7 @@ pub fn build(b: *std.Build) void {
         abi_conformance_module.addImport("media_recording", recordingModule(b, target, optimize, math_module));
         abi_conformance_module.addImport("media", mediaCoreModule(b, target, optimize, math_module));
         abi_conformance_module.addImport("perception", perceptionModule(b, target, optimize));
+        abi_conformance_module.addImport("safety", safetyModule(b, target, optimize));
         abi_conformance_module.addImport("spatial", spatialModule(b, target, optimize, math_module));
         abi_conformance_module.addImport("navmesh", navmeshModule(b, target, optimize));
         abi_conformance_module.addImport("text", textModule(b, target, optimize));
@@ -2248,6 +2255,7 @@ fn addAndroidSlice(b: *std.Build, abi_target: AndroidAbi, sysroot: []const u8, o
     abi_android.addImport("media_recording", recordingModule(b, android_target, optimize, math_android));
     abi_android.addImport("media", mediaCoreModule(b, android_target, optimize, math_android));
     abi_android.addImport("perception", perceptionModule(b, android_target, optimize));
+    abi_android.addImport("safety", safetyModule(b, android_target, optimize));
     abi_android.addImport("spatial", spatialModule(b, android_target, optimize, math_android));
     abi_android.addImport("navmesh", navmeshModule(b, android_target, optimize));
     const fft_abi_android = fftModule(b, android_target, optimize);
@@ -2845,6 +2853,16 @@ fn textInferModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: st
     });
 }
 
+fn safetyModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) *std.Build.Module {
+    const key = b.fmt("goss-safety-{s}-{s}", .{ target.result.zigTriple(b.allocator) catch "t", @tagName(optimize) });
+    if (b.modules.get(key)) |existing| return existing;
+    return b.addModule(key, .{
+        .root_source_file = b.path("core/safety/safety.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+}
+
 fn perceptionModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) *std.Build.Module {
     const key = b.fmt("goss-perception-{s}-{s}", .{ target.result.zigTriple(b.allocator) catch "t", @tagName(optimize) });
     if (b.modules.get(key)) |existing| return existing;
@@ -3087,6 +3105,7 @@ fn recordingModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: st
     // rather than exporting its own codec enum as the vocabulary.
     module.addImport("media", mediaCoreModule(b, target, optimize, math));
     module.addImport("perception", perceptionModule(b, target, optimize));
+    module.addImport("safety", safetyModule(b, target, optimize));
     if (android) {
         // Translation-only sysroot includes: link_libc here would mix
         // zig's bundled bionic headers with the sysroot's and conflict;
@@ -5249,6 +5268,7 @@ fn addIosStepImpl(b: *std.Build, optimize: std.builtin.OptimizeMode, shaderc_exe
     abi_ios.addImport("media_recording", recordingModule(b, ios_target, optimize, math_ios));
     abi_ios.addImport("media", mediaCoreModule(b, ios_target, optimize, math_ios));
     abi_ios.addImport("perception", perceptionModule(b, ios_target, optimize));
+    abi_ios.addImport("safety", safetyModule(b, ios_target, optimize));
     abi_ios.addImport("spatial", spatialModule(b, ios_target, optimize, math_ios));
     abi_ios.addImport("navmesh", navmeshModule(b, ios_target, optimize));
     abi_ios.addImport("text", textModule(b, ios_target, optimize));
@@ -5908,6 +5928,7 @@ fn addWasmEmscriptenStep(b: *std.Build, step: *std.Build.Step, shaderc_exe: ?*st
     abi_em.addImport("media_recording", recordingModule(b, em_target, .small, math_em));
     abi_em.addImport("media", mediaCoreModule(b, em_target, .small, math_em));
     abi_em.addImport("perception", perceptionModule(b, em_target, .small));
+    abi_em.addImport("safety", safetyModule(b, em_target, .small));
     abi_em.addImport("spatial", spatialModule(b, em_target, .small, math_em));
     abi_em.addImport("navmesh", navmeshModule(b, em_target, .small));
     abi_em.addImport("text", textModule(b, em_target, .small));

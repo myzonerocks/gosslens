@@ -156,6 +156,7 @@ fn runTool(live: *Live, arena: std.mem.Allocator, name: []const u8, arguments: ?
     if (std.mem.eql(u8, name, "set_info")) return setInfo(live, arguments, w);
     if (std.mem.eql(u8, name, "read_parameter")) return readParameter(live, arguments, w);
     if (std.mem.eql(u8, name, "enable_tracking")) return enableTracking(arena, live, arguments, w);
+    if (std.mem.eql(u8, name, "read_safety_taxonomy")) return readSafetyTaxonomy(w);
     if (std.mem.eql(u8, name, "begin_assurance")) return beginAssurance(arena, live, arguments, w);
     if (std.mem.eql(u8, name, "read_assurance")) return readAssurance(live, w);
     if (std.mem.eql(u8, name, "end_assurance")) return endAssurance(live, w);
@@ -1258,6 +1259,33 @@ const assurance_challenges = [_][]const u8{ "none", "blink", "turn_left", "turn_
 const assurance_outcomes = [_][]const u8{ "inconclusive", "pass", "fail" };
 const assurance_reasons = [_][]const u8{ "none", "challenges_met", "still_picture", "timed_out", "spoof_score", "face_lost", "not_asked", "subject_changed", "no_passive_evidence", "passive_scores" };
 const assurance_quality_names = [_][]const u8{ "no_face", "many_faces", "too_small", "too_blurry", "too_dark", "too_bright", "turned_away" };
+
+/// The categories the engine can report, read off the engine rather than
+/// typed into the server, so a category added to the taxonomy appears here
+/// with no second list to update.
+fn readSafetyTaxonomy(w: *std.Io.Writer) !bool {
+    const modalities = [_][]const u8{ "visual", "audio", "text", "temporal" };
+    const senses = [_][]const u8{ "finding", "context", "quality" };
+    try w.print("{{\"version\":{d},\"categories\":[", .{abi.goss_safety_taxonomy_version()});
+    var index: u32 = 0;
+    while (index < abi.goss_safety_category_count()) : (index += 1) {
+        var id: u32 = 0;
+        var modality: u32 = 0;
+        var sense: u32 = 0;
+        var name_buf: [64]u8 = undefined;
+        var len: usize = 0;
+        if (abi.goss_safety_category_at(index, &id, &modality, &sense, &name_buf, name_buf.len, &len) != .ok) continue;
+        if (index > 0) try w.writeAll(",");
+        try w.print("{{\"id\":{d},\"name\":\"{s}\",\"modality\":\"{s}\",\"sense\":\"{s}\"}}", .{
+            id,
+            name_buf[0..@min(len, name_buf.len)],
+            if (modality < modalities.len) modalities[modality] else "unknown",
+            if (sense < senses.len) senses[sense] else "unknown",
+        });
+    }
+    try w.writeAll("]}");
+    return false;
+}
 
 fn beginAssurance(arena: std.mem.Allocator, live: *Live, arguments: ?std.json.Value, w: *std.Io.Writer) !bool {
     const session = live.sessionOrNull() orelse {

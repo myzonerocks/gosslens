@@ -236,6 +236,13 @@ const tools = [_]Tool{
         ,
     },
     .{
+        .name = "read_safety_taxonomy",
+        .description = "Every category the engine can report about content, with its number, the modality it is observed in, and whether it says what the content holds or how it is framed. A finding and its framing are different claims.",
+        .schema =
+        \\{"type":"object","properties":{}}
+        ,
+    },
+    .{
         .name = "begin_assurance",
         .description = "Start an age-assurance run over the tracked face: thresholds in years, challenges in order (blink, turn_left, turn_right, smile, nod), and the pinned age and liveness models attached when with_model is true. strict requires the passive model's own readings before liveness can pass. Turn the face tracker on first; read_assurance says what to prompt for.",
         .schema =

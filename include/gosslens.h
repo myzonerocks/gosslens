@@ -33,7 +33,7 @@ extern "C" {
 #endif
 
 #define GOSS_ABI_MAJOR 0u
-#define GOSS_ABI_MINOR 390u
+#define GOSS_ABI_MINOR 422u
 #define GOSS_ABI_VERSION ((GOSS_ABI_MAJOR << 16) | GOSS_ABI_MINOR)
 
 /* Any-thread. Compare the high 16 bits against GOSS_ABI_MAJOR. */
@@ -1244,6 +1244,107 @@ goss_status goss_engine_autocut_attach_model(goss_engine *engine, uint32_t autoc
  * triggers on the lens timer "reel", which the host resets at playback, ramp
  * each cut in at its own time. Reports the full length; size a buffer and ask. */
 goss_status goss_engine_autocut_to_lens(goss_engine *engine, uint32_t autocut, const uint8_t *source_prefix, size_t prefix_len, uint8_t *out, size_t capacity, size_t *out_len);
+
+
+/* Content analysis: what the engine can say a piece of content holds, as
+ * observations with their own uncertainty, aggregated over time into whether
+ * a category is present. The engine measures and names what measured it; what
+ * any of it means, and what to do about it, is the consumer's. */
+typedef enum goss_safety_modality {
+    GOSS_SAFETY_VISUAL = 0,
+    GOSS_SAFETY_AUDIO = 1,
+    GOSS_SAFETY_TEXT = 2,
+    GOSS_SAFETY_TEMPORAL = 3
+} goss_safety_modality;
+
+/* Whether a category says what the content holds, how it is framed, or
+ * something about the recording itself. A consumer that ignores the
+ * difference will treat a lecture about a thing as the thing. */
+typedef enum goss_safety_sense {
+    GOSS_SAFETY_FINDING = 0,
+    GOSS_SAFETY_CONTEXT = 1,
+    GOSS_SAFETY_QUALITY = 2
+} goss_safety_sense;
+
+/* How much a score means: raw orders observations and nothing more,
+ * calibrated says the number is a probability a threshold may be compared
+ * against. Claiming the second without the measurement is a lie. */
+#define GOSS_SAFETY_RAW 0u
+#define GOSS_SAFETY_CALIBRATED 1u
+
+/* Whether a category is present now. */
+#define GOSS_SAFETY_ABSENT 0u
+#define GOSS_SAFETY_RISING 1u
+#define GOSS_SAFETY_PRESENT 2u
+#define GOSS_SAFETY_FALLING 3u
+
+/* How a run settles. A reading at or above threshold counts toward a
+ * category; enter readings hold it present and leave readings let it go,
+ * higher on purpose. decay_over is how many readings an old one's weight
+ * decays over in the mean a verdict reports. */
+typedef struct goss_safety_config {
+    float threshold;
+    uint32_t enter;
+    uint32_t leave;
+    uint32_t decay_over;
+} goss_safety_config;
+
+/* One thing an analysis saw. The region is normalized and may be the whole
+ * frame; the span is equal at both ends when it is one instant; model_digest
+ * is the first eight bytes of the SHA-256 of whatever produced it. */
+typedef struct goss_safety_observation {
+    uint32_t category;
+    float score;
+    uint32_t calibration;
+    float x;
+    float y;
+    float w;
+    float h;
+    int64_t start_us;
+    int64_t end_us;
+    uint64_t model_digest;
+} goss_safety_observation;
+
+/* What a run holds for one category. mixed_models is nonzero when two models
+ * fed it, in which case model_digest is zero rather than naming one of them. */
+typedef struct goss_safety_verdict {
+    uint32_t category;
+    uint32_t presence;
+    uint32_t readings;
+    uint32_t calibration;
+    float mean;
+    float peak;
+    int64_t began_us;
+    int64_t last_us;
+    uint64_t model_digest;
+    uint32_t mixed_models;
+    uint32_t reserved;
+} goss_safety_verdict;
+
+/* Starts a run, replacing one in progress. Needs the classify verb. */
+goss_status goss_session_safety_begin(goss_session *session, const goss_safety_config *config);
+
+/* Feeds one analysis in. An observation naming a category this build does not
+ * know, or scoring outside zero to one, is dropped rather than guessed at.
+ * Every category already followed and not named here is advanced as a reading
+ * below the threshold, because an absence is evidence too. */
+goss_status goss_session_safety_submit(goss_session *session, const goss_safety_observation *observations, uint32_t count);
+
+/* What the run holds now, one entry per category it has seen. Writes up to
+ * capacity and reports how many there are, so size a buffer and ask again. */
+goss_status goss_session_safety_verdicts(goss_session *session, goss_safety_verdict *out, uint32_t capacity, uint32_t *out_count);
+
+/* Ends the run and frees what it held. */
+goss_status goss_session_safety_end(goss_session *session);
+
+/* The categories this build can report, walked by index rather than pinned to
+ * a list that goes stale. The name is the dotted one a host configures by. */
+uint32_t goss_safety_category_count(void);
+goss_status goss_safety_category_at(uint32_t index, uint32_t *out_id, uint32_t *out_modality, uint32_t *out_sense, uint8_t *out_name, size_t capacity, size_t *out_len);
+
+/* The taxonomy version a record declares, so a consumer reading an older one
+ * knows which numbers it may trust. */
+uint32_t goss_safety_taxonomy_version(void);
 
 /* Age assurance: a run over the session's tracked face that gates on picture
  * quality, asks the person for movements a replayed picture cannot make,

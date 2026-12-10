@@ -751,6 +751,71 @@ export const GOSS_CUT_BYTES = 88;
 export const GOSS_PLAN_BYTES = 40;
 export const GOSS_MAX_SECTIONS = 32;
 export const GOSS_AUTOCUT_MODEL_BYTES = 116;
+export const GOSS_SAFETY_CONFIG_BYTES = 16;
+export const GOSS_SAFETY_OBSERVATION_BYTES = 56;
+export const GOSS_SAFETY_VERDICT_BYTES = 56;
+export const GOSS_SAFETY_VISUAL = 0;
+export const GOSS_SAFETY_AUDIO = 1;
+export const GOSS_SAFETY_TEXT = 2;
+export const GOSS_SAFETY_TEMPORAL = 3;
+export const GOSS_SAFETY_FINDING = 0;
+export const GOSS_SAFETY_CONTEXT = 1;
+export const GOSS_SAFETY_QUALITY = 2;
+export const GOSS_SAFETY_RAW = 0;
+export const GOSS_SAFETY_CALIBRATED = 1;
+export const GOSS_SAFETY_ABSENT = 0;
+export const GOSS_SAFETY_RISING = 1;
+export const GOSS_SAFETY_PRESENT = 2;
+export const GOSS_SAFETY_FALLING = 3;
+
+/// How a content-analysis run settles. A reading at or above `threshold`
+/// counts toward a category; `enter` readings hold it present and `leave`
+/// readings let it go, higher on purpose.
+export interface GossSafetyConfig {
+  threshold?: number;
+  enter?: number;
+  leave?: number;
+  decayOver?: number;
+}
+
+/// One category the engine can report.
+export interface GossSafetyCategory {
+  id: number;
+  name: string;
+  modality: number;
+  sense: number;
+}
+
+/// One thing an analysis saw. The region is normalized; the span is equal at
+/// both ends when it is one instant.
+export interface GossSafetyObservation {
+  category: number;
+  score: number;
+  calibration?: number;
+  x?: number;
+  y?: number;
+  w?: number;
+  h?: number;
+  startUs?: bigint;
+  endUs?: bigint;
+  modelDigest?: bigint;
+}
+
+/// What a run holds for one category. `mixed` is true once two models have fed
+/// it, in which case the digest is zero rather than naming one of them.
+export interface GossSafetyVerdict {
+  category: number;
+  presence: number;
+  readings: number;
+  calibration: number;
+  mean: number;
+  peak: number;
+  beganUs: bigint;
+  lastUs: bigint;
+  modelDigest: bigint;
+  mixed: boolean;
+}
+
 export const GOSS_ASSURANCE_CONFIG_BYTES = 96;
 export const GOSS_ASSURANCE_MODEL_BYTES = 140;
 export const GOSS_ASSURANCE_STATE_BYTES = 36;
@@ -4324,6 +4389,127 @@ export class GossSession {
     const out = status === 0 ? this.readAssuranceModel(ptr) : null;
     this.freeScratch(ptr, GOSS_ASSURANCE_MODEL_BYTES);
     return out;
+  }
+
+  /// Starts a content-analysis run, replacing one in progress; needs the
+  /// classify verb in scope.
+  beginSafety(config: GossSafetyConfig = {}): boolean {
+    const ptr = this.allocScratch(GOSS_SAFETY_CONFIG_BYTES);
+    const v = new DataView(this.mod.HEAPU8.buffer, ptr, GOSS_SAFETY_CONFIG_BYTES);
+    v.setFloat32(0, config.threshold ?? 0.5, true);
+    v.setUint32(4, config.enter ?? 3, true);
+    v.setUint32(8, config.leave ?? 8, true);
+    v.setUint32(12, config.decayOver ?? 16, true);
+    const status = this.mod.ccall("goss_session_safety_begin", "number", ["number", "number"], [this.handle, ptr]) as number;
+    this.freeScratch(ptr, GOSS_SAFETY_CONFIG_BYTES);
+    return status === 0;
+  }
+
+  /// Feeds one analysis in. A category this build does not know, or a score
+  /// outside zero to one, is dropped rather than guessed at, and every
+  /// category not named here is advanced as an absence.
+  submitSafety(observations: GossSafetyObservation[]): boolean {
+    const bytes = GOSS_SAFETY_OBSERVATION_BYTES * Math.max(observations.length, 1);
+    const ptr = this.allocScratch(bytes);
+    const v = new DataView(this.mod.HEAPU8.buffer, ptr, bytes);
+    observations.forEach((o, i) => {
+      const at = i * GOSS_SAFETY_OBSERVATION_BYTES;
+      v.setUint32(at, o.category, true);
+      v.setFloat32(at + 4, o.score, true);
+      v.setUint32(at + 8, o.calibration ?? GOSS_SAFETY_RAW, true);
+      v.setFloat32(at + 12, o.x ?? 0, true);
+      v.setFloat32(at + 16, o.y ?? 0, true);
+      v.setFloat32(at + 20, o.w ?? 1, true);
+      v.setFloat32(at + 24, o.h ?? 1, true);
+      v.setBigInt64(at + 32, o.startUs ?? 0n, true);
+      v.setBigInt64(at + 40, o.endUs ?? 0n, true);
+      v.setBigUint64(at + 48, o.modelDigest ?? 0n, true);
+    });
+    const status = this.mod.ccall(
+      "goss_session_safety_submit",
+      "number",
+      ["number", "number", "number"],
+      [this.handle, ptr, observations.length],
+    ) as number;
+    this.freeScratch(ptr, bytes);
+    return status === 0;
+  }
+
+  /// What the run holds now, one entry per category it has seen.
+  safetyVerdicts(): GossSafetyVerdict[] {
+    const capacity = 64;
+    const bytes = GOSS_SAFETY_VERDICT_BYTES * capacity;
+    const ptr = this.allocScratch(bytes);
+    const countPtr = this.allocScratch(4);
+    const status = this.mod.ccall(
+      "goss_session_safety_verdicts",
+      "number",
+      ["number", "number", "number", "number"],
+      [this.handle, ptr, capacity, countPtr],
+    ) as number;
+    const out: GossSafetyVerdict[] = [];
+    if (status === 0) {
+      const count = Math.min(new DataView(this.mod.HEAPU8.buffer, countPtr, 4).getUint32(0, true), capacity);
+      const v = new DataView(this.mod.HEAPU8.buffer, ptr, bytes);
+      for (let i = 0; i < count; i += 1) {
+        const at = i * GOSS_SAFETY_VERDICT_BYTES;
+        out.push({
+          category: v.getUint32(at, true),
+          presence: v.getUint32(at + 4, true),
+          readings: v.getUint32(at + 8, true),
+          calibration: v.getUint32(at + 12, true),
+          mean: v.getFloat32(at + 16, true),
+          peak: v.getFloat32(at + 20, true),
+          beganUs: v.getBigInt64(at + 24, true),
+          lastUs: v.getBigInt64(at + 32, true),
+          modelDigest: v.getBigUint64(at + 40, true),
+          mixed: v.getUint32(at + 48, true) !== 0,
+        });
+      }
+    }
+    this.freeScratch(ptr, bytes);
+    this.freeScratch(countPtr, 4);
+    return out;
+  }
+
+  /// Ends the run and frees what it held.
+  endSafety(): void {
+    this.mod.ccall("goss_session_safety_end", "number", ["number"], [this.handle]);
+  }
+
+  /// The categories this build can report, walked rather than hard-coded.
+  safetyCategories(): GossSafetyCategory[] {
+    const count = this.mod.ccall("goss_safety_category_count", "number", [], []) as number;
+    const out: GossSafetyCategory[] = [];
+    const idPtr = this.allocScratch(12);
+    const namePtr = this.allocScratch(64);
+    const lenPtr = this.allocScratch(4);
+    for (let i = 0; i < count; i += 1) {
+      const status = this.mod.ccall(
+        "goss_safety_category_at",
+        "number",
+        ["number", "number", "number", "number", "number", "number", "number"],
+        [i, idPtr, idPtr + 4, idPtr + 8, namePtr, 64, lenPtr],
+      ) as number;
+      if (status !== 0) continue;
+      const head = new DataView(this.mod.HEAPU8.buffer, idPtr, 12);
+      const len = new DataView(this.mod.HEAPU8.buffer, lenPtr, 4).getUint32(0, true);
+      out.push({
+        id: head.getUint32(0, true),
+        modality: head.getUint32(4, true),
+        sense: head.getUint32(8, true),
+        name: new TextDecoder().decode(this.mod.HEAPU8.subarray(namePtr, namePtr + len)),
+      });
+    }
+    this.freeScratch(idPtr, 12);
+    this.freeScratch(namePtr, 64);
+    this.freeScratch(lenPtr, 4);
+    return out;
+  }
+
+  /// The taxonomy version a record declares.
+  safetyTaxonomyVersion(): number {
+    return this.mod.ccall("goss_safety_taxonomy_version", "number", [], []) as number;
   }
 
   /// The whole SHA-256 of the model a run is using, so a record of a decision

@@ -5,6 +5,16 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- Content analysis, the rail every classifier will report through. A category taxonomy that is
+  data rather than an enum, numbered append-only so a stored observation outlives the build
+  that wrote it, and declaring for each whether it says what the content holds or how it is
+  framed. An observation carries a score, a region, a span, how much the score means, and the
+  digest of what produced it; one naming a category the build does not know is dropped rather
+  than guessed at. A run turns readings into presence, so one frame is a flicker and a run of
+  them is an event, an absence ends it, and a second model feeding a category leaves it naming neither.
+  `goss_session_safety_begin` through `goss_session_safety_end`, the taxonomy readable through
+  `goss_safety_category_at`, a `classify` verb that gates the whole of it, and
+  `read_safety_taxonomy` on the agent rail. Nothing here decides what anything means.
 - The server library builds against musl, so a service on an alpine image links it directly
   instead of running a glibc process beside itself. Three things were in the way: flatbuffers
   decided it could call the locale-aware string conversions from a feature macro musl defines

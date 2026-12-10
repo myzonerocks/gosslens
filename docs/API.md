@@ -617,6 +617,22 @@ Or run your own inference, in any runtime at all, and call
 `autoCutSetHint`. The planner cannot tell the difference and stays
 deterministic either way, because a hint is data going in.
 
+### Content analysis
+
+What a piece of content holds, as observations with their own uncertainty,
+aggregated over time into whether a category is present. The engine measures
+and names what measured it; what any of it means is the consumer's. The whole
+capability is described in [CONTENT-ANALYSIS.md](CONTENT-ANALYSIS.md).
+
+| ABI function | Public operation | Scope |
+|---|---|---|
+| `goss_session_safety_begin` | `beginSafety(config)`, starts a run, replacing one in progress; needs the `classify` verb | all SDKs |
+| `goss_session_safety_submit` | `submitSafety(observations)`, feeds one analysis in; a category this build does not know is dropped rather than guessed at, and every category not named is advanced as an absence | all SDKs |
+| `goss_session_safety_verdicts` | `safetyVerdicts()`, what the run holds now: presence, the mean and peak of the readings, when it began and was last seen, and the model behind it | all SDKs |
+| `goss_session_safety_end` | `endSafety()`, ends the run and frees what it held | all SDKs |
+| `goss_safety_category_count` / `goss_safety_category_at` | `safetyCategories()`, the categories this build can report, walked rather than hard-coded | all SDKs |
+| `goss_safety_taxonomy_version` | `safetyTaxonomyVersion()`, the version a record declares, so a consumer knows which numbers it may trust | all SDKs |
+
 ### Age assurance
 
 A run over the session's tracked face: a quality gate, a liveness challenge

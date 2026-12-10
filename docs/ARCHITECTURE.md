@@ -234,6 +234,12 @@ What an agent needs sits on the same seams, not beside them.
   are stepped over by length, so an older consumer reads a newer record.
 - **Events** ride a bounded ring that drops the oldest and reports how many, and
   a replay log names the first divergence rather than the fact of one.
+- **Content analysis** (`core/safety/`) is the evidence rail: a category
+  taxonomy that grows without renumbering, an observation carrying its own
+  uncertainty and the digest of what produced it, and the aggregation that
+  turns a run of readings into presence. No policy lives there, and no
+  classifier is required to use it: a host feeding its own observations gets
+  the same aggregation the engine's own will.
 - **Age assurance** (`core/perception/assurance.zig`) is a run over the tracked
   face: a quality gate, challenges judged from the person's own rest pose, a
   still-picture rule, and an age estimate whose model error becomes the margin

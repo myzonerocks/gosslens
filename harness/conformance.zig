@@ -4432,11 +4432,16 @@ fn proveScope(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     const identity16: [16]f32 = .{ 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
     // Every verb this build knows can be named. A bitmask nobody can read is not a
     // permission an agent can ask for.
+    // The count is not pinned to a number, because a verb added later is not a
+    // regression; what would be is a set too wide for the mask that carries it,
+    // or two verbs a host cannot tell apart.
     const verb_count = abi.goss_scope_verb_count();
-    if (verb_count != 16) {
-        std.debug.print("conformance: FAIL the build knows {d} verbs\n", .{verb_count});
+    if (verb_count == 0 or verb_count > 32) {
+        std.debug.print("conformance: FAIL the build knows {d} verbs, which no bitmask carries\n", .{verb_count});
         return false;
     }
+    var seen: [32][64]u8 = undefined;
+    var seen_len: [32]usize = @splat(0);
     for (0..verb_count) |i| {
         var name: [64]u8 = undefined;
         var len: usize = 0;
@@ -4444,6 +4449,14 @@ fn proveScope(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
             std.debug.print("conformance: FAIL verb {d} has no name\n", .{i});
             return false;
         }
+        for (0..i) |j| {
+            if (std.mem.eql(u8, seen[j][0..seen_len[j]], name[0..len])) {
+                std.debug.print("conformance: FAIL verbs {d} and {d} carry one name\n", .{ j, i });
+                return false;
+            }
+        }
+        @memcpy(seen[i][0..len], name[0..len]);
+        seen_len[i] = len;
     }
     if (abi.goss_scope_verb_name(verb_count, null, 0, null) == .ok) {
         std.debug.print("conformance: FAIL a verb past the end was named anyway\n", .{});
@@ -23592,6 +23605,170 @@ const bs_blink_right_index: usize = 10;
 /// own band distribution rather than a margin, evidence the host required and
 /// did not get, a model swapped mid-run, the digests that name what decided, a
 /// face that jumps, and the layout every caller allocates against.
+/// Content analysis through the real ABI: the taxonomy a host walks, a
+/// category that needs a run of readings rather than one frame, an absence
+/// that ends it, a reading the engine refuses to guess at, two models never
+/// merged into one claim, and a session that may not classify at all.
+fn proveSafetyEvidence(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    _ = gpa;
+    const session = try abi.createSession(engine, .{ .frame_budget_us = 0, .reserved = 0 });
+    defer abi.destroySession(session);
+    defer settle(engine);
+
+    // The taxonomy is data a host reads, not a list it hard-codes.
+    const total = abi.goss_safety_category_count();
+    if (total == 0 or abi.goss_safety_taxonomy_version() == 0) {
+        std.debug.print("conformance: FAIL the safety taxonomy reports nothing\n", .{});
+        return false;
+    }
+    var fire_id: u32 = 0;
+    var educational_id: u32 = 0;
+    var index: u32 = 0;
+    while (index < total) : (index += 1) {
+        var id: u32 = 0;
+        var modality: u32 = 0;
+        var sense: u32 = 0;
+        var name_buf: [64]u8 = undefined;
+        var len: usize = 0;
+        if (abi.goss_safety_category_at(index, &id, &modality, &sense, &name_buf, name_buf.len, &len) != .ok) {
+            std.debug.print("conformance: FAIL category {d} could not be read\n", .{index});
+            return false;
+        }
+        const name = name_buf[0..@min(len, name_buf.len)];
+        if (std.mem.eql(u8, name, "hazard.fire")) fire_id = id;
+        if (std.mem.eql(u8, name, "context.educational")) {
+            educational_id = id;
+            // A context is declared as one, which is the distinction that
+            // keeps a lecture about a thing from reading as the thing.
+            if (sense != 1) {
+                std.debug.print("conformance: FAIL context.educational reports sense {d}\n", .{sense});
+                return false;
+            }
+        }
+    }
+    if (fire_id == 0 or educational_id == 0) {
+        std.debug.print("conformance: FAIL the taxonomy does not name what it declares\n", .{});
+        return false;
+    }
+    if (abi.goss_safety_category_at(total, null, null, null, null, 0, null) != .invalid_argument) {
+        std.debug.print("conformance: FAIL a category past the end was answered\n", .{});
+        return false;
+    }
+
+    // Nothing classifies until a run begins.
+    var count: u32 = 0;
+    if (abi.goss_session_safety_verdicts(session, null, 0, &count) != .invalid_argument) {
+        std.debug.print("conformance: FAIL a session with no run answered for one\n", .{});
+        return false;
+    }
+    var config: abi.SafetyConfig = .{ .threshold = 0.5, .enter = 3, .leave = 4, .decay_over = 8 };
+    if (abi.goss_session_safety_begin(session, &config) != .ok) {
+        std.debug.print("conformance: FAIL analysis would not begin\n", .{});
+        return false;
+    }
+    var bad = config;
+    bad.enter = 0;
+    if (abi.goss_session_safety_begin(session, &bad) != .invalid_argument) {
+        std.debug.print("conformance: FAIL a run that can never hold a category was accepted\n", .{});
+        return false;
+    }
+
+    // One frame is a flicker.
+    const seen = [_]abi.SafetyObservation{.{ .category = fire_id, .score = 0.9, .start_us = 1000, .end_us = 1000, .model_digest = 11 }};
+    if (abi.goss_session_safety_submit(session, &seen, seen.len) != .ok) return error.SafetySubmitFailed;
+    var verdicts: [8]abi.SafetyVerdict = undefined;
+    if (abi.goss_session_safety_verdicts(session, &verdicts, verdicts.len, &count) != .ok) return error.SafetyVerdictsFailed;
+    if (count != 1 or verdicts[0].presence == 2) {
+        std.debug.print("conformance: FAIL one reading held a category present\n", .{});
+        return false;
+    }
+
+    // A run of them is an event.
+    if (abi.goss_session_safety_submit(session, &seen, seen.len) != .ok) return error.SafetySubmitFailed;
+    if (abi.goss_session_safety_submit(session, &seen, seen.len) != .ok) return error.SafetySubmitFailed;
+    _ = abi.goss_session_safety_verdicts(session, &verdicts, verdicts.len, &count);
+    if (verdicts[0].presence != 2 or verdicts[0].began_us != 1000) {
+        std.debug.print("conformance: FAIL a run of readings did not hold the category (presence {d})\n", .{verdicts[0].presence});
+        return false;
+    }
+    if (verdicts[0].model_digest != 11 or verdicts[0].mixed_models != 0) {
+        std.debug.print("conformance: FAIL the verdict does not name the model behind it\n", .{});
+        return false;
+    }
+    const peak = verdicts[0].peak;
+
+    // A reading the engine cannot mean is dropped rather than guessed at, and
+    // an unnamed category never becomes one.
+    const nonsense = [_]abi.SafetyObservation{
+        .{ .category = 60000, .score = 0.9 },
+        .{ .category = fire_id, .score = 7 },
+        .{ .category = fire_id, .score = std.math.nan(f32) },
+    };
+    if (abi.goss_session_safety_submit(session, &nonsense, nonsense.len) != .ok) return error.SafetySubmitFailed;
+    _ = abi.goss_session_safety_verdicts(session, &verdicts, verdicts.len, &count);
+    if (count != 1) {
+        std.debug.print("conformance: FAIL a category nobody declared was followed\n", .{});
+        return false;
+    }
+
+    // An absence ends it: that submit carried no usable fire reading, and
+    // three more without one let it go.
+    for (0..3) |_| {
+        if (abi.goss_session_safety_submit(session, null, 0) != .ok) return error.SafetySubmitFailed;
+    }
+    _ = abi.goss_session_safety_verdicts(session, &verdicts, verdicts.len, &count);
+    if (verdicts[0].presence != 0) {
+        std.debug.print("conformance: FAIL the category stayed present with nothing reading it (presence {d})\n", .{verdicts[0].presence});
+        return false;
+    }
+
+    // A second model feeding the same category names neither.
+    const other = [_]abi.SafetyObservation{.{ .category = fire_id, .score = 0.9, .model_digest = 22, .calibration = 1 }};
+    if (abi.goss_session_safety_submit(session, &other, other.len) != .ok) return error.SafetySubmitFailed;
+    _ = abi.goss_session_safety_verdicts(session, &verdicts, verdicts.len, &count);
+    if (verdicts[0].mixed_models == 0 or verdicts[0].model_digest != 0) {
+        std.debug.print("conformance: FAIL two models were merged into one claim\n", .{});
+        return false;
+    }
+    if (verdicts[0].calibration != 1) {
+        std.debug.print("conformance: FAIL a calibrated reading did not carry its calibration\n", .{});
+        return false;
+    }
+    if (abi.goss_session_safety_end(session) != .ok) return error.SafetyEndFailed;
+    if (abi.goss_session_safety_verdicts(session, null, 0, &count) != .invalid_argument) {
+        std.debug.print("conformance: FAIL an ended run could still be read\n", .{});
+        return false;
+    }
+
+    // A session that may not classify cannot start a run or feed one, and the
+    // refusal names a permission rather than an absence.
+    const narrowed = try abi.createSession(engine, .{ .frame_budget_us = 0, .reserved = 0 });
+    defer abi.destroySession(narrowed);
+    var sections: u32 = 0;
+    var verbs: u32 = 0;
+    _ = abi.goss_session_scope(narrowed, &sections, &verbs);
+    var classify_bit: u32 = 0;
+    var verb: u32 = 0;
+    while (verb < abi.goss_scope_verb_count()) : (verb += 1) {
+        var name_buf: [32]u8 = undefined;
+        var len: usize = 0;
+        if (abi.goss_scope_verb_name(verb, &name_buf, name_buf.len, &len) != .ok) continue;
+        if (std.mem.eql(u8, name_buf[0..@min(len, name_buf.len)], "classify")) classify_bit = @as(u32, 1) << @intCast(verb);
+    }
+    if (classify_bit == 0) {
+        std.debug.print("conformance: FAIL the engine has no classify verb to withhold\n", .{});
+        return false;
+    }
+    if (abi.goss_session_set_scope(narrowed, sections, verbs & ~classify_bit) != .ok) return error.ScopeFailed;
+    if (abi.goss_session_safety_begin(narrowed, &config) != .out_of_scope) {
+        std.debug.print("conformance: FAIL a session without the classify verb started a run\n", .{});
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF content analysis reports what it measured and nothing more: one reading of a hazard is a flicker and three hold it, three without it let it go, a peak of {d:.2} came from a model the verdict names, a second model merged into no claim, a score nobody can read was dropped, and a session without the classify verb was refused rather than answered\n", .{peak});
+    return true;
+}
+
 fn proveAssuranceEvidence(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     const session = try abi.createSession(engine, .{ .frame_budget_us = 0, .reserved = 0 });
     defer abi.destroySession(session);
@@ -26267,6 +26444,8 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveAutoCutModel(gpa, engine)) conformance_failures += 1;
             if (!try proveSourceSprite(gpa, engine)) conformance_failures += 1;
             if (!try proveAutoCutLens(gpa, engine)) conformance_failures += 1;
+        } else if (std.mem.eql(u8, only, "safety")) {
+            if (!try proveSafetyEvidence(gpa, engine)) conformance_failures += 1;
         } else if (std.mem.eql(u8, only, "clothing")) {
             if (!try proveClothing(gpa, engine)) conformance_failures += 1;
         } else if (std.mem.eql(u8, only, "age-assurance")) {
@@ -26607,6 +26786,7 @@ pub fn main(init_args: std.process.Init) !u8 {
     if (!try proveAutoCutLens(gpa, engine)) conformance_failures += 1;
     if (!try proveAgeAssurance(gpa, engine)) conformance_failures += 1;
     if (!try proveAssuranceEvidence(gpa, engine)) conformance_failures += 1;
+    if (!try proveSafetyEvidence(gpa, engine)) conformance_failures += 1;
     watchHold("body joints");
     if (!try proveHandJoints(gpa, engine)) conformance_failures += 1;
     watchHold("hand joints");

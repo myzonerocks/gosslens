@@ -30,6 +30,7 @@ const jpeg = @import("jpeg");
 const color = @import("color");
 pub const media = @import("media");
 const perception_mod = @import("perception");
+const safety = @import("safety");
 const perception = perception_mod.snapshot;
 const perception_json = perception_mod.json;
 const perception_events = perception_mod.events;
@@ -202,6 +203,53 @@ pub const AutoCutModel = extern struct {
 
 /// How an age-assurance run is configured. Thresholds are ages in years and
 /// the challenges are goss_assurance_challenge values asked for in order.
+/// How a run of content analysis settles. A reading at or above `threshold`
+/// counts toward a category; `enter` readings hold it present and `leave`
+/// readings let it go, higher on purpose because a thing does not stop being
+/// there because one frame missed it.
+pub const SafetyConfig = extern struct {
+    threshold: f32 = 0.5,
+    enter: u32 = 3,
+    leave: u32 = 8,
+    decay_over: u32 = 16,
+};
+
+/// One thing an analysis saw: a category from the engine's own taxonomy, a
+/// score, where in the frame, over what span, how much the score means, and
+/// the first eight bytes of the SHA-256 of whatever produced it.
+pub const SafetyObservation = extern struct {
+    category: u32 = 0,
+    score: f32 = 0,
+    /// 0 orders observations and nothing more, 1 says the number is a
+    /// probability a threshold may be compared against.
+    calibration: u32 = 0,
+    x: f32 = 0,
+    y: f32 = 0,
+    w: f32 = 1,
+    h: f32 = 1,
+    start_us: i64 = 0,
+    end_us: i64 = 0,
+    model_digest: u64 = 0,
+};
+
+/// What a run holds for one category: whether it is present now, how the
+/// readings have gone, when it began and was last seen, and the model behind
+/// them, zero where two models fed it.
+pub const SafetyVerdict = extern struct {
+    category: u32 = 0,
+    /// 0 absent, 1 rising, 2 present, 3 falling.
+    presence: u32 = 0,
+    readings: u32 = 0,
+    calibration: u32 = 0,
+    mean: f32 = 0,
+    peak: f32 = 0,
+    began_us: i64 = 0,
+    last_us: i64 = 0,
+    model_digest: u64 = 0,
+    mixed_models: u32 = 0,
+    reserved: u32 = 0,
+};
+
 pub const AssuranceConfig = extern struct {
     thresholds: [perception_mod.assurance.max_thresholds]f32 = @splat(0),
     threshold_count: u32 = 0,
@@ -303,7 +351,7 @@ pub const AssuranceResult = extern struct {
     probabilities: [perception_mod.assurance.max_thresholds]f32 = @splat(0),
 };
 
-pub const abi_surface_types = .{ FrameDesc, Landmarks, EngineConfig, SessionConfig, RendererDesc, FramePlanes, FaceResult, HandResult, PoseResult, PetResult, PetFaceResult, ObjectResult, LensSignals, CameraControls, RecordingPolicy, CaptureUiIntent, CaptionSegment, CaptureGuidance, NodeReport, EngineReport, SessionReport, AnnotationDesc, CaptureConfig, ClipInfo, EgressConfig, EgressDecision, Event, Footprint, MediaCapabilities, Occupant, Placement, RecordingConfig, RecordingReport, ScreenSurface, SharedLandmark, TextEntry, WorldAnchor, WorldLight, WorldPlane, WorldState, TrackingFilter, BeatGrid, Vibe, EditShot, EditTemplate, AutoCutItem, AutoCutSound, AutoCutCut, AutoCutPlan, AutoCutModel, AssuranceConfig, AssuranceModel, AssuranceState, AssuranceResult };
+pub const abi_surface_types = .{ FrameDesc, Landmarks, EngineConfig, SessionConfig, RendererDesc, FramePlanes, FaceResult, HandResult, PoseResult, PetResult, PetFaceResult, ObjectResult, LensSignals, CameraControls, RecordingPolicy, CaptureUiIntent, CaptionSegment, CaptureGuidance, NodeReport, EngineReport, SessionReport, AnnotationDesc, CaptureConfig, ClipInfo, EgressConfig, EgressDecision, Event, Footprint, MediaCapabilities, Occupant, Placement, RecordingConfig, RecordingReport, ScreenSurface, SharedLandmark, TextEntry, WorldAnchor, WorldLight, WorldPlane, WorldState, TrackingFilter, BeatGrid, Vibe, EditShot, EditTemplate, AutoCutItem, AutoCutSound, AutoCutCut, AutoCutPlan, AutoCutModel, SafetyConfig, SafetyObservation, SafetyVerdict, AssuranceConfig, AssuranceModel, AssuranceState, AssuranceResult };
 
 /// What each surface struct is called in the frozen header. An SDK compiles
 /// against that spelling, so the runtime layout op and the baseline dump read
@@ -325,7 +373,8 @@ pub const abi_surface_type_names = [abi_surface_types.len][]const u8{
     "goss_world_state",     "goss_tracking_filter",    "goss_beat_grid",
     "goss_vibe",            "goss_shot",               "goss_edit_template",
     "goss_autocut_item",    "goss_autocut_sound",      "goss_autocut_cut",
-    "goss_autocut_plan",    "goss_autocut_model",      "goss_assurance_config",
+    "goss_autocut_plan",    "goss_autocut_model",      "goss_safety_config",
+    "goss_safety_observation", "goss_safety_verdict",  "goss_assurance_config",
     "goss_assurance_model", "goss_assurance_state",    "goss_assurance_result",
 };
 
@@ -608,6 +657,13 @@ pub const abi_functions = [_][]const u8{
     "goss_status goss_session_assurance_result(goss_session *session, goss_assurance_result *out_result)",
     "goss_status goss_session_assurance_end(goss_session *session)",
     "goss_status goss_assurance_age_binding(goss_assurance_model *out_binding)",
+    "goss_status goss_session_safety_begin(goss_session *session, const goss_safety_config *config)",
+    "goss_status goss_session_safety_submit(goss_session *session, const goss_safety_observation *observations, uint32_t count)",
+    "goss_status goss_session_safety_verdicts(goss_session *session, goss_safety_verdict *out, uint32_t capacity, uint32_t *out_count)",
+    "goss_status goss_session_safety_end(goss_session *session)",
+    "uint32_t goss_safety_category_count(void)",
+    "goss_status goss_safety_category_at(uint32_t index, uint32_t *out_id, uint32_t *out_modality, uint32_t *out_sense, uint8_t *out_name, size_t capacity, size_t *out_len)",
+    "uint32_t goss_safety_taxonomy_version(void)",
     "goss_status goss_assurance_liveness_binding(goss_assurance_model *out_binding)",
     "goss_status goss_session_assurance_model_digest(goss_session *session, uint32_t kind, uint8_t *out_digest)",
     "uint32_t goss_abi_struct_count(void)",
@@ -1367,6 +1423,8 @@ pub const Session = struct {
     face_tracking: ?*tracking.Tracking = null,
     /// The age-assurance run in progress, fed from every tracked frame.
     assurance: ?*AssuranceRun = null,
+    /// The content-analysis run in progress, fed by whatever classifies.
+    safety: ?*SafetyRun = null,
     hand_tracking: ?*tracking.hand_worker.HandTracking = null,
     pose_tracking: ?*tracking.pose_worker.PoseTracking = null,
     pet_tracking: ?*tracking.pet_worker.PetTracking = null,
@@ -6358,6 +6416,7 @@ pub fn destroySession(session: *Session) void {
     destroyBeautyCompositing(session);
     destroyWebBeautyTargets(session);
     assuranceEnd(session);
+    safetyEnd(session);
     if (session.face_tracking) |worker| tracking.destroy(worker);
     session.face_tracking = null;
     if (session.hand_tracking) |worker| tracking.hand_worker.destroy(worker);
@@ -11781,6 +11840,133 @@ pub export fn goss_abi_struct_name(index: u32, out: ?[*]u8, capacity: usize, out
         }
     }
     return .invalid_argument;
+}
+
+
+/// A content-analysis run on a session: observations in, categories held
+/// present out. The engine measures and says how sure it is; what any of it
+/// means is the consumer's to decide, so nothing here carries an action.
+const SafetyRun = struct {
+    run: safety.Run,
+    last: safety.Analysis = .{},
+};
+
+fn safetyEnd(s: *Session) void {
+    if (s.safety) |run| {
+        @memset(std.mem.asBytes(run), 0);
+        s.engine.gpa.destroy(run);
+    }
+    s.safety = null;
+}
+
+/// Starts a run, replacing one in progress. Every reading the session is given
+/// from here feeds it until it ends.
+pub export fn goss_session_safety_begin(session: ?*Session, config: ?*const SafetyConfig) Status {
+    const s = session orelse return .invalid_argument;
+    const c = config orelse return .invalid_argument;
+    if (!s.scope.allowsVerb(.classify)) return .out_of_scope;
+    if (!(c.threshold >= 0 and c.threshold <= 1)) return .invalid_argument;
+    if (c.enter == 0 or c.leave == 0 or c.decay_over == 0) return .invalid_argument;
+    if (c.enter > 10_000 or c.leave > 10_000 or c.decay_over > 10_000) return .invalid_argument;
+    const run = s.engine.gpa.create(SafetyRun) catch return .out_of_memory;
+    run.* = .{ .run = safety.Run.begin(.{
+        .threshold = c.threshold,
+        .enter = c.enter,
+        .leave = c.leave,
+        .decay_over = c.decay_over,
+    }) };
+    safetyEnd(s);
+    s.safety = run;
+    return .ok;
+}
+
+/// Feeds one analysis in. An observation naming a category this build does not
+/// know, or carrying a score outside zero to one, is dropped rather than
+/// guessed at; every category already followed and not named here is advanced
+/// as a reading below the threshold, because an absence is evidence too.
+pub export fn goss_session_safety_submit(session: ?*Session, observations: ?[*]const SafetyObservation, count: u32) Status {
+    const s = session orelse return .invalid_argument;
+    if (!s.scope.allowsVerb(.classify)) return .out_of_scope;
+    const run = s.safety orelse return .invalid_argument;
+    if (count > 0 and observations == null) return .invalid_argument;
+    run.last = .{};
+    if (observations) |src| {
+        for (src[0..@min(count, 1024)]) |o| {
+            if (o.category > std.math.maxInt(u16)) continue;
+            run.last.add(.{
+                .category = @intCast(o.category),
+                .score = o.score,
+                .calibration = if (o.calibration == 1) .calibrated else .raw,
+                .region = .{ .x = o.x, .y = o.y, .w = o.w, .h = o.h },
+                .start_us = o.start_us,
+                .end_us = o.end_us,
+                .model_digest = o.model_digest,
+            });
+        }
+    }
+    run.run.step(&run.last);
+    return .ok;
+}
+
+/// What the run holds now, one entry per category it has ever seen. Writes up
+/// to `capacity` and reports how many it has, so a caller sizes a buffer and
+/// asks again rather than reading past the end of one.
+pub export fn goss_session_safety_verdicts(session: ?*Session, out: ?[*]SafetyVerdict, capacity: u32, out_count: ?*u32) Status {
+    const s = session orelse return .invalid_argument;
+    const total = out_count orelse return .invalid_argument;
+    const run = s.safety orelse return .invalid_argument;
+    total.* = run.run.count;
+    const dst = out orelse return .ok;
+    for (run.run.tracked[0..@min(run.run.count, capacity)], 0..) |held, i| {
+        dst[i] = .{
+            .category = held.category,
+            .presence = @backingInt(held.presence),
+            .readings = held.readings,
+            .calibration = @backingInt(held.calibration),
+            .mean = held.mean(),
+            .peak = held.peak,
+            .began_us = held.began_us,
+            .last_us = held.last_us,
+            .model_digest = held.model_digest,
+            .mixed_models = if (held.mixed_models) 1 else 0,
+        };
+    }
+    return .ok;
+}
+
+/// Ends the run and frees what it held. Nothing about the content outlives it.
+pub export fn goss_session_safety_end(session: ?*Session) Status {
+    const s = session orelse return .invalid_argument;
+    safetyEnd(s);
+    return .ok;
+}
+
+/// How many categories this build can report, which bounds the index below. A
+/// host walks them rather than hard-coding a list that goes stale.
+pub export fn goss_safety_category_count() u32 {
+    return safety.taxonomy.categories.len;
+}
+
+/// One category: its number, the modality it is observed in, whether it says
+/// what the content holds or how it is framed, and its dotted name.
+pub export fn goss_safety_category_at(index: u32, out_id: ?*u32, out_modality: ?*u32, out_sense: ?*u32, out_name: ?[*]u8, capacity: usize, out_len: ?*usize) Status {
+    if (index >= safety.taxonomy.categories.len) return .invalid_argument;
+    const len_out = out_len orelse return .invalid_argument;
+    const c = safety.taxonomy.categories[index];
+    if (out_id) |p| p.* = c.id;
+    if (out_modality) |p| p.* = @backingInt(c.modality);
+    if (out_sense) |p| p.* = @backingInt(c.sense);
+    len_out.* = c.name.len;
+    const dst = out_name orelse return .ok;
+    if (capacity < c.name.len) return .invalid_argument;
+    @memcpy(dst[0..c.name.len], c.name);
+    return .ok;
+}
+
+/// The taxonomy version a record declares, so a consumer reading an older one
+/// knows which numbers it may trust.
+pub export fn goss_safety_taxonomy_version() u32 {
+    return safety.taxonomy.version;
 }
 
 /// The binding for the passive liveness model this engine pins.

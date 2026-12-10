@@ -36,6 +36,46 @@ enum class Interruption(
     THERMAL(4),
 }
 
+/** One category the engine can report: its number, its dotted name, the
+ * modality it is observed in, and whether it says what the content holds or
+ * how it is framed. */
+data class GossSafetyCategory(
+    val id: Int,
+    val name: String,
+    val modality: Int,
+    val sense: Int,
+)
+
+/** One thing an analysis saw. The region is normalized; the span is equal at
+ * both ends when it is one instant. */
+data class GossSafetyObservation(
+    val category: Int,
+    val score: Float,
+    val calibration: Int = Gosslens.SAFETY_RAW,
+    val x: Float = 0f,
+    val y: Float = 0f,
+    val w: Float = 1f,
+    val h: Float = 1f,
+    val startUs: Long = 0,
+    val endUs: Long = 0,
+    val modelDigest: Long = 0,
+)
+
+/** What a run holds for one category. [mixed] is true once two models have fed
+ * it, in which case the digest is zero rather than naming one of them. */
+data class GossSafetyVerdict(
+    val category: Int,
+    val presence: Int,
+    val readings: Int,
+    val calibration: Int,
+    val mean: Float,
+    val peak: Float,
+    val beganUs: Long,
+    val lastUs: Long,
+    val modelDigest: Long,
+    val mixed: Boolean,
+)
+
 /** How an attached assurance model's output is read: [count] entries from
  * [index] of [tensor], [map] 0 as they are, 1 through a logistic, 2 as a
  * softmax; an age model with [mode] 1 is the expectation over [binCentre],
@@ -1208,6 +1248,41 @@ object Gosslens {
         outBuffer: ByteBuffer,
     ): Int
 
+    internal external fun nativeSafetyBegin(session: Long, config: ByteBuffer): Int
+
+    internal external fun nativeSafetySubmit(session: Long, observations: ByteBuffer, count: Int): Int
+
+    internal external fun nativeSafetyVerdicts(session: Long, outBuffer: ByteBuffer, capacity: Int): Int
+
+    internal external fun nativeSafetyEnd(session: Long): Int
+
+    internal external fun nativeSafetyCategoryCount(): Int
+
+    internal external fun nativeSafetyCategoryAt(index: Int, outBuffer: ByteBuffer, capacity: Int): Int
+
+    internal external fun nativeSafetyTaxonomyVersion(): Int
+
+    /** The categories this build can report, walked rather than hard-coded. */
+    fun safetyCategories(): List<GossSafetyCategory> {
+        val out = ArrayList<GossSafetyCategory>()
+        val buffer = ByteBuffer.allocateDirect(128).order(ByteOrder.nativeOrder())
+        for (i in 0 until nativeSafetyCategoryCount()) {
+            val len = nativeSafetyCategoryAt(i, buffer, 128)
+            if (len <= 0) continue
+            buffer.rewind()
+            val id = buffer.int
+            val modality = buffer.int
+            val sense = buffer.int
+            val name = ByteArray(len)
+            buffer.get(name)
+            out.add(GossSafetyCategory(id, String(name), modality, sense))
+        }
+        return out
+    }
+
+    /** The taxonomy version a record declares. */
+    fun safetyTaxonomyVersion(): Int = nativeSafetyTaxonomyVersion()
+
     internal external fun nativeAbiStructCount(): Int
 
     internal external fun nativeAbiStructBytes(index: Int): Int
@@ -2160,6 +2235,22 @@ object Gosslens {
 
     /** The attached-model binding's frozen size, and which hint each slot feeds. */
     const val AUTOCUT_MODEL_BYTES = 116
+    const val SAFETY_CONFIG_BYTES = 16
+    const val SAFETY_OBSERVATION_BYTES = 56
+    const val SAFETY_VERDICT_BYTES = 56
+    const val SAFETY_VISUAL = 0
+    const val SAFETY_AUDIO = 1
+    const val SAFETY_TEXT = 2
+    const val SAFETY_TEMPORAL = 3
+    const val SAFETY_FINDING = 0
+    const val SAFETY_CONTEXT = 1
+    const val SAFETY_QUALITY = 2
+    const val SAFETY_RAW = 0
+    const val SAFETY_CALIBRATED = 1
+    const val SAFETY_ABSENT = 0
+    const val SAFETY_RISING = 1
+    const val SAFETY_PRESENT = 2
+    const val SAFETY_FALLING = 3
     const val ASSURANCE_CONFIG_BYTES = 96
     const val ASSURANCE_MODEL_BYTES = 140
     const val ASSURANCE_STATE_BYTES = 36
@@ -4043,6 +4134,68 @@ class GossSession private constructor(
             isFinal = isFinal,
             probabilities = probabilities.copyOf(kept),
         )
+    }
+
+    /** Starts a content-analysis run, replacing one in progress; needs the
+     * classify verb in scope. */
+    fun beginSafety(
+        threshold: Float = 0.5f,
+        enter: Int = 3,
+        leave: Int = 8,
+        decayOver: Int = 16,
+    ): Boolean {
+        val config = ByteBuffer.allocateDirect(Gosslens.SAFETY_CONFIG_BYTES).order(ByteOrder.nativeOrder())
+        config.putFloat(threshold).putInt(enter).putInt(leave).putInt(decayOver)
+        config.rewind()
+        return Gosslens.nativeSafetyBegin(handle, config) == 0
+    }
+
+    /** Feeds one analysis in. A category this build does not know, or a score
+     * outside zero to one, is dropped rather than guessed at. */
+    fun submitSafety(observations: List<GossSafetyObservation>): Boolean {
+        val buffer = ByteBuffer
+            .allocateDirect(Gosslens.SAFETY_OBSERVATION_BYTES * maxOf(observations.size, 1))
+            .order(ByteOrder.nativeOrder())
+        for (o in observations) {
+            buffer.putInt(o.category).putFloat(o.score).putInt(o.calibration)
+            buffer.putFloat(o.x).putFloat(o.y).putFloat(o.w).putFloat(o.h)
+            buffer.putInt(0)
+            buffer.putLong(o.startUs).putLong(o.endUs).putLong(o.modelDigest)
+        }
+        buffer.rewind()
+        return Gosslens.nativeSafetySubmit(handle, buffer, observations.size) == 0
+    }
+
+    /** What the run holds now, one entry per category it has seen. */
+    fun safetyVerdicts(): List<GossSafetyVerdict> {
+        val capacity = 64
+        val buffer = ByteBuffer
+            .allocateDirect(Gosslens.SAFETY_VERDICT_BYTES * capacity)
+            .order(ByteOrder.nativeOrder())
+        val kept = Gosslens.nativeSafetyVerdicts(handle, buffer, capacity)
+        if (kept < 0) return emptyList()
+        buffer.rewind()
+        val out = ArrayList<GossSafetyVerdict>(kept)
+        for (i in 0 until minOf(kept, capacity)) {
+            val category = buffer.int
+            val presence = buffer.int
+            val readings = buffer.int
+            val calibration = buffer.int
+            val mean = buffer.float
+            val peak = buffer.float
+            val beganUs = buffer.long
+            val lastUs = buffer.long
+            val digest = buffer.long
+            val mixed = buffer.int
+            buffer.int
+            out.add(GossSafetyVerdict(category, presence, readings, calibration, mean, peak, beganUs, lastUs, digest, mixed != 0))
+        }
+        return out
+    }
+
+    /** Ends the run and frees what it held. */
+    fun endSafety() {
+        Gosslens.nativeSafetyEnd(handle)
     }
 
     /** Ends the run and frees everything it held, models included. */
