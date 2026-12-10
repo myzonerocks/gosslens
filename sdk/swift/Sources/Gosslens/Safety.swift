@@ -13,6 +13,7 @@ public typealias GossSafetyReference = goss_safety_reference
 public typealias GossSafetyRedaction = goss_safety_redaction
 public typealias GossSafetyAudioModel = goss_safety_audio_model
 public typealias GossSafetyAudioMapping = goss_safety_audio_mapping
+public typealias GossSafetyActivityModel = goss_safety_activity_model
 
 /// How a region is removed from a picture. None of the three can be undone
 /// from the result.
@@ -281,6 +282,24 @@ public extension GossSession {
         var answers: UInt32 = 0
         guard goss_session_safety_progress(handle, &frames, &answers) == GOSS_OK else { return nil }
         return (frames, answers)
+    }
+
+    /// Attaches a clip classifier: a net reading a run of frames rather than
+    /// one, so an activity that only exists over time can be read at all.
+    func attachSafetyActivity(_ model: Data, binding: GossSafetyActivityModel) throws {
+        var value = binding
+        try model.withUnsafeBytes { raw in
+            try checked(goss_session_safety_attach_activity(handle, raw.bindMemory(to: UInt8.self).baseAddress, model.count, &value))
+        }
+    }
+
+    /// How much of the clip the net has seen. A clip classifier says nothing
+    /// until its window fills, so this is what tells a caller to wait.
+    func safetyClipFilled() -> (frames: UInt32, wanted: UInt32)? {
+        var frames: UInt32 = 0
+        var wanted: UInt32 = 0
+        guard goss_session_safety_clip_filled(handle, &frames, &wanted) == GOSS_OK else { return nil }
+        return (frames, wanted)
     }
 
     /// Attaches a sound-event net and declares which of its outputs mean which

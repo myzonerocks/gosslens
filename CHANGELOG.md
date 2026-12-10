@@ -5,6 +5,15 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- A clip classifier can be attached, because a still frame cannot carry an activity: a person
+  mid-fall and a person mid-jump are the same picture. It reads a run of frames rather than one
+  and reports onto the same categories, with the sound-event binding shape since a video net
+  publishes its classes the same scattered way. One cheap signal applies and one does not: a
+  frame nobody can read is still not worth an inference, but a scene holding still is no reason
+  to skip, since an activity is what changes over time and skipping on stillness would be
+  skipping on the signal. A new report says how much of the clip has arrived, because a clip
+  classifier says nothing until its window fills and waiting should not look like reading
+  nothing.
 - A sound-event net can be attached to a run, and its binding has a different shape from the
   visual one for a reason: such a net publishes hundreds of classes and a host wants a handful
   scattered across them, so a mapping names an output index per category rather than a

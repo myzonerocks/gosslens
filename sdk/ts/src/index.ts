@@ -756,6 +756,7 @@ export const GOSS_SAFETY_MODEL_BYTES = 196;
 export const GOSS_SAFETY_REFERENCE_BYTES = 16;
 export const GOSS_SAFETY_REDACTION_BYTES = 28;
 export const GOSS_SAFETY_AUDIO_MODEL_BYTES = 280;
+export const GOSS_SAFETY_ACTIVITY_MODEL_BYTES = 324;
 export const GOSS_SAFETY_AUDIO_MAX_MAPPED = 32;
 export const GOSS_REDACT_FILL = 0;
 export const GOSS_REDACT_PIXELATE = 1;
@@ -791,6 +792,23 @@ export const GOSS_SAFETY_FALLING = 3;
 export interface GossSafetyAudioMapping {
   index: number;
   category: number;
+}
+
+/** What a host declares when it attaches a clip classifier. The mapping is the
+ * sound-event one; `frames` is the clip it reads at once. */
+export interface GossSafetyActivityModel {
+  mapped: number;
+  entries: GossSafetyAudioMapping[];
+  threads?: number;
+  frames?: number;
+  map?: number;
+  calibration?: number;
+  inferEvery?: number;
+  inputRange?: number;
+  bgr?: boolean;
+  crop?: number;
+  inputMean?: number[];
+  inputStd?: number[];
 }
 
 /** What a host declares when it attaches a sound-event net. */
@@ -4623,6 +4641,53 @@ export class GossSession {
     const status = this.mod.ccall("goss_session_safety_progress", "number", ["number", "number", "number"], [this.handle, ptr, ptr + 4]) as number;
     const v = new DataView(this.mod.HEAPU8.buffer, ptr, 8);
     const out = status === 0 ? { frames: v.getUint32(0, true), answers: v.getUint32(4, true) } : null;
+    this.freeScratch(ptr, 8);
+    return out;
+  }
+
+  /// Attaches a clip classifier: a net reading a run of frames rather than
+  /// one, so an activity that only exists over time can be read at all.
+  attachSafetyActivity(model: Uint8Array, binding: GossSafetyActivityModel): boolean {
+    const modelPtr = this.allocScratch(Math.max(model.length, 1));
+    const bindPtr = this.allocScratch(GOSS_SAFETY_ACTIVITY_MODEL_BYTES);
+    this.mod.HEAPU8.set(model, modelPtr);
+    const v = new DataView(this.mod.HEAPU8.buffer, bindPtr, GOSS_SAFETY_ACTIVITY_MODEL_BYTES);
+    v.setUint32(0, binding.threads ?? 1, true);
+    v.setUint32(4, binding.frames ?? 8, true);
+    v.setUint32(8, binding.mapped, true);
+    v.setUint32(12, binding.map ?? 0, true);
+    v.setUint32(16, binding.calibration ?? GOSS_SAFETY_RAW, true);
+    v.setUint32(20, binding.inferEvery ?? 3, true);
+    v.setUint32(24, binding.inputRange ?? 0, true);
+    v.setUint32(28, binding.bgr ? 1 : 0, true);
+    v.setFloat32(32, binding.crop ?? 1, true);
+    for (let i = 0; i < 3; i += 1) {
+      v.setFloat32(36 + i * 4, binding.inputMean?.[i] ?? 0, true);
+      v.setFloat32(48 + i * 4, binding.inputStd?.[i] ?? 1, true);
+    }
+    for (let i = 0; i < GOSS_SAFETY_AUDIO_MAX_MAPPED; i += 1) {
+      const entry = binding.entries[i];
+      v.setUint32(60 + i * 8, entry?.index ?? 0, true);
+      v.setUint32(64 + i * 8, entry?.category ?? 0, true);
+    }
+    const status = this.mod.ccall(
+      "goss_session_safety_attach_activity",
+      "number",
+      ["number", "number", "number", "number"],
+      [this.handle, modelPtr, model.length, bindPtr],
+    ) as number;
+    this.freeScratch(modelPtr, Math.max(model.length, 1));
+    this.freeScratch(bindPtr, GOSS_SAFETY_ACTIVITY_MODEL_BYTES);
+    return status === 0;
+  }
+
+  /// How much of the clip the net has seen. A clip classifier says nothing
+  /// until its window fills, so this is what tells a caller to wait.
+  safetyClipFilled(): { frames: number; wanted: number } | null {
+    const ptr = this.allocScratch(8);
+    const status = this.mod.ccall("goss_session_safety_clip_filled", "number", ["number", "number", "number"], [this.handle, ptr, ptr + 4]) as number;
+    const v = new DataView(this.mod.HEAPU8.buffer, ptr, 8);
+    const out = status === 0 ? { frames: v.getUint32(0, true), wanted: v.getUint32(4, true) } : null;
     this.freeScratch(ptr, 8);
     return out;
   }

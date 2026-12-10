@@ -277,6 +277,25 @@ pub const SafetyAudioModel = extern struct {
     entries: [safety.audio.max_mapped]SafetyAudioMapping = @splat(.{}),
 };
 
+/// What a host declares when it attaches a clip classifier. The mapping is the
+/// sound-event one, because a video net publishes classes the same scattered
+/// way; `frames` is the clip it reads at once and `crop` the share of the
+/// frame it sees.
+pub const SafetyActivityModel = extern struct {
+    threads: u32 = 1,
+    frames: u32 = 8,
+    mapped: u32 = 0,
+    map: u32 = 0,
+    calibration: u32 = 0,
+    infer_every: u32 = 3,
+    input_range: u32 = 0,
+    bgr: u32 = 0,
+    crop: f32 = 1,
+    input_mean: [3]f32 = @splat(0),
+    input_std: [3]f32 = @splat(1),
+    entries: [safety.audio.max_mapped]SafetyAudioMapping = @splat(.{}),
+};
+
 /// One thing an analysis saw: a category, a score, where in the frame, over
 /// what span, how much the score means, and the first eight bytes of the
 /// SHA-256 of whatever produced it.
@@ -414,7 +433,7 @@ pub const AssuranceResult = extern struct {
     probabilities: [perception_mod.assurance.max_thresholds]f32 = @splat(0),
 };
 
-pub const abi_surface_types = .{ FrameDesc, Landmarks, EngineConfig, SessionConfig, RendererDesc, FramePlanes, FaceResult, HandResult, PoseResult, PetResult, PetFaceResult, ObjectResult, LensSignals, CameraControls, RecordingPolicy, CaptureUiIntent, CaptionSegment, CaptureGuidance, NodeReport, EngineReport, SessionReport, AnnotationDesc, CaptureConfig, ClipInfo, EgressConfig, EgressDecision, Event, Footprint, MediaCapabilities, Occupant, Placement, RecordingConfig, RecordingReport, ScreenSurface, SharedLandmark, TextEntry, WorldAnchor, WorldLight, WorldPlane, WorldState, TrackingFilter, BeatGrid, Vibe, EditShot, EditTemplate, AutoCutItem, AutoCutSound, AutoCutCut, AutoCutPlan, AutoCutModel, SafetyConfig, SafetyModel, SafetyAudioModel, SafetyAudioMapping, SafetyReference, SafetyRedaction, SafetyObservation, SafetyVerdict, AssuranceConfig, AssuranceModel, AssuranceState, AssuranceResult };
+pub const abi_surface_types = .{ FrameDesc, Landmarks, EngineConfig, SessionConfig, RendererDesc, FramePlanes, FaceResult, HandResult, PoseResult, PetResult, PetFaceResult, ObjectResult, LensSignals, CameraControls, RecordingPolicy, CaptureUiIntent, CaptionSegment, CaptureGuidance, NodeReport, EngineReport, SessionReport, AnnotationDesc, CaptureConfig, ClipInfo, EgressConfig, EgressDecision, Event, Footprint, MediaCapabilities, Occupant, Placement, RecordingConfig, RecordingReport, ScreenSurface, SharedLandmark, TextEntry, WorldAnchor, WorldLight, WorldPlane, WorldState, TrackingFilter, BeatGrid, Vibe, EditShot, EditTemplate, AutoCutItem, AutoCutSound, AutoCutCut, AutoCutPlan, AutoCutModel, SafetyConfig, SafetyModel, SafetyAudioModel, SafetyActivityModel, SafetyAudioMapping, SafetyReference, SafetyRedaction, SafetyObservation, SafetyVerdict, AssuranceConfig, AssuranceModel, AssuranceState, AssuranceResult };
 
 /// What each surface struct is called in the frozen header. An SDK compiles
 /// against that spelling, so the runtime layout op and the baseline dump read
@@ -437,7 +456,8 @@ pub const abi_surface_type_names = [abi_surface_types.len][]const u8{
     "goss_vibe",            "goss_shot",               "goss_edit_template",
     "goss_autocut_item",    "goss_autocut_sound",      "goss_autocut_cut",
     "goss_autocut_plan",    "goss_autocut_model",      "goss_safety_config",
-    "goss_safety_model",    "goss_safety_audio_model", "goss_safety_audio_mapping",
+    "goss_safety_model",    "goss_safety_audio_model", "goss_safety_activity_model",
+    "goss_safety_audio_mapping",
     "goss_safety_reference",   "goss_safety_redaction",
     "goss_safety_observation",
     "goss_safety_verdict",  "goss_assurance_config",
@@ -730,6 +750,8 @@ pub const abi_functions = [_][]const u8{
     "goss_status goss_session_safety_attach_model(goss_session *session, const uint8_t *model_bytes, size_t model_len, const goss_safety_model *binding)",
     "goss_status goss_session_safety_attach_prompts(goss_session *session, const uint8_t *model_bytes, size_t model_len, const uint8_t *table_bytes, size_t table_len, const goss_safety_model *binding)",
     "goss_status goss_session_safety_attach_audio(goss_session *session, const uint8_t *model_bytes, size_t model_len, const goss_safety_audio_model *binding)",
+    "goss_status goss_session_safety_attach_activity(goss_session *session, const uint8_t *model_bytes, size_t model_len, const goss_safety_activity_model *binding)",
+    "goss_status goss_session_safety_clip_filled(goss_session *session, uint32_t *out_frames, uint32_t *out_wanted)",
     "goss_status goss_session_safety_submit_audio(goss_session *session, const float *samples, size_t frame_count, int64_t timestamp_us)",
     "uint32_t goss_safety_prompted_count(void)",
     "goss_status goss_safety_prompted_at(uint32_t index, uint8_t *out_name, size_t capacity, size_t *out_len)",
@@ -12100,6 +12122,14 @@ const SafetyRun = struct {
     ear: ?*ml_infer.AudioInfer = null,
     ear_binding: SafetyAudioModel = .{},
     ear_digest: u64 = 0,
+    /// The clip classifier, which reads a run of frames rather than one, so
+    /// an activity that only exists over time has something to be read from.
+    clip: ?*ml_infer.TemporalInfer = null,
+    clip_binding: SafetyActivityModel = .{},
+    clip_digest: u64 = 0,
+    clip_serial: u32 = 0,
+    clip_since: u32 = 0,
+    acted: safety.Analysis = .{},
     table_bytes: ?[]u8 = null,
     prompted: safety.Analysis = .{},
     /// References the host registered, bounded because a set a caller grows
@@ -12203,6 +12233,32 @@ fn safetyClassify(run: *SafetyRun, d: *const FrameDesc, conversion: math.color.C
     safety.visual.observe(&run.visual, scores[0..count], .{}, d.timestamp_us, d.timestamp_us, run.digest, &run.held);
 }
 
+/// Feeds the clip classifier and reads what it last answered. A scene holding
+/// still is not a reason to skip here: an activity is what changes over time,
+/// so the one cheap signal that applies is whether the frame can be read.
+fn safetyActivity(run: *SafetyRun, d: *const FrameDesc, conversion: math.color.Conversion, y_plane: [*]const u8, y_stride: u32, uv_plane: [*]const u8, uv_stride: u32, worth_reading: bool) void {
+    const worker = run.clip orelse return;
+    run.clip_since +|= 1;
+    if (run.clip_since >= run.clip_binding.infer_every) {
+        if (!worth_reading) {
+            run.skipped_unusable +|= 1;
+            return;
+        }
+        run.clip_since = 0;
+        ml_infer.temporalSubmitNv12(worker, d.width, d.height, d.timestamp_us, conversion, y_plane, y_stride, uv_plane, uv_stride);
+    }
+    if (!ml_infer.temporalHasPublished(worker)) return;
+    const len = ml_infer.temporalStyleLen(worker);
+    if (len == 0 or len > max_embedding_dim) return;
+    var outputs: [max_embedding_dim]f32 = @splat(0);
+    if (!ml_infer.temporalCopyStyle(worker, outputs[0..len])) return;
+    var scratch: [max_embedding_dim]f32 = @splat(0);
+    var analysis: safety.Analysis = .{};
+    const binding = safetyActivityBinding(&run.clip_binding);
+    if (!safety.audio.observe(&binding, outputs[0..len], d.timestamp_us, d.timestamp_us, run.clip_digest, scratch[0..len], &analysis)) return;
+    run.acted = analysis;
+}
+
 /// Scores every prompted category from the image tower's newest embedding.
 /// The same cascade applies: a frame nobody can see and a scene that has not
 /// changed are not worth an inference, and the last answer stands until a new
@@ -12283,8 +12339,10 @@ fn safetyObserve(s: *Session, d: *const FrameDesc, conversion: math.color.Conver
     }
     safetyClassify(run, d, conversion, y_plane, y_stride, uv_plane, uv_stride, worth_reading, changed);
     safetyPrompted(run, d, conversion, y_plane, y_stride, uv_plane, uv_stride, worth_reading, changed);
+    safetyActivity(run, d, conversion, y_plane, y_stride, uv_plane, uv_stride, worth_reading);
     for (run.held.items()) |o| analysis.add(o);
     for (run.prompted.items()) |o| analysis.add(o);
+    for (run.acted.items()) |o| analysis.add(o);
     if (safetyMatch(run, d, y_plane, y_stride)) |o| analysis.add(o);
     run.last = analysis;
     run.run.step(&run.last);
@@ -12295,6 +12353,7 @@ fn safetyEnd(s: *Session) void {
         if (run.model) |w| ml_infer.destroy(w);
         if (run.tower) |w| ml_infer.destroy(w);
         if (run.ear) |w| ml_infer.audioDestroy(w);
+        if (run.clip) |w| ml_infer.temporalDestroy(w);
         if (run.table_bytes) |bytes| s.engine.gpa.free(bytes);
         @memset(std.mem.asBytes(run), 0);
         s.engine.gpa.destroy(run);
@@ -12374,6 +12433,67 @@ pub export fn goss_session_safety_verdicts(session: ?*Session, out: ?[*]SafetyVe
             .mixed_models = if (held.mixed_models) 1 else 0,
         };
     }
+    return .ok;
+}
+
+/// Attaches a clip classifier: a net that reads a run of frames rather than
+/// one, so an activity that only exists over time has something to be read
+/// from. Replacing one starts those readings again.
+pub export fn goss_session_safety_attach_activity(session: ?*Session, model_bytes: ?[*]const u8, model_len: usize, binding: ?*const SafetyActivityModel) Status {
+    const s = session orelse return .invalid_argument;
+    if (!s.scope.allowsVerb(.classify)) return .out_of_scope;
+    if (!s.scope.allowsVerb(.load_model)) return .out_of_scope;
+    const run = s.safety orelse return .invalid_argument;
+    const src = model_bytes orelse return .invalid_argument;
+    const want = binding orelse return .invalid_argument;
+    if (model_len == 0) return .invalid_argument;
+    if (!ml_infer.supported) return .unsupported;
+    if (want.threads == 0 or want.threads > 32 or want.map > 2 or want.calibration > 1) return .invalid_argument;
+    if (want.frames < 2 or want.frames > 64 or want.infer_every == 0) return .invalid_argument;
+    if (want.input_range > 2 or !(want.crop > 0 and want.crop <= 4)) return .invalid_argument;
+    for (want.input_std) |v| if (!(v > 0 and std.math.isFinite(v))) return .invalid_argument;
+    for (want.input_mean) |v| if (!std.math.isFinite(v)) return .invalid_argument;
+    if (!safetyActivityBinding(want).valid()) return .invalid_argument;
+    const worker = ml_infer.temporalCreate(s.engine.gpa, src[0..model_len], .{}, @intCast(want.threads), want.frames) catch return .invalid_argument;
+    var sha: [32]u8 = undefined;
+    std.crypto.hash.sha2.Sha256.hash(src[0..model_len], &sha, .{});
+    if (run.clip) |old| ml_infer.temporalDestroy(old);
+    run.clip = worker;
+    run.clip_binding = want.*;
+    run.clip_digest = std.mem.readInt(u64, sha[0..8], .little);
+    run.clip_serial = 0;
+    run.clip_since = 0;
+    run.acted = .{};
+    return .ok;
+}
+
+fn safetyActivityBinding(b: *const SafetyActivityModel) safety.audio.Binding {
+    var out: safety.audio.Binding = .{
+        .mapped = b.mapped,
+        .map = switch (b.map) {
+            1 => .logistic,
+            2 => .softmax,
+            else => .direct,
+        },
+        .calibration = if (b.calibration == 1) .calibrated else .raw,
+    };
+    for (b.entries[0..@min(b.mapped, safety.audio.max_mapped)], 0..) |entry, i| {
+        out.entries[i] = .{
+            .index = entry.index,
+            .category = @intCast(@min(entry.category, std.math.maxInt(u16))),
+        };
+    }
+    return out;
+}
+
+/// How much of the clip the net has seen, so a host knows whether a reading
+/// is yet possible: a clip classifier says nothing until its window fills.
+pub export fn goss_session_safety_clip_filled(session: ?*Session, out_frames: ?*u32, out_wanted: ?*u32) Status {
+    const s = session orelse return .invalid_argument;
+    const run = s.safety orelse return .invalid_argument;
+    const worker = run.clip orelse return .invalid_argument;
+    if (out_frames) |p| p.* = ml_infer.temporalFilled(worker);
+    if (out_wanted) |p| p.* = run.clip_binding.frames;
     return .ok;
 }
 
@@ -12548,6 +12668,7 @@ pub export fn goss_session_safety_attach_model(session: ?*Session, model_bytes: 
     run.skipped_unusable = 0;
     run.skipped_unchanged = 0;
     run.have_cells = false;
+    run.acted = .{};
     run.run.forget();
     return .ok;
 }

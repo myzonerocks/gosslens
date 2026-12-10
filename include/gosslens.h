@@ -33,7 +33,7 @@ extern "C" {
 #endif
 
 #define GOSS_ABI_MAJOR 0u
-#define GOSS_ABI_MINOR 477u
+#define GOSS_ABI_MINOR 491u
 #define GOSS_ABI_VERSION ((GOSS_ABI_MAJOR << 16) | GOSS_ABI_MINOR)
 
 /* Any-thread. Compare the high 16 bits against GOSS_ABI_MAJOR. */
@@ -1397,6 +1397,34 @@ typedef struct goss_safety_audio_model {
     uint32_t reserved;
     goss_safety_audio_mapping entries[32];
 } goss_safety_audio_model;
+
+/* What a host declares when it attaches a clip classifier. The mapping is the
+ * sound-event one, because a video net publishes classes the same scattered
+ * way; frames is the clip it reads at once and crop the share of the frame it
+ * sees. */
+typedef struct goss_safety_activity_model {
+    uint32_t threads;
+    uint32_t frames;
+    uint32_t mapped;
+    uint32_t map;
+    uint32_t calibration;
+    uint32_t infer_every;
+    uint32_t input_range;
+    uint32_t bgr;
+    float crop;
+    float input_mean[3];
+    float input_std[3];
+    goss_safety_audio_mapping entries[32];
+} goss_safety_activity_model;
+
+/* Attaches a clip classifier: a net that reads a run of frames rather than
+ * one, so an activity that only exists over time has something to be read
+ * from. Needs the classify and load_model verbs. */
+goss_status goss_session_safety_attach_activity(goss_session *session, const uint8_t *model_bytes, size_t model_len, const goss_safety_activity_model *binding);
+
+/* How much of the clip the net has seen, so a host knows whether a reading is
+ * yet possible: a clip classifier says nothing until its window fills. */
+goss_status goss_session_safety_clip_filled(goss_session *session, uint32_t *out_frames, uint32_t *out_wanted);
 
 /* Attaches a sound-event net to the open run and declares which of its outputs
  * mean which categories. Needs the classify and load_model verbs. */

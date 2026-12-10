@@ -215,6 +215,22 @@ for it.
 What should be hidden is still the consumer's. The engine will remove a region
 it is told to remove and never choose one.
 
+## Activity, which only exists over time
+
+A still frame cannot carry an activity: a person mid-fall and a person mid-jump
+are the same picture. So a clip classifier attaches alongside the others, reads
+a run of frames rather than one, and reports onto the same categories. Its
+binding is the sound-event shape, because a video net publishes its classes the
+same scattered way.
+
+One cheap signal applies here and one does not. A frame nobody can read is
+still not worth an inference. A scene holding still is no reason to skip, since
+an activity is precisely what changes over time, and skipping on stillness
+would be skipping on the signal. `goss_session_safety_clip_filled` says how
+much of the window has arrived, because a clip classifier says nothing until
+its window fills and a host should know it is waiting rather than reading
+nothing.
+
 ## Sound
 
 A sound-event net attaches the same way a visual one does, with one difference

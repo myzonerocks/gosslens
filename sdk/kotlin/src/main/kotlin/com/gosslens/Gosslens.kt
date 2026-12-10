@@ -43,6 +43,23 @@ data class GossSafetyAudioMapping(
     val category: Int,
 )
 
+/** What a host declares when it attaches a clip classifier. The mapping is the
+ * sound-event one; [frames] is the clip it reads at once. */
+data class GossSafetyActivityModel(
+    val mapped: Int,
+    val entries: List<GossSafetyAudioMapping>,
+    val threads: Int = 1,
+    val frames: Int = 8,
+    val map: Int = 0,
+    val calibration: Int = Gosslens.SAFETY_RAW,
+    val inferEvery: Int = 3,
+    val inputRange: Int = 0,
+    val bgr: Boolean = false,
+    val crop: Float = 1f,
+    val inputMean: FloatArray = floatArrayOf(0f, 0f, 0f),
+    val inputStd: FloatArray = floatArrayOf(1f, 1f, 1f),
+)
+
 /** What a host declares when it attaches a sound-event net. */
 data class GossSafetyAudioModel(
     val mapped: Int,
@@ -1429,6 +1446,10 @@ object Gosslens {
 
     internal external fun nativeSafetyAttachAudio(session: Long, model: ByteBuffer, length: Int, binding: ByteBuffer): Int
 
+    internal external fun nativeSafetyAttachActivity(session: Long, model: ByteBuffer, length: Int, binding: ByteBuffer): Int
+
+    internal external fun nativeSafetyClipFilled(session: Long, outBuffer: ByteBuffer): Int
+
     internal external fun nativeSafetySubmitAudio(session: Long, samples: ByteBuffer, frameCount: Int, timestampUs: Long): Int
 
     internal external fun nativeSafetyPromptedAt(index: Int, outBuffer: ByteBuffer, capacity: Int): Int
@@ -2492,6 +2513,7 @@ object Gosslens {
     const val SAFETY_REFERENCE_BYTES = 16
     const val SAFETY_REDACTION_BYTES = 28
     const val SAFETY_AUDIO_MODEL_BYTES = 280
+    const val SAFETY_ACTIVITY_MODEL_BYTES = 324
     const val SAFETY_AUDIO_MAX_MAPPED = 32
     const val REDACT_FILL = 0
     const val REDACT_PIXELATE = 1
@@ -4513,6 +4535,36 @@ class GossSession private constructor(
     fun safetyProgress(): Pair<Int, Int>? {
         val buffer = ByteBuffer.allocateDirect(8).order(ByteOrder.nativeOrder())
         if (Gosslens.nativeSafetyProgress(handle, buffer) != 0) return null
+        buffer.rewind()
+        return Pair(buffer.int, buffer.int)
+    }
+
+    /** Attaches a clip classifier: a net reading a run of frames rather than
+     * one, so an activity that only exists over time can be read at all. */
+    fun attachSafetyActivity(model: ByteArray, binding: GossSafetyActivityModel): Boolean {
+        val bytes = ByteBuffer.allocateDirect(maxOf(model.size, 1)).order(ByteOrder.nativeOrder())
+        bytes.put(model)
+        bytes.rewind()
+        val b = ByteBuffer.allocateDirect(Gosslens.SAFETY_ACTIVITY_MODEL_BYTES).order(ByteOrder.nativeOrder())
+        b.putInt(binding.threads).putInt(binding.frames).putInt(binding.mapped)
+        b.putInt(binding.map).putInt(binding.calibration).putInt(binding.inferEvery)
+        b.putInt(binding.inputRange).putInt(if (binding.bgr) 1 else 0)
+        b.putFloat(binding.crop)
+        for (v in binding.inputMean) b.putFloat(v)
+        for (v in binding.inputStd) b.putFloat(v)
+        for (i in 0 until Gosslens.SAFETY_AUDIO_MAX_MAPPED) {
+            val entry = binding.entries.getOrNull(i)
+            b.putInt(entry?.index ?: 0).putInt(entry?.category ?: 0)
+        }
+        b.rewind()
+        return Gosslens.nativeSafetyAttachActivity(handle, bytes, model.size, b) == 0
+    }
+
+    /** How much of the clip the net has seen. A clip classifier says nothing
+     * until its window fills, so this is what tells a caller to wait. */
+    fun safetyClipFilled(): Pair<Int, Int>? {
+        val buffer = ByteBuffer.allocateDirect(8).order(ByteOrder.nativeOrder())
+        if (Gosslens.nativeSafetyClipFilled(handle, buffer) != 0) return null
         buffer.rewind()
         return Pair(buffer.int, buffer.int)
     }
