@@ -21,16 +21,26 @@ import sys
 BACKBONE = "google/vit-base-patch16-224-in21k"  # Apache-2.0
 
 
-def labels_of(root):
-    """The declared category list, in the one order the binding will carry."""
-    names = set()
+def labels_of(root, floor):
+    """The categories with enough annotated positives to train on, in the one
+    order the binding will carry.
+
+    A category below the floor is not trained and not reported. The train split
+    runs from thousands of positives for one category down to three for
+    another, and a head fitted to three examples has learnt the three rather
+    than the category, which is worse than not covering it: a consumer reads a
+    covered category as one the engine can see."""
+    counts = {}
     with open(os.path.join(root, "ATTRIBUTION.tsv")) as handle:
         reader = csv.DictReader(handle, delimiter="\t")
         for row in reader:
             for name in row["labels"].split(","):
                 if name:
-                    names.add(name)
-    return sorted(names)
+                    counts[name] = counts.get(name, 0) + 1
+    for name in sorted(counts):
+        mark = "trains" if counts[name] >= floor else "below the floor, not trained"
+        print(f"  {name}: {counts[name]} positives, {mark}")
+    return sorted(name for name, count in counts.items() if count >= floor)
 
 
 def build(root, labels, size):
@@ -76,21 +86,32 @@ def main():
     parser.add_argument("--lr", type=float, default=3e-4)
     parser.add_argument("--size", type=int, default=224)
     parser.add_argument("--labels-out", default=".models/content_classifier.labels")
+    parser.add_argument("--floor", type=int, default=100,
+                        help="positives a category needs before it is trained at all")
+    parser.add_argument("--hold-out", type=float, default=0.2,
+                        help="the share kept back, because a rate measured on what was trained "
+                             "on is not a rate")
     args = parser.parse_args()
 
     import torch
     from transformers import ViTModel
 
-    labels = labels_of(args.data)
+    labels = labels_of(args.data, args.floor)
     if not labels:
-        print("no labels in the training set; run openimages_set.py --fetch first")
+        print("nothing met the positives floor, so nothing is trained")
         return 1
-    print(f"training {len(labels)} categories: {' '.join(labels)}")
+    print(f"training: {' '.join(labels)}")
 
-    data = build(args.data, labels, args.size)
-    if len(data) < len(labels) * 20:
-        print(f"only {len(data)} images for {len(labels)} categories; fetch the train split, not validation")
+    whole = build(args.data, labels, args.size)
+    if len(whole) < len(labels) * 20:
+        print(f"only {len(whole)} images for the categories above; fetch the train split")
         return 1
+    # A share held back and never trained on, because a rate measured on the
+    # pictures a head was fitted to is not a rate.
+    held = max(1, int(len(whole) * args.hold_out))
+    generator = torch.Generator().manual_seed(0)
+    data, holdout = torch.utils.data.random_split(whole, [len(whole) - held, held], generator=generator)
+    print(f"{len(data)} images to train on, {len(holdout)} held back")
 
     device = "mps" if torch.backends.mps.is_available() else "cpu"
     backbone = ViTModel.from_pretrained(BACKBONE, add_pooling_layer=False)
@@ -127,6 +148,26 @@ def main():
             total += float(loss) * pixels.shape[0]
             seen += pixels.shape[0]
         print(f"epoch {epoch + 1}: loss {total / max(seen, 1):.4f}", flush=True)
+
+    # What it does on pictures it never saw, which is the only number worth
+    # carrying forward, reported per category because an average over
+    # categories hides the one that learnt nothing.
+    net.eval()
+    found = [0] * len(labels)
+    total = [0] * len(labels)
+    with torch.no_grad():
+        for pixels, target in torch.utils.data.DataLoader(holdout, batch_size=args.batch):
+            scored = torch.sigmoid(net(pixels.to(device))).cpu()
+            for row, truth in zip(scored, target):
+                for i in range(len(labels)):
+                    if truth[i] > 0.5:
+                        total[i] += 1
+                        if row[i] >= 0.5:
+                            found[i] += 1
+    print("held back, at a threshold of a half:")
+    for i, name in enumerate(labels):
+        rate = found[i] / total[i] if total[i] else 0.0
+        print(f"  {name}: {found[i]} of {total[i]} found, {rate:.3f}")
 
     os.makedirs(os.path.dirname(args.out) or ".", exist_ok=True)
     net = net.to("cpu").eval()
