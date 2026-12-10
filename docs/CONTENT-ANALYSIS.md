@@ -317,6 +317,14 @@ called positive. One of those halves alone can be made to look like anything,
 which is why neither has a default and a row without a corpus digest is not a
 measurement.
 
+## Validation
+
+What any of these readings is worth is a separate question from whether they
+exist, and [VALIDATION.md](VALIDATION.md) is that question: what a measurement
+has to be before it counts as one, why the share of positives found is not a
+measurement on its own, and what else has to be measured before a capability
+is advertised rather than merely shipped.
+
 ## What the engine will not do
 
 It holds no media after a run, carries no identity, and ranks nothing by
