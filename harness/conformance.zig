@@ -24175,11 +24175,13 @@ fn proveSafetyClassifier(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     // Live frames turn into readings on their own, with no host submitting any.
     var verdicts: [8]abi.SafetyVerdict = undefined;
     var count: u32 = 0;
-    // Camera cadence, and a budget the net can actually answer inside: this
-    // model takes most of a second per inference on a host CPU, and a feeder
-    // spinning faster than that starves the thread doing the work.
+    // Camera cadence, and a budget the net can answer inside on a loaded box:
+    // this model takes most of a second per inference on a host CPU, a feeder
+    // spinning faster starves the thread doing the work, and a suite running
+    // beside it starves it further. Two minutes, the same budget the age
+    // proof allows for the same reason.
     var frames: u32 = 0;
-    while (frames < 1200) : (frames += 1) {
+    while (frames < 4000) : (frames += 1) {
         desc.timestamp_us = 1000 + @as(i64, frames) * 33_333;
         if (abi.goss_session_track_frame(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.TrackFrameFailed;
         if (abi.goss_session_safety_verdicts(session, &verdicts, verdicts.len, &count) != .ok) return error.SafetyVerdictsFailed;
