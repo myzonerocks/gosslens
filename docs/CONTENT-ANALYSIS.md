@@ -194,6 +194,28 @@ for it.
 What should be hidden is still the consumer's. The engine will remove a region
 it is told to remove and never choose one.
 
+## Text, with no camera
+
+Text reaches a run directly. Two things happen to it, and the first matters
+more than it sounds: it is normalised, because obfuscated text is how a filter
+is walked past. Zero-width characters are dropped, digits and symbols standing
+in for letters are restored, runs collapse, everything lower-cases. The folding
+is crude on purpose and the same crudeness on both sides of any comparison, so
+`FR33 M0N3Y` and `free money` reach a classifier as one sentence.
+`goss_safety_normalise_text` is that folding, for a host feeding its own
+classifier.
+
+Then the patterns run. A pattern is not a model, so what it reports is what it
+matched and nothing more: a scam read as a shape rather than a word, which
+takes urgency and a way to pay and a reason to hurry together, since no single
+list decides it; a way to reach a person; and something that looks like a
+secret, found by its shape because a long run mixing cases and digits with no
+spaces is what a key looks like and what a word never is.
+
+Every one of these is raw. A match is not a probability until a corpus says
+what it is, and the categories that need judgement wait for weights rather
+than being guessed at here.
+
 ## Scope
 
 Analysis is one permission: a session without the `classify` verb cannot start

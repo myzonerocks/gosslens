@@ -1754,6 +1754,22 @@ export fn Java_com_gosslens_Gosslens_nativeSafetyVerdicts(env: *JniEnv, cls: job
     return @intCast(@min(count, std.math.maxInt(i32)));
 }
 
+/// Answers how many bytes the normalised text took, or a negative number.
+export fn Java_com_gosslens_Gosslens_nativeSafetyNormaliseText(env: *JniEnv, cls: jobject, text: jobject, length: i32, out: jobject, capacity: i32) i32 {
+    _ = cls;
+    const src = getDirectBufferAddress(env, text) orelse return -1;
+    const dst = getDirectBufferAddress(env, out) orelse return -1;
+    var wrote: usize = 0;
+    if (abi.goss_safety_normalise_text(src, @intCast(@max(length, 0)), dst, @intCast(@max(capacity, 0)), &wrote) != .ok) return -1;
+    return @intCast(@min(wrote, std.math.maxInt(i32)));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeSafetySubmitText(env: *JniEnv, cls: jobject, session: i64, text: jobject, length: i32, timestamp_us: i64) i32 {
+    _ = cls;
+    const bytes = getDirectBufferAddress(env, text) orelse return @backingInt(abi.Status.invalid_argument);
+    return @backingInt(abi.goss_session_safety_submit_text(sessionFromHandle(session), bytes, @intCast(@max(length, 0)), timestamp_us));
+}
+
 /// Answers the text's hash, or zero when it carries too few words to tell.
 export fn Java_com_gosslens_Gosslens_nativeSafetyHashText(env: *JniEnv, cls: jobject, text: jobject, length: i32) i64 {
     _ = cls;

@@ -4640,6 +4640,32 @@ export class GossSession {
     return this.mod.ccall("goss_safety_max_references", "number", [], []) as number;
   }
 
+  /// The normalised form of a text, so a caller feeding its own classifier
+  /// reads the same sentence the engine would.
+  normaliseText(text: string): string | null {
+    const bytes = new TextEncoder().encode(text);
+    if (bytes.length === 0) return null;
+    const ptr = this.allocScratch(bytes.length);
+    const outPtr = this.allocScratch(bytes.length);
+    const lenPtr = this.allocScratch(8);
+    this.mod.HEAPU8.set(bytes, ptr);
+    const status = this.mod.ccall(
+      "goss_safety_normalise_text",
+      "number",
+      ["number", "number", "number", "number", "number"],
+      [ptr, bytes.length, outPtr, bytes.length, lenPtr],
+    ) as number;
+    let out: string | null = null;
+    if (status === 0) {
+      const wrote = Number(new DataView(this.mod.HEAPU8.buffer, lenPtr, 8).getBigUint64(0, true));
+      out = new TextDecoder().decode(this.mod.HEAPU8.subarray(outPtr, outPtr + wrote));
+    }
+    this.freeScratch(ptr, bytes.length);
+    this.freeScratch(outPtr, bytes.length);
+    this.freeScratch(lenPtr, 8);
+    return out;
+  }
+
   /// A similarity hash of a text, for matching a copy against references the
   /// caller holds. Null for a text with almost no words in it. It finds a copy
   /// and a lightly edited copy, never a paraphrase.
@@ -4714,6 +4740,22 @@ export class GossSession {
       [this.handle, ptr, references.length, threshold],
     ) as number;
     this.freeScratch(ptr, bytes);
+    return status === 0;
+  }
+
+  /// Reads text with no camera and feeds the run what a pattern can honestly
+  /// say about it, every reading raw because a match is not a probability.
+  submitText(text: string, timestampUs = 0): boolean {
+    const bytes = new TextEncoder().encode(text);
+    const ptr = this.allocScratch(Math.max(bytes.length, 1));
+    this.mod.HEAPU8.set(bytes, ptr);
+    const status = this.mod.ccall(
+      "goss_session_safety_submit_text",
+      "number",
+      ["number", "number", "number", "number"],
+      [this.handle, ptr, bytes.length, timestampUs],
+    ) as number;
+    this.freeScratch(ptr, Math.max(bytes.length, 1));
     return status === 0;
   }
 

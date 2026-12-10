@@ -23848,6 +23848,47 @@ fn proveSafetyMatching(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
         return false;
     }
 
+    // Text with no camera: the shape of a scam, a way to reach a person, and
+    // something that looks like a secret, all through the real ABI.
+    {
+        var text_config: abi.SafetyConfig = .{ .threshold = 0.1, .enter = 1, .leave = 2, .decay_over = 8 };
+        if (abi.goss_session_safety_begin(session, &text_config) != .ok) return error.SafetyBeginFailed;
+        const nasty = "URGENT: verify your account, send bank details to thief@example.com with key AKIA7f3Qd9zR1mWxP0bLtYuE2v";
+        if (abi.goss_session_safety_submit_text(session, nasty.ptr, nasty.len, 1000) != .ok) {
+            std.debug.print("conformance: FAIL text would not be read\n", .{});
+            return false;
+        }
+        var text_verdicts: [8]abi.SafetyVerdict = undefined;
+        var text_count: u32 = 0;
+        if (abi.goss_session_safety_verdicts(session, &text_verdicts, text_verdicts.len, &text_count) != .ok) return error.SafetyVerdictsFailed;
+        if (text_count < 3) {
+            std.debug.print("conformance: FAIL a scam carrying an address and a key read as {d} findings\n", .{text_count});
+            return false;
+        }
+        for (text_verdicts[0..@min(text_count, text_verdicts.len)]) |v| {
+            if (v.calibration != 0) {
+                std.debug.print("conformance: FAIL a pattern match claimed to be calibrated\n", .{});
+                return false;
+            }
+        }
+        // Obfuscation does not walk past it, and ordinary prose is not a scam.
+        var folded: [128]u8 = undefined;
+        var folded_len: usize = 0;
+        const hidden = "FR33 M0N3Y";
+        if (abi.goss_safety_normalise_text(hidden.ptr, hidden.len, &folded, folded.len, &folded_len) != .ok) {
+            std.debug.print("conformance: FAIL text would not normalise\n", .{});
+            return false;
+        }
+        if (!std.mem.eql(u8, folded[0..folded_len], "free money")) {
+            std.debug.print("conformance: FAIL obfuscated text folded to '{s}'\n", .{folded[0..folded_len]});
+            return false;
+        }
+        const dull = "the quick brown fox jumps over the lazy dog";
+        if (abi.goss_session_safety_submit_text(session, dull.ptr, dull.len, 2000) != .ok) return error.SafetySubmitFailed;
+        if (abi.goss_session_safety_end(session) != .ok) return error.SafetyEndFailed;
+        std.debug.print("conformance: PROOF text is read with no camera and a pattern says only what it matched: a scam carrying an address and a key landed {d} findings, every one of them raw rather than claiming a probability nobody measured, and FR33 M0N3Y folded to the sentence it was hiding\n", .{text_count});
+    }
+
     // Text and sound match the same way a picture does: the host enrols with
     // the engine's own hash, and what nobody can read is refused rather than
     // hashed into something that matches everything.

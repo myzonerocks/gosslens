@@ -33,7 +33,7 @@ extern "C" {
 #endif
 
 #define GOSS_ABI_MAJOR 0u
-#define GOSS_ABI_MINOR 461u
+#define GOSS_ABI_MINOR 463u
 #define GOSS_ABI_VERSION ((GOSS_ABI_MAJOR << 16) | GOSS_ABI_MINOR)
 
 /* Any-thread. Compare the high 16 bits against GOSS_ABI_MAJOR. */
@@ -1440,6 +1440,16 @@ typedef struct goss_safety_reference {
     uint32_t id;
     uint32_t reserved;
 } goss_safety_reference;
+
+/* Reads text with no camera and feeds the run what a pattern can honestly say
+ * about it: the shape of a scam, a way to reach a person, something that looks
+ * like a secret. The text is normalised first, because obfuscated text is how
+ * a filter is walked past, and every reading is raw. Needs the classify verb. */
+goss_status goss_session_safety_submit_text(goss_session *session, const uint8_t *text, size_t len, int64_t timestamp_us);
+
+/* The normalised form of a text, for a host feeding its own classifier the
+ * same sentence the engine would read. Writes up to capacity. */
+goss_status goss_safety_normalise_text(const uint8_t *text, size_t len, uint8_t *out, size_t capacity, size_t *out_len);
 
 /* A similarity hash of a text, for matching a copy against references a host
  * holds. Answers again for a text with almost no words in it, which would hash

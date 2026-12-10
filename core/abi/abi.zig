@@ -715,6 +715,8 @@ pub const abi_functions = [_][]const u8{
     "uint32_t goss_safety_recommended_count(void)",
     "uint32_t goss_safety_redact(goss_engine *engine, uint8_t *pixels, uint32_t width, uint32_t height, uint32_t stride, const goss_safety_redaction *regions, uint32_t count)",
     "goss_status goss_safety_hash_text(const uint8_t *text, size_t len, uint64_t *out_hash)",
+    "goss_status goss_session_safety_submit_text(goss_session *session, const uint8_t *text, size_t len, int64_t timestamp_us)",
+    "goss_status goss_safety_normalise_text(const uint8_t *text, size_t len, uint8_t *out, size_t capacity, size_t *out_len)",
     "goss_status goss_safety_hash_audio(const float *samples, size_t frame_count, uint64_t *out_hash)",
     "uint32_t goss_safety_audio_window(void)",
     "goss_status goss_safety_hash_picture(const uint8_t *luma, uint32_t width, uint32_t height, uint32_t stride, uint64_t *out_hash)",
@@ -12368,6 +12370,39 @@ pub export fn goss_safety_redact(engine: ?*Engine, pixels: ?[*]u8, width: u32, h
         if (safety.redact.apply(plane, width, height, stride, region, style, r.strength, r.rgba, scratch)) done += 1;
     }
     return done;
+}
+
+/// Reads text with no camera: the shape of a scam, a way to reach a person,
+/// something that looks like a secret. The text is normalised first, because
+/// obfuscated text is how a filter is walked past, and every reading is raw.
+/// Needs the classify verb.
+pub export fn goss_session_safety_submit_text(session: ?*Session, text: ?[*]const u8, len: usize, timestamp_us: i64) Status {
+    const s = session orelse return .invalid_argument;
+    if (!s.scope.allowsVerb(.classify)) return .out_of_scope;
+    const run = s.safety orelse return .invalid_argument;
+    const src = text orelse return .invalid_argument;
+    if (len == 0 or len > safety.text.max_text) return .invalid_argument;
+    const raw = src[0..len];
+    const buffer = s.engine.gpa.alloc(u8, len) catch return .out_of_memory;
+    defer s.engine.gpa.free(buffer);
+    const normalised = buffer[0..safety.text.normalise(raw, buffer)];
+    var analysis: safety.Analysis = .{};
+    safety.text.observe(raw, normalised, timestamp_us, timestamp_us, &analysis);
+    run.last = analysis;
+    run.run.step(&run.last);
+    return .ok;
+}
+
+/// The normalised form of a text, for a host that wants to feed its own
+/// classifier the same sentence the engine would read. Writes up to `capacity`
+/// and reports what it wrote.
+pub export fn goss_safety_normalise_text(text: ?[*]const u8, len: usize, out: ?[*]u8, capacity: usize, out_len: ?*usize) Status {
+    const src = text orelse return .invalid_argument;
+    const dst = out orelse return .invalid_argument;
+    const wrote = out_len orelse return .invalid_argument;
+    if (len == 0 or len > safety.text.max_text or capacity == 0) return .invalid_argument;
+    wrote.* = safety.text.normalise(src[0..len], dst[0..capacity]);
+    return .ok;
 }
 
 /// A similarity hash of a text, for matching a copy against references a host

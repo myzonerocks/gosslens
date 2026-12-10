@@ -5,6 +5,15 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- Text reaches a run with no camera. It is normalised first, because obfuscated text is how a
+  filter is walked past: zero-width characters dropped, digits and symbols standing in for
+  letters restored, runs collapsed, so FR33 M0N3Y and free money arrive as one sentence, and the
+  same folding is available on its own for a host feeding its own classifier. Then the patterns
+  run, and a pattern reports what it matched and nothing more: a scam read as a shape rather
+  than a word, taking urgency and a way to pay and a reason to hurry together because no single
+  list decides it; a way to reach a person; and something that looks like a secret, found by its
+  shape because a long run mixing cases and digits is what a key looks like and a word never is.
+  Every reading is raw, since a match is not a probability until a corpus says what it is.
 - A run no longer pays for frames it cannot read. A net asked about a frame nobody can see
   answers noise, and a net asked again about a scene that has not changed answers what it
   already answered, so the cheap signals run first and decide whether the expensive one runs at

@@ -1,4 +1,4 @@
-abi 0.461
+abi 0.463
 type abi.FrameDesc size=32 align=8
   field width offset=0 size=4
   field height offset=4 size=4
@@ -802,6 +802,8 @@ fn goss_status goss_safety_recommended_binding(uint32_t kind, goss_safety_model 
 fn uint32_t goss_safety_recommended_count(void)
 fn uint32_t goss_safety_redact(goss_engine *engine, uint8_t *pixels, uint32_t width, uint32_t height, uint32_t stride, const goss_safety_redaction *regions, uint32_t count)
 fn goss_status goss_safety_hash_text(const uint8_t *text, size_t len, uint64_t *out_hash)
+fn goss_status goss_session_safety_submit_text(goss_session *session, const uint8_t *text, size_t len, int64_t timestamp_us)
+fn goss_status goss_safety_normalise_text(const uint8_t *text, size_t len, uint8_t *out, size_t capacity, size_t *out_len)
 fn goss_status goss_safety_hash_audio(const float *samples, size_t frame_count, uint64_t *out_hash)
 fn uint32_t goss_safety_audio_window(void)
 fn goss_status goss_safety_hash_picture(const uint8_t *luma, uint32_t width, uint32_t height, uint32_t stride, uint64_t *out_hash)

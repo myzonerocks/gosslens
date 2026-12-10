@@ -141,6 +141,22 @@ public extension Gosslens {
         }
     }
 
+    /// Any-thread. The normalised form of a text, so a caller feeding its own
+    /// classifier reads the same sentence the engine would.
+    static func normaliseText(_ text: String) -> String? {
+        var bytes = Array(text.utf8)
+        if bytes.isEmpty { return nil }
+        var out = [UInt8](repeating: 0, count: bytes.count)
+        var wrote = 0
+        let ok = bytes.withUnsafeMutableBufferPointer { source in
+            out.withUnsafeMutableBufferPointer { dest in
+                goss_safety_normalise_text(source.baseAddress, source.count, dest.baseAddress, dest.count, &wrote) == GOSS_OK
+            }
+        }
+        guard ok else { return nil }
+        return String(decoding: out[0..<wrote], as: UTF8.self)
+    }
+
     /// Any-thread. A similarity hash of a text, for matching a copy against
     /// references a caller holds. Nil for a text with almost no words in it.
     /// It finds a copy and a lightly edited copy, never a paraphrase.
@@ -265,6 +281,15 @@ public extension GossSession {
         var values = references
         try values.withUnsafeMutableBufferPointer { buffer in
             try checked(goss_session_safety_references(handle, buffer.baseAddress, UInt32(buffer.count), threshold))
+        }
+    }
+
+    /// Reads text with no camera and feeds the run what a pattern can honestly
+    /// say about it, every reading raw because a match is not a probability.
+    func submitText(_ text: String, timestampUs: Int64 = 0) throws {
+        var bytes = Array(text.utf8)
+        try bytes.withUnsafeMutableBufferPointer { buffer in
+            try checked(goss_session_safety_submit_text(handle, buffer.baseAddress, buffer.count, timestampUs))
         }
     }
 

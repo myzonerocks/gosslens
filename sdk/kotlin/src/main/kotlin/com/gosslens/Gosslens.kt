@@ -1312,6 +1312,27 @@ object Gosslens {
 
     internal external fun nativeSafetyHashText(text: ByteBuffer, length: Int): Long
 
+    internal external fun nativeSafetyNormaliseText(text: ByteBuffer, length: Int, out: ByteBuffer, capacity: Int): Int
+
+    internal external fun nativeSafetySubmitText(session: Long, text: ByteBuffer, length: Int, timestampUs: Long): Int
+
+    /** The normalised form of a text, so a caller feeding its own classifier
+     * reads the same sentence the engine would. */
+    fun normaliseText(text: String): String? {
+        val bytes = text.toByteArray()
+        if (bytes.isEmpty()) return null
+        val input = ByteBuffer.allocateDirect(bytes.size).order(ByteOrder.nativeOrder())
+        input.put(bytes)
+        input.rewind()
+        val output = ByteBuffer.allocateDirect(bytes.size).order(ByteOrder.nativeOrder())
+        val wrote = nativeSafetyNormaliseText(input, bytes.size, output, bytes.size)
+        if (wrote < 0) return null
+        val kept = ByteArray(wrote)
+        output.rewind()
+        output.get(kept)
+        return String(kept)
+    }
+
     internal external fun nativeSafetyHashAudio(samples: ByteBuffer, frameCount: Int): Long
 
     internal external fun nativeSafetyAudioWindow(): Int
@@ -4458,6 +4479,16 @@ class GossSession private constructor(
         for (r in references) buffer.putLong(r.hash).putInt(r.id).putInt(0)
         buffer.rewind()
         return Gosslens.nativeSafetyReferences(handle, buffer, references.size, threshold) == 0
+    }
+
+    /** Reads text with no camera and feeds the run what a pattern can honestly
+     * say about it, every reading raw because a match is not a probability. */
+    fun submitText(text: String, timestampUs: Long = 0): Boolean {
+        val bytes = text.toByteArray()
+        val buffer = ByteBuffer.allocateDirect(maxOf(bytes.size, 1)).order(ByteOrder.nativeOrder())
+        buffer.put(bytes)
+        buffer.rewind()
+        return Gosslens.nativeSafetySubmitText(handle, buffer, bytes.size, timestampUs) == 0
     }
 
     /** Ends the run and frees what it held. */
