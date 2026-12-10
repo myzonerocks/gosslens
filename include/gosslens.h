@@ -1358,9 +1358,8 @@ typedef struct goss_safety_model {
  * to fetch and licence, which is what makes a recommendation not a dependency. */
 #define GOSS_SAFETY_NET_EXPLICIT 0u
 #define GOSS_SAFETY_NET_FIRE 1u
-#define GOSS_SAFETY_NET_VIOLENCE 2u
-#define GOSS_SAFETY_NET_SYNTHETIC 3u
-#define GOSS_SAFETY_NET_SELF_HARM 4u
+#define GOSS_SAFETY_NET_SYNTHETIC 2u
+#define GOSS_SAFETY_NET_SELF_HARM 3u
 
 /* The binding for one of the classifiers this engine recommends, each being
  * the preparation and the label mapping that model's own config declares, so a

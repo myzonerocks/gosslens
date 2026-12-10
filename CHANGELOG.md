@@ -5,6 +5,18 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- The engine no longer recommends a binding for graphic violence, and the reason is a
+  measurement rather than a preference. The candidate net names its outputs LABEL_0 and LABEL_1,
+  nothing anywhere says which is which, and its own example reads those same names back, so a
+  mapping would have rested on a guess that reports the opposite of the truth when wrong and
+  never says so. Scored over a thousand annotated pictures it answered about two thirds on one
+  output whatever it was shown, and that output was slightly higher on weapon-bearing scenes,
+  which is the wrong sign for the mapping its name suggests. The category stays reachable for a
+  host's own weights; what the engine will not do is recommend a binding it cannot justify.
+- The training-set recipe fetches from the dataset's own mirror. The annotation index points at
+  photo-sharing links and most of those have rotted: a validation pass got 89 images of 1001,
+  and the mirror answers for all of them under the same licence. The attribution still records
+  the photographer and the original link, because the licence is theirs rather than the host's.
 - Change is reported with the region it happened in, not only as a whole-frame number, because
   a consumer inspecting a structure or a shoreline needs to know which part moved. The tiles
   come off the grid the exposure reading already produces, so localising costs nothing the

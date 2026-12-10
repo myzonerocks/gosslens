@@ -11985,15 +11985,6 @@ const safety_fire_binding = blk: {
     break :blk b;
 };
 
-/// A two-class violence net. Its label order is the one thing a name cannot
-/// tell, so the mapping is declared and a host that attaches different weights
-/// declares its own rather than inheriting this.
-const safety_violence_binding = blk: {
-    var b = visionBinding(2, 2);
-    b.category[1] = 10;
-    break :blk b;
-};
-
 /// Real, Fake in that order, so the first output is the declared absence.
 const safety_synthetic_binding = blk: {
     var b = visionBinding(2, 2);
@@ -12010,17 +12001,20 @@ const safety_self_harm_binding = blk: {
 };
 
 /// The binding for one of the classifiers this engine recommends, by kind:
-/// 0 explicit imagery, 1 fire and smoke, 2 graphic violence, 3 synthetic and
-/// manipulated, 4 self-harm imagery. The weights stay the host's to fetch and
-/// licence, which is what makes a recommendation not a dependency.
+/// 0 explicit imagery, 1 fire and smoke, 2 synthetic and manipulated, 3
+/// self-harm imagery. The weights stay the host's to fetch and licence.
+
+// Graphic violence is absent for a measured reason, not a preference: the
+// candidate net names its outputs LABEL_0 and LABEL_1, nothing says which is
+// which, and scored over a thousand annotated pictures it answered about two
+// thirds on one output whatever it was shown. docs/CONTENT-ANALYSIS.md has it.
 pub export fn goss_safety_recommended_binding(kind: u32, out_binding: ?*SafetyModel) Status {
     const out = out_binding orelse return .invalid_argument;
     out.* = switch (kind) {
         0 => safety_explicit_binding,
         1 => safety_fire_binding,
-        2 => safety_violence_binding,
-        3 => safety_synthetic_binding,
-        4 => safety_self_harm_binding,
+        2 => safety_synthetic_binding,
+        3 => safety_self_harm_binding,
         else => return .invalid_argument,
     };
     return .ok;
@@ -12029,7 +12023,7 @@ pub export fn goss_safety_recommended_binding(kind: u32, out_binding: ?*SafetyMo
 /// How many recommended bindings this build knows, so a host walks them rather
 /// than pinning a number that later changes under it.
 pub export fn goss_safety_recommended_count() u32 {
-    return 5;
+    return 4;
 }
 
 /// The binding above, so a host wires the classifier by asking rather than by

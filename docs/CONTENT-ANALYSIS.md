@@ -91,6 +91,20 @@ can prepare, an output nobody can read, or a category this build does not know
 is refused whole: a model that quietly reports less than the host asked for is
 worse than one that does not load.
 
+Graphic violence is the one category the engine recommends nothing for, and
+the reason is a measurement rather than a preference. The candidate net names
+its outputs `LABEL_0` and `LABEL_1`, no document anywhere says which is which,
+and its own example code reads the same unhelpful names back. A mapping for it
+would rest on a guess, and a guess that is wrong reports the opposite of the
+truth and never says so.
+
+So it was measured instead. Scored over a thousand annotated pictures the net
+answered about two thirds on one output whatever it was shown, and that output
+was very slightly higher on weapon-bearing scenes, which is the wrong sign for
+the mapping its name would suggest. The category stays reachable for a host's
+own weights; what the engine will not do is recommend a binding it cannot
+justify.
+
 For explicit imagery the engine recommends a classifier and hands out its
 binding, so nobody rediscovers a preparation from a model card: a vision
 transformer over a square crop under a symmetric range, whose five labels map

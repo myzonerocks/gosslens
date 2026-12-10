@@ -114,6 +114,13 @@ def positives(split):
     return found
 
 
+# The dataset's own mirror. The annotation index points at Flickr, and most of
+# those links have rotted: a validation pass fetched 89 of 1001. The mirror is
+# the same images under the same licence and it answers for all of them, so the
+# Flickr entry is kept only for the author and licence it records.
+MIRROR = "https://open-images-dataset.s3.amazonaws.com"
+
+
 def index(split, ids):
     """The url, author and licence of each wanted image."""
     out = {}
@@ -127,7 +134,8 @@ def index(split, ids):
         if image_id not in ids:
             continue
         out[image_id] = {
-            "url": row[header.get("OriginalURL", 2)],
+            "url": f"{MIRROR}/{split}/{image_id}.jpg",
+            "flickr": row[header.get("OriginalURL", 2)],
             "author": row[header.get("Author", 5)] if "Author" in header else "",
             "license": row[header.get("License", 6)] if "License" in header else "",
         }
@@ -161,7 +169,7 @@ def main():
     located = index(args.split, set(found))
     os.makedirs(args.fetch, exist_ok=True)
     attribution = open(os.path.join(args.fetch, "ATTRIBUTION.tsv"), "w")
-    attribution.write("file\tlabels\tauthor\tlicense\turl\n")
+    attribution.write("file\tlabels\tauthor\tlicense\tsource\n")
     kept = 0
     for image_id, info in located.items():
         url = info["url"]
@@ -176,8 +184,10 @@ def main():
         name = f"{image_id}-{digest}.jpg"
         with open(os.path.join(args.fetch, name), "wb") as handle:
             handle.write(body)
+        # The attribution records where the image came from originally, not
+        # the mirror it was fetched through: the licence is the photographer's.
         attribution.write(
-            f"{name}\t{','.join(sorted(found[image_id]))}\t{info['author']}\t{info['license']}\t{url}\n"
+            f"{name}\t{','.join(sorted(found[image_id]))}\t{info['author']}\t{info['license']}\t{info.get('flickr', url)}\n"
         )
         kept += 1
         if kept % 200 == 0:
