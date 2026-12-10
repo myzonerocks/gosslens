@@ -23848,6 +23848,75 @@ fn proveSafetyMatching(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
         return false;
     }
 
+    // Text and sound match the same way a picture does: the host enrols with
+    // the engine's own hash, and what nobody can read is refused rather than
+    // hashed into something that matches everything.
+    const prose = "the quick brown fox jumps over the lazy dog beside the river bank";
+    const edited = "the quick brown fox jumped over the lazy dog beside the river bank";
+    const unrelated = "shipping containers stacked beside harbour cranes in the morning fog";
+    var text_a: u64 = 0;
+    var text_b: u64 = 0;
+    var text_c: u64 = 0;
+    if (abi.goss_safety_hash_text(prose.ptr, prose.len, &text_a) != .ok or
+        abi.goss_safety_hash_text(edited.ptr, edited.len, &text_b) != .ok or
+        abi.goss_safety_hash_text(unrelated.ptr, unrelated.len, &text_c) != .ok)
+    {
+        std.debug.print("conformance: FAIL a text could not be hashed\n", .{});
+        return false;
+    }
+    const near_text = @popCount(text_a ^ text_b);
+    const far_text = @popCount(text_a ^ text_c);
+    if (!(near_text < far_text)) {
+        std.debug.print("conformance: FAIL an edited copy read no closer than unrelated prose ({d} against {d})\n", .{ near_text, far_text });
+        return false;
+    }
+    const nothing = "a b";
+    var ignored: u64 = 0;
+    if (abi.goss_safety_hash_text(nothing.ptr, nothing.len, &ignored) == .ok) {
+        std.debug.print("conformance: FAIL a text with nothing in it was hashed anyway\n", .{});
+        return false;
+    }
+
+    const window = abi.goss_safety_audio_window();
+    const tone = try gpa.alloc(f32, window);
+    defer gpa.free(tone);
+    const louder = try gpa.alloc(f32, window);
+    defer gpa.free(louder);
+    const different = try gpa.alloc(f32, window);
+    defer gpa.free(different);
+    for (0..window) |i| {
+        const x: f32 = @floatFromInt(i);
+        tone[i] = @sin(x * 0.05) * 0.1 + @sin(x * 0.31) * 0.05;
+        louder[i] = tone[i] * 8;
+        different[i] = @sin(x * 1.7) * 0.4;
+    }
+    var audio_a: u64 = 0;
+    var audio_b: u64 = 0;
+    var audio_c: u64 = 0;
+    if (abi.goss_safety_hash_audio(tone.ptr, window, &audio_a) != .ok or
+        abi.goss_safety_hash_audio(louder.ptr, window, &audio_b) != .ok or
+        abi.goss_safety_hash_audio(different.ptr, window, &audio_c) != .ok)
+    {
+        std.debug.print("conformance: FAIL a window of sound could not be hashed\n", .{});
+        return false;
+    }
+    if (audio_a != audio_b) {
+        std.debug.print("conformance: FAIL the same sound at a different volume hashed differently\n", .{});
+        return false;
+    }
+    if (audio_a == audio_c) {
+        std.debug.print("conformance: FAIL two different sounds hashed alike\n", .{});
+        return false;
+    }
+    const silence = try gpa.alloc(f32, window);
+    defer gpa.free(silence);
+    @memset(silence, 0);
+    if (abi.goss_safety_hash_audio(silence.ptr, window, &ignored) == .ok) {
+        std.debug.print("conformance: FAIL silence was hashed anyway\n", .{});
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF a copy is found in text and in sound as well as in picture: an edited sentence read {d} bits from its original against {d} for unrelated prose, the same sound at eight times the volume hashed identically and a different sound did not, and a text with nothing in it and a window of silence were both refused rather than hashed into something that matches everything\n", .{ near_text, far_text });
     std.debug.print("conformance: PROOF content matching reports a resemblance and nothing about who owns it: the corpus picture enrolled through the engine's own hash read back at {d:.2} against itself, a frame with nothing in it was refused rather than hashed so two walls cannot match, a geometry the plane cannot hold was refused, a reference nothing resembles let the match go, a set past what the run holds was refused rather than truncated, and a session without the classify verb could not register one\n", .{similarity});
     return true;
 }

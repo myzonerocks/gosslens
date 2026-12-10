@@ -5,6 +5,13 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- Text and sound can be matched against references a host holds, the same way a picture can.
+  A text is hashed so that changing a few words moves a few bits rather than all of them, which
+  finds a copy and a lightly edited copy and does not find a paraphrase. A window of audio is
+  hashed by the shape of its spectrum rather than its volume, so a re-encode still matches; one
+  window is not a match, so a track is enrolled as a run of them. A text with almost no words
+  in it and a window of silence are refused rather than hashed, for the same reason a blank
+  picture is: a hash that everything matches is worse than no hash at all.
 - A region can be removed from a picture at the engine, so a host that has to hide something
   hides it once instead of every host writing the same blur. A fill destroys the content, a
   pixelate keeps the shape of what was there, and a blur keeps its colour and motion, none of

@@ -711,6 +711,9 @@ pub const abi_functions = [_][]const u8{
     "goss_status goss_session_safety_outputs(goss_session *session, uint32_t *out_tensors, size_t *out_len)",
     "goss_status goss_safety_explicit_binding(goss_safety_model *out_binding)",
     "uint32_t goss_safety_redact(goss_engine *engine, uint8_t *pixels, uint32_t width, uint32_t height, uint32_t stride, const goss_safety_redaction *regions, uint32_t count)",
+    "goss_status goss_safety_hash_text(const uint8_t *text, size_t len, uint64_t *out_hash)",
+    "goss_status goss_safety_hash_audio(const float *samples, size_t frame_count, uint64_t *out_hash)",
+    "uint32_t goss_safety_audio_window(void)",
     "goss_status goss_safety_hash_picture(const uint8_t *luma, uint32_t width, uint32_t height, uint32_t stride, uint64_t *out_hash)",
     "uint32_t goss_safety_max_references(void)",
     "goss_status goss_session_safety_references(goss_session *session, const goss_safety_reference *references, uint32_t count, float threshold)",
@@ -12232,6 +12235,36 @@ pub export fn goss_safety_redact(engine: ?*Engine, pixels: ?[*]u8, width: u32, h
         if (safety.redact.apply(plane, width, height, stride, region, style, r.strength, r.rgba, scratch)) done += 1;
     }
     return done;
+}
+
+/// A similarity hash of a text, for matching a copy against references a host
+/// holds. Refused for a text with almost no words in it, which would hash like
+/// every other. It finds a copy and a lightly edited copy, never a paraphrase.
+pub export fn goss_safety_hash_text(text: ?[*]const u8, len: usize, out_hash: ?*u64) Status {
+    const dst = out_hash orelse return .invalid_argument;
+    if (len == 0) return .invalid_argument;
+    const src = text orelse return .invalid_argument;
+    if (len > 1 << 24) return .invalid_argument;
+    dst.* = safety.match.hashText(src[0..len]) orelse return .again;
+    return .ok;
+}
+
+/// A hash of one window of mono audio, by the shape of its spectrum rather
+/// than its volume, so a re-encode still matches. One window is not a match:
+/// a host enrols a track as a run of these and matches the run. Refused for
+/// silence and for a window too short to tell two recordings apart.
+pub export fn goss_safety_hash_audio(samples: ?[*]const f32, frame_count: usize, out_hash: ?*u64) Status {
+    const dst = out_hash orelse return .invalid_argument;
+    const src = samples orelse return .invalid_argument;
+    if (frame_count < safety.match.audio_window) return .invalid_argument;
+    if (frame_count > 1 << 24) return .invalid_argument;
+    dst.* = safety.match.hashAudio(src[0..frame_count]) orelse return .again;
+    return .ok;
+}
+
+/// How many samples one audio hash needs, read rather than assumed.
+pub export fn goss_safety_audio_window() u32 {
+    return safety.match.audio_window;
 }
 
 /// The perceptual hash of one picture's luma plane, for a host enrolling its

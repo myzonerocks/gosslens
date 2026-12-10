@@ -124,6 +124,18 @@ A picture carrying almost no structure is refused rather than hashed, because
 every blank frame hashes alike and matching one against another would call two
 walls the same work.
 
+Text and sound match the same way. `goss_safety_hash_text` is a similarity
+hash over a text's words, where changing a few words moves a few bits rather
+than all of them: it finds a copy and a lightly edited copy, and it does not
+find a paraphrase. `goss_safety_hash_audio` hashes one window of mono audio by
+the shape of its spectrum rather than its volume, so a re-encode still
+matches; one window is not a match, so a host enrols a track as a run of them
+and matches the run.
+
+A text with almost no words in it and a window of silence are refused rather
+than hashed, for the same reason a blank picture is: a hash everything matches
+is worse than no hash.
+
 A hit is reported as `match.reference_visual` with the similarity as its
 score, and it aggregates like any other observation, so a single frame that
 resembles a reference is a flicker and a run of them is a match. What a

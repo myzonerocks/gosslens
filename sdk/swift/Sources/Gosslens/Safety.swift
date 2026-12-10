@@ -130,6 +130,33 @@ public extension Gosslens {
         }
     }
 
+    /// Any-thread. A similarity hash of a text, for matching a copy against
+    /// references a caller holds. Nil for a text with almost no words in it.
+    /// It finds a copy and a lightly edited copy, never a paraphrase.
+    static func hashText(_ text: String) -> UInt64? {
+        var out: UInt64 = 0
+        var bytes = Array(text.utf8)
+        let ok = bytes.withUnsafeMutableBufferPointer { buffer in
+            goss_safety_hash_text(buffer.baseAddress, buffer.count, &out) == GOSS_OK
+        }
+        return ok ? out : nil
+    }
+
+    /// Any-thread. A hash of one window of mono audio, by the shape of its
+    /// spectrum rather than its volume. One window is not a match: enrol a
+    /// track as a run of these. Nil for silence.
+    static func hashAudio(_ samples: [Float]) -> UInt64? {
+        var out: UInt64 = 0
+        var values = samples
+        let ok = values.withUnsafeMutableBufferPointer { buffer in
+            goss_safety_hash_audio(buffer.baseAddress, buffer.count, &out) == GOSS_OK
+        }
+        return ok ? out : nil
+    }
+
+    /// How many samples one audio hash needs.
+    static var safetyAudioWindow: UInt32 { goss_safety_audio_window() }
+
     /// Any-thread. The perceptual hash of one picture's luma plane, the same
     /// function the engine matches with, so a caller enrols its own library
     /// with it. Nil for a picture with too little structure to tell from any

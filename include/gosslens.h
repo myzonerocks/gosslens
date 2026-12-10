@@ -33,7 +33,7 @@ extern "C" {
 #endif
 
 #define GOSS_ABI_MAJOR 0u
-#define GOSS_ABI_MINOR 455u
+#define GOSS_ABI_MINOR 458u
 #define GOSS_ABI_VERSION ((GOSS_ABI_MAJOR << 16) | GOSS_ABI_MINOR)
 
 /* Any-thread. Compare the high 16 bits against GOSS_ABI_MAJOR. */
@@ -1419,6 +1419,19 @@ typedef struct goss_safety_reference {
     uint32_t id;
     uint32_t reserved;
 } goss_safety_reference;
+
+/* A similarity hash of a text, for matching a copy against references a host
+ * holds. Answers again for a text with almost no words in it, which would hash
+ * like every other. It finds a copy and a lightly edited copy, never a
+ * paraphrase, and nothing here claims otherwise. */
+goss_status goss_safety_hash_text(const uint8_t *text, size_t len, uint64_t *out_hash);
+
+/* A hash of one window of mono audio, by the shape of its spectrum rather than
+ * its volume, so a re-encode still matches. One window is not a match: a host
+ * enrols a track as a run of these and matches the run. Answers again for
+ * silence. goss_safety_audio_window is how many samples one window needs. */
+goss_status goss_safety_hash_audio(const float *samples, size_t frame_count, uint64_t *out_hash);
+uint32_t goss_safety_audio_window(void);
 
 /* The perceptual hash of one picture's luma plane, for a host enrolling its own
  * references with the same function the engine matches with. Any thread, no

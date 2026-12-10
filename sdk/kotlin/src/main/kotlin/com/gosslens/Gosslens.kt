@@ -1306,6 +1306,37 @@ object Gosslens {
 
     internal external fun nativeSafetyHashPicture(luma: ByteBuffer, width: Int, height: Int, stride: Int): Long
 
+    internal external fun nativeSafetyHashText(text: ByteBuffer, length: Int): Long
+
+    internal external fun nativeSafetyHashAudio(samples: ByteBuffer, frameCount: Int): Long
+
+    internal external fun nativeSafetyAudioWindow(): Int
+
+    /** A similarity hash of a text. Null for a text with almost no words in
+     * it. It finds a copy and a lightly edited copy, never a paraphrase. */
+    fun hashText(text: String): Long? {
+        val bytes = text.toByteArray()
+        val buffer = ByteBuffer.allocateDirect(maxOf(bytes.size, 1)).order(ByteOrder.nativeOrder())
+        buffer.put(bytes)
+        buffer.rewind()
+        val h = nativeSafetyHashText(buffer, bytes.size)
+        return if (h == 0L) null else h
+    }
+
+    /** A hash of one window of mono audio, by the shape of its spectrum rather
+     * than its volume. One window is not a match: enrol a track as a run of
+     * these. Null for silence. */
+    fun hashAudio(samples: FloatArray): Long? {
+        val buffer = ByteBuffer.allocateDirect(maxOf(samples.size, 1) * 4).order(ByteOrder.nativeOrder())
+        for (v in samples) buffer.putFloat(v)
+        buffer.rewind()
+        val h = nativeSafetyHashAudio(buffer, samples.size)
+        return if (h == 0L) null else h
+    }
+
+    /** How many samples one audio hash needs. */
+    fun safetyAudioWindow(): Int = nativeSafetyAudioWindow()
+
     internal external fun nativeSafetyReferences(session: Long, references: ByteBuffer, count: Int, threshold: Float): Int
 
     internal external fun nativeSafetyMaxReferences(): Int

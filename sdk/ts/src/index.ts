@@ -4616,6 +4616,41 @@ export class GossSession {
     return this.mod.ccall("goss_safety_max_references", "number", [], []) as number;
   }
 
+  /// A similarity hash of a text, for matching a copy against references the
+  /// caller holds. Null for a text with almost no words in it. It finds a copy
+  /// and a lightly edited copy, never a paraphrase.
+  hashText(text: string): bigint | null {
+    const bytes = new TextEncoder().encode(text);
+    const ptr = this.allocScratch(Math.max(bytes.length, 1));
+    const outPtr = this.allocScratch(8);
+    this.mod.HEAPU8.set(bytes, ptr);
+    const status = this.mod.ccall("goss_safety_hash_text", "number", ["number", "number", "number"], [ptr, bytes.length, outPtr]) as number;
+    const out = status === 0 ? new DataView(this.mod.HEAPU8.buffer, outPtr, 8).getBigUint64(0, true) : null;
+    this.freeScratch(ptr, Math.max(bytes.length, 1));
+    this.freeScratch(outPtr, 8);
+    return out;
+  }
+
+  /// A hash of one window of mono audio, by the shape of its spectrum rather
+  /// than its volume. One window is not a match: enrol a track as a run of
+  /// these. Null for silence.
+  hashAudio(samples: Float32Array): bigint | null {
+    const bytes = samples.length * 4;
+    const ptr = this.allocScratch(Math.max(bytes, 4));
+    const outPtr = this.allocScratch(8);
+    new Float32Array(this.mod.HEAPU8.buffer, ptr, samples.length).set(samples);
+    const status = this.mod.ccall("goss_safety_hash_audio", "number", ["number", "number", "number"], [ptr, samples.length, outPtr]) as number;
+    const out = status === 0 ? new DataView(this.mod.HEAPU8.buffer, outPtr, 8).getBigUint64(0, true) : null;
+    this.freeScratch(ptr, Math.max(bytes, 4));
+    this.freeScratch(outPtr, 8);
+    return out;
+  }
+
+  /// How many samples one audio hash needs.
+  safetyAudioWindow(): number {
+    return this.mod.ccall("goss_safety_audio_window", "number", [], []) as number;
+  }
+
   /// The perceptual hash of one picture's luma plane, the same function the
   /// engine matches with. Null for a picture with too little structure to tell
   /// from any other blank one.

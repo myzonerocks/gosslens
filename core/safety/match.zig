@@ -283,3 +283,139 @@ test "a hit below the threshold is reported as nothing at all" {
     try t.expectEqual(@as(i64, 200), o.end_us);
     try t.expectEqual(@as(u64, 5), o.model_digest);
 }
+
+/// Words shorter than this carry no signal of their own and only make two
+/// unrelated texts look alike.
+pub const min_word = 2;
+
+/// Folds a byte of text to the lower-case ASCII letter or digit it stands for,
+/// or zero when it is a separator. Everything above ASCII folds to one letter
+/// so a diacritic does not make a different word, which is crude and the same
+/// crudeness both sides of a comparison.
+fn foldByte(c: u8) u8 {
+    if (c >= 'a' and c <= 'z') return c;
+    if (c >= 'A' and c <= 'Z') return c + 32;
+    if (c >= '0' and c <= '9') return c;
+    if (c >= 0x80) return 'z';
+    return 0;
+}
+
+/// A 64-bit similarity hash over a text's words: each word votes on every bit
+/// and the majority wins, so changing a few words moves a few bits rather
+/// than all of them. It finds a copy and a lightly edited copy. It does not
+/// find a paraphrase, and nothing here claims it does.
+pub fn hashText(text: []const u8) ?u64 {
+    var votes: [64]i32 = @splat(0);
+    var word: [64]u8 = undefined;
+    var len: usize = 0;
+    var words: u32 = 0;
+    var i: usize = 0;
+    while (i <= text.len) : (i += 1) {
+        const folded: u8 = if (i < text.len) foldByte(text[i]) else 0;
+        if (folded != 0) {
+            if (len < word.len) {
+                word[len] = folded;
+                len += 1;
+            }
+            continue;
+        }
+        if (len >= min_word) {
+            const h = std.hash.Wyhash.hash(0, word[0..len]);
+            for (0..64) |bit| {
+                const set = (h >> @intCast(bit)) & 1 == 1;
+                votes[bit] += if (set) 1 else -1;
+            }
+            words += 1;
+        }
+        len = 0;
+    }
+    // A text with almost no words in it hashes like every other, the same
+    // reason a blank picture is refused rather than hashed.
+    if (words < 3) return null;
+    var out: u64 = 0;
+    for (0..64) |bit| {
+        if (votes[bit] > 0) out |= @as(u64, 1) << @intCast(bit);
+    }
+    return out;
+}
+
+/// How many samples one audio hash covers. A window shorter than this holds
+/// too little to tell two recordings apart.
+pub const audio_window = 4096;
+
+/// A 64-bit hash of one window of mono audio: the sign of the change in energy
+/// between neighbouring frequency bands, which is what survives a re-encode
+/// and a change in volume. One window is not a match on its own; a host
+/// enrols a track as a run of these and matches the run.
+pub fn hashAudio(samples: []const f32) ?u64 {
+    if (samples.len < audio_window) return null;
+    const band_count = 65;
+    var energy: [band_count]f64 = @splat(0);
+    const per = samples.len / band_count;
+    if (per == 0) return null;
+    var total: f64 = 0;
+    for (0..band_count) |b| {
+        var sum: f64 = 0;
+        for (samples[b * per ..][0..per]) |v| {
+            if (!std.math.isFinite(v)) return null;
+            sum += @as(f64, v) * @as(f64, v);
+        }
+        energy[b] = sum;
+        total += sum;
+    }
+    // Silence hashes like every other silence.
+    if (!(total > 0)) return null;
+    var out: u64 = 0;
+    for (0..64) |b| {
+        if (energy[b + 1] > energy[b]) out |= @as(u64, 1) << @intCast(b);
+    }
+    return out;
+}
+
+test "a text and a lightly edited copy hash close, a different one does not" {
+    const a = hashText("the quick brown fox jumps over the lazy dog near the river bank").?;
+    const b = hashText("the quick brown fox jumped over the lazy dog near the river bank").?;
+    const c = hashText("entirely unrelated prose about shipping containers and harbour cranes").?;
+    try t.expect(@popCount(a ^ b) < @popCount(a ^ c));
+    try t.expect(@popCount(a ^ b) <= 16);
+}
+
+test "case, punctuation and spacing do not change a text hash" {
+    const a = hashText("the quick brown fox jumps over the lazy dog").?;
+    const b = hashText("  THE,  quick... Brown   fox!! jumps -- over the LAZY dog?  ").?;
+    try t.expectEqual(a, b);
+}
+
+test "a text with nothing in it is not hashed" {
+    try t.expect(hashText("") == null);
+    try t.expect(hashText("a b c") == null);
+    try t.expect(hashText("!!! ??? ...") == null);
+}
+
+test "audio hashes by the shape of its spectrum, not its volume" {
+    var quiet: [audio_window]f32 = undefined;
+    var loud: [audio_window]f32 = undefined;
+    for (0..audio_window) |i| {
+        const x: f32 = @floatFromInt(i);
+        const v = @sin(x * 0.05) * 0.1 + @sin(x * 0.31) * 0.05;
+        quiet[i] = v;
+        loud[i] = v * 8;
+    }
+    try t.expectEqual(hashAudio(&quiet).?, hashAudio(&loud).?);
+    var other: [audio_window]f32 = undefined;
+    for (0..audio_window) |i| {
+        const x: f32 = @floatFromInt(i);
+        other[i] = @sin(x * 1.7) * 0.4;
+    }
+    try t.expect(hashAudio(&other).? != hashAudio(&quiet).?);
+}
+
+test "silence and a window too short are refused rather than hashed" {
+    var silent: [audio_window]f32 = @splat(0);
+    try t.expect(hashAudio(&silent) == null);
+    var short: [16]f32 = @splat(0.5);
+    try t.expect(hashAudio(&short) == null);
+    var broken: [audio_window]f32 = @splat(0.5);
+    broken[10] = std.math.nan(f32);
+    try t.expect(hashAudio(&broken) == null);
+}

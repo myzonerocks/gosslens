@@ -634,6 +634,8 @@ capability is described in [CONTENT-ANALYSIS.md](CONTENT-ANALYSIS.md).
 | `goss_session_safety_attach_model` | `attachSafetyModel(bytes, binding)`, attaches a visual classifier to the open run and declares what its outputs mean; needs the `classify` and `load_model` verbs, and a binding naming an input nobody can prepare or a category this build does not know is refused whole | all SDKs |
 | `goss_session_safety_model_digest` | `safetyModelDigest()`, the whole SHA-256 of the classifier the run is using | all SDKs |
 | `goss_safety_hash_picture` | `hashPicture(luma, width, height, stride)`, the perceptual hash of one picture, for enrolling references with the function the engine matches with; refuses a picture with too little structure to tell from a blank one | all SDKs |
+| `goss_safety_hash_text` | `hashText(text)`, a similarity hash over a text's words; finds a copy and a lightly edited copy, never a paraphrase, and refuses a text with almost no words in it | all SDKs |
+| `goss_safety_hash_audio` / `goss_safety_audio_window` | `hashAudio(samples)`, one window of mono audio hashed by the shape of its spectrum rather than its volume; silence is refused | all SDKs |
 | `goss_safety_max_references` / `goss_session_safety_references` | `safetyReferences(references, threshold)`, replaces the run's whole reference set and the similarity a resemblance must reach; an empty set turns matching off | all SDKs |
 | `goss_session_safety_end` | `endSafety()`, ends the run and frees what it held | all SDKs |
 | `goss_safety_category_count` / `goss_safety_category_at` | `safetyCategories()`, the categories this build can report, walked rather than hard-coded | all SDKs |

@@ -1754,6 +1754,31 @@ export fn Java_com_gosslens_Gosslens_nativeSafetyVerdicts(env: *JniEnv, cls: job
     return @intCast(@min(count, std.math.maxInt(i32)));
 }
 
+/// Answers the text's hash, or zero when it carries too few words to tell.
+export fn Java_com_gosslens_Gosslens_nativeSafetyHashText(env: *JniEnv, cls: jobject, text: jobject, length: i32) i64 {
+    _ = cls;
+    const bytes = getDirectBufferAddress(env, text) orelse return 0;
+    var out: u64 = 0;
+    if (abi.goss_safety_hash_text(bytes, @intCast(@max(length, 0)), &out) != .ok) return 0;
+    return @bitCast(out);
+}
+
+/// Answers the window's hash, or zero for silence or a window too short.
+export fn Java_com_gosslens_Gosslens_nativeSafetyHashAudio(env: *JniEnv, cls: jobject, samples: jobject, frame_count: i32) i64 {
+    _ = cls;
+    const bytes = getDirectBufferAddress(env, samples) orelse return 0;
+    const floats: [*]const f32 = @ptrCast(@alignCast(bytes));
+    var out: u64 = 0;
+    if (abi.goss_safety_hash_audio(floats, @intCast(@max(frame_count, 0)), &out) != .ok) return 0;
+    return @bitCast(out);
+}
+
+export fn Java_com_gosslens_Gosslens_nativeSafetyAudioWindow(env: *JniEnv, cls: jobject) i32 {
+    _ = env;
+    _ = cls;
+    return @intCast(abi.goss_safety_audio_window());
+}
+
 /// Answers the picture's hash, or zero when it carries too little structure
 /// to tell from any other blank one.
 /// Answers how many regions were removed, or zero when none could be.
