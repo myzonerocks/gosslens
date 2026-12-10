@@ -11812,7 +11812,7 @@ pub export fn goss_session_assurance_attach_model(session: ?*Session, kind: u32,
         .std_dev = want.input_std,
         .bgr = want.bgr != 0,
     };
-    const worker = ml_infer.create(s.engine.gpa, src[0..model_len], .{}, want.threads, norm, null, 0, 0, false) catch return .invalid_argument;
+    const worker = ml_infer.create(s.engine.gpa, src[0..model_len], safetyBounds(model_len), want.threads, norm, null, 0, 0, false) catch return .invalid_argument;
     // The identity of a model that produced evidence is cryptographic, not a
     // checksum: the result names the first eight bytes and the digest op reads
     // the whole of it, against the same SHA-256 the model lock pins.
@@ -12167,6 +12167,14 @@ fn safetyMatch(run: *SafetyRun, d: *const FrameDesc, y_plane: [*]const u8, y_str
     return safety.match.observe(hit, run.ref_threshold, d.timestamp_us, d.timestamp_us, 0);
 }
 
+/// The bounds a content model loads under. Its byte length is the length the
+/// caller already handed over: re-checking that against a default refuses a
+/// real transformer, since these run to hundreds of megabytes. The caps that
+/// matter, a hostile tensor count and a hostile tensor size, stay.
+fn safetyBounds(model_len: usize) ml_infer.Bounds {
+    return .{ .max_model_bytes = model_len };
+}
+
 /// A binding is honoured whole or not at all: an input nobody can prepare, an
 /// output nobody can read, or a category this build does not know is a refusal
 /// rather than a model that quietly reports less than the host asked for.
@@ -12487,7 +12495,7 @@ pub export fn goss_session_safety_attach_activity(session: ?*Session, model_byte
             if (!safety.calibration.allows(entry.category, "")) return .invalid_argument;
         }
     }
-    const worker = ml_infer.temporalCreate(s.engine.gpa, src[0..model_len], .{}, @intCast(want.threads), want.frames) catch return .invalid_argument;
+    const worker = ml_infer.temporalCreate(s.engine.gpa, src[0..model_len], safetyBounds(model_len), @intCast(want.threads), want.frames) catch return .invalid_argument;
     var sha: [32]u8 = undefined;
     std.crypto.hash.sha2.Sha256.hash(src[0..model_len], &sha, .{});
     if (run.clip) |old| ml_infer.temporalDestroy(old);
@@ -12550,7 +12558,7 @@ pub export fn goss_session_safety_attach_audio(session: ?*Session, model_bytes: 
             if (!safety.calibration.allows(entry.category, "")) return .invalid_argument;
         }
     }
-    const worker = ml_infer.audioCreate(s.engine.gpa, src[0..model_len], .{}, @intCast(want.threads)) catch return .invalid_argument;
+    const worker = ml_infer.audioCreate(s.engine.gpa, src[0..model_len], safetyBounds(model_len), @intCast(want.threads)) catch return .invalid_argument;
     var sha: [32]u8 = undefined;
     std.crypto.hash.sha2.Sha256.hash(src[0..model_len], &sha, .{});
     if (run.ear) |old| ml_infer.audioDestroy(old);
@@ -12628,7 +12636,7 @@ pub export fn goss_session_safety_attach_prompts(session: ?*Session, model_bytes
         .std_dev = want.input_std,
         .bgr = want.bgr != 0,
     };
-    const worker = ml_infer.create(s.engine.gpa, model[0..model_len], .{}, @intCast(want.threads), norm, null, 0, 0, false) catch return .invalid_argument;
+    const worker = ml_infer.create(s.engine.gpa, model[0..model_len], safetyBounds(model_len), @intCast(want.threads), norm, null, 0, 0, false) catch return .invalid_argument;
     const kept = s.engine.gpa.dupe(u8, table[0..table_len]) catch {
         ml_infer.destroy(worker);
         return .out_of_memory;
@@ -12690,7 +12698,7 @@ pub export fn goss_session_safety_attach_model(session: ?*Session, model_bytes: 
         .std_dev = want.input_std,
         .bgr = want.bgr != 0,
     };
-    const worker = ml_infer.create(s.engine.gpa, src[0..model_len], .{}, @intCast(want.threads), norm, null, 0, 0, false) catch return .invalid_argument;
+    const worker = ml_infer.create(s.engine.gpa, src[0..model_len], safetyBounds(model_len), @intCast(want.threads), norm, null, 0, 0, false) catch return .invalid_argument;
     var sha: [32]u8 = undefined;
     std.crypto.hash.sha2.Sha256.hash(src[0..model_len], &sha, .{});
     if (run.model) |old| ml_infer.destroy(old);

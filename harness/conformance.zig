@@ -24236,6 +24236,102 @@ fn proveSafetyClassifier(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
         std.debug.print("conformance: FAIL an output declared an absence became a finding\n", .{});
         return false;
     }
+    // The prompted rail with the weights it actually ships: the image tower
+    // this engine pins and the sentence table built from its own declaration.
+    {
+        const table = try std.Io.Dir.cwd().readFileAlloc(harness_io, ".models/prompts.bin", gpa, .limited(4 << 20));
+        defer gpa.free(table);
+        const tower = try std.Io.Dir.cwd().readFileAlloc(harness_io, ".models/clip_image.onnx", gpa, .limited(512 << 20));
+        defer gpa.free(tower);
+        var prompted: abi.SafetyModel = .{
+            .input_size = 224,
+            .input_range = 0,
+            .input_mean = .{ 0.48145466, 0.4578275, 0.40821073 },
+            .input_std = .{ 0.26862954, 0.26130258, 0.27577711 },
+            .bgr = 0,
+            .threads = 2,
+            .tensor = 0,
+            .outputs = 1,
+            .map = 0,
+            .infer_every = 1,
+            .crop = 1,
+        };
+        prompted.category[0] = 0;
+        // A table built from a different prompt set is refused rather than
+        // scored against sentences nobody asked.
+        var wrong = try gpa.dupe(u8, table);
+        defer gpa.free(wrong);
+        std.mem.writeInt(u32, wrong[12..][0..4], 3, .little);
+        if (abi.goss_session_safety_attach_prompts(session, tower.ptr, tower.len, wrong.ptr, wrong.len, &prompted) != .invalid_argument) {
+            std.debug.print("conformance: FAIL a table built from another prompt set was accepted\n", .{});
+            return false;
+        }
+        if (abi.goss_session_safety_attach_prompts(session, tower.ptr, tower.len, table.ptr, table.len, &prompted) != .ok) {
+            std.debug.print("conformance: FAIL the prompted rail would not take the weights this engine pins\n", .{});
+            return false;
+        }
+        // Every prompted category this build answers is one the taxonomy
+        // declares, which is what keeps a question from inventing a finding.
+        var prompted_count: u32 = 0;
+        var walked_prompts: u32 = 0;
+        while (walked_prompts < abi.goss_safety_prompted_count()) : (walked_prompts += 1) {
+            var name_buf: [64]u8 = undefined;
+            var name_len: usize = 0;
+            if (abi.goss_safety_prompted_at(walked_prompts, &name_buf, name_buf.len, &name_len) != .ok) continue;
+            const prompted_name = name_buf[0..@min(name_len, name_buf.len)];
+            var found = false;
+            var at: u32 = 0;
+            while (at < abi.goss_safety_category_count()) : (at += 1) {
+                var id: u32 = 0;
+                var other: [64]u8 = undefined;
+                var other_len: usize = 0;
+                if (abi.goss_safety_category_at(at, &id, null, null, &other, other.len, &other_len) != .ok) continue;
+                if (std.mem.eql(u8, other[0..@min(other_len, other.len)], prompted_name)) found = true;
+            }
+            if (!found) {
+                std.debug.print("conformance: FAIL a prompted category {s} is in no taxonomy\n", .{prompted_name});
+                return false;
+            }
+            prompted_count += 1;
+        }
+        if (prompted_count == 0) {
+            std.debug.print("conformance: FAIL nothing is answered by prompt, so the rail reaches nothing\n", .{});
+            return false;
+        }
+
+        // The camera turns into prompted readings, and every one of them is
+        // raw because a question is not a measurement.
+        var prompted_verdicts: [32]abi.SafetyVerdict = undefined;
+        var prompted_found: u32 = 0;
+        var prompt_frames: u32 = 0;
+        while (prompt_frames < 4000) : (prompt_frames += 1) {
+            desc.timestamp_us = 500_000 + @as(i64, prompt_frames) * 33_333;
+            if (abi.goss_session_track_frame(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.TrackFrameFailed;
+            _ = abi.goss_session_safety_verdicts(session, &prompted_verdicts, prompted_verdicts.len, &prompted_found);
+            if (prompted_found >= prompted_count) break;
+            std.Io.sleep(harness_io, std.Io.Duration.fromMilliseconds(33), .awake) catch {};
+        }
+        if (prompted_found < prompted_count) {
+            var answered: u32 = 0;
+            _ = abi.goss_session_safety_progress(session, null, &answered);
+            std.debug.print("conformance: FAIL the prompted rail reported {d} of {d} categories after {d} frames and {d} answers\n", .{ prompted_found, prompted_count, prompt_frames, answered });
+            return false;
+        }
+        var prompted_peak: f32 = 0;
+        for (prompted_verdicts[0..@min(prompted_found, prompted_verdicts.len)]) |v| {
+            if (v.calibration != 0) {
+                std.debug.print("conformance: FAIL a prompted reading claimed to be calibrated\n", .{});
+                return false;
+            }
+            prompted_peak = @max(prompted_peak, v.peak);
+        }
+        if (!(prompted_peak > 0 and prompted_peak <= 1)) {
+            std.debug.print("conformance: FAIL a prompted reading of {d:.3} is not a score\n", .{prompted_peak});
+            return false;
+        }
+        std.debug.print("conformance: PROOF a category with no classifier is answered by a declared question: the image tower and the sentence table this engine pins attached, a table built from another prompt set was refused rather than scored against sentences nobody asked, every one of the {d} prompted categories is one the taxonomy declares and all {d} reported from the camera, the strongest reading {d:.3}, and every one of them raw because a question is not a measurement\n", .{ prompted_count, prompted_found, prompted_peak });
+    }
+
     // The cascade: a frame nobody can see is not worth an inference, and a
     // scene that has not changed is not worth asking again.
     var skipped_unusable: u32 = 0;
