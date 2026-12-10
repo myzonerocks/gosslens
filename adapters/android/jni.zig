@@ -1764,6 +1764,14 @@ export fn Java_com_gosslens_Gosslens_nativeSafetyNormaliseText(env: *JniEnv, cls
     return @intCast(@min(wrote, std.math.maxInt(i32)));
 }
 
+export fn Java_com_gosslens_Gosslens_nativeSafetyCalibrated(env: *JniEnv, cls: jobject, category: i32, language: jobject, language_length: i32, out_buffer: jobject) i32 {
+    _ = cls;
+    const tag = getDirectBufferAddress(env, language);
+    const bytes = getDirectBufferAddress(env, out_buffer) orelse return @backingInt(abi.Status.invalid_argument);
+    const floats: [*]f32 = @ptrCast(@alignCast(bytes));
+    return @backingInt(abi.goss_safety_calibrated(@intCast(@max(category, 0)), tag, @intCast(@max(language_length, 0)), &floats[0], &floats[1]));
+}
+
 export fn Java_com_gosslens_Gosslens_nativeSafetyRequireTranscript(env: *JniEnv, cls: jobject, session: i64, floor: f32, languages: jobject, length: i32) i32 {
     _ = cls;
     const bytes = getDirectBufferAddress(env, languages);

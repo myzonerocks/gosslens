@@ -111,6 +111,19 @@ public extension Gosslens {
 
     static var safetyTaxonomyVersion: UInt32 { goss_safety_taxonomy_version() }
 
+    /// Any-thread. The measurement behind a calibrated claim, or nil where
+    /// nothing has been measured, which is every category today. A reading
+    /// without a row stays raw, and a binding claiming otherwise is refused.
+    static func safetyCalibrated(category: UInt32, language: String = "") -> (recall: Float, falsePositive: Float)? {
+        var recall: Float = 0
+        var falsePositive: Float = 0
+        var tag = Array(language.utf8)
+        let ok = tag.withUnsafeMutableBufferPointer { buffer in
+            goss_safety_calibrated(category, buffer.baseAddress, buffer.count, &recall, &falsePositive) == GOSS_OK
+        }
+        return ok ? (recall, falsePositive) : nil
+    }
+
     /// Any-thread. How many recommended classifiers this build knows.
     static var safetyRecommendedCount: UInt32 { goss_safety_recommended_count() }
 

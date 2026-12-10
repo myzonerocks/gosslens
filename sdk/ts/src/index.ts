@@ -5039,6 +5039,27 @@ export class GossSession {
   }
 
 
+  /// The measurement behind a calibrated claim, or null where nothing has been
+  /// measured, which is every category today. A reading without a row stays
+  /// raw, and a binding claiming otherwise is refused.
+  safetyCalibrated(category: number, language = ""): { recall: number; falsePositive: number } | null {
+    const tag = new TextEncoder().encode(language);
+    const tagPtr = this.allocScratch(Math.max(tag.length, 1));
+    const outPtr = this.allocScratch(8);
+    this.mod.HEAPU8.set(tag, tagPtr);
+    const status = this.mod.ccall(
+      "goss_safety_calibrated",
+      "number",
+      ["number", "number", "number", "number", "number"],
+      [category, tagPtr, tag.length, outPtr, outPtr + 4],
+    ) as number;
+    const v = new DataView(this.mod.HEAPU8.buffer, outPtr, 8);
+    const out = status === 0 ? { recall: v.getFloat32(0, true), falsePositive: v.getFloat32(4, true) } : null;
+    this.freeScratch(tagPtr, Math.max(tag.length, 1));
+    this.freeScratch(outPtr, 8);
+    return out;
+  }
+
   /// The categories this build can report, walked rather than hard-coded.
   safetyCategories(): GossSafetyCategory[] {
     const count = this.mod.ccall("goss_safety_category_count", "number", [], []) as number;

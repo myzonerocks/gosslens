@@ -653,6 +653,7 @@ capability is described in [CONTENT-ANALYSIS.md](CONTENT-ANALYSIS.md).
 | `goss_session_safety_outputs` | `safetyOutputs()`, the tensors the attached classifier publishes and the length of the one the binding names, so a host wires a binding by reading the model rather than guessing | all SDKs |
 | `goss_session_safety_end` | `endSafety()`, ends the run and frees what it held | all SDKs |
 | `goss_safety_category_count` / `goss_safety_category_at` | `safetyCategories()`, the categories this build can report, walked rather than hard-coded | all SDKs |
+| `goss_safety_calibrated` | `safetyCalibrated(category, language)`, the measurement behind a calibrated claim, or nothing where none exists, which is every category today; a binding claiming calibrated without a row is refused at attach | all SDKs |
 | `goss_safety_taxonomy_version` | `safetyTaxonomyVersion()`, the version a record declares, so a consumer knows which numbers it may trust | all SDKs |
 
 ### Age assurance

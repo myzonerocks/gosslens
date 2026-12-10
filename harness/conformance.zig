@@ -23889,6 +23889,41 @@ fn proveSafetyMatching(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
         std.debug.print("conformance: PROOF text is read with no camera and a pattern says only what it matched: a scam carrying an address and a key landed {d} findings, every one of them raw rather than claiming a probability nobody measured, and FR33 M0N3Y folded to the sentence it was hiding\n", .{text_count});
     }
 
+    // Calibrated is a claim about a measurement. Nothing has been measured, so
+    // every such claim is refused rather than believed.
+    {
+        var cal_config: abi.SafetyConfig = .{ .threshold = 0.5, .enter = 1, .leave = 2, .decay_over = 8 };
+        if (abi.goss_session_safety_begin(session, &cal_config) != .ok) return error.SafetyBeginFailed;
+        var walked: u32 = 0;
+        var claimed: u32 = 0;
+        while (walked < abi.goss_safety_category_count()) : (walked += 1) {
+            var id: u32 = 0;
+            if (abi.goss_safety_category_at(walked, &id, null, null, null, 0, null) != .ok) continue;
+            var recall: f32 = 0;
+            var false_positive: f32 = 0;
+            if (abi.goss_safety_calibrated(id, null, 0, &recall, &false_positive) == .ok) claimed += 1;
+        }
+        if (claimed != 0) {
+            std.debug.print("conformance: FAIL {d} categories claim a measurement that does not exist\n", .{claimed});
+            return false;
+        }
+        if (abi.goss_safety_calibrated(0, null, 0, null, null) != .invalid_argument) {
+            std.debug.print("conformance: FAIL a category nobody declared was answered for\n", .{});
+            return false;
+        }
+        // A binding that labels its guess a probability is refused at attach.
+        var claiming: abi.SafetyModel = .{};
+        if (abi.goss_safety_recommended_binding(0, &claiming) != .ok) return error.BindingFailed;
+        claiming.calibration = 1;
+        const rubbish = [_]u8{ 1, 2, 3, 4, 5, 6, 7, 8 };
+        if (abi.goss_session_safety_attach_model(session, &rubbish, rubbish.len, &claiming) != .invalid_argument) {
+            std.debug.print("conformance: FAIL a binding calling its guess calibrated was accepted\n", .{});
+            return false;
+        }
+        if (abi.goss_session_safety_end(session) != .ok) return error.SafetyEndFailed;
+        std.debug.print("conformance: PROOF nothing calls itself calibrated without a measurement: every one of the {d} categories answers that none exists, a category nobody declared is refused rather than answered for, and a binding labelling its own guess a probability is refused at attach rather than believed\n", .{walked});
+    }
+
     // A transcript is a guess with a number on it, so the floor decides
     // whether anything is read from it at all.
     {

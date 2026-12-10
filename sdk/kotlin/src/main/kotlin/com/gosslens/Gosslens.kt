@@ -1439,6 +1439,22 @@ object Gosslens {
 
     internal external fun nativeSafetyTaxonomyVersion(): Int
 
+    internal external fun nativeSafetyCalibrated(category: Int, language: ByteBuffer, languageLength: Int, outBuffer: ByteBuffer): Int
+
+    /** The measurement behind a calibrated claim, or null where nothing has
+     * been measured, which is every category today. A reading without a row
+     * stays raw, and a binding claiming otherwise is refused. */
+    fun safetyCalibrated(category: Int, language: String = ""): Pair<Float, Float>? {
+        val tag = language.toByteArray()
+        val tagBuffer = ByteBuffer.allocateDirect(maxOf(tag.size, 1)).order(ByteOrder.nativeOrder())
+        tagBuffer.put(tag)
+        tagBuffer.rewind()
+        val out = ByteBuffer.allocateDirect(8).order(ByteOrder.nativeOrder())
+        if (nativeSafetyCalibrated(category, tagBuffer, tag.size, out) != 0) return null
+        out.rewind()
+        return Pair(out.float, out.float)
+    }
+
     internal external fun nativeSafetyExplicitBinding(outBuffer: ByteBuffer): Int
 
     internal external fun nativeSafetyRecommendedBinding(kind: Int, outBuffer: ByteBuffer): Int

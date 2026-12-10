@@ -297,6 +297,26 @@ a run or feed one, and the refusal names the permission rather than claiming
 the capability is missing. A host that wants a session to see a frame and be
 unable to classify it narrows to exactly that.
 
+## What may call itself calibrated
+
+Nothing, today, and that is recorded rather than hidden. A score is calibrated
+when a measurement says what it means, so the engine carries the list of
+measurements and holds every claim to it. The list is empty: no corpus has
+been run, so every reading this engine produces is raw.
+
+That is enforced rather than documented. A binding that sets its calibration
+to calibrated for a category with no measured row is refused at attach, which
+means a host cannot label its own guess a probability even by accident.
+`goss_safety_calibrated` answers what the measurement behind a claim was, and
+answers that none exists for every category this engine knows.
+
+A row is a category, the language it was measured in, the digest of the corpus
+it was measured against, the threshold it was taken at, and both halves of the
+result: the share of annotated positives found, and the share of negatives
+called positive. One of those halves alone can be made to look like anything,
+which is why neither has a default and a row without a corpus digest is not a
+measurement.
+
 ## What the engine will not do
 
 It holds no media after a run, carries no identity, and ranks nothing by

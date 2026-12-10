@@ -5,6 +5,15 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- Nothing may call itself calibrated without a measurement, and that is now enforced rather
+  than documented. The engine carries the list of measurements and holds every claim to it; the
+  list is empty, because no corpus has been run, so every reading this engine produces is raw
+  and says so. A binding that labels its own guess a probability is refused at attach, which
+  means a host cannot make that claim even by accident, and a new op answers what measurement a
+  claim rests on and answers that none exists for every category today. A row is a category, a
+  language, the digest of the corpus, the threshold, and both halves of the result: positives
+  found and negatives called positive, because one of those alone can be made to look like
+  anything.
 - A transcript is read as what it is, a guess with a number on it. A host declares the
   confidence a recogniser must clear and the languages the deployment has measured itself
   against; below the floor nothing is read at all, because acting on a misheard sentence is

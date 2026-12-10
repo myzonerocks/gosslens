@@ -765,6 +765,7 @@ pub const abi_functions = [_][]const u8{
     "uint32_t goss_safety_redact(goss_engine *engine, uint8_t *pixels, uint32_t width, uint32_t height, uint32_t stride, const goss_safety_redaction *regions, uint32_t count)",
     "goss_status goss_safety_hash_text(const uint8_t *text, size_t len, uint64_t *out_hash)",
     "goss_status goss_session_safety_submit_text(goss_session *session, const uint8_t *text, size_t len, int64_t timestamp_us)",
+    "goss_status goss_safety_calibrated(uint32_t category, const uint8_t *language, size_t language_len, float *out_recall, float *out_false_positive)",
     "goss_status goss_session_safety_require_transcript(goss_session *session, float floor, const uint8_t *languages, size_t languages_len)",
     "goss_status goss_session_safety_submit_transcript(goss_session *session, const uint8_t *said, size_t len, float confidence, const uint8_t *language, size_t language_len, int64_t timestamp_us)",
     "goss_status goss_safety_normalise_text(const uint8_t *text, size_t len, uint8_t *out, size_t capacity, size_t *out_len)",
@@ -12177,6 +12178,11 @@ fn safetyBindingValid(b: *const SafetyModel) bool {
         if (id == 0) continue;
         if (id > std.math.maxInt(u16)) return false;
         if (safety.taxonomy.byId(@intCast(id)) == null) return false;
+        // Calibrated is a claim about a measurement, so a binding may only
+        // make it where one exists. Nothing is measured yet, so this refuses
+        // every such binding, which is the honest answer rather than letting
+        // a host label a guess as a probability.
+        if (b.calibration == 1 and !safety.calibration.allows(@intCast(id), "")) return false;
     }
     return true;
 }
@@ -12461,7 +12467,14 @@ pub export fn goss_session_safety_attach_activity(session: ?*Session, model_byte
     if (want.input_range > 2 or !(want.crop > 0 and want.crop <= 4)) return .invalid_argument;
     for (want.input_std) |v| if (!(v > 0 and std.math.isFinite(v))) return .invalid_argument;
     for (want.input_mean) |v| if (!std.math.isFinite(v)) return .invalid_argument;
-    if (!safetyActivityBinding(want).valid()) return .invalid_argument;
+    const clip_binding = safetyActivityBinding(want);
+    if (!clip_binding.valid()) return .invalid_argument;
+    if (want.calibration == 1) {
+        for (clip_binding.entries[0..@min(clip_binding.mapped, safety.audio.max_mapped)]) |entry| {
+            if (entry.category == 0) continue;
+            if (!safety.calibration.allows(entry.category, "")) return .invalid_argument;
+        }
+    }
     const worker = ml_infer.temporalCreate(s.engine.gpa, src[0..model_len], .{}, @intCast(want.threads), want.frames) catch return .invalid_argument;
     var sha: [32]u8 = undefined;
     std.crypto.hash.sha2.Sha256.hash(src[0..model_len], &sha, .{});
@@ -12517,7 +12530,14 @@ pub export fn goss_session_safety_attach_audio(session: ?*Session, model_bytes: 
     if (model_len == 0) return .invalid_argument;
     if (!ml_infer.supported) return .unsupported;
     if (want.threads == 0 or want.threads > 32 or want.map > 2 or want.calibration > 1) return .invalid_argument;
-    if (!safetyAudioBinding(want).valid()) return .invalid_argument;
+    const audio_binding = safetyAudioBinding(want);
+    if (!audio_binding.valid()) return .invalid_argument;
+    if (want.calibration == 1) {
+        for (audio_binding.entries[0..@min(audio_binding.mapped, safety.audio.max_mapped)]) |entry| {
+            if (entry.category == 0) continue;
+            if (!safety.calibration.allows(entry.category, "")) return .invalid_argument;
+        }
+    }
     const worker = ml_infer.audioCreate(s.engine.gpa, src[0..model_len], .{}, @intCast(want.threads)) catch return .invalid_argument;
     var sha: [32]u8 = undefined;
     std.crypto.hash.sha2.Sha256.hash(src[0..model_len], &sha, .{});
@@ -12722,6 +12742,20 @@ pub export fn goss_safety_redact(engine: ?*Engine, pixels: ?[*]u8, width: u32, h
         if (safety.redact.apply(plane, width, height, stride, region, style, r.strength, r.rgba, scratch)) done += 1;
     }
     return done;
+}
+
+/// Whether a reading of this category may call itself calibrated, and the
+/// measurement behind the answer. A consumer reads this rather than taking the
+/// word calibrated on trust, and a binding claiming it without a row is
+/// refused at attach rather than believed.
+pub export fn goss_safety_calibrated(category: u32, language: ?[*]const u8, language_len: usize, out_recall: ?*f32, out_false_positive: ?*f32) Status {
+    if (category == 0 or category > std.math.maxInt(u16)) return .invalid_argument;
+    if (safety.taxonomy.byId(@intCast(category)) == null) return .invalid_argument;
+    const tag = if (language) |p| p[0..@min(language_len, 64)] else "";
+    const row = safety.calibration.rowFor(@intCast(category), tag) orelse return .again;
+    if (out_recall) |p| p.* = row.recall;
+    if (out_false_positive) |p| p.* = row.false_positive;
+    return .ok;
 }
 
 /// How many languages a deployment may declare. A list a caller can grow

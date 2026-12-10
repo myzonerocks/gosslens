@@ -33,7 +33,7 @@ extern "C" {
 #endif
 
 #define GOSS_ABI_MAJOR 0u
-#define GOSS_ABI_MINOR 493u
+#define GOSS_ABI_MINOR 494u
 #define GOSS_ABI_VERSION ((GOSS_ABI_MAJOR << 16) | GOSS_ABI_MINOR)
 
 /* Any-thread. Compare the high 16 bits against GOSS_ABI_MAJOR. */
@@ -1511,6 +1511,13 @@ typedef struct goss_safety_reference {
     uint32_t id;
     uint32_t reserved;
 } goss_safety_reference;
+
+/* Whether a reading of this category may call itself calibrated, and the
+ * measurement behind the answer: the share of annotated positives found at the
+ * measured threshold, and the share of negatives called positive. Answers
+ * again where nothing has been measured, which is every category today. A
+ * binding claiming calibrated without a row is refused at attach. */
+goss_status goss_safety_calibrated(uint32_t category, const uint8_t *language, size_t language_len, float *out_recall, float *out_false_positive);
 
 /* Declares what a transcript must clear before the engine reads anything from
  * it: the recogniser's own confidence, and a comma-separated list of the
