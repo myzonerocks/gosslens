@@ -218,6 +218,24 @@
             .license = "Apache-2.0",
         },
         .{
+            .name = "fire_vit.onnx",
+            .url = "https://github.com/myzonerocks/gosslens/releases/download/models-content-1/fire_vit.onnx",
+            .sha256 = "805f6d9e1c79368aedda4449562dc6be5c914d64b002bc052015310715f4cd89",
+            .license = "Apache-2.0",
+        },
+        .{
+            .name = "synthetic_vit.onnx",
+            .url = "https://github.com/myzonerocks/gosslens/releases/download/models-content-1/synthetic_vit.onnx",
+            .sha256 = "aa10f17145a66820b232985321671044d8536e5342e7b7c6f29f4ed81c571aaf",
+            .license = "Apache-2.0",
+        },
+        .{
+            .name = "self_harm_vit.onnx",
+            .url = "https://github.com/myzonerocks/gosslens/releases/download/models-content-1/self_harm_vit.onnx",
+            .sha256 = "56b13501c05d9c0e0ae9556a9f51000d34e61799e65b50e3386e8d6dc4739cdc",
+            .license = "Apache-2.0",
+        },
+        .{
             .name = "text_keys.txt",
             .url = "https://huggingface.co/webnn/PP-OCRv4-ONNX/resolve/main/ch_PP-OCR_keys_v1.txt",
             .sha256 = "28b2362ad4ab2dc38769aa72feb535e3a9ddb3fd2a7585a05920e6393b1dc7f7",

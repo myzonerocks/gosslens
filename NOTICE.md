@@ -159,10 +159,10 @@ the nets this repository recommends, pins or trains, with the attribution each
 licence asks for.
 
 - **nsfw-image-detector** (Apache-2.0, LukeJacob2023) gives explicit imagery,
-  and `goss_safety_explicit_binding` is its preparation and label mapping.
+  and `goss_safety_explicit_binding` is its preparation and label mapping. It
+  is published as a release asset of this repository, converted to ONNX, and
+  pinned by url and digest.
 - **vit-fire-detection** (Apache-2.0, EdBianchi) gives fire and smoke.
-- **vit-base-violence-detection** (Apache-2.0, jaranohaal) gives graphic
-  violence.
 - **deepfake_vs_real_image_detection** (Apache-2.0, dima806) gives synthetic
   and manipulated imagery.
 - **self_harm_detection** (Apache-2.0, hanad) gives self-harm imagery.

@@ -5,6 +5,13 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- The classifiers the engine recommends are published as release assets of this repository,
+  converted to ONNX from their permissively licensed weights, and pinned by url and digest so a
+  build fails if the bytes at that url ever change. Explicit imagery, fire and smoke, synthetic
+  and manipulated imagery, and self-harm imagery each have weights behind the binding the engine
+  was already handing out, and each label order was read from the model's own config rather than
+  inferred from its name. Nothing about any of them is calibrated: every reading is raw until a
+  corpus measures it.
 - The engine no longer recommends a binding for graphic violence, and the reason is a
   measurement rather than a preference. The candidate net names its outputs LABEL_0 and LABEL_1,
   nothing anywhere says which is which, and its own example reads those same names back, so a
