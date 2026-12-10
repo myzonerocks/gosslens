@@ -5,6 +5,13 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- The agent rail reaches the content work rather than only naming its categories. An agent can
+  fold a text, read what a pattern says about one with no camera involved, read what the open
+  run holds, and ask whether a reading may call itself calibrated. That last one matters most:
+  an agent is the consumer most likely to treat a number as a probability, so every finding it
+  reads says raw and the calibration answer says plainly that no measurement exists. Declaring
+  the taxonomy while withholding the capability behind it was the deferral shape the closing
+  sweep is for, and the proof drives each new tool rather than trusting that it answers.
 - Nothing may call itself calibrated without a measurement, and that is now enforced rather
   than documented. The engine carries the list of measurements and holds every claim to it; the
   list is empty, because no corpus has been run, so every reading this engine produces is raw
@@ -47,8 +54,8 @@ A release moves that section under its tag with the date, and the release notes 
   export, so a device runs the image tower and a dot product and ships no tokenizer at all. A
   table built from a different prompt set is refused rather than scored against the wrong
   sentences, because a category answered by a question nobody asked is not a reading. Every
-  prompted score is raw and stays raw until a corpus measures it, and two ops name which
-  categories came from a question so a consumer does not have to know.
+  prompted score is raw and stays raw until a corpus measures it, and the prompted categories
+  are named through the ABI so a consumer does not have to know which came from a question.
 - Text reaches a run with no camera. It is normalised first, because obfuscated text is how a
   filter is walked past: zero-width characters dropped, digits and symbols standing in for
   letters restored, runs collapsed, so FR33 M0N3Y and free money arrive as one sentence, and the

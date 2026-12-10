@@ -157,6 +157,10 @@ fn runTool(live: *Live, arena: std.mem.Allocator, name: []const u8, arguments: ?
     if (std.mem.eql(u8, name, "read_parameter")) return readParameter(live, arguments, w);
     if (std.mem.eql(u8, name, "enable_tracking")) return enableTracking(arena, live, arguments, w);
     if (std.mem.eql(u8, name, "read_safety_taxonomy")) return readSafetyTaxonomy(w);
+    if (std.mem.eql(u8, name, "analyse_text")) return analyseText(arena, live, arguments, w);
+    if (std.mem.eql(u8, name, "normalise_text")) return normaliseTextTool(arena, arguments, w);
+    if (std.mem.eql(u8, name, "read_safety_findings")) return readSafetyFindings(live, w);
+    if (std.mem.eql(u8, name, "read_safety_calibration")) return readSafetyCalibration(arguments, w);
     if (std.mem.eql(u8, name, "begin_assurance")) return beginAssurance(arena, live, arguments, w);
     if (std.mem.eql(u8, name, "read_assurance")) return readAssurance(live, w);
     if (std.mem.eql(u8, name, "end_assurance")) return endAssurance(live, w);
@@ -1284,6 +1288,140 @@ fn readSafetyTaxonomy(w: *std.Io.Writer) !bool {
         });
     }
     try w.writeAll("]}");
+    return false;
+}
+
+/// Folds a text and reports what a pattern can say about it. An agent is the
+/// consumer most likely to over-trust a number, so every reading says raw.
+fn analyseText(arena: std.mem.Allocator, live: *Live, arguments: ?std.json.Value, w: *std.Io.Writer) !bool {
+    const session = live.sessionOrNull() orelse {
+        try w.writeAll("no session on this host");
+        return true;
+    };
+    const said = stringArg(arguments, "text") orelse {
+        try w.writeAll("analyse_text needs text");
+        return true;
+    };
+    if (said.len == 0) {
+        try w.writeAll("analyse_text needs text that is not empty");
+        return true;
+    }
+    _ = arena;
+    var config: abi.SafetyConfig = .{ .threshold = 0.05, .enter = 1, .leave = 2, .decay_over = 8 };
+    if (abi.goss_session_safety_begin(session, &config) != .ok) {
+        try w.writeAll("this session may not classify");
+        return true;
+    }
+    if (abi.goss_session_safety_submit_text(session, said.ptr, said.len, 0) != .ok) {
+        _ = abi.goss_session_safety_end(session);
+        try w.writeAll("the text could not be read");
+        return true;
+    }
+    var verdicts: [16]abi.SafetyVerdict = undefined;
+    var count: u32 = 0;
+    _ = abi.goss_session_safety_verdicts(session, &verdicts, verdicts.len, &count);
+    try writeFindings(w, verdicts[0..@min(count, verdicts.len)]);
+    _ = abi.goss_session_safety_end(session);
+    return false;
+}
+
+/// One shape for every answer that reports findings, so an agent reading two
+/// of them does not have to learn two layouts.
+fn writeFindings(w: *std.Io.Writer, verdicts: []const abi.SafetyVerdict) !void {
+    const presence = [_][]const u8{ "absent", "rising", "present", "falling" };
+    try w.writeAll("{\"findings\":[");
+    for (verdicts, 0..) |v, i| {
+        if (i > 0) try w.writeAll(",");
+        var name_buf: [64]u8 = undefined;
+        var name: []const u8 = "unknown";
+        var index: u32 = 0;
+        while (index < abi.goss_safety_category_count()) : (index += 1) {
+            var id: u32 = 0;
+            var len: usize = 0;
+            if (abi.goss_safety_category_at(index, &id, null, null, &name_buf, name_buf.len, &len) != .ok) continue;
+            if (id == v.category) {
+                name = name_buf[0..@min(len, name_buf.len)];
+                break;
+            }
+        }
+        try w.print("{{\"category\":\"{s}\",\"presence\":\"{s}\",\"mean\":{d:.4},\"peak\":{d:.4},\"readings\":{d},\"calibration\":\"{s}\"}}", .{
+            name,
+            if (v.presence < presence.len) presence[v.presence] else "unknown",
+            v.mean,
+            v.peak,
+            v.readings,
+            if (v.calibration == 1) "calibrated" else "raw",
+        });
+    }
+    try w.writeAll("]}");
+}
+
+/// The folded form of a text, so a caller judges the sentence the engine would
+/// read rather than the one somebody obfuscated.
+fn normaliseTextTool(arena: std.mem.Allocator, arguments: ?std.json.Value, w: *std.Io.Writer) !bool {
+    const said = stringArg(arguments, "text") orelse {
+        try w.writeAll("normalise_text needs text");
+        return true;
+    };
+    if (said.len == 0) {
+        try w.writeAll("normalise_text needs text that is not empty");
+        return true;
+    }
+    const buffer = try arena.alloc(u8, said.len);
+    var wrote: usize = 0;
+    if (abi.goss_safety_normalise_text(said.ptr, said.len, buffer.ptr, buffer.len, &wrote) != .ok) {
+        try w.writeAll("the text could not be folded");
+        return true;
+    }
+    try w.print("{{\"folded\":\"", .{});
+    for (buffer[0..wrote]) |c| {
+        if (c == '"' or c == '\\') try w.writeByte('\\');
+        try w.writeByte(c);
+    }
+    try w.writeAll("\"}");
+    return false;
+}
+
+/// What the open run holds now, in the same shape analyse_text answers in.
+fn readSafetyFindings(live: *Live, w: *std.Io.Writer) !bool {
+    const session = live.sessionOrNull() orelse {
+        try w.writeAll("no session on this host");
+        return true;
+    };
+    var verdicts: [32]abi.SafetyVerdict = undefined;
+    var count: u32 = 0;
+    if (abi.goss_session_safety_verdicts(session, &verdicts, verdicts.len, &count) != .ok) {
+        try w.writeAll("no content analysis is open on this session");
+        return true;
+    }
+    try writeFindings(w, verdicts[0..@min(count, verdicts.len)]);
+    return false;
+}
+
+/// Whether a category's reading may call itself calibrated. Nothing is, in
+/// this build, and an agent asking is told so rather than left to assume.
+fn readSafetyCalibration(arguments: ?std.json.Value, w: *std.Io.Writer) !bool {
+    const category = intArg(arguments, "category") orelse {
+        try w.writeAll("read_safety_calibration needs a category number");
+        return true;
+    };
+    if (category <= 0 or category > std.math.maxInt(u16)) {
+        try w.writeAll("that is not a category this engine knows");
+        return true;
+    }
+    const language = stringArg(arguments, "language") orelse "";
+    var recall: f32 = 0;
+    var false_positive: f32 = 0;
+    const status = abi.goss_safety_calibrated(@intCast(category), language.ptr, language.len, &recall, &false_positive);
+    if (status == .invalid_argument) {
+        try w.writeAll("that is not a category this engine knows");
+        return true;
+    }
+    if (status != .ok) {
+        try w.print("{{\"calibrated\":false,\"why\":\"no measurement exists for this category, so the reading is raw and orders observations rather than stating a probability\"}}", .{});
+        return false;
+    }
+    try w.print("{{\"calibrated\":true,\"recall\":{d:.4},\"false_positive\":{d:.4}}}", .{ recall, false_positive });
     return false;
 }
 
