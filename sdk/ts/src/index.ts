@@ -4615,6 +4615,39 @@ export class GossSession {
     this.mod.ccall("goss_session_safety_end", "number", ["number"], [this.handle]);
   }
 
+  /// The binding for the explicit-imagery classifier this engine recommends.
+  /// The weights are the caller's to fetch and licence; this is the
+  /// preparation and the mapping they need.
+  safetyExplicitBinding(): GossSafetyModel | null {
+    const ptr = this.allocScratch(GOSS_SAFETY_MODEL_BYTES);
+    const status = this.mod.ccall("goss_safety_explicit_binding", "number", ["number"], [ptr]) as number;
+    if (status !== 0) {
+      this.freeScratch(ptr, GOSS_SAFETY_MODEL_BYTES);
+      return null;
+    }
+    const v = new DataView(this.mod.HEAPU8.buffer, ptr, GOSS_SAFETY_MODEL_BYTES);
+    const category: number[] = [];
+    for (let i = 0; i < GOSS_SAFETY_MAX_OUTPUTS; i += 1) category.push(v.getUint32(68 + i * 4, true));
+    const out: GossSafetyModel = {
+      inputSize: v.getUint32(0, true),
+      inputRange: v.getUint32(4, true),
+      inputMean: [v.getFloat32(8, true), v.getFloat32(12, true), v.getFloat32(16, true)],
+      inputStd: [v.getFloat32(20, true), v.getFloat32(24, true), v.getFloat32(28, true)],
+      bgr: v.getUint32(32, true) !== 0,
+      threads: v.getUint32(36, true),
+      tensor: v.getUint32(40, true),
+      index: v.getUint32(44, true),
+      outputs: v.getUint32(48, true),
+      map: v.getUint32(52, true),
+      calibration: v.getUint32(56, true),
+      inferEvery: v.getUint32(60, true),
+      crop: v.getFloat32(64, true),
+      category,
+    };
+    this.freeScratch(ptr, GOSS_SAFETY_MODEL_BYTES);
+    return out;
+  }
+
   /// The categories this build can report, walked rather than hard-coded.
   safetyCategories(): GossSafetyCategory[] {
     const count = this.mod.ccall("goss_safety_category_count", "number", [], []) as number;

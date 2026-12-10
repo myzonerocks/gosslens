@@ -91,6 +91,14 @@ can prepare, an output nobody can read, or a category this build does not know
 is refused whole: a model that quietly reports less than the host asked for is
 worse than one that does not load.
 
+For explicit imagery the engine recommends a classifier and hands out its
+binding, so nobody rediscovers a preparation from a model card: a vision
+transformer over a square crop under a symmetric range, whose five labels map
+to the drawn, explicit and suggestive categories with the two non-sexual ones
+declared absences. `goss_safety_explicit_binding` is that binding. The weights
+are still the host's to fetch and licence, which is the point: a recommendation
+is not a dependency.
+
 The weights are the host's. The engine ships none here, and attaching one
 needs both the `classify` and `load_model` permissions, so a session that may
 see frames and classify them still cannot be handed a net it did not ask for.

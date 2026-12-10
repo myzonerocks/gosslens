@@ -5,6 +5,20 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- The server library's static archive carries every vendored archive's objects, so a host with
+  no loader set up links one file. It held only the engine's own objects before, which left a
+  fully static consumer with inference and physics symbols nothing could resolve and no way to
+  find the archives behind them. A library's sub-archives are folded too, one per instruction
+  set in the inference kernels, because collecting one level deep leaves a linker short of
+  exactly the kernels a device would pick. A gate links a consumer against the staged archive
+  and runs it, since a count of members cannot say whether a linker would be satisfied.
+- The taxonomy names drawn sexual content apart from photographic, appended at a free number
+  rather than renumbering, because a consumer reading a drawing as a photograph acts wrongly on
+  both. And the engine now hands out the binding for the explicit-imagery classifier it
+  recommends, `goss_safety_explicit_binding`: the input preparation and the category each of the
+  net's labels means, with the two non-sexual labels declared absences so a neutral reading ends
+  a run instead of claiming nothing is there. The weights stay the host's to fetch and licence,
+  which is the point of a recommendation that is not a dependency.
 - Content can be matched against references a host already holds. A reference is a number the
   host chose and a picture's hash, and the engine learns nothing about what the number names.
   The hash is the low-frequency block of a cosine transform over a sampled luma grid with the

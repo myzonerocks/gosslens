@@ -1,4 +1,4 @@
-abi 0.446
+abi 0.447
 type abi.FrameDesc size=32 align=8
   field width offset=0 size=4
   field height offset=4 size=4
@@ -788,6 +788,7 @@ fn goss_status goss_session_safety_attach_model(goss_session *session, const uin
 fn goss_status goss_session_safety_model_digest(goss_session *session, uint8_t *out_digest)
 fn goss_status goss_session_safety_progress(goss_session *session, uint32_t *out_frames, uint32_t *out_answers)
 fn goss_status goss_session_safety_outputs(goss_session *session, uint32_t *out_tensors, size_t *out_len)
+fn goss_status goss_safety_explicit_binding(goss_safety_model *out_binding)
 fn goss_status goss_safety_hash_picture(const uint8_t *luma, uint32_t width, uint32_t height, uint32_t stride, uint64_t *out_hash)
 fn uint32_t goss_safety_max_references(void)
 fn goss_status goss_session_safety_references(goss_session *session, const goss_safety_reference *references, uint32_t count, float threshold)

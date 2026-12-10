@@ -221,6 +221,7 @@ jobs:
       - name: build the server library
         run: |
           tools/ci-headroom zig build c-tracking
+          strip --strip-debug zig-out/c-tracking/lib/libgosslens.a
           (cd zig-out/c-tracking && zip -r ../../gosslens-c-linux-x86_64.zip include lib)
       # The same library against musl, for an alpine image that links it
       # directly rather than running a glibc process beside itself. Stripped,
@@ -230,6 +231,10 @@ jobs:
           rm -rf zig-out/c-tracking
           tools/ci-headroom zig build c-tracking -Dtarget=x86_64-linux-musl
           strip -s zig-out/c-tracking/lib/libgosslens.so
+          # The archive carries every vendored archive's objects so a fully
+          # static host links one file; its debug information is most of its
+          # size and no consumer of a release asset wants it.
+          strip --strip-debug zig-out/c-tracking/lib/libgosslens.a
           (cd zig-out/c-tracking && zip -r ../../gosslens-c-linux-x86_64-musl.zip include lib)
       - name: exported symbols gate
         run: |
@@ -238,6 +243,14 @@ jobs:
           [ -e "$so" ] || { echo "FAIL: missing $so"; exit 1; }
           nm -D --defined-only "$so" | grep -q " goss_session_enable_face_tracking$" || { echo "FAIL: the server library does not export the face tracker"; exit 1; }
           nm -D --defined-only "$so" | grep -q " goss_session_assurance_begin$" || { echo "FAIL: the server library does not export age assurance"; exit 1; }
+          # The archive is the half a fully static host links, and a count of
+          # members cannot say whether a linker would be satisfied, so a
+          # consumer is linked against it for real.
+          ar=zig-out/c-tracking/lib/libgosslens.a
+          [ -e "$ar" ] || { echo "FAIL: missing $ar"; exit 1; }
+          zig build-exe sdk/c/link_check.c "$ar" -I include -lc -lc++ \
+            -target x86_64-linux-musl -femit-bin=/tmp/goss-link-check
+          /tmp/goss-link-check
       - uses: actions/upload-artifact@v4
         with:
           name: server

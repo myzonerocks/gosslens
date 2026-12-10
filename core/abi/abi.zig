@@ -695,6 +695,7 @@ pub const abi_functions = [_][]const u8{
     "goss_status goss_session_safety_model_digest(goss_session *session, uint8_t *out_digest)",
     "goss_status goss_session_safety_progress(goss_session *session, uint32_t *out_frames, uint32_t *out_answers)",
     "goss_status goss_session_safety_outputs(goss_session *session, uint32_t *out_tensors, size_t *out_len)",
+    "goss_status goss_safety_explicit_binding(goss_safety_model *out_binding)",
     "goss_status goss_safety_hash_picture(const uint8_t *luma, uint32_t width, uint32_t height, uint32_t stride, uint64_t *out_hash)",
     "uint32_t goss_safety_max_references(void)",
     "goss_status goss_session_safety_references(goss_session *session, const goss_safety_reference *references, uint32_t count, float threshold)",
@@ -11845,6 +11846,44 @@ pub export fn goss_session_assurance_end(session: ?*Session) Status {
 
 /// The binding for the age model this engine pins, so a host attaches the
 /// shipped model without retyping how it is read.
+/// The binding for the explicit-imagery classifier this engine recommends, a
+/// vision transformer over a square crop under a symmetric range. The weights
+/// are the host's to fetch and licence; this is the preparation and the
+/// mapping they need, so nobody has to rediscover them from a model card.
+const safety_explicit_binding = blk: {
+    var b: SafetyModel = .{
+        .input_size = 224,
+        .input_range = 1,
+        .input_mean = .{ 0, 0, 0 },
+        .input_std = .{ 1, 1, 1 },
+        .bgr = 0,
+        .threads = 2,
+        .tensor = 0,
+        .index = 0,
+        .outputs = 5,
+        .map = 2,
+        .calibration = 0,
+        .infer_every = 3,
+        .crop = 1,
+        .category = @splat(0),
+    };
+    // The net's five labels in its own order. A non-sexual drawing and a
+    // non-sexual photograph are declared absences rather than findings, which
+    // is what ends a run instead of claiming nothing is there.
+    b.category[1] = 4;
+    b.category[3] = 1;
+    b.category[4] = 3;
+    break :blk b;
+};
+
+/// The binding above, so a host wires the classifier by asking rather than by
+/// copying numbers out of a document that goes stale.
+pub export fn goss_safety_explicit_binding(out_binding: ?*SafetyModel) Status {
+    const out = out_binding orelse return .invalid_argument;
+    out.* = safety_explicit_binding;
+    return .ok;
+}
+
 pub export fn goss_assurance_age_binding(out_binding: ?*AssuranceModel) Status {
     const out = out_binding orelse return .invalid_argument;
     out.* = assurance_age_binding;

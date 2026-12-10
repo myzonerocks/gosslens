@@ -1312,6 +1312,35 @@ object Gosslens {
 
     internal external fun nativeSafetyTaxonomyVersion(): Int
 
+    internal external fun nativeSafetyExplicitBinding(outBuffer: ByteBuffer): Int
+
+    /** The binding for the explicit-imagery classifier this engine recommends.
+     * The weights are the caller's to fetch and licence; this is the
+     * preparation and the mapping they need. */
+    fun safetyExplicitBinding(): GossSafetyModel? {
+        val b = ByteBuffer.allocateDirect(SAFETY_MODEL_BYTES).order(ByteOrder.nativeOrder())
+        if (nativeSafetyExplicitBinding(b) != 0) return null
+        b.rewind()
+        val inputSize = b.int
+        val inputRange = b.int
+        val mean = FloatArray(3) { b.float }
+        val std = FloatArray(3) { b.float }
+        val bgr = b.int != 0
+        val threads = b.int
+        val tensor = b.int
+        val index = b.int
+        val outputs = b.int
+        val map = b.int
+        val calibration = b.int
+        val inferEvery = b.int
+        val crop = b.float
+        val category = IntArray(SAFETY_MAX_OUTPUTS) { b.int }
+        return GossSafetyModel(
+            outputs, category, inputSize, inputRange, mean, std, bgr, threads,
+            tensor, index, map, calibration, inferEvery, crop,
+        )
+    }
+
     /** The categories this build can report, walked rather than hard-coded. */
     fun safetyCategories(): List<GossSafetyCategory> {
         val out = ArrayList<GossSafetyCategory>()

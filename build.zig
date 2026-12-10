@@ -1279,7 +1279,28 @@ pub fn build(b: *std.Build) void {
         const c_tracking_shared = b.addLibrary(.{ .name = "gosslens", .linkage = .dynamic, .root_module = c_tracking_root });
         const c_tracking_static = b.addLibrary(.{ .name = "gosslens", .linkage = .static, .root_module = c_tracking_root });
         c_tracking_step.dependOn(&b.addInstallArtifact(c_tracking_shared, .{ .dest_dir = .{ .override = .{ .custom = "c-tracking/lib" } } }).step);
-        c_tracking_step.dependOn(&b.addInstallArtifact(c_tracking_static, .{ .dest_dir = .{ .override = .{ .custom = "c-tracking/lib" } } }).step);
+        // A shared object folds its dependencies in; a static one does not, so
+        // the archive alone left a host linking fully static with nothing to
+        // link. The staged archive is every archive the library needs, flat.
+        const folded = foldArchives(b, c_tracking_static);
+        c_tracking_step.dependOn(&b.addInstallFileWithDir(folded, .{ .custom = "c-tracking/lib" }, "libgosslens.a").step);
+        // The archive is only useful if a consumer can link it, and a symbol
+        // count cannot tell. This links one and runs it, so a release never
+        // attaches an archive a host would find hollow.
+        const link_check_mod = b.createModule(.{ .target = target, .optimize = optimize });
+        link_check_mod.addCSourceFile(.{ .file = b.path("sdk/c/link_check.c"), .flags = &.{ "-std=c11", "-fno-sanitize=undefined" } });
+        link_check_mod.addIncludePath(b.path("include"));
+        link_check_mod.addObjectFile(folded);
+        link_check_mod.link_libc = true;
+        link_check_mod.link_libcpp = true;
+        addEngineSystemLibs(b, link_check_mod, target);
+        const link_check = b.addExecutable(.{ .name = "goss-link-check", .root_module = link_check_mod });
+        const run_link_check = b.addRunArtifact(link_check);
+        run_link_check.expectExitCode(0);
+        // Cross builds stage the same archive for a host that cannot run here,
+        // and linking it is the half of this that still proves something.
+        run_link_check.skip_foreign_checks = true;
+        c_tracking_step.dependOn(&run_link_check.step);
         c_tracking_step.dependOn(&b.addInstallFileWithDir(b.path("include/gosslens.h"), .{ .custom = "c-tracking/include" }, "gosslens.h").step);
         ci_step.dependOn(c_tracking_step);
 
@@ -4946,6 +4967,62 @@ fn linkAsanThroughStub(b: *std.Build, exe: *std.Build.Step.Compile, target: std.
 /// Every vendored archive a host binary needs to run real inference, beauty and
 /// the image loader. Two binaries need exactly this set, the tracking harness
 /// and the native-heap lane's scenario, so it is written once.
+/// The system libraries and frameworks the engine's own objects need, for a
+/// consumer that links the archive rather than the shared object. A shared
+/// object records these for itself; an archive cannot.
+fn addEngineSystemLibs(b: *std.Build, module: *std.Build.Module, target: std.Build.ResolvedTarget) void {
+    _ = b;
+    if (target.result.os.tag.isDarwin()) {
+        for ([_][]const u8{ "AVFoundation", "CoreMedia", "CoreVideo", "Metal", "Foundation", "CoreGraphics", "ImageIO", "AppKit", "OpenGL" }) |name| {
+            module.linkFramework(name, .{});
+        }
+        if (target.result.os.tag == .macos) module.linkFramework("ScreenCaptureKit", .{});
+    }
+}
+
+/// Every archive the given library links, folded into one. A consumer linking
+/// fully static has no way to discover the vendored archives behind a shared
+/// object, and ordering a dozen of them by hand is a trap, so the staged
+/// archive carries all of their objects directly.
+fn foldArchives(b: *std.Build, lib: *std.Build.Step.Compile) std.Build.LazyPath {
+    // qcL appends an input archive's members rather than nesting the archive,
+    // which is the difference between a flat archive a linker reads and one it
+    // ignores.
+    const merge = b.addSystemCommand(&.{ b.graph.zig_exe, "ar", "qcL" });
+    const out = merge.addOutputFileArg("libgosslens.a");
+    merge.addArtifactArg(lib);
+    // A vendored library links sub-archives of its own, one per instruction
+    // set in the inference kernels, so collecting one level deep leaves a
+    // linker short of exactly the kernels a device would pick.
+    var seen: std.AutoHashMapUnmanaged(*std.Build.Step.Compile, void) = .empty;
+    var paths: std.StringHashMapUnmanaged(void) = .empty;
+    var queue: std.ArrayList(*std.Build.Step.Compile) = .empty;
+    queue.append(b.allocator, lib) catch @panic("OOM");
+    var at: usize = 0;
+    while (at < queue.items.len) : (at += 1) {
+        for (queue.items[at].root_module.getGraph().modules) |mod| {
+            for (mod.link_objects.items) |obj| switch (obj) {
+                .other_step => |step| {
+                    if (step.kind != .lib or step.isDynamicLibrary()) continue;
+                    if (seen.contains(step)) continue;
+                    seen.put(b.allocator, step, {}) catch @panic("OOM");
+                    merge.addArtifactArg(step);
+                    queue.append(b.allocator, step) catch @panic("OOM");
+                },
+                .static_path => |path| {
+                    const name = path.getDisplayName();
+                    if (!std.mem.endsWith(u8, name, ".a")) continue;
+                    if (paths.contains(name)) continue;
+                    paths.put(b.allocator, name, {}) catch @panic("OOM");
+                    merge.addFileArg(path);
+                },
+                else => {},
+            };
+        }
+    }
+    return out;
+}
+
 fn addHostInferenceLibs(b: *std.Build, module: *std.Build.Module, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, flatc: *std.Build.Step.Compile) void {
     if (target.result.os.tag == .macos) {
         module.linkLibrary(buildGpupixelLib(b, target, optimize, null));

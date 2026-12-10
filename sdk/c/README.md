@@ -23,16 +23,21 @@ stages, under `zig-out/c/`:
 ```text
 include/gosslens.h        the frozen C ABI, copied from include/
 lib/libgosslens.dylib     the shared library (.so on Linux)
-lib/libgosslens.a         the static archive of the engine's own objects
+lib/libgosslens.a         the static archive, every vendored archive folded in
 ```
 
-The shared library is self-contained: the CPU image path (libyuv), physics
-(Jolt), scripting (QuickJS), audio mixing (miniaudio), and the platform media
-frameworks are linked into it, so a C program links it with nothing on the line
-but `-lgosslens`. The static archive is the engine objects alone; a static link
-also provides those vendored libraries and the platform frameworks, which is
-why most consumers link the shared library or build a platform archive set with
-`zig build ios` / `android` / `wasm`.
+Both are self-contained. The CPU image path (libyuv), physics (Jolt),
+scripting (QuickJS), audio mixing (miniaudio) and the inference runtime are
+linked into the shared library and folded into the archive, so a program links
+one file with nothing on the line but `-lgosslens` plus libc, libc++ and the
+platform frameworks. The archive is the one to take where no loader is set up,
+an Alpine image for instance, and a static link needs nothing discovered from
+the build.
+
+A release gate links a consumer against the staged archive and runs it, because
+a count of members cannot say whether a linker would be satisfied. The archive
+carries its objects' debug information, which is most of its size, so a release
+asset is stripped of that and keeps its symbols.
 
 ## Link
 

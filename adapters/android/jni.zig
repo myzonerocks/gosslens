@@ -1756,6 +1756,13 @@ export fn Java_com_gosslens_Gosslens_nativeSafetyVerdicts(env: *JniEnv, cls: job
 
 /// Answers the picture's hash, or zero when it carries too little structure
 /// to tell from any other blank one.
+export fn Java_com_gosslens_Gosslens_nativeSafetyExplicitBinding(env: *JniEnv, cls: jobject, out_buffer: jobject) i32 {
+    _ = cls;
+    const bytes = getDirectBufferAddress(env, out_buffer) orelse return @backingInt(abi.Status.invalid_argument);
+    const out: *abi.SafetyModel = @ptrCast(@alignCast(bytes));
+    return @backingInt(abi.goss_safety_explicit_binding(out));
+}
+
 export fn Java_com_gosslens_Gosslens_nativeSafetyProgress(env: *JniEnv, cls: jobject, session: i64, out_buffer: jobject) i32 {
     _ = cls;
     const bytes = getDirectBufferAddress(env, out_buffer) orelse return @backingInt(abi.Status.invalid_argument);

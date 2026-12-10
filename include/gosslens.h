@@ -33,7 +33,7 @@ extern "C" {
 #endif
 
 #define GOSS_ABI_MAJOR 0u
-#define GOSS_ABI_MINOR 446u
+#define GOSS_ABI_MINOR 447u
 #define GOSS_ABI_VERSION ((GOSS_ABI_MAJOR << 16) | GOSS_ABI_MINOR)
 
 /* Any-thread. Compare the high 16 bits against GOSS_ABI_MAJOR. */
@@ -1353,6 +1353,13 @@ typedef struct goss_safety_model {
     float crop;
     uint32_t category[GOSS_SAFETY_MAX_OUTPUTS];
 } goss_safety_model;
+
+/* The binding for the explicit-imagery classifier this engine recommends: a
+ * vision transformer over a square crop under a symmetric range, whose five
+ * labels map to the drawn, explicit and suggestive categories with the two
+ * non-sexual ones declared absences. The weights are the host's to fetch and
+ * licence; this is the preparation and the mapping they need. */
+goss_status goss_safety_explicit_binding(goss_safety_model *out_binding);
 
 /* Attaches a visual classifier to the open run, replacing one already there
  * and starting the evidence again, because what an old net read says nothing

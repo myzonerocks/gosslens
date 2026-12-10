@@ -47,6 +47,9 @@ pub const categories = [_]Category{
     .{ .id = 1, .name = "sexual.explicit", .modality = .visual, .sense = .finding },
     .{ .id = 2, .name = "sexual.nudity", .modality = .visual, .sense = .finding },
     .{ .id = 3, .name = "sexual.suggestive", .modality = .visual, .sense = .finding },
+    // A drawing is its own finding: a consumer that reads it as a photograph
+    // acts wrongly on both.
+    .{ .id = 4, .name = "sexual.drawn", .modality = .visual, .sense = .finding },
     // Violence and injury.
     .{ .id = 10, .name = "violence.graphic", .modality = .visual, .sense = .finding },
     .{ .id = 11, .name = "violence.fight", .modality = .visual, .sense = .finding },
