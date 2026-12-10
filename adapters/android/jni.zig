@@ -1764,6 +1764,19 @@ export fn Java_com_gosslens_Gosslens_nativeSafetyNormaliseText(env: *JniEnv, cls
     return @intCast(@min(wrote, std.math.maxInt(i32)));
 }
 
+export fn Java_com_gosslens_Gosslens_nativeSafetyRequireTranscript(env: *JniEnv, cls: jobject, session: i64, floor: f32, languages: jobject, length: i32) i32 {
+    _ = cls;
+    const bytes = getDirectBufferAddress(env, languages);
+    return @backingInt(abi.goss_session_safety_require_transcript(sessionFromHandle(session), floor, bytes, @intCast(@max(length, 0))));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeSafetySubmitTranscript(env: *JniEnv, cls: jobject, session: i64, said: jobject, length: i32, confidence: f32, language: jobject, language_length: i32, timestamp_us: i64) i32 {
+    _ = cls;
+    const body = getDirectBufferAddress(env, said) orelse return @backingInt(abi.Status.invalid_argument);
+    const tag = getDirectBufferAddress(env, language);
+    return @backingInt(abi.goss_session_safety_submit_transcript(sessionFromHandle(session), body, @intCast(@max(length, 0)), confidence, tag, @intCast(@max(language_length, 0)), timestamp_us));
+}
+
 export fn Java_com_gosslens_Gosslens_nativeSafetySubmitText(env: *JniEnv, cls: jobject, session: i64, text: jobject, length: i32, timestamp_us: i64) i32 {
     _ = cls;
     const bytes = getDirectBufferAddress(env, text) orelse return @backingInt(abi.Status.invalid_argument);

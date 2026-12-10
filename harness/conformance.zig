@@ -23889,6 +23889,71 @@ fn proveSafetyMatching(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
         std.debug.print("conformance: PROOF text is read with no camera and a pattern says only what it matched: a scam carrying an address and a key landed {d} findings, every one of them raw rather than claiming a probability nobody measured, and FR33 M0N3Y folded to the sentence it was hiding\n", .{text_count});
     }
 
+    // A transcript is a guess with a number on it, so the floor decides
+    // whether anything is read from it at all.
+    {
+        var tr_config: abi.SafetyConfig = .{ .threshold = 0.05, .enter = 1, .leave = 2, .decay_over = 8 };
+        if (abi.goss_session_safety_begin(session, &tr_config) != .ok) return error.SafetyBeginFailed;
+        const languages = "en,fr";
+        if (abi.goss_session_safety_require_transcript(session, 0.9, languages.ptr, languages.len) != .ok) {
+            std.debug.print("conformance: FAIL a declared language list was refused\n", .{});
+            return false;
+        }
+        const heard = "send bank details urgently to claim your prize";
+        const tag_en = "en";
+        // Below the floor nothing is read, and the refusal is distinguishable
+        // from silence.
+        if (abi.goss_session_safety_submit_transcript(session, heard.ptr, heard.len, 0.4, tag_en.ptr, tag_en.len, 1000) != .again) {
+            std.debug.print("conformance: FAIL a transcript nobody was sure of was read anyway\n", .{});
+            return false;
+        }
+        var tr_verdicts: [8]abi.SafetyVerdict = undefined;
+        var tr_count: u32 = 0;
+        _ = abi.goss_session_safety_verdicts(session, &tr_verdicts, tr_verdicts.len, &tr_count);
+        if (tr_count != 0) {
+            std.debug.print("conformance: FAIL an unsure transcript still produced {d} findings\n", .{tr_count});
+            return false;
+        }
+        // A language nobody measured is a visible gap, not an empty answer.
+        const tag_sw = "sw";
+        if (abi.goss_session_safety_submit_transcript(session, heard.ptr, heard.len, 1, tag_sw.ptr, tag_sw.len, 2000) != .again) {
+            std.debug.print("conformance: FAIL speech in an unmeasured language was read anyway\n", .{});
+            return false;
+        }
+        _ = abi.goss_session_safety_verdicts(session, &tr_verdicts, tr_verdicts.len, &tr_count);
+        if (tr_count == 0) {
+            std.debug.print("conformance: FAIL an unmeasured language left no trace, which reads as silence\n", .{});
+            return false;
+        }
+        // Above the floor it is read, and the confidence is in the score.
+        if (abi.goss_session_safety_submit_transcript(session, heard.ptr, heard.len, 0.9, tag_en.ptr, tag_en.len, 3000) != .ok) {
+            std.debug.print("conformance: FAIL a transcript above the floor was refused\n", .{});
+            return false;
+        }
+        _ = abi.goss_session_safety_verdicts(session, &tr_verdicts, tr_verdicts.len, &tr_count);
+        // The max across every verdict would pick up the gap recorded for the
+        // unmeasured language, so the scam category is read by name.
+        var scam_id: u32 = 0;
+        var walked: u32 = 0;
+        while (walked < abi.goss_safety_category_count()) : (walked += 1) {
+            var id: u32 = 0;
+            var name_buf: [64]u8 = undefined;
+            var name_len: usize = 0;
+            if (abi.goss_safety_category_at(walked, &id, null, null, &name_buf, name_buf.len, &name_len) != .ok) continue;
+            if (std.mem.eql(u8, name_buf[0..@min(name_len, name_buf.len)], "speech.scam")) scam_id = id;
+        }
+        var scam_peak: f32 = 0;
+        for (tr_verdicts[0..@min(tr_count, tr_verdicts.len)]) |v| {
+            if (v.category == scam_id) scam_peak = v.peak;
+        }
+        if (!(scam_peak > 0 and scam_peak < 1)) {
+            std.debug.print("conformance: FAIL a heard scam read {d:.2}, which carries no confidence at all\n", .{scam_peak});
+            return false;
+        }
+        if (abi.goss_session_safety_end(session) != .ok) return error.SafetyEndFailed;
+        std.debug.print("conformance: PROOF a transcript is a guess with a number on it: one at four tenths was refused and left no finding, speech in a language nobody measured was refused and left a visible gap rather than silence, and one above the floor read at {d:.2} with the recogniser's own confidence folded into it rather than treated as certainty\n", .{scam_peak});
+    }
+
     // Text and sound match the same way a picture does: the host enrols with
     // the engine's own hash, and what nobody can read is refused rather than
     // hashed into something that matches everything.

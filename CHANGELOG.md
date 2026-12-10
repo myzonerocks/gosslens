@@ -5,6 +5,16 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- A transcript is read as what it is, a guess with a number on it. A host declares the
+  confidence a recogniser must clear and the languages the deployment has measured itself
+  against; below the floor nothing is read at all, because acting on a misheard sentence is
+  worse than not hearing it, and a floor of exactly one admits only a recogniser claiming
+  certainty. What is read carries the confidence folded into its score, so the same wording
+  heard at nine tenths is a weaker finding than the same words typed, because one of them might
+  not have been said. Speech in an undeclared language is refused visibly, recording that the
+  recording carried speech this engine is not measured for rather than returning an empty
+  result that reads exactly like silence, and a refusal answers differently from success so a
+  caller never mistakes one for the other.
 - A clip classifier can be attached, because a still frame cannot carry an activity: a person
   mid-fall and a person mid-jump are the same picture. It reads a run of frames rather than one
   and reports onto the same categories, with the sound-event binding shape since a video net

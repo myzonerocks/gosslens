@@ -4900,6 +4900,49 @@ export class GossSession {
     return status === 0;
   }
 
+  /// Declares what a transcript must clear before anything is read from it:
+  /// the recogniser's confidence, and the languages this deployment has
+  /// measured itself against. An empty list takes any tag, which is honest and
+  /// is not the same as having measured one.
+  requireTranscript(floor = 0.9, languages: string[] = []): boolean {
+    if (languages.length === 0) {
+      return (this.mod.ccall("goss_session_safety_require_transcript", "number", ["number", "number", "number", "number"], [this.handle, floor, 0, 0]) as number) === 0;
+    }
+    const bytes = new TextEncoder().encode(languages.join(","));
+    const ptr = this.allocScratch(bytes.length);
+    this.mod.HEAPU8.set(bytes, ptr);
+    const status = this.mod.ccall(
+      "goss_session_safety_require_transcript",
+      "number",
+      ["number", "number", "number", "number"],
+      [this.handle, floor, ptr, bytes.length],
+    ) as number;
+    this.freeScratch(ptr, bytes.length);
+    return status === 0;
+  }
+
+  /// Feeds what a recogniser heard. Below the floor nothing is read at all,
+  /// because acting on a misheard sentence is worse than not hearing it, and
+  /// what is read carries the recogniser's confidence in its score. False when
+  /// the floor turned the transcript away.
+  submitTranscript(said: string, confidence: number, language = "", timestampUs = 0): boolean {
+    const body = new TextEncoder().encode(said);
+    const tag = new TextEncoder().encode(language);
+    const bodyPtr = this.allocScratch(Math.max(body.length, 1));
+    const tagPtr = this.allocScratch(Math.max(tag.length, 1));
+    this.mod.HEAPU8.set(body, bodyPtr);
+    this.mod.HEAPU8.set(tag, tagPtr);
+    const status = this.mod.ccall(
+      "goss_session_safety_submit_transcript",
+      "number",
+      ["number", "number", "number", "number", "number", "number", "number"],
+      [this.handle, bodyPtr, body.length, confidence, tagPtr, tag.length, timestampUs],
+    ) as number;
+    this.freeScratch(bodyPtr, Math.max(body.length, 1));
+    this.freeScratch(tagPtr, Math.max(tag.length, 1));
+    return status === 0;
+  }
+
   /// Reads text with no camera and feeds the run what a pattern can honestly
   /// say about it, every reading raw because a match is not a probability.
   submitText(text: string, timestampUs = 0): boolean {

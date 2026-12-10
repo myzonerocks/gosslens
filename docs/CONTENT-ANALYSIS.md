@@ -244,6 +244,30 @@ submitted rather than taken from the frame path. A softmax, where a net needs
 one, is taken over the whole output vector and not over the mapped subset,
 because a distribution over part of a net's classes is not a distribution.
 
+## Speech, which is a guess with a number on it
+
+A transcript is not a sentence somebody typed. A recogniser hands over what it
+thinks it heard along with how sure it is, and acting on a misheard sentence is
+worse than not hearing it, so a host declares a floor and a transcript below it
+produces no finding at all. A floor of exactly one admits only a recogniser
+claiming certainty, which is a defensible setting and the reason the comparison
+is inclusive.
+
+What is read carries the recogniser's confidence folded into its score. The
+same scam wording read at nine tenths confidence is a weaker finding than the
+same words typed, because it is: one of them might not have been said.
+
+A host also declares the languages the deployment has measured itself against.
+Speech in a language outside that list is refused, and refused visibly: the run
+records that the recording carried speech this engine is not measured for,
+rather than returning an empty result that reads exactly like silence. An empty
+list takes any tag, which is honest, and is not the same as having measured
+one.
+
+Refusal and silence are distinguishable at the call: a transcript the floor
+turned away answers again rather than ok, so a caller never mistakes one for
+the other.
+
 ## Text, with no camera
 
 Text reaches a run directly. Two things happen to it, and the first matters

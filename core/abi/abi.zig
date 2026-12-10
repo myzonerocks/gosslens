@@ -765,6 +765,8 @@ pub const abi_functions = [_][]const u8{
     "uint32_t goss_safety_redact(goss_engine *engine, uint8_t *pixels, uint32_t width, uint32_t height, uint32_t stride, const goss_safety_redaction *regions, uint32_t count)",
     "goss_status goss_safety_hash_text(const uint8_t *text, size_t len, uint64_t *out_hash)",
     "goss_status goss_session_safety_submit_text(goss_session *session, const uint8_t *text, size_t len, int64_t timestamp_us)",
+    "goss_status goss_session_safety_require_transcript(goss_session *session, float floor, const uint8_t *languages, size_t languages_len)",
+    "goss_status goss_session_safety_submit_transcript(goss_session *session, const uint8_t *said, size_t len, float confidence, const uint8_t *language, size_t language_len, int64_t timestamp_us)",
     "goss_status goss_safety_normalise_text(const uint8_t *text, size_t len, uint8_t *out, size_t capacity, size_t *out_len)",
     "goss_status goss_safety_hash_audio(const float *samples, size_t frame_count, uint64_t *out_hash)",
     "uint32_t goss_safety_audio_window(void)",
@@ -12130,6 +12132,12 @@ const SafetyRun = struct {
     clip_serial: u32 = 0,
     clip_since: u32 = 0,
     acted: safety.Analysis = .{},
+    /// What a transcript must clear before anything is read from it, and the
+    /// languages this deployment has measured itself against.
+    transcript_floor: f32 = 0.9,
+    declared_languages: [max_declared_languages][safety.speech.max_language]u8 = @splat(@splat(0)),
+    declared_lengths: [max_declared_languages]u8 = @splat(0),
+    declared_count: u32 = 0,
     table_bytes: ?[]u8 = null,
     prompted: safety.Analysis = .{},
     /// References the host registered, bounded because a set a caller grows
@@ -12714,6 +12722,91 @@ pub export fn goss_safety_redact(engine: ?*Engine, pixels: ?[*]u8, width: u32, h
         if (safety.redact.apply(plane, width, height, stride, region, style, r.strength, r.rgba, scratch)) done += 1;
     }
     return done;
+}
+
+/// How many languages a deployment may declare. A list a caller can grow
+/// without end is not a declaration.
+pub const max_declared_languages = 32;
+
+/// Declares what a transcript must clear before the engine reads anything from
+/// it: the recogniser's own confidence, and the languages this deployment has
+/// measured itself against. An empty language list takes any tag, which is
+/// honest and is not the same as having measured one.
+pub export fn goss_session_safety_require_transcript(session: ?*Session, floor: f32, languages: ?[*]const u8, languages_len: usize) Status {
+    const s = session orelse return .invalid_argument;
+    if (!s.scope.allowsVerb(.classify)) return .out_of_scope;
+    const run = s.safety orelse return .invalid_argument;
+    if (!(floor >= 0 and floor <= 1)) return .invalid_argument;
+    run.declared_count = 0;
+    run.transcript_floor = floor;
+    if (languages) |src| {
+        if (languages_len == 0 or languages_len > 1 << 12) return .invalid_argument;
+        // One comma-separated list, because a tag never holds a comma and a
+        // caller should not have to marshal an array of strings to say "en,fr".
+        var it = std.mem.splitScalar(u8, src[0..languages_len], ',');
+        while (it.next()) |raw| {
+            const name = std.mem.trim(u8, raw, " \t");
+            if (name.len == 0) continue;
+            if (name.len > safety.speech.max_language) return .invalid_argument;
+            if (run.declared_count >= max_declared_languages) return .invalid_argument;
+            const at = run.declared_count;
+            @memcpy(run.declared_languages[at][0..name.len], name);
+            run.declared_lengths[at] = @intCast(name.len);
+            run.declared_count += 1;
+        }
+        if (run.declared_count == 0) return .invalid_argument;
+    }
+    return .ok;
+}
+
+/// Feeds what a recogniser heard, how sure it was and which language it was.
+/// Below the floor nothing is read, because acting on a misheard sentence is
+/// worse than not hearing it, and what is read carries the confidence in its
+/// score. Answers again for a refusal, so it is not mistaken for silence.
+pub export fn goss_session_safety_submit_transcript(session: ?*Session, said: ?[*]const u8, len: usize, confidence: f32, language: ?[*]const u8, language_len: usize, timestamp_us: i64) Status {
+    const s = session orelse return .invalid_argument;
+    if (!s.scope.allowsVerb(.classify)) return .out_of_scope;
+    const run = s.safety orelse return .invalid_argument;
+    const src = said orelse return .invalid_argument;
+    if (len == 0 or len > safety.text.max_text) return .invalid_argument;
+    if (language_len > safety.speech.max_language) return .invalid_argument;
+    var transcript: safety.speech.Transcript = .{ .confidence = confidence };
+    if (language) |tag| {
+        if (language_len > 0) {
+            @memcpy(transcript.language[0..language_len], tag[0..language_len]);
+            transcript.language_len = language_len;
+        }
+    }
+    var declared: [max_declared_languages][]const u8 = undefined;
+    const count = @min(run.declared_count, max_declared_languages);
+    for (0..count) |i| declared[i] = run.declared_languages[i][0..run.declared_lengths[i]];
+    const raw = src[0..len];
+    const buffer = s.engine.gpa.alloc(u8, len) catch return .out_of_memory;
+    defer s.engine.gpa.free(buffer);
+    const normalised = buffer[0..safety.text.normalise(raw, buffer)];
+    var analysis: safety.Analysis = .{};
+    const verdict = safety.speech.observe(
+        &transcript,
+        raw,
+        normalised,
+        .{ .floor = run.transcript_floor, .declared = declared[0..count] },
+        timestamp_us,
+        timestamp_us,
+        &analysis,
+    );
+    if (verdict != .accepted) {
+        // An unmeasured language is a gap a consumer should see rather than an
+        // empty result that reads like silence.
+        if (verdict == .undeclared_language) {
+            if (safety.speech.observeUndeclared(timestamp_us, timestamp_us)) |o| analysis.add(o);
+            run.last = analysis;
+            run.run.step(&run.last);
+        }
+        return .again;
+    }
+    run.last = analysis;
+    run.run.step(&run.last);
+    return .ok;
 }
 
 /// Reads text with no camera: the shape of a scam, a way to reach a person,

@@ -359,6 +359,35 @@ public extension GossSession {
         }
     }
 
+    /// Declares what a transcript must clear before anything is read from it:
+    /// the recogniser's confidence, and the languages this deployment has
+    /// measured itself against. An empty list takes any tag, which is honest
+    /// and is not the same as having measured one.
+    func requireTranscript(floor: Float = 0.9, languages: [String] = []) throws {
+        if languages.isEmpty {
+            try checked(goss_session_safety_require_transcript(handle, floor, nil, 0))
+            return
+        }
+        var joined = Array(languages.joined(separator: ",").utf8)
+        try joined.withUnsafeMutableBufferPointer { buffer in
+            try checked(goss_session_safety_require_transcript(handle, floor, buffer.baseAddress, buffer.count))
+        }
+    }
+
+    /// Feeds what a recogniser heard. Below the floor nothing is read at all,
+    /// because acting on a misheard sentence is worse than not hearing it, and
+    /// what is read carries the recogniser's confidence in its score.
+    /// Returns false when the floor turned the transcript away.
+    func submitTranscript(_ said: String, confidence: Float, language: String = "", timestampUs: Int64 = 0) -> Bool {
+        var text = Array(said.utf8)
+        var tag = Array(language.utf8)
+        return text.withUnsafeMutableBufferPointer { body in
+            tag.withUnsafeMutableBufferPointer { name in
+                goss_session_safety_submit_transcript(handle, body.baseAddress, body.count, confidence, name.baseAddress, name.count, timestampUs) == GOSS_OK
+            }
+        }
+    }
+
     /// Reads text with no camera and feeds the run what a pattern can honestly
     /// say about it, every reading raw because a match is not a probability.
     func submitText(_ text: String, timestampUs: Int64 = 0) throws {

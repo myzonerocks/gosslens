@@ -1350,6 +1350,18 @@ object Gosslens {
 
     internal external fun nativeSafetySubmitText(session: Long, text: ByteBuffer, length: Int, timestampUs: Long): Int
 
+    internal external fun nativeSafetyRequireTranscript(session: Long, floor: Float, languages: ByteBuffer?, length: Int): Int
+
+    internal external fun nativeSafetySubmitTranscript(
+        session: Long,
+        said: ByteBuffer,
+        length: Int,
+        confidence: Float,
+        language: ByteBuffer,
+        languageLength: Int,
+        timestampUs: Long,
+    ): Int
+
     /** The normalised form of a text, so a caller feeding its own classifier
      * reads the same sentence the engine would. */
     fun normaliseText(text: String): String? {
@@ -4630,6 +4642,37 @@ class GossSession private constructor(
         for (r in references) buffer.putLong(r.hash).putInt(r.id).putInt(0)
         buffer.rewind()
         return Gosslens.nativeSafetyReferences(handle, buffer, references.size, threshold) == 0
+    }
+
+    /** Declares what a transcript must clear before anything is read from it:
+     * the recogniser's confidence, and the languages this deployment has
+     * measured itself against. An empty list takes any tag, which is honest
+     * and is not the same as having measured one. */
+    fun requireTranscript(floor: Float = 0.9f, languages: List<String> = emptyList()): Boolean {
+        if (languages.isEmpty()) {
+            return Gosslens.nativeSafetyRequireTranscript(handle, floor, null, 0) == 0
+        }
+        val bytes = languages.joinToString(",").toByteArray()
+        val buffer = ByteBuffer.allocateDirect(bytes.size).order(ByteOrder.nativeOrder())
+        buffer.put(bytes)
+        buffer.rewind()
+        return Gosslens.nativeSafetyRequireTranscript(handle, floor, buffer, bytes.size) == 0
+    }
+
+    /** Feeds what a recogniser heard. Below the floor nothing is read at all,
+     * because acting on a misheard sentence is worse than not hearing it, and
+     * what is read carries the recogniser's confidence in its score. False
+     * when the floor turned the transcript away. */
+    fun submitTranscript(said: String, confidence: Float, language: String = "", timestampUs: Long = 0): Boolean {
+        val body = said.toByteArray()
+        val tag = language.toByteArray()
+        val bodyBuffer = ByteBuffer.allocateDirect(maxOf(body.size, 1)).order(ByteOrder.nativeOrder())
+        bodyBuffer.put(body)
+        bodyBuffer.rewind()
+        val tagBuffer = ByteBuffer.allocateDirect(maxOf(tag.size, 1)).order(ByteOrder.nativeOrder())
+        tagBuffer.put(tag)
+        tagBuffer.rewind()
+        return Gosslens.nativeSafetySubmitTranscript(handle, bodyBuffer, body.size, confidence, tagBuffer, tag.size, timestampUs) == 0
     }
 
     /** Reads text with no camera and feeds the run what a pattern can honestly

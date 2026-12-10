@@ -33,7 +33,7 @@ extern "C" {
 #endif
 
 #define GOSS_ABI_MAJOR 0u
-#define GOSS_ABI_MINOR 491u
+#define GOSS_ABI_MINOR 493u
 #define GOSS_ABI_VERSION ((GOSS_ABI_MAJOR << 16) | GOSS_ABI_MINOR)
 
 /* Any-thread. Compare the high 16 bits against GOSS_ABI_MAJOR. */
@@ -1511,6 +1511,19 @@ typedef struct goss_safety_reference {
     uint32_t id;
     uint32_t reserved;
 } goss_safety_reference;
+
+/* Declares what a transcript must clear before the engine reads anything from
+ * it: the recogniser's own confidence, and a comma-separated list of the
+ * languages this deployment has measured itself against. A null or empty list
+ * takes any tag, which is honest and is not the same as having measured one.
+ * A floor of exactly one admits only a recogniser claiming certainty. */
+goss_status goss_session_safety_require_transcript(goss_session *session, float floor, const uint8_t *languages, size_t languages_len);
+
+/* Feeds what a recogniser heard, how sure it was and which language it was.
+ * Below the floor nothing is read, because acting on a misheard sentence is
+ * worse than not hearing it, and what is read carries the confidence in its
+ * score. Answers again for a refusal, so it is not read as silence. */
+goss_status goss_session_safety_submit_transcript(goss_session *session, const uint8_t *said, size_t len, float confidence, const uint8_t *language, size_t language_len, int64_t timestamp_us);
 
 /* Reads text with no camera and feeds the run what a pattern can honestly say
  * about it: the shape of a scam, a way to reach a person, something that looks
