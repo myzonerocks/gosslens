@@ -5,6 +5,10 @@ import Foundation
 /// own uncertainty, aggregated over time into whether a category is present.
 /// The engine measures and names what measured it; what any of it means, and
 /// what to do about it, is the consumer's.
+/// A watched place and what changed there since its reference was taken.
+public typealias GossSitePlace = goss_site_place
+public typealias GossSiteChange = goss_site_change
+
 public typealias GossSafetyConfig = goss_safety_config
 public typealias GossSafetyObservation = goss_safety_observation
 public typealias GossSafetyVerdict = goss_safety_verdict
@@ -233,6 +237,32 @@ public extension Gosslens {
         var out: UInt64 = 0
         guard goss_safety_hash_picture(luma, width, height, stride, &out) == GOSS_OK else { return nil }
         return out
+    }
+
+    /// Any-thread. Stores this frame as the reference for a place, as bytes the
+    /// host keeps so a comparison spans sessions and devices. Nil for a frame
+    /// with too little structure to hash.
+    static func captureSite(_ place: GossSitePlace, luma: UnsafePointer<UInt8>, width: UInt32, height: UInt32, stride: UInt32, capturedUs: Int64) -> Data? {
+        var value = place
+        var out = [UInt8](repeating: 0, count: Int(goss_site_reference_bytes()))
+        var wrote = 0
+        let ok = out.withUnsafeMutableBufferPointer { buffer in
+            goss_site_capture(&value, luma, width, height, stride, capturedUs, buffer.baseAddress, buffer.count, &wrote) == GOSS_OK
+        }
+        guard ok else { return nil }
+        return Data(out.prefix(wrote))
+    }
+
+    /// Any-thread. Reads this frame against a stored site reference. Nil when
+    /// the stored bytes are not one this engine wrote; a frame refused for its
+    /// place, bearing or view comes back with comparable zero and a reason.
+    static func compareSite(_ reference: Data, place: GossSitePlace, luma: UnsafePointer<UInt8>, width: UInt32, height: UInt32, stride: UInt32, nowUs: Int64) -> GossSiteChange? {
+        var value = place
+        var out = GossSiteChange()
+        let ok = reference.withUnsafeBytes { raw in
+            goss_site_compare(raw.bindMemory(to: UInt8.self).baseAddress, reference.count, &value, luma, width, height, stride, nowUs, &out) == GOSS_OK
+        }
+        return ok ? out : nil
     }
 }
 

@@ -797,6 +797,8 @@ export const GOSS_SAFETY_OBSERVATION_BYTES = 56;
 export const GOSS_SAFETY_VERDICT_BYTES = 56;
 export const GOSS_MONO_MAPPING_BYTES = 20;
 export const GOSS_MONO_READING_BYTES = 48;
+export const GOSS_SITE_PLACE_BYTES = 32;
+export const GOSS_SITE_CHANGE_BYTES = 48;
 export const GOSS_SAFETY_VISUAL = 0;
 export const GOSS_SAFETY_AUDIO = 1;
 export const GOSS_SAFETY_TEXT = 2;
@@ -937,6 +939,36 @@ export interface GossMonoReading {
   coldY: number;
   calibrated: number;
   frames: number;
+}
+
+/**
+ * Where a site reference was taken and how far a later frame may stray and
+ * still be read against it. A radius or tolerance of zero declares no limit.
+ */
+export interface GossSitePlace {
+  lat: number;
+  lon: number;
+  radiusM: number;
+  bearingDeg: number;
+  bearingToleranceDeg: number;
+}
+
+/**
+ * What changed at a site since its reference was taken. comparable is 0 when
+ * the frame was refused and the readings are then unset; refusal says why.
+ */
+export interface GossSiteChange {
+  elapsedUs: bigint;
+  amount: number;
+  worstAmount: number;
+  resemblance: number;
+  changedTiles: number;
+  comparable: number;
+  refusal: number;
+  worstX: number;
+  worstY: number;
+  worstW: number;
+  worstH: number;
 }
 
 export interface GossSafetyVerdict {
@@ -4980,6 +5012,92 @@ export class GossSession {
   /// The perceptual hash of one picture's luma plane, the same function the
   /// engine matches with. Null for a picture with too little structure to tell
   /// from any other blank one.
+  /** Bytes a stored site reference takes, read from the engine. */
+  siteReferenceBytes(): number {
+    return this.mod.ccall("goss_site_reference_bytes", "number", [], []) as number;
+  }
+
+  private writeSitePlace(place: GossSitePlace): number {
+    const ptr = this.allocScratch(GOSS_SITE_PLACE_BYTES);
+    const v = new DataView(this.mod.HEAPU8.buffer, ptr, GOSS_SITE_PLACE_BYTES);
+    v.setFloat64(0, place.lat, true);
+    v.setFloat64(8, place.lon, true);
+    v.setFloat32(16, place.radiusM, true);
+    v.setFloat32(20, place.bearingDeg, true);
+    v.setFloat32(24, place.bearingToleranceDeg, true);
+    v.setUint32(28, 0, true);
+    return ptr;
+  }
+
+  /**
+   * Stores this frame as the reference for a place, as bytes the host keeps so
+   * a comparison spans sessions and devices. Null for a frame with too little
+   * structure to hash.
+   */
+  captureSite(place: GossSitePlace, luma: Uint8Array, width: number, height: number, stride: number, capturedUs: bigint): Uint8Array | null {
+    const capacity = this.siteReferenceBytes();
+    const placePtr = this.writeSitePlace(place);
+    const lumaPtr = this.allocScratch(luma.length);
+    const outPtr = this.allocScratch(capacity);
+    const wrotePtr = this.allocScratch(4);
+    this.mod.HEAPU8.set(luma, lumaPtr);
+    const status = this.mod.ccall(
+      "goss_site_capture",
+      "number",
+      ["number", "number", "number", "number", "number", "bigint", "number", "number", "number"],
+      [placePtr, lumaPtr, width, height, stride, capturedUs, outPtr, capacity, wrotePtr],
+    ) as number;
+    const wrote = new DataView(this.mod.HEAPU8.buffer, wrotePtr, 4).getUint32(0, true);
+    const out = status === 0 ? this.mod.HEAPU8.slice(outPtr, outPtr + wrote) : null;
+    this.freeScratch(placePtr, GOSS_SITE_PLACE_BYTES);
+    this.freeScratch(lumaPtr, luma.length);
+    this.freeScratch(outPtr, capacity);
+    this.freeScratch(wrotePtr, 4);
+    return out;
+  }
+
+  /**
+   * Reads this frame against a stored site reference. Null when the bytes are
+   * not one this engine wrote; a frame refused for its place, bearing or view
+   * comes back with comparable 0 and a reason.
+   */
+  compareSite(reference: Uint8Array, place: GossSitePlace, luma: Uint8Array, width: number, height: number, stride: number, nowUs: bigint): GossSiteChange | null {
+    const refPtr = this.allocScratch(reference.length);
+    const placePtr = this.writeSitePlace(place);
+    const lumaPtr = this.allocScratch(luma.length);
+    const outPtr = this.allocScratch(GOSS_SITE_CHANGE_BYTES);
+    this.mod.HEAPU8.set(reference, refPtr);
+    this.mod.HEAPU8.set(luma, lumaPtr);
+    const status = this.mod.ccall(
+      "goss_site_compare",
+      "number",
+      ["number", "number", "number", "number", "number", "number", "number", "bigint", "number"],
+      [refPtr, reference.length, placePtr, lumaPtr, width, height, stride, nowUs, outPtr],
+    ) as number;
+    let out: GossSiteChange | null = null;
+    if (status === 0) {
+      const v = new DataView(this.mod.HEAPU8.buffer, outPtr, GOSS_SITE_CHANGE_BYTES);
+      out = {
+        elapsedUs: v.getBigInt64(0, true),
+        amount: v.getFloat32(8, true),
+        worstAmount: v.getFloat32(12, true),
+        resemblance: v.getFloat32(16, true),
+        changedTiles: v.getUint32(20, true),
+        comparable: v.getUint32(24, true),
+        refusal: v.getUint32(28, true),
+        worstX: v.getFloat32(32, true),
+        worstY: v.getFloat32(36, true),
+        worstW: v.getFloat32(40, true),
+        worstH: v.getFloat32(44, true),
+      };
+    }
+    this.freeScratch(refPtr, reference.length);
+    this.freeScratch(placePtr, GOSS_SITE_PLACE_BYTES);
+    this.freeScratch(lumaPtr, luma.length);
+    this.freeScratch(outPtr, GOSS_SITE_CHANGE_BYTES);
+    return out;
+  }
+
   hashPicture(luma: Uint8Array, width: number, height: number, stride: number): bigint | null {
     const ptr = this.allocScratch(luma.length);
     const outPtr = this.allocScratch(8);

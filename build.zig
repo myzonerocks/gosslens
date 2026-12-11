@@ -2681,7 +2681,14 @@ fn compositeLayoutModule(b: *std.Build, target: std.Build.ResolvedTarget, optimi
 }
 
 fn geoModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) *std.Build.Module {
-    return b.createModule(.{ .root_source_file = b.path("core/geo/geo.zig"), .target = target, .optimize = optimize });
+    const key = b.fmt("goss-geo-{s}-{s}", .{ target.result.zigTriple(b.allocator) catch "t", @tagName(optimize) });
+    if (b.modules.get(key)) |existing| return existing;
+    // A site reference reads the same sampled grid and perceptual hash the
+    // content rail makes, so the place module reaches it as a named import
+    // rather than carrying a second copy of the arithmetic.
+    const module = b.addModule(key, .{ .root_source_file = b.path("core/geo/geo.zig"), .target = target, .optimize = optimize });
+    module.addImport("safety", safetyModule(b, target, optimize));
+    return module;
 }
 
 fn worldMeshModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) *std.Build.Module {

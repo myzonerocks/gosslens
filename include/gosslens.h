@@ -33,7 +33,7 @@ extern "C" {
 #endif
 
 #define GOSS_ABI_MAJOR 0u
-#define GOSS_ABI_MINOR 516u
+#define GOSS_ABI_MINOR 536u
 #define GOSS_ABI_VERSION ((GOSS_ABI_MAJOR << 16) | GOSS_ABI_MINOR)
 
 /* Any-thread. Compare the high 16 bits against GOSS_ABI_MAJOR. */
@@ -1600,6 +1600,61 @@ uint32_t goss_safety_audio_window(void);
  * none. */
 goss_status goss_safety_hash_picture(const uint8_t *luma, uint32_t width, uint32_t height, uint32_t stride, uint64_t *out_hash);
 
+/* Where a site reference was taken and how far a later frame may stray and
+ * still be read against it. A radius or tolerance of zero declares no limit on
+ * that axis. Layout: 32 bytes, static-asserted below. */
+typedef struct goss_site_place {
+    double lat;
+    double lon;
+    float radius_m;
+    float bearing_deg;
+    float bearing_tolerance_deg;
+    uint32_t reserved; /* zero */
+} goss_site_place;
+
+/* Why a site comparison was refused. Two pictures of the same coordinates
+ * facing different ways are a different view, not a change. */
+typedef enum goss_site_refusal {
+    GOSS_SITE_ACCEPTED = 0,
+    GOSS_SITE_NOT_THIS_PLACE = 1,
+    GOSS_SITE_NOT_THIS_BEARING = 2,
+    GOSS_SITE_DIFFERENT_VIEW = 3,
+    GOSS_SITE_UNREADABLE = 4,
+} goss_site_refusal;
+
+/* What changed at a site since its reference was taken. `comparable` is zero
+ * when the frame was refused and the readings are then unset, because a zero
+ * difference and a refused comparison are not the same answer; `refusal` says
+ * which. The worst rectangle is normalised. Layout: 48 bytes. */
+typedef struct goss_site_change {
+    int64_t elapsed_us;
+    float amount;
+    float worst_amount;
+    float resemblance;
+    uint32_t changed_tiles;
+    uint32_t comparable;
+    uint32_t refusal; /* goss_site_refusal */
+    float worst_x;
+    float worst_y;
+    float worst_w;
+    float worst_h;
+} goss_site_change;
+
+/* How many bytes a stored site reference takes, so a caller sizes its buffer
+ * from the engine rather than from a number typed into its own source. */
+uint32_t goss_site_reference_bytes(void);
+
+/* Any-thread. Stores this frame as the reference for a place: the sampled grid,
+ * the perceptual hash, and where and when it was taken, as bytes the host keeps
+ * so a comparison spans sessions and devices. GOSS_AGAIN with the size when the
+ * buffer is short; GOSS_UNSUPPORTED for a frame with too little structure to
+ * hash, since a blank reference would later read as matching anything. */
+goss_status goss_site_capture(const goss_site_place *place, const uint8_t *luma, uint32_t width, uint32_t height, uint32_t stride, int64_t captured_us, uint8_t *out, size_t capacity, size_t *out_len);
+
+/* Any-thread. Reads this frame against a stored reference of the same site. A
+ * reference this engine did not write is refused rather than read as a picture. */
+goss_status goss_site_compare(const uint8_t *reference, size_t reference_len, const goss_site_place *place, const uint8_t *luma, uint32_t width, uint32_t height, uint32_t stride, int64_t now_us, goss_site_change *out_change);
+
 /* How many references one run may hold, read rather than assumed. */
 uint32_t goss_safety_max_references(void);
 
@@ -2956,6 +3011,8 @@ _Static_assert(offsetof(goss_beat_grid, beat_count) == 32, "goss_beat_grid layou
 _Static_assert(offsetof(goss_lens_signals, blendshapes) == 24, "goss_lens_signals layout is frozen");
 _Static_assert(sizeof(goss_mono_mapping) == 20, "goss_mono_mapping layout is frozen");
 _Static_assert(sizeof(goss_mono_reading) == 48, "goss_mono_reading layout is frozen");
+_Static_assert(sizeof(goss_site_place) == 32, "goss_site_place layout is frozen");
+_Static_assert(sizeof(goss_site_change) == 48, "goss_site_change layout is frozen");
 #endif
 
 #ifdef __cplusplus

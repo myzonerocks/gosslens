@@ -21,6 +21,16 @@ A release moves that section under its tag with the date, and the release notes 
   count, and says which of the two it is answering. A temperature derived from counts alone
   would read as a measured one, and the same rule the content work follows applies here: the
   engine reports what it measured and names what measured it.
+- A place can be watched over time. One frame stores as the reference for a site, as bytes the
+  host keeps, and a later frame of the same place reads against it: how much changed, which part
+  changed most, and how long since the reference was taken. The comparison spans sessions and
+  devices rather than the two consecutive frames a temporal reading sees, which is what a
+  shoreline, a structure or a field actually needs.
+- A site comparison refuses more than it answers, by design. A frame taken outside the declared
+  radius, outside the declared bearing tolerance, or of plainly another view reports which of
+  those it was and leaves the readings unset. Two pictures of the same coordinates facing
+  different ways are a different view, not a change, and reporting a difference there would be
+  an invention.
 
 - The engine has a head of its own, fitted over permissively licensed data for the categories no
   published checkpoint covers, published and pinned by url and digest. A fifth of the set was
