@@ -5,6 +5,12 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- Publishing the Kotlin artifact no longer resolves a lint plugin. It could not read the sources
+  beside the kotlin plugin the Android plugin registers, so it only ever checked the build
+  scripts, and resolving it is a configuration step: when the plugin portal would not serve the
+  pinned version, a release's publish to Maven Central failed on a linter it was not running.
+  The sources are still read by the pinned command-line ktlint, by digest.
+
 - The server library ships as a release build with its debug tables left out, the way every
   other library that leaves the checkout already did. It was being built in debug and stripped
   afterwards, which is where most of its size came from, and the strip could not work at all on
