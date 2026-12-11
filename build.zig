@@ -5046,9 +5046,17 @@ fn foldArchives(b: *std.Build, lib: *std.Build.Step.Compile) std.Build.LazyPath 
     return out;
 }
 
+/// Links a vendored library and, for anything but a debug build, drops its
+/// debug tables. Each builder returns a fresh compile, so this touches only
+/// the instance this module links rather than a module shared with the tests.
+fn linkStripped(module: *std.Build.Module, lib: *std.Build.Step.Compile, optimize: std.builtin.OptimizeMode) void {
+    if (optimize != .debug) lib.root_module.strip = true;
+    module.linkLibrary(lib);
+}
+
 fn addHostInferenceLibs(b: *std.Build, module: *std.Build.Module, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, flatc: *std.Build.Step.Compile) void {
     if (target.result.os.tag == .macos) {
-        module.linkLibrary(buildGpupixelLib(b, target, optimize, null));
+        linkStripped(module, buildGpupixelLib(b, target, optimize, null), optimize);
         module.linkFramework("AppKit", .{});
         module.linkFramework("OpenGL", .{});
         module.linkFramework("CoreVideo", .{});
@@ -5060,15 +5068,15 @@ fn addHostInferenceLibs(b: *std.Build, module: *std.Build.Module, target: std.Bu
             .flags = &.{ "-std=c99", "-fno-sanitize=undefined", "-w" },
         });
     }
-    module.linkLibrary(buildTfliteLib(b, target, optimize, flatc, null, null));
-    module.linkLibrary(buildXnnpackLib(b, target, optimize, null, null));
-    module.linkLibrary(buildAbseilLib(b, target, optimize, null));
-    module.linkLibrary(buildRuyLib(b, target, optimize, null));
-    module.linkLibrary(buildFarmhashLib(b, target, optimize, null));
-    module.linkLibrary(buildFlatbuffersLib(b, target, optimize, null));
-    module.linkLibrary(buildFft2dLib(b, target, optimize, null));
-    module.linkLibrary(buildCpuinfoLib(b, target, optimize, null));
-    module.linkLibrary(buildPthreadpoolLib(b, target, optimize, null));
+    linkStripped(module, buildTfliteLib(b, target, optimize, flatc, null, null), optimize);
+    linkStripped(module, buildXnnpackLib(b, target, optimize, null, null), optimize);
+    linkStripped(module, buildAbseilLib(b, target, optimize, null), optimize);
+    linkStripped(module, buildRuyLib(b, target, optimize, null), optimize);
+    linkStripped(module, buildFarmhashLib(b, target, optimize, null), optimize);
+    linkStripped(module, buildFlatbuffersLib(b, target, optimize, null), optimize);
+    linkStripped(module, buildFft2dLib(b, target, optimize, null), optimize);
+    linkStripped(module, buildCpuinfoLib(b, target, optimize, null), optimize);
+    linkStripped(module, buildPthreadpoolLib(b, target, optimize, null), optimize);
     // The image loader implementation arrives inside the beauty archive; the
     // binary only includes the declarations.
     module.addIncludePath(b.path(".vendor/gpupixel/third_party/stb/include/stb"));
