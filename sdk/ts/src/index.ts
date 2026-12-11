@@ -939,6 +939,9 @@ export interface GossMonoReading {
   coldY: number;
   calibrated: number;
   frames: number;
+}
+
+/**
  * Where a site reference was taken and how far a later frame may stray and
  * still be read against it. A radius or tolerance of zero declares no limit.
  */

@@ -54,6 +54,9 @@ data class GossMonoReading(
     val coldY: Float = 0f,
     val calibrated: Boolean = false,
     val frames: Int = 0,
+)
+
+/**
  * Where a site reference was taken and how far a later frame may stray and
  * still be read against it. A radius or tolerance of zero declares no limit.
  */
@@ -2792,6 +2795,7 @@ object Gosslens {
 
     /** Bytes one goss_mono_reading takes, for the buffer monoReading fills. */
     const val MONO_READING_BYTES = 48
+
     /** Bytes the site structs take, for the buffers the site calls fill. */
     const val SITE_PLACE_BYTES = 32
     const val SITE_CHANGE_BYTES = 48

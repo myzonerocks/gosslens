@@ -141,11 +141,10 @@ pub fn bearingGap(a: f32, b: f32) f32 {
     return diff;
 }
 
-/// Whether a frame taken here, now, may be read against this reference, on the
-/// caller's declared place and bearing alone. Whether the two frames show the
-/// same thing is decided from the grid, in `compare`, because a 64-bit hash
-/// moves as far for a local change as for a different scene and so cannot
-/// tell the two apart.
+/// Whether a frame may be read against this reference, on the caller's declared
+/// place and bearing alone. Whether the two show the same thing is decided from
+/// the grid, in `compare`: a 64-bit hash moves as far for a local change as for
+/// a different scene, so it cannot tell those apart.
 pub fn admits(ref: *const Reference, place: Place) Refusal {
     if (ref.place.radius_m > 0) {
         const far = geo.distanceMeters(ref.place.lat, ref.place.lon, place.lat, place.lon);

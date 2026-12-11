@@ -1,4 +1,4 @@
-abi 0.516
+abi 0.536
 type abi.FrameDesc size=32 align=8
   field width offset=0 size=4
   field height offset=4 size=4
@@ -553,6 +553,25 @@ type abi.MonoReading size=48 align=4
   field cold_y offset=36 size=4
   field calibrated offset=40 size=4
   field frames offset=44 size=4
+type abi.SitePlace size=32 align=8
+  field lat offset=0 size=8
+  field lon offset=8 size=8
+  field radius_m offset=16 size=4
+  field bearing_deg offset=20 size=4
+  field bearing_tolerance_deg offset=24 size=4
+  field reserved offset=28 size=4
+type abi.SiteChange size=48 align=8
+  field elapsed_us offset=0 size=8
+  field amount offset=8 size=4
+  field worst_amount offset=12 size=4
+  field resemblance offset=16 size=4
+  field changed_tiles offset=20 size=4
+  field comparable offset=24 size=4
+  field refusal offset=28 size=4
+  field worst_x offset=32 size=4
+  field worst_y offset=36 size=4
+  field worst_w offset=40 size=4
+  field worst_h offset=44 size=4
 fn uint32_t goss_abi_version(void)
 fn goss_status goss_abi_check(uint32_t caller_version)
 fn goss_status goss_lens_capabilities_missing(const uint8_t *manifest_json, size_t manifest_len, uint64_t *out_missing)
@@ -865,6 +884,9 @@ fn goss_status goss_safety_normalise_text(const uint8_t *text, size_t len, uint8
 fn goss_status goss_safety_hash_audio(const float *samples, size_t frame_count, uint64_t *out_hash)
 fn uint32_t goss_safety_audio_window(void)
 fn goss_status goss_safety_hash_picture(const uint8_t *luma, uint32_t width, uint32_t height, uint32_t stride, uint64_t *out_hash)
+fn uint32_t goss_site_reference_bytes(void)
+fn goss_status goss_site_capture(const goss_site_place *place, const uint8_t *luma, uint32_t width, uint32_t height, uint32_t stride, int64_t captured_us, uint8_t *out, size_t capacity, size_t *out_len)
+fn goss_status goss_site_compare(const uint8_t *reference, size_t reference_len, const goss_site_place *place, const uint8_t *luma, uint32_t width, uint32_t height, uint32_t stride, int64_t now_us, goss_site_change *out_change)
 fn uint32_t goss_safety_max_references(void)
 fn goss_status goss_session_safety_references(goss_session *session, const goss_safety_reference *references, uint32_t count, float threshold)
 fn uint32_t goss_safety_category_count(void)
