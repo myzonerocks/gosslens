@@ -236,6 +236,41 @@ const tools = [_]Tool{
         ,
     },
     .{
+        .name = "read_safety_taxonomy",
+        .description = "Every category the engine can report about content, with its number, the modality it is observed in, and whether it says what the content holds or how it is framed. A finding and its framing are different claims.",
+        .schema =
+        \\{"type":"object","properties":{}}
+        ,
+    },
+    .{
+        .name = "analyse_text",
+        .description = "Reads text and reports what a pattern can honestly say about it: the shape of a scam, a way to reach a person, something that looks like a secret. The text is folded first, because obfuscated text is how a filter is walked past. Every reading is raw.",
+        .schema =
+        \\{"type":"object","properties":{"text":{"type":"string"}},"required":["text"]}
+        ,
+    },
+    .{
+        .name = "normalise_text",
+        .description = "The folded form of a text, so a caller reading it judges the same sentence the engine would rather than the one somebody obfuscated.",
+        .schema =
+        \\{"type":"object","properties":{"text":{"type":"string"}},"required":["text"]}
+        ,
+    },
+    .{
+        .name = "read_safety_findings",
+        .description = "What the open content-analysis run holds now: each category it has seen, whether it is present, the mean and peak of its readings, when it began and was last seen, and whether the number is calibrated or raw.",
+        .schema =
+        \\{"type":"object","properties":{}}
+        ,
+    },
+    .{
+        .name = "read_safety_calibration",
+        .description = "Whether a reading of a category may call itself calibrated, and the measurement behind the answer. Nothing is calibrated in this build, so a caller that treats a raw number as a probability is doing so against what the engine says.",
+        .schema =
+        \\{"type":"object","properties":{"category":{"type":"integer"},"language":{"type":"string"}},"required":["category"]}
+        ,
+    },
+    .{
         .name = "begin_assurance",
         .description = "Start an age-assurance run over the tracked face: thresholds in years, challenges in order (blink, turn_left, turn_right, smile, nod), and the pinned age and liveness models attached when with_model is true. strict requires the passive model's own readings before liveness can pass. Turn the face tracker on first; read_assurance says what to prompt for.",
         .schema =

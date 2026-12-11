@@ -97,6 +97,16 @@ const requests = [_][]const u8{
     ,
     \\{"jsonrpc":"2.0","id":41,"method":"tools/call","params":{"name":"end_assurance","arguments":{}}}
     ,
+    \\{"jsonrpc":"2.0","id":42,"method":"tools/call","params":{"name":"read_safety_taxonomy","arguments":{}}}
+    ,
+    \\{"jsonrpc":"2.0","id":43,"method":"tools/call","params":{"name":"normalise_text","arguments":{"text":"FR33 M0N3Y"}}}
+    ,
+    \\{"jsonrpc":"2.0","id":44,"method":"tools/call","params":{"name":"analyse_text","arguments":{"text":"URGENT: verify your account, send bank details to thief@example.com"}}}
+    ,
+    \\{"jsonrpc":"2.0","id":45,"method":"tools/call","params":{"name":"read_safety_findings","arguments":{}}}
+    ,
+    \\{"jsonrpc":"2.0","id":46,"method":"tools/call","params":{"name":"read_safety_calibration","arguments":{"category":1}}}
+    ,
 };
 
 var failures: usize = 0;
@@ -261,6 +271,13 @@ pub fn main(init: std.process.Init) !u8 {
     check(std.mem.indexOf(u8, text, "\\\"final\\\":false") != null, "read_assurance says a run still gathering is not final, so no decision rests on it");
     check(std.mem.indexOf(u8, text, "\\\"age_model\\\":\\\"") != null, "read_assurance names the models that produced what it reports");
     check(std.mem.indexOf(u8, text, "assurance ended") != null, "end_assurance frees the run");
+    check(std.mem.indexOf(u8, text, "hazard.fire") != null, "read_safety_taxonomy names the categories the engine can report");
+    check(std.mem.indexOf(u8, text, "\\\"sense\\\":\\\"context\\\"") != null, "the taxonomy separates a finding from the framing it sits in");
+    check(std.mem.indexOf(u8, text, "free money") != null, "normalise_text folds obfuscated text to the sentence it was hiding");
+    check(std.mem.indexOf(u8, text, "speech.scam") != null, "analyse_text reports the shape of a scam from text alone, with no camera");
+    check(std.mem.indexOf(u8, text, "privacy.contact") != null, "analyse_text reports a way to reach a person");
+    check(std.mem.indexOf(u8, text, "\\\"calibration\\\":\\\"raw\\\"") != null, "every finding an agent reads says raw rather than letting it assume a probability");
+    check(std.mem.indexOf(u8, text, "\\\"calibrated\\\":false") != null, "read_safety_calibration tells an agent plainly that no measurement exists");
     check(std.mem.indexOf(u8, text, "that clip would not open") != null, "open_clip refuses a path that is not a clip, and says which way");
     check(std.mem.indexOf(u8, text, "is declared and not wired") == null, "no declared tool is left unwired");
 

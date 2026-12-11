@@ -5,6 +5,226 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- The engine has a head of its own, fitted over permissively licensed data for the categories no
+  published checkpoint covers, published and pinned by url and digest. A fifth of the set was
+  held back and never trained on, and that is what made the result honest: the loss fell cleanly
+  the whole way and said nothing about which categories worked, while four of the twelve found
+  nothing at all on pictures they had never seen. The binding maps the eight that found
+  something and leaves those four unmapped, because a category that never fires is worse than
+  one declared absent: a consumer reads a covered category as one the engine can see.
+- The positives floor turned out to be the wrong instrument and is no longer the test. It was
+  set at a hundred; all four failures were above it, and a category with a thousand positives
+  still reached only a third. Count does not predict whether a category learns, so the
+  held-back measurement decides what gets mapped.
+- The prompted rail has weights. The image side of an MIT-licensed image-text model is published
+  and pinned alongside the sentence table built from the engine's own declaration, so the
+  categories no permissively licensed classifier covers are answered rather than left out, and a
+  device runs the tower and a dot product while shipping no tokenizer. The table records the row
+  count of the set it was built from and the engine refuses one built from a different set.
+  Every prompted reading is raw.
+- The step that prints the declared prompt set is wired into the build, which is how the table
+  and the engine are held to the same sentences rather than one drifting from the other.
+- One capability is calibrated, which is the first time anything in this engine has been.
+  Fire was scored over a thousand annotated pictures carrying 71 fire positives: at the
+  threshold the row records it finds nineteen of every twenty fires and calls one picture in
+  eighteen a fire that is not, and the whole curve is in docs/VALIDATION.md so a consumer picks
+  the threshold its own use can afford rather than inheriting ours. The row carries the corpus
+  digest, so the claim names the data it rests on, and it says what it measured rather than
+  what it proves: 71 positives is above the floor and still a small number, so the interval
+  around every rate is wide.
+- The same measurement found a dead output. The fire net's third output, the one its config
+  names for smoke, reads four ten-thousandths on smoke positives while its fire output reads
+  more than half on those same pictures: it reports smoke as fire and never uses that output.
+  Nothing maps it now, because a mapping there would declare a category that can never fire
+  while real smoke arrived under a different one.
+- Text findings now include an identity document and a card number, both found by patterns that
+  cannot be stumbled into. A card number is read off the checksum every payment card prints on
+  itself, so sixteen digits is a coincidence and sixteen digits satisfying that checksum is not;
+  a travel document is read off its machine-readable band, a long run of capitals padded with
+  angle brackets that looks like nothing else anybody writes. The word list for a document needs
+  two of its words together, because one is ordinary prose and a sentence can mention a date of
+  birth without being a passport. These report through the same text rail with no camera and no
+  model, and like every other pattern they are raw.
+- The classifiers the engine recommends are published as release assets of this repository,
+  converted to ONNX from their permissively licensed weights, and pinned by url and digest so a
+  build fails if the bytes at that url ever change. Explicit imagery, fire and smoke, synthetic
+  and manipulated imagery, and self-harm imagery each have weights behind the binding the engine
+  was already handing out, and each label order was read from the model's own config rather than
+  inferred from its name. Nothing about any of them is calibrated: every reading is raw until a
+  corpus measures it.
+- The engine no longer recommends a binding for graphic violence, and the reason is a
+  measurement rather than a preference. The candidate net names its outputs LABEL_0 and LABEL_1,
+  nothing anywhere says which is which, and its own example reads those same names back, so a
+  mapping would have rested on a guess that reports the opposite of the truth when wrong and
+  never says so. Scored over a thousand annotated pictures it answered about two thirds on one
+  output whatever it was shown, and that output was slightly higher on weapon-bearing scenes,
+  which is the wrong sign for the mapping its name suggests. The category stays reachable for a
+  host's own weights; what the engine will not do is recommend a binding it cannot justify.
+- The training-set recipe fetches from the dataset's own mirror. The annotation index points at
+  photo-sharing links and most of those have rotted: a validation pass got 89 images of 1001,
+  and the mirror answers for all of them under the same licence. The attribution still records
+  the photographer and the original link, because the licence is theirs rather than the host's.
+- Change is reported with the region it happened in, not only as a whole-frame number, because
+  a consumer inspecting a structure or a shoreline needs to know which part moved. The tiles
+  come off the grid the exposure reading already produces, so localising costs nothing the
+  frame was not paying. Most of the frame moving is the camera and reports no region, since
+  pointing at a region when everything moved points at nothing, and a new report says how many
+  tiles moved out of the total so a host can tell the two apart. The reported score saturates
+  at the point the whole-frame one does, so ordering compares the unsaturated difference: once
+  two tiles both saturate, the score can no longer say which moved more.
+- A translated transcript carries two guesses and they compound, so the confidence acted on is
+  their product. Two nine-tenths steps make an eight-tenths sentence, which a floor of nine
+  tenths turns away, and that is the point: a translated sentence has been through two chances
+  to be wrong and reporting either half alone is the dishonesty the calibration field exists to
+  prevent. The engine does the multiplication so a host reads the product rather than
+  multiplying it itself and perhaps not. The language that matters is the one translated into,
+  so a deployment measured against English reads an English translation of speech it would
+  refuse in the original, which is the correct way round.
+- The agent rail reaches the content work rather than only naming its categories. An agent can
+  fold a text, read what a pattern says about one with no camera involved, read what the open
+  run holds, and ask whether a reading may call itself calibrated. That last one matters most:
+  an agent is the consumer most likely to treat a number as a probability, so every finding it
+  reads says raw and the calibration answer says plainly that no measurement exists. Declaring
+  the taxonomy while withholding the capability behind it was the deferral shape the closing
+  sweep is for, and the proof drives each new tool rather than trusting that it answers.
+- Nothing may call itself calibrated without a measurement, and that is now enforced rather
+  than documented. The engine carries the list of measurements and holds every claim to it; the
+  list is empty, because no corpus has been run, so every reading this engine produces is raw
+  and says so. A binding that labels its own guess a probability is refused at attach, which
+  means a host cannot make that claim even by accident, and a new op answers what measurement a
+  claim rests on and answers that none exists for every category today. A row is a category, a
+  language, the digest of the corpus, the threshold, and both halves of the result: positives
+  found and negatives called positive, because one of those alone can be made to look like
+  anything.
+- A transcript is read as what it is, a guess with a number on it. A host declares the
+  confidence a recogniser must clear and the languages the deployment has measured itself
+  against; below the floor nothing is read at all, because acting on a misheard sentence is
+  worse than not hearing it, and a floor of exactly one admits only a recogniser claiming
+  certainty. What is read carries the confidence folded into its score, so the same wording
+  heard at nine tenths is a weaker finding than the same words typed, because one of them might
+  not have been said. Speech in an undeclared language is refused visibly, recording that the
+  recording carried speech this engine is not measured for rather than returning an empty
+  result that reads exactly like silence, and a refusal answers differently from success so a
+  caller never mistakes one for the other.
+- A clip classifier can be attached, because a still frame cannot carry an activity: a person
+  mid-fall and a person mid-jump are the same picture. It reads a run of frames rather than one
+  and reports onto the same categories, with the sound-event binding shape since a video net
+  publishes its classes the same scattered way. One cheap signal applies and one does not: a
+  frame nobody can read is still not worth an inference, but a scene holding still is no reason
+  to skip, since an activity is what changes over time and skipping on stillness would be
+  skipping on the signal. A new report says how much of the clip has arrived, because a clip
+  classifier says nothing until its window fills and waiting should not look like reading
+  nothing.
+- A sound-event net can be attached to a run, and its binding has a different shape from the
+  visual one for a reason: such a net publishes hundreds of classes and a host wants a handful
+  scattered across them, so a mapping names an output index per category rather than a
+  contiguous run, and a net narrower than the widest index a binding reads is refused before a
+  window is fed. Sound arrives on its own clock, so a window is submitted rather than taken
+  from the camera path. Where a net needs a softmax it is taken over the whole output vector
+  and not the mapped subset, because a distribution over part of a net's classes is not one.
+- The categories no permissively licensed classifier covers are answered by a question instead
+  of being left out. An image-text model scores a picture against sentences declared in the
+  repository, one set saying a category is present and one saying it is not, and the score is
+  the closest present sentence less the closest absent one. The sentences are embedded once at
+  export, so a device runs the image tower and a dot product and ships no tokenizer at all. A
+  table built from a different prompt set is refused rather than scored against the wrong
+  sentences, because a category answered by a question nobody asked is not a reading. Every
+  prompted score is raw and stays raw until a corpus measures it, and the prompted categories
+  are named through the ABI so a consumer does not have to know which came from a question.
+- Text reaches a run with no camera. It is normalised first, because obfuscated text is how a
+  filter is walked past: zero-width characters dropped, digits and symbols standing in for
+  letters restored, runs collapsed, so FR33 M0N3Y and free money arrive as one sentence, and the
+  same folding is available on its own for a host feeding its own classifier. Then the patterns
+  run, and a pattern reports what it matched and nothing more: a scam read as a shape rather
+  than a word, taking urgency and a way to pay and a reason to hurry together because no single
+  list decides it; a way to reach a person; and something that looks like a secret, found by its
+  shape because a long run mixing cases and digits is what a key looks like and a word never is.
+  Every reading is raw, since a match is not a probability until a corpus says what it is.
+- A run no longer pays for frames it cannot read. A net asked about a frame nobody can see
+  answers noise, and a net asked again about a scene that has not changed answers what it
+  already answered, so the cheap signals run first and decide whether the expensive one runs at
+  all. Scene change is the cheapest of them, measured from the same grid the exposure reading
+  comes from and reported so a consumer can localise an event to the moment it began rather
+  than to the frame a classifier happened to answer on. `goss_session_safety_skipped` reports
+  what was saved, split by reason, because a saving a host cannot read is one it has to trust.
+- An open run says whether the picture is worth reading at all, and it needs no model to do it.
+  Exposure, clipping, focus and how much the picture varies are arithmetic over the frame the
+  run already has, so a frame too dark, too blown, too soft or too flat to be content is
+  reported as unusable rather than handed to a classifier that would report noise with the same
+  confidence it reports a finding. The score is the worst reason rather than the sum, because a
+  frame ruined one way is not ruined twice over.
+- The engine hands out the binding for each classifier it recommends, not only the explicit one:
+  fire and smoke, graphic violence, synthetic and manipulated imagery, and self-harm imagery,
+  each being the preparation and label mapping that model's own config declares. A host walks
+  them by count rather than pinning a number that later changes under it, and the weights stay
+  the host's to fetch and licence, which is what makes a recommendation not a dependency.
+- A release publishes the SHA-256 of every asset beside them, so a consumer that pins an
+  artefact by digest rather than by tag reads the digest from the release instead of computing
+  it from whatever it happened to download.
+- Text and sound can be matched against references a host holds, the same way a picture can.
+  A text is hashed so that changing a few words moves a few bits rather than all of them, which
+  finds a copy and a lightly edited copy and does not find a paraphrase. A window of audio is
+  hashed by the shape of its spectrum rather than its volume, so a re-encode still matches; one
+  window is not a match, so a track is enrolled as a run of them. A text with almost no words
+  in it and a window of silence are refused rather than hashed, for the same reason a blank
+  picture is: a hash that everything matches is worse than no hash at all.
+- A region can be removed from a picture at the engine, so a host that has to hide something
+  hides it once instead of every host writing the same blur. A fill destroys the content, a
+  pixelate keeps the shape of what was there, and a blur keeps its colour and motion, none of
+  them reversible from the result; the strength scales to the region so one number reads the
+  same on a thumbnail and on a frame, and every pixel outside a region is left bit-identical.
+  A region nobody can read hides nothing, which is deliberately the opposite of what an unset
+  region means on an observation: there it is the whole picture, because a classifier that read
+  all of it said something about all of it, and carrying that default here would black out a
+  frame because a number arrived broken. What should be hidden is still the consumer's.
+- The server library's static archive carries every vendored archive's objects, so a host with
+  no loader set up links one file. It held only the engine's own objects before, which left a
+  fully static consumer with inference and physics symbols nothing could resolve and no way to
+  find the archives behind them. A library's sub-archives are folded too, one per instruction
+  set in the inference kernels, because collecting one level deep leaves a linker short of
+  exactly the kernels a device would pick. A gate links a consumer against the staged archive
+  and runs it, since a count of members cannot say whether a linker would be satisfied.
+- The taxonomy names drawn sexual content apart from photographic, appended at a free number
+  rather than renumbering, because a consumer reading a drawing as a photograph acts wrongly on
+  both. And the engine now hands out the binding for the explicit-imagery classifier it
+  recommends, `goss_safety_explicit_binding`: the input preparation and the category each of the
+  net's labels means, with the two non-sexual labels declared absences so a neutral reading ends
+  a run instead of claiming nothing is there. The weights stay the host's to fetch and licence,
+  which is the point of a recommendation that is not a dependency.
+- Content can be matched against references a host already holds. A reference is a number the
+  host chose and a picture's hash, and the engine learns nothing about what the number names.
+  The hash is the low-frequency block of a cosine transform over a sampled luma grid with the
+  brightness term held out, so it survives rescaling, recompression and a change in exposure,
+  and it finds a re-upload rather than a redraw. A picture with almost no structure is refused
+  rather than hashed, because every blank frame hashes alike and matching one against another
+  would call two walls the same work. A hit is reported as a resemblance with how close it is
+  and aggregates like any other reading, so one frame is a flicker. `goss_safety_hash_picture`
+  is the same function the engine matches with, so a host enrols its library with it instead of
+  reimplementing one that drifts. What a resemblance means for a right to publish is the
+  consumer's: the engine never says that one picture is a copy of another.
+- A session that wants only content analysis no longer has to turn on a tracker it does not
+  need. An open run is a reader of frames like any worker, so submitting one is accepted on its
+  own; with nothing reading, a frame is still declined rather than silently dropped.
+- A visual classifier can be attached to a content-analysis run. The host supplies the weights
+  and declares what they say: the input size and normalisation, the tensor and index the scores
+  start at, whether the outputs are probabilities, independent logits or one distribution, and
+  the category each output reports. The engine feeds the camera to it and turns its answers into
+  observations that aggregate like any other. An output mapped to no category is declared an
+  absence and reported as no finding, which is how a neutral class ends a run instead of becoming
+  a claim. A binding naming an input nobody can prepare, an output nobody can read, or a category
+  the build does not know is refused whole, since a model reporting less than was asked for is
+  worse than one that will not load. Attaching needs both the classify and load_model
+  permissions, and `goss_session_safety_model_digest` reads the whole SHA-256 of what is running.
+- Content analysis, the rail every classifier will report through. A category taxonomy that is
+  data rather than an enum, numbered append-only so a stored observation outlives the build
+  that wrote it, and declaring for each whether it says what the content holds or how it is
+  framed. An observation carries a score, a region, a span, how much the score means, and the
+  digest of what produced it; one naming a category the build does not know is dropped rather
+  than guessed at. A run turns readings into presence, so one frame is a flicker and a run of
+  them is an event, an absence ends it, and a second model feeding a category leaves it naming neither.
+  `goss_session_safety_begin` through `goss_session_safety_end`, the taxonomy readable through
+  `goss_safety_category_at`, a `classify` verb that gates the whole of it, and
+  `read_safety_taxonomy` on the agent rail. Nothing here decides what anything means.
 - The server library builds against musl, so a service on an alpine image links it directly
   instead of running a glibc process beside itself. Three things were in the way: flatbuffers
   decided it could call the locale-aware string conversions from a feature macro musl defines

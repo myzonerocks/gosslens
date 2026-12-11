@@ -353,16 +353,41 @@ jobs:
             ~/.gradle/wrapper
           key: gradle-${{ hashFiles('sdk/kotlin/**/*.gradle.kts', 'sdk/kotlin/gradle/wrapper/gradle-wrapper.properties') }}
           restore-keys: gradle-
+      # Cached by the digest the step checks it against, so a hit means no
+      # download. Fetching every run left the lane one rate limit from red,
+      # and that is how it went red: the registry answered 429 six times and
+      # the step gave up before linting a line.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ktlint
+          key: ktlint-cli-369ad2b789f95a011f807e1fcb690ccef80bd7cd014fd139e73ae82dcc0baeab
       # ktlint's gradle plugin waits for the standalone kotlin plugin, which
       # cannot be applied beside the one AGP registers, so it only ever reached
       # the build scripts. The cli reads the sources, by digest.
       - name: ktlint the kotlin sources
         run: |
           set -euo pipefail
-          jar="$RUNNER_TEMP/ktlint.jar"
-          curl -fsSL --retry 5 --retry-delay 5 --retry-all-errors \
-            "https://repo1.maven.org/maven2/com/pinterest/ktlint/ktlint-cli/1.8.0/ktlint-cli-1.8.0-all.jar" -o "$jar"
-          echo "369ad2b789f95a011f807e1fcb690ccef80bd7cd014fd139e73ae82dcc0baeab  $jar" | sha256sum -c -
+          digest=369ad2b789f95a011f807e1fcb690ccef80bd7cd014fd139e73ae82dcc0baeab
+          jar="$HOME/.cache/ktlint/ktlint-cli-1.8.0-all.jar"
+          mkdir -p "$(dirname "$jar")"
+          # A cached jar still has to match the digest: a cache is a store, not
+          # a provenance claim.
+          if ! echo "$digest  $jar" | sha256sum -c - >/dev/null 2>&1; then
+            # This repository's copy first: an artefact the lane cannot run
+            # without is not one to ask a third party for every time. The
+            # registry stays the fallback, so a missing mirror is not a wall.
+            for source in \
+              "https://github.com/myzonerocks/gosslens/releases/download/tools-ktlint-1.8.0/ktlint-cli-1.8.0-all.jar" \
+              "https://repo1.maven.org/maven2/com/pinterest/ktlint/ktlint-cli/1.8.0/ktlint-cli-1.8.0-all.jar"; do
+              for wait in 0 5 20; do
+                [ "$wait" -eq 0 ] || sleep "$wait"
+                if curl -fsSL "$source" -o "$jar"; then break 2; fi
+              done
+            done
+            # Whichever answered, the bytes are the pinned ones or nothing
+            # runs: a mirror is a host, never a claim about what it served.
+            echo "$digest  $jar" | sha256sum -c -
+          fi
           cd sdk/kotlin
           java -jar "$jar" "src/**/*.kt" "demo/src/**/*.kt"
       # assemble covers the demo app too, which is where the unbuildable

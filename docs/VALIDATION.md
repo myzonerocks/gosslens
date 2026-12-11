@@ -1,0 +1,135 @@
+# Validation
+
+One capability is calibrated. Every other reading is raw, which means the
+number orders observations and says nothing about how often it is right. That
+is enforced rather than written down: a binding that labels its own output a
+probability is refused when it attaches, and the op that answers what a claim
+rests on answers that nothing does, for every category but the one.
+
+## The measurement there is
+
+Fire, scored over a corpus of 1001 annotated pictures carrying 71 fire
+positives, digest `f24cc590c6c1849331e591464fefa8699992c886bcb62dfba37f55c47fa02c9f`.
+Both halves at every threshold:
+
+| Threshold | Positives found | Negatives called positive |
+|---|---|---|
+| 0.05 | 0.972 | 0.156 |
+| 0.20 | 0.972 | 0.084 |
+| 0.40 | 0.958 | 0.065 |
+| 0.55 | 0.944 | 0.055 |
+| 0.70 | 0.930 | 0.048 |
+| 0.85 | 0.930 | 0.039 |
+| 0.95 | 0.916 | 0.029 |
+
+The row in the engine records 0.55, and that is a default rather than an
+answer. Seventy-one positives is above the floor and is still a small number,
+so the interval around every rate here is wide: the row says what it measured,
+not what it proves.
+
+Two things the same measurement said that are worth as much as the rates. The
+net's third output, the one its config names for smoke, read 0.0004 on smoke
+positives while its fire output read 0.58 on those same pictures: it reports
+smoke as fire and never uses that output, so nothing maps it. And a candidate
+violence net answered about two thirds on one output whatever it was shown,
+which is why the engine recommends no binding for that category.
+
+## The engine's own head, and what holding data back caught
+
+A multi-label head was fitted on a frozen Apache-2.0 backbone over Open Images,
+twelve categories of the seventeen declared, with a fifth of the set held back
+and never trained on. The loss fell cleanly the whole way: 0.34, 0.15, 0.11,
+0.087. The loss said nothing at all about which categories worked.
+
+What it found on the pictures it never saw, at a threshold of a half:
+
+| Category | Found | Positives trained on |
+|---|---|---|
+| regulated.alcohol | 0.968 | 8536 |
+| weapon.handgun | 0.864 | 439 |
+| weapon.ordnance | 0.776 | 318 |
+| context.medical | 0.708 | 499 |
+| weapon.knife | 0.598 | 1937 |
+| hazard.fire | 0.472 | 571 |
+| hazard.smoke | 0.432 | 735 |
+| regulated.drugs | 0.340 | 1073 |
+| danger.activity | 0.000 | 105 |
+| regulated.tobacco | 0.000 | 188 |
+| weapon.other | 0.000 | 312 |
+| weapon.rifle | 0.000 | 139 |
+
+Four categories found nothing. The binding maps the eight that found something
+and leaves those four unmapped, because a category that never fires is worse
+than one declared absent: a consumer reads a covered category as one the engine
+can see.
+
+And the positives floor was the wrong instrument. It was set at a hundred, and
+all four failures were above it, while a category with a thousand positives
+reached only 0.340. Count does not predict whether a category learns. The
+held-back measurement does, so that is the rule rather than a threshold on a
+number.
+
+These are rates at one arbitrary threshold on one corpus. They are not a
+curve, so none of them is a calibration row, and the head's readings are raw.
+
+The rest of this document is how the remaining capabilities join it.
+
+## What a measurement is
+
+A row, and a row is five things together:
+
+| Part | Why it is required |
+|---|---|
+| The category | A measurement of one thing says nothing about another. |
+| The language | True of a sentence, not of a picture, so a picture's row leaves it empty rather than pretending. |
+| The corpus digest | A claim names the data it rests on. A changed corpus is a different row. |
+| The threshold | A rate without the threshold it was taken at is not a rate. |
+| Both halves of the result | The share of annotated positives found, and the share of negatives called positive. |
+
+The last one is the one that gets dropped, so it is the one worth stating. The
+share of positives found can be made to look like anything by moving the
+threshold until it does. Reported alone it is not a measurement, it is a
+decision about what to show.
+
+## What is reported, and what is not
+
+A measurement produces a curve: both halves at every threshold. The engine
+carries one row per category, at a threshold where the two halves cross, and
+that row is a default rather than an answer. A consumer reads the curve and
+picks the threshold its own use can afford, because the cost of a false
+positive is the consumer's to weigh and nobody else's.
+
+A category with too few annotated positives is reported as not measured. A
+rate computed over a handful of examples is a number with no interval around
+it, and publishing one is worse than publishing nothing, because nothing
+cannot be mistaken for knowledge.
+
+## What else has to be measured
+
+Accuracy is the easiest of these and the least interesting.
+
+- **False positives broken out**, not aggregated. An aggregate hides exactly
+  the failure that matters: a capability can be accurate overall and wrong
+  about one group of people, and the aggregate will not say so.
+- **Robustness**, against the same corpus recompressed, rescaled, rotated, and
+  with the obfuscations the text normaliser folds. A score that survives only
+  clean input is reported as a score on clean input.
+- **Presentation attacks**, for anything a person could hold up to a camera to
+  defeat.
+- **Device performance**: time per inference and peak resident set on the
+  smallest target. A capability that cannot run inside a frame budget is not a
+  capability, it is a demonstration.
+- **ABI compatibility**: every struct's size against the baseline, so a
+  consumer built against an older header is never handed a short buffer.
+
+## The rule
+
+A reading may call itself calibrated only where a row exists for it. Until
+then it is raw, and raw is not a disclaimer: it is the accurate description of
+a number nobody has checked.
+
+The recipes are in `tools/models/`: `openimages_set.py` builds a labelled set
+from permissively licensed sources with each image's own attribution beside
+it, `measure_calibration.py` turns a run over that set into rows, and `pin.py`
+records a model by the digest it actually had rather than by a tag somebody
+can move.

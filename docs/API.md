@@ -617,6 +617,48 @@ Or run your own inference, in any runtime at all, and call
 `autoCutSetHint`. The planner cannot tell the difference and stays
 deterministic either way, because a hint is data going in.
 
+### Content analysis
+
+What a piece of content holds, as observations with their own uncertainty,
+aggregated over time into whether a category is present. The engine measures
+and names what measured it; what any of it means is the consumer's. The whole
+capability is described in [CONTENT-ANALYSIS.md](CONTENT-ANALYSIS.md).
+
+| ABI function | Public operation | Scope |
+|---|---|---|
+| `goss_session_safety_begin` | `beginSafety(config)`, starts a run, replacing one in progress; needs the `classify` verb | all SDKs |
+| `goss_session_safety_submit` | `submitSafety(observations)`, feeds one analysis in; a category this build does not know is dropped rather than guessed at, and every category not named is advanced as an absence | all SDKs |
+| `goss_session_safety_verdicts` | `safetyVerdicts()`, what the run holds now: presence, the mean and peak of the readings, when it began and was last seen, and the model behind it | all SDKs |
+| `goss_safety_redact` | `redact(pixels, width, height, stride, regions)`, removes regions from an RGBA picture in place and answers how many it removed, by fill, pixelate or blur; a region nobody can read hides nothing rather than everything | all SDKs |
+| `goss_safety_recommended_binding` / `goss_safety_recommended_count` | `safetyRecommendedBinding(kind)`, the preparation and label mapping for each classifier the engine recommends: explicit imagery, fire and smoke, synthetic and manipulated, self-harm imagery. Graphic violence is not among them because the candidate net could not have its label order determined, and the weights stay the host's to fetch and licence | all SDKs |
+| `goss_safety_explicit_binding` | `safetyExplicitBinding()`, the binding for the explicit-imagery classifier the engine recommends, so a host wires it by asking rather than copying numbers out of a document | all SDKs |
+| `goss_session_safety_attach_activity` | `attachSafetyActivity(bytes, binding)`, attaches a clip classifier reading a run of frames rather than one, so an activity that only exists over time can be read at all | all SDKs |
+| `goss_session_safety_clip_filled` | `safetyClipFilled()`, how much of the clip the net has seen, since a clip classifier says nothing until its window fills | all SDKs |
+| `goss_session_safety_attach_audio` | `attachSafetyAudio(bytes, binding)`, attaches a sound-event net and declares which of its outputs mean which categories, naming an output index per category rather than a contiguous run | all SDKs |
+| `goss_session_safety_submit_audio` | `submitSafetyAudio(samples)`, one window of mono audio; sound arrives on its own clock, so a window is submitted rather than taken from the camera path | all SDKs |
+| `goss_session_safety_attach_prompts` | `attachSafetyPrompts(model, table, binding)`, attaches the image tower and the embedded sentence table its answers are compared against; a table for a different prompt set is refused rather than scored against the wrong sentences | all SDKs |
+| `goss_safety_prompted_count` / `goss_safety_prompted_at` | `safetyPromptedCategories()`, which categories this build answers by prompt rather than by a trained net, every one of them raw | all SDKs |
+| `goss_session_safety_attach_model` | `attachSafetyModel(bytes, binding)`, attaches a visual classifier to the open run and declares what its outputs mean; needs the `classify` and `load_model` verbs, and a binding naming an input nobody can prepare or a category this build does not know is refused whole | all SDKs |
+| `goss_session_safety_model_digest` | `safetyModelDigest()`, the whole SHA-256 of the classifier the run is using | all SDKs |
+| `goss_safety_hash_picture` | `hashPicture(luma, width, height, stride)`, the perceptual hash of one picture, for enrolling references with the function the engine matches with; refuses a picture with too little structure to tell from a blank one | all SDKs |
+| `goss_session_safety_require_transcript` | `requireTranscript(floor, languages)`, what a transcript must clear before anything is read from it; a floor of exactly one admits only a recogniser claiming certainty, and an empty language list takes any tag, which is honest and is not the same as having measured one | all SDKs |
+| `goss_session_safety_submit_translation` | `submitTranslation(text, heard, translation, into)`, a translated transcript whose two guesses compound: the confidence acted on is their product, so two nine-tenths steps make an eight-tenths sentence and a floor of nine tenths turns it away | all SDKs |
+| `goss_safety_compound_confidence` | `compoundConfidence(heard, translation)`, that product, so a host reads it rather than multiplying it itself and perhaps not | all SDKs |
+| `goss_session_safety_submit_transcript` | `submitTranscript(said, confidence, language)`, what a recogniser heard; below the floor nothing is read at all, and what is read carries the recogniser's confidence folded into its score | all SDKs |
+| `goss_session_safety_submit_text` | `submitText(text)`, reads text with no camera and feeds the run what a pattern can honestly say about it: the shape of a scam, a way to reach a person, something that looks like a secret, every reading raw | all SDKs |
+| `goss_safety_normalise_text` | `normaliseText(text)`, the normalised form, so a host feeding its own classifier reads the same sentence the engine would; obfuscated text is how a filter is walked past | all SDKs |
+| `goss_safety_hash_text` | `hashText(text)`, a similarity hash over a text's words; finds a copy and a lightly edited copy, never a paraphrase, and refuses a text with almost no words in it | all SDKs |
+| `goss_safety_hash_audio` / `goss_safety_audio_window` | `hashAudio(samples)`, one window of mono audio hashed by the shape of its spectrum rather than its volume; silence is refused | all SDKs |
+| `goss_safety_max_references` / `goss_session_safety_references` | `safetyReferences(references, threshold)`, replaces the run's whole reference set and the similarity a resemblance must reach; an empty set turns matching off | all SDKs |
+| `goss_session_safety_motion` | `safetyMotion()`, how much of the frame moved last time it was read, as tiles out of the total, so a host tells something moving in front of the camera from the camera moving | all SDKs |
+| `goss_session_safety_skipped` | `safetySkipped()`, inferences the cascade did not pay for, because the picture was not worth reading or because the scene had not changed since the answer the run is holding | all SDKs |
+| `goss_session_safety_progress` | `safetyProgress()`, frames the run has read and times the attached classifier answered, which is what separates a net that never ran from one that ran and found nothing | all SDKs |
+| `goss_session_safety_outputs` | `safetyOutputs()`, the tensors the attached classifier publishes and the length of the one the binding names, so a host wires a binding by reading the model rather than guessing | all SDKs |
+| `goss_session_safety_end` | `endSafety()`, ends the run and frees what it held | all SDKs |
+| `goss_safety_category_count` / `goss_safety_category_at` | `safetyCategories()`, the categories this build can report, walked rather than hard-coded | all SDKs |
+| `goss_safety_calibrated` | `safetyCalibrated(category, language)`, the measurement behind a calibrated claim, or nothing where none exists, which is every category today; a binding claiming calibrated without a row is refused at attach | all SDKs |
+| `goss_safety_taxonomy_version` | `safetyTaxonomyVersion()`, the version a record declares, so a consumer knows which numbers it may trust | all SDKs |
+
 ### Age assurance
 
 A run over the session's tracked face: a quality gate, a liveness challenge

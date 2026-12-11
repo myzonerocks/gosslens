@@ -111,6 +111,7 @@ pub fn build(b: *std.Build) void {
             }),
         });
         schema_dump.root_module.addImport("perception", perceptionModule(b, target, optimize));
+        schema_dump.root_module.addImport("safety", safetyModule(b, target, optimize));
 
         const check = b.addRunArtifact(schema_dump);
         check.setCwd(b.path("."));
@@ -122,6 +123,24 @@ pub fn build(b: *std.Build) void {
         update.setCwd(b.path("."));
         update.addArgs(&.{ "--update", "tools/snapshot-baseline.txt" });
         b.step("schema-update", "Rewrite the snapshot schema baseline").dependOn(&update.step);
+    }
+
+    {
+        // The declared prompt set, printed from the engine's own declaration.
+        // The exporter that embeds the sentences reads them from here rather
+        // than parsing a source file and drifting from it.
+        const prompt_dump = b.addExecutable(.{
+            .name = "prompt_dump",
+            .root_module = b.createModule(.{
+                .root_source_file = b.path("tools/prompt_dump.zig"),
+                .target = target,
+                .optimize = optimize,
+            }),
+        });
+        prompt_dump.root_module.addImport("safety", safetyModule(b, target, optimize));
+        const print = b.addRunArtifact(prompt_dump);
+        print.setCwd(b.path("."));
+        b.step("prompt-dump", "Print the declared prompt set, one sentence a line").dependOn(&print.step);
     }
 
     const sdk_check_step = b.step("sdk-check", "Typecheck every SDK where its toolchain exists");
@@ -361,6 +380,7 @@ pub fn build(b: *std.Build) void {
     abi_module.addImport("media_recording", recordingModule(b, target, optimize, math_module));
     abi_module.addImport("media", mediaCoreModule(b, target, optimize, math_module));
     abi_module.addImport("perception", perceptionModule(b, target, optimize));
+    abi_module.addImport("safety", safetyModule(b, target, optimize));
     abi_module.addImport("spatial", spatialModule(b, target, optimize, math_module));
     abi_module.addImport("navmesh", navmeshModule(b, target, optimize));
     abi_module.addImport("text", textModule(b, target, optimize));
@@ -544,6 +564,7 @@ pub fn build(b: *std.Build) void {
     // here; this one was reached only as an import, where a module's tests never run, and
     // the section mask answering for a section it had been given went unnoticed for it.
     const perception_tests = b.addTest(.{ .root_module = perceptionModule(b, target, optimize) });
+    const safety_tests = b.addTest(.{ .root_module = safetyModule(b, target, optimize) });
     // The text rail's own sampler and crop tests, an import everywhere else and so a root nowhere.
     const text_infer_tests = b.addTest(.{ .root_module = textInferModule(b, target, optimize, mlInferOnnxModule(b, target, optimize, math_module, stub_ml_tensor_host, tracking_cores.sampler)) });
     const text_core_tests = b.addTest(.{ .root_module = textModule(b, target, optimize) });
@@ -647,6 +668,7 @@ pub fn build(b: *std.Build) void {
     ci_step.dependOn(test_step);
     test_step.dependOn(&b.addRunArtifact(media_core_tests).step);
     test_step.dependOn(&b.addRunArtifact(perception_tests).step);
+    test_step.dependOn(&b.addRunArtifact(safety_tests).step);
     test_step.dependOn(&b.addRunArtifact(text_infer_tests).step);
     test_step.dependOn(&b.addRunArtifact(text_core_tests).step);
     test_step.dependOn(&b.addRunArtifact(screen_core_tests).step);
@@ -1133,6 +1155,7 @@ pub fn build(b: *std.Build) void {
         abi_tracking_module.addImport("media_recording", recordingModule(b, target, optimize, math_module));
         abi_tracking_module.addImport("media", mediaCoreModule(b, target, optimize, math_module));
         abi_tracking_module.addImport("perception", perceptionModule(b, target, optimize));
+        abi_tracking_module.addImport("safety", safetyModule(b, target, optimize));
         abi_tracking_module.addImport("spatial", spatialModule(b, target, optimize, math_module));
         abi_tracking_module.addImport("navmesh", navmeshModule(b, target, optimize));
         abi_tracking_module.addImport("text", textModule(b, target, optimize));
@@ -1274,7 +1297,28 @@ pub fn build(b: *std.Build) void {
         const c_tracking_shared = b.addLibrary(.{ .name = "gosslens", .linkage = .dynamic, .root_module = c_tracking_root });
         const c_tracking_static = b.addLibrary(.{ .name = "gosslens", .linkage = .static, .root_module = c_tracking_root });
         c_tracking_step.dependOn(&b.addInstallArtifact(c_tracking_shared, .{ .dest_dir = .{ .override = .{ .custom = "c-tracking/lib" } } }).step);
-        c_tracking_step.dependOn(&b.addInstallArtifact(c_tracking_static, .{ .dest_dir = .{ .override = .{ .custom = "c-tracking/lib" } } }).step);
+        // A shared object folds its dependencies in; a static one does not, so
+        // the archive alone left a host linking fully static with nothing to
+        // link. The staged archive is every archive the library needs, flat.
+        const folded = foldArchives(b, c_tracking_static);
+        c_tracking_step.dependOn(&b.addInstallFileWithDir(folded, .{ .custom = "c-tracking/lib" }, "libgosslens.a").step);
+        // The archive is only useful if a consumer can link it, and a symbol
+        // count cannot tell. This links one and runs it, so a release never
+        // attaches an archive a host would find hollow.
+        const link_check_mod = b.createModule(.{ .target = target, .optimize = optimize });
+        link_check_mod.addCSourceFile(.{ .file = b.path("sdk/c/link_check.c"), .flags = &.{ "-std=c11", "-fno-sanitize=undefined" } });
+        link_check_mod.addIncludePath(b.path("include"));
+        link_check_mod.addObjectFile(folded);
+        link_check_mod.link_libc = true;
+        link_check_mod.link_libcpp = true;
+        addEngineSystemLibs(b, link_check_mod, target);
+        const link_check = b.addExecutable(.{ .name = "goss-link-check", .root_module = link_check_mod });
+        const run_link_check = b.addRunArtifact(link_check);
+        run_link_check.expectExitCode(0);
+        // Cross builds stage the same archive for a host that cannot run here,
+        // and linking it is the half of this that still proves something.
+        run_link_check.skip_foreign_checks = true;
+        c_tracking_step.dependOn(&run_link_check.step);
         c_tracking_step.dependOn(&b.addInstallFileWithDir(b.path("include/gosslens.h"), .{ .custom = "c-tracking/include" }, "gosslens.h").step);
         ci_step.dependOn(c_tracking_step);
 
@@ -1529,6 +1573,7 @@ pub fn build(b: *std.Build) void {
         abi_wasm.addImport("media_recording", recordingModule(b, wasm_target, .small, math_wasm));
         abi_wasm.addImport("media", mediaCoreModule(b, wasm_target, .small, math_wasm));
         abi_wasm.addImport("perception", perceptionModule(b, wasm_target, .small));
+        abi_wasm.addImport("safety", safetyModule(b, wasm_target, .small));
         abi_wasm.addImport("spatial", spatialModule(b, wasm_target, .small, math_wasm));
         abi_wasm.addImport("navmesh", navmeshModule(b, wasm_target, .small));
         abi_wasm.addImport("text", textModule(b, wasm_target, .small));
@@ -1770,6 +1815,7 @@ pub fn build(b: *std.Build) void {
         abi_conformance_module.addImport("media_recording", recordingModule(b, target, optimize, math_module));
         abi_conformance_module.addImport("media", mediaCoreModule(b, target, optimize, math_module));
         abi_conformance_module.addImport("perception", perceptionModule(b, target, optimize));
+        abi_conformance_module.addImport("safety", safetyModule(b, target, optimize));
         abi_conformance_module.addImport("spatial", spatialModule(b, target, optimize, math_module));
         abi_conformance_module.addImport("navmesh", navmeshModule(b, target, optimize));
         abi_conformance_module.addImport("text", textModule(b, target, optimize));
@@ -2248,6 +2294,7 @@ fn addAndroidSlice(b: *std.Build, abi_target: AndroidAbi, sysroot: []const u8, o
     abi_android.addImport("media_recording", recordingModule(b, android_target, optimize, math_android));
     abi_android.addImport("media", mediaCoreModule(b, android_target, optimize, math_android));
     abi_android.addImport("perception", perceptionModule(b, android_target, optimize));
+    abi_android.addImport("safety", safetyModule(b, android_target, optimize));
     abi_android.addImport("spatial", spatialModule(b, android_target, optimize, math_android));
     abi_android.addImport("navmesh", navmeshModule(b, android_target, optimize));
     const fft_abi_android = fftModule(b, android_target, optimize);
@@ -2845,6 +2892,16 @@ fn textInferModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: st
     });
 }
 
+fn safetyModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) *std.Build.Module {
+    const key = b.fmt("goss-safety-{s}-{s}", .{ target.result.zigTriple(b.allocator) catch "t", @tagName(optimize) });
+    if (b.modules.get(key)) |existing| return existing;
+    return b.addModule(key, .{
+        .root_source_file = b.path("core/safety/safety.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+}
+
 fn perceptionModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) *std.Build.Module {
     const key = b.fmt("goss-perception-{s}-{s}", .{ target.result.zigTriple(b.allocator) catch "t", @tagName(optimize) });
     if (b.modules.get(key)) |existing| return existing;
@@ -3087,6 +3144,7 @@ fn recordingModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: st
     // rather than exporting its own codec enum as the vocabulary.
     module.addImport("media", mediaCoreModule(b, target, optimize, math));
     module.addImport("perception", perceptionModule(b, target, optimize));
+    module.addImport("safety", safetyModule(b, target, optimize));
     if (android) {
         // Translation-only sysroot includes: link_libc here would mix
         // zig's bundled bionic headers with the sysroot's and conflict;
@@ -4927,6 +4985,62 @@ fn linkAsanThroughStub(b: *std.Build, exe: *std.Build.Step.Compile, target: std.
 /// Every vendored archive a host binary needs to run real inference, beauty and
 /// the image loader. Two binaries need exactly this set, the tracking harness
 /// and the native-heap lane's scenario, so it is written once.
+/// The system libraries and frameworks the engine's own objects need, for a
+/// consumer that links the archive rather than the shared object. A shared
+/// object records these for itself; an archive cannot.
+fn addEngineSystemLibs(b: *std.Build, module: *std.Build.Module, target: std.Build.ResolvedTarget) void {
+    _ = b;
+    if (target.result.os.tag.isDarwin()) {
+        for ([_][]const u8{ "AVFoundation", "CoreMedia", "CoreVideo", "Metal", "Foundation", "CoreGraphics", "ImageIO", "AppKit", "OpenGL" }) |name| {
+            module.linkFramework(name, .{});
+        }
+        if (target.result.os.tag == .macos) module.linkFramework("ScreenCaptureKit", .{});
+    }
+}
+
+/// Every archive the given library links, folded into one. A consumer linking
+/// fully static has no way to discover the vendored archives behind a shared
+/// object, and ordering a dozen of them by hand is a trap, so the staged
+/// archive carries all of their objects directly.
+fn foldArchives(b: *std.Build, lib: *std.Build.Step.Compile) std.Build.LazyPath {
+    // qcL appends an input archive's members rather than nesting the archive,
+    // which is the difference between a flat archive a linker reads and one it
+    // ignores.
+    const merge = b.addSystemCommand(&.{ b.graph.zig_exe, "ar", "qcL" });
+    const out = merge.addOutputFileArg("libgosslens.a");
+    merge.addArtifactArg(lib);
+    // A vendored library links sub-archives of its own, one per instruction
+    // set in the inference kernels, so collecting one level deep leaves a
+    // linker short of exactly the kernels a device would pick.
+    var seen: std.AutoHashMapUnmanaged(*std.Build.Step.Compile, void) = .empty;
+    var paths: std.StringHashMapUnmanaged(void) = .empty;
+    var queue: std.ArrayList(*std.Build.Step.Compile) = .empty;
+    queue.append(b.allocator, lib) catch @panic("OOM");
+    var at: usize = 0;
+    while (at < queue.items.len) : (at += 1) {
+        for (queue.items[at].root_module.getGraph().modules) |mod| {
+            for (mod.link_objects.items) |obj| switch (obj) {
+                .other_step => |step| {
+                    if (step.kind != .lib or step.isDynamicLibrary()) continue;
+                    if (seen.contains(step)) continue;
+                    seen.put(b.allocator, step, {}) catch @panic("OOM");
+                    merge.addArtifactArg(step);
+                    queue.append(b.allocator, step) catch @panic("OOM");
+                },
+                .static_path => |path| {
+                    const name = path.getDisplayName();
+                    if (!std.mem.endsWith(u8, name, ".a")) continue;
+                    if (paths.contains(name)) continue;
+                    paths.put(b.allocator, name, {}) catch @panic("OOM");
+                    merge.addFileArg(path);
+                },
+                else => {},
+            };
+        }
+    }
+    return out;
+}
+
 fn addHostInferenceLibs(b: *std.Build, module: *std.Build.Module, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, flatc: *std.Build.Step.Compile) void {
     if (target.result.os.tag == .macos) {
         module.linkLibrary(buildGpupixelLib(b, target, optimize, null));
@@ -5249,6 +5363,7 @@ fn addIosStepImpl(b: *std.Build, optimize: std.builtin.OptimizeMode, shaderc_exe
     abi_ios.addImport("media_recording", recordingModule(b, ios_target, optimize, math_ios));
     abi_ios.addImport("media", mediaCoreModule(b, ios_target, optimize, math_ios));
     abi_ios.addImport("perception", perceptionModule(b, ios_target, optimize));
+    abi_ios.addImport("safety", safetyModule(b, ios_target, optimize));
     abi_ios.addImport("spatial", spatialModule(b, ios_target, optimize, math_ios));
     abi_ios.addImport("navmesh", navmeshModule(b, ios_target, optimize));
     abi_ios.addImport("text", textModule(b, ios_target, optimize));
@@ -5908,6 +6023,7 @@ fn addWasmEmscriptenStep(b: *std.Build, step: *std.Build.Step, shaderc_exe: ?*st
     abi_em.addImport("media_recording", recordingModule(b, em_target, .small, math_em));
     abi_em.addImport("media", mediaCoreModule(b, em_target, .small, math_em));
     abi_em.addImport("perception", perceptionModule(b, em_target, .small));
+    abi_em.addImport("safety", safetyModule(b, em_target, .small));
     abi_em.addImport("spatial", spatialModule(b, em_target, .small, math_em));
     abi_em.addImport("navmesh", navmeshModule(b, em_target, .small));
     abi_em.addImport("text", textModule(b, em_target, .small));

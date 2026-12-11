@@ -40,6 +40,8 @@ pub const Verb = enum(u5) {
     enable_tracking,
     /// Change how the person looks: smoothing, whitening, reshaping, makeup.
     retouch,
+    /// Classify what content holds: run an analysis and read what it found.
+    classify,
 };
 
 /// Reading a code or a fingerprint, or planning an edit, is deliberately not a
@@ -66,6 +68,7 @@ pub fn verbName(verb: Verb) []const u8 {
         .load_model => "load_model",
         .enable_tracking => "enable_tracking",
         .retouch => "retouch",
+        .classify => "classify",
     };
 }
 

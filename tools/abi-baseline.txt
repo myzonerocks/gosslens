@@ -1,4 +1,4 @@
-abi 0.390
+abi 0.497
 type abi.FrameDesc size=32 align=8
   field width offset=0 size=4
   field height offset=4 size=4
@@ -390,6 +390,85 @@ type abi.AutoCutModel size=116 align=4
   field threads offset=88 size=4
   field input_mean offset=92 size=12
   field input_std offset=104 size=12
+type abi.SafetyConfig size=16 align=4
+  field threshold offset=0 size=4
+  field enter offset=4 size=4
+  field leave offset=8 size=4
+  field decay_over offset=12 size=4
+type abi.SafetyModel size=196 align=4
+  field input_size offset=0 size=4
+  field input_range offset=4 size=4
+  field input_mean offset=8 size=12
+  field input_std offset=20 size=12
+  field bgr offset=32 size=4
+  field threads offset=36 size=4
+  field tensor offset=40 size=4
+  field index offset=44 size=4
+  field outputs offset=48 size=4
+  field map offset=52 size=4
+  field calibration offset=56 size=4
+  field infer_every offset=60 size=4
+  field crop offset=64 size=4
+  field category offset=68 size=128
+type abi.SafetyAudioModel size=280 align=4
+  field threads offset=0 size=4
+  field tensor offset=4 size=4
+  field mapped offset=8 size=4
+  field map offset=12 size=4
+  field calibration offset=16 size=4
+  field reserved offset=20 size=4
+  field entries offset=24 size=256
+type abi.SafetyActivityModel size=316 align=4
+  field threads offset=0 size=4
+  field frames offset=4 size=4
+  field mapped offset=8 size=4
+  field map offset=12 size=4
+  field calibration offset=16 size=4
+  field infer_every offset=20 size=4
+  field input_range offset=24 size=4
+  field bgr offset=28 size=4
+  field crop offset=32 size=4
+  field input_mean offset=36 size=12
+  field input_std offset=48 size=12
+  field entries offset=60 size=256
+type abi.SafetyAudioMapping size=8 align=4
+  field index offset=0 size=4
+  field category offset=4 size=4
+type abi.SafetyReference size=16 align=8
+  field hash offset=0 size=8
+  field id offset=8 size=4
+  field reserved offset=12 size=4
+type abi.SafetyRedaction size=28 align=4
+  field x offset=0 size=4
+  field y offset=4 size=4
+  field w offset=8 size=4
+  field h offset=12 size=4
+  field style offset=16 size=4
+  field strength offset=20 size=4
+  field rgba offset=24 size=4
+type abi.SafetyObservation size=56 align=8
+  field category offset=0 size=4
+  field score offset=4 size=4
+  field calibration offset=8 size=4
+  field x offset=12 size=4
+  field y offset=16 size=4
+  field w offset=20 size=4
+  field h offset=24 size=4
+  field start_us offset=32 size=8
+  field end_us offset=40 size=8
+  field model_digest offset=48 size=8
+type abi.SafetyVerdict size=56 align=8
+  field category offset=0 size=4
+  field presence offset=4 size=4
+  field readings offset=8 size=4
+  field calibration offset=12 size=4
+  field mean offset=16 size=4
+  field peak offset=20 size=4
+  field began_us offset=24 size=8
+  field last_us offset=32 size=8
+  field model_digest offset=40 size=8
+  field mixed_models offset=48 size=4
+  field reserved offset=52 size=4
 type abi.AssuranceConfig size=96 align=4
   field thresholds offset=0 size=16
   field threshold_count offset=16 size=4
@@ -733,6 +812,43 @@ fn goss_status goss_session_assurance_state(goss_session *session, goss_assuranc
 fn goss_status goss_session_assurance_result(goss_session *session, goss_assurance_result *out_result)
 fn goss_status goss_session_assurance_end(goss_session *session)
 fn goss_status goss_assurance_age_binding(goss_assurance_model *out_binding)
+fn goss_status goss_session_safety_begin(goss_session *session, const goss_safety_config *config)
+fn goss_status goss_session_safety_submit(goss_session *session, const goss_safety_observation *observations, uint32_t count)
+fn goss_status goss_session_safety_verdicts(goss_session *session, goss_safety_verdict *out, uint32_t capacity, uint32_t *out_count)
+fn goss_status goss_session_safety_end(goss_session *session)
+fn goss_status goss_session_safety_attach_model(goss_session *session, const uint8_t *model_bytes, size_t model_len, const goss_safety_model *binding)
+fn goss_status goss_session_safety_attach_prompts(goss_session *session, const uint8_t *model_bytes, size_t model_len, const uint8_t *table_bytes, size_t table_len, const goss_safety_model *binding)
+fn goss_status goss_session_safety_attach_audio(goss_session *session, const uint8_t *model_bytes, size_t model_len, const goss_safety_audio_model *binding)
+fn goss_status goss_session_safety_attach_activity(goss_session *session, const uint8_t *model_bytes, size_t model_len, const goss_safety_activity_model *binding)
+fn goss_status goss_session_safety_clip_filled(goss_session *session, uint32_t *out_frames, uint32_t *out_wanted)
+fn goss_status goss_session_safety_submit_audio(goss_session *session, const float *samples, size_t frame_count, int64_t timestamp_us)
+fn uint32_t goss_safety_prompted_count(void)
+fn goss_status goss_safety_prompted_at(uint32_t index, uint8_t *out_name, size_t capacity, size_t *out_len)
+fn goss_status goss_session_safety_model_digest(goss_session *session, uint8_t *out_digest)
+fn goss_status goss_session_safety_progress(goss_session *session, uint32_t *out_frames, uint32_t *out_answers)
+fn goss_status goss_session_safety_skipped(goss_session *session, uint32_t *out_unusable, uint32_t *out_unchanged)
+fn goss_status goss_session_safety_motion(goss_session *session, uint32_t *out_tiles, uint32_t *out_total)
+fn goss_status goss_session_safety_outputs(goss_session *session, uint32_t *out_tensors, size_t *out_len)
+fn goss_status goss_safety_explicit_binding(goss_safety_model *out_binding)
+fn goss_status goss_safety_recommended_binding(uint32_t kind, goss_safety_model *out_binding)
+fn uint32_t goss_safety_recommended_count(void)
+fn uint32_t goss_safety_redact(goss_engine *engine, uint8_t *pixels, uint32_t width, uint32_t height, uint32_t stride, const goss_safety_redaction *regions, uint32_t count)
+fn goss_status goss_safety_hash_text(const uint8_t *text, size_t len, uint64_t *out_hash)
+fn goss_status goss_session_safety_submit_text(goss_session *session, const uint8_t *text, size_t len, int64_t timestamp_us)
+fn goss_status goss_safety_calibrated(uint32_t category, const uint8_t *language, size_t language_len, float *out_recall, float *out_false_positive)
+fn goss_status goss_session_safety_require_transcript(goss_session *session, float floor, const uint8_t *languages, size_t languages_len)
+fn goss_status goss_session_safety_submit_transcript(goss_session *session, const uint8_t *said, size_t len, float confidence, const uint8_t *language, size_t language_len, int64_t timestamp_us)
+fn goss_status goss_session_safety_submit_translation(goss_session *session, const uint8_t *translated, size_t translated_len, float heard_confidence, float translation_confidence, const uint8_t *into_language, size_t into_language_len, int64_t timestamp_us)
+fn goss_status goss_safety_compound_confidence(float heard, float translation, float *out_confidence)
+fn goss_status goss_safety_normalise_text(const uint8_t *text, size_t len, uint8_t *out, size_t capacity, size_t *out_len)
+fn goss_status goss_safety_hash_audio(const float *samples, size_t frame_count, uint64_t *out_hash)
+fn uint32_t goss_safety_audio_window(void)
+fn goss_status goss_safety_hash_picture(const uint8_t *luma, uint32_t width, uint32_t height, uint32_t stride, uint64_t *out_hash)
+fn uint32_t goss_safety_max_references(void)
+fn goss_status goss_session_safety_references(goss_session *session, const goss_safety_reference *references, uint32_t count, float threshold)
+fn uint32_t goss_safety_category_count(void)
+fn goss_status goss_safety_category_at(uint32_t index, uint32_t *out_id, uint32_t *out_modality, uint32_t *out_sense, uint8_t *out_name, size_t capacity, size_t *out_len)
+fn uint32_t goss_safety_taxonomy_version(void)
 fn goss_status goss_assurance_liveness_binding(goss_assurance_model *out_binding)
 fn goss_status goss_session_assurance_model_digest(goss_session *session, uint32_t kind, uint8_t *out_digest)
 fn uint32_t goss_abi_struct_count(void)

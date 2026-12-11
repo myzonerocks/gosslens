@@ -60,6 +60,11 @@ Point a client at the binary:
 | `set_info` | Writes a host info value a lens parameter with that `info_source` reads on the next tick. |
 | `read_parameter` | The live value of a parameter on the active lens. |
 | `enable_tracking` | Turns the face, hand or body tracker on from the models this checkout has installed. |
+| `analyse_text` | Reads text and reports what a pattern can honestly say about it: the shape of a scam, a way to reach a person, something that looks like a secret. The text is folded first, because obfuscated text is how a filter is walked past. |
+| `normalise_text` | The folded form of a text, so a caller judges the sentence the engine would read rather than the one somebody obfuscated. |
+| `read_safety_findings` | What the open content-analysis run holds now, each category with its presence, its mean and peak, and whether the number is calibrated or raw. |
+| `read_safety_calibration` | Whether a reading may call itself calibrated, and the measurement behind the answer. Nothing is, so an agent is told rather than left to assume. |
+| `read_safety_taxonomy` | Every category the engine can report about content, with the modality it is observed in and whether it says what the content holds or how it is framed. |
 | `begin_assurance` | Starts an age-assurance run over the tracked face: thresholds in years, challenges in order, and the pinned age model attached when asked for. |
 | `read_assurance` | Where the run stands and what it has concluded: the phase, the challenge to prompt for, an outcome and a probability per threshold, the estimate, liveness with its reason, whether it is final, and the models that produced it. |
 | `end_assurance` | Ends the run and frees everything it held. |

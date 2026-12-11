@@ -33,7 +33,7 @@ extern "C" {
 #endif
 
 #define GOSS_ABI_MAJOR 0u
-#define GOSS_ABI_MINOR 390u
+#define GOSS_ABI_MINOR 497u
 #define GOSS_ABI_VERSION ((GOSS_ABI_MAJOR << 16) | GOSS_ABI_MINOR)
 
 /* Any-thread. Compare the high 16 bits against GOSS_ABI_MAJOR. */
@@ -1244,6 +1244,380 @@ goss_status goss_engine_autocut_attach_model(goss_engine *engine, uint32_t autoc
  * triggers on the lens timer "reel", which the host resets at playback, ramp
  * each cut in at its own time. Reports the full length; size a buffer and ask. */
 goss_status goss_engine_autocut_to_lens(goss_engine *engine, uint32_t autocut, const uint8_t *source_prefix, size_t prefix_len, uint8_t *out, size_t capacity, size_t *out_len);
+
+
+/* Content analysis: what the engine can say a piece of content holds, as
+ * observations with their own uncertainty, aggregated over time into whether
+ * a category is present. The engine measures and names what measured it; what
+ * any of it means, and what to do about it, is the consumer's. */
+typedef enum goss_safety_modality {
+    GOSS_SAFETY_VISUAL = 0,
+    GOSS_SAFETY_AUDIO = 1,
+    GOSS_SAFETY_TEXT = 2,
+    GOSS_SAFETY_TEMPORAL = 3
+} goss_safety_modality;
+
+/* Whether a category says what the content holds, how it is framed, or
+ * something about the recording itself. A consumer that ignores the
+ * difference will treat a lecture about a thing as the thing. */
+typedef enum goss_safety_sense {
+    GOSS_SAFETY_FINDING = 0,
+    GOSS_SAFETY_CONTEXT = 1,
+    GOSS_SAFETY_QUALITY = 2
+} goss_safety_sense;
+
+/* How much a score means: raw orders observations and nothing more,
+ * calibrated says the number is a probability a threshold may be compared
+ * against. Claiming the second without the measurement is a lie. */
+#define GOSS_SAFETY_RAW 0u
+#define GOSS_SAFETY_CALIBRATED 1u
+
+/* Whether a category is present now. */
+#define GOSS_SAFETY_ABSENT 0u
+#define GOSS_SAFETY_RISING 1u
+#define GOSS_SAFETY_PRESENT 2u
+#define GOSS_SAFETY_FALLING 3u
+
+/* How a run settles. A reading at or above threshold counts toward a
+ * category; enter readings hold it present and leave readings let it go,
+ * higher on purpose. decay_over is how many readings an old one's weight
+ * decays over in the mean a verdict reports. */
+typedef struct goss_safety_config {
+    float threshold;
+    uint32_t enter;
+    uint32_t leave;
+    uint32_t decay_over;
+} goss_safety_config;
+
+/* One thing an analysis saw. The region is normalized and may be the whole
+ * frame; the span is equal at both ends when it is one instant; model_digest
+ * is the first eight bytes of the SHA-256 of whatever produced it. */
+typedef struct goss_safety_observation {
+    uint32_t category;
+    float score;
+    uint32_t calibration;
+    float x;
+    float y;
+    float w;
+    float h;
+    int64_t start_us;
+    int64_t end_us;
+    uint64_t model_digest;
+} goss_safety_observation;
+
+/* What a run holds for one category. mixed_models is nonzero when two models
+ * fed it, in which case model_digest is zero rather than naming one of them. */
+typedef struct goss_safety_verdict {
+    uint32_t category;
+    uint32_t presence;
+    uint32_t readings;
+    uint32_t calibration;
+    float mean;
+    float peak;
+    int64_t began_us;
+    int64_t last_us;
+    uint64_t model_digest;
+    uint32_t mixed_models;
+    uint32_t reserved;
+} goss_safety_verdict;
+
+/* How a classifier's outputs are read: direct when the net already emits
+ * probabilities, logistic for independent logits, softmax for one
+ * distribution. Reading a net the wrong way reports a number as a
+ * measurement when it is not one. */
+#define GOSS_SAFETY_MAP_DIRECT 0u
+#define GOSS_SAFETY_MAP_LOGISTIC 1u
+#define GOSS_SAFETY_MAP_SOFTMAX 2u
+
+/* How many outputs of one classifier may be mapped to categories. */
+#define GOSS_SAFETY_MAX_OUTPUTS 32u
+
+/* What a host declares when it attaches a visual classifier. The weights are
+ * the host's and so is the mapping: only whoever trained a net knows what its
+ * outputs mean. category[i] is the taxonomy number output i reports, and zero
+ * marks an output saying the content holds nothing, which is reported as no
+ * observation rather than as a finding about an absence. */
+typedef struct goss_safety_model {
+    uint32_t input_size;
+    uint32_t input_range;
+    float input_mean[3];
+    float input_std[3];
+    uint32_t bgr;
+    uint32_t threads;
+    uint32_t tensor;
+    uint32_t index;
+    uint32_t outputs;
+    uint32_t map;
+    uint32_t calibration;
+    uint32_t infer_every;
+    float crop;
+    uint32_t category[GOSS_SAFETY_MAX_OUTPUTS];
+} goss_safety_model;
+
+/* Which recommended classifier a binding is for. The weights stay the host's
+ * to fetch and licence, which is what makes a recommendation not a dependency. */
+#define GOSS_SAFETY_NET_EXPLICIT 0u
+#define GOSS_SAFETY_NET_FIRE 1u
+#define GOSS_SAFETY_NET_SYNTHETIC 2u
+#define GOSS_SAFETY_NET_SELF_HARM 3u
+/* The engine's own multi-label head, whose binding maps the eight categories
+ * that found anything on pictures held back from its training and leaves the
+ * four that found nothing unmapped. */
+#define GOSS_SAFETY_NET_OWN 4u
+
+/* The binding for one of the classifiers this engine recommends, each being
+ * the preparation and the label mapping that model's own config declares, so a
+ * host wires a net by asking rather than copying numbers from a document that
+ * goes stale. goss_safety_recommended_count bounds the kind. */
+goss_status goss_safety_recommended_binding(uint32_t kind, goss_safety_model *out_binding);
+uint32_t goss_safety_recommended_count(void);
+
+/* The binding for the explicit-imagery classifier this engine recommends: a
+ * vision transformer over a square crop under a symmetric range, whose five
+ * labels map to the drawn, explicit and suggestive categories with the two
+ * non-sexual ones declared absences. The weights are the host's to fetch and
+ * licence; this is the preparation and the mapping they need. */
+goss_status goss_safety_explicit_binding(goss_safety_model *out_binding);
+
+/* One mapped output of a sound-event net: which index of its output vector
+ * carries the class, and which category that class means. A zero category
+ * marks an index a host wants ignored. */
+typedef struct goss_safety_audio_mapping {
+    uint32_t index;
+    uint32_t category;
+} goss_safety_audio_mapping;
+
+/* What a host declares when it attaches a sound-event net. The shape differs
+ * from the visual binding on purpose: such a net publishes hundreds of classes
+ * and a host wants a handful scattered across them, so a mapping names an
+ * output index per category rather than a contiguous run. */
+typedef struct goss_safety_audio_model {
+    uint32_t threads;
+    uint32_t tensor;
+    uint32_t mapped;
+    uint32_t map;
+    uint32_t calibration;
+    uint32_t reserved;
+    goss_safety_audio_mapping entries[32];
+} goss_safety_audio_model;
+
+/* What a host declares when it attaches a clip classifier. The mapping is the
+ * sound-event one, because a video net publishes classes the same scattered
+ * way; frames is the clip it reads at once and crop the share of the frame it
+ * sees. */
+typedef struct goss_safety_activity_model {
+    uint32_t threads;
+    uint32_t frames;
+    uint32_t mapped;
+    uint32_t map;
+    uint32_t calibration;
+    uint32_t infer_every;
+    uint32_t input_range;
+    uint32_t bgr;
+    float crop;
+    float input_mean[3];
+    float input_std[3];
+    goss_safety_audio_mapping entries[32];
+} goss_safety_activity_model;
+
+/* Attaches a clip classifier: a net that reads a run of frames rather than
+ * one, so an activity that only exists over time has something to be read
+ * from. Needs the classify and load_model verbs. */
+goss_status goss_session_safety_attach_activity(goss_session *session, const uint8_t *model_bytes, size_t model_len, const goss_safety_activity_model *binding);
+
+/* How much of the clip the net has seen, so a host knows whether a reading is
+ * yet possible: a clip classifier says nothing until its window fills. */
+goss_status goss_session_safety_clip_filled(goss_session *session, uint32_t *out_frames, uint32_t *out_wanted);
+
+/* Attaches a sound-event net to the open run and declares which of its outputs
+ * mean which categories. Needs the classify and load_model verbs. */
+goss_status goss_session_safety_attach_audio(goss_session *session, const uint8_t *model_bytes, size_t model_len, const goss_safety_audio_model *binding);
+
+/* Feeds one window of mono audio to that net and steps the run with what it
+ * answered. Sound arrives on its own clock, so a window is submitted rather
+ * than taken from the camera path. */
+goss_status goss_session_safety_submit_audio(goss_session *session, const float *samples, size_t frame_count, int64_t timestamp_us);
+
+/* Attaches the prompted rail: an image tower and the embedded sentence table
+ * its answers are compared against. A table for a different prompt set is
+ * refused rather than scored against the wrong sentences, because a category
+ * answered by a question nobody asked is not a reading. Every prompted score
+ * is raw: what the answer means is what validation measures. */
+goss_status goss_session_safety_attach_prompts(goss_session *session, const uint8_t *model_bytes, size_t model_len, const uint8_t *table_bytes, size_t table_len, const goss_safety_model *binding);
+
+/* Which categories this build answers by prompt rather than by a trained net,
+ * so a host can treat those readings accordingly. */
+uint32_t goss_safety_prompted_count(void);
+goss_status goss_safety_prompted_at(uint32_t index, uint8_t *out_name, size_t capacity, size_t *out_len);
+
+/* The engine copies the model bytes every attach below takes, so a caller may
+ * free its own copy as soon as the call returns. Worth knowing on a device:
+ * during the call both copies exist, so the peak is twice the model. */
+
+/* Attaches a visual classifier to the open run, replacing one already there
+ * and starting the evidence again, because what an old net read says nothing
+ * about what a new one would. Needs the classify and load_model verbs. A
+ * binding naming an input nobody can prepare, an output nobody can read, or a
+ * category this build does not know is refused whole. */
+goss_status goss_session_safety_attach_model(goss_session *session, const uint8_t *model_bytes, size_t model_len, const goss_safety_model *binding);
+
+/* The whole SHA-256 of the classifier the run is using, into 32 bytes, so a
+ * record of what was reported names what produced it. */
+goss_status goss_session_safety_model_digest(goss_session *session, uint8_t *out_digest);
+
+/* What the attached classifier publishes: how many output tensors it has, and
+ * how many values the one the binding names holds. A host wiring a binding
+ * reads this rather than guessing which tensor and index its scores are at.
+ * Either pointer may be null. */
+goss_status goss_session_safety_outputs(goss_session *session, uint32_t *out_tensors, size_t *out_len);
+
+/* How much of the frame moved last time it was read, as a count of tiles out
+ * of the total, so a host can tell something moving in front of the camera
+ * from the camera moving. Either pointer may be null. */
+goss_status goss_session_safety_motion(goss_session *session, uint32_t *out_tiles, uint32_t *out_total);
+
+/* What the cascade did not pay for: inferences skipped because the picture was
+ * not worth reading, and because the scene had not changed since the answer
+ * the run is still holding. A host reads the saving rather than trusting it.
+ * Either pointer may be null. */
+goss_status goss_session_safety_skipped(goss_session *session, uint32_t *out_unusable, uint32_t *out_unchanged);
+
+/* How far the run has got: frames read, and times the attached classifier
+ * answered. An empty verdict list means one of two different things, a net
+ * that never ran or a net that ran and found nothing, and without this a host
+ * cannot tell them apart. Either pointer may be null. */
+goss_status goss_session_safety_progress(goss_session *session, uint32_t *out_frames, uint32_t *out_answers);
+
+/* How a region is removed from a picture. A fill destroys the content, a
+ * pixelate keeps the shape of what was there, and a blur keeps its colour and
+ * motion. None of the three can be undone from the result. */
+#define GOSS_REDACT_FILL 0u
+#define GOSS_REDACT_PIXELATE 1u
+#define GOSS_REDACT_BLUR 2u
+
+/* One region to remove, normalized to the picture, with the treatment and how
+ * much of it: the block side for a pixelate and the window for a blur, one to
+ * a hundred, scaled to the region so the same number reads the same on a
+ * thumbnail and on a frame. rgba is used by a fill. */
+typedef struct goss_safety_redaction {
+    float x;
+    float y;
+    float w;
+    float h;
+    uint32_t style;
+    uint32_t strength;
+    uint8_t rgba[4];
+} goss_safety_redaction;
+
+/* Removes regions from an RGBA picture in place and answers how many it
+ * removed. What should be hidden is never decided here: a caller names the
+ * regions and the treatment. A region nobody can read is skipped rather than
+ * widened, because an unreadable number must hide nothing, never everything. */
+uint32_t goss_safety_redact(goss_engine *engine, uint8_t *pixels, uint32_t width, uint32_t height, uint32_t stride, const goss_safety_redaction *regions, uint32_t count);
+
+/* One reference a host registered: a number that means something to the host
+ * and nothing to the engine, and the picture's hash from
+ * goss_safety_hash_picture. */
+typedef struct goss_safety_reference {
+    uint64_t hash;
+    uint32_t id;
+    uint32_t reserved;
+} goss_safety_reference;
+
+/* Whether a reading of this category may call itself calibrated, and the
+ * measurement behind the answer: the share of annotated positives found at the
+ * measured threshold, and the share of negatives called positive. Answers
+ * again where nothing has been measured, which is every category today. A
+ * binding claiming calibrated without a row is refused at attach. */
+goss_status goss_safety_calibrated(uint32_t category, const uint8_t *language, size_t language_len, float *out_recall, float *out_false_positive);
+
+/* Declares what a transcript must clear before the engine reads anything from
+ * it: the recogniser's own confidence, and a comma-separated list of the
+ * languages this deployment has measured itself against. A null or empty list
+ * takes any tag, which is honest and is not the same as having measured one.
+ * A floor of exactly one admits only a recogniser claiming certainty. */
+goss_status goss_session_safety_require_transcript(goss_session *session, float floor, const uint8_t *languages, size_t languages_len);
+
+/* Feeds what a recogniser heard, how sure it was and which language it was.
+ * Below the floor nothing is read, because acting on a misheard sentence is
+ * worse than not hearing it, and what is read carries the confidence in its
+ * score. Answers again for a refusal, so it is not read as silence. */
+goss_status goss_session_safety_submit_transcript(goss_session *session, const uint8_t *said, size_t len, float confidence, const uint8_t *language, size_t language_len, int64_t timestamp_us);
+
+/* Feeds a translated transcript: the translation, how sure the recogniser was,
+ * how sure the translator was, and the language it was translated into. The
+ * two guesses compound, so the confidence acted on is their product: two
+ * nine-tenths steps make an eight-tenths sentence, and a floor of nine tenths
+ * turns that away, which is the point. */
+goss_status goss_session_safety_submit_translation(goss_session *session, const uint8_t *translated, size_t translated_len, float heard_confidence, float translation_confidence, const uint8_t *into_language, size_t into_language_len, int64_t timestamp_us);
+
+/* The confidence to act on for a chain of two guesses, so a host reads the
+ * product rather than multiplying it itself and perhaps not. */
+goss_status goss_safety_compound_confidence(float heard, float translation, float *out_confidence);
+
+/* Reads text with no camera and feeds the run what a pattern can honestly say
+ * about it: the shape of a scam, a way to reach a person, something that looks
+ * like a secret. The text is normalised first, because obfuscated text is how
+ * a filter is walked past, and every reading is raw. Needs the classify verb. */
+goss_status goss_session_safety_submit_text(goss_session *session, const uint8_t *text, size_t len, int64_t timestamp_us);
+
+/* The normalised form of a text, for a host feeding its own classifier the
+ * same sentence the engine would read. Writes up to capacity. */
+goss_status goss_safety_normalise_text(const uint8_t *text, size_t len, uint8_t *out, size_t capacity, size_t *out_len);
+
+/* A similarity hash of a text, for matching a copy against references a host
+ * holds. Answers again for a text with almost no words in it, which would hash
+ * like every other. It finds a copy and a lightly edited copy, never a
+ * paraphrase, and nothing here claims otherwise. */
+goss_status goss_safety_hash_text(const uint8_t *text, size_t len, uint64_t *out_hash);
+
+/* A hash of one window of mono audio, by the shape of its spectrum rather than
+ * its volume, so a re-encode still matches. One window is not a match: a host
+ * enrols a track as a run of these and matches the run. Answers again for
+ * silence. goss_safety_audio_window is how many samples one window needs. */
+goss_status goss_safety_hash_audio(const float *samples, size_t frame_count, uint64_t *out_hash);
+uint32_t goss_safety_audio_window(void);
+
+/* The perceptual hash of one picture's luma plane, for a host enrolling its own
+ * references with the same function the engine matches with. Any thread, no
+ * session. Answers again when the picture carries too little structure to tell
+ * from any other blank one, because a hash nobody should compare is worse than
+ * none. */
+goss_status goss_safety_hash_picture(const uint8_t *luma, uint32_t width, uint32_t height, uint32_t stride, uint64_t *out_hash);
+
+/* How many references one run may hold, read rather than assumed. */
+uint32_t goss_safety_max_references(void);
+
+/* Replaces the run's whole reference set and the similarity a resemblance must
+ * reach. An empty set turns matching off. The engine reports that a picture
+ * resembles a reference and how closely; what that means for a right to
+ * publish is the host's, and the engine never says. Needs the classify verb. */
+goss_status goss_session_safety_references(goss_session *session, const goss_safety_reference *references, uint32_t count, float threshold);
+
+/* Starts a run, replacing one in progress. Needs the classify verb. */
+goss_status goss_session_safety_begin(goss_session *session, const goss_safety_config *config);
+
+/* Feeds one analysis in. An observation naming a category this build does not
+ * know, or scoring outside zero to one, is dropped rather than guessed at.
+ * Every category already followed and not named here is advanced as a reading
+ * below the threshold, because an absence is evidence too. */
+goss_status goss_session_safety_submit(goss_session *session, const goss_safety_observation *observations, uint32_t count);
+
+/* What the run holds now, one entry per category it has seen. Writes up to
+ * capacity and reports how many there are, so size a buffer and ask again. */
+goss_status goss_session_safety_verdicts(goss_session *session, goss_safety_verdict *out, uint32_t capacity, uint32_t *out_count);
+
+/* Ends the run and frees what it held. */
+goss_status goss_session_safety_end(goss_session *session);
+
+/* The categories this build can report, walked by index rather than pinned to
+ * a list that goes stale. The name is the dotted one a host configures by. */
+uint32_t goss_safety_category_count(void);
+goss_status goss_safety_category_at(uint32_t index, uint32_t *out_id, uint32_t *out_modality, uint32_t *out_sense, uint8_t *out_name, size_t capacity, size_t *out_len);
+
+/* The taxonomy version a record declares, so a consumer reading an older one
+ * knows which numbers it may trust. */
+uint32_t goss_safety_taxonomy_version(void);
 
 /* Age assurance: a run over the session's tracked face that gates on picture
  * quality, asks the person for movements a replayed picture cannot make,

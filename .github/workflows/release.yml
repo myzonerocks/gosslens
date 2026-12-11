@@ -111,7 +111,9 @@ jobs:
 
   apple:
     runs-on: macos-latest
-    timeout-minutes: 120
+    # A cold mac build of every slice runs past two hours, and the restore
+    # below can still miss, so the budget is what a cold one needs.
+    timeout-minutes: 240
     steps:
       - uses: actions/checkout@v4
       # The pinned toolchain, the synced vendors, and zig's incremental caches:
@@ -120,26 +122,24 @@ jobs:
         with:
           path: .local/zig
           key: zig-${{ runner.os }}-${{ hashFiles('.zigversion') }}
-      # Restored, never saved. Writing a mac's vendor tree and compiler cache
-      # back runs past the job's whole budget after the artifacts are built, so
-      # a release finished every step and still carried no Apple asset. The
-      # gates lane maintains these keys; a release only reads them.
+      # Restored, never saved: writing a mac's tree back runs past the budget
+      # after the artifacts are built, so a release finished every step and
+      # carried no Apple asset. These keys are the macOS gate's, because keys
+      # of its own are written by nothing and miss every time.
       - uses: actions/cache/restore@v4
         with:
           path: |
             .vendor
             .vendor-archives
-          key: vendor-apple-${{ runner.os }}-${{ hashFiles('third_party/**') }}
-          restore-keys: |
-            vendor-apple-${{ runner.os }}-
+          key: vendor-${{ hashFiles('third_party/**/pin.zon') }}
       - uses: actions/cache/restore@v4
         with:
           path: |
             .zig-cache
             ~/.cache/zig
-          key: zigbuild-apple-${{ runner.os }}-${{ hashFiles('.zigversion') }}-${{ github.sha }}
+          key: zigcache-conformance-${{ runner.os }}-${{ hashFiles('.zigversion') }}-${{ github.sha }}
           restore-keys: |
-            zigbuild-apple-${{ runner.os }}-${{ hashFiles('.zigversion') }}-
+            zigcache-conformance-${{ runner.os }}-${{ hashFiles('.zigversion') }}-
       - name: toolchain
         run: |
           tools/toolchain-sync
@@ -221,6 +221,7 @@ jobs:
       - name: build the server library
         run: |
           tools/ci-headroom zig build c-tracking
+          strip --strip-debug zig-out/c-tracking/lib/libgosslens.a
           (cd zig-out/c-tracking && zip -r ../../gosslens-c-linux-x86_64.zip include lib)
       # The same library against musl, for an alpine image that links it
       # directly rather than running a glibc process beside itself. Stripped,
@@ -230,6 +231,10 @@ jobs:
           rm -rf zig-out/c-tracking
           tools/ci-headroom zig build c-tracking -Dtarget=x86_64-linux-musl
           strip -s zig-out/c-tracking/lib/libgosslens.so
+          # The archive carries every vendored archive's objects so a fully
+          # static host links one file; its debug information is most of its
+          # size and no consumer of a release asset wants it.
+          strip --strip-debug zig-out/c-tracking/lib/libgosslens.a
           (cd zig-out/c-tracking && zip -r ../../gosslens-c-linux-x86_64-musl.zip include lib)
       - name: exported symbols gate
         run: |
@@ -238,6 +243,14 @@ jobs:
           [ -e "$so" ] || { echo "FAIL: missing $so"; exit 1; }
           nm -D --defined-only "$so" | grep -q " goss_session_enable_face_tracking$" || { echo "FAIL: the server library does not export the face tracker"; exit 1; }
           nm -D --defined-only "$so" | grep -q " goss_session_assurance_begin$" || { echo "FAIL: the server library does not export age assurance"; exit 1; }
+          # The archive is the half a fully static host links, and a count of
+          # members cannot say whether a linker would be satisfied, so a
+          # consumer is linked against it for real.
+          ar=zig-out/c-tracking/lib/libgosslens.a
+          [ -e "$ar" ] || { echo "FAIL: missing $ar"; exit 1; }
+          zig build-exe sdk/c/link_check.c "$ar" -I include -lc -lc++ \
+            -target x86_64-linux-musl -femit-bin=/tmp/goss-link-check
+          /tmp/goss-link-check
       - uses: actions/upload-artifact@v4
         with:
           name: server
@@ -362,6 +375,11 @@ jobs:
           notes="${notes}"$'\n\n'"${checksum}"
           assets=(dist/android/gosslens-android-jniLibs.zip dist/apple/GosslensKit.xcframework.zip dist/web/*.tgz dist/server/gosslens-c-linux-x86_64.zip dist/server/gosslens-c-linux-x86_64-musl.zip dist/apple/gosslens-c-macos-arm64.zip)
           [ -f dist/web/gosslens-web-engine.zip ] && assets+=(dist/web/gosslens-web-engine.zip)
+          # A consumer that pins an artefact by digest rather than by tag needs
+          # the digest published beside it, not computed from whatever it
+          # happened to download.
+          ( cd dist && sha256sum $(for a in "${assets[@]}"; do echo "${a#dist/}"; done) ) > dist/SHA256SUMS.txt
+          assets+=(dist/SHA256SUMS.txt)
           # A version with a pre-release label is a pre-release on GitHub too.
           case "${RELEASE_TAG#v}" in *-*) target+=(--prerelease) ;; esac
           # A release that already exists is not a failure: put this run's assets

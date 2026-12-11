@@ -30,6 +30,7 @@ const jpeg = @import("jpeg");
 const color = @import("color");
 pub const media = @import("media");
 const perception_mod = @import("perception");
+const safety = @import("safety");
 const perception = perception_mod.snapshot;
 const perception_json = perception_mod.json;
 const perception_events = perception_mod.events;
@@ -202,6 +203,135 @@ pub const AutoCutModel = extern struct {
 
 /// How an age-assurance run is configured. Thresholds are ages in years and
 /// the challenges are goss_assurance_challenge values asked for in order.
+/// How a run of content analysis settles. A reading at or above `threshold`
+/// counts toward a category; `enter` readings hold it present and `leave`
+/// readings let it go, higher on purpose because a thing does not stop being
+/// there because one frame missed it.
+pub const SafetyConfig = extern struct {
+    threshold: f32 = 0.5,
+    enter: u32 = 3,
+    leave: u32 = 8,
+    decay_over: u32 = 16,
+};
+
+/// What a host declares when it attaches a visual classifier: how its input
+/// is prepared, how its outputs are read, and which category each output
+/// means. A zero category marks an output saying the content holds nothing.
+pub const SafetyModel = extern struct {
+    input_size: u32 = 224,
+    input_range: u32 = 0,
+    input_mean: [3]f32 = @splat(0),
+    input_std: [3]f32 = @splat(1),
+    bgr: u32 = 0,
+    threads: u32 = 1,
+    tensor: u32 = 0,
+    index: u32 = 0,
+    outputs: u32 = 0,
+    map: u32 = 0,
+    calibration: u32 = 0,
+    infer_every: u32 = 3,
+    crop: f32 = 1,
+    category: [safety.visual.max_outputs]u32 = @splat(0),
+};
+
+/// One reference a host registered: a number that means something to the host
+/// and nothing to the engine, and the picture's hash from
+/// `goss_safety_hash_picture`.
+pub const SafetyReference = extern struct {
+    hash: u64 = 0,
+    id: u32 = 0,
+    reserved: u32 = 0,
+};
+
+/// One region to remove from a picture, and how. A fill destroys the content,
+/// a pixelate keeps the shape of what was there, and a blur keeps its colour;
+/// none of the three can be undone from the result.
+pub const SafetyRedaction = extern struct {
+    x: f32 = 0,
+    y: f32 = 0,
+    w: f32 = 0,
+    h: f32 = 0,
+    style: u32 = 0,
+    strength: u32 = 50,
+    rgba: [4]u8 = .{ 0, 0, 0, 255 },
+};
+
+/// One mapped output of a sound-event net: which index of its output vector
+/// carries the class, and which category that class means. A zero category
+/// marks an index a host wants ignored.
+pub const SafetyAudioMapping = extern struct {
+    index: u32 = 0,
+    category: u32 = 0,
+};
+
+/// What a host declares when it attaches a sound-event net. The shape differs
+/// from the visual binding on purpose: such a net publishes hundreds of
+/// classes and a host wants a handful scattered across them.
+pub const SafetyAudioModel = extern struct {
+    threads: u32 = 1,
+    tensor: u32 = 0,
+    mapped: u32 = 0,
+    map: u32 = 0,
+    calibration: u32 = 0,
+    reserved: u32 = 0,
+    entries: [safety.audio.max_mapped]SafetyAudioMapping = @splat(.{}),
+};
+
+/// What a host declares when it attaches a clip classifier. The mapping is the
+/// sound-event one, because a video net publishes classes the same scattered
+/// way; `frames` is the clip it reads at once and `crop` the share of the
+/// frame it sees.
+pub const SafetyActivityModel = extern struct {
+    threads: u32 = 1,
+    frames: u32 = 8,
+    mapped: u32 = 0,
+    map: u32 = 0,
+    calibration: u32 = 0,
+    infer_every: u32 = 3,
+    input_range: u32 = 0,
+    bgr: u32 = 0,
+    crop: f32 = 1,
+    input_mean: [3]f32 = @splat(0),
+    input_std: [3]f32 = @splat(1),
+    entries: [safety.audio.max_mapped]SafetyAudioMapping = @splat(.{}),
+};
+
+/// One thing an analysis saw: a category, a score, where in the frame, over
+/// what span, how much the score means, and the first eight bytes of the
+/// SHA-256 of whatever produced it.
+pub const SafetyObservation = extern struct {
+    category: u32 = 0,
+    score: f32 = 0,
+    /// 0 orders observations and nothing more, 1 says the number is a
+    /// probability a threshold may be compared against.
+    calibration: u32 = 0,
+    x: f32 = 0,
+    y: f32 = 0,
+    w: f32 = 1,
+    h: f32 = 1,
+    start_us: i64 = 0,
+    end_us: i64 = 0,
+    model_digest: u64 = 0,
+};
+
+/// What a run holds for one category: whether it is present now, how the
+/// readings have gone, when it began and was last seen, and the model behind
+/// them, zero where two models fed it.
+pub const SafetyVerdict = extern struct {
+    category: u32 = 0,
+    /// 0 absent, 1 rising, 2 present, 3 falling.
+    presence: u32 = 0,
+    readings: u32 = 0,
+    calibration: u32 = 0,
+    mean: f32 = 0,
+    peak: f32 = 0,
+    began_us: i64 = 0,
+    last_us: i64 = 0,
+    model_digest: u64 = 0,
+    mixed_models: u32 = 0,
+    reserved: u32 = 0,
+};
+
 pub const AssuranceConfig = extern struct {
     thresholds: [perception_mod.assurance.max_thresholds]f32 = @splat(0),
     threshold_count: u32 = 0,
@@ -303,7 +433,7 @@ pub const AssuranceResult = extern struct {
     probabilities: [perception_mod.assurance.max_thresholds]f32 = @splat(0),
 };
 
-pub const abi_surface_types = .{ FrameDesc, Landmarks, EngineConfig, SessionConfig, RendererDesc, FramePlanes, FaceResult, HandResult, PoseResult, PetResult, PetFaceResult, ObjectResult, LensSignals, CameraControls, RecordingPolicy, CaptureUiIntent, CaptionSegment, CaptureGuidance, NodeReport, EngineReport, SessionReport, AnnotationDesc, CaptureConfig, ClipInfo, EgressConfig, EgressDecision, Event, Footprint, MediaCapabilities, Occupant, Placement, RecordingConfig, RecordingReport, ScreenSurface, SharedLandmark, TextEntry, WorldAnchor, WorldLight, WorldPlane, WorldState, TrackingFilter, BeatGrid, Vibe, EditShot, EditTemplate, AutoCutItem, AutoCutSound, AutoCutCut, AutoCutPlan, AutoCutModel, AssuranceConfig, AssuranceModel, AssuranceState, AssuranceResult };
+pub const abi_surface_types = .{ FrameDesc, Landmarks, EngineConfig, SessionConfig, RendererDesc, FramePlanes, FaceResult, HandResult, PoseResult, PetResult, PetFaceResult, ObjectResult, LensSignals, CameraControls, RecordingPolicy, CaptureUiIntent, CaptionSegment, CaptureGuidance, NodeReport, EngineReport, SessionReport, AnnotationDesc, CaptureConfig, ClipInfo, EgressConfig, EgressDecision, Event, Footprint, MediaCapabilities, Occupant, Placement, RecordingConfig, RecordingReport, ScreenSurface, SharedLandmark, TextEntry, WorldAnchor, WorldLight, WorldPlane, WorldState, TrackingFilter, BeatGrid, Vibe, EditShot, EditTemplate, AutoCutItem, AutoCutSound, AutoCutCut, AutoCutPlan, AutoCutModel, SafetyConfig, SafetyModel, SafetyAudioModel, SafetyActivityModel, SafetyAudioMapping, SafetyReference, SafetyRedaction, SafetyObservation, SafetyVerdict, AssuranceConfig, AssuranceModel, AssuranceState, AssuranceResult };
 
 /// What each surface struct is called in the frozen header. An SDK compiles
 /// against that spelling, so the runtime layout op and the baseline dump read
@@ -325,7 +455,12 @@ pub const abi_surface_type_names = [abi_surface_types.len][]const u8{
     "goss_world_state",     "goss_tracking_filter",    "goss_beat_grid",
     "goss_vibe",            "goss_shot",               "goss_edit_template",
     "goss_autocut_item",    "goss_autocut_sound",      "goss_autocut_cut",
-    "goss_autocut_plan",    "goss_autocut_model",      "goss_assurance_config",
+    "goss_autocut_plan",    "goss_autocut_model",      "goss_safety_config",
+    "goss_safety_model",    "goss_safety_audio_model", "goss_safety_activity_model",
+    "goss_safety_audio_mapping",
+    "goss_safety_reference",   "goss_safety_redaction",
+    "goss_safety_observation",
+    "goss_safety_verdict",  "goss_assurance_config",
     "goss_assurance_model", "goss_assurance_state",    "goss_assurance_result",
 };
 
@@ -608,6 +743,43 @@ pub const abi_functions = [_][]const u8{
     "goss_status goss_session_assurance_result(goss_session *session, goss_assurance_result *out_result)",
     "goss_status goss_session_assurance_end(goss_session *session)",
     "goss_status goss_assurance_age_binding(goss_assurance_model *out_binding)",
+    "goss_status goss_session_safety_begin(goss_session *session, const goss_safety_config *config)",
+    "goss_status goss_session_safety_submit(goss_session *session, const goss_safety_observation *observations, uint32_t count)",
+    "goss_status goss_session_safety_verdicts(goss_session *session, goss_safety_verdict *out, uint32_t capacity, uint32_t *out_count)",
+    "goss_status goss_session_safety_end(goss_session *session)",
+    "goss_status goss_session_safety_attach_model(goss_session *session, const uint8_t *model_bytes, size_t model_len, const goss_safety_model *binding)",
+    "goss_status goss_session_safety_attach_prompts(goss_session *session, const uint8_t *model_bytes, size_t model_len, const uint8_t *table_bytes, size_t table_len, const goss_safety_model *binding)",
+    "goss_status goss_session_safety_attach_audio(goss_session *session, const uint8_t *model_bytes, size_t model_len, const goss_safety_audio_model *binding)",
+    "goss_status goss_session_safety_attach_activity(goss_session *session, const uint8_t *model_bytes, size_t model_len, const goss_safety_activity_model *binding)",
+    "goss_status goss_session_safety_clip_filled(goss_session *session, uint32_t *out_frames, uint32_t *out_wanted)",
+    "goss_status goss_session_safety_submit_audio(goss_session *session, const float *samples, size_t frame_count, int64_t timestamp_us)",
+    "uint32_t goss_safety_prompted_count(void)",
+    "goss_status goss_safety_prompted_at(uint32_t index, uint8_t *out_name, size_t capacity, size_t *out_len)",
+    "goss_status goss_session_safety_model_digest(goss_session *session, uint8_t *out_digest)",
+    "goss_status goss_session_safety_progress(goss_session *session, uint32_t *out_frames, uint32_t *out_answers)",
+    "goss_status goss_session_safety_skipped(goss_session *session, uint32_t *out_unusable, uint32_t *out_unchanged)",
+    "goss_status goss_session_safety_motion(goss_session *session, uint32_t *out_tiles, uint32_t *out_total)",
+    "goss_status goss_session_safety_outputs(goss_session *session, uint32_t *out_tensors, size_t *out_len)",
+    "goss_status goss_safety_explicit_binding(goss_safety_model *out_binding)",
+    "goss_status goss_safety_recommended_binding(uint32_t kind, goss_safety_model *out_binding)",
+    "uint32_t goss_safety_recommended_count(void)",
+    "uint32_t goss_safety_redact(goss_engine *engine, uint8_t *pixels, uint32_t width, uint32_t height, uint32_t stride, const goss_safety_redaction *regions, uint32_t count)",
+    "goss_status goss_safety_hash_text(const uint8_t *text, size_t len, uint64_t *out_hash)",
+    "goss_status goss_session_safety_submit_text(goss_session *session, const uint8_t *text, size_t len, int64_t timestamp_us)",
+    "goss_status goss_safety_calibrated(uint32_t category, const uint8_t *language, size_t language_len, float *out_recall, float *out_false_positive)",
+    "goss_status goss_session_safety_require_transcript(goss_session *session, float floor, const uint8_t *languages, size_t languages_len)",
+    "goss_status goss_session_safety_submit_transcript(goss_session *session, const uint8_t *said, size_t len, float confidence, const uint8_t *language, size_t language_len, int64_t timestamp_us)",
+    "goss_status goss_session_safety_submit_translation(goss_session *session, const uint8_t *translated, size_t translated_len, float heard_confidence, float translation_confidence, const uint8_t *into_language, size_t into_language_len, int64_t timestamp_us)",
+    "goss_status goss_safety_compound_confidence(float heard, float translation, float *out_confidence)",
+    "goss_status goss_safety_normalise_text(const uint8_t *text, size_t len, uint8_t *out, size_t capacity, size_t *out_len)",
+    "goss_status goss_safety_hash_audio(const float *samples, size_t frame_count, uint64_t *out_hash)",
+    "uint32_t goss_safety_audio_window(void)",
+    "goss_status goss_safety_hash_picture(const uint8_t *luma, uint32_t width, uint32_t height, uint32_t stride, uint64_t *out_hash)",
+    "uint32_t goss_safety_max_references(void)",
+    "goss_status goss_session_safety_references(goss_session *session, const goss_safety_reference *references, uint32_t count, float threshold)",
+    "uint32_t goss_safety_category_count(void)",
+    "goss_status goss_safety_category_at(uint32_t index, uint32_t *out_id, uint32_t *out_modality, uint32_t *out_sense, uint8_t *out_name, size_t capacity, size_t *out_len)",
+    "uint32_t goss_safety_taxonomy_version(void)",
     "goss_status goss_assurance_liveness_binding(goss_assurance_model *out_binding)",
     "goss_status goss_session_assurance_model_digest(goss_session *session, uint32_t kind, uint8_t *out_digest)",
     "uint32_t goss_abi_struct_count(void)",
@@ -1367,6 +1539,8 @@ pub const Session = struct {
     face_tracking: ?*tracking.Tracking = null,
     /// The age-assurance run in progress, fed from every tracked frame.
     assurance: ?*AssuranceRun = null,
+    /// The content-analysis run in progress, fed by whatever classifies.
+    safety: ?*SafetyRun = null,
     hand_tracking: ?*tracking.hand_worker.HandTracking = null,
     pose_tracking: ?*tracking.pose_worker.PoseTracking = null,
     pet_tracking: ?*tracking.pet_worker.PetTracking = null,
@@ -6358,6 +6532,7 @@ pub fn destroySession(session: *Session) void {
     destroyBeautyCompositing(session);
     destroyWebBeautyTargets(session);
     assuranceEnd(session);
+    safetyEnd(session);
     if (session.face_tracking) |worker| tracking.destroy(worker);
     session.face_tracking = null;
     if (session.hand_tracking) |worker| tracking.hand_worker.destroy(worker);
@@ -10982,7 +11157,10 @@ pub export fn goss_session_track_frame(session: ?*Session, desc: ?*const FrameDe
     const d = desc orelse return .invalid_argument;
     const y_plane = y orelse return .invalid_argument;
     const uv_plane = uv orelse return .invalid_argument;
-    if (s.face_tracking == null and s.hand_tracking == null and s.pose_tracking == null and s.pet_tracking == null and s.object_tracking == null and s.segmentation_worker == null and s.scene_worker == null and s.clothing_worker == null and s.ml_workers.items.len == 0 and s.temporal_workers.items.len == 0 and s.audio_workers.items.len == 0 and s.diffusion_workers.items.len == 0 and s.splat_workers.items.len == 0) return .again;
+    // An open content-analysis run is a reader of frames like any worker, so a
+    // session that wants only analysis never has to turn on a tracker it does
+    // not need just to hand the engine pixels.
+    if (s.safety == null and s.face_tracking == null and s.hand_tracking == null and s.pose_tracking == null and s.pet_tracking == null and s.object_tracking == null and s.segmentation_worker == null and s.scene_worker == null and s.clothing_worker == null and s.ml_workers.items.len == 0 and s.temporal_workers.items.len == 0 and s.audio_workers.items.len == 0 and s.diffusion_workers.items.len == 0 and s.splat_workers.items.len == 0) return .again;
     if (d.pixel_format != pixel_format_nv12) return .invalid_argument;
     if (!validDims(d.width, d.height)) return .invalid_argument;
     if (y_stride < d.width or uv_stride < ((d.width + 1) / 2) * 2) return .invalid_argument;
@@ -11062,6 +11240,7 @@ pub export fn goss_session_track_frame(session: ?*Session, desc: ?*const FrameDe
         }
     }
     assuranceObserve(s, d, conversion, y_plane, y_stride, uv_plane, uv_stride);
+    safetyObserve(s, d, conversion, y_plane, y_stride, uv_plane, uv_stride);
     return .ok;
 }
 
@@ -11633,7 +11812,7 @@ pub export fn goss_session_assurance_attach_model(session: ?*Session, kind: u32,
         .std_dev = want.input_std,
         .bgr = want.bgr != 0,
     };
-    const worker = ml_infer.create(s.engine.gpa, src[0..model_len], .{}, want.threads, norm, null, 0, 0, false) catch return .invalid_argument;
+    const worker = ml_infer.create(s.engine.gpa, src[0..model_len], safetyBounds(model_len), want.threads, norm, null, 0, 0, false) catch return .invalid_argument;
     // The identity of a model that produced evidence is cryptographic, not a
     // checksum: the result names the first eight bytes and the digest op reads
     // the whole of it, against the same SHA-256 the model lock pins.
@@ -11745,6 +11924,143 @@ pub export fn goss_session_assurance_end(session: ?*Session) Status {
 
 /// The binding for the age model this engine pins, so a host attaches the
 /// shipped model without retyping how it is read.
+/// The binding for the explicit-imagery classifier this engine recommends, a
+/// vision transformer over a square crop under a symmetric range. The weights
+/// are the host's to fetch and licence; this is the preparation and the
+/// mapping they need, so nobody has to rediscover them from a model card.
+const safety_explicit_binding = blk: {
+    var b: SafetyModel = .{
+        .input_size = 224,
+        .input_range = 1,
+        .input_mean = .{ 0, 0, 0 },
+        .input_std = .{ 1, 1, 1 },
+        .bgr = 0,
+        .threads = 2,
+        .tensor = 0,
+        .index = 0,
+        .outputs = 5,
+        .map = 2,
+        .calibration = 0,
+        .infer_every = 3,
+        .crop = 1,
+        .category = @splat(0),
+    };
+    // The net's five labels in its own order. A non-sexual drawing and a
+    // non-sexual photograph are declared absences rather than findings, which
+    // is what ends a run instead of claiming nothing is there.
+    b.category[1] = 4;
+    b.category[3] = 1;
+    b.category[4] = 3;
+    break :blk b;
+};
+
+/// The bindings for the classifiers this engine recommends. Each is the
+/// preparation and the label mapping its own model card and config declare,
+/// read at the source, so a host wires a net by asking rather than copying
+/// numbers out of a document that goes stale.
+fn visionBinding(outputs: u32, map: u32) SafetyModel {
+    return .{
+        .input_size = 224,
+        .input_range = 1,
+        .input_mean = .{ 0, 0, 0 },
+        .input_std = .{ 1, 1, 1 },
+        .bgr = 0,
+        .threads = 2,
+        .tensor = 0,
+        .index = 0,
+        .outputs = outputs,
+        .map = map,
+        .calibration = 0,
+        .infer_every = 3,
+        .crop = 1,
+        .category = @splat(0),
+    };
+}
+
+/// Fire, Normal, Smoke in that order, and only the first is mapped.
+
+// The third output is dead: measured over a thousand pictures it read 0.0004
+// on smoke positives while the first read 0.58 on those same ones. This net
+// reports smoke as fire, so mapping that output would declare a category that
+// can never fire while real smoke arrived under another.
+const safety_fire_binding = blk: {
+    var b = visionBinding(3, 2);
+    b.category[0] = 50;
+    break :blk b;
+};
+
+/// Real, Fake in that order, so the first output is the declared absence.
+const safety_synthetic_binding = blk: {
+    var b = visionBinding(2, 2);
+    b.category[1] = 60;
+    break :blk b;
+};
+
+/// A two-class self-harm net, kept apart from violence because the response
+/// differs: one is content to act on, the other is a person who may need help.
+const safety_self_harm_binding = blk: {
+    var b = visionBinding(2, 2);
+    b.category[1] = 20;
+    break :blk b;
+};
+
+/// The engine's own head: twelve outputs in its label file's order, eight
+/// mapped. Four found nothing on pictures held back from their own training,
+/// and a category that never fires is worse than one declared absent. The
+/// rates are in docs/VALIDATION.md.
+const safety_own_binding = blk: {
+    var b = visionBinding(12, 1);
+    b.input_mean = .{ 0.5, 0.5, 0.5 };
+    b.input_std = .{ 0.5, 0.5, 0.5 };
+    b.input_range = 0;
+    b.category[0] = 104; // context.medical, found 0.708
+    b.category[2] = 50; // hazard.fire, 0.472
+    b.category[3] = 51; // hazard.smoke, 0.432
+    b.category[4] = 30; // regulated.alcohol, 0.968
+    b.category[5] = 32; // regulated.drugs, 0.340
+    b.category[7] = 13; // weapon.handgun, 0.864, reported as violence.weapon
+    b.category[8] = 13; // weapon.knife, 0.598
+    b.category[9] = 13; // weapon.ordnance, 0.776
+    // 1 danger.activity, 6 regulated.tobacco, 10 weapon.other and 11
+    // weapon.rifle found nothing held back and are left unmapped.
+    break :blk b;
+};
+
+/// The binding for one of the classifiers this engine recommends, by kind:
+/// 0 explicit imagery, 1 fire and smoke, 2 synthetic and manipulated, 3
+/// self-harm imagery. The weights stay the host's to fetch and licence.
+
+// Graphic violence is absent for a measured reason, not a preference: the
+// candidate net names its outputs LABEL_0 and LABEL_1, nothing says which is
+// which, and scored over a thousand annotated pictures it answered about two
+// thirds on one output whatever it was shown. docs/CONTENT-ANALYSIS.md has it.
+pub export fn goss_safety_recommended_binding(kind: u32, out_binding: ?*SafetyModel) Status {
+    const out = out_binding orelse return .invalid_argument;
+    out.* = switch (kind) {
+        0 => safety_explicit_binding,
+        1 => safety_fire_binding,
+        2 => safety_synthetic_binding,
+        3 => safety_self_harm_binding,
+        4 => safety_own_binding,
+        else => return .invalid_argument,
+    };
+    return .ok;
+}
+
+/// How many recommended bindings this build knows, so a host walks them rather
+/// than pinning a number that later changes under it.
+pub export fn goss_safety_recommended_count() u32 {
+    return 5;
+}
+
+/// The binding above, so a host wires the classifier by asking rather than by
+/// copying numbers out of a document that goes stale.
+pub export fn goss_safety_explicit_binding(out_binding: ?*SafetyModel) Status {
+    const out = out_binding orelse return .invalid_argument;
+    out.* = safety_explicit_binding;
+    return .ok;
+}
+
 pub export fn goss_assurance_age_binding(out_binding: ?*AssuranceModel) Status {
     const out = out_binding orelse return .invalid_argument;
     out.* = assurance_age_binding;
@@ -11781,6 +12097,1053 @@ pub export fn goss_abi_struct_name(index: u32, out: ?[*]u8, capacity: usize, out
         }
     }
     return .invalid_argument;
+}
+
+
+/// A content-analysis run on a session: observations in, categories held
+/// present out. The engine measures and says how sure it is; what any of it
+/// means is the consumer's to decide, so nothing here carries an action.
+const SafetyRun = struct {
+    run: safety.Run,
+    last: safety.Analysis = .{},
+    /// The attached visual classifier, if the host gave one. The engine never
+    /// ships weights of its own here: a host supplies the model it is licensed
+    /// to run and declares what its outputs mean.
+    model: ?*ml_infer.MlInfer = null,
+    binding: SafetyModel = .{},
+    visual: safety.visual.Binding = .{},
+    digest: u64 = 0,
+    sha: [32]u8 = @splat(0),
+    serial: u32 = 0,
+    since_infer: u32 = 0,
+    /// The classifier's newest answer, held until it produces another, and how
+    /// often it has answered, which tells a host debugging an empty report
+    /// whether the net ran at all or ran and found nothing.
+    held: safety.Analysis = .{},
+    answers: u32 = 0,
+    unreadable: u32 = 0,
+    /// Whether the picture itself is worth reading, measured from the frame
+    /// the run already has rather than asked of a model.
+    judge_quality: bool = true,
+    quality_limits: safety.quality.Limits = .{},
+    /// The last frame's sampled grid, and how much the one before it differed.
+    /// A scene that did not change is the cheapest signal there is, and it is
+    /// what lets the heavy pass be skipped rather than merely paced.
+    last_cells: [safety.quality.grid * safety.quality.grid]u8 = @splat(0),
+    have_cells: bool = false,
+    change_threshold: f32 = 0.2,
+    /// How many tiles of the frame moved last time it was read. One tile is a
+    /// thing moving in front of the camera; most of them is the camera.
+    changed_tiles: u32 = 0,
+    /// Inferences the cascade did not pay for, and why, which is how a host
+    /// sees the saving rather than taking it on trust.
+    skipped_unusable: u32 = 0,
+    skipped_unchanged: u32 = 0,
+    /// The prompted rail: an image tower and the embedded sentence table its
+    /// answers are compared against. The engine owns the table's bytes because
+    /// a run outlives the call that attached it.
+    tower: ?*ml_infer.MlInfer = null,
+    tower_binding: SafetyModel = .{},
+    tower_serial: u32 = 0,
+    tower_digest: u64 = 0,
+    tower_since: u32 = 0,
+    /// The sound-event net, which answers on windows a host submits rather
+    /// than on the camera, because sound arrives on its own clock.
+    ear: ?*ml_infer.AudioInfer = null,
+    ear_binding: SafetyAudioModel = .{},
+    ear_digest: u64 = 0,
+    /// The clip classifier, which reads a run of frames rather than one, so
+    /// an activity that only exists over time has something to be read from.
+    clip: ?*ml_infer.TemporalInfer = null,
+    clip_binding: SafetyActivityModel = .{},
+    clip_digest: u64 = 0,
+    clip_serial: u32 = 0,
+    clip_since: u32 = 0,
+    acted: safety.Analysis = .{},
+    /// What a transcript must clear before anything is read from it, and the
+    /// languages this deployment has measured itself against.
+    transcript_floor: f32 = 0.9,
+    declared_languages: [max_declared_languages][safety.speech.max_language]u8 = @splat(@splat(0)),
+    declared_lengths: [max_declared_languages]u8 = @splat(0),
+    declared_count: u32 = 0,
+    table_bytes: ?[]u8 = null,
+    prompted: safety.Analysis = .{},
+    /// References the host registered, bounded because a set a caller grows
+    /// without end makes the engine allocate on its behalf.
+    refs: [max_safety_references]safety.match.Reference = @splat(.{ .id = 0, .hash = 0 }),
+    ref_count: u32 = 0,
+    ref_threshold: f32 = 0.9,
+};
+
+/// How many references one run may hold at a time.
+pub const max_safety_references = 256;
+
+/// Matches the frame against the references the host registered and reports a
+/// resemblance at or above the threshold. The engine says the picture looks
+/// like a reference and how closely; whether that means anything about a right
+/// to publish is the host's, and the engine never says.
+fn safetyMatch(run: *SafetyRun, d: *const FrameDesc, y_plane: [*]const u8, y_stride: u32) ?safety.evidence.Observation {
+    if (run.ref_count == 0) return null;
+    const len = @as(usize, y_stride) * d.height;
+    const h = safety.match.hash(y_plane[0..len], d.width, d.height, y_stride) orelse return null;
+    const hit = safety.match.best(run.refs[0..@min(run.ref_count, max_safety_references)], h) orelse return null;
+    return safety.match.observe(hit, run.ref_threshold, d.timestamp_us, d.timestamp_us, 0);
+}
+
+/// The bounds a content model loads under. Its byte length is the length the
+/// caller already handed over: re-checking that against a default refuses a
+/// real transformer, since these run to hundreds of megabytes. The caps that
+/// matter, a hostile tensor count and a hostile tensor size, stay.
+fn safetyBounds(model_len: usize) ml_infer.Bounds {
+    return .{ .max_model_bytes = model_len };
+}
+
+/// A binding is honoured whole or not at all: an input nobody can prepare, an
+/// output nobody can read, or a category this build does not know is a refusal
+/// rather than a model that quietly reports less than the host asked for.
+fn safetyBindingValid(b: *const SafetyModel) bool {
+    if (b.input_size == 0 or b.input_size > 4096) return false;
+    if (b.input_range > 2 or b.map > 2 or b.calibration > 1) return false;
+    if (b.infer_every == 0 or b.threads == 0 or b.threads > 32) return false;
+    if (!(b.crop > 0 and b.crop <= 4)) return false;
+    for (b.input_std) |v| if (!(v > 0 and std.math.isFinite(v))) return false;
+    for (b.input_mean) |v| if (!std.math.isFinite(v)) return false;
+    if (b.outputs == 0 or b.outputs > safety.visual.max_outputs) return false;
+    for (b.category[0..b.outputs]) |id| {
+        if (id == 0) continue;
+        if (id > std.math.maxInt(u16)) return false;
+        if (safety.taxonomy.byId(@intCast(id)) == null) return false;
+        // Calibrated is a claim about a measurement, so a binding may only
+        // make it where one exists. Nothing is measured yet, so this refuses
+        // every such binding, which is the honest answer rather than letting
+        // a host label a guess as a probability.
+        if (b.calibration == 1 and !safety.calibration.allows(@intCast(id), "")) return false;
+    }
+    return true;
+}
+
+fn safetyVisualBinding(b: *const SafetyModel) safety.visual.Binding {
+    var out: safety.visual.Binding = .{
+        .outputs = b.outputs,
+        .map = switch (b.map) {
+            1 => .logistic,
+            2 => .softmax,
+            else => .direct,
+        },
+        .calibration = if (b.calibration == 1) .calibrated else .raw,
+    };
+    for (b.category[0..@min(b.outputs, safety.visual.max_outputs)], 0..) |id, i| {
+        out.category[i] = @intCast(@min(id, std.math.maxInt(u16)));
+    }
+    return out;
+}
+
+/// Reads the classifier's newest answer, if it has one since the last look,
+/// into `run.held`. A net answers every few frames, and its last answer is
+/// still its current one until it produces another, so holding it keeps a
+/// reading from being torn down between inferences.
+fn safetyClassify(run: *SafetyRun, d: *const FrameDesc, conversion: math.color.Conversion, y_plane: [*]const u8, y_stride: u32, uv_plane: [*]const u8, uv_stride: u32, worth_reading: bool, changed: bool) void {
+    const worker = run.model orelse return;
+    run.since_infer +|= 1;
+    if (run.since_infer >= run.binding.infer_every) {
+        // The cascade: a net asked about a frame nobody can see answers noise,
+        // and a net asked again about a scene that did not change answers what
+        // it already answered. Both are paid for in milliseconds a camera does
+        // not have, so neither is asked.
+        if (!worth_reading) {
+            run.skipped_unusable +|= 1;
+            return;
+        }
+        if (!changed and run.held.count > 0) {
+            run.skipped_unchanged +|= 1;
+            return;
+        }
+        run.since_infer = 0;
+        const w: f32 = @floatFromInt(d.width);
+        const h: f32 = @floatFromInt(d.height);
+        const region: ml_infer.Region = .{ .center_x = w * 0.5, .center_y = h * 0.5, .side = @min(w, h) * run.binding.crop, .rotation = 0 };
+        ml_infer.submitNv12Region(worker, d.width, d.height, d.timestamp_us, conversion, y_plane, y_stride, uv_plane, uv_stride, region);
+    }
+    const serial = ml_infer.publishSerial(worker);
+    if (serial == run.serial) return;
+    run.serial = serial;
+    run.answers +|= 1;
+    var scores: [safety.visual.max_outputs]f32 = @splat(0);
+    const count = @min(run.binding.outputs, safety.visual.max_outputs);
+    for (0..count) |i| scores[i] = ml_infer.readOutput(worker, run.binding.tensor, run.binding.index + @as(u32, @intCast(i)));
+    // A net whose numbers cannot be read as scores reports nothing rather than
+    // having a guess recorded as a measurement, and the count of those is what
+    // separates a net that never ran from one read the wrong way.
+    if (!safety.visual.normalise(&run.visual, scores[0..count])) {
+        run.unreadable +|= 1;
+        return;
+    }
+    run.held = .{};
+    safety.visual.observe(&run.visual, scores[0..count], .{}, d.timestamp_us, d.timestamp_us, run.digest, &run.held);
+}
+
+/// Feeds the clip classifier and reads what it last answered. A scene holding
+/// still is not a reason to skip here: an activity is what changes over time,
+/// so the one cheap signal that applies is whether the frame can be read.
+fn safetyActivity(run: *SafetyRun, d: *const FrameDesc, conversion: math.color.Conversion, y_plane: [*]const u8, y_stride: u32, uv_plane: [*]const u8, uv_stride: u32, worth_reading: bool) void {
+    const worker = run.clip orelse return;
+    run.clip_since +|= 1;
+    if (run.clip_since >= run.clip_binding.infer_every) {
+        if (!worth_reading) {
+            run.skipped_unusable +|= 1;
+            return;
+        }
+        run.clip_since = 0;
+        ml_infer.temporalSubmitNv12(worker, d.width, d.height, d.timestamp_us, conversion, y_plane, y_stride, uv_plane, uv_stride);
+    }
+    if (!ml_infer.temporalHasPublished(worker)) return;
+    const len = ml_infer.temporalStyleLen(worker);
+    if (len == 0 or len > max_embedding_dim) return;
+    var outputs: [max_embedding_dim]f32 = @splat(0);
+    if (!ml_infer.temporalCopyStyle(worker, outputs[0..len])) return;
+    var scratch: [max_embedding_dim]f32 = @splat(0);
+    var analysis: safety.Analysis = .{};
+    const binding = safetyActivityBinding(&run.clip_binding);
+    if (!safety.audio.observe(&binding, outputs[0..len], d.timestamp_us, d.timestamp_us, run.clip_digest, scratch[0..len], &analysis)) return;
+    run.acted = analysis;
+}
+
+/// Scores every prompted category from the image tower's newest embedding.
+/// The same cascade applies: a frame nobody can see and a scene that has not
+/// changed are not worth an inference, and the last answer stands until a new
+/// one arrives.
+fn safetyPrompted(run: *SafetyRun, d: *const FrameDesc, conversion: math.color.Conversion, y_plane: [*]const u8, y_stride: u32, uv_plane: [*]const u8, uv_stride: u32, worth_reading: bool, changed: bool) void {
+    const worker = run.tower orelse return;
+    const bytes = run.table_bytes orelse return;
+    run.tower_since +|= 1;
+    if (run.tower_since >= run.tower_binding.infer_every) {
+        if (!worth_reading) {
+            run.skipped_unusable +|= 1;
+            return;
+        }
+        if (!changed and run.prompted.count > 0) {
+            run.skipped_unchanged +|= 1;
+            return;
+        }
+        run.tower_since = 0;
+        const w: f32 = @floatFromInt(d.width);
+        const h: f32 = @floatFromInt(d.height);
+        const region: ml_infer.Region = .{ .center_x = w * 0.5, .center_y = h * 0.5, .side = @min(w, h) * run.tower_binding.crop, .rotation = 0 };
+        ml_infer.submitNv12Region(worker, d.width, d.height, d.timestamp_us, conversion, y_plane, y_stride, uv_plane, uv_stride, region);
+    }
+    const serial = ml_infer.publishSerial(worker);
+    if (serial == run.tower_serial) return;
+    run.tower_serial = serial;
+    const table = safety.prompts.Table.open(bytes) orelse return;
+    var embedding: [max_embedding_dim]f32 = @splat(0);
+    if (table.dim > embedding.len) return;
+    if (ml_infer.copyEmbedding(worker, run.tower_binding.tensor, embedding[0..table.dim]) != table.dim) return;
+    run.prompted = .{};
+    for (safety.prompts.prompted) |p| {
+        const value = table.score(p.category, embedding[0..table.dim]) orelse continue;
+        const category = safety.taxonomy.byName(p.category) orelse continue;
+        run.prompted.add(.{
+            .category = category.id,
+            .score = value,
+            // Raw, always: a prompt is a question, and what its answer means
+            // is what the validation work measures rather than assumes.
+            .calibration = .raw,
+            .start_us = d.timestamp_us,
+            .end_us = d.timestamp_us,
+            .model_digest = run.tower_digest,
+        });
+    }
+}
+
+/// One frame, one step. The classifier's held answer and this frame's
+/// resemblance go into the same analysis, because stepping twice would count
+/// one frame twice, and not stepping at all is why a match that stopped
+/// matching would have stayed present for ever.
+fn safetyObserve(s: *Session, d: *const FrameDesc, conversion: math.color.Conversion, y_plane: [*]const u8, y_stride: u32, uv_plane: [*]const u8, uv_stride: u32) void {
+    const run = s.safety orelse return;
+    if (run.model == null and run.ref_count == 0 and !run.judge_quality) return;
+    var analysis: safety.Analysis = .{};
+    // The cheap signals first, because they decide whether the expensive one
+    // is asked at all.
+    var worth_reading = true;
+    var changed = true;
+    var cells: [safety.quality.grid * safety.quality.grid]u8 = undefined;
+    var reading: safety.quality.Reading = .{};
+    const len = @as(usize, y_stride) * d.height;
+    if (safety.quality.read(y_plane[0..len], d.width, d.height, y_stride, &reading, &cells)) {
+        const unusable = safety.quality.unusable(reading, run.quality_limits);
+        worth_reading = unusable < 1;
+        if (run.judge_quality) {
+            if (safety.quality.observe(reading, run.quality_limits, d.timestamp_us, d.timestamp_us)) |o| analysis.add(o);
+        }
+        if (run.have_cells) {
+            const amount = safety.quality.change(&run.last_cells, &cells);
+            changed = amount >= run.change_threshold;
+            if (run.judge_quality) {
+                if (safety.quality.observeChange(amount, run.change_threshold, d.timestamp_us, d.timestamp_us)) |o| analysis.add(o);
+                // Where it changed, not only that it did. A consumer
+                // inspecting a structure or a shoreline needs the region, and
+                // the tiles come off the grid the exposure reading already
+                // produced, so this costs nothing the frame was not paying.
+                var localised: [safety.change.tiles * safety.change.tiles]safety.change.Tile = undefined;
+                safety.change.tileChange(&run.last_cells, &cells, &localised);
+                if (safety.change.observe(&localised, run.change_threshold, d.timestamp_us, d.timestamp_us)) |o| analysis.add(o);
+                run.changed_tiles = safety.change.spread(&localised, run.change_threshold);
+            }
+        }
+        run.last_cells = cells;
+        run.have_cells = true;
+    }
+    safetyClassify(run, d, conversion, y_plane, y_stride, uv_plane, uv_stride, worth_reading, changed);
+    safetyPrompted(run, d, conversion, y_plane, y_stride, uv_plane, uv_stride, worth_reading, changed);
+    safetyActivity(run, d, conversion, y_plane, y_stride, uv_plane, uv_stride, worth_reading);
+    for (run.held.items()) |o| analysis.add(o);
+    for (run.prompted.items()) |o| analysis.add(o);
+    for (run.acted.items()) |o| analysis.add(o);
+    if (safetyMatch(run, d, y_plane, y_stride)) |o| analysis.add(o);
+    run.last = analysis;
+    run.run.step(&run.last);
+}
+
+fn safetyEnd(s: *Session) void {
+    if (s.safety) |run| {
+        if (run.model) |w| ml_infer.destroy(w);
+        if (run.tower) |w| ml_infer.destroy(w);
+        if (run.ear) |w| ml_infer.audioDestroy(w);
+        if (run.clip) |w| ml_infer.temporalDestroy(w);
+        if (run.table_bytes) |bytes| s.engine.gpa.free(bytes);
+        @memset(std.mem.asBytes(run), 0);
+        s.engine.gpa.destroy(run);
+    }
+    s.safety = null;
+}
+
+/// Starts a run, replacing one in progress. Every reading the session is given
+/// from here feeds it until it ends.
+pub export fn goss_session_safety_begin(session: ?*Session, config: ?*const SafetyConfig) Status {
+    const s = session orelse return .invalid_argument;
+    const c = config orelse return .invalid_argument;
+    if (!s.scope.allowsVerb(.classify)) return .out_of_scope;
+    if (!(c.threshold >= 0 and c.threshold <= 1)) return .invalid_argument;
+    if (c.enter == 0 or c.leave == 0 or c.decay_over == 0) return .invalid_argument;
+    if (c.enter > 10_000 or c.leave > 10_000 or c.decay_over > 10_000) return .invalid_argument;
+    const run = s.engine.gpa.create(SafetyRun) catch return .out_of_memory;
+    run.* = .{ .run = safety.Run.begin(.{
+        .threshold = c.threshold,
+        .enter = c.enter,
+        .leave = c.leave,
+        .decay_over = c.decay_over,
+    }) };
+    safetyEnd(s);
+    s.safety = run;
+    return .ok;
+}
+
+/// Feeds one analysis in. An observation naming a category this build does not
+/// know, or carrying a score outside zero to one, is dropped rather than
+/// guessed at; every category already followed and not named here is advanced
+/// as a reading below the threshold, because an absence is evidence too.
+pub export fn goss_session_safety_submit(session: ?*Session, observations: ?[*]const SafetyObservation, count: u32) Status {
+    const s = session orelse return .invalid_argument;
+    if (!s.scope.allowsVerb(.classify)) return .out_of_scope;
+    const run = s.safety orelse return .invalid_argument;
+    if (count > 0 and observations == null) return .invalid_argument;
+    run.last = .{};
+    if (observations) |src| {
+        for (src[0..@min(count, 1024)]) |o| {
+            if (o.category > std.math.maxInt(u16)) continue;
+            run.last.add(.{
+                .category = @intCast(o.category),
+                .score = o.score,
+                .calibration = if (o.calibration == 1) .calibrated else .raw,
+                .region = .{ .x = o.x, .y = o.y, .w = o.w, .h = o.h },
+                .start_us = o.start_us,
+                .end_us = o.end_us,
+                .model_digest = o.model_digest,
+            });
+        }
+    }
+    run.run.step(&run.last);
+    return .ok;
+}
+
+/// What the run holds now, one entry per category it has ever seen. Writes up
+/// to `capacity` and reports how many it has, so a caller sizes a buffer and
+/// asks again rather than reading past the end of one.
+pub export fn goss_session_safety_verdicts(session: ?*Session, out: ?[*]SafetyVerdict, capacity: u32, out_count: ?*u32) Status {
+    const s = session orelse return .invalid_argument;
+    const total = out_count orelse return .invalid_argument;
+    const run = s.safety orelse return .invalid_argument;
+    total.* = run.run.count;
+    const dst = out orelse return .ok;
+    for (run.run.tracked[0..@min(run.run.count, capacity)], 0..) |held, i| {
+        dst[i] = .{
+            .category = held.category,
+            .presence = @backingInt(held.presence),
+            .readings = held.readings,
+            .calibration = @backingInt(held.calibration),
+            .mean = held.mean(),
+            .peak = held.peak,
+            .began_us = held.began_us,
+            .last_us = held.last_us,
+            .model_digest = held.model_digest,
+            .mixed_models = if (held.mixed_models) 1 else 0,
+        };
+    }
+    return .ok;
+}
+
+/// Attaches a clip classifier: a net that reads a run of frames rather than
+/// one, so an activity that only exists over time has something to be read
+/// from. Replacing one starts those readings again.
+pub export fn goss_session_safety_attach_activity(session: ?*Session, model_bytes: ?[*]const u8, model_len: usize, binding: ?*const SafetyActivityModel) Status {
+    const s = session orelse return .invalid_argument;
+    if (!s.scope.allowsVerb(.classify)) return .out_of_scope;
+    if (!s.scope.allowsVerb(.load_model)) return .out_of_scope;
+    const run = s.safety orelse return .invalid_argument;
+    const src = model_bytes orelse return .invalid_argument;
+    const want = binding orelse return .invalid_argument;
+    if (model_len == 0) return .invalid_argument;
+    if (!ml_infer.supported) return .unsupported;
+    if (want.threads == 0 or want.threads > 32 or want.map > 2 or want.calibration > 1) return .invalid_argument;
+    if (want.frames < 2 or want.frames > 64 or want.infer_every == 0) return .invalid_argument;
+    if (want.input_range > 2 or !(want.crop > 0 and want.crop <= 4)) return .invalid_argument;
+    for (want.input_std) |v| if (!(v > 0 and std.math.isFinite(v))) return .invalid_argument;
+    for (want.input_mean) |v| if (!std.math.isFinite(v)) return .invalid_argument;
+    const clip_binding = safetyActivityBinding(want);
+    if (!clip_binding.valid()) return .invalid_argument;
+    if (want.calibration == 1) {
+        for (clip_binding.entries[0..@min(clip_binding.mapped, safety.audio.max_mapped)]) |entry| {
+            if (entry.category == 0) continue;
+            if (!safety.calibration.allows(entry.category, "")) return .invalid_argument;
+        }
+    }
+    const worker = ml_infer.temporalCreate(s.engine.gpa, src[0..model_len], safetyBounds(model_len), @intCast(want.threads), want.frames) catch return .invalid_argument;
+    var sha: [32]u8 = undefined;
+    std.crypto.hash.sha2.Sha256.hash(src[0..model_len], &sha, .{});
+    if (run.clip) |old| ml_infer.temporalDestroy(old);
+    run.clip = worker;
+    run.clip_binding = want.*;
+    run.clip_digest = std.mem.readInt(u64, sha[0..8], .little);
+    run.clip_serial = 0;
+    run.clip_since = 0;
+    run.acted = .{};
+    return .ok;
+}
+
+fn safetyActivityBinding(b: *const SafetyActivityModel) safety.audio.Binding {
+    var out: safety.audio.Binding = .{
+        .mapped = b.mapped,
+        .map = switch (b.map) {
+            1 => .logistic,
+            2 => .softmax,
+            else => .direct,
+        },
+        .calibration = if (b.calibration == 1) .calibrated else .raw,
+    };
+    for (b.entries[0..@min(b.mapped, safety.audio.max_mapped)], 0..) |entry, i| {
+        out.entries[i] = .{
+            .index = entry.index,
+            .category = @intCast(@min(entry.category, std.math.maxInt(u16))),
+        };
+    }
+    return out;
+}
+
+/// How much of the clip the net has seen, so a host knows whether a reading
+/// is yet possible: a clip classifier says nothing until its window fills.
+pub export fn goss_session_safety_clip_filled(session: ?*Session, out_frames: ?*u32, out_wanted: ?*u32) Status {
+    const s = session orelse return .invalid_argument;
+    const run = s.safety orelse return .invalid_argument;
+    const worker = run.clip orelse return .invalid_argument;
+    if (out_frames) |p| p.* = ml_infer.temporalFilled(worker);
+    if (out_wanted) |p| p.* = run.clip_binding.frames;
+    return .ok;
+}
+
+/// Attaches a sound-event net to the open run and declares which of its
+/// outputs mean which categories. Replacing one starts those readings again.
+pub export fn goss_session_safety_attach_audio(session: ?*Session, model_bytes: ?[*]const u8, model_len: usize, binding: ?*const SafetyAudioModel) Status {
+    const s = session orelse return .invalid_argument;
+    if (!s.scope.allowsVerb(.classify)) return .out_of_scope;
+    if (!s.scope.allowsVerb(.load_model)) return .out_of_scope;
+    const run = s.safety orelse return .invalid_argument;
+    const src = model_bytes orelse return .invalid_argument;
+    const want = binding orelse return .invalid_argument;
+    if (model_len == 0) return .invalid_argument;
+    if (!ml_infer.supported) return .unsupported;
+    if (want.threads == 0 or want.threads > 32 or want.map > 2 or want.calibration > 1) return .invalid_argument;
+    const audio_binding = safetyAudioBinding(want);
+    if (!audio_binding.valid()) return .invalid_argument;
+    if (want.calibration == 1) {
+        for (audio_binding.entries[0..@min(audio_binding.mapped, safety.audio.max_mapped)]) |entry| {
+            if (entry.category == 0) continue;
+            if (!safety.calibration.allows(entry.category, "")) return .invalid_argument;
+        }
+    }
+    const worker = ml_infer.audioCreate(s.engine.gpa, src[0..model_len], safetyBounds(model_len), @intCast(want.threads)) catch return .invalid_argument;
+    var sha: [32]u8 = undefined;
+    std.crypto.hash.sha2.Sha256.hash(src[0..model_len], &sha, .{});
+    if (run.ear) |old| ml_infer.audioDestroy(old);
+    run.ear = worker;
+    run.ear_binding = want.*;
+    run.ear_digest = std.mem.readInt(u64, sha[0..8], .little);
+    return .ok;
+}
+
+fn safetyAudioBinding(b: *const SafetyAudioModel) safety.audio.Binding {
+    var out: safety.audio.Binding = .{
+        .mapped = b.mapped,
+        .map = switch (b.map) {
+            1 => .logistic,
+            2 => .softmax,
+            else => .direct,
+        },
+        .calibration = if (b.calibration == 1) .calibrated else .raw,
+    };
+    for (b.entries[0..@min(b.mapped, safety.audio.max_mapped)], 0..) |entry, i| {
+        out.entries[i] = .{
+            .index = entry.index,
+            .category = @intCast(@min(entry.category, std.math.maxInt(u16))),
+        };
+    }
+    return out;
+}
+
+/// Feeds one window of mono audio to the attached net and steps the run with
+/// what it answered. Sound arrives on its own clock, so a window is submitted
+/// rather than taken from the camera path.
+pub export fn goss_session_safety_submit_audio(session: ?*Session, samples: ?[*]const f32, frame_count: usize, timestamp_us: i64) Status {
+    const s = session orelse return .invalid_argument;
+    if (!s.scope.allowsVerb(.classify)) return .out_of_scope;
+    const run = s.safety orelse return .invalid_argument;
+    const worker = run.ear orelse return .invalid_argument;
+    const src = samples orelse return .invalid_argument;
+    if (frame_count == 0 or frame_count > 1 << 22) return .invalid_argument;
+    if (!ml_infer.audioCompute(worker, src[0..frame_count])) return .again;
+    const outputs = ml_infer.audioOutputSlice(worker, run.ear_binding.tensor);
+    if (outputs.len == 0) return .again;
+    const scratch = s.engine.gpa.alloc(f32, outputs.len) catch return .out_of_memory;
+    defer s.engine.gpa.free(scratch);
+    var analysis: safety.Analysis = .{};
+    const binding = safetyAudioBinding(&run.ear_binding);
+    if (!safety.audio.observe(&binding, outputs, timestamp_us, timestamp_us, run.ear_digest, scratch, &analysis)) return .again;
+    run.last = analysis;
+    run.run.step(&run.last);
+    return .ok;
+}
+
+/// Attaches the prompted rail: an image tower and the embedded sentence table
+/// its answers are compared against. Replacing either starts those readings
+/// again, and a table built from a different prompt set is refused rather than
+/// scored against the wrong sentences.
+pub export fn goss_session_safety_attach_prompts(session: ?*Session, model_bytes: ?[*]const u8, model_len: usize, table_bytes: ?[*]const u8, table_len: usize, binding: ?*const SafetyModel) Status {
+    const s = session orelse return .invalid_argument;
+    if (!s.scope.allowsVerb(.classify)) return .out_of_scope;
+    if (!s.scope.allowsVerb(.load_model)) return .out_of_scope;
+    const run = s.safety orelse return .invalid_argument;
+    const model = model_bytes orelse return .invalid_argument;
+    const table = table_bytes orelse return .invalid_argument;
+    const want = binding orelse return .invalid_argument;
+    if (model_len == 0 or table_len == 0 or table_len > 1 << 26) return .invalid_argument;
+    if (!ml_infer.supported) return .unsupported;
+    if (!safetyBindingValid(want)) return .invalid_argument;
+    if (safety.prompts.Table.open(table[0..table_len]) == null) return .invalid_argument;
+    const norm: ml_infer.Norm = .{
+        .range = switch (want.input_range) {
+            1 => .symmetric,
+            2 => .byte,
+            else => .unit,
+        },
+        .mean = want.input_mean,
+        .std_dev = want.input_std,
+        .bgr = want.bgr != 0,
+    };
+    const worker = ml_infer.create(s.engine.gpa, model[0..model_len], safetyBounds(model_len), @intCast(want.threads), norm, null, 0, 0, false) catch return .invalid_argument;
+    const kept = s.engine.gpa.dupe(u8, table[0..table_len]) catch {
+        ml_infer.destroy(worker);
+        return .out_of_memory;
+    };
+    var sha: [32]u8 = undefined;
+    std.crypto.hash.sha2.Sha256.hash(model[0..model_len], &sha, .{});
+    if (run.tower) |old| ml_infer.destroy(old);
+    if (run.table_bytes) |old| s.engine.gpa.free(old);
+    run.tower = worker;
+    run.tower_binding = want.*;
+    run.table_bytes = kept;
+    run.tower_digest = std.mem.readInt(u64, sha[0..8], .little);
+    run.tower_serial = 0;
+    run.tower_since = 0;
+    run.prompted = .{};
+    return .ok;
+}
+
+/// How many categories this build answers by prompt, and the dotted name of
+/// one, so a host sees which readings came from a question rather than from a
+/// trained net and can treat them accordingly.
+pub export fn goss_safety_prompted_count() u32 {
+    return @intCast(safety.prompts.prompted.len);
+}
+
+pub export fn goss_safety_prompted_at(index: u32, out_name: ?[*]u8, capacity: usize, out_len: ?*usize) Status {
+    if (index >= safety.prompts.prompted.len) return .invalid_argument;
+    const name = safety.prompts.prompted[index].category;
+    const wrote = out_len orelse return .invalid_argument;
+    const dst = out_name orelse return .invalid_argument;
+    if (capacity == 0) return .invalid_argument;
+    const take = @min(name.len, capacity);
+    @memcpy(dst[0..take], name[0..take]);
+    wrote.* = take;
+    return .ok;
+}
+
+/// Attaches a visual classifier to the open run, replacing one already there
+/// and starting the evidence again, because what an old net read says nothing
+/// about what a new one would. The weights are the host's and so is the
+/// mapping from an output to a category: only the host knows what it trained.
+pub export fn goss_session_safety_attach_model(session: ?*Session, model_bytes: ?[*]const u8, model_len: usize, binding: ?*const SafetyModel) Status {
+    const s = session orelse return .invalid_argument;
+    if (!s.scope.allowsVerb(.classify)) return .out_of_scope;
+    if (!s.scope.allowsVerb(.load_model)) return .out_of_scope;
+    const run = s.safety orelse return .invalid_argument;
+    const src = model_bytes orelse return .invalid_argument;
+    const want = binding orelse return .invalid_argument;
+    if (model_len == 0) return .invalid_argument;
+    if (!ml_infer.supported) return .unsupported;
+    if (!safetyBindingValid(want)) return .invalid_argument;
+    const norm: ml_infer.Norm = .{
+        .range = switch (want.input_range) {
+            1 => .symmetric,
+            2 => .byte,
+            else => .unit,
+        },
+        .mean = want.input_mean,
+        .std_dev = want.input_std,
+        .bgr = want.bgr != 0,
+    };
+    const worker = ml_infer.create(s.engine.gpa, src[0..model_len], safetyBounds(model_len), @intCast(want.threads), norm, null, 0, 0, false) catch return .invalid_argument;
+    var sha: [32]u8 = undefined;
+    std.crypto.hash.sha2.Sha256.hash(src[0..model_len], &sha, .{});
+    if (run.model) |old| ml_infer.destroy(old);
+    run.model = worker;
+    run.binding = want.*;
+    run.visual = safetyVisualBinding(want);
+    run.sha = sha;
+    run.digest = std.mem.readInt(u64, sha[0..8], .little);
+    run.serial = 0;
+    run.since_infer = 0;
+    run.last = .{};
+    run.held = .{};
+    run.answers = 0;
+    run.unreadable = 0;
+    run.skipped_unusable = 0;
+    run.skipped_unchanged = 0;
+    run.have_cells = false;
+    run.changed_tiles = 0;
+    run.acted = .{};
+    run.run.forget();
+    return .ok;
+}
+
+/// The whole SHA-256 of the classifier the run is using, so a record of what
+/// was reported names what produced it against the same digest a lock pins.
+pub export fn goss_session_safety_model_digest(session: ?*Session, out_digest: ?[*]u8) Status {
+    const s = session orelse return .invalid_argument;
+    const dst = out_digest orelse return .invalid_argument;
+    const run = s.safety orelse return .invalid_argument;
+    if (run.model == null) return .invalid_argument;
+    @memcpy(dst[0..32], &run.sha);
+    return .ok;
+}
+
+/// Removes regions from an RGBA picture in place and answers how many it
+/// removed. A caller names the regions and the treatment; what should be
+/// hidden is never decided here. A region nobody can read is skipped rather
+/// than widened, so an unreadable number hides nothing, never everything.
+pub export fn goss_safety_redact(engine: ?*Engine, pixels: ?[*]u8, width: u32, height: u32, stride: u32, regions: ?[*]const SafetyRedaction, count: u32) u32 {
+    const e = engine orelse return 0;
+    const dst = pixels orelse return 0;
+    const src = regions orelse return 0;
+    if (width == 0 or height == 0 or stride < width * 4) return 0;
+    if (width > 1 << 16 or height > 1 << 16) return 0;
+    const len = @as(usize, stride) * height;
+    const plane = dst[0..len];
+    // One scratch line serves every region, sized for the largest a picture
+    // this size could need, so a hostile count cannot make the engine allocate
+    // once per region.
+    const scratch = e.gpa.alloc(u8, @as(usize, @max(width, height)) * 4) catch return 0;
+    defer e.gpa.free(scratch);
+    var done: u32 = 0;
+    for (0..count) |i| {
+        const r = src[i];
+        if (r.style > 2) continue;
+        const style: safety.redact.Style = switch (r.style) {
+            1 => .pixelate,
+            2 => .blur,
+            else => .fill,
+        };
+        const region: safety.evidence.Region = .{ .x = r.x, .y = r.y, .w = r.w, .h = r.h };
+        if (safety.redact.apply(plane, width, height, stride, region, style, r.strength, r.rgba, scratch)) done += 1;
+    }
+    return done;
+}
+
+/// Whether a reading of this category may call itself calibrated, and the
+/// measurement behind the answer. A consumer reads this rather than taking the
+/// word calibrated on trust, and a binding claiming it without a row is
+/// refused at attach rather than believed.
+pub export fn goss_safety_calibrated(category: u32, language: ?[*]const u8, language_len: usize, out_recall: ?*f32, out_false_positive: ?*f32) Status {
+    if (category == 0 or category > std.math.maxInt(u16)) return .invalid_argument;
+    if (safety.taxonomy.byId(@intCast(category)) == null) return .invalid_argument;
+    const tag = if (language) |p| p[0..@min(language_len, 64)] else "";
+    const row = safety.calibration.rowFor(@intCast(category), tag) orelse return .again;
+    if (out_recall) |p| p.* = row.recall;
+    if (out_false_positive) |p| p.* = row.false_positive;
+    return .ok;
+}
+
+/// How many languages a deployment may declare. A list a caller can grow
+/// without end is not a declaration.
+pub const max_declared_languages = 32;
+
+/// Declares what a transcript must clear before the engine reads anything from
+/// it: the recogniser's own confidence, and the languages this deployment has
+/// measured itself against. An empty language list takes any tag, which is
+/// honest and is not the same as having measured one.
+pub export fn goss_session_safety_require_transcript(session: ?*Session, floor: f32, languages: ?[*]const u8, languages_len: usize) Status {
+    const s = session orelse return .invalid_argument;
+    if (!s.scope.allowsVerb(.classify)) return .out_of_scope;
+    const run = s.safety orelse return .invalid_argument;
+    if (!(floor >= 0 and floor <= 1)) return .invalid_argument;
+    run.declared_count = 0;
+    run.transcript_floor = floor;
+    if (languages) |src| {
+        if (languages_len == 0 or languages_len > 1 << 12) return .invalid_argument;
+        // One comma-separated list, because a tag never holds a comma and a
+        // caller should not have to marshal an array of strings to say "en,fr".
+        var it = std.mem.splitScalar(u8, src[0..languages_len], ',');
+        while (it.next()) |raw| {
+            const name = std.mem.trim(u8, raw, " \t");
+            if (name.len == 0) continue;
+            if (name.len > safety.speech.max_language) return .invalid_argument;
+            if (run.declared_count >= max_declared_languages) return .invalid_argument;
+            const at = run.declared_count;
+            @memcpy(run.declared_languages[at][0..name.len], name);
+            run.declared_lengths[at] = @intCast(name.len);
+            run.declared_count += 1;
+        }
+        if (run.declared_count == 0) return .invalid_argument;
+    }
+    return .ok;
+}
+
+/// Feeds what a recogniser heard, how sure it was and which language it was.
+/// Below the floor nothing is read, because acting on a misheard sentence is
+/// worse than not hearing it, and what is read carries the confidence in its
+/// score. Answers again for a refusal, so it is not mistaken for silence.
+pub export fn goss_session_safety_submit_transcript(session: ?*Session, said: ?[*]const u8, len: usize, confidence: f32, language: ?[*]const u8, language_len: usize, timestamp_us: i64) Status {
+    const s = session orelse return .invalid_argument;
+    if (!s.scope.allowsVerb(.classify)) return .out_of_scope;
+    const run = s.safety orelse return .invalid_argument;
+    const src = said orelse return .invalid_argument;
+    if (len == 0 or len > safety.text.max_text) return .invalid_argument;
+    if (language_len > safety.speech.max_language) return .invalid_argument;
+    var transcript: safety.speech.Transcript = .{ .confidence = confidence };
+    if (language) |tag| {
+        if (language_len > 0) {
+            @memcpy(transcript.language[0..language_len], tag[0..language_len]);
+            transcript.language_len = language_len;
+        }
+    }
+    var declared: [max_declared_languages][]const u8 = undefined;
+    const count = @min(run.declared_count, max_declared_languages);
+    for (0..count) |i| declared[i] = run.declared_languages[i][0..run.declared_lengths[i]];
+    const raw = src[0..len];
+    const buffer = s.engine.gpa.alloc(u8, len) catch return .out_of_memory;
+    defer s.engine.gpa.free(buffer);
+    const normalised = buffer[0..safety.text.normalise(raw, buffer)];
+    var analysis: safety.Analysis = .{};
+    const verdict = safety.speech.observe(
+        &transcript,
+        raw,
+        normalised,
+        .{ .floor = run.transcript_floor, .declared = declared[0..count] },
+        timestamp_us,
+        timestamp_us,
+        &analysis,
+    );
+    if (verdict != .accepted) {
+        // An unmeasured language is a gap a consumer should see rather than an
+        // empty result that reads like silence.
+        if (verdict == .undeclared_language) {
+            if (safety.speech.observeUndeclared(timestamp_us, timestamp_us)) |o| analysis.add(o);
+            run.last = analysis;
+            run.run.step(&run.last);
+        }
+        return .again;
+    }
+    run.last = analysis;
+    run.run.step(&run.last);
+    return .ok;
+}
+
+/// Feeds a translated transcript: what was heard, how sure the recogniser was,
+/// what the translation says, how sure the translator was, and the language it
+/// was translated into. The two guesses compound, so the confidence acted on
+/// is their product: two nine-tenths steps are an eight-tenths sentence.
+pub export fn goss_session_safety_submit_translation(
+    session: ?*Session,
+    translated: ?[*]const u8,
+    translated_len: usize,
+    heard_confidence: f32,
+    translation_confidence: f32,
+    into_language: ?[*]const u8,
+    into_language_len: usize,
+    timestamp_us: i64,
+) Status {
+    const s = session orelse return .invalid_argument;
+    if (!s.scope.allowsVerb(.classify)) return .out_of_scope;
+    const run = s.safety orelse return .invalid_argument;
+    const src = translated orelse return .invalid_argument;
+    if (translated_len == 0 or translated_len > safety.text.max_text) return .invalid_argument;
+    if (into_language_len > safety.speech.max_language) return .invalid_argument;
+    var chain: safety.speech.Translated = .{
+        .heard = .{ .confidence = heard_confidence },
+        .translation = translation_confidence,
+    };
+    if (into_language) |tag| {
+        if (into_language_len > 0) {
+            @memcpy(chain.into[0..into_language_len], tag[0..into_language_len]);
+            chain.into_len = into_language_len;
+        }
+    }
+    const transcript = chain.asTranscript();
+    var declared: [max_declared_languages][]const u8 = undefined;
+    const count = @min(run.declared_count, max_declared_languages);
+    for (0..count) |i| declared[i] = run.declared_languages[i][0..run.declared_lengths[i]];
+    const raw = src[0..translated_len];
+    const buffer = s.engine.gpa.alloc(u8, translated_len) catch return .out_of_memory;
+    defer s.engine.gpa.free(buffer);
+    const normalised = buffer[0..safety.text.normalise(raw, buffer)];
+    var analysis: safety.Analysis = .{};
+    const verdict = safety.speech.observe(
+        &transcript,
+        raw,
+        normalised,
+        .{ .floor = run.transcript_floor, .declared = declared[0..count] },
+        timestamp_us,
+        timestamp_us,
+        &analysis,
+    );
+    if (verdict != .accepted) {
+        if (verdict == .undeclared_language) {
+            if (safety.speech.observeUndeclared(timestamp_us, timestamp_us)) |o| analysis.add(o);
+            run.last = analysis;
+            run.run.step(&run.last);
+        }
+        return .again;
+    }
+    run.last = analysis;
+    run.run.step(&run.last);
+    return .ok;
+}
+
+/// The confidence a consumer should act on for a chain of two guesses, so a
+/// host sees the product rather than multiplying it itself and perhaps not.
+pub export fn goss_safety_compound_confidence(heard: f32, translation: f32, out_confidence: ?*f32) Status {
+    const dst = out_confidence orelse return .invalid_argument;
+    const chain: safety.speech.Translated = .{ .heard = .{ .confidence = heard }, .translation = translation };
+    dst.* = chain.compounded();
+    return .ok;
+}
+
+/// Reads text with no camera: the shape of a scam, a way to reach a person,
+/// something that looks like a secret. The text is normalised first, because
+/// obfuscated text is how a filter is walked past, and every reading is raw.
+/// Needs the classify verb.
+pub export fn goss_session_safety_submit_text(session: ?*Session, text: ?[*]const u8, len: usize, timestamp_us: i64) Status {
+    const s = session orelse return .invalid_argument;
+    if (!s.scope.allowsVerb(.classify)) return .out_of_scope;
+    const run = s.safety orelse return .invalid_argument;
+    const src = text orelse return .invalid_argument;
+    if (len == 0 or len > safety.text.max_text) return .invalid_argument;
+    const raw = src[0..len];
+    const buffer = s.engine.gpa.alloc(u8, len) catch return .out_of_memory;
+    defer s.engine.gpa.free(buffer);
+    const normalised = buffer[0..safety.text.normalise(raw, buffer)];
+    var analysis: safety.Analysis = .{};
+    safety.text.observe(raw, normalised, timestamp_us, timestamp_us, &analysis);
+    run.last = analysis;
+    run.run.step(&run.last);
+    return .ok;
+}
+
+/// The normalised form of a text, for a host that wants to feed its own
+/// classifier the same sentence the engine would read. Writes up to `capacity`
+/// and reports what it wrote.
+pub export fn goss_safety_normalise_text(text: ?[*]const u8, len: usize, out: ?[*]u8, capacity: usize, out_len: ?*usize) Status {
+    const src = text orelse return .invalid_argument;
+    const dst = out orelse return .invalid_argument;
+    const wrote = out_len orelse return .invalid_argument;
+    if (len == 0 or len > safety.text.max_text or capacity == 0) return .invalid_argument;
+    wrote.* = safety.text.normalise(src[0..len], dst[0..capacity]);
+    return .ok;
+}
+
+/// A similarity hash of a text, for matching a copy against references a host
+/// holds. Refused for a text with almost no words in it, which would hash like
+/// every other. It finds a copy and a lightly edited copy, never a paraphrase.
+pub export fn goss_safety_hash_text(text: ?[*]const u8, len: usize, out_hash: ?*u64) Status {
+    const dst = out_hash orelse return .invalid_argument;
+    if (len == 0) return .invalid_argument;
+    const src = text orelse return .invalid_argument;
+    if (len > 1 << 24) return .invalid_argument;
+    dst.* = safety.match.hashText(src[0..len]) orelse return .again;
+    return .ok;
+}
+
+/// A hash of one window of mono audio, by the shape of its spectrum rather
+/// than its volume, so a re-encode still matches. One window is not a match:
+/// a host enrols a track as a run of these and matches the run. Refused for
+/// silence and for a window too short to tell two recordings apart.
+pub export fn goss_safety_hash_audio(samples: ?[*]const f32, frame_count: usize, out_hash: ?*u64) Status {
+    const dst = out_hash orelse return .invalid_argument;
+    const src = samples orelse return .invalid_argument;
+    if (frame_count < safety.match.audio_window) return .invalid_argument;
+    if (frame_count > 1 << 24) return .invalid_argument;
+    dst.* = safety.match.hashAudio(src[0..frame_count]) orelse return .again;
+    return .ok;
+}
+
+/// How many samples one audio hash needs, read rather than assumed.
+pub export fn goss_safety_audio_window() u32 {
+    return safety.match.audio_window;
+}
+
+/// The perceptual hash of one picture's luma plane, for a host enrolling its
+/// own references with the same function the engine matches with. Refused when
+/// the picture carries too little structure to tell from any other blank one,
+/// because a hash nobody should compare is worse than none.
+pub export fn goss_safety_hash_picture(luma: ?[*]const u8, width: u32, height: u32, stride: u32, out_hash: ?*u64) Status {
+    const src = luma orelse return .invalid_argument;
+    const dst = out_hash orelse return .invalid_argument;
+    if (width == 0 or height == 0 or stride < width) return .invalid_argument;
+    if (width > 1 << 16 or height > 1 << 16) return .invalid_argument;
+    const len = @as(usize, stride) * height;
+    // A picture with nothing in it has no hash worth comparing, which is a
+    // refusal the caller can act on rather than a number that would match any
+    // other blank frame.
+    const h = safety.match.hash(src[0..len], width, height, stride) orelse return .again;
+    dst.* = h;
+    return .ok;
+}
+
+/// How many references one run may hold, which a host reads rather than
+/// assuming a number that later changes under it.
+pub export fn goss_safety_max_references() u32 {
+    return max_safety_references;
+}
+
+/// Replaces the run's whole reference set and the similarity a resemblance
+/// must reach. An empty set turns matching off. Needs the classify verb.
+pub export fn goss_session_safety_references(session: ?*Session, references: ?[*]const SafetyReference, count: u32, threshold: f32) Status {
+    const s = session orelse return .invalid_argument;
+    if (!s.scope.allowsVerb(.classify)) return .out_of_scope;
+    const run = s.safety orelse return .invalid_argument;
+    if (count > max_safety_references) return .invalid_argument;
+    if (!(threshold >= 0 and threshold <= 1)) return .invalid_argument;
+    if (count > 0 and references == null) return .invalid_argument;
+    run.ref_count = 0;
+    run.ref_threshold = threshold;
+    if (references) |src| {
+        for (0..count) |i| {
+            run.refs[i] = .{ .id = src[i].id, .hash = src[i].hash };
+        }
+        run.ref_count = count;
+    }
+    return .ok;
+}
+
+/// What the attached classifier publishes: how many output tensors it has, and
+/// how many values the one the binding names holds. A host wiring a binding
+/// reads this rather than guessing which tensor and index its scores are at.
+pub export fn goss_session_safety_outputs(session: ?*Session, out_tensors: ?*u32, out_len: ?*usize) Status {
+    const s = session orelse return .invalid_argument;
+    const run = s.safety orelse return .invalid_argument;
+    const worker = run.model orelse return .invalid_argument;
+    if (out_tensors) |p| p.* = ml_infer.outputCount(worker);
+    if (out_len) |p| p.* = ml_infer.outputLen(worker, run.binding.tensor);
+    return .ok;
+}
+
+/// How far the run has got: frames it has read, and times the attached
+/// classifier has answered. An empty verdict list means one of two different
+/// things, a net that never ran or a net that ran and found nothing, and
+/// without this a host cannot tell them apart.
+pub export fn goss_session_safety_progress(session: ?*Session, out_frames: ?*u32, out_answers: ?*u32) Status {
+    const s = session orelse return .invalid_argument;
+    const run = s.safety orelse return .invalid_argument;
+    if (out_frames) |p| p.* = run.run.analyses;
+    if (out_answers) |p| p.* = run.answers;
+    return .ok;
+}
+
+/// How much of the frame moved last time it was read, as a count of tiles out
+/// of the total, so a host can tell something moving in front of the camera
+/// from the camera moving.
+pub export fn goss_session_safety_motion(session: ?*Session, out_tiles: ?*u32, out_total: ?*u32) Status {
+    const s = session orelse return .invalid_argument;
+    const run = s.safety orelse return .invalid_argument;
+    if (out_tiles) |p| p.* = run.changed_tiles;
+    if (out_total) |p| p.* = safety.change.tiles * safety.change.tiles;
+    return .ok;
+}
+
+/// What the cascade did not pay for: inferences skipped because the picture
+/// was not worth reading, and because the scene had not changed since the
+/// answer the run is still holding. A host reads the saving rather than
+/// taking it on trust.
+pub export fn goss_session_safety_skipped(session: ?*Session, out_unusable: ?*u32, out_unchanged: ?*u32) Status {
+    const s = session orelse return .invalid_argument;
+    const run = s.safety orelse return .invalid_argument;
+    if (out_unusable) |p| p.* = run.skipped_unusable;
+    if (out_unchanged) |p| p.* = run.skipped_unchanged;
+    return .ok;
+}
+
+/// Ends the run and frees what it held. Nothing about the content outlives it.
+pub export fn goss_session_safety_end(session: ?*Session) Status {
+    const s = session orelse return .invalid_argument;
+    safetyEnd(s);
+    return .ok;
+}
+
+/// How many categories this build can report, which bounds the index below. A
+/// host walks them rather than hard-coding a list that goes stale.
+pub export fn goss_safety_category_count() u32 {
+    return safety.taxonomy.categories.len;
+}
+
+/// One category: its number, the modality it is observed in, whether it says
+/// what the content holds or how it is framed, and its dotted name.
+pub export fn goss_safety_category_at(index: u32, out_id: ?*u32, out_modality: ?*u32, out_sense: ?*u32, out_name: ?[*]u8, capacity: usize, out_len: ?*usize) Status {
+    if (index >= safety.taxonomy.categories.len) return .invalid_argument;
+    const len_out = out_len orelse return .invalid_argument;
+    const c = safety.taxonomy.categories[index];
+    if (out_id) |p| p.* = c.id;
+    if (out_modality) |p| p.* = @backingInt(c.modality);
+    if (out_sense) |p| p.* = @backingInt(c.sense);
+    len_out.* = c.name.len;
+    const dst = out_name orelse return .ok;
+    if (capacity < c.name.len) return .invalid_argument;
+    @memcpy(dst[0..c.name.len], c.name);
+    return .ok;
+}
+
+/// The taxonomy version a record declares, so a consumer reading an older one
+/// knows which numbers it may trust.
+pub export fn goss_safety_taxonomy_version() u32 {
+    return safety.taxonomy.version;
 }
 
 /// The binding for the passive liveness model this engine pins.

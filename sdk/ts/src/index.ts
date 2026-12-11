@@ -751,6 +751,157 @@ export const GOSS_CUT_BYTES = 88;
 export const GOSS_PLAN_BYTES = 40;
 export const GOSS_MAX_SECTIONS = 32;
 export const GOSS_AUTOCUT_MODEL_BYTES = 116;
+export const GOSS_SAFETY_CONFIG_BYTES = 16;
+export const GOSS_SAFETY_MODEL_BYTES = 196;
+export const GOSS_SAFETY_REFERENCE_BYTES = 16;
+export const GOSS_SAFETY_REDACTION_BYTES = 28;
+export const GOSS_SAFETY_AUDIO_MODEL_BYTES = 280;
+export const GOSS_SAFETY_ACTIVITY_MODEL_BYTES = 324;
+export const GOSS_SAFETY_AUDIO_MAX_MAPPED = 32;
+export const GOSS_REDACT_FILL = 0;
+export const GOSS_REDACT_PIXELATE = 1;
+export const GOSS_REDACT_BLUR = 2;
+export const GOSS_SAFETY_MAX_OUTPUTS = 32;
+export const GOSS_SAFETY_MAP_DIRECT = 0;
+export const GOSS_SAFETY_MAP_LOGISTIC = 1;
+export const GOSS_SAFETY_MAP_SOFTMAX = 2;
+export const GOSS_SAFETY_OBSERVATION_BYTES = 56;
+export const GOSS_SAFETY_VERDICT_BYTES = 56;
+export const GOSS_SAFETY_VISUAL = 0;
+export const GOSS_SAFETY_AUDIO = 1;
+export const GOSS_SAFETY_TEXT = 2;
+export const GOSS_SAFETY_TEMPORAL = 3;
+export const GOSS_SAFETY_FINDING = 0;
+export const GOSS_SAFETY_CONTEXT = 1;
+export const GOSS_SAFETY_QUALITY = 2;
+export const GOSS_SAFETY_RAW = 0;
+export const GOSS_SAFETY_CALIBRATED = 1;
+export const GOSS_SAFETY_ABSENT = 0;
+export const GOSS_SAFETY_RISING = 1;
+export const GOSS_SAFETY_PRESENT = 2;
+export const GOSS_SAFETY_FALLING = 3;
+
+/// How a content-analysis run settles. A reading at or above `threshold`
+/// counts toward a category; `enter` readings hold it present and `leave`
+/// readings let it go, higher on purpose.
+/** What a host declares when it attaches a visual classifier. `category` holds
+ * the taxonomy number each output means, and zero marks an output saying the
+ * content holds nothing. */
+/** One mapped output of a sound-event net: which index of its output vector
+ * carries the class, and which category that class means. */
+export interface GossSafetyAudioMapping {
+  index: number;
+  category: number;
+}
+
+/** What a host declares when it attaches a clip classifier. The mapping is the
+ * sound-event one; `frames` is the clip it reads at once. */
+export interface GossSafetyActivityModel {
+  mapped: number;
+  entries: GossSafetyAudioMapping[];
+  threads?: number;
+  frames?: number;
+  map?: number;
+  calibration?: number;
+  inferEvery?: number;
+  inputRange?: number;
+  bgr?: boolean;
+  crop?: number;
+  inputMean?: number[];
+  inputStd?: number[];
+}
+
+/** What a host declares when it attaches a sound-event net. */
+export interface GossSafetyAudioModel {
+  mapped: number;
+  entries: GossSafetyAudioMapping[];
+  threads?: number;
+  tensor?: number;
+  map?: number;
+  calibration?: number;
+}
+
+/** One region to remove from a picture, normalized, with the treatment and how
+ * much of it. `rgba` is used by a fill. */
+export interface GossSafetyRedaction {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  style?: number;
+  strength?: number;
+  rgba?: [number, number, number, number];
+}
+
+/** One reference a host registered: a number that means something to the host
+ * and nothing to the engine, and a picture's hash from `hashPicture`. */
+export interface GossSafetyReference {
+  id: number;
+  hash: bigint;
+}
+
+export interface GossSafetyModel {
+  outputs: number;
+  category: number[];
+  inputSize?: number;
+  inputRange?: number;
+  inputMean?: number[];
+  inputStd?: number[];
+  bgr?: boolean;
+  threads?: number;
+  tensor?: number;
+  index?: number;
+  map?: number;
+  calibration?: number;
+  inferEvery?: number;
+  crop?: number;
+}
+
+export interface GossSafetyConfig {
+  threshold?: number;
+  enter?: number;
+  leave?: number;
+  decayOver?: number;
+}
+
+/// One category the engine can report.
+export interface GossSafetyCategory {
+  id: number;
+  name: string;
+  modality: number;
+  sense: number;
+}
+
+/// One thing an analysis saw. The region is normalized; the span is equal at
+/// both ends when it is one instant.
+export interface GossSafetyObservation {
+  category: number;
+  score: number;
+  calibration?: number;
+  x?: number;
+  y?: number;
+  w?: number;
+  h?: number;
+  startUs?: bigint;
+  endUs?: bigint;
+  modelDigest?: bigint;
+}
+
+/// What a run holds for one category. `mixed` is true once two models have fed
+/// it, in which case the digest is zero rather than naming one of them.
+export interface GossSafetyVerdict {
+  category: number;
+  presence: number;
+  readings: number;
+  calibration: number;
+  mean: number;
+  peak: number;
+  beganUs: bigint;
+  lastUs: bigint;
+  modelDigest: bigint;
+  mixed: boolean;
+}
+
 export const GOSS_ASSURANCE_CONFIG_BYTES = 96;
 export const GOSS_ASSURANCE_MODEL_BYTES = 140;
 export const GOSS_ASSURANCE_STATE_BYTES = 36;
@@ -1539,6 +1690,38 @@ export class GossEngine {
     const id = table.getNewId(table.textures);
     table.textures[id] = texture;
     return id;
+  }
+
+  /// Removes regions from an RGBA picture in place and answers how many it
+  /// removed. What should be hidden is the caller's; this draws it. A region
+  /// nobody can read is skipped rather than widened.
+  redact(pixels: Uint8Array, width: number, height: number, stride: number, regions: GossSafetyRedaction[]): number {
+    const bytes = GOSS_SAFETY_REDACTION_BYTES * Math.max(regions.length, 1);
+    const pixelPtr = this.mod.ccall("goss_alloc", "number", ["number"], [pixels.length]) as number;
+    const ptr = this.mod.ccall("goss_alloc", "number", ["number"], [bytes]) as number;
+    this.mod.HEAPU8.set(pixels, pixelPtr);
+    const v = new DataView(this.mod.HEAPU8.buffer, ptr, bytes);
+    regions.forEach((r, i) => {
+      const at = i * GOSS_SAFETY_REDACTION_BYTES;
+      v.setFloat32(at, r.x, true);
+      v.setFloat32(at + 4, r.y, true);
+      v.setFloat32(at + 8, r.w, true);
+      v.setFloat32(at + 12, r.h, true);
+      v.setUint32(at + 16, r.style ?? GOSS_REDACT_BLUR, true);
+      v.setUint32(at + 20, r.strength ?? 50, true);
+      const rgba = r.rgba ?? [0, 0, 0, 255];
+      for (let c = 0; c < 4; c += 1) v.setUint8(at + 24 + c, rgba[c]);
+    });
+    const done = this.mod.ccall(
+      "goss_safety_redact",
+      "number",
+      ["number", "number", "number", "number", "number", "number", "number"],
+      [this.handle, pixelPtr, width, height, stride, ptr, regions.length],
+    ) as number;
+    pixels.set(this.mod.HEAPU8.subarray(pixelPtr, pixelPtr + pixels.length));
+    this.mod.ccall("goss_free", null, ["number", "number"], [pixelPtr, pixels.length]);
+    this.mod.ccall("goss_free", null, ["number", "number"], [ptr, bytes]);
+    return done;
   }
 
   /// Forgets a name adoptTexture handed out. The page deletes the texture itself.
@@ -4324,6 +4507,635 @@ export class GossSession {
     const out = status === 0 ? this.readAssuranceModel(ptr) : null;
     this.freeScratch(ptr, GOSS_ASSURANCE_MODEL_BYTES);
     return out;
+  }
+
+  /// Starts a content-analysis run, replacing one in progress; needs the
+  /// classify verb in scope.
+  beginSafety(config: GossSafetyConfig = {}): boolean {
+    const ptr = this.allocScratch(GOSS_SAFETY_CONFIG_BYTES);
+    const v = new DataView(this.mod.HEAPU8.buffer, ptr, GOSS_SAFETY_CONFIG_BYTES);
+    v.setFloat32(0, config.threshold ?? 0.5, true);
+    v.setUint32(4, config.enter ?? 3, true);
+    v.setUint32(8, config.leave ?? 8, true);
+    v.setUint32(12, config.decayOver ?? 16, true);
+    const status = this.mod.ccall("goss_session_safety_begin", "number", ["number", "number"], [this.handle, ptr]) as number;
+    this.freeScratch(ptr, GOSS_SAFETY_CONFIG_BYTES);
+    return status === 0;
+  }
+
+  /// Feeds one analysis in. A category this build does not know, or a score
+  /// outside zero to one, is dropped rather than guessed at, and every
+  /// category not named here is advanced as an absence.
+  submitSafety(observations: GossSafetyObservation[]): boolean {
+    const bytes = GOSS_SAFETY_OBSERVATION_BYTES * Math.max(observations.length, 1);
+    const ptr = this.allocScratch(bytes);
+    const v = new DataView(this.mod.HEAPU8.buffer, ptr, bytes);
+    observations.forEach((o, i) => {
+      const at = i * GOSS_SAFETY_OBSERVATION_BYTES;
+      v.setUint32(at, o.category, true);
+      v.setFloat32(at + 4, o.score, true);
+      v.setUint32(at + 8, o.calibration ?? GOSS_SAFETY_RAW, true);
+      v.setFloat32(at + 12, o.x ?? 0, true);
+      v.setFloat32(at + 16, o.y ?? 0, true);
+      v.setFloat32(at + 20, o.w ?? 1, true);
+      v.setFloat32(at + 24, o.h ?? 1, true);
+      v.setBigInt64(at + 32, o.startUs ?? 0n, true);
+      v.setBigInt64(at + 40, o.endUs ?? 0n, true);
+      v.setBigUint64(at + 48, o.modelDigest ?? 0n, true);
+    });
+    const status = this.mod.ccall(
+      "goss_session_safety_submit",
+      "number",
+      ["number", "number", "number"],
+      [this.handle, ptr, observations.length],
+    ) as number;
+    this.freeScratch(ptr, bytes);
+    return status === 0;
+  }
+
+  /// What the run holds now, one entry per category it has seen.
+  safetyVerdicts(): GossSafetyVerdict[] {
+    const capacity = 64;
+    const bytes = GOSS_SAFETY_VERDICT_BYTES * capacity;
+    const ptr = this.allocScratch(bytes);
+    const countPtr = this.allocScratch(4);
+    const status = this.mod.ccall(
+      "goss_session_safety_verdicts",
+      "number",
+      ["number", "number", "number", "number"],
+      [this.handle, ptr, capacity, countPtr],
+    ) as number;
+    const out: GossSafetyVerdict[] = [];
+    if (status === 0) {
+      const count = Math.min(new DataView(this.mod.HEAPU8.buffer, countPtr, 4).getUint32(0, true), capacity);
+      const v = new DataView(this.mod.HEAPU8.buffer, ptr, bytes);
+      for (let i = 0; i < count; i += 1) {
+        const at = i * GOSS_SAFETY_VERDICT_BYTES;
+        out.push({
+          category: v.getUint32(at, true),
+          presence: v.getUint32(at + 4, true),
+          readings: v.getUint32(at + 8, true),
+          calibration: v.getUint32(at + 12, true),
+          mean: v.getFloat32(at + 16, true),
+          peak: v.getFloat32(at + 20, true),
+          beganUs: v.getBigInt64(at + 24, true),
+          lastUs: v.getBigInt64(at + 32, true),
+          modelDigest: v.getBigUint64(at + 40, true),
+          mixed: v.getUint32(at + 48, true) !== 0,
+        });
+      }
+    }
+    this.freeScratch(ptr, bytes);
+    this.freeScratch(countPtr, 4);
+    return out;
+  }
+
+  /// Attaches a visual classifier to the open run, replacing one already there
+  /// and starting the evidence again. The weights are the caller's and so is
+  /// the mapping from an output to a category.
+  attachSafetyModel(model: Uint8Array, binding: GossSafetyModel): boolean {
+    const ptr = this.allocScratch(model.length);
+    const bindPtr = this.allocScratch(GOSS_SAFETY_MODEL_BYTES);
+    this.mod.HEAPU8.set(model, ptr);
+    this.writeSafetyModel(bindPtr, binding);
+    const status = this.mod.ccall(
+      "goss_session_safety_attach_model",
+      "number",
+      ["number", "number", "number", "number"],
+      [this.handle, ptr, model.length, bindPtr],
+    ) as number;
+    this.freeScratch(ptr, model.length);
+    this.freeScratch(bindPtr, GOSS_SAFETY_MODEL_BYTES);
+    return status === 0;
+  }
+
+  /// What the attached classifier publishes: how many output tensors it has,
+  /// and how many values the one the binding names holds. A caller wiring a
+  /// binding reads this rather than guessing where its scores are.
+  safetyOutputs(): { tensors: number; length: number } | null {
+    const ptr = this.allocScratch(16);
+    const status = this.mod.ccall("goss_session_safety_outputs", "number", ["number", "number", "number"], [this.handle, ptr, ptr + 8]) as number;
+    const v = new DataView(this.mod.HEAPU8.buffer, ptr, 16);
+    const out = status === 0 ? { tensors: v.getUint32(0, true), length: Number(v.getBigUint64(8, true)) } : null;
+    this.freeScratch(ptr, 16);
+    return out;
+  }
+
+  /// How much of the frame moved last time it was read, as tiles out of the
+  /// total, so a caller tells something moving in front of the camera from the
+  /// camera moving.
+  safetyMotion(): { tiles: number; total: number } | null {
+    const ptr = this.allocScratch(8);
+    const status = this.mod.ccall("goss_session_safety_motion", "number", ["number", "number", "number"], [this.handle, ptr, ptr + 4]) as number;
+    const v = new DataView(this.mod.HEAPU8.buffer, ptr, 8);
+    const out = status === 0 ? { tiles: v.getUint32(0, true), total: v.getUint32(4, true) } : null;
+    this.freeScratch(ptr, 8);
+    return out;
+  }
+
+  /// What the cascade did not pay for: inferences skipped because the picture
+  /// was not worth reading, and because the scene had not changed since the
+  /// answer the run is still holding.
+  safetySkipped(): { unusable: number; unchanged: number } | null {
+    const ptr = this.allocScratch(8);
+    const status = this.mod.ccall("goss_session_safety_skipped", "number", ["number", "number", "number"], [this.handle, ptr, ptr + 4]) as number;
+    const v = new DataView(this.mod.HEAPU8.buffer, ptr, 8);
+    const out = status === 0 ? { unusable: v.getUint32(0, true), unchanged: v.getUint32(4, true) } : null;
+    this.freeScratch(ptr, 8);
+    return out;
+  }
+
+  /// Frames the run has read, and times the attached classifier answered. An
+  /// empty verdict list means a net that never ran or one that ran and found
+  /// nothing, and these tell those apart.
+  safetyProgress(): { frames: number; answers: number } | null {
+    const ptr = this.allocScratch(8);
+    const status = this.mod.ccall("goss_session_safety_progress", "number", ["number", "number", "number"], [this.handle, ptr, ptr + 4]) as number;
+    const v = new DataView(this.mod.HEAPU8.buffer, ptr, 8);
+    const out = status === 0 ? { frames: v.getUint32(0, true), answers: v.getUint32(4, true) } : null;
+    this.freeScratch(ptr, 8);
+    return out;
+  }
+
+  /// Attaches a clip classifier: a net reading a run of frames rather than
+  /// one, so an activity that only exists over time can be read at all.
+  attachSafetyActivity(model: Uint8Array, binding: GossSafetyActivityModel): boolean {
+    const modelPtr = this.allocScratch(Math.max(model.length, 1));
+    const bindPtr = this.allocScratch(GOSS_SAFETY_ACTIVITY_MODEL_BYTES);
+    this.mod.HEAPU8.set(model, modelPtr);
+    const v = new DataView(this.mod.HEAPU8.buffer, bindPtr, GOSS_SAFETY_ACTIVITY_MODEL_BYTES);
+    v.setUint32(0, binding.threads ?? 1, true);
+    v.setUint32(4, binding.frames ?? 8, true);
+    v.setUint32(8, binding.mapped, true);
+    v.setUint32(12, binding.map ?? 0, true);
+    v.setUint32(16, binding.calibration ?? GOSS_SAFETY_RAW, true);
+    v.setUint32(20, binding.inferEvery ?? 3, true);
+    v.setUint32(24, binding.inputRange ?? 0, true);
+    v.setUint32(28, binding.bgr ? 1 : 0, true);
+    v.setFloat32(32, binding.crop ?? 1, true);
+    for (let i = 0; i < 3; i += 1) {
+      v.setFloat32(36 + i * 4, binding.inputMean?.[i] ?? 0, true);
+      v.setFloat32(48 + i * 4, binding.inputStd?.[i] ?? 1, true);
+    }
+    for (let i = 0; i < GOSS_SAFETY_AUDIO_MAX_MAPPED; i += 1) {
+      const entry = binding.entries[i];
+      v.setUint32(60 + i * 8, entry?.index ?? 0, true);
+      v.setUint32(64 + i * 8, entry?.category ?? 0, true);
+    }
+    const status = this.mod.ccall(
+      "goss_session_safety_attach_activity",
+      "number",
+      ["number", "number", "number", "number"],
+      [this.handle, modelPtr, model.length, bindPtr],
+    ) as number;
+    this.freeScratch(modelPtr, Math.max(model.length, 1));
+    this.freeScratch(bindPtr, GOSS_SAFETY_ACTIVITY_MODEL_BYTES);
+    return status === 0;
+  }
+
+  /// How much of the clip the net has seen. A clip classifier says nothing
+  /// until its window fills, so this is what tells a caller to wait.
+  safetyClipFilled(): { frames: number; wanted: number } | null {
+    const ptr = this.allocScratch(8);
+    const status = this.mod.ccall("goss_session_safety_clip_filled", "number", ["number", "number", "number"], [this.handle, ptr, ptr + 4]) as number;
+    const v = new DataView(this.mod.HEAPU8.buffer, ptr, 8);
+    const out = status === 0 ? { frames: v.getUint32(0, true), wanted: v.getUint32(4, true) } : null;
+    this.freeScratch(ptr, 8);
+    return out;
+  }
+
+  /// Attaches a sound-event net and declares which of its outputs mean which
+  /// categories. A net publishes hundreds of classes and a caller wants a
+  /// handful scattered across them, which is what a mapping names.
+  attachSafetyAudio(model: Uint8Array, binding: GossSafetyAudioModel): boolean {
+    const modelPtr = this.allocScratch(Math.max(model.length, 1));
+    const bindPtr = this.allocScratch(GOSS_SAFETY_AUDIO_MODEL_BYTES);
+    this.mod.HEAPU8.set(model, modelPtr);
+    const v = new DataView(this.mod.HEAPU8.buffer, bindPtr, GOSS_SAFETY_AUDIO_MODEL_BYTES);
+    v.setUint32(0, binding.threads ?? 1, true);
+    v.setUint32(4, binding.tensor ?? 0, true);
+    v.setUint32(8, binding.mapped, true);
+    v.setUint32(12, binding.map ?? 0, true);
+    v.setUint32(16, binding.calibration ?? GOSS_SAFETY_RAW, true);
+    v.setUint32(20, 0, true);
+    for (let i = 0; i < GOSS_SAFETY_AUDIO_MAX_MAPPED; i += 1) {
+      const entry = binding.entries[i];
+      v.setUint32(24 + i * 8, entry?.index ?? 0, true);
+      v.setUint32(28 + i * 8, entry?.category ?? 0, true);
+    }
+    const status = this.mod.ccall(
+      "goss_session_safety_attach_audio",
+      "number",
+      ["number", "number", "number", "number"],
+      [this.handle, modelPtr, model.length, bindPtr],
+    ) as number;
+    this.freeScratch(modelPtr, Math.max(model.length, 1));
+    this.freeScratch(bindPtr, GOSS_SAFETY_AUDIO_MODEL_BYTES);
+    return status === 0;
+  }
+
+  /// Feeds one window of mono audio to that net. Sound arrives on its own
+  /// clock, so a window is submitted rather than taken from the camera.
+  submitSafetyAudio(samples: Float32Array, timestampUs = 0): boolean {
+    const bytes = Math.max(samples.length * 4, 4);
+    const ptr = this.allocScratch(bytes);
+    new Float32Array(this.mod.HEAPU8.buffer, ptr, samples.length).set(samples);
+    const status = this.mod.ccall(
+      "goss_session_safety_submit_audio",
+      "number",
+      ["number", "number", "number", "number"],
+      [this.handle, ptr, samples.length, timestampUs],
+    ) as number;
+    this.freeScratch(ptr, bytes);
+    return status === 0;
+  }
+
+  /// Attaches the prompted rail: an image tower and the embedded sentence
+  /// table its answers are compared against. A table for a different prompt
+  /// set is refused rather than scored against the wrong sentences.
+  attachSafetyPrompts(model: Uint8Array, table: Uint8Array, binding: GossSafetyModel): boolean {
+    const modelPtr = this.allocScratch(Math.max(model.length, 1));
+    const tablePtr = this.allocScratch(Math.max(table.length, 1));
+    const bindPtr = this.allocScratch(GOSS_SAFETY_MODEL_BYTES);
+    this.mod.HEAPU8.set(model, modelPtr);
+    this.mod.HEAPU8.set(table, tablePtr);
+    this.writeSafetyModel(bindPtr, binding);
+    const status = this.mod.ccall(
+      "goss_session_safety_attach_prompts",
+      "number",
+      ["number", "number", "number", "number", "number", "number"],
+      [this.handle, modelPtr, model.length, tablePtr, table.length, bindPtr],
+    ) as number;
+    this.freeScratch(modelPtr, Math.max(model.length, 1));
+    this.freeScratch(tablePtr, Math.max(table.length, 1));
+    this.freeScratch(bindPtr, GOSS_SAFETY_MODEL_BYTES);
+    return status === 0;
+  }
+
+  /// Which categories this build answers by prompt rather than by a trained
+  /// net, so a caller can treat those readings accordingly.
+  safetyPromptedCategories(): string[] {
+    const count = this.mod.ccall("goss_safety_prompted_count", "number", [], []) as number;
+    const namePtr = this.allocScratch(64);
+    const lenPtr = this.allocScratch(8);
+    const out: string[] = [];
+    for (let i = 0; i < count; i += 1) {
+      const status = this.mod.ccall(
+        "goss_safety_prompted_at",
+        "number",
+        ["number", "number", "number", "number"],
+        [i, namePtr, 64, lenPtr],
+      ) as number;
+      if (status !== 0) continue;
+      const wrote = Number(new DataView(this.mod.HEAPU8.buffer, lenPtr, 8).getBigUint64(0, true));
+      out.push(new TextDecoder().decode(this.mod.HEAPU8.subarray(namePtr, namePtr + wrote)));
+    }
+    this.freeScratch(namePtr, 64);
+    this.freeScratch(lenPtr, 8);
+    return out;
+  }
+
+  /// The whole SHA-256 of the classifier the run is using; null without one.
+  safetyModelDigest(): Uint8Array | null {
+    const ptr = this.allocScratch(32);
+    const status = this.mod.ccall("goss_session_safety_model_digest", "number", ["number", "number"], [this.handle, ptr]) as number;
+    const out = status === 0 ? new Uint8Array(this.mod.HEAPU8.subarray(ptr, ptr + 32)) : null;
+    this.freeScratch(ptr, 32);
+    return out;
+  }
+
+  /// How many references one run may hold.
+  safetyMaxReferences(): number {
+    return this.mod.ccall("goss_safety_max_references", "number", [], []) as number;
+  }
+
+  /// The normalised form of a text, so a caller feeding its own classifier
+  /// reads the same sentence the engine would.
+  normaliseText(text: string): string | null {
+    const bytes = new TextEncoder().encode(text);
+    if (bytes.length === 0) return null;
+    const ptr = this.allocScratch(bytes.length);
+    const outPtr = this.allocScratch(bytes.length);
+    const lenPtr = this.allocScratch(8);
+    this.mod.HEAPU8.set(bytes, ptr);
+    const status = this.mod.ccall(
+      "goss_safety_normalise_text",
+      "number",
+      ["number", "number", "number", "number", "number"],
+      [ptr, bytes.length, outPtr, bytes.length, lenPtr],
+    ) as number;
+    let out: string | null = null;
+    if (status === 0) {
+      const wrote = Number(new DataView(this.mod.HEAPU8.buffer, lenPtr, 8).getBigUint64(0, true));
+      out = new TextDecoder().decode(this.mod.HEAPU8.subarray(outPtr, outPtr + wrote));
+    }
+    this.freeScratch(ptr, bytes.length);
+    this.freeScratch(outPtr, bytes.length);
+    this.freeScratch(lenPtr, 8);
+    return out;
+  }
+
+  /// The confidence to act on for a chain of two guesses, so a caller reads
+  /// the product rather than multiplying it itself and perhaps not.
+  compoundConfidence(heard: number, translation: number): number {
+    const ptr = this.allocScratch(4);
+    const status = this.mod.ccall("goss_safety_compound_confidence", "number", ["number", "number", "number"], [heard, translation, ptr]) as number;
+    const out = status === 0 ? new DataView(this.mod.HEAPU8.buffer, ptr, 4).getFloat32(0, true) : 0;
+    this.freeScratch(ptr, 4);
+    return out;
+  }
+
+  /// A similarity hash of a text, for matching a copy against references the
+  /// caller holds. Null for a text with almost no words in it. It finds a copy
+  /// and a lightly edited copy, never a paraphrase.
+  hashText(text: string): bigint | null {
+    const bytes = new TextEncoder().encode(text);
+    const ptr = this.allocScratch(Math.max(bytes.length, 1));
+    const outPtr = this.allocScratch(8);
+    this.mod.HEAPU8.set(bytes, ptr);
+    const status = this.mod.ccall("goss_safety_hash_text", "number", ["number", "number", "number"], [ptr, bytes.length, outPtr]) as number;
+    const out = status === 0 ? new DataView(this.mod.HEAPU8.buffer, outPtr, 8).getBigUint64(0, true) : null;
+    this.freeScratch(ptr, Math.max(bytes.length, 1));
+    this.freeScratch(outPtr, 8);
+    return out;
+  }
+
+  /// A hash of one window of mono audio, by the shape of its spectrum rather
+  /// than its volume. One window is not a match: enrol a track as a run of
+  /// these. Null for silence.
+  hashAudio(samples: Float32Array): bigint | null {
+    const bytes = samples.length * 4;
+    const ptr = this.allocScratch(Math.max(bytes, 4));
+    const outPtr = this.allocScratch(8);
+    new Float32Array(this.mod.HEAPU8.buffer, ptr, samples.length).set(samples);
+    const status = this.mod.ccall("goss_safety_hash_audio", "number", ["number", "number", "number"], [ptr, samples.length, outPtr]) as number;
+    const out = status === 0 ? new DataView(this.mod.HEAPU8.buffer, outPtr, 8).getBigUint64(0, true) : null;
+    this.freeScratch(ptr, Math.max(bytes, 4));
+    this.freeScratch(outPtr, 8);
+    return out;
+  }
+
+  /// How many samples one audio hash needs.
+  safetyAudioWindow(): number {
+    return this.mod.ccall("goss_safety_audio_window", "number", [], []) as number;
+  }
+
+  /// The perceptual hash of one picture's luma plane, the same function the
+  /// engine matches with. Null for a picture with too little structure to tell
+  /// from any other blank one.
+  hashPicture(luma: Uint8Array, width: number, height: number, stride: number): bigint | null {
+    const ptr = this.allocScratch(luma.length);
+    const outPtr = this.allocScratch(8);
+    this.mod.HEAPU8.set(luma, ptr);
+    const status = this.mod.ccall(
+      "goss_safety_hash_picture",
+      "number",
+      ["number", "number", "number", "number", "number"],
+      [ptr, width, height, stride, outPtr],
+    ) as number;
+    const out = status === 0 ? new DataView(this.mod.HEAPU8.buffer, outPtr, 8).getBigUint64(0, true) : null;
+    this.freeScratch(ptr, luma.length);
+    this.freeScratch(outPtr, 8);
+    return out;
+  }
+
+  /// Replaces the run's whole reference set and the similarity a resemblance
+  /// must reach. An empty set turns matching off. A hit says two pictures look
+  /// alike and how closely, never that one is a copy of the other.
+  safetyReferences(references: GossSafetyReference[], threshold = 0.9): boolean {
+    const bytes = GOSS_SAFETY_REFERENCE_BYTES * Math.max(references.length, 1);
+    const ptr = this.allocScratch(bytes);
+    const v = new DataView(this.mod.HEAPU8.buffer, ptr, bytes);
+    references.forEach((r, i) => {
+      const at = i * GOSS_SAFETY_REFERENCE_BYTES;
+      v.setBigUint64(at, r.hash, true);
+      v.setUint32(at + 8, r.id, true);
+      v.setUint32(at + 12, 0, true);
+    });
+    const status = this.mod.ccall(
+      "goss_session_safety_references",
+      "number",
+      ["number", "number", "number", "number"],
+      [this.handle, ptr, references.length, threshold],
+    ) as number;
+    this.freeScratch(ptr, bytes);
+    return status === 0;
+  }
+
+  /// Declares what a transcript must clear before anything is read from it:
+  /// the recogniser's confidence, and the languages this deployment has
+  /// measured itself against. An empty list takes any tag, which is honest and
+  /// is not the same as having measured one.
+  requireTranscript(floor = 0.9, languages: string[] = []): boolean {
+    if (languages.length === 0) {
+      return (this.mod.ccall("goss_session_safety_require_transcript", "number", ["number", "number", "number", "number"], [this.handle, floor, 0, 0]) as number) === 0;
+    }
+    const bytes = new TextEncoder().encode(languages.join(","));
+    const ptr = this.allocScratch(bytes.length);
+    this.mod.HEAPU8.set(bytes, ptr);
+    const status = this.mod.ccall(
+      "goss_session_safety_require_transcript",
+      "number",
+      ["number", "number", "number", "number"],
+      [this.handle, floor, ptr, bytes.length],
+    ) as number;
+    this.freeScratch(ptr, bytes.length);
+    return status === 0;
+  }
+
+  /// Feeds what a recogniser heard. Below the floor nothing is read at all,
+  /// because acting on a misheard sentence is worse than not hearing it, and
+  /// what is read carries the recogniser's confidence in its score. False when
+  /// the floor turned the transcript away.
+  submitTranscript(said: string, confidence: number, language = "", timestampUs = 0): boolean {
+    const body = new TextEncoder().encode(said);
+    const tag = new TextEncoder().encode(language);
+    const bodyPtr = this.allocScratch(Math.max(body.length, 1));
+    const tagPtr = this.allocScratch(Math.max(tag.length, 1));
+    this.mod.HEAPU8.set(body, bodyPtr);
+    this.mod.HEAPU8.set(tag, tagPtr);
+    const status = this.mod.ccall(
+      "goss_session_safety_submit_transcript",
+      "number",
+      ["number", "number", "number", "number", "number", "number", "number"],
+      [this.handle, bodyPtr, body.length, confidence, tagPtr, tag.length, timestampUs],
+    ) as number;
+    this.freeScratch(bodyPtr, Math.max(body.length, 1));
+    this.freeScratch(tagPtr, Math.max(tag.length, 1));
+    return status === 0;
+  }
+
+  /// Feeds a translated transcript. The recogniser's guess and the
+  /// translator's compound, so the confidence acted on is their product and a
+  /// floor of nine tenths turns away a chain of two nine-tenths steps.
+  submitTranslation(translated: string, heardConfidence: number, translationConfidence: number, into = "", timestampUs = 0): boolean {
+    const body = new TextEncoder().encode(translated);
+    const tag = new TextEncoder().encode(into);
+    const bodyPtr = this.allocScratch(Math.max(body.length, 1));
+    const tagPtr = this.allocScratch(Math.max(tag.length, 1));
+    this.mod.HEAPU8.set(body, bodyPtr);
+    this.mod.HEAPU8.set(tag, tagPtr);
+    const status = this.mod.ccall(
+      "goss_session_safety_submit_translation",
+      "number",
+      ["number", "number", "number", "number", "number", "number", "number", "number"],
+      [this.handle, bodyPtr, body.length, heardConfidence, translationConfidence, tagPtr, tag.length, timestampUs],
+    ) as number;
+    this.freeScratch(bodyPtr, Math.max(body.length, 1));
+    this.freeScratch(tagPtr, Math.max(tag.length, 1));
+    return status === 0;
+  }
+
+  /// Reads text with no camera and feeds the run what a pattern can honestly
+  /// say about it, every reading raw because a match is not a probability.
+  submitText(text: string, timestampUs = 0): boolean {
+    const bytes = new TextEncoder().encode(text);
+    const ptr = this.allocScratch(Math.max(bytes.length, 1));
+    this.mod.HEAPU8.set(bytes, ptr);
+    const status = this.mod.ccall(
+      "goss_session_safety_submit_text",
+      "number",
+      ["number", "number", "number", "number"],
+      [this.handle, ptr, bytes.length, timestampUs],
+    ) as number;
+    this.freeScratch(ptr, Math.max(bytes.length, 1));
+    return status === 0;
+  }
+
+  /// Ends the run and frees what it held.
+  endSafety(): void {
+    this.mod.ccall("goss_session_safety_end", "number", ["number"], [this.handle]);
+  }
+
+  /// How many recommended classifiers this build knows.
+  safetyRecommendedCount(): number {
+    return this.mod.ccall("goss_safety_recommended_count", "number", [], []) as number;
+  }
+
+  /// The binding for one of the classifiers this engine recommends. The
+  /// weights stay the caller's to fetch and licence.
+  safetyRecommendedBinding(kind: number): GossSafetyModel | null {
+    const ptr = this.allocScratch(GOSS_SAFETY_MODEL_BYTES);
+    const status = this.mod.ccall("goss_safety_recommended_binding", "number", ["number", "number"], [kind, ptr]) as number;
+    const out = status === 0 ? this.readSafetyModel(ptr) : null;
+    this.freeScratch(ptr, GOSS_SAFETY_MODEL_BYTES);
+    return out;
+  }
+
+  /// The binding for the explicit-imagery classifier this engine recommends.
+  /// The weights are the caller's to fetch and licence; this is the
+  /// preparation and the mapping they need.
+  safetyExplicitBinding(): GossSafetyModel | null {
+    const ptr = this.allocScratch(GOSS_SAFETY_MODEL_BYTES);
+    const status = this.mod.ccall("goss_safety_explicit_binding", "number", ["number"], [ptr]) as number;
+    const out = status === 0 ? this.readSafetyModel(ptr) : null;
+    this.freeScratch(ptr, GOSS_SAFETY_MODEL_BYTES);
+    return out;
+  }
+
+  /// One binding written into wasm memory, shared by every op that takes one
+  /// so a field offset lives in one place.
+  private writeSafetyModel(ptr: number, binding: GossSafetyModel): void {
+    const v = new DataView(this.mod.HEAPU8.buffer, ptr, GOSS_SAFETY_MODEL_BYTES);
+    v.setUint32(0, binding.inputSize ?? 224, true);
+    v.setUint32(4, binding.inputRange ?? 0, true);
+    for (let i = 0; i < 3; i += 1) {
+      v.setFloat32(8 + i * 4, binding.inputMean?.[i] ?? 0, true);
+      v.setFloat32(20 + i * 4, binding.inputStd?.[i] ?? 1, true);
+    }
+    v.setUint32(32, binding.bgr ? 1 : 0, true);
+    v.setUint32(36, binding.threads ?? 1, true);
+    v.setUint32(40, binding.tensor ?? 0, true);
+    v.setUint32(44, binding.index ?? 0, true);
+    v.setUint32(48, binding.outputs, true);
+    v.setUint32(52, binding.map ?? GOSS_SAFETY_MAP_DIRECT, true);
+    v.setUint32(56, binding.calibration ?? GOSS_SAFETY_RAW, true);
+    v.setUint32(60, binding.inferEvery ?? 3, true);
+    v.setFloat32(64, binding.crop ?? 1, true);
+    for (let i = 0; i < GOSS_SAFETY_MAX_OUTPUTS; i += 1) {
+      v.setUint32(68 + i * 4, binding.category[i] ?? 0, true);
+    }
+  }
+
+  /// One binding read out of wasm memory, shared by every op that hands one
+  /// out so a field offset lives in one place.
+  private readSafetyModel(ptr: number): GossSafetyModel {
+    const v = new DataView(this.mod.HEAPU8.buffer, ptr, GOSS_SAFETY_MODEL_BYTES);
+    const category: number[] = [];
+    for (let i = 0; i < GOSS_SAFETY_MAX_OUTPUTS; i += 1) category.push(v.getUint32(68 + i * 4, true));
+    return {
+      inputSize: v.getUint32(0, true),
+      inputRange: v.getUint32(4, true),
+      inputMean: [v.getFloat32(8, true), v.getFloat32(12, true), v.getFloat32(16, true)],
+      inputStd: [v.getFloat32(20, true), v.getFloat32(24, true), v.getFloat32(28, true)],
+      bgr: v.getUint32(32, true) !== 0,
+      threads: v.getUint32(36, true),
+      tensor: v.getUint32(40, true),
+      index: v.getUint32(44, true),
+      outputs: v.getUint32(48, true),
+      map: v.getUint32(52, true),
+      calibration: v.getUint32(56, true),
+      inferEvery: v.getUint32(60, true),
+      crop: v.getFloat32(64, true),
+      category,
+    };
+  }
+
+
+  /// The measurement behind a calibrated claim, or null where nothing has been
+  /// measured, which is every category today. A reading without a row stays
+  /// raw, and a binding claiming otherwise is refused.
+  safetyCalibrated(category: number, language = ""): { recall: number; falsePositive: number } | null {
+    const tag = new TextEncoder().encode(language);
+    const tagPtr = this.allocScratch(Math.max(tag.length, 1));
+    const outPtr = this.allocScratch(8);
+    this.mod.HEAPU8.set(tag, tagPtr);
+    const status = this.mod.ccall(
+      "goss_safety_calibrated",
+      "number",
+      ["number", "number", "number", "number", "number"],
+      [category, tagPtr, tag.length, outPtr, outPtr + 4],
+    ) as number;
+    const v = new DataView(this.mod.HEAPU8.buffer, outPtr, 8);
+    const out = status === 0 ? { recall: v.getFloat32(0, true), falsePositive: v.getFloat32(4, true) } : null;
+    this.freeScratch(tagPtr, Math.max(tag.length, 1));
+    this.freeScratch(outPtr, 8);
+    return out;
+  }
+
+  /// The categories this build can report, walked rather than hard-coded.
+  safetyCategories(): GossSafetyCategory[] {
+    const count = this.mod.ccall("goss_safety_category_count", "number", [], []) as number;
+    const out: GossSafetyCategory[] = [];
+    const idPtr = this.allocScratch(12);
+    const namePtr = this.allocScratch(64);
+    const lenPtr = this.allocScratch(4);
+    for (let i = 0; i < count; i += 1) {
+      const status = this.mod.ccall(
+        "goss_safety_category_at",
+        "number",
+        ["number", "number", "number", "number", "number", "number", "number"],
+        [i, idPtr, idPtr + 4, idPtr + 8, namePtr, 64, lenPtr],
+      ) as number;
+      if (status !== 0) continue;
+      const head = new DataView(this.mod.HEAPU8.buffer, idPtr, 12);
+      const len = new DataView(this.mod.HEAPU8.buffer, lenPtr, 4).getUint32(0, true);
+      out.push({
+        id: head.getUint32(0, true),
+        modality: head.getUint32(4, true),
+        sense: head.getUint32(8, true),
+        name: new TextDecoder().decode(this.mod.HEAPU8.subarray(namePtr, namePtr + len)),
+      });
+    }
+    this.freeScratch(idPtr, 12);
+    this.freeScratch(namePtr, 64);
+    this.freeScratch(lenPtr, 4);
+    return out;
+  }
+
+  /// The taxonomy version a record declares.
+  safetyTaxonomyVersion(): number {
+    return this.mod.ccall("goss_safety_taxonomy_version", "number", [], []) as number;
   }
 
   /// The whole SHA-256 of the model a run is using, so a record of a decision
