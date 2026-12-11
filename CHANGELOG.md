@@ -7,9 +7,10 @@ A release moves that section under its tag with the date, and the release notes 
 
 - The server library ships as a release build with its debug tables left out, the way every
   other library that leaves the checkout already did. It was being built in debug and stripped
-  afterwards, which is where most of a third of a gigabyte came from, and the strip could not
-  work at all on the staged archive: its members are named by the paths they were compiled at,
-  and rebuilding an archive member by member needs those paths to exist.
+  afterwards, which is where most of its size came from, and the strip could not work at all on
+  the staged archive: its members are named by the paths they were compiled at, and rebuilding
+  an archive member by member needs those paths to exist. The archive a consumer downloads is
+  now a little over a quarter of what it was.
 
 - The engine has a head of its own, fitted over permissively licensed data for the categories no
   published checkpoint covers, published and pinned by url and digest. A fifth of the set was
