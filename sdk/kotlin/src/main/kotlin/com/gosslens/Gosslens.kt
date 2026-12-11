@@ -54,6 +54,33 @@ data class GossMonoReading(
     val coldY: Float = 0f,
     val calibrated: Boolean = false,
     val frames: Int = 0,
+ * Where a site reference was taken and how far a later frame may stray and
+ * still be read against it. A radius or tolerance of zero declares no limit.
+ */
+data class GossSitePlace(
+    val lat: Double = 0.0,
+    val lon: Double = 0.0,
+    val radiusM: Float = 0f,
+    val bearingDeg: Float = 0f,
+    val bearingToleranceDeg: Float = 0f,
+)
+
+/**
+ * What changed at a site since its reference was taken. comparable is false
+ * when the frame was refused and the readings are then unset; refusal says why.
+ */
+data class GossSiteChange(
+    val elapsedUs: Long = 0,
+    val amount: Float = 0f,
+    val worstAmount: Float = 0f,
+    val resemblance: Float = 0f,
+    val changedTiles: Int = 0,
+    val comparable: Boolean = false,
+    val refusal: Int = 0,
+    val worstX: Float = 0f,
+    val worstY: Float = 0f,
+    val worstW: Float = 0f,
+    val worstH: Float = 0f,
 )
 
 /** One mapped output of a sound-event net: which index of its output vector
@@ -1402,6 +1429,31 @@ object Gosslens {
         stride: Int,
     ): Long
 
+    internal external fun nativeSiteReferenceBytes(): Int
+
+    internal external fun nativeSiteCapture(
+        place: ByteBuffer,
+        luma: ByteBuffer,
+        width: Int,
+        height: Int,
+        stride: Int,
+        capturedUs: Long,
+        out: ByteBuffer,
+        capacity: Int,
+    ): Int
+
+    internal external fun nativeSiteCompare(
+        reference: ByteBuffer,
+        referenceLen: Int,
+        place: ByteBuffer,
+        luma: ByteBuffer,
+        width: Int,
+        height: Int,
+        stride: Int,
+        nowUs: Long,
+        out: ByteBuffer,
+    ): Int
+
     internal external fun nativeSafetyHashText(
         text: ByteBuffer,
         length: Int,
@@ -1543,6 +1595,73 @@ object Gosslens {
     ): Long? {
         val h = nativeSafetyHashPicture(luma, width, height, stride)
         return if (h == 0L) null else h
+    }
+
+    private fun placeBuffer(place: GossSitePlace): ByteBuffer {
+        val out = ByteBuffer.allocateDirect(SITE_PLACE_BYTES).order(ByteOrder.nativeOrder())
+        out.putDouble(place.lat).putDouble(place.lon)
+        out.putFloat(place.radiusM).putFloat(place.bearingDeg).putFloat(place.bearingToleranceDeg)
+        out.putInt(0)
+        out.rewind()
+        return out
+    }
+
+    /**
+     * Stores this frame as the reference for a place, as bytes the host keeps
+     * so a comparison spans sessions and devices. Null for a frame with too
+     * little structure to hash.
+     */
+    fun captureSite(
+        place: GossSitePlace,
+        luma: ByteBuffer,
+        width: Int,
+        height: Int,
+        stride: Int,
+        capturedUs: Long,
+    ): ByteArray? {
+        val capacity = nativeSiteReferenceBytes()
+        val out = ByteBuffer.allocateDirect(capacity).order(ByteOrder.nativeOrder())
+        val wrote = nativeSiteCapture(placeBuffer(place), luma, width, height, stride, capturedUs, out, capacity)
+        if (wrote <= 0) return null
+        val kept = ByteArray(wrote)
+        out.rewind()
+        out.get(kept)
+        return kept
+    }
+
+    /**
+     * Reads this frame against a stored site reference. Null when the bytes are
+     * not one this engine wrote; a frame refused for its place, bearing or view
+     * comes back with comparable false and a reason.
+     */
+    fun compareSite(
+        reference: ByteArray,
+        place: GossSitePlace,
+        luma: ByteBuffer,
+        width: Int,
+        height: Int,
+        stride: Int,
+        nowUs: Long,
+    ): GossSiteChange? {
+        val stored = ByteBuffer.allocateDirect(reference.size).order(ByteOrder.nativeOrder())
+        stored.put(reference)
+        stored.rewind()
+        val out = ByteBuffer.allocateDirect(SITE_CHANGE_BYTES).order(ByteOrder.nativeOrder())
+        if (nativeSiteCompare(stored, reference.size, placeBuffer(place), luma, width, height, stride, nowUs, out) != 0) return null
+        out.rewind()
+        return GossSiteChange(
+            elapsedUs = out.getLong(),
+            amount = out.getFloat(),
+            worstAmount = out.getFloat(),
+            resemblance = out.getFloat(),
+            changedTiles = out.getInt(),
+            comparable = out.getInt() == 1,
+            refusal = out.getInt(),
+            worstX = out.getFloat(),
+            worstY = out.getFloat(),
+            worstW = out.getFloat(),
+            worstH = out.getFloat(),
+        )
     }
 
     internal external fun nativeSafetyCategoryCount(): Int
@@ -2673,6 +2792,9 @@ object Gosslens {
 
     /** Bytes one goss_mono_reading takes, for the buffer monoReading fills. */
     const val MONO_READING_BYTES = 48
+    /** Bytes the site structs take, for the buffers the site calls fill. */
+    const val SITE_PLACE_BYTES = 32
+    const val SITE_CHANGE_BYTES = 48
     const val FLAG_MIRROR = GossFlags.FLAG_MIRROR
     const val ROTATION_SHIFT = GossFlags.ROTATION_SHIFT
     const val FACE_LANDMARK_COUNT = 478

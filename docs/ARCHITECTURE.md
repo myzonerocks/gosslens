@@ -210,6 +210,9 @@ other dependency and stay behind their adapters; engine-owned ones live in
   band is measured in its own counts and then painted through a palette, so
   what the sensor said survives the picture made of it; a lut.pass reads a `.cube` table through `core/media/`
   into the same tile-grid image the LUT shader samples.
+- A watched place lives in `core/geo/site.zig`: one frame's sampled grid and
+  perceptual hash, with where and when it was taken, stored as fixed-length
+  bytes the host keeps so a later comparison crosses sessions and devices.
 - The `gosslens` command in `tools/` is the headless authoring workflow over
   the same validator and parser: scaffold, inspect, validate, pack a
   deterministic archive, sign and verify it, and drive the conformance binary

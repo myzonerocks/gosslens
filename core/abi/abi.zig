@@ -467,7 +467,37 @@ pub const MonoReading = extern struct {
     frames: u32 = 0,
 };
 
-pub const abi_surface_types = .{ FrameDesc, Landmarks, EngineConfig, SessionConfig, RendererDesc, FramePlanes, FaceResult, HandResult, PoseResult, PetResult, PetFaceResult, ObjectResult, LensSignals, CameraControls, RecordingPolicy, CaptureUiIntent, CaptionSegment, CaptureGuidance, NodeReport, EngineReport, SessionReport, AnnotationDesc, CaptureConfig, ClipInfo, EgressConfig, EgressDecision, Event, Footprint, MediaCapabilities, Occupant, Placement, RecordingConfig, RecordingReport, ScreenSurface, SharedLandmark, TextEntry, WorldAnchor, WorldLight, WorldPlane, WorldState, TrackingFilter, BeatGrid, Vibe, EditShot, EditTemplate, AutoCutItem, AutoCutSound, AutoCutCut, AutoCutPlan, AutoCutModel, SafetyConfig, SafetyModel, SafetyAudioModel, SafetyActivityModel, SafetyAudioMapping, SafetyReference, SafetyRedaction, SafetyObservation, SafetyVerdict, AssuranceConfig, AssuranceModel, AssuranceState, AssuranceResult, MonoMapping, MonoReading };
+/// Where a site reference was taken and how far a later frame may stray and
+/// still be read against it. Both tolerances are the caller's: a shoreline from
+/// a boat and a wall from a doorway do not allow the same drift.
+pub const SitePlace = extern struct {
+    lat: f64 = 0,
+    lon: f64 = 0,
+    radius_m: f32 = 0,
+    bearing_deg: f32 = 0,
+    bearing_tolerance_deg: f32 = 0,
+    reserved: u32 = 0,
+};
+
+/// What changed at a site since its reference was taken. `comparable` is zero
+/// when the frame was refused, and the readings are then unset rather than
+/// zero, because a zero difference and a refused comparison are not the same
+/// answer. `refusal` says which.
+pub const SiteChange = extern struct {
+    elapsed_us: i64 = 0,
+    amount: f32 = 0,
+    worst_amount: f32 = 0,
+    resemblance: f32 = 0,
+    changed_tiles: u32 = 0,
+    comparable: u32 = 0,
+    refusal: u32 = 0,
+    worst_x: f32 = 0,
+    worst_y: f32 = 0,
+    worst_w: f32 = 0,
+    worst_h: f32 = 0,
+};
+
+pub const abi_surface_types = .{ FrameDesc, Landmarks, EngineConfig, SessionConfig, RendererDesc, FramePlanes, FaceResult, HandResult, PoseResult, PetResult, PetFaceResult, ObjectResult, LensSignals, CameraControls, RecordingPolicy, CaptureUiIntent, CaptionSegment, CaptureGuidance, NodeReport, EngineReport, SessionReport, AnnotationDesc, CaptureConfig, ClipInfo, EgressConfig, EgressDecision, Event, Footprint, MediaCapabilities, Occupant, Placement, RecordingConfig, RecordingReport, ScreenSurface, SharedLandmark, TextEntry, WorldAnchor, WorldLight, WorldPlane, WorldState, TrackingFilter, BeatGrid, Vibe, EditShot, EditTemplate, AutoCutItem, AutoCutSound, AutoCutCut, AutoCutPlan, AutoCutModel, SafetyConfig, SafetyModel, SafetyAudioModel, SafetyActivityModel, SafetyAudioMapping, SafetyReference, SafetyRedaction, SafetyObservation, SafetyVerdict, AssuranceConfig, AssuranceModel, AssuranceState, AssuranceResult, MonoMapping, MonoReading, SitePlace, SiteChange };
 
 /// What each surface struct is called in the frozen header. An SDK compiles
 /// against that spelling, so the runtime layout op and the baseline dump read
@@ -497,6 +527,7 @@ pub const abi_surface_type_names = [abi_surface_types.len][]const u8{
     "goss_safety_verdict",  "goss_assurance_config",
     "goss_assurance_model", "goss_assurance_state",    "goss_assurance_result",
     "goss_mono_mapping",    "goss_mono_reading",
+    "goss_site_place",      "goss_site_change",
 };
 
 pub const abi_functions = [_][]const u8{
@@ -812,6 +843,9 @@ pub const abi_functions = [_][]const u8{
     "goss_status goss_safety_hash_audio(const float *samples, size_t frame_count, uint64_t *out_hash)",
     "uint32_t goss_safety_audio_window(void)",
     "goss_status goss_safety_hash_picture(const uint8_t *luma, uint32_t width, uint32_t height, uint32_t stride, uint64_t *out_hash)",
+    "uint32_t goss_site_reference_bytes(void)",
+    "goss_status goss_site_capture(const goss_site_place *place, const uint8_t *luma, uint32_t width, uint32_t height, uint32_t stride, int64_t captured_us, uint8_t *out, size_t capacity, size_t *out_len)",
+    "goss_status goss_site_compare(const uint8_t *reference, size_t reference_len, const goss_site_place *place, const uint8_t *luma, uint32_t width, uint32_t height, uint32_t stride, int64_t now_us, goss_site_change *out_change)",
     "uint32_t goss_safety_max_references(void)",
     "goss_status goss_session_safety_references(goss_session *session, const goss_safety_reference *references, uint32_t count, float threshold)",
     "uint32_t goss_safety_category_count(void)",
@@ -13125,6 +13159,93 @@ pub export fn goss_safety_normalise_text(text: ?[*]const u8, len: usize, out: ?[
 /// A similarity hash of a text, for matching a copy against references a host
 /// holds. Refused for a text with almost no words in it, which would hash like
 /// every other. It finds a copy and a lightly edited copy, never a paraphrase.
+/// How many bytes a stored site reference takes, so a caller sizes its buffer
+/// from the engine rather than from a number typed into its own source.
+pub export fn goss_site_reference_bytes() u32 {
+    return @intCast(geo.site.bytes);
+}
+
+fn sitePlaceOf(p: *const SitePlace) geo.site.Place {
+    return .{
+        .lat = p.lat,
+        .lon = p.lon,
+        .radius_m = p.radius_m,
+        .bearing_deg = p.bearing_deg,
+        .bearing_tolerance_deg = p.bearing_tolerance_deg,
+    };
+}
+
+/// Stores this frame as the reference for a place: the sampled grid, the
+/// perceptual hash, and where and when it was taken, as bytes the host keeps.
+/// GOSS_UNSUPPORTED for a frame with no structure to hash, because a blank
+/// reference would later read as matching anything.
+pub export fn goss_site_capture(
+    place: ?*const SitePlace,
+    luma: ?[*]const u8,
+    width: u32,
+    height: u32,
+    stride: u32,
+    captured_us: i64,
+    out: ?[*]u8,
+    capacity: usize,
+    out_len: ?*usize,
+) Status {
+    const p = place orelse return .invalid_argument;
+    const pixels = luma orelse return .invalid_argument;
+    const dst = out orelse return .invalid_argument;
+    const wrote = out_len orelse return .invalid_argument;
+    if (width == 0 or height == 0 or stride < width) return .invalid_argument;
+    if (width > 1 << 16 or height > 1 << 16) return .invalid_argument;
+    wrote.* = geo.site.bytes;
+    if (capacity < geo.site.bytes) return .again;
+    const len = @as(usize, stride) * height;
+    const ref = geo.site.capture(sitePlaceOf(p), pixels[0..len], width, height, stride, captured_us) orelse return .unsupported;
+    const n = geo.site.save(&ref, dst[0..capacity]) catch return .invalid_argument;
+    wrote.* = n;
+    return .ok;
+}
+
+/// Reads this frame against a stored reference of the same site. A reference
+/// this engine did not write is refused rather than read as a picture, and a
+/// frame from the wrong place, the wrong bearing or of plainly another view
+/// answers with `comparable` zero and the reason, not with a difference.
+pub export fn goss_site_compare(
+    reference: ?[*]const u8,
+    reference_len: usize,
+    place: ?*const SitePlace,
+    luma: ?[*]const u8,
+    width: u32,
+    height: u32,
+    stride: u32,
+    now_us: i64,
+    out_change: ?*SiteChange,
+) Status {
+    const stored = reference orelse return .invalid_argument;
+    const p = place orelse return .invalid_argument;
+    const pixels = luma orelse return .invalid_argument;
+    const out = out_change orelse return .invalid_argument;
+    if (width == 0 or height == 0 or stride < width) return .invalid_argument;
+    if (width > 1 << 16 or height > 1 << 16) return .invalid_argument;
+    const ref = geo.site.open(stored[0..reference_len]) catch return .invalid_argument;
+    const len = @as(usize, stride) * height;
+    var tiles: [safety.change.tiles * safety.change.tiles]safety.change.Tile = undefined;
+    const c = geo.site.compare(&ref, sitePlaceOf(p), pixels[0..len], width, height, stride, now_us, &tiles);
+    out.* = .{
+        .elapsed_us = c.elapsed_us,
+        .amount = c.amount,
+        .worst_amount = c.worst_amount,
+        .resemblance = c.resemblance,
+        .changed_tiles = c.changed_tiles,
+        .comparable = c.comparable,
+        .refusal = @intFromEnum(c.refusal),
+        .worst_x = c.worst.x,
+        .worst_y = c.worst.y,
+        .worst_w = c.worst.w,
+        .worst_h = c.worst.h,
+    };
+    return .ok;
+}
+
 pub export fn goss_safety_hash_text(text: ?[*]const u8, len: usize, out_hash: ?*u64) Status {
     const dst = out_hash orelse return .invalid_argument;
     if (len == 0) return .invalid_argument;

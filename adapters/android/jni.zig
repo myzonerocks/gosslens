@@ -1976,6 +1976,34 @@ export fn Java_com_gosslens_Gosslens_nativeSafetyHashPicture(env: *JniEnv, cls: 
     return @bitCast(out);
 }
 
+export fn Java_com_gosslens_Gosslens_nativeSiteReferenceBytes(env: *JniEnv, cls: jobject) i32 {
+    _ = env;
+    _ = cls;
+    return @intCast(abi.goss_site_reference_bytes());
+}
+
+/// place_buffer holds one goss_site_place; out_buffer takes the stored bytes.
+/// Answers how many bytes were written, or a negative number.
+export fn Java_com_gosslens_Gosslens_nativeSiteCapture(env: *JniEnv, cls: jobject, place_buffer: jobject, luma: jobject, width: i32, height: i32, stride: i32, captured_us: i64, out_buffer: jobject, capacity: i32) i32 {
+    _ = cls;
+    const place: *const abi.SitePlace = @ptrCast(@alignCast(getDirectBufferAddress(env, place_buffer) orelse return -1));
+    const pixels = getDirectBufferAddress(env, luma) orelse return -1;
+    const dst = getDirectBufferAddress(env, out_buffer) orelse return -1;
+    var wrote: usize = 0;
+    if (abi.goss_site_capture(place, pixels, @intCast(@max(width, 0)), @intCast(@max(height, 0)), @intCast(@max(stride, 0)), captured_us, dst, @intCast(@max(capacity, 0)), &wrote) != .ok) return -1;
+    return @intCast(@min(wrote, std.math.maxInt(i32)));
+}
+
+/// out_buffer takes one goss_site_change.
+export fn Java_com_gosslens_Gosslens_nativeSiteCompare(env: *JniEnv, cls: jobject, reference: jobject, reference_len: i32, place_buffer: jobject, luma: jobject, width: i32, height: i32, stride: i32, now_us: i64, out_buffer: jobject) i32 {
+    _ = cls;
+    const stored = getDirectBufferAddress(env, reference) orelse return @backingInt(abi.Status.invalid_argument);
+    const place: *const abi.SitePlace = @ptrCast(@alignCast(getDirectBufferAddress(env, place_buffer) orelse return @backingInt(abi.Status.invalid_argument)));
+    const pixels = getDirectBufferAddress(env, luma) orelse return @backingInt(abi.Status.invalid_argument);
+    const out: *abi.SiteChange = @ptrCast(@alignCast(getDirectBufferAddress(env, out_buffer) orelse return @backingInt(abi.Status.invalid_argument)));
+    return @backingInt(abi.goss_site_compare(stored, @intCast(@max(reference_len, 0)), place, pixels, @intCast(@max(width, 0)), @intCast(@max(height, 0)), @intCast(@max(stride, 0)), now_us, out));
+}
+
 export fn Java_com_gosslens_Gosslens_nativeSafetyReferences(env: *JniEnv, cls: jobject, session: i64, references: jobject, count: i32, threshold: f32) i32 {
     _ = cls;
     const bytes = getDirectBufferAddress(env, references) orelse return @backingInt(abi.Status.invalid_argument);

@@ -5,6 +5,8 @@
 const std = @import("std");
 
 /// Mean Earth radius (IUGG), in meters.
+pub const site = @import("site.zig");
+
 pub const earth_radius_m: f64 = 6_371_008.8;
 
 /// A circular availability region: a center and a radius in meters.
@@ -100,4 +102,8 @@ test "polygon membership by the even-odd rule" {
     try t.expect(withinPolygon(8, 5, &notched)); // upper centre, inside
     try t.expect(!withinPolygon(1, 5, &notched)); // down in the notch, outside
     try t.expect(!withinPolygon(5, 5, &[_][2]f64{ .{ 0, 0 }, .{ 1, 1 } })); // too few vertices
+}
+
+test {
+    _ = site;
 }

@@ -23852,6 +23852,171 @@ fn proveMonoFrame(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     }
 
     std.debug.print("conformance: PROOF a single-channel frame reads as itself: a {d}x{d} capture spanning {d} counts of 65536 read {d}..{d} with its hot spot at column {d:.1} row {d:.1}, {d:.2} kelvin at a declared hundredth of a kelvin per count, a different scene in the other byte order, and counts with no kelvin once the scale was cleared\n", .{ side, rows, warm - cool, reading.low_counts, reading.high_counts, hot_x, hot_y, reading.high_kelvin });
+/// A watched place through the real ABI: a frame stored as a site reference
+/// reads back against itself as no change, against an altered frame as change
+/// in the part that altered, and is refused for a frame from elsewhere, from
+/// another bearing, or of another view.
+fn proveSiteReference(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    _ = engine;
+    const side: u32 = 96;
+    const rows: u32 = 96;
+    const luma = try gpa.alloc(u8, @as(usize, side) * rows);
+    defer gpa.free(luma);
+    // A structured scene: a gradient with a block pattern, so the hash has
+    // something to hold and the grid has detail in every tile.
+    for (0..rows) |y| {
+        for (0..side) |x| {
+            const block = ((x / 12) + (y / 12)) % 2 == 0;
+            const ramp: u32 = @intCast((x * 160) / side);
+            luma[y * side + x] = @intCast(@min(255, ramp + (if (block) @as(u32, 70) else 10)));
+        }
+    }
+
+    const place: abi.SitePlace = .{
+        .lat = 51.5007,
+        .lon = -0.1246,
+        .radius_m = 40,
+        .bearing_deg = 90,
+        .bearing_tolerance_deg = 20,
+        .reserved = 0,
+    };
+    const capacity = abi.goss_site_reference_bytes();
+    if (capacity == 0) {
+        std.debug.print("conformance: FAIL the engine says a site reference takes no bytes\n", .{});
+        return false;
+    }
+    const stored = try gpa.alloc(u8, capacity);
+    defer gpa.free(stored);
+    var wrote: usize = 0;
+    const captured_us: i64 = 1_700_000_000_000_000;
+    if (abi.goss_site_capture(&place, luma.ptr, side, rows, side, captured_us, stored.ptr, stored.len, &wrote) != .ok) {
+        std.debug.print("conformance: FAIL a structured frame would not store as a site reference\n", .{});
+        return false;
+    }
+    if (wrote != capacity) {
+        std.debug.print("conformance: FAIL the reference wrote {d} bytes against {d} declared\n", .{ wrote, capacity });
+        return false;
+    }
+
+    // A buffer one byte short is told the size rather than filled.
+    var needed: usize = 0;
+    if (abi.goss_site_capture(&place, luma.ptr, side, rows, side, captured_us, stored.ptr, capacity - 1, &needed) != .again) {
+        std.debug.print("conformance: FAIL a short buffer was not told to come back\n", .{});
+        return false;
+    }
+    if (needed != capacity) {
+        std.debug.print("conformance: FAIL a short buffer was told {d} rather than {d}\n", .{ needed, capacity });
+        return false;
+    }
+
+    // The same frame against its own reference: comparable, and nothing moved.
+    const later_us = captured_us + 86_400_000_000;
+    var same: abi.SiteChange = .{};
+    if (abi.goss_site_compare(stored.ptr, wrote, &place, luma.ptr, side, rows, side, later_us, &same) != .ok) {
+        std.debug.print("conformance: FAIL a frame would not read against its own reference\n", .{});
+        return false;
+    }
+    if (same.comparable != 1 or same.refusal != 0) {
+        std.debug.print("conformance: FAIL a frame was refused against its own reference, reason {d}\n", .{same.refusal});
+        return false;
+    }
+    if (same.amount != 0 or same.changed_tiles != 0) {
+        std.debug.print("conformance: FAIL an unchanged frame read {d:.4} change over {d} tiles\n", .{ same.amount, same.changed_tiles });
+        return false;
+    }
+    if (same.elapsed_us != later_us - captured_us) {
+        std.debug.print("conformance: FAIL the elapsed time read {d}\n", .{same.elapsed_us});
+        return false;
+    }
+
+    // The same scene with one corner painted over: change, and in that corner.
+    const altered = try gpa.alloc(u8, luma.len);
+    defer gpa.free(altered);
+    @memcpy(altered, luma);
+    for (0..24) |y| {
+        for (0..24) |x| altered[(y + 4) * side + (x + 4)] = 255;
+    }
+    var moved: abi.SiteChange = .{};
+    if (abi.goss_site_compare(stored.ptr, wrote, &place, altered.ptr, side, rows, side, later_us, &moved) != .ok) {
+        std.debug.print("conformance: FAIL an altered frame would not read against the reference\n", .{});
+        return false;
+    }
+    if (moved.comparable != 1) {
+        std.debug.print("conformance: FAIL an altered frame of the same place was refused, reason {d}\n", .{moved.refusal});
+        return false;
+    }
+    if (!(moved.amount > same.amount) or moved.changed_tiles == 0) {
+        std.debug.print("conformance: FAIL painting a corner read {d:.4} change over {d} tiles\n", .{ moved.amount, moved.changed_tiles });
+        return false;
+    }
+    // The worst tile is the painted corner, which sits in the top left.
+    if (!(moved.worst_x < 0.5 and moved.worst_y < 0.5)) {
+        std.debug.print("conformance: FAIL the change was localised at {d:.2},{d:.2} rather than the painted corner\n", .{ moved.worst_x, moved.worst_y });
+        return false;
+    }
+
+    // Somewhere else entirely is not this site, and says so rather than
+    // reporting the difference between two unrelated pictures.
+    var elsewhere = place;
+    elsewhere.lat = 51.6;
+    var away: abi.SiteChange = .{};
+    if (abi.goss_site_compare(stored.ptr, wrote, &elsewhere, luma.ptr, side, rows, side, later_us, &away) != .ok) {
+        std.debug.print("conformance: FAIL a comparison from elsewhere errored rather than refusing\n", .{});
+        return false;
+    }
+    if (away.comparable != 0 or away.refusal != 1) {
+        std.debug.print("conformance: FAIL a frame from 11 km away read as comparable {d} reason {d}\n", .{ away.comparable, away.refusal });
+        return false;
+    }
+    if (away.amount != 0) {
+        std.debug.print("conformance: FAIL a refused comparison still reported {d:.4} change\n", .{away.amount});
+        return false;
+    }
+
+    // Here, facing elsewhere.
+    var turned = place;
+    turned.bearing_deg = 200;
+    var facing: abi.SiteChange = .{};
+    if (abi.goss_site_compare(stored.ptr, wrote, &turned, luma.ptr, side, rows, side, later_us, &facing) != .ok) {
+        std.debug.print("conformance: FAIL a bearing comparison errored rather than refusing\n", .{});
+        return false;
+    }
+    if (facing.comparable != 0 or facing.refusal != 2) {
+        std.debug.print("conformance: FAIL a frame facing 110 degrees away read as comparable {d} reason {d}\n", .{ facing.comparable, facing.refusal });
+        return false;
+    }
+
+    // Here, facing the right way, showing something else: a different view
+    // rather than a change, which is the refusal this exists for.
+    const other = try gpa.alloc(u8, luma.len);
+    defer gpa.free(other);
+    for (0..rows) |y| {
+        for (0..side) |x| {
+            const stripe = (y / 3) % 2 == 0;
+            other[y * side + x] = if (stripe) @intCast(240 - (x * 180) / side) else 20;
+        }
+    }
+    var different: abi.SiteChange = .{};
+    if (abi.goss_site_compare(stored.ptr, wrote, &place, other.ptr, side, rows, side, later_us, &different) != .ok) {
+        std.debug.print("conformance: FAIL a different view errored rather than refusing\n", .{});
+        return false;
+    }
+    if (different.comparable != 0 or different.refusal != 3) {
+        std.debug.print("conformance: FAIL another view read as comparable {d} reason {d} at resemblance {d:.3}\n", .{ different.comparable, different.refusal, different.resemblance });
+        return false;
+    }
+
+    // A blob this engine did not write is refused rather than read as a grid.
+    const foreign = try gpa.alloc(u8, capacity);
+    defer gpa.free(foreign);
+    @memset(foreign, 0x5a);
+    var nonsense: abi.SiteChange = .{};
+    if (abi.goss_site_compare(foreign.ptr, foreign.len, &place, luma.ptr, side, rows, side, later_us, &nonsense) != .invalid_argument) {
+        std.debug.print("conformance: FAIL a foreign blob was read as a site reference\n", .{});
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF a watched place reads as itself: a stored reference of {d} bytes read its own frame as no change over a day, read a painted corner as {d:.4} change over {d} tiles localised at {d:.2},{d:.2}, and refused a frame from 11 km away, one facing 110 degrees off, one of another view at resemblance {d:.3}, and a blob it did not write\n", .{ capacity, moved.amount, moved.changed_tiles, moved.worst_x, moved.worst_y, different.resemblance });
     return true;
 }
 
@@ -27515,6 +27680,8 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveSafetyRedaction(gpa, engine)) conformance_failures += 1;
         } else if (std.mem.eql(u8, only, "mono")) {
             if (!try proveMonoFrame(gpa, engine)) conformance_failures += 1;
+        } else if (std.mem.eql(u8, only, "site")) {
+            if (!try proveSiteReference(gpa, engine)) conformance_failures += 1;
         } else if (std.mem.eql(u8, only, "clothing")) {
             if (!try proveClothing(gpa, engine)) conformance_failures += 1;
         } else if (std.mem.eql(u8, only, "age-assurance")) {
@@ -27861,6 +28028,7 @@ pub fn main(init_args: std.process.Init) !u8 {
     if (!try proveSafetyMatching(gpa, engine)) conformance_failures += 1;
     if (!try proveSafetyRedaction(gpa, engine)) conformance_failures += 1;
     if (!try proveMonoFrame(gpa, engine)) conformance_failures += 1;
+    if (!try proveSiteReference(gpa, engine)) conformance_failures += 1;
     watchHold("body joints");
     if (!try proveHandJoints(gpa, engine)) conformance_failures += 1;
     watchHold("hand joints");
