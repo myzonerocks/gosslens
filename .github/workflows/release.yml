@@ -223,8 +223,9 @@ jobs:
           tools/ci-headroom zig build c-tracking
           (cd zig-out/c-tracking && zip -r ../../gosslens-c-linux-x86_64.zip include lib)
       # The same library against musl, for an alpine image that links it
-      # directly rather than running a glibc process beside itself. Stripped,
-      # because the symbols a debugger wants are a third of a gigabyte.
+      # directly rather than running a glibc process beside itself. The shared
+      # object sheds its remaining symbol table here; the dynamic one stays,
+      # which is what the gate below reads and what a loader needs.
       - name: build the server library for musl
         run: |
           rm -rf zig-out/c-tracking
