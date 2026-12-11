@@ -353,11 +353,10 @@ jobs:
             ~/.gradle/wrapper
           key: gradle-${{ hashFiles('sdk/kotlin/**/*.gradle.kts', 'sdk/kotlin/gradle/wrapper/gradle-wrapper.properties') }}
           restore-keys: gradle-
-      # The jar is cached by the digest the step checks it against, so a hit
-      # means the download never happens. Fetching it every run made the lane
-      # one rate limit away from red whatever the code said, and that is
-      # exactly how it went red: the registry answered 429 six times and the
-      # step gave up before linting a line.
+      # Cached by the digest the step checks it against, so a hit means no
+      # download. Fetching every run left the lane one rate limit from red,
+      # and that is how it went red: the registry answered 429 six times and
+      # the step gave up before linting a line.
       - uses: actions/cache@v4
         with:
           path: ~/.cache/ktlint
@@ -374,11 +373,9 @@ jobs:
           # A cached jar still has to match the digest: a cache is a store, not
           # a provenance claim.
           if ! echo "$digest  $jar" | sha256sum -c - >/dev/null 2>&1; then
-            # This repository's own copy first. An artefact the lane cannot
-            # build without is one the lane should not have to ask a third
-            # party for on every run, and asking went red twice on a registry
-            # answering 429 whatever the code said. The registry stays as the
-            # fallback, so a mirror going missing is not a wall either.
+            # This repository's copy first: an artefact the lane cannot run
+            # without is not one to ask a third party for every time. The
+            # registry stays the fallback, so a missing mirror is not a wall.
             for source in \
               "https://github.com/myzonerocks/gosslens/releases/download/tools-ktlint-1.8.0/ktlint-cli-1.8.0-all.jar" \
               "https://repo1.maven.org/maven2/com/pinterest/ktlint/ktlint-cli/1.8.0/ktlint-cli-1.8.0-all.jar"; do
