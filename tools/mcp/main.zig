@@ -161,6 +161,7 @@ fn runTool(live: *Live, arena: std.mem.Allocator, name: []const u8, arguments: ?
     if (std.mem.eql(u8, name, "normalise_text")) return normaliseTextTool(arena, arguments, w);
     if (std.mem.eql(u8, name, "read_safety_findings")) return readSafetyFindings(live, w);
     if (std.mem.eql(u8, name, "read_safety_calibration")) return readSafetyCalibration(arguments, w);
+    if (std.mem.eql(u8, name, "submit_mono_frame")) return submitMono(arena, live, arguments, w);
     if (std.mem.eql(u8, name, "begin_assurance")) return beginAssurance(arena, live, arguments, w);
     if (std.mem.eql(u8, name, "read_assurance")) return readAssurance(live, w);
     if (std.mem.eql(u8, name, "end_assurance")) return endAssurance(live, w);
@@ -480,6 +481,83 @@ fn annotate(arena: std.mem.Allocator, live: *Live, arguments: ?std.json.Value, w
         return true;
     }
     try w.print("annotation {d} placed for {d} frames", .{ desc.id, desc.lifetime_value });
+    return false;
+}
+
+/// A raw single-channel capture as the session's frame, read back in counts and
+/// in kelvin where a scale is declared. A thermal file is width by height
+/// samples and nothing else, so the caller says which shape it is.
+fn submitMono(arena: std.mem.Allocator, live: *Live, arguments: ?std.json.Value, w: *std.Io.Writer) !bool {
+    const s = live.sessionOrNull() orelse {
+        try w.writeAll("no session on this host");
+        return true;
+    };
+    const path = stringArg(arguments, "path") orelse {
+        try w.writeAll("submit_mono_frame needs a path");
+        return true;
+    };
+    const width: u32 = @intCast(@max(intArg(arguments, "width") orelse 0, 0));
+    const height: u32 = @intCast(@max(intArg(arguments, "height") orelse 0, 0));
+    if (width < 2 or height < 2) {
+        try w.writeAll("submit_mono_frame needs the width and height of the capture, because a raw file carries neither");
+        return true;
+    }
+    const bits: i64 = intArg(arguments, "bits") orelse 16;
+    const big_endian = (intArg(arguments, "big_endian") orelse 0) != 0;
+    const format: u32 = switch (bits) {
+        8 => 13,
+        16 => if (big_endian) 15 else 14,
+        else => {
+            try w.writeAll("submit_mono_frame reads 8 or 16 bits per sample");
+            return true;
+        },
+    };
+    const bytes = std.Io.Dir.cwd().readFileAlloc(live.io, path, arena, .limited(256 << 20)) catch {
+        try w.print("cannot read {s}", .{path});
+        return true;
+    };
+    const bpp: usize = if (bits == 8) 1 else 2;
+    const want = @as(usize, width) * height * bpp;
+    if (bytes.len < want) {
+        try w.print("{s} holds {d} bytes and a {d}x{d} capture at {d} bits needs {d}", .{ path, bytes.len, width, height, bits, want });
+        return true;
+    }
+    const mapping: abi.MonoMapping = .{
+        .palette = @intCast(@max(intArg(arguments, "palette") orelse 0, 0)),
+        .kelvin_per_count = floatArg(arguments, "kelvin_per_count") orelse 0,
+        .kelvin_at_zero = floatArg(arguments, "kelvin_at_zero") orelse 0,
+    };
+    if (abi.goss_session_set_mono_mapping(s, &mapping) != .ok) {
+        try w.writeAll("that palette or scale is not one the engine takes");
+        return true;
+    }
+    var desc = std.mem.zeroes(abi.FrameDesc);
+    desc.width = width;
+    desc.height = height;
+    desc.pixel_format = format;
+    desc.color_range = 1;
+    desc.timestamp_us = live.nextTimestamp();
+    const status = abi.goss_session_submit_frame_rgba_copy(s, &desc, bytes.ptr, @intCast(width * bpp));
+    if (status == .renderer_unavailable or !live.renderer_up) {
+        try w.writeAll("this host would not bring up a renderer, and a frame becomes a texture, so nothing that reads a frame will answer here");
+        return true;
+    }
+    if (status != .ok) {
+        try w.print("the engine would not take that frame: {t}", .{status});
+        return true;
+    }
+    var reading: abi.MonoReading = .{};
+    if (abi.goss_session_mono_reading(s, &reading) != .ok) {
+        try w.writeAll("the frame landed and the engine holds no reading of it, which should not happen");
+        return true;
+    }
+    try w.print("{{\"low_counts\":{d},\"high_counts\":{d},\"mean_counts\":{d:.2}", .{ reading.low_counts, reading.high_counts, reading.mean_counts });
+    try w.print(",\"hot\":[{d:.4},{d:.4}],\"cold\":[{d:.4},{d:.4}]", .{ reading.hot_x, reading.hot_y, reading.cold_x, reading.cold_y });
+    if (reading.calibrated == 1) {
+        try w.print(",\"calibrated\":true,\"low_kelvin\":{d:.2},\"high_kelvin\":{d:.2},\"mean_kelvin\":{d:.2}}}", .{ reading.low_kelvin, reading.high_kelvin, reading.mean_kelvin });
+    } else {
+        try w.writeAll(",\"calibrated\":false}");
+    }
     return false;
 }
 

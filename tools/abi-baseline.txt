@@ -1,4 +1,4 @@
-abi 0.497
+abi 0.516
 type abi.FrameDesc size=32 align=8
   field width offset=0 size=4
   field height offset=4 size=4
@@ -534,6 +534,25 @@ type abi.AssuranceResult size=120 align=8
   field live_low offset=92 size=4
   field final offset=96 size=4
   field probabilities offset=100 size=16
+type abi.MonoMapping size=20 align=4
+  field palette offset=0 size=4
+  field span_low offset=4 size=4
+  field span_high offset=8 size=4
+  field kelvin_per_count offset=12 size=4
+  field kelvin_at_zero offset=16 size=4
+type abi.MonoReading size=48 align=4
+  field low_counts offset=0 size=4
+  field high_counts offset=4 size=4
+  field mean_counts offset=8 size=4
+  field low_kelvin offset=12 size=4
+  field high_kelvin offset=16 size=4
+  field mean_kelvin offset=20 size=4
+  field hot_x offset=24 size=4
+  field hot_y offset=28 size=4
+  field cold_x offset=32 size=4
+  field cold_y offset=36 size=4
+  field calibrated offset=40 size=4
+  field frames offset=44 size=4
 fn uint32_t goss_abi_version(void)
 fn goss_status goss_abi_check(uint32_t caller_version)
 fn goss_status goss_lens_capabilities_missing(const uint8_t *manifest_json, size_t manifest_len, uint64_t *out_missing)
@@ -693,6 +712,8 @@ fn goss_status goss_session_set_beauty_lut(goss_session *session, int32_t slot, 
 fn goss_status goss_session_set_beauty_makeup_texture(goss_session *session, int32_t effect, const uint8_t *rgba, uint32_t width, uint32_t height)
 fn goss_status goss_session_set_face_landmarks(goss_session *session, const float *points, uint32_t point_count)
 fn goss_status goss_session_submit_frame_rgba_copy(goss_session *session, const goss_frame_desc *desc, const uint8_t *rgba, uint32_t stride)
+fn goss_status goss_session_set_mono_mapping(goss_session *session, const goss_mono_mapping *mapping)
+fn goss_status goss_session_mono_reading(goss_session *session, goss_mono_reading *out_reading)
 fn goss_status goss_session_open_clip(goss_session *session, const uint8_t *path, size_t path_len, uint32_t *out_clip)
 fn goss_status goss_session_clip_submit_frame(goss_session *session, uint32_t clip, int64_t timestamp_us)
 fn goss_status goss_session_clip_seek(goss_session *session, uint32_t clip, int64_t target_us)

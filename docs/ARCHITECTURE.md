@@ -205,7 +205,10 @@ other dependency and stay behind their adapters; engine-owned ones live in
   before the parser reads it, so the runtime never learns a second shape.
 - Raw sensor frames (Bayer mosaics, four patterns at 8 or 16 bits) demosaic
   in `adapters/image/`, the one CPU pixel boundary, before they enter the
-  RGBA submit path; a lut.pass reads a `.cube` table through `core/media/`
+  RGBA submit path. Single-channel frames from a thermal or near-infrared
+  sensor, or one band of a multispectral stack, take the same boundary: the
+  band is measured in its own counts and then painted through a palette, so
+  what the sensor said survives the picture made of it; a lut.pass reads a `.cube` table through `core/media/`
   into the same tile-grid image the LUT shader samples.
 - The `gosslens` command in `tools/` is the headless authoring workflow over
   the same validator and parser: scaffold, inspect, validate, pack a

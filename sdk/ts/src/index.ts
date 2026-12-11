@@ -194,6 +194,34 @@ export const enum GossPixelFormat {
   I420 = 2,
   Bgra8 = 3,
   Rgba8 = 4,
+  /** Raw Bayer mosaics, demosaiced on the CPU by submitFrameRgbaCopy. */
+  BayerRggb8 = 5,
+  BayerBggr8 = 6,
+  BayerGrbg8 = 7,
+  BayerGbrg8 = 8,
+  BayerRggb16 = 9,
+  BayerBggr16 = 10,
+  BayerGrbg16 = 11,
+  BayerGbrg16 = 12,
+  /**
+   * Single-channel frames: a thermal or near-infrared sensor, or one band of a
+   * multispectral stack. Sixteen bits comes in both byte orders because
+   * thermal sensors ship either.
+   */
+  Mono8 = 13,
+  Mono16Le = 14,
+  Mono16Be = 15,
+}
+
+/**
+ * How a single-channel frame becomes a picture. Grey is the band itself;
+ * ironbow and rainbow are the thermal conventions, where a reader judges by
+ * hue rather than lightness.
+ */
+export const enum GossMonoPalette {
+  Grey = 0,
+  Ironbow = 1,
+  Rainbow = 2,
 }
 
 export const enum GossColorStandard {
@@ -767,6 +795,8 @@ export const GOSS_SAFETY_MAP_LOGISTIC = 1;
 export const GOSS_SAFETY_MAP_SOFTMAX = 2;
 export const GOSS_SAFETY_OBSERVATION_BYTES = 56;
 export const GOSS_SAFETY_VERDICT_BYTES = 56;
+export const GOSS_MONO_MAPPING_BYTES = 20;
+export const GOSS_MONO_READING_BYTES = 48;
 export const GOSS_SAFETY_VISUAL = 0;
 export const GOSS_SAFETY_AUDIO = 1;
 export const GOSS_SAFETY_TEXT = 2;
@@ -889,6 +919,26 @@ export interface GossSafetyObservation {
 
 /// What a run holds for one category. `mixed` is true once two models have fed
 /// it, in which case the digest is zero rather than naming one of them.
+/**
+ * What the last single-channel frame held. Counts are always there; the kelvin
+ * fields are set only where calibrated is 1, so a reader never mistakes a
+ * number derived from counts for a measured one. Positions are normalised.
+ */
+export interface GossMonoReading {
+  lowCounts: number;
+  highCounts: number;
+  meanCounts: number;
+  lowKelvin: number;
+  highKelvin: number;
+  meanKelvin: number;
+  hotX: number;
+  hotY: number;
+  coldX: number;
+  coldY: number;
+  calibrated: number;
+  frames: number;
+}
+
 export interface GossSafetyVerdict {
   category: number;
   presence: number;
@@ -4554,6 +4604,53 @@ export class GossSession {
   }
 
   /// What the run holds now, one entry per category it has seen.
+  /**
+   * How a single-channel frame is painted and what its counts mean. A span of
+   * zero reads the span per frame, which is what makes a narrow thermal scene
+   * visible; a declared span holds one scale so two frames are comparable.
+   */
+  setMonoMapping(
+    palette: GossMonoPalette = GossMonoPalette.Grey,
+    spanLow = 0,
+    spanHigh = 0,
+    kelvinPerCount = 0,
+    kelvinAtZero = 0,
+  ): boolean {
+    const ptr = this.allocScratch(GOSS_MONO_MAPPING_BYTES);
+    const v = new DataView(this.mod.HEAPU8.buffer, ptr, GOSS_MONO_MAPPING_BYTES);
+    v.setUint32(0, palette, true);
+    v.setUint32(4, spanLow, true);
+    v.setUint32(8, spanHigh, true);
+    v.setFloat32(12, kelvinPerCount, true);
+    v.setFloat32(16, kelvinAtZero, true);
+    return this.mod.ccall("goss_session_set_mono_mapping", "number", ["number", "number"], [this.handle, ptr]) === 0;
+  }
+
+  /**
+   * What the last single-channel frame held, or null before one has been
+   * submitted. The kelvin fields are set only where calibrated is 1.
+   */
+  monoReading(): GossMonoReading | null {
+    const ptr = this.allocScratch(GOSS_MONO_READING_BYTES);
+    const status = this.mod.ccall("goss_session_mono_reading", "number", ["number", "number"], [this.handle, ptr]) as number;
+    if (status !== 0) return null;
+    const v = new DataView(this.mod.HEAPU8.buffer, ptr, GOSS_MONO_READING_BYTES);
+    return {
+      lowCounts: v.getUint32(0, true),
+      highCounts: v.getUint32(4, true),
+      meanCounts: v.getFloat32(8, true),
+      lowKelvin: v.getFloat32(12, true),
+      highKelvin: v.getFloat32(16, true),
+      meanKelvin: v.getFloat32(20, true),
+      hotX: v.getFloat32(24, true),
+      hotY: v.getFloat32(28, true),
+      coldX: v.getFloat32(32, true),
+      coldY: v.getFloat32(36, true),
+      calibrated: v.getUint32(40, true),
+      frames: v.getUint32(44, true),
+    };
+  }
+
   safetyVerdicts(): GossSafetyVerdict[] {
     const capacity = 64;
     const bytes = GOSS_SAFETY_VERDICT_BYTES * capacity;

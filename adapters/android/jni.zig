@@ -837,6 +837,27 @@ export fn Java_com_gosslens_Gosslens_nativeSubmitFrameRgbaCopy(env: *JniEnv, cls
     return @backingInt(abi.goss_session_submit_frame_rgba_copy(sessionFromHandle(session), &desc, rgba, @intCast(@max(stride, 0))));
 }
 
+export fn Java_com_gosslens_Gosslens_nativeSetMonoMapping(env: *JniEnv, cls: jobject, session: i64, palette: i32, span_low: i32, span_high: i32, kelvin_per_count: f32, kelvin_at_zero: f32) i32 {
+    _ = env;
+    _ = cls;
+    const mapping: abi.MonoMapping = .{
+        .palette = @intCast(@max(palette, 0)),
+        .span_low = @intCast(@max(span_low, 0)),
+        .span_high = @intCast(@max(span_high, 0)),
+        .kelvin_per_count = kelvin_per_count,
+        .kelvin_at_zero = kelvin_at_zero,
+    };
+    return @backingInt(abi.goss_session_set_mono_mapping(sessionFromHandle(session), &mapping));
+}
+
+/// out_buffer is a direct byte buffer holding one goss_mono_reading.
+export fn Java_com_gosslens_Gosslens_nativeMonoReading(env: *JniEnv, cls: jobject, session: i64, out_buffer: jobject) i32 {
+    _ = cls;
+    const bytes = getDirectBufferAddress(env, out_buffer) orelse return @backingInt(abi.Status.invalid_argument);
+    const dst: *abi.MonoReading = @ptrCast(@alignCast(bytes));
+    return @backingInt(abi.goss_session_mono_reading(sessionFromHandle(session), dst));
+}
+
 export fn Java_com_gosslens_Gosslens_nativeEnableSegmentation(env: *JniEnv, cls: jobject, session: i64, model_buffer: jobject, model_len: i32, threads: i32) i32 {
     _ = cls;
     const bytes = getDirectBufferAddress(env, model_buffer) orelse return @backingInt(abi.Status.invalid_argument);

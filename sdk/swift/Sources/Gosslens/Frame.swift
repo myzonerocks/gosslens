@@ -8,7 +8,35 @@ public enum GossPixelFormat: UInt32, Sendable {
     case i420 = 2
     case bgra8 = 3
     case rgba8 = 4
+    /// Raw Bayer mosaics, demosaiced on the CPU by submitFrameRgbaCopy.
+    case bayerRggb8 = 5
+    case bayerBggr8 = 6
+    case bayerGrbg8 = 7
+    case bayerGbrg8 = 8
+    case bayerRggb16 = 9
+    case bayerBggr16 = 10
+    case bayerGrbg16 = 11
+    case bayerGbrg16 = 12
+    /// Single-channel frames: a thermal or near-infrared sensor, or one band of
+    /// a multispectral stack. Sixteen bits comes in both byte orders because
+    /// thermal sensors ship either.
+    case mono8 = 13
+    case mono16LittleEndian = 14
+    case mono16BigEndian = 15
 }
+
+/// How a single-channel frame becomes a picture. Grey is the band itself;
+/// ironbow and rainbow are the thermal conventions, where a reader judges by
+/// hue rather than lightness.
+public enum GossMonoPalette: UInt32, Sendable {
+    case grey = 0
+    case ironbow = 1
+    case rainbow = 2
+}
+
+/// How a single-channel frame is read, and what the last one held.
+public typealias GossMonoMapping = goss_mono_mapping
+public typealias GossMonoReading = goss_mono_reading
 
 public enum GossColorStandard: UInt32, Sendable {
     case bt601 = 0
