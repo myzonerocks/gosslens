@@ -3,16 +3,13 @@ import com.vanniktech.maven.publish.SonatypeHost
 plugins {
     id("com.android.application") version "9.3.0" apply false
     id("com.android.library") version "9.3.0"
-    id("org.jlleitschuh.gradle.ktlint") version "12.1.1"
     id("com.vanniktech.maven.publish") version "0.30.0"
 }
 
-// The same ktlint the hosted lane runs standalone. Without the pin the plugin
-// takes its own default, the two disagree on a rule, and a local check passes
-// while the lane that matters refuses the same file.
-ktlint {
-    version.set("1.8.0")
-}
+// No ktlint plugin here. It cannot lint the sources beside the kotlin plugin
+// AGP registers, so it only ever read the build scripts, and resolving it from
+// the plugin portal is a step that can fail a publish. The pinned cli reads the
+// sources by digest instead.
 
 android {
     namespace = "com.gosslens"

@@ -397,8 +397,8 @@ jobs:
           java -jar "$jar" "src/**/*.kt" "demo/src/**/*.kt"
       # assemble covers the demo app too, which is where the unbuildable
       # compileSdk was hiding. The .so is only packaged, never read.
-      - name: lint, test and build the kotlin sdk
-        run: cd sdk/kotlin && ./gradlew --no-daemon ktlintCheck test assemble
+      - name: test and build the kotlin sdk
+        run: cd sdk/kotlin && ./gradlew --no-daemon test assemble
 
   lens-shaders:
     runs-on: ubuntu-latest

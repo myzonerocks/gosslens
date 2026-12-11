@@ -4938,11 +4938,11 @@ fn kotlinCompileCommand(b: *std.Build) ?*std.Build.Step.Run {
             " && test -d \"$HOME/.gradle/wrapper/dists\"",
     }, &code, .ignore) catch return null;
     if (code != 0) return null;
-    // The lint runs beside the compile so a style finding is a local red,
-    // not one the hosted kotlin job reports after the push.
-    const cmd = b.addSystemCommand(&.{ "./gradlew", "--quiet", "ktlintCheck", "compileDebugKotlin" });
+    // The compile only. Style is the pinned ktlint cli's job, which reads the
+    // sources the gradle plugin could not see.
+    const cmd = b.addSystemCommand(&.{ "./gradlew", "--quiet", "compileDebugKotlin" });
     cmd.setCwd(b.path("sdk/kotlin"));
-    cmd.setName("gradlew ktlintCheck compileDebugKotlin (sdk/kotlin)");
+    cmd.setName("gradlew compileDebugKotlin (sdk/kotlin)");
     return cmd;
 }
 
