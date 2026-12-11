@@ -290,6 +290,8 @@ the capability is present on all three platforms; only the mechanism differs.
 | `goss_session_submit_frame_copy` | `submitFrameCopy(y, yStride, uv, uvStride, width, height, rotationDegrees, mirrored, colorStandard, colorRange, timestampUs)` | platforms that expose this copy path |
 | `goss_session_submit_hardware_buffer` | `submitHardwareBuffer(buffer, width, height, rotationDegrees, mirrored, timestampUs)` | Android |
 | `goss_session_submit_frame_rgba_copy` | `submitFrameRgbaCopy(rgba, stride, width, height, pixelFormat, rotationDegrees, mirrored, timestampUs)` | copy-path SDKs |
+| `goss_session_set_mono_mapping` | `setMonoMapping(palette, spanLow, spanHigh, kelvinPerCount, kelvinAtZero)`, how a single-channel frame is painted and what its counts mean. A span of zero reads the span from each frame; a declared span holds one scale so two frames are comparable | all SDKs |
+| `goss_session_mono_reading` | `monoReading()`, what the last single-channel frame held: the extremes and mean in raw counts, where the extremes are, and the same in kelvin where a scale was declared. `GOSS_AGAIN` before a frame has been submitted | all SDKs |
 | `goss_session_open_clip` | `openClip(path)`, opens a clip as a source of frames for the session. The engine decodes; the host decides when each frame lands | native SDKs |
 | `goss_session_clip_submit_frame` | `clipSubmitFrame(clip, timestampUs)`, decodes the next frame and submits it as the session's frame through the same path a camera's bytes take, so the graph cannot tell them apart and a session needs no camera. `GOSS_AGAIN` at the end of the stream | native SDKs |
 | `goss_session_clip_seek` | `clipSeek(clip, targetUs)`, the keyframe at or before a time, refused past the end rather than clamped | native SDKs |

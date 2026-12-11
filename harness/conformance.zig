@@ -23715,6 +23715,146 @@ fn proveSafetyRedaction(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     return true;
 }
 
+/// Single-channel frames through the real ABI: a thermal capture lands, reads
+/// back in its own counts with the hot spot where it was put, converts to
+/// kelvin only where a scale was declared, and reads differently in the other
+/// byte order.
+fn proveMonoFrame(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const session = try abi.createSession(engine, .{ .frame_budget_us = 0, .reserved = 0 });
+    defer abi.destroySession(session);
+    defer settle(engine);
+
+    // A 16-bit capture whose whole scene occupies 600 counts of 65536, which is
+    // what a thermal sensor actually delivers, with a warm patch at a known place.
+    const side: u32 = 64;
+    const rows: u32 = 48;
+    const cool: u16 = 29500;
+    const warm: u16 = 30100;
+    const hot_col: u32 = 40;
+    const hot_row: u32 = 8;
+    const frame = try gpa.alloc(u8, @as(usize, side) * rows * 2);
+    defer gpa.free(frame);
+    for (0..rows) |y| {
+        for (0..side) |x| {
+            const inside = x >= hot_col and x < hot_col + 8 and y >= hot_row and y < hot_row + 8;
+            const v: u16 = if (inside) warm else cool;
+            const at = (y * side + x) * 2;
+            frame[at] = @intCast(v & 0xff);
+            frame[at + 1] = @intCast(v >> 8);
+        }
+    }
+
+    // Before a frame, no reading: an unfed session is distinguishable from a
+    // cold scene, which is the difference a caller has to be able to see.
+    var reading: abi.MonoReading = .{};
+    if (abi.goss_session_mono_reading(session, &reading) != .again) {
+        std.debug.print("conformance: FAIL a session with no frame answered with a reading\n", .{});
+        return false;
+    }
+
+    const radiometric: abi.MonoMapping = .{ .palette = 1, .kelvin_per_count = 0.01, .kelvin_at_zero = 0 };
+    if (abi.goss_session_set_mono_mapping(session, &radiometric) != .ok) {
+        std.debug.print("conformance: FAIL a radiometric mapping was refused\n", .{});
+        return false;
+    }
+    const desc: abi.FrameDesc = .{ .width = side, .height = rows, .pixel_format = 14, .color_standard = 0, .color_range = 1, .flags = 0, .timestamp_us = 1 };
+    const submitted = abi.goss_session_submit_frame_rgba_copy(session, &desc, frame.ptr, side * 2);
+    if (submitted != .ok) {
+        std.debug.print("conformance: FAIL a single-channel frame was refused: {t}\n", .{submitted});
+        return false;
+    }
+    if (abi.goss_session_mono_reading(session, &reading) != .ok) {
+        std.debug.print("conformance: FAIL a frame landed and no reading came back\n", .{});
+        return false;
+    }
+    if (reading.low_counts != cool or reading.high_counts != warm) {
+        std.debug.print("conformance: FAIL the capture read {d}..{d} rather than {d}..{d}\n", .{ reading.low_counts, reading.high_counts, cool, warm });
+        return false;
+    }
+    // The hot spot is where it was put, within the patch it was drawn in.
+    const hot_x = reading.hot_x * @as(f32, @floatFromInt(side));
+    const hot_y = reading.hot_y * @as(f32, @floatFromInt(rows));
+    if (!(hot_x >= @as(f32, @floatFromInt(hot_col)) and hot_x < @as(f32, @floatFromInt(hot_col + 8)))) {
+        std.debug.print("conformance: FAIL the hot spot read at column {d:.1} rather than inside {d}\n", .{ hot_x, hot_col });
+        return false;
+    }
+    if (!(hot_y >= @as(f32, @floatFromInt(hot_row)) and hot_y < @as(f32, @floatFromInt(hot_row + 8)))) {
+        std.debug.print("conformance: FAIL the hot spot read at row {d:.1} rather than inside {d}\n", .{ hot_y, hot_row });
+        return false;
+    }
+    if (reading.calibrated != 1) {
+        std.debug.print("conformance: FAIL a declared scale did not read as calibrated\n", .{});
+        return false;
+    }
+    const expect_high: f32 = @as(f32, @floatFromInt(warm)) * 0.01;
+    if (@abs(reading.high_kelvin - expect_high) > 0.05) {
+        std.debug.print("conformance: FAIL {d:.2} kelvin against {d:.2} expected\n", .{ reading.high_kelvin, expect_high });
+        return false;
+    }
+
+    // The same bytes in the other byte order are a different scene, so the
+    // declared order is read rather than guessed.
+    const swapped: abi.FrameDesc = .{ .width = side, .height = rows, .pixel_format = 15, .color_standard = 0, .color_range = 1, .flags = 0, .timestamp_us = 2 };
+    if (abi.goss_session_submit_frame_rgba_copy(session, &swapped, frame.ptr, side * 2) != .ok) {
+        std.debug.print("conformance: FAIL the big-endian frame was refused\n", .{});
+        return false;
+    }
+    var other: abi.MonoReading = .{};
+    if (abi.goss_session_mono_reading(session, &other) != .ok) {
+        std.debug.print("conformance: FAIL the big-endian frame left no reading\n", .{});
+        return false;
+    }
+    if (other.high_counts == reading.high_counts) {
+        std.debug.print("conformance: FAIL both byte orders read {d}\n", .{other.high_counts});
+        return false;
+    }
+
+    // No declared scale, no temperature: the counts are still there and the
+    // kelvin fields are not, rather than a number derived from counts alone.
+    const plain: abi.MonoMapping = .{};
+    if (abi.goss_session_set_mono_mapping(session, &plain) != .ok) {
+        std.debug.print("conformance: FAIL clearing the scale was refused\n", .{});
+        return false;
+    }
+    if (abi.goss_session_submit_frame_rgba_copy(session, &desc, frame.ptr, side * 2) != .ok) {
+        std.debug.print("conformance: FAIL the frame was refused without a scale\n", .{});
+        return false;
+    }
+    var raw: abi.MonoReading = .{};
+    if (abi.goss_session_mono_reading(session, &raw) != .ok) {
+        std.debug.print("conformance: FAIL no reading without a scale\n", .{});
+        return false;
+    }
+    if (raw.calibrated != 0 or raw.high_kelvin != 0 or raw.mean_kelvin != 0) {
+        std.debug.print("conformance: FAIL an undeclared sensor reported {d:.2} kelvin\n", .{raw.high_kelvin});
+        return false;
+    }
+    if (raw.high_counts != warm) {
+        std.debug.print("conformance: FAIL the counts changed with the scale, reading {d}\n", .{raw.high_counts});
+        return false;
+    }
+    if (raw.frames != 3) {
+        std.debug.print("conformance: FAIL three frames landed and the reading counted {d}\n", .{raw.frames});
+        return false;
+    }
+
+    // A span that cannot hold a picture, and a palette nobody drew, are refused
+    // rather than clamped into something that looks like a reading.
+    const empty: abi.MonoMapping = .{ .span_low = 500, .span_high = 400 };
+    if (abi.goss_session_set_mono_mapping(session, &empty) != .invalid_argument) {
+        std.debug.print("conformance: FAIL a span ending below its start was accepted\n", .{});
+        return false;
+    }
+    const unknown: abi.MonoMapping = .{ .palette = 7 };
+    if (abi.goss_session_set_mono_mapping(session, &unknown) != .invalid_argument) {
+        std.debug.print("conformance: FAIL a palette nobody draws was accepted\n", .{});
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF a single-channel frame reads as itself: a {d}x{d} capture spanning {d} counts of 65536 read {d}..{d} with its hot spot at column {d:.1} row {d:.1}, {d:.2} kelvin at a declared hundredth of a kelvin per count, a different scene in the other byte order, and counts with no kelvin once the scale was cleared\n", .{ side, rows, warm - cool, reading.low_counts, reading.high_counts, hot_x, hot_y, reading.high_kelvin });
+    return true;
+}
+
 /// Content matching through the real ABI: a reference enrolled with the
 /// engine's own hash reads back as a resemblance, a blank frame is refused
 /// rather than hashed, and a session that may not classify registers nothing.
@@ -27373,6 +27513,8 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveSafetyWeights(gpa, engine)) conformance_failures += 1;
             if (!try proveSafetyMatching(gpa, engine)) conformance_failures += 1;
             if (!try proveSafetyRedaction(gpa, engine)) conformance_failures += 1;
+        } else if (std.mem.eql(u8, only, "mono")) {
+            if (!try proveMonoFrame(gpa, engine)) conformance_failures += 1;
         } else if (std.mem.eql(u8, only, "clothing")) {
             if (!try proveClothing(gpa, engine)) conformance_failures += 1;
         } else if (std.mem.eql(u8, only, "age-assurance")) {
@@ -27718,6 +27860,7 @@ pub fn main(init_args: std.process.Init) !u8 {
     if (!try proveSafetyWeights(gpa, engine)) conformance_failures += 1;
     if (!try proveSafetyMatching(gpa, engine)) conformance_failures += 1;
     if (!try proveSafetyRedaction(gpa, engine)) conformance_failures += 1;
+    if (!try proveMonoFrame(gpa, engine)) conformance_failures += 1;
     watchHold("body joints");
     if (!try proveHandJoints(gpa, engine)) conformance_failures += 1;
     watchHold("hand joints");

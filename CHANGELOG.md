@@ -11,6 +11,16 @@ A release moves that section under its tag with the date, and the release notes 
   the staged archive: its members are named by the paths they were compiled at, and rebuilding
   an archive member by member needs those paths to exist. The archive a consumer downloads is
   now a little over a quarter of what it was.
+- The frame path takes single-channel sensors: a thermal or near-infrared camera, or one band of
+  a multispectral stack, at 8 or 16 bits in either byte order. The band is measured before it is
+  painted, so a scene occupying 600 counts of 65536 reads back its own extremes, its mean and
+  where the hottest and coldest points are, rather than arriving as a black picture. A palette
+  turns it into something a person can read; a declared span holds one scale across frames so
+  two of them are comparable.
+- A single-channel reading carries kelvin only where the caller declares the sensor's kelvin per
+  count, and says which of the two it is answering. A temperature derived from counts alone
+  would read as a measured one, and the same rule the content work follows applies here: the
+  engine reports what it measured and names what measured it.
 
 - The engine has a head of its own, fitted over permissively licensed data for the categories no
   published checkpoint covers, published and pinned by url and digest. A fifth of the set was

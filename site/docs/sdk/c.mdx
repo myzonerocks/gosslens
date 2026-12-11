@@ -54,6 +54,8 @@ goss_session_submit_frame(session, &desc, planes, plane_count);
 goss_session_submit_frame_copy(session, y, y_stride, uv, uv_stride, width, height, ...);
 goss_session_submit_frame_rgba_copy(session, rgba, stride, width, height, ...);
 goss_session_submit_source_frame_rgba_copy(session, name, name_len, rgba, width, height);
+goss_session_set_mono_mapping(session, &mapping);
+goss_session_mono_reading(session, &reading);
 goss_session_submit_source_hardware_buffer(session, name, name_len, &desc, buffer);
 goss_session_submit_source_mask(session, name, name_len, mask, width, height);
 goss_session_define_source(session, name, name_len, ...);

@@ -85,6 +85,35 @@ public final class GossSession: @unchecked Sendable {
         try checked(goss_session_submit_frame_rgba_copy(handle, &raw, rgba, stride))
     }
 
+    /// Says how a single-channel frame is painted and what its counts mean. A
+    /// span of zero reads the span from each frame, which is what makes a
+    /// narrow thermal scene visible; a declared span holds one scale so two
+    /// frames are comparable.
+    public func setMonoMapping(
+        palette: GossMonoPalette = .grey,
+        spanLow: UInt32 = 0,
+        spanHigh: UInt32 = 0,
+        kelvinPerCount: Float = 0,
+        kelvinAtZero: Float = 0
+    ) throws {
+        var mapping = GossMonoMapping(
+            palette: palette.rawValue,
+            span_low: spanLow,
+            span_high: spanHigh,
+            kelvin_per_count: kelvinPerCount,
+            kelvin_at_zero: kelvinAtZero
+        )
+        try checked(goss_session_set_mono_mapping(handle, &mapping))
+    }
+
+    /// What the last single-channel frame held, or nil before one has been
+    /// submitted. The kelvin fields are set only where `calibrated` is 1.
+    public func monoReading() -> GossMonoReading? {
+        var reading = GossMonoReading()
+        guard goss_session_mono_reading(handle, &reading) == GOSS_OK else { return nil }
+        return reading
+    }
+
     /// Submits one exposure of an HDR bracket, fed only to bracket-source
     /// temporal.fuse nodes (the live camera feeds the rest); the fusion
     /// publishes once the ring holds a full bracket.

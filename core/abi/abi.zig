@@ -433,7 +433,41 @@ pub const AssuranceResult = extern struct {
     probabilities: [perception_mod.assurance.max_thresholds]f32 = @splat(0),
 };
 
-pub const abi_surface_types = .{ FrameDesc, Landmarks, EngineConfig, SessionConfig, RendererDesc, FramePlanes, FaceResult, HandResult, PoseResult, PetResult, PetFaceResult, ObjectResult, LensSignals, CameraControls, RecordingPolicy, CaptureUiIntent, CaptionSegment, CaptureGuidance, NodeReport, EngineReport, SessionReport, AnnotationDesc, CaptureConfig, ClipInfo, EgressConfig, EgressDecision, Event, Footprint, MediaCapabilities, Occupant, Placement, RecordingConfig, RecordingReport, ScreenSurface, SharedLandmark, TextEntry, WorldAnchor, WorldLight, WorldPlane, WorldState, TrackingFilter, BeatGrid, Vibe, EditShot, EditTemplate, AutoCutItem, AutoCutSound, AutoCutCut, AutoCutPlan, AutoCutModel, SafetyConfig, SafetyModel, SafetyAudioModel, SafetyActivityModel, SafetyAudioMapping, SafetyReference, SafetyRedaction, SafetyObservation, SafetyVerdict, AssuranceConfig, AssuranceModel, AssuranceState, AssuranceResult };
+/// How a single-channel frame becomes a picture, and what its counts mean.
+/// A span of zero means read the span from the frame itself; a declared span
+/// holds one scale across frames so two of them are comparable.
+pub const MonoMapping = extern struct {
+    palette: u32 = 0,
+    span_low: u32 = 0,
+    span_high: u32 = 0,
+    /// Kelvin per count and kelvin at zero count, from the sensor's own
+    /// datasheet. Zero scale means the sensor is not radiometric, and the
+    /// reading then carries counts and no temperature.
+    kelvin_per_count: f32 = 0,
+    kelvin_at_zero: f32 = 0,
+};
+
+/// What the last single-channel frame held. Counts are always there; kelvin is
+/// there only when a scale was declared, which `calibrated` says.
+pub const MonoReading = extern struct {
+    low_counts: u32 = 0,
+    high_counts: u32 = 0,
+    mean_counts: f32 = 0,
+    low_kelvin: f32 = 0,
+    high_kelvin: f32 = 0,
+    mean_kelvin: f32 = 0,
+    /// Where the extremes are, normalised across the frame.
+    hot_x: f32 = 0,
+    hot_y: f32 = 0,
+    cold_x: f32 = 0,
+    cold_y: f32 = 0,
+    /// 1 when a kelvin-per-count scale was declared, 0 when the kelvin fields
+    /// are unset because nothing measured backs them.
+    calibrated: u32 = 0,
+    frames: u32 = 0,
+};
+
+pub const abi_surface_types = .{ FrameDesc, Landmarks, EngineConfig, SessionConfig, RendererDesc, FramePlanes, FaceResult, HandResult, PoseResult, PetResult, PetFaceResult, ObjectResult, LensSignals, CameraControls, RecordingPolicy, CaptureUiIntent, CaptionSegment, CaptureGuidance, NodeReport, EngineReport, SessionReport, AnnotationDesc, CaptureConfig, ClipInfo, EgressConfig, EgressDecision, Event, Footprint, MediaCapabilities, Occupant, Placement, RecordingConfig, RecordingReport, ScreenSurface, SharedLandmark, TextEntry, WorldAnchor, WorldLight, WorldPlane, WorldState, TrackingFilter, BeatGrid, Vibe, EditShot, EditTemplate, AutoCutItem, AutoCutSound, AutoCutCut, AutoCutPlan, AutoCutModel, SafetyConfig, SafetyModel, SafetyAudioModel, SafetyActivityModel, SafetyAudioMapping, SafetyReference, SafetyRedaction, SafetyObservation, SafetyVerdict, AssuranceConfig, AssuranceModel, AssuranceState, AssuranceResult, MonoMapping, MonoReading };
 
 /// What each surface struct is called in the frozen header. An SDK compiles
 /// against that spelling, so the runtime layout op and the baseline dump read
@@ -462,6 +496,7 @@ pub const abi_surface_type_names = [abi_surface_types.len][]const u8{
     "goss_safety_observation",
     "goss_safety_verdict",  "goss_assurance_config",
     "goss_assurance_model", "goss_assurance_state",    "goss_assurance_result",
+    "goss_mono_mapping",    "goss_mono_reading",
 };
 
 pub const abi_functions = [_][]const u8{
@@ -624,6 +659,8 @@ pub const abi_functions = [_][]const u8{
     "goss_status goss_session_set_beauty_makeup_texture(goss_session *session, int32_t effect, const uint8_t *rgba, uint32_t width, uint32_t height)",
     "goss_status goss_session_set_face_landmarks(goss_session *session, const float *points, uint32_t point_count)",
     "goss_status goss_session_submit_frame_rgba_copy(goss_session *session, const goss_frame_desc *desc, const uint8_t *rgba, uint32_t stride)",
+    "goss_status goss_session_set_mono_mapping(goss_session *session, const goss_mono_mapping *mapping)",
+    "goss_status goss_session_mono_reading(goss_session *session, goss_mono_reading *out_reading)",
     "goss_status goss_session_open_clip(goss_session *session, const uint8_t *path, size_t path_len, uint32_t *out_clip)",
     "goss_status goss_session_clip_submit_frame(goss_session *session, uint32_t clip, int64_t timestamp_us)",
     "goss_status goss_session_clip_seek(goss_session *session, uint32_t clip, int64_t target_us)",
@@ -1051,6 +1088,12 @@ const pixel_format_rgba8: u32 = 4;
 /// The raw Bayer formats: four 8-bit patterns then the same four at 16 bits.
 const pixel_format_bayer_first: u32 = 5;
 const pixel_format_bayer_last: u32 = 12;
+/// Single-channel frames: a thermal or near-infrared sensor, or one band of a
+/// multispectral stack. Sixteen bits comes in both byte orders because thermal
+/// sensors ship either.
+const pixel_format_mono8: u32 = 13;
+const pixel_format_mono16_le: u32 = 14;
+const pixel_format_mono16_be: u32 = 15;
 
 pub const Engine = struct {
     gpa: std.mem.Allocator,
@@ -1680,8 +1723,14 @@ pub const Session = struct {
     /// draw that needs it, and whether a caster has cleared it this frame.
     shadow_map: ?render.Renderer.ShadowMap = null,
     shadow_binding: ?render.Renderer.ShadowBinding = null,
-    /// RGBA staging a raw Bayer submit demosaics into, grown to the frame once.
+    /// RGBA staging a raw Bayer or single-channel submit paints into, grown to
+    /// the frame once.
     raw_scratch: []u8 = &.{},
+    /// How a single-channel frame is read and painted, and what the last one
+    /// held. The reading is kept because the picture is lossy: a palette maps
+    /// a span to 256 steps, so counts have to be read before they are painted.
+    mono_mapping: MonoMapping = .{},
+    mono_reading: MonoReading = .{},
     /// The diffusion restyle workers an active lens's diffusion nodes drive,
     /// each drawing its decoded frame through a sprite; built from the bundle at
     /// activation, fed the camera frame, uploaded to their sprite each render.
@@ -9645,6 +9694,55 @@ pub export fn goss_session_submit_frame_copy(session: ?*Session, desc: ?*const F
     return .ok;
 }
 
+/// Folds one frame's measurement into the session, in counts and, where a
+/// scale was declared, in kelvin. Positions come back normalised so a caller
+/// reads them the way every other region on this ABI is read.
+fn recordMonoReading(s: *Session, r: image.mono.Reading, width: u32, height: u32) void {
+    const scale = s.mono_mapping.kelvin_per_count;
+    const offset = s.mono_mapping.kelvin_at_zero;
+    const w: f32 = @floatFromInt(@max(width, 1));
+    const h: f32 = @floatFromInt(@max(height, 1));
+    s.mono_reading = .{
+        .low_counts = r.low,
+        .high_counts = r.high,
+        .mean_counts = @floatCast(r.mean),
+        .low_kelvin = if (scale != 0) image.mono.kelvin(r.low, scale, offset) else 0,
+        .high_kelvin = if (scale != 0) image.mono.kelvin(r.high, scale, offset) else 0,
+        .mean_kelvin = if (scale != 0) @as(f32, @floatCast(r.mean)) * scale + offset else 0,
+        .hot_x = @as(f32, @floatFromInt(r.hot_x)) / w,
+        .hot_y = @as(f32, @floatFromInt(r.hot_y)) / h,
+        .cold_x = @as(f32, @floatFromInt(r.cold_x)) / w,
+        .cold_y = @as(f32, @floatFromInt(r.cold_y)) / h,
+        .calibrated = if (scale != 0) 1 else 0,
+        .frames = s.mono_reading.frames + 1,
+    };
+}
+
+/// Graph thread. Says how a single-channel frame is painted and what its counts
+/// mean. Nothing here changes which frames are admitted; it changes what the
+/// engine makes of them, so a caller may set it between frames.
+pub export fn goss_session_set_mono_mapping(session: ?*Session, mapping: ?*const MonoMapping) Status {
+    const s = session orelse return .invalid_argument;
+    if (!s.scope.allowsVerb(.submit_frame)) return .out_of_scope;
+    const m = mapping orelse return .invalid_argument;
+    if (m.palette > 2) return .invalid_argument;
+    if (m.span_high != 0 and m.span_high <= m.span_low) return .invalid_argument;
+    if (m.kelvin_per_count < 0) return .invalid_argument;
+    s.mono_mapping = m.*;
+    return .ok;
+}
+
+/// Graph thread. What the last single-channel frame held. GOSS_AGAIN before one
+/// has been submitted, so a caller can tell an unfed session from a cold scene.
+pub export fn goss_session_mono_reading(session: ?*Session, out_reading: ?*MonoReading) Status {
+    const s = session orelse return .invalid_argument;
+    if (!s.scope.allowsVerb(.submit_frame)) return .out_of_scope;
+    const out = out_reading orelse return .invalid_argument;
+    if (s.mono_reading.frames == 0) return .again;
+    out.* = s.mono_reading;
+    return .ok;
+}
+
 /// Decodes a PNG to tightly packed RGBA8. A host holding an encoded image and no
 /// decoder of its own is the ordinary case on a server and in a tool; the engine
 /// already carries the decoder for its own assets. GOSS_AGAIN with the size when
@@ -9684,7 +9782,8 @@ pub export fn goss_session_submit_frame_rgba_copy(session: ?*Session, desc: ?*co
     const rgba_ptr = rgba orelse return .invalid_argument;
     if (!validDims(d.width, d.height)) return .invalid_argument;
     const is_bayer = d.pixel_format >= pixel_format_bayer_first and d.pixel_format <= pixel_format_bayer_last;
-    if (!is_bayer and d.pixel_format != pixel_format_bgra8 and d.pixel_format != pixel_format_rgba8) return .invalid_argument;
+    const is_mono = d.pixel_format >= pixel_format_mono8 and d.pixel_format <= pixel_format_mono16_be;
+    if (!is_bayer and !is_mono and d.pixel_format != pixel_format_bgra8 and d.pixel_format != pixel_format_rgba8) return .invalid_argument;
     const r = if (s.engine.renderer) |*r| r else return .renderer_unavailable;
 
     releaseCurrentFrame(s);
@@ -9709,6 +9808,39 @@ pub export fn goss_session_submit_frame_rgba_copy(session: ?*Session, desc: ?*co
         }
         const src_len = @as(usize, stride) * (d.height - 1) + @as(usize, d.width) * bpp;
         image.bayer.toRgba(pattern, depth, rgba_ptr[0..src_len], stride, s.raw_scratch, @as(usize, d.width) * 4, d.width, d.height) catch return .invalid_argument;
+        pixels = s.raw_scratch.ptr;
+        pixel_stride = d.width * 4;
+        format = render.c.BGFX_TEXTURE_FORMAT_RGBA8;
+    } else if (is_mono) {
+        const depth: image.mono.Depth = switch (d.pixel_format) {
+            pixel_format_mono8 => .bits8,
+            pixel_format_mono16_le => .bits16_le,
+            else => .bits16_be,
+        };
+        const bpp: usize = if (depth == .bits8) 1 else 2;
+        if (stride < @as(u32, d.width) * bpp) return .invalid_argument;
+        const need = @as(usize, d.width) * d.height * 4;
+        if (s.raw_scratch.len < need) {
+            if (s.raw_scratch.len > 0) s.engine.gpa.free(s.raw_scratch);
+            s.raw_scratch = s.engine.gpa.alloc(u8, need) catch {
+                s.raw_scratch = &.{};
+                return .out_of_memory;
+            };
+        }
+        const src_len = @as(usize, stride) * (d.height - 1) + @as(usize, d.width) * bpp;
+        const src = rgba_ptr[0..src_len];
+        const measured = image.mono.measure(depth, src, stride, d.width, d.height) catch return .invalid_argument;
+        recordMonoReading(s, measured, d.width, d.height);
+        const declared: ?image.mono.Span = if (s.mono_mapping.span_high > s.mono_mapping.span_low)
+            .{ .low = s.mono_mapping.span_low, .high = s.mono_mapping.span_high }
+        else
+            null;
+        const palette: image.mono.Palette = switch (s.mono_mapping.palette) {
+            1 => .ironbow,
+            2 => .rainbow,
+            else => .grey,
+        };
+        image.mono.toRgba(depth, palette, declared orelse image.mono.spanOf(measured), src, stride, s.raw_scratch, @as(usize, d.width) * 4, d.width, d.height) catch return .invalid_argument;
         pixels = s.raw_scratch.ptr;
         pixel_stride = d.width * 4;
         format = render.c.BGFX_TEXTURE_FORMAT_RGBA8;

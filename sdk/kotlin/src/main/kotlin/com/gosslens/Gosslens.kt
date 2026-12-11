@@ -36,6 +36,26 @@ enum class Interruption(
     THERMAL(4),
 }
 
+/**
+ * What the last single-channel frame held. Counts are always there; the kelvin
+ * fields are set only where calibrated is true, so a reader never mistakes a
+ * number derived from counts for a measured one. Positions are normalised.
+ */
+data class GossMonoReading(
+    val lowCounts: Int = 0,
+    val highCounts: Int = 0,
+    val meanCounts: Float = 0f,
+    val lowKelvin: Float = 0f,
+    val highKelvin: Float = 0f,
+    val meanKelvin: Float = 0f,
+    val hotX: Float = 0f,
+    val hotY: Float = 0f,
+    val coldX: Float = 0f,
+    val coldY: Float = 0f,
+    val calibrated: Boolean = false,
+    val frames: Int = 0,
+)
+
 /** One mapped output of a sound-event net: which index of its output vector
  * carries the class, and which category that class means. */
 data class GossSafetyAudioMapping(
@@ -2513,6 +2533,20 @@ object Gosslens {
         timestampUs: Long,
     ): Int
 
+    internal external fun nativeSetMonoMapping(
+        session: Long,
+        palette: Int,
+        spanLow: Int,
+        spanHigh: Int,
+        kelvinPerCount: Float,
+        kelvinAtZero: Float,
+    ): Int
+
+    internal external fun nativeMonoReading(
+        session: Long,
+        outBuffer: ByteBuffer,
+    ): Int
+
     internal external fun nativeEnableSegmentation(
         session: Long,
         modelBuffer: ByteBuffer,
@@ -2612,6 +2646,33 @@ object Gosslens {
     const val PIXEL_I420 = 2
     const val PIXEL_BGRA8 = 3
     const val PIXEL_RGBA8 = 4
+
+    /** Raw Bayer mosaics, demosaiced on the CPU by submitFrameRgbaCopy. */
+    const val PIXEL_BAYER_RGGB8 = 5
+    const val PIXEL_BAYER_BGGR8 = 6
+    const val PIXEL_BAYER_GRBG8 = 7
+    const val PIXEL_BAYER_GBRG8 = 8
+    const val PIXEL_BAYER_RGGB16 = 9
+    const val PIXEL_BAYER_BGGR16 = 10
+    const val PIXEL_BAYER_GRBG16 = 11
+    const val PIXEL_BAYER_GBRG16 = 12
+
+    /**
+     * Single-channel frames: a thermal or near-infrared sensor, or one band of
+     * a multispectral stack. Sixteen bits comes in both byte orders because
+     * thermal sensors ship either.
+     */
+    const val PIXEL_MONO8 = 13
+    const val PIXEL_MONO16_LE = 14
+    const val PIXEL_MONO16_BE = 15
+
+    /** How a single-channel frame becomes a picture. */
+    const val MONO_GREY = 0
+    const val MONO_IRONBOW = 1
+    const val MONO_RAINBOW = 2
+
+    /** Bytes one goss_mono_reading takes, for the buffer monoReading fills. */
+    const val MONO_READING_BYTES = 48
     const val FLAG_MIRROR = GossFlags.FLAG_MIRROR
     const val ROTATION_SHIFT = GossFlags.ROTATION_SHIFT
     const val FACE_LANDMARK_COUNT = 478
@@ -4449,6 +4510,54 @@ class GossSession private constructor(
             Gosslens.flagsFor(rotationDegrees, mirrored),
             timestampUs,
         ) == 0
+
+    /**
+     * How a single-channel frame is painted and what its counts mean. A span of
+     * zero reads the span per frame, which is what makes a narrow thermal scene
+     * visible; a declared span holds one scale so two frames are comparable.
+     */
+    fun setMonoMapping(
+        palette: Int = Gosslens.MONO_GREY,
+        spanLow: Int = 0,
+        spanHigh: Int = 0,
+        kelvinPerCount: Float = 0f,
+        kelvinAtZero: Float = 0f,
+    ): Boolean =
+        Gosslens.nativeSetMonoMapping(
+            handle,
+            palette,
+            spanLow,
+            spanHigh,
+            kelvinPerCount,
+            kelvinAtZero,
+        ) == 0
+
+    /**
+     * What the last single-channel frame held, or null before one has been
+     * submitted. The kelvin fields are set only where calibrated is true.
+     */
+    fun monoReading(): GossMonoReading? {
+        val out =
+            ByteBuffer
+                .allocateDirect(Gosslens.MONO_READING_BYTES)
+                .order(ByteOrder.nativeOrder())
+        if (Gosslens.nativeMonoReading(handle, out) != 0) return null
+        out.rewind()
+        return GossMonoReading(
+            lowCounts = out.getInt(),
+            highCounts = out.getInt(),
+            meanCounts = out.getFloat(),
+            lowKelvin = out.getFloat(),
+            highKelvin = out.getFloat(),
+            meanKelvin = out.getFloat(),
+            hotX = out.getFloat(),
+            hotY = out.getFloat(),
+            coldX = out.getFloat(),
+            coldY = out.getFloat(),
+            calibrated = out.getInt() == 1,
+            frames = out.getInt(),
+        )
+    }
 
     fun reportFrame(
         frameTimeUs: Int,

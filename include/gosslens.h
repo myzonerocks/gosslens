@@ -33,7 +33,7 @@ extern "C" {
 #endif
 
 #define GOSS_ABI_MAJOR 0u
-#define GOSS_ABI_MINOR 497u
+#define GOSS_ABI_MINOR 516u
 #define GOSS_ABI_VERSION ((GOSS_ABI_MAJOR << 16) | GOSS_ABI_MINOR)
 
 /* Any-thread. Compare the high 16 bits against GOSS_ABI_MAJOR. */
@@ -149,7 +149,22 @@ typedef enum goss_pixel_format {
     GOSS_PIXEL_BAYER_BGGR16 = 10,
     GOSS_PIXEL_BAYER_GRBG16 = 11,
     GOSS_PIXEL_BAYER_GBRG16 = 12,
+    /* Single-channel frames: a thermal or near-infrared sensor, or one band of
+     * a multispectral stack, submitted through goss_session_submit_frame_rgba_copy.
+     * Sixteen bits comes in both byte orders because thermal sensors ship either. */
+    GOSS_PIXEL_MONO8 = 13,
+    GOSS_PIXEL_MONO16_LE = 14,
+    GOSS_PIXEL_MONO16_BE = 15,
 } goss_pixel_format;
+
+/* How a single-channel frame becomes a picture. Grey is the band itself;
+ * ironbow and rainbow are the thermal conventions, where a reader judges by
+ * hue rather than lightness. */
+typedef enum goss_mono_palette {
+    GOSS_MONO_GREY = 0,
+    GOSS_MONO_IRONBOW = 1,
+    GOSS_MONO_RAINBOW = 2,
+} goss_mono_palette;
 
 typedef enum goss_color_standard {
     GOSS_COLOR_BT601 = 0,
@@ -2291,8 +2306,53 @@ goss_status goss_session_set_segmentation_class_mask(goss_session *session, uint
  * shape as goss_session_submit_frame_copy, one interleaved plane instead
  * of NV12's two.
  * A raw Bayer frame (GOSS_PIXEL_BAYER_*) goes through the same call with
- * stride in bytes per mosaic row; the engine demosaics it into RGBA on the CPU. */
+ * stride in bytes per mosaic row; the engine demosaics it into RGBA on the CPU.
+ * A single-channel frame (GOSS_PIXEL_MONO*) goes through it the same way and is
+ * painted through the palette goss_session_set_mono_mapping named. */
 goss_status goss_session_submit_frame_rgba_copy(goss_session *session, const goss_frame_desc *desc, const uint8_t *rgba, uint32_t stride);
+
+/* How a single-channel frame is painted, and what its counts mean. A span of
+ * zero reads the span from each frame, which is what makes a 40-count thermal
+ * scene visible at all; a declared span holds one scale across frames so two
+ * of them are comparable. Layout: 20 bytes, static-asserted below. */
+typedef struct goss_mono_mapping {
+    uint32_t palette;   /* goss_mono_palette */
+    uint32_t span_low;  /* raw counts */
+    uint32_t span_high; /* raw counts; 0 to read the span per frame */
+    /* Kelvin per count and kelvin at zero count, from the sensor's own
+     * datasheet. Zero scale means the sensor is not radiometric, and the
+     * reading then carries counts and no temperature. */
+    float kelvin_per_count;
+    float kelvin_at_zero;
+} goss_mono_mapping;
+
+/* What the last single-channel frame held. Counts are always there; the kelvin
+ * fields are set only when a scale was declared, which `calibrated` says, so a
+ * reader never mistakes a number derived from counts for a measured one.
+ * Positions are normalised across the frame. Layout: 48 bytes. */
+typedef struct goss_mono_reading {
+    uint32_t low_counts;
+    uint32_t high_counts;
+    float mean_counts;
+    float low_kelvin;
+    float high_kelvin;
+    float mean_kelvin;
+    float hot_x;
+    float hot_y;
+    float cold_x;
+    float cold_y;
+    uint32_t calibrated; /* 1 when the kelvin fields are measured */
+    uint32_t frames;
+} goss_mono_reading;
+
+/* Graph thread. Says how a single-channel frame is painted and what its counts
+ * mean. Nothing here changes which frames are admitted, so a caller may set it
+ * between frames. */
+goss_status goss_session_set_mono_mapping(goss_session *session, const goss_mono_mapping *mapping);
+
+/* Graph thread. What the last single-channel frame held. GOSS_AGAIN before one
+ * has been submitted, so a caller can tell an unfed session from a cold scene. */
+goss_status goss_session_mono_reading(goss_session *session, goss_mono_reading *out_reading);
 
 /* What an opened clip is and where it is, so a host scrubbing a timeline reads it
  * rather than guessing from a frame count and an authored frame rate. */
@@ -2894,6 +2954,8 @@ _Static_assert(offsetof(goss_autocut_cut, from_rect) == 56, "goss_autocut_cut la
 _Static_assert(offsetof(goss_edit_template, cadence) == 96, "goss_edit_template layout is frozen");
 _Static_assert(offsetof(goss_beat_grid, beat_count) == 32, "goss_beat_grid layout is frozen");
 _Static_assert(offsetof(goss_lens_signals, blendshapes) == 24, "goss_lens_signals layout is frozen");
+_Static_assert(sizeof(goss_mono_mapping) == 20, "goss_mono_mapping layout is frozen");
+_Static_assert(sizeof(goss_mono_reading) == 48, "goss_mono_reading layout is frozen");
 #endif
 
 #ifdef __cplusplus

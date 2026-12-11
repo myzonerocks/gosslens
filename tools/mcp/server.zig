@@ -264,8 +264,15 @@ const tools = [_]Tool{
         ,
     },
     .{
+        .name = "submit_mono_frame",
+        .description = "A raw single-channel capture as the session's frame: a thermal or near-infrared sensor, or one band of a multispectral stack. Answers the extremes and mean in the sensor's own counts, where the extremes are, and the same in kelvin when the caller declares the sensor's kelvin per count.",
+        .schema =
+        \\{"type":"object","properties":{"path":{"type":"string"},"width":{"type":"integer"},"height":{"type":"integer"},"bits":{"type":"integer"},"big_endian":{"type":"integer"},"palette":{"type":"integer"},"kelvin_per_count":{"type":"number"},"kelvin_at_zero":{"type":"number"}},"required":["path","width","height"]}
+        ,
+    },
+    .{
         .name = "read_safety_calibration",
-        .description = "Whether a reading of a category may call itself calibrated, and the measurement behind the answer. Nothing is calibrated in this build, so a caller that treats a raw number as a probability is doing so against what the engine says.",
+        .description = "Whether a reading of a category may call itself calibrated, and the measurement behind the answer. Most categories are not, so a caller that treats a raw number as a probability is doing so against what the engine says.",
         .schema =
         \\{"type":"object","properties":{"category":{"type":"integer"},"language":{"type":"string"}},"required":["category"]}
         ,
