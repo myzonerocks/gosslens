@@ -1360,6 +1360,10 @@ typedef struct goss_safety_model {
 #define GOSS_SAFETY_NET_FIRE 1u
 #define GOSS_SAFETY_NET_SYNTHETIC 2u
 #define GOSS_SAFETY_NET_SELF_HARM 3u
+/* The engine's own multi-label head, whose binding maps the eight categories
+ * that found anything on pictures held back from its training and leaves the
+ * four that found nothing unmapped. */
+#define GOSS_SAFETY_NET_OWN 4u
 
 /* The binding for one of the classifiers this engine recommends, each being
  * the preparation and the label mapping that model's own config declares, so a
@@ -1445,6 +1449,10 @@ goss_status goss_session_safety_attach_prompts(goss_session *session, const uint
  * so a host can treat those readings accordingly. */
 uint32_t goss_safety_prompted_count(void);
 goss_status goss_safety_prompted_at(uint32_t index, uint8_t *out_name, size_t capacity, size_t *out_len);
+
+/* The engine copies the model bytes every attach below takes, so a caller may
+ * free its own copy as soon as the call returns. Worth knowing on a device:
+ * during the call both copies exist, so the peak is twice the model. */
 
 /* Attaches a visual classifier to the open run, replacing one already there
  * and starting the evidence again, because what an old net read says nothing

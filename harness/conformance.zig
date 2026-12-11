@@ -24157,7 +24157,8 @@ fn proveSafetyWeights(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
 
         // And the one this project trained is driven, because nobody else has.
         const own = try std.Io.Dir.cwd().readFileAlloc(harness_io, ".models/content_classifier.onnx", gpa, .limited(512 << 20));
-        defer gpa.free(own);
+        var own_freed = false;
+        defer if (!own_freed) gpa.free(own);
         var own_binding: abi.SafetyModel = .{};
         if (abi.goss_safety_recommended_binding(4, &own_binding) != .ok) return error.BindingFailed;
         own_binding.infer_every = 1;
@@ -24167,6 +24168,11 @@ fn proveSafetyWeights(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
             std.debug.print("conformance: FAIL the engine's own head would not attach, though the engine pins it\n", .{});
             return false;
         }
+        // The engine keeps its own copy, so these go now rather than at the
+        // end of the proof: a third of a gigabyte held through a frame loop is
+        // a third of a gigabyte the proof after this one does not have.
+        gpa.free(own);
+        own_freed = true;
         var own_verdicts: [16]abi.SafetyVerdict = undefined;
         var own_count: u32 = 0;
         var own_frames: u32 = 0;
@@ -24199,7 +24205,8 @@ fn proveSafetyWeights(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
         const table = try std.Io.Dir.cwd().readFileAlloc(harness_io, ".models/prompts.bin", gpa, .limited(4 << 20));
         defer gpa.free(table);
         const tower = try std.Io.Dir.cwd().readFileAlloc(harness_io, ".models/clip_image.onnx", gpa, .limited(512 << 20));
-        defer gpa.free(tower);
+        var tower_freed = false;
+        defer if (!tower_freed) gpa.free(tower);
         // Its own run: the block above ends the one it opened, and an attach
         // against a closed run is refused for a reason that has nothing to do
         // with the weights.
@@ -24232,6 +24239,8 @@ fn proveSafetyWeights(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
             std.debug.print("conformance: FAIL the prompted rail would not take the weights this engine pins\n", .{});
             return false;
         }
+        gpa.free(tower);
+        tower_freed = true;
         // Every prompted category this build answers is one the taxonomy
         // declares, which is what keeps a question from inventing a finding.
         var prompted_count: u32 = 0;
