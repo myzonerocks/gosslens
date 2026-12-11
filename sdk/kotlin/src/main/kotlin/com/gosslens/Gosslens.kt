@@ -1324,31 +1324,73 @@ object Gosslens {
         outBuffer: ByteBuffer,
     ): Int
 
-    internal external fun nativeSafetyBegin(session: Long, config: ByteBuffer): Int
+    internal external fun nativeSafetyBegin(
+        session: Long,
+        config: ByteBuffer,
+    ): Int
 
-    internal external fun nativeSafetySubmit(session: Long, observations: ByteBuffer, count: Int): Int
+    internal external fun nativeSafetySubmit(
+        session: Long,
+        observations: ByteBuffer,
+        count: Int,
+    ): Int
 
-    internal external fun nativeSafetyVerdicts(session: Long, outBuffer: ByteBuffer, capacity: Int): Int
+    internal external fun nativeSafetyVerdicts(
+        session: Long,
+        outBuffer: ByteBuffer,
+        capacity: Int,
+    ): Int
 
     internal external fun nativeSafetyEnd(session: Long): Int
 
-    internal external fun nativeSafetyAttachModel(session: Long, model: ByteBuffer, length: Int, binding: ByteBuffer): Int
+    internal external fun nativeSafetyAttachModel(
+        session: Long,
+        model: ByteBuffer,
+        length: Int,
+        binding: ByteBuffer,
+    ): Int
 
-    internal external fun nativeSafetyModelDigest(session: Long, outBuffer: ByteBuffer): Int
+    internal external fun nativeSafetyModelDigest(
+        session: Long,
+        outBuffer: ByteBuffer,
+    ): Int
 
-    internal external fun nativeSafetyProgress(session: Long, outBuffer: ByteBuffer): Int
+    internal external fun nativeSafetyProgress(
+        session: Long,
+        outBuffer: ByteBuffer,
+    ): Int
 
-    internal external fun nativeSafetySkipped(session: Long, outBuffer: ByteBuffer): Int
+    internal external fun nativeSafetySkipped(
+        session: Long,
+        outBuffer: ByteBuffer,
+    ): Int
 
-    internal external fun nativeSafetyMotion(session: Long, outBuffer: ByteBuffer): Int
+    internal external fun nativeSafetyMotion(
+        session: Long,
+        outBuffer: ByteBuffer,
+    ): Int
 
-    internal external fun nativeSafetyOutputs(session: Long, outBuffer: ByteBuffer): Int
+    internal external fun nativeSafetyOutputs(
+        session: Long,
+        outBuffer: ByteBuffer,
+    ): Int
 
-    internal external fun nativeSafetyHashPicture(luma: ByteBuffer, width: Int, height: Int, stride: Int): Long
+    internal external fun nativeSafetyHashPicture(
+        luma: ByteBuffer,
+        width: Int,
+        height: Int,
+        stride: Int,
+    ): Long
 
-    internal external fun nativeSafetyHashText(text: ByteBuffer, length: Int): Long
+    internal external fun nativeSafetyHashText(
+        text: ByteBuffer,
+        length: Int,
+    ): Long
 
-    internal external fun nativeSafetyCompoundConfidence(heard: Float, translation: Float): Float
+    internal external fun nativeSafetyCompoundConfidence(
+        heard: Float,
+        translation: Float,
+    ): Float
 
     internal external fun nativeSafetySubmitTranslation(
         session: Long,
@@ -1363,13 +1405,31 @@ object Gosslens {
 
     /** The confidence to act on for a chain of two guesses, so a caller reads
      * the product rather than multiplying it itself and perhaps not. */
-    fun compoundConfidence(heard: Float, translation: Float): Float = nativeSafetyCompoundConfidence(heard, translation)
+    fun compoundConfidence(
+        heard: Float,
+        translation: Float,
+    ): Float = nativeSafetyCompoundConfidence(heard, translation)
 
-    internal external fun nativeSafetyNormaliseText(text: ByteBuffer, length: Int, out: ByteBuffer, capacity: Int): Int
+    internal external fun nativeSafetyNormaliseText(
+        text: ByteBuffer,
+        length: Int,
+        out: ByteBuffer,
+        capacity: Int,
+    ): Int
 
-    internal external fun nativeSafetySubmitText(session: Long, text: ByteBuffer, length: Int, timestampUs: Long): Int
+    internal external fun nativeSafetySubmitText(
+        session: Long,
+        text: ByteBuffer,
+        length: Int,
+        timestampUs: Long,
+    ): Int
 
-    internal external fun nativeSafetyRequireTranscript(session: Long, floor: Float, languages: ByteBuffer?, length: Int): Int
+    internal external fun nativeSafetyRequireTranscript(
+        session: Long,
+        floor: Float,
+        languages: ByteBuffer?,
+        length: Int,
+    ): Int
 
     internal external fun nativeSafetySubmitTranscript(
         session: Long,
@@ -1398,7 +1458,10 @@ object Gosslens {
         return String(kept)
     }
 
-    internal external fun nativeSafetyHashAudio(samples: ByteBuffer, frameCount: Int): Long
+    internal external fun nativeSafetyHashAudio(
+        samples: ByteBuffer,
+        frameCount: Int,
+    ): Long
 
     internal external fun nativeSafetyAudioWindow(): Int
 
@@ -1427,7 +1490,12 @@ object Gosslens {
     /** How many samples one audio hash needs. */
     fun safetyAudioWindow(): Int = nativeSafetyAudioWindow()
 
-    internal external fun nativeSafetyReferences(session: Long, references: ByteBuffer, count: Int, threshold: Float): Int
+    internal external fun nativeSafetyReferences(
+        session: Long,
+        references: ByteBuffer,
+        count: Int,
+        threshold: Float,
+    ): Int
 
     internal external fun nativeSafetyMaxReferences(): Int
 
@@ -1447,23 +1515,40 @@ object Gosslens {
     /** The perceptual hash of one picture's luma plane, the same function the
      * engine matches with. Null for a picture with too little structure to
      * tell from any other blank one. */
-    fun hashPicture(luma: ByteBuffer, width: Int, height: Int, stride: Int): Long? {
+    fun hashPicture(
+        luma: ByteBuffer,
+        width: Int,
+        height: Int,
+        stride: Int,
+    ): Long? {
         val h = nativeSafetyHashPicture(luma, width, height, stride)
         return if (h == 0L) null else h
     }
 
     internal external fun nativeSafetyCategoryCount(): Int
 
-    internal external fun nativeSafetyCategoryAt(index: Int, outBuffer: ByteBuffer, capacity: Int): Int
+    internal external fun nativeSafetyCategoryAt(
+        index: Int,
+        outBuffer: ByteBuffer,
+        capacity: Int,
+    ): Int
 
     internal external fun nativeSafetyTaxonomyVersion(): Int
 
-    internal external fun nativeSafetyCalibrated(category: Int, language: ByteBuffer, languageLength: Int, outBuffer: ByteBuffer): Int
+    internal external fun nativeSafetyCalibrated(
+        category: Int,
+        language: ByteBuffer,
+        languageLength: Int,
+        outBuffer: ByteBuffer,
+    ): Int
 
     /** The measurement behind a calibrated claim, or null where nothing has
      * been measured, which is every category today. A reading without a row
      * stays raw, and a binding claiming otherwise is refused. */
-    fun safetyCalibrated(category: Int, language: String = ""): Pair<Float, Float>? {
+    fun safetyCalibrated(
+        category: Int,
+        language: String = "",
+    ): Pair<Float, Float>? {
         val tag = language.toByteArray()
         val tagBuffer = ByteBuffer.allocateDirect(maxOf(tag.size, 1)).order(ByteOrder.nativeOrder())
         tagBuffer.put(tag)
@@ -1476,7 +1561,10 @@ object Gosslens {
 
     internal external fun nativeSafetyExplicitBinding(outBuffer: ByteBuffer): Int
 
-    internal external fun nativeSafetyRecommendedBinding(kind: Int, outBuffer: ByteBuffer): Int
+    internal external fun nativeSafetyRecommendedBinding(
+        kind: Int,
+        outBuffer: ByteBuffer,
+    ): Int
 
     internal external fun nativeSafetyRecommendedCount(): Int
 
@@ -1491,15 +1579,37 @@ object Gosslens {
 
     internal external fun nativeSafetyPromptedCount(): Int
 
-    internal external fun nativeSafetyAttachAudio(session: Long, model: ByteBuffer, length: Int, binding: ByteBuffer): Int
+    internal external fun nativeSafetyAttachAudio(
+        session: Long,
+        model: ByteBuffer,
+        length: Int,
+        binding: ByteBuffer,
+    ): Int
 
-    internal external fun nativeSafetyAttachActivity(session: Long, model: ByteBuffer, length: Int, binding: ByteBuffer): Int
+    internal external fun nativeSafetyAttachActivity(
+        session: Long,
+        model: ByteBuffer,
+        length: Int,
+        binding: ByteBuffer,
+    ): Int
 
-    internal external fun nativeSafetyClipFilled(session: Long, outBuffer: ByteBuffer): Int
+    internal external fun nativeSafetyClipFilled(
+        session: Long,
+        outBuffer: ByteBuffer,
+    ): Int
 
-    internal external fun nativeSafetySubmitAudio(session: Long, samples: ByteBuffer, frameCount: Int, timestampUs: Long): Int
+    internal external fun nativeSafetySubmitAudio(
+        session: Long,
+        samples: ByteBuffer,
+        frameCount: Int,
+        timestampUs: Long,
+    ): Int
 
-    internal external fun nativeSafetyPromptedAt(index: Int, outBuffer: ByteBuffer, capacity: Int): Int
+    internal external fun nativeSafetyPromptedAt(
+        index: Int,
+        outBuffer: ByteBuffer,
+        capacity: Int,
+    ): Int
 
     /** Which categories this build answers by prompt rather than by a trained
      * net, so a caller can treat those readings accordingly. */
@@ -1554,8 +1664,20 @@ object Gosslens {
         val crop = b.float
         val category = IntArray(SAFETY_MAX_OUTPUTS) { b.int }
         return GossSafetyModel(
-            outputs, category, inputSize, inputRange, mean, std, bgr, threads,
-            tensor, index, map, calibration, inferEvery, crop,
+            outputs,
+            category,
+            inputSize,
+            inputRange,
+            mean,
+            std,
+            bgr,
+            threads,
+            tensor,
+            index,
+            map,
+            calibration,
+            inferEvery,
+            crop,
         )
     }
 
@@ -1570,13 +1692,22 @@ object Gosslens {
         stride: Int,
         regions: List<GossRedaction>,
     ): Int {
-        val buffer = ByteBuffer
-            .allocateDirect(SAFETY_REDACTION_BYTES * maxOf(regions.size, 1))
-            .order(ByteOrder.nativeOrder())
+        val buffer =
+            ByteBuffer
+                .allocateDirect(SAFETY_REDACTION_BYTES * maxOf(regions.size, 1))
+                .order(ByteOrder.nativeOrder())
         for (r in regions) {
-            buffer.putFloat(r.x).putFloat(r.y).putFloat(r.w).putFloat(r.h)
+            buffer
+                .putFloat(r.x)
+                .putFloat(r.y)
+                .putFloat(r.w)
+                .putFloat(r.h)
             buffer.putInt(r.style).putInt(r.strength)
-            buffer.put(r.red).put(r.green).put(r.blue).put(r.alpha)
+            buffer
+                .put(r.red)
+                .put(r.green)
+                .put(r.blue)
+                .put(r.alpha)
         }
         buffer.rewind()
         return nativeSafetyRedact(engine, pixels, width, height, stride, buffer, regions.size)
@@ -4478,7 +4609,11 @@ class GossSession private constructor(
         decayOver: Int = 16,
     ): Boolean {
         val config = ByteBuffer.allocateDirect(Gosslens.SAFETY_CONFIG_BYTES).order(ByteOrder.nativeOrder())
-        config.putFloat(threshold).putInt(enter).putInt(leave).putInt(decayOver)
+        config
+            .putFloat(threshold)
+            .putInt(enter)
+            .putInt(leave)
+            .putInt(decayOver)
         config.rewind()
         return Gosslens.nativeSafetyBegin(handle, config) == 0
     }
@@ -4486,12 +4621,17 @@ class GossSession private constructor(
     /** Feeds one analysis in. A category this build does not know, or a score
      * outside zero to one, is dropped rather than guessed at. */
     fun submitSafety(observations: List<GossSafetyObservation>): Boolean {
-        val buffer = ByteBuffer
-            .allocateDirect(Gosslens.SAFETY_OBSERVATION_BYTES * maxOf(observations.size, 1))
-            .order(ByteOrder.nativeOrder())
+        val buffer =
+            ByteBuffer
+                .allocateDirect(Gosslens.SAFETY_OBSERVATION_BYTES * maxOf(observations.size, 1))
+                .order(ByteOrder.nativeOrder())
         for (o in observations) {
             buffer.putInt(o.category).putFloat(o.score).putInt(o.calibration)
-            buffer.putFloat(o.x).putFloat(o.y).putFloat(o.w).putFloat(o.h)
+            buffer
+                .putFloat(o.x)
+                .putFloat(o.y)
+                .putFloat(o.w)
+                .putFloat(o.h)
             buffer.putInt(0)
             buffer.putLong(o.startUs).putLong(o.endUs).putLong(o.modelDigest)
         }
@@ -4502,9 +4642,10 @@ class GossSession private constructor(
     /** What the run holds now, one entry per category it has seen. */
     fun safetyVerdicts(): List<GossSafetyVerdict> {
         val capacity = 64
-        val buffer = ByteBuffer
-            .allocateDirect(Gosslens.SAFETY_VERDICT_BYTES * capacity)
-            .order(ByteOrder.nativeOrder())
+        val buffer =
+            ByteBuffer
+                .allocateDirect(Gosslens.SAFETY_VERDICT_BYTES * capacity)
+                .order(ByteOrder.nativeOrder())
         val kept = Gosslens.nativeSafetyVerdicts(handle, buffer, capacity)
         if (kept < 0) return emptyList()
         buffer.rewind()
@@ -4529,7 +4670,10 @@ class GossSession private constructor(
     /** Attaches a visual classifier to the open run, replacing one already
      * there and starting the evidence again. The weights are the caller's and
      * so is the mapping from an output to a category. */
-    fun attachSafetyModel(model: ByteArray, binding: GossSafetyModel): Boolean {
+    fun attachSafetyModel(
+        model: ByteArray,
+        binding: GossSafetyModel,
+    ): Boolean {
         val bytes = ByteBuffer.allocateDirect(model.size).order(ByteOrder.nativeOrder())
         bytes.put(model)
         bytes.rewind()
@@ -4598,7 +4742,10 @@ class GossSession private constructor(
 
     /** Attaches a clip classifier: a net reading a run of frames rather than
      * one, so an activity that only exists over time can be read at all. */
-    fun attachSafetyActivity(model: ByteArray, binding: GossSafetyActivityModel): Boolean {
+    fun attachSafetyActivity(
+        model: ByteArray,
+        binding: GossSafetyActivityModel,
+    ): Boolean {
         val bytes = ByteBuffer.allocateDirect(maxOf(model.size, 1)).order(ByteOrder.nativeOrder())
         bytes.put(model)
         bytes.rewind()
@@ -4629,7 +4776,10 @@ class GossSession private constructor(
     /** Attaches a sound-event net and declares which of its outputs mean which
      * categories. A net publishes hundreds of classes and a caller wants a
      * handful scattered across them, which is what a mapping names. */
-    fun attachSafetyAudio(model: ByteArray, binding: GossSafetyAudioModel): Boolean {
+    fun attachSafetyAudio(
+        model: ByteArray,
+        binding: GossSafetyAudioModel,
+    ): Boolean {
         val bytes = ByteBuffer.allocateDirect(maxOf(model.size, 1)).order(ByteOrder.nativeOrder())
         bytes.put(model)
         bytes.rewind()
@@ -4646,7 +4796,10 @@ class GossSession private constructor(
 
     /** Feeds one window of mono audio to that net. Sound arrives on its own
      * clock, so a window is submitted rather than taken from the camera. */
-    fun submitSafetyAudio(samples: FloatArray, timestampUs: Long = 0): Boolean {
+    fun submitSafetyAudio(
+        samples: FloatArray,
+        timestampUs: Long = 0,
+    ): Boolean {
         val buffer = ByteBuffer.allocateDirect(maxOf(samples.size, 1) * 4).order(ByteOrder.nativeOrder())
         for (v in samples) buffer.putFloat(v)
         buffer.rewind()
@@ -4656,7 +4809,11 @@ class GossSession private constructor(
     /** Attaches the prompted rail: an image tower and the embedded sentence
      * table its answers are compared against. A table for a different prompt
      * set is refused rather than scored against the wrong sentences. */
-    fun attachSafetyPrompts(model: ByteArray, table: ByteArray, binding: GossSafetyModel): Boolean {
+    fun attachSafetyPrompts(
+        model: ByteArray,
+        table: ByteArray,
+        binding: GossSafetyModel,
+    ): Boolean {
         val modelBuffer = ByteBuffer.allocateDirect(maxOf(model.size, 1)).order(ByteOrder.nativeOrder())
         modelBuffer.put(model)
         modelBuffer.rewind()
@@ -4680,10 +4837,14 @@ class GossSession private constructor(
     /** Replaces the run's whole reference set and the similarity a resemblance
      * must reach. An empty set turns matching off. A hit says two pictures look
      * alike and how closely, never that one is a copy of the other. */
-    fun safetyReferences(references: List<GossSafetyReference>, threshold: Float = 0.9f): Boolean {
-        val buffer = ByteBuffer
-            .allocateDirect(Gosslens.SAFETY_REFERENCE_BYTES * maxOf(references.size, 1))
-            .order(ByteOrder.nativeOrder())
+    fun safetyReferences(
+        references: List<GossSafetyReference>,
+        threshold: Float = 0.9f,
+    ): Boolean {
+        val buffer =
+            ByteBuffer
+                .allocateDirect(Gosslens.SAFETY_REFERENCE_BYTES * maxOf(references.size, 1))
+                .order(ByteOrder.nativeOrder())
         for (r in references) buffer.putLong(r.hash).putInt(r.id).putInt(0)
         buffer.rewind()
         return Gosslens.nativeSafetyReferences(handle, buffer, references.size, threshold) == 0
@@ -4693,7 +4854,10 @@ class GossSession private constructor(
      * the recogniser's confidence, and the languages this deployment has
      * measured itself against. An empty list takes any tag, which is honest
      * and is not the same as having measured one. */
-    fun requireTranscript(floor: Float = 0.9f, languages: List<String> = emptyList()): Boolean {
+    fun requireTranscript(
+        floor: Float = 0.9f,
+        languages: List<String> = emptyList(),
+    ): Boolean {
         if (languages.isEmpty()) {
             return Gosslens.nativeSafetyRequireTranscript(handle, floor, null, 0) == 0
         }
@@ -4708,7 +4872,12 @@ class GossSession private constructor(
      * because acting on a misheard sentence is worse than not hearing it, and
      * what is read carries the recogniser's confidence in its score. False
      * when the floor turned the transcript away. */
-    fun submitTranscript(said: String, confidence: Float, language: String = "", timestampUs: Long = 0): Boolean {
+    fun submitTranscript(
+        said: String,
+        confidence: Float,
+        language: String = "",
+        timestampUs: Long = 0,
+    ): Boolean {
         val body = said.toByteArray()
         val tag = language.toByteArray()
         val bodyBuffer = ByteBuffer.allocateDirect(maxOf(body.size, 1)).order(ByteOrder.nativeOrder())
@@ -4739,13 +4908,23 @@ class GossSession private constructor(
         tagBuffer.put(tag)
         tagBuffer.rewind()
         return Gosslens.nativeSafetySubmitTranslation(
-            handle, bodyBuffer, body.size, heardConfidence, translationConfidence, tagBuffer, tag.size, timestampUs,
+            handle,
+            bodyBuffer,
+            body.size,
+            heardConfidence,
+            translationConfidence,
+            tagBuffer,
+            tag.size,
+            timestampUs,
         ) == 0
     }
 
     /** Reads text with no camera and feeds the run what a pattern can honestly
      * say about it, every reading raw because a match is not a probability. */
-    fun submitText(text: String, timestampUs: Long = 0): Boolean {
+    fun submitText(
+        text: String,
+        timestampUs: Long = 0,
+    ): Boolean {
         val bytes = text.toByteArray()
         val buffer = ByteBuffer.allocateDirect(maxOf(bytes.size, 1)).order(ByteOrder.nativeOrder())
         buffer.put(bytes)
