@@ -374,14 +374,21 @@ jobs:
           # A cached jar still has to match the digest: a cache is a store, not
           # a provenance claim.
           if ! echo "$digest  $jar" | sha256sum -c - >/dev/null 2>&1; then
-            # Backing off rather than retrying flat out, because a host
-            # answering 429 is asking for fewer requests, not faster ones.
-            for wait in 0 5 15 45 90; do
-              [ "$wait" -eq 0 ] || sleep "$wait"
-              if curl -fsSL "https://repo1.maven.org/maven2/com/pinterest/ktlint/ktlint-cli/1.8.0/ktlint-cli-1.8.0-all.jar" -o "$jar"; then
-                break
-              fi
+            # This repository's own copy first. An artefact the lane cannot
+            # build without is one the lane should not have to ask a third
+            # party for on every run, and asking went red twice on a registry
+            # answering 429 whatever the code said. The registry stays as the
+            # fallback, so a mirror going missing is not a wall either.
+            for source in \
+              "https://github.com/myzonerocks/gosslens/releases/download/tools-ktlint-1.8.0/ktlint-cli-1.8.0-all.jar" \
+              "https://repo1.maven.org/maven2/com/pinterest/ktlint/ktlint-cli/1.8.0/ktlint-cli-1.8.0-all.jar"; do
+              for wait in 0 5 20; do
+                [ "$wait" -eq 0 ] || sleep "$wait"
+                if curl -fsSL "$source" -o "$jar"; then break 2; fi
+              done
             done
+            # Whichever answered, the bytes are the pinned ones or nothing
+            # runs: a mirror is a host, never a claim about what it served.
             echo "$digest  $jar" | sha256sum -c -
           fi
           cd sdk/kotlin
