@@ -107,6 +107,10 @@ const requests = [_][]const u8{
     ,
     \\{"jsonrpc":"2.0","id":46,"method":"tools/call","params":{"name":"read_safety_calibration","arguments":{"category":1}}}
     ,
+    // A real file read as a raw single-channel band: 8 by 8 at sixteen bits is
+    // 128 bytes of it, and the tool answers the extremes those bytes hold.
+    \\{"jsonrpc":"2.0","id":47,"method":"tools/call","params":{"name":"submit_mono_frame","arguments":{"path":"sdk/ts/demo/res/lookup_origin.png","width":8,"height":8,"bits":16,"kelvin_per_count":0.01}}}
+    ,
 };
 
 var failures: usize = 0;
