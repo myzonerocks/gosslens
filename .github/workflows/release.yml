@@ -221,20 +221,16 @@ jobs:
       - name: build the server library
         run: |
           tools/ci-headroom zig build c-tracking
-          strip --strip-debug zig-out/c-tracking/lib/libgosslens.a
           (cd zig-out/c-tracking && zip -r ../../gosslens-c-linux-x86_64.zip include lib)
       # The same library against musl, for an alpine image that links it
-      # directly rather than running a glibc process beside itself. Stripped,
-      # because the symbols a debugger wants are a third of a gigabyte.
+      # directly rather than running a glibc process beside itself. The shared
+      # object sheds its remaining symbol table here; the dynamic one stays,
+      # which is what the gate below reads and what a loader needs.
       - name: build the server library for musl
         run: |
           rm -rf zig-out/c-tracking
           tools/ci-headroom zig build c-tracking -Dtarget=x86_64-linux-musl
           strip -s zig-out/c-tracking/lib/libgosslens.so
-          # The archive carries every vendored archive's objects so a fully
-          # static host links one file; its debug information is most of its
-          # size and no consumer of a release asset wants it.
-          strip --strip-debug zig-out/c-tracking/lib/libgosslens.a
           (cd zig-out/c-tracking && zip -r ../../gosslens-c-linux-x86_64-musl.zip include lib)
       - name: exported symbols gate
         run: |
