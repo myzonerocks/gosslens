@@ -23852,6 +23852,9 @@ fn proveMonoFrame(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     }
 
     std.debug.print("conformance: PROOF a single-channel frame reads as itself: a {d}x{d} capture spanning {d} counts of 65536 read {d}..{d} with its hot spot at column {d:.1} row {d:.1}, {d:.2} kelvin at a declared hundredth of a kelvin per count, a different scene in the other byte order, and counts with no kelvin once the scale was cleared\n", .{ side, rows, warm - cool, reading.low_counts, reading.high_counts, hot_x, hot_y, reading.high_kelvin });
+    return true;
+}
+
 /// A watched place through the real ABI: a frame stored as a site reference
 /// reads back against itself as no change, against an altered frame as change
 /// in the part that altered, and is refused for a frame from elsewhere, from
