@@ -230,15 +230,13 @@ jobs:
       # merge bar. This job gives the macOS-only coverage a Linux runner cannot:
       # the real Apple media and beauty shims compile, and the headless lifecycle
       # leak proof in the test step runs here.
-      # Three jobs, not every core. A cold zig cache compiles the engine's
-      # biggest debug test binaries at once, and this runner answered with
-      # SEGV in the compiler rather than an out-of-memory message. The trace
-      # is here so the next failure says which resource ran out.
+      # The trace stays: when this lane died in the compiler the first guess
+      # was memory, and reading the numbers is what ruled it out.
       - name: build and test
         run: |
           vm_stat | head -4
           df -h / | tail -1
-          nix develop -c zig build test -j3 --summary all
+          nix develop -c zig build test --summary all
         env:
           GOSS_PROBES: "1"
       # The pixel conformance suite renders through bgfx/Metal, which a

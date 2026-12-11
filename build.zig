@@ -1295,10 +1295,10 @@ pub fn build(b: *std.Build) void {
             .imports = &.{.{ .name = "abi", .module = abi_tracking_module }},
         });
         addHostInferenceLibs(b, c_tracking_root, target, c_tracking_optimize, flatc_exe.?);
-        // Stripped here rather than afterwards: the staged archive's members are
-        // named by path, and strip rebuilds an archive member by member against
-        // names that do not exist outside the cache it was built in.
-        stripShipped(c_tracking_root, c_tracking_optimize);
+        // Only this root. stripShipped walks a module's imports, and these are
+        // the shared abi, safety and image modules the debug test binaries also
+        // compile against, where setting strip crashed the compiler.
+        c_tracking_root.strip = true;
         const c_tracking_shared = b.addLibrary(.{ .name = "gosslens", .linkage = .dynamic, .root_module = c_tracking_root });
         const c_tracking_static = b.addLibrary(.{ .name = "gosslens", .linkage = .static, .root_module = c_tracking_root });
         c_tracking_step.dependOn(&b.addInstallArtifact(c_tracking_shared, .{ .dest_dir = .{ .override = .{ .custom = "c-tracking/lib" } } }).step);
