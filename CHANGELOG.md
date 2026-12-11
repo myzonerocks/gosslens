@@ -5,6 +5,17 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- The engine has a head of its own, fitted over permissively licensed data for the categories no
+  published checkpoint covers, published and pinned by url and digest. A fifth of the set was
+  held back and never trained on, and that is what made the result honest: the loss fell cleanly
+  the whole way and said nothing about which categories worked, while four of the twelve found
+  nothing at all on pictures they had never seen. The binding maps the eight that found
+  something and leaves those four unmapped, because a category that never fires is worse than
+  one declared absent: a consumer reads a covered category as one the engine can see.
+- The positives floor turned out to be the wrong instrument and is no longer the test. It was
+  set at a hundred; all four failures were above it, and a category with a thousand positives
+  still reached only a third. Count does not predict whether a category learns, so the
+  held-back measurement decides what gets mapped.
 - The prompted rail has weights. The image side of an MIT-licensed image-text model is published
   and pinned alongside the sentence table built from the engine's own declaration, so the
   categories no permissively licensed classifier covers are answered rather than left out, and a

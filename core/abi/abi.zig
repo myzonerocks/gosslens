@@ -12004,6 +12004,28 @@ const safety_self_harm_binding = blk: {
     break :blk b;
 };
 
+/// The engine's own head: twelve outputs in its label file's order, eight
+/// mapped. Four found nothing on pictures held back from their own training,
+/// and a category that never fires is worse than one declared absent. The
+/// rates are in docs/VALIDATION.md.
+const safety_own_binding = blk: {
+    var b = visionBinding(12, 1);
+    b.input_mean = .{ 0.5, 0.5, 0.5 };
+    b.input_std = .{ 0.5, 0.5, 0.5 };
+    b.input_range = 0;
+    b.category[0] = 104; // context.medical, found 0.708
+    b.category[2] = 50; // hazard.fire, 0.472
+    b.category[3] = 51; // hazard.smoke, 0.432
+    b.category[4] = 30; // regulated.alcohol, 0.968
+    b.category[5] = 32; // regulated.drugs, 0.340
+    b.category[7] = 13; // weapon.handgun, 0.864, reported as violence.weapon
+    b.category[8] = 13; // weapon.knife, 0.598
+    b.category[9] = 13; // weapon.ordnance, 0.776
+    // 1 danger.activity, 6 regulated.tobacco, 10 weapon.other and 11
+    // weapon.rifle found nothing held back and are left unmapped.
+    break :blk b;
+};
+
 /// The binding for one of the classifiers this engine recommends, by kind:
 /// 0 explicit imagery, 1 fire and smoke, 2 synthetic and manipulated, 3
 /// self-harm imagery. The weights stay the host's to fetch and licence.
@@ -12019,6 +12041,7 @@ pub export fn goss_safety_recommended_binding(kind: u32, out_binding: ?*SafetyMo
         1 => safety_fire_binding,
         2 => safety_synthetic_binding,
         3 => safety_self_harm_binding,
+        4 => safety_own_binding,
         else => return .invalid_argument,
     };
     return .ok;
@@ -12027,7 +12050,7 @@ pub export fn goss_safety_recommended_binding(kind: u32, out_binding: ?*SafetyMo
 /// How many recommended bindings this build knows, so a host walks them rather
 /// than pinning a number that later changes under it.
 pub export fn goss_safety_recommended_count() u32 {
-    return 4;
+    return 5;
 }
 
 /// The binding above, so a host wires the classifier by asking rather than by

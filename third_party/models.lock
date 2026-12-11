@@ -248,6 +248,12 @@
             .license = "MIT",
         },
         .{
+            .name = "content_classifier.onnx",
+            .url = "https://github.com/myzonerocks/gosslens/releases/download/models-content-own-1/content_classifier.onnx",
+            .sha256 = "3613e4e8340ac35e0a790353604e13f1ad9a256ed6829cdfd615a84621d1e19b",
+            .license = "Apache-2.0",
+        },
+        .{
             .name = "text_keys.txt",
             .url = "https://huggingface.co/webnn/PP-OCRv4-ONNX/resolve/main/ch_PP-OCR_keys_v1.txt",
             .sha256 = "28b2362ad4ab2dc38769aa72feb535e3a9ddb3fd2a7585a05920e6393b1dc7f7",

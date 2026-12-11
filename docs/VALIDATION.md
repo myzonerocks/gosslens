@@ -34,6 +34,44 @@ smoke as fire and never uses that output, so nothing maps it. And a candidate
 violence net answered about two thirds on one output whatever it was shown,
 which is why the engine recommends no binding for that category.
 
+## The engine's own head, and what holding data back caught
+
+A multi-label head was fitted on a frozen Apache-2.0 backbone over Open Images,
+twelve categories of the seventeen declared, with a fifth of the set held back
+and never trained on. The loss fell cleanly the whole way: 0.34, 0.15, 0.11,
+0.087. The loss said nothing at all about which categories worked.
+
+What it found on the pictures it never saw, at a threshold of a half:
+
+| Category | Found | Positives trained on |
+|---|---|---|
+| regulated.alcohol | 0.968 | 8536 |
+| weapon.handgun | 0.864 | 439 |
+| weapon.ordnance | 0.776 | 318 |
+| context.medical | 0.708 | 499 |
+| weapon.knife | 0.598 | 1937 |
+| hazard.fire | 0.472 | 571 |
+| hazard.smoke | 0.432 | 735 |
+| regulated.drugs | 0.340 | 1073 |
+| danger.activity | 0.000 | 105 |
+| regulated.tobacco | 0.000 | 188 |
+| weapon.other | 0.000 | 312 |
+| weapon.rifle | 0.000 | 139 |
+
+Four categories found nothing. The binding maps the eight that found something
+and leaves those four unmapped, because a category that never fires is worse
+than one declared absent: a consumer reads a covered category as one the engine
+can see.
+
+And the positives floor was the wrong instrument. It was set at a hundred, and
+all four failures were above it, while a category with a thousand positives
+reached only 0.340. Count does not predict whether a category learns. The
+held-back measurement does, so that is the rule rather than a threshold on a
+number.
+
+These are rates at one arbitrary threshold on one corpus. They are not a
+curve, so none of them is a calibration row, and the head's readings are raw.
+
 The rest of this document is how the remaining capabilities join it.
 
 ## What a measurement is

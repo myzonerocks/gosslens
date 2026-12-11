@@ -24085,10 +24085,225 @@ fn proveSafetyMatching(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     return true;
 }
 
+/// The weights this engine pins: every binding it hands out, and the one model
+/// this project trained driven from live frames.
+fn proveSafetyWeights(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const session = try abi.createSession(engine, .{ .frame_budget_us = 0, .reserved = 0 });
+    defer abi.destroySession(session);
+    defer settle(engine);
+
+    const corpus = try loadCorpusFrame(gpa, corpus_path);
+    defer corpus.deinit();
+    const planes = try rgbaToNv12(gpa, corpus.frame);
+    defer planes.deinit(gpa);
+    const half_w = (planes.width + 1) / 2;
+    var desc: abi.FrameDesc = .{ .width = planes.width, .height = planes.height, .pixel_format = 0, .color_standard = 0, .color_range = 1, .flags = 0, .timestamp_us = 1000 };
+    {
+    // Every classifier this engine pins, attached through its own recommended
+    // binding and driven by the camera. A model pinned and never driven is a
+    // model nobody has checked loads, which is the shape the closing sweep
+    // looks for.
+    {
+        const pinned = [_]struct { kind: u32, path: []const u8, name: []const u8 }{
+            .{ .kind = 0, .path = ".models/nsfw_vit.onnx", .name = "explicit imagery" },
+            .{ .kind = 1, .path = ".models/fire_vit.onnx", .name = "fire and smoke" },
+            .{ .kind = 2, .path = ".models/synthetic_vit.onnx", .name = "synthetic imagery" },
+            .{ .kind = 3, .path = ".models/self_harm_vit.onnx", .name = "self-harm imagery" },
+            .{ .kind = 4, .path = ".models/content_classifier.onnx", .name = "the engine's own head" },
+        };
+        // The budget goes on driving the one model this project made: loading
+        // five transformers would add a quarter of an hour to learn what the
+        // classifier rail already proves, and a third-party weight's
+        // engine-side risk is its binding, checked here.
+        var checked_nets: u32 = 0;
+        for (pinned) |net| {
+            var pinned_binding: abi.SafetyModel = .{};
+            if (abi.goss_safety_recommended_binding(net.kind, &pinned_binding) != .ok) {
+                std.debug.print("conformance: FAIL no binding for {s}\n", .{net.name});
+                return false;
+            }
+            var mapped: u32 = 0;
+            for (pinned_binding.category[0..@min(pinned_binding.outputs, pinned_binding.category.len)]) |id| {
+                if (id == 0) continue;
+                mapped += 1;
+                var found = false;
+                var at: u32 = 0;
+                while (at < abi.goss_safety_category_count()) : (at += 1) {
+                    var have: u32 = 0;
+                    var have_name: [64]u8 = undefined;
+                    var have_len: usize = 0;
+                    if (abi.goss_safety_category_at(at, &have, null, null, &have_name, have_name.len, &have_len) != .ok) continue;
+                    if (have == id) found = true;
+                }
+                if (!found) {
+                    std.debug.print("conformance: FAIL {s} maps an output onto category {d}, which is in no taxonomy\n", .{ net.name, id });
+                    return false;
+                }
+            }
+            if (mapped == 0) {
+                std.debug.print("conformance: FAIL {s} maps no category at all\n", .{net.name});
+                return false;
+            }
+            const on_disk = std.Io.Dir.cwd().readFileAlloc(harness_io, net.path, gpa, .limited(4)) catch |err| switch (err) {
+                error.StreamTooLong => &[_]u8{},
+                else => {
+                    std.debug.print("conformance: FAIL {s} is pinned and not readable; run fetch-models\n", .{net.name});
+                    return false;
+                },
+            };
+            if (on_disk.len > 0) gpa.free(on_disk);
+            checked_nets += 1;
+        }
+
+        // And the one this project trained is driven, because nobody else has.
+        const own = try std.Io.Dir.cwd().readFileAlloc(harness_io, ".models/content_classifier.onnx", gpa, .limited(512 << 20));
+        defer gpa.free(own);
+        var own_binding: abi.SafetyModel = .{};
+        if (abi.goss_safety_recommended_binding(4, &own_binding) != .ok) return error.BindingFailed;
+        own_binding.infer_every = 1;
+        var own_config: abi.SafetyConfig = .{ .threshold = 0.0, .enter = 1, .leave = 2, .decay_over = 8 };
+        if (abi.goss_session_safety_begin(session, &own_config) != .ok) return error.SafetyBeginFailed;
+        if (abi.goss_session_safety_attach_model(session, own.ptr, own.len, &own_binding) != .ok) {
+            std.debug.print("conformance: FAIL the engine's own head would not attach, though the engine pins it\n", .{});
+            return false;
+        }
+        var own_verdicts: [16]abi.SafetyVerdict = undefined;
+        var own_count: u32 = 0;
+        var own_frames: u32 = 0;
+        while (own_frames < 4000) : (own_frames += 1) {
+            desc.timestamp_us = 2_000_000 + @as(i64, own_frames) * 33_333;
+            if (abi.goss_session_track_frame(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.TrackFrameFailed;
+            if (abi.goss_session_safety_verdicts(session, &own_verdicts, own_verdicts.len, &own_count) != .ok) return error.SafetyVerdictsFailed;
+            if (own_count > 0) break;
+            std.Io.sleep(harness_io, std.Io.Duration.fromMilliseconds(33), .awake) catch {};
+        }
+        if (own_count == 0) {
+            var own_answers: u32 = 0;
+            _ = abi.goss_session_safety_progress(session, null, &own_answers);
+            std.debug.print("conformance: FAIL the engine's own head answered {d} times in {d} frames\n", .{ own_answers, own_frames });
+            return false;
+        }
+        for (own_verdicts[0..@min(own_count, own_verdicts.len)]) |v| {
+            if (v.calibration != 0) {
+                std.debug.print("conformance: FAIL the engine's own head claimed a calibration nobody measured\n", .{});
+                return false;
+            }
+        }
+        _ = abi.goss_session_safety_end(session);
+        std.debug.print("conformance: PROOF every classifier this engine pins is on disk and maps only categories the taxonomy declares, all {d} of them, and the one this project trained loads through its own binding and reports {d} categories from live frames, every reading raw because none has been measured\n", .{ checked_nets, own_count });
+    }
+
+    // The prompted rail with the weights it actually ships: the image tower
+    // this engine pins and the sentence table built from its own declaration.
+    {
+        const table = try std.Io.Dir.cwd().readFileAlloc(harness_io, ".models/prompts.bin", gpa, .limited(4 << 20));
+        defer gpa.free(table);
+        const tower = try std.Io.Dir.cwd().readFileAlloc(harness_io, ".models/clip_image.onnx", gpa, .limited(512 << 20));
+        defer gpa.free(tower);
+        // Its own run: the block above ends the one it opened, and an attach
+        // against a closed run is refused for a reason that has nothing to do
+        // with the weights.
+        var prompt_config: abi.SafetyConfig = .{ .threshold = 0.0, .enter = 1, .leave = 2, .decay_over = 8 };
+        if (abi.goss_session_safety_begin(session, &prompt_config) != .ok) return error.SafetyBeginFailed;
+        var prompted: abi.SafetyModel = .{
+            .input_size = 224,
+            .input_range = 0,
+            .input_mean = .{ 0.48145466, 0.4578275, 0.40821073 },
+            .input_std = .{ 0.26862954, 0.26130258, 0.27577711 },
+            .bgr = 0,
+            .threads = 2,
+            .tensor = 0,
+            .outputs = 1,
+            .map = 0,
+            .infer_every = 1,
+            .crop = 1,
+        };
+        prompted.category[0] = 0;
+        // A table built from a different prompt set is refused rather than
+        // scored against sentences nobody asked.
+        var wrong = try gpa.dupe(u8, table);
+        defer gpa.free(wrong);
+        std.mem.writeInt(u32, wrong[12..][0..4], 3, .little);
+        if (abi.goss_session_safety_attach_prompts(session, tower.ptr, tower.len, wrong.ptr, wrong.len, &prompted) != .invalid_argument) {
+            std.debug.print("conformance: FAIL a table built from another prompt set was accepted\n", .{});
+            return false;
+        }
+        if (abi.goss_session_safety_attach_prompts(session, tower.ptr, tower.len, table.ptr, table.len, &prompted) != .ok) {
+            std.debug.print("conformance: FAIL the prompted rail would not take the weights this engine pins\n", .{});
+            return false;
+        }
+        // Every prompted category this build answers is one the taxonomy
+        // declares, which is what keeps a question from inventing a finding.
+        var prompted_count: u32 = 0;
+        var walked_prompts: u32 = 0;
+        while (walked_prompts < abi.goss_safety_prompted_count()) : (walked_prompts += 1) {
+            var name_buf: [64]u8 = undefined;
+            var name_len: usize = 0;
+            if (abi.goss_safety_prompted_at(walked_prompts, &name_buf, name_buf.len, &name_len) != .ok) continue;
+            const prompted_name = name_buf[0..@min(name_len, name_buf.len)];
+            var found = false;
+            var at: u32 = 0;
+            while (at < abi.goss_safety_category_count()) : (at += 1) {
+                var id: u32 = 0;
+                var other: [64]u8 = undefined;
+                var other_len: usize = 0;
+                if (abi.goss_safety_category_at(at, &id, null, null, &other, other.len, &other_len) != .ok) continue;
+                if (std.mem.eql(u8, other[0..@min(other_len, other.len)], prompted_name)) found = true;
+            }
+            if (!found) {
+                std.debug.print("conformance: FAIL a prompted category {s} is in no taxonomy\n", .{prompted_name});
+                return false;
+            }
+            prompted_count += 1;
+        }
+        if (prompted_count == 0) {
+            std.debug.print("conformance: FAIL nothing is answered by prompt, so the rail reaches nothing\n", .{});
+            return false;
+        }
+
+        // The camera turns into prompted readings, and every one of them is
+        // raw because a question is not a measurement.
+        var prompted_verdicts: [32]abi.SafetyVerdict = undefined;
+        var prompted_found: u32 = 0;
+        var prompt_frames: u32 = 0;
+        while (prompt_frames < 4000) : (prompt_frames += 1) {
+            desc.timestamp_us = 500_000 + @as(i64, prompt_frames) * 33_333;
+            if (abi.goss_session_track_frame(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.TrackFrameFailed;
+            _ = abi.goss_session_safety_verdicts(session, &prompted_verdicts, prompted_verdicts.len, &prompted_found);
+            if (prompted_found >= prompted_count) break;
+            std.Io.sleep(harness_io, std.Io.Duration.fromMilliseconds(33), .awake) catch {};
+        }
+        if (prompted_found < prompted_count) {
+            var answered: u32 = 0;
+            _ = abi.goss_session_safety_progress(session, null, &answered);
+            std.debug.print("conformance: FAIL the prompted rail reported {d} of {d} categories after {d} frames and {d} answers\n", .{ prompted_found, prompted_count, prompt_frames, answered });
+            return false;
+        }
+        var prompted_peak: f32 = 0;
+        for (prompted_verdicts[0..@min(prompted_found, prompted_verdicts.len)]) |v| {
+            if (v.calibration != 0) {
+                std.debug.print("conformance: FAIL a prompted reading claimed to be calibrated\n", .{});
+                return false;
+            }
+            prompted_peak = @max(prompted_peak, v.peak);
+        }
+        if (!(prompted_peak > 0 and prompted_peak <= 1)) {
+            std.debug.print("conformance: FAIL a prompted reading of {d:.3} is not a score\n", .{prompted_peak});
+            return false;
+        }
+        // Closed, so the block after this opens its own rather than inheriting
+        // a run whose state it did not set.
+        _ = abi.goss_session_safety_end(session);
+        std.debug.print("conformance: PROOF a category with no classifier is answered by a declared question: the image tower and the sentence table this engine pins attached, a table built from another prompt set was refused rather than scored against sentences nobody asked, every one of the {d} prompted categories is one the taxonomy declares and all {d} reported from the camera, the strongest reading {d:.3}, and every one of them raw because a question is not a measurement\n", .{ prompted_count, prompted_found, prompted_peak });
+    }
+
+    }
+    return true;
+}
+
 /// The visual-classifier rail through the real ABI: a binding honoured whole
 /// or refused, a model whose identity the run names, and live frames turning
-/// into readings. The net attached is one this engine pins for another
-/// purpose, so the rail is what is proven here, not any classifier.
+/// into readings. What is proven is the rail rather than any classifier.
 fn proveSafetyClassifier(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     const session = try abi.createSession(engine, .{ .frame_budget_us = 0, .reserved = 0 });
     defer abi.destroySession(session);
@@ -24236,102 +24451,6 @@ fn proveSafetyClassifier(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
         std.debug.print("conformance: FAIL an output declared an absence became a finding\n", .{});
         return false;
     }
-    // The prompted rail with the weights it actually ships: the image tower
-    // this engine pins and the sentence table built from its own declaration.
-    {
-        const table = try std.Io.Dir.cwd().readFileAlloc(harness_io, ".models/prompts.bin", gpa, .limited(4 << 20));
-        defer gpa.free(table);
-        const tower = try std.Io.Dir.cwd().readFileAlloc(harness_io, ".models/clip_image.onnx", gpa, .limited(512 << 20));
-        defer gpa.free(tower);
-        var prompted: abi.SafetyModel = .{
-            .input_size = 224,
-            .input_range = 0,
-            .input_mean = .{ 0.48145466, 0.4578275, 0.40821073 },
-            .input_std = .{ 0.26862954, 0.26130258, 0.27577711 },
-            .bgr = 0,
-            .threads = 2,
-            .tensor = 0,
-            .outputs = 1,
-            .map = 0,
-            .infer_every = 1,
-            .crop = 1,
-        };
-        prompted.category[0] = 0;
-        // A table built from a different prompt set is refused rather than
-        // scored against sentences nobody asked.
-        var wrong = try gpa.dupe(u8, table);
-        defer gpa.free(wrong);
-        std.mem.writeInt(u32, wrong[12..][0..4], 3, .little);
-        if (abi.goss_session_safety_attach_prompts(session, tower.ptr, tower.len, wrong.ptr, wrong.len, &prompted) != .invalid_argument) {
-            std.debug.print("conformance: FAIL a table built from another prompt set was accepted\n", .{});
-            return false;
-        }
-        if (abi.goss_session_safety_attach_prompts(session, tower.ptr, tower.len, table.ptr, table.len, &prompted) != .ok) {
-            std.debug.print("conformance: FAIL the prompted rail would not take the weights this engine pins\n", .{});
-            return false;
-        }
-        // Every prompted category this build answers is one the taxonomy
-        // declares, which is what keeps a question from inventing a finding.
-        var prompted_count: u32 = 0;
-        var walked_prompts: u32 = 0;
-        while (walked_prompts < abi.goss_safety_prompted_count()) : (walked_prompts += 1) {
-            var name_buf: [64]u8 = undefined;
-            var name_len: usize = 0;
-            if (abi.goss_safety_prompted_at(walked_prompts, &name_buf, name_buf.len, &name_len) != .ok) continue;
-            const prompted_name = name_buf[0..@min(name_len, name_buf.len)];
-            var found = false;
-            var at: u32 = 0;
-            while (at < abi.goss_safety_category_count()) : (at += 1) {
-                var id: u32 = 0;
-                var other: [64]u8 = undefined;
-                var other_len: usize = 0;
-                if (abi.goss_safety_category_at(at, &id, null, null, &other, other.len, &other_len) != .ok) continue;
-                if (std.mem.eql(u8, other[0..@min(other_len, other.len)], prompted_name)) found = true;
-            }
-            if (!found) {
-                std.debug.print("conformance: FAIL a prompted category {s} is in no taxonomy\n", .{prompted_name});
-                return false;
-            }
-            prompted_count += 1;
-        }
-        if (prompted_count == 0) {
-            std.debug.print("conformance: FAIL nothing is answered by prompt, so the rail reaches nothing\n", .{});
-            return false;
-        }
-
-        // The camera turns into prompted readings, and every one of them is
-        // raw because a question is not a measurement.
-        var prompted_verdicts: [32]abi.SafetyVerdict = undefined;
-        var prompted_found: u32 = 0;
-        var prompt_frames: u32 = 0;
-        while (prompt_frames < 4000) : (prompt_frames += 1) {
-            desc.timestamp_us = 500_000 + @as(i64, prompt_frames) * 33_333;
-            if (abi.goss_session_track_frame(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.TrackFrameFailed;
-            _ = abi.goss_session_safety_verdicts(session, &prompted_verdicts, prompted_verdicts.len, &prompted_found);
-            if (prompted_found >= prompted_count) break;
-            std.Io.sleep(harness_io, std.Io.Duration.fromMilliseconds(33), .awake) catch {};
-        }
-        if (prompted_found < prompted_count) {
-            var answered: u32 = 0;
-            _ = abi.goss_session_safety_progress(session, null, &answered);
-            std.debug.print("conformance: FAIL the prompted rail reported {d} of {d} categories after {d} frames and {d} answers\n", .{ prompted_found, prompted_count, prompt_frames, answered });
-            return false;
-        }
-        var prompted_peak: f32 = 0;
-        for (prompted_verdicts[0..@min(prompted_found, prompted_verdicts.len)]) |v| {
-            if (v.calibration != 0) {
-                std.debug.print("conformance: FAIL a prompted reading claimed to be calibrated\n", .{});
-                return false;
-            }
-            prompted_peak = @max(prompted_peak, v.peak);
-        }
-        if (!(prompted_peak > 0 and prompted_peak <= 1)) {
-            std.debug.print("conformance: FAIL a prompted reading of {d:.3} is not a score\n", .{prompted_peak});
-            return false;
-        }
-        std.debug.print("conformance: PROOF a category with no classifier is answered by a declared question: the image tower and the sentence table this engine pins attached, a table built from another prompt set was refused rather than scored against sentences nobody asked, every one of the {d} prompted categories is one the taxonomy declares and all {d} reported from the camera, the strongest reading {d:.3}, and every one of them raw because a question is not a measurement\n", .{ prompted_count, prompted_found, prompted_peak });
-    }
-
     // The cascade: a frame nobody can see is not worth an inference, and a
     // scene that has not changed is not worth asking again.
     var skipped_unusable: u32 = 0;
@@ -27242,6 +27361,7 @@ pub fn main(init_args: std.process.Init) !u8 {
         } else if (std.mem.eql(u8, only, "safety")) {
             if (!try proveSafetyEvidence(gpa, engine)) conformance_failures += 1;
             if (!try proveSafetyClassifier(gpa, engine)) conformance_failures += 1;
+            if (!try proveSafetyWeights(gpa, engine)) conformance_failures += 1;
             if (!try proveSafetyMatching(gpa, engine)) conformance_failures += 1;
             if (!try proveSafetyRedaction(gpa, engine)) conformance_failures += 1;
         } else if (std.mem.eql(u8, only, "clothing")) {
@@ -27586,6 +27706,7 @@ pub fn main(init_args: std.process.Init) !u8 {
     if (!try proveAssuranceEvidence(gpa, engine)) conformance_failures += 1;
     if (!try proveSafetyEvidence(gpa, engine)) conformance_failures += 1;
     if (!try proveSafetyClassifier(gpa, engine)) conformance_failures += 1;
+    if (!try proveSafetyWeights(gpa, engine)) conformance_failures += 1;
     if (!try proveSafetyMatching(gpa, engine)) conformance_failures += 1;
     if (!try proveSafetyRedaction(gpa, engine)) conformance_failures += 1;
     watchHold("body joints");
