@@ -13,7 +13,7 @@ public enum Gosslens {
     /// Any-thread. Whether this binary speaks the major this SDK was built
     /// against. `GossEngine.create` asks it, so a caller need not remember to.
     public static func abiCheck() throws {
-        try checked(goss_abi_check(UInt32(GOSS_ABI_VERSION)))
+        try checked(goss_abi_check(UInt32(GOSS_ABI_VERSION_VALUE)))
     }
 
     /// Any-thread. The byte size the loaded engine gives one ABI struct, by

@@ -26,7 +26,7 @@ public final class GossEngine: @unchecked Sendable {
         // The engine refuses a caller from another major, asked rather than
         // remembered: a comment telling the caller to compare the version was the
         // whole check, and nothing made it happen.
-        try checked(goss_abi_check(UInt32(GOSS_ABI_VERSION)))
+        try checked(goss_abi_check(UInt32(GOSS_ABI_VERSION_VALUE)))
         var raw = goss_engine_config(
             texture_pool_capacity: config.texturePoolCapacity,
             staging_pool_capacity: config.stagingPoolCapacity

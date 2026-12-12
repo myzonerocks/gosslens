@@ -188,6 +188,24 @@ jobs:
 
   # Both macos gates share one runner: a second macos job spent fifteen minutes
   # queued and was dropped without running, and the setup is the same anyway.
+  # The swift sdk compiles against the header, and a macro the importer drops
+  # breaks it while every other lane stays green. This reads the header the
+  # way swift does, which is the check that was missing.
+  swift-header:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: the swift importer reads the header
+        run: |
+          set -euo pipefail
+          cat > /tmp/abi_check.swift <<'SWIFT'
+          let version = UInt32(GOSS_ABI_VERSION_VALUE)
+          precondition(version != 0, "the abi version read as zero")
+          print(version)
+          SWIFT
+          swiftc -import-objc-header include/gosslens.h /tmp/abi_check.swift -o /tmp/abi_check
+          /tmp/abi_check
+
   macos-build:
     runs-on: macos-latest
     needs: changes
