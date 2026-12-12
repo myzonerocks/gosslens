@@ -5,6 +5,12 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- The Swift SDK compiles again. It asks the engine for the ABI version it was built against, and
+  that version was only a macro whose body is a shift and an or, which Swift's importer drops, so
+  the call did not resolve and the package would not build at all. The header now carries the
+  same value as a constant the importer takes, with an assert holding the two together, and a
+  lane reads the header the way Swift does so the next macro cannot break it quietly.
+
 - Publishing the Kotlin artifact no longer resolves a lint plugin. It could not read the sources
   beside the kotlin plugin the Android plugin registers, so it only ever checked the build
   scripts, and resolving it is a configuration step: when the plugin portal would not serve the

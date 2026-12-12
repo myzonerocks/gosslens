@@ -35,6 +35,11 @@ extern "C" {
 #define GOSS_ABI_MAJOR 0u
 #define GOSS_ABI_MINOR 536u
 #define GOSS_ABI_VERSION ((GOSS_ABI_MAJOR << 16) | GOSS_ABI_MINOR)
+/* The same value as a constant rather than a macro. Swift's importer drops a
+ * macro whose body is a shift and an or, so a Swift caller reading the macro
+ * does not compile; it reads this instead, and the assert keeps them in step. */
+enum { GOSS_ABI_VERSION_VALUE = (GOSS_ABI_MAJOR << 16) | GOSS_ABI_MINOR };
+_Static_assert(GOSS_ABI_VERSION_VALUE == GOSS_ABI_VERSION, "the abi version constant and its macro disagree");
 
 /* Any-thread. Compare the high 16 bits against GOSS_ABI_MAJOR. */
 uint32_t goss_abi_version(void);
