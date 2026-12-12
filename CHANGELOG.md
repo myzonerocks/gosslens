@@ -5,6 +5,12 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- The Swift SDK compiles as a whole rather than in the one place that was checked. A status was
+  spelled without the word the header uses, and two calls took an array's address inside a
+  conditional, which Swift refuses; each had been there since before the macro that was fixed
+  last, and the lane added with that fix read a single call and stopped. The lane now type-checks
+  every source in the SDK against the header, which is what the gap always needed.
+
 - The Swift SDK compiles again. It asks the engine for the ABI version it was built against, and
   that version was only a macro whose body is a shift and an or, which Swift's importer drops, so
   the call did not resolve and the package would not build at all. The header now carries the

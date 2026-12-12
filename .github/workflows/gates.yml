@@ -188,23 +188,22 @@ jobs:
 
   # Both macos gates share one runner: a second macos job spent fifteen minutes
   # queued and was dropped without running, and the setup is the same anyway.
-  # The swift sdk compiles against the header, and a macro the importer drops
-  # breaks it while every other lane stays green. This reads the header the
-  # way swift does, which is the check that was missing.
-  swift-header:
+  # The whole swift sdk against the header, not one call. A macro the importer
+  # drops, a status named differently and an array address taken in a
+  # conditional each broke the build while every other lane stayed green.
+  swift-sdk:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
-      - name: the swift importer reads the header
+      - name: the swift sdk type-checks against this header
         run: |
           set -euo pipefail
-          cat > /tmp/abi_check.swift <<'SWIFT'
-          let version = UInt32(GOSS_ABI_VERSION_VALUE)
-          precondition(version != 0, "the abi version read as zero")
-          print(version)
-          SWIFT
-          swiftc -import-objc-header include/gosslens.h /tmp/abi_check.swift -o /tmp/abi_check
-          /tmp/abi_check
+          # A module map over the shipped header, so the sources are read the
+          # way a consumer reads them and no xcframework has to be built first.
+          mkdir -p /tmp/CGosslens
+          cp include/gosslens.h /tmp/CGosslens/
+          printf 'module CGosslens {\n    header "gosslens.h"\n    export *\n}\n' > /tmp/CGosslens/module.modulemap
+          swiftc -typecheck -I /tmp/CGosslens sdk/swift/Sources/Gosslens/*.swift
 
   macos-build:
     runs-on: macos-latest

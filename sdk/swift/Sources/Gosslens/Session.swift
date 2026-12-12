@@ -431,7 +431,11 @@ public final class GossSession: @unchecked Sendable {
         }
         var found = 0
         var out = [goss_placement](repeating: goss_placement(), count: 32)
-        let status = goss_session_place_on(handle, &item, taken.isEmpty ? nil : &taken, taken.count, &out, out.count, &found)
+        // A conditional cannot yield an array's address, so the buffer is
+        // borrowed and the empty case passes null from inside the borrow.
+        let status = taken.withUnsafeMutableBufferPointer { slots in
+            goss_session_place_on(handle, &item, slots.isEmpty ? nil : slots.baseAddress, slots.count, &out, out.count, &found)
+        }
         guard status == GOSS_OK || status == GOSS_AGAIN else { return [] }
         return out.prefix(min(found, out.count)).map {
             Placement(planeID: $0.plane_id, position: SIMD3($0.position.0, $0.position.1, $0.position.2), freeFraction: $0.free_fraction)
@@ -489,7 +493,9 @@ public final class GossSession: @unchecked Sendable {
         var transform = [Float](repeating: 0, count: 16)
         var rms: Float = 0
         var matched: UInt32 = 0
-        let ok = goss_session_align_shared(handle, list.isEmpty ? nil : &list, list.count, &transform, &rms, &matched) == GOSS_OK
+        let ok = list.withUnsafeMutableBufferPointer { marks in
+            goss_session_align_shared(handle, marks.isEmpty ? nil : marks.baseAddress, marks.count, &transform, &rms, &matched)
+        } == GOSS_OK
         return ok ? (transform, rms, matched) : nil
     }
 
