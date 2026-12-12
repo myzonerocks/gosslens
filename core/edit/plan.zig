@@ -88,6 +88,13 @@ pub const Plan = extern struct {
     /// How well the track suited the media, 0 to 1.
     match: f32 = 0,
     seed: u32 = 0,
+    /// Which template cut this, as an index into the engine's own row, so a
+    /// caller that let the engine choose can read back what it chose and name
+    /// it through the same op that draws the row.
+    template_index: u32 = 0,
+    /// Fills the tail the alignment would otherwise leave. Padding a caller
+    /// never writes is padding a byte comparison reads as a difference.
+    reserved: u32 = 0,
 };
 
 pub const no_sound: u32 = 0xFFFF_FFFF;
@@ -512,6 +519,6 @@ test "the plan and its cut hold the frozen layouts the boundary carries" {
     try t.expectEqual(@as(usize, 56), @sizeOf(Item));
     try t.expectEqual(@as(usize, 80), @sizeOf(Sound));
     try t.expectEqual(@as(usize, 88), @sizeOf(Cut));
-    try t.expectEqual(@as(usize, 40), @sizeOf(Plan));
+    try t.expectEqual(@as(usize, 48), @sizeOf(Plan));
     try t.expectEqual(@as(usize, 56), @offsetOf(Cut, "from_rect"));
 }

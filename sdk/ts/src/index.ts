@@ -776,7 +776,7 @@ export const GOSS_EDIT_TEMPLATE_BYTES = 272;
 export const GOSS_EDIT_ITEM_BYTES = 56;
 export const GOSS_SOUND_BYTES = 80;
 export const GOSS_CUT_BYTES = 88;
-export const GOSS_PLAN_BYTES = 40;
+export const GOSS_PLAN_BYTES = 48;
 export const GOSS_MAX_SECTIONS = 32;
 export const GOSS_AUTOCUT_MODEL_BYTES = 116;
 export const GOSS_SAFETY_CONFIG_BYTES = 16;
@@ -1237,6 +1237,8 @@ export interface GossPlan {
   cutCount: number;
   match: number;
   seed: number;
+  /** Which template cut this, an index into the row templateAt walks. */
+  templateIndex: number;
 }
 
 export function parseBeatGrid(buffer: ArrayBufferLike, ptr: number): GossBeatGrid {
@@ -1364,6 +1366,7 @@ export function parsePlan(buffer: ArrayBufferLike, ptr: number): GossPlan {
     cutCount: v.getUint32(28, true),
     match: v.getFloat32(32, true),
     seed: v.getUint32(36, true),
+    templateIndex: v.getUint32(40, true),
   };
 }
 

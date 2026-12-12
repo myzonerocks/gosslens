@@ -17369,6 +17369,9 @@ pub export fn goss_engine_autocut_plan(engine: ?*Engine, autocut: u32, template_
     settleClipItems(ac);
     const tpl = e.edit_templates.items[which];
     ac.plan = edit.plan.build(ac.items.items, ac.sounds.items, &tpl, sound_index, seed, &ac.cuts);
+    // The planner does not know the row it was handed a template from, so the
+    // index is written here, where the choice was made.
+    ac.plan.template_index = which;
     if (out_plan) |p| p.* = ac.plan;
     return .ok;
 }

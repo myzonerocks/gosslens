@@ -25507,6 +25507,28 @@ fn proveAutoCut(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
         std.debug.print("conformance: FAIL autocut would not plan\n", .{});
         return false;
     }
+    // The plan names the template it was cut with, so a caller that asked for
+    // one by id can check it got that one rather than trusting the call.
+    var named: abi.EditTemplate = .{};
+    if (abi.goss_engine_template_at(engine, plan.template_index, &named) != .ok) {
+        std.debug.print("conformance: FAIL the plan named template {d}, which the row does not hold\n", .{plan.template_index});
+        return false;
+    }
+    if (!std.mem.startsWith(u8, &named.id, punch)) {
+        std.debug.print("conformance: FAIL asking for punch was cut by '{s}'\n", .{std.mem.sliceTo(&named.id, 0)});
+        return false;
+    }
+    // And with no id the engine chooses, and still says what it chose.
+    var chosen: abi.AutoCutPlan = .{};
+    if (abi.goss_engine_autocut_plan(engine, handle, null, 0, 0xFFFF_FFFF, 0, &chosen) != .ok) {
+        std.debug.print("conformance: FAIL autocut would not plan without a template\n", .{});
+        return false;
+    }
+    var picked: abi.EditTemplate = .{};
+    if (abi.goss_engine_template_at(engine, chosen.template_index, &picked) != .ok or picked.id[0] == 0) {
+        std.debug.print("conformance: FAIL the engine chose template {d} and could not name it\n", .{chosen.template_index});
+        return false;
+    }
     if (plan.sound_id != 101) {
         std.debug.print("conformance: FAIL a fast template chose track {d} rather than the fast one\n", .{plan.sound_id});
         return false;
