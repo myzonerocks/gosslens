@@ -33,7 +33,7 @@ extern "C" {
 #endif
 
 #define GOSS_ABI_MAJOR 0u
-#define GOSS_ABI_MINOR 536u
+#define GOSS_ABI_MINOR 537u
 #define GOSS_ABI_VERSION ((GOSS_ABI_MAJOR << 16) | GOSS_ABI_MINOR)
 /* The same value as a constant rather than a macro. Swift's importer drops a
  * macro whose body is a shift and an or, so a Swift caller reading the macro
@@ -1143,6 +1143,10 @@ typedef struct goss_autocut_plan {
     uint32_t cut_count;
     float match;
     uint32_t seed;
+    /* Which template cut this, an index into the row goss_engine_template_at
+     * walks, so a caller that passed no template id reads back what the engine
+     * chose and names it through the same op that drew the row. */
+    uint32_t template_index;
 } goss_autocut_plan;
 
 /* Any thread. Measures a track once: its beat grid, where its passages change
@@ -3007,7 +3011,7 @@ _Static_assert(sizeof(goss_edit_template) == 272, "goss_edit_template layout is 
 _Static_assert(sizeof(goss_autocut_item) == 56, "goss_autocut_item layout is frozen");
 _Static_assert(sizeof(goss_autocut_sound) == 80, "goss_autocut_sound layout is frozen");
 _Static_assert(sizeof(goss_autocut_cut) == 88, "goss_autocut_cut layout is frozen");
-_Static_assert(sizeof(goss_autocut_plan) == 40, "goss_autocut_plan layout is frozen");
+_Static_assert(sizeof(goss_autocut_plan) == 48, "goss_autocut_plan layout is frozen");
 _Static_assert(sizeof(goss_autocut_model) == 116, "goss_autocut_model layout is frozen");
 _Static_assert(offsetof(goss_autocut_model, input_mean) == 92, "goss_autocut_model layout is frozen");
 _Static_assert(offsetof(goss_autocut_cut, from_rect) == 56, "goss_autocut_cut layout is frozen");

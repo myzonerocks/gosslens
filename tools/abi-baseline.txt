@@ -1,4 +1,4 @@
-abi 0.536
+abi 0.537
 type abi.FrameDesc size=32 align=8
   field width offset=0 size=4
   field height offset=4 size=4
@@ -373,7 +373,7 @@ type plan.Cut size=88 align=8
   field reserved offset=52 size=4
   field from_rect offset=56 size=16
   field to_rect offset=72 size=16
-type plan.Plan size=40 align=8
+type plan.Plan size=48 align=8
   field duration_us offset=0 size=8
   field sound_start_us offset=8 size=8
   field tempo_bpm offset=16 size=4
@@ -382,6 +382,7 @@ type plan.Plan size=40 align=8
   field cut_count offset=28 size=4
   field match offset=32 size=4
   field seed offset=36 size=4
+  field template_index offset=40 size=4
 type abi.AutoCutModel size=116 align=4
   field tensor offset=0 size=28
   field index offset=28 size=28

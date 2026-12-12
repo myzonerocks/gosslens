@@ -2865,7 +2865,7 @@ object Gosslens {
     const val EDIT_ITEM_BYTES = 56
     const val SOUND_BYTES = 80
     const val CUT_BYTES = 88
-    const val PLAN_BYTES = 40
+    const val PLAN_BYTES = 48
     const val EDIT_MAX_SECTIONS = 32
 
     /** Passed as the sound index to let the engine choose the track itself. */
@@ -7284,6 +7284,8 @@ data class GossPlan(
     val cutCount: Int,
     val match: Float,
     val seed: Int,
+    /** Which template cut this, an index into the row template() walks. */
+    val templateIndex: Int,
 )
 
 /** A parsed edit template, with its fixed-width names read back as strings. */
@@ -7410,6 +7412,7 @@ internal object GossEditLayout {
             cutCount = buffer.int,
             match = buffer.float,
             seed = buffer.int,
+            templateIndex = buffer.int,
         )
     }
 

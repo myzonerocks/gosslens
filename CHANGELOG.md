@@ -11,6 +11,12 @@ A release moves that section under its tag with the date, and the release notes 
   same value as a constant the importer takes, with an assert holding the two together, and a
   lane reads the header the way Swift does so the next macro cannot break it quietly.
 
+- An automatic edit says which template it was cut with. Letting the engine choose the template
+  left no way to know what it chose, so a caller could only infer it by planning again against
+  each template and comparing the cuts, which is a guess rather than a reading and is wrong the
+  moment two templates agree. The plan now carries the index into the row the template op already
+  walks, so the choice is read back through the same call that draws the row.
+
 - Publishing the Kotlin artifact no longer resolves a lint plugin. It could not read the sources
   beside the kotlin plugin the Android plugin registers, so it only ever checked the build
   scripts, and resolving it is a configuration step: when the plugin portal would not serve the
