@@ -5,6 +5,13 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- A release no longer opens a pull request that nothing can check. When the release token could
+  not open the pin request, the job token opened it instead, and a request raised by that token
+  fires no workflow at all, so its required checks never reported and it could never merge. Three
+  releases in a row left one of those behind and the pin had to be carried by hand each time. The
+  fallback is gone: the release says loudly that the pin is sitting on a branch, which is a thing
+  a person can fix, rather than leaving a request that looks ordinary and cannot move.
+
 ## v0.16.2 (2026-12-12)
 
 - The Swift SDK compiles as a whole rather than in the one place that was checked. A status was
