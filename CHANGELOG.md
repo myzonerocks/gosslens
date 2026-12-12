@@ -5,6 +5,8 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+## v0.16.2 (2026-12-12)
+
 - The Swift SDK compiles as a whole rather than in the one place that was checked. A status was
   spelled without the word the header uses, and two calls took an array's address inside a
   conditional, which Swift refuses; each had been there since before the macro that was fixed
