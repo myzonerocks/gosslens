@@ -499,12 +499,12 @@ jobs:
             if [ -n "$(gh pr list --head "${branch}" --state open --json number --jq '.[].number')" ]; then
               echo "pin PR already open for ${branch}"
             elif [ -z "${RELEASE_PAT}" ]; then
-              echo "::error::no release token, so the pin sits on ${branch} with no pull request; opening one with the job token would make it ungateable" >&2
+              echo "::error::no RELEASE_PAT, so the pin sits on ${branch}. A request the job token opens fires no workflow, so it could never merge." >&2
               exit 1
             elif GH_TOKEN="${RELEASE_PAT}" gh pr create --base main --head "${branch}" --title "${title}" --body "${body}"; then
               echo "pin PR opened by the release token"
             else
-              echo "::error::the release token cannot open pull requests, so the pin sits on ${branch}; a job-token request would fire no workflow and never merge" >&2
+              echo "::error::RELEASE_PAT cannot open pull requests, so the pin sits on ${branch}. Grant it Pull requests: Read and write; it already has the push it needs. A request the job token opens fires no workflow and could never merge." >&2
               exit 1
             fi
           fi
