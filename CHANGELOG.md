@@ -5,6 +5,8 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+## v0.16.1 (2026-12-12)
+
 - The Swift SDK compiles again. It asks the engine for the ABI version it was built against, and
   that version was only a macro whose body is a shift and an or, which Swift's importer drops, so
   the call did not resolve and the package would not build at all. The header now carries the
