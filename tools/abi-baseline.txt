@@ -1,4 +1,4 @@
-abi 0.537
+abi 0.538
 type abi.FrameDesc size=32 align=8
   field width offset=0 size=4
   field height offset=4 size=4
@@ -383,6 +383,7 @@ type plan.Plan size=48 align=8
   field match offset=32 size=4
   field seed offset=36 size=4
   field template_index offset=40 size=4
+  field reserved offset=44 size=4
 type abi.AutoCutModel size=116 align=4
   field tensor offset=0 size=28
   field index offset=28 size=28

@@ -33,7 +33,7 @@ extern "C" {
 #endif
 
 #define GOSS_ABI_MAJOR 0u
-#define GOSS_ABI_MINOR 537u
+#define GOSS_ABI_MINOR 538u
 #define GOSS_ABI_VERSION ((GOSS_ABI_MAJOR << 16) | GOSS_ABI_MINOR)
 /* The same value as a constant rather than a macro. Swift's importer drops a
  * macro whose body is a shift and an or, so a Swift caller reading the macro
@@ -1147,6 +1147,7 @@ typedef struct goss_autocut_plan {
      * walks, so a caller that passed no template id reads back what the engine
      * chose and names it through the same op that drew the row. */
     uint32_t template_index;
+    uint32_t reserved; /* zero */
 } goss_autocut_plan;
 
 /* Any thread. Measures a track once: its beat grid, where its passages change

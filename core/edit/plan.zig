@@ -92,6 +92,9 @@ pub const Plan = extern struct {
     /// caller that let the engine choose can read back what it chose and name
     /// it through the same op that draws the row.
     template_index: u32 = 0,
+    /// Fills the tail the alignment would otherwise leave. Padding a caller
+    /// never writes is padding a byte comparison reads as a difference.
+    reserved: u32 = 0,
 };
 
 pub const no_sound: u32 = 0xFFFF_FFFF;
