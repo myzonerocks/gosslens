@@ -406,7 +406,7 @@ public extension GossEngine {
     func screens() throws -> [GossScreenSurface] {
         var count: UInt32 = 0
         let status = goss_engine_screen_count(handle, &count)
-        if status == GOSS_UNSUPPORTED { return [] }
+        if status == GOSS_ERROR_UNSUPPORTED { return [] }
         try checked(status)
         var out: [GossScreenSurface] = []
         out.reserveCapacity(Int(count))
