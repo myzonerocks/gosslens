@@ -5,6 +5,40 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- An automatic edit cuts like an edit rather than to a metronome. A clip's shots now stand as
+  candidates in their own right, so one clip can be cut to at several moments and a host no longer
+  splits clips by hand to put a cut on a shot boundary. A learned pass runs once per shot instead
+  of once per clip, and reads more than a score: a subject box, a shot type, whether a face is in
+  frame, and a small embedding. A template may lay its media out as given or build the reel, which
+  opens on an establishing shot, holds the strongest back for the first section change, and climbs
+  into it, penalising near-identical neighbours rather than barring them. Music carries every
+  section change, a phrase length in bars where one is detectable, and how hard each bar is struck,
+  and a template may offer a palette of transitions the planner chooses from on the pair of shots
+  and the beat. A cut carries a rate at each end, so it can run into a beat and snap back; bounded
+  exposure and white-balance stops that pull neighbouring shots together, so a reel from mixed
+  light stops flickering; a gain on the clip's own sound, so speech is not lost under the track;
+  and a smoothed path of source rectangles that follows a subject and never crops a face it was
+  given. A host with its own tagger can fill the same richer read without attaching a model.
+
+- Captions are placed by the engine rather than by each host. A recogniser's words go in against
+  an item's own clock and come back as spans on the reel's clock, naming the cut that carries them
+  and marked where a cut's end cut a sentence short. A floor and a declared language list decide
+  what is drawn at all, a translator's confidence compounds with the recogniser's, and nothing
+  below the floor is shown, because acting on a misheard sentence is worse than not hearing it.
+
+- An edit can hear a clip itself. A recogniser attaches to the edit with the dictionary its
+  classes name, a clip's own sound goes in at whatever rate the host has it, and the engine
+  resamples, windows and decodes it into those same caption spans. The decoding is the one greedy
+  CTC the engine already used to read text in a frame: the live caption path now calls it too,
+  rather than carrying a second copy of the same loop. A translator attaches over that recogniser
+  and writes each window in its own language, with its confidence compounded against what was
+  heard, so a translated caption never reads as surer than the sentence under it.
+
+- Every SDK lane was being skipped. The probe that asks whether a toolchain is present read an
+  uninitialised exit code, which almost always read as absent, so the Swift, Kotlin and TypeScript
+  checks silently attached to nothing on every machine and in the hosted suite. All three run now,
+  and the Kotlin SDK had a compile error waiting behind that silence.
+
 - A release no longer opens a pull request that nothing can check. When the release token could
   not open the pin request, the job token opened it instead, and a request raised by that token
   fires no workflow at all, so its required checks never reported and it could never merge. Three

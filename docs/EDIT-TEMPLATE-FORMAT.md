@@ -27,6 +27,8 @@ A template is one JSON object with these top-level fields.
 | `display_name` | no | Human-facing name, up to 48 bytes. Defaults to the id. |
 | `cadence` | yes | How many beats each cut lasts, as a list that repeats. |
 | `transitions` | no | How each cut opens, as a list that repeats alongside the cadence. |
+| `palette` | no | Transitions the template permits, chosen on the shots either side and the beat, rather than walked in order. |
+| `order` | no | How the chosen media is laid out along the reel: `given` or `build`. |
 | `clips` | no | The media count the template was written for. |
 | `photo_motion` | no | How a still moves while it is on screen. |
 | `motion_amount` | no | How far it moves, as a fraction of the frame. |
@@ -67,6 +69,39 @@ Two rules the planner enforces rather than the author:
 - A transition never takes more than half the cut it opens.
 
 Up to 8 entries. A template with no transitions cuts hard throughout.
+
+## Palette
+
+```jsonc
+"palette": ["cut", "crossfade", "zoom"]
+```
+
+A palette says what a template permits rather than what it walks in order. Give
+one and the planner chooses from it on the pair of shots either side of the cut
+and the beat it lands on: a hard cut on a hard-struck beat, a push where a close
+shot follows a close shot, a crossfade pulling out to a wide one or landing on a
+soft beat. It never draws a transition the palette does not hold, and a template
+with no palette keeps walking `transitions` in order.
+
+Up to 8 names, from the same set `transitions` takes.
+
+## Order
+
+```jsonc
+"order": "build"
+```
+
+How the chosen media is laid out along the reel.
+
+- `given`, the default, keeps the caller's order. A hand-picked set usually
+  means something by its order, and this leaves it alone.
+- `build` opens on an establishing shot, holds the strongest back for the first
+  section change, and climbs into it.
+
+Either way near-identical neighbours are penalised rather than barred, so twenty
+photographs of one thing still cut. Similarity is measured on the embedding a
+learned pass or a host's own tagger filled; where none was filled, nothing is
+called alike.
 
 ## Clips
 
