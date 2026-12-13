@@ -13,6 +13,11 @@ public typealias GossSoundDescriptor = goss_autocut_sound
 public typealias GossCut = goss_autocut_cut
 public typealias GossPlan = goss_autocut_plan
 public typealias GossAutoCutModel = goss_autocut_model
+public typealias GossAutoCutShotHint = goss_autocut_shot_hint
+public typealias GossAutoCutRecognizer = goss_autocut_recognizer
+public typealias GossAutoCutTranslator = goss_autocut_translator
+public typealias GossCaption = goss_autocut_caption
+public typealias GossCaptionSpan = goss_autocut_caption_span
 
 public extension GossBeatGrid {
     /// The start of beat `index`, in microseconds from the track's start.
@@ -280,6 +285,144 @@ public final class GossAutoCut: @unchecked Sendable {
         return binding
     }
 
+    /// Gives one item the richer read a learned pass would otherwise fill: the
+    /// subject box, the shot type, whether a face is in frame, and the
+    /// embedding similarity between shots is measured on.
+    public func setShotHint(item: UInt32, subject: (Float, Float, Float, Float), shotType: UInt32 = 0, facePresent: Bool = false, embedding: [Float] = []) throws {
+        var hint = GossAutoCutShotHint()
+        withUnsafeMutableBytes(of: &hint.subject) { raw in
+            let slots = raw.bindMemory(to: Float.self)
+            slots[0] = subject.0
+            slots[1] = subject.1
+            slots[2] = subject.2
+            slots[3] = subject.3
+        }
+        hint.shot_type = shotType
+        hint.face_present = facePresent ? 1 : 0
+        let used = min(embedding.count, 64)
+        withUnsafeMutableBytes(of: &hint.embedding) { raw in
+            let slots = raw.bindMemory(to: Float.self)
+            for i in 0..<used { slots[i] = embedding[i] }
+        }
+        hint.embedding_len = UInt32(used)
+        try checked(goss_engine_autocut_set_shot_hint(engine.handle, handle, item, &hint))
+    }
+
+    /// Attaches a recogniser that hears a clip's own sound, with the
+    /// dictionary its classes name, one token a line and the blank left out.
+    /// What it says is decoded and placed as caption spans; a host that
+    /// already has a recogniser calls `addCaption` instead.
+    public func attachRecognizer(_ model: Data, dictionary: String, binding: GossAutoCutRecognizer) throws {
+        var value = binding
+        var tokens = Array(dictionary.utf8)
+        try model.withUnsafeBytes { buffer in
+            try tokens.withUnsafeMutableBufferPointer { dict in
+                try checked(goss_engine_autocut_attach_recognizer(engine.handle, handle, buffer.bindMemory(to: UInt8.self).baseAddress, buffer.count, dict.baseAddress, dict.count, &value))
+            }
+        }
+    }
+
+    /// A binding that names nothing, for a caller to fill in what its model
+    /// emits and the window it wants.
+    public static func recognizerBinding(sampleRate: UInt32 = 16000, windowSamples: UInt32 = 16000, hopSamples: UInt32 = 8000) -> GossAutoCutRecognizer {
+        var binding = GossAutoCutRecognizer()
+        binding.logits_tensor = -1
+        binding.sample_rate = sampleRate
+        binding.window_samples = windowSamples
+        binding.hop_samples = hopSamples
+        return binding
+    }
+
+    /// Attaches a translator over the recogniser already attached: a decoder
+    /// model and the tokens it emits, one a line. Each window the recogniser
+    /// hears is then written in the translator's language, and the two
+    /// confidences compound.
+    public func attachTranslator(_ model: Data, tokens: String, binding: GossAutoCutTranslator) throws {
+        var value = binding
+        var vocab = Array(tokens.utf8)
+        try model.withUnsafeBytes { buffer in
+            try vocab.withUnsafeMutableBufferPointer { toks in
+                try checked(goss_engine_autocut_attach_translator(engine.handle, handle, buffer.bindMemory(to: UInt8.self).baseAddress, buffer.count, toks.baseAddress, toks.count, &value))
+            }
+        }
+    }
+
+    /// A translator binding naming the language it writes and how sure it is.
+    public static func translatorBinding(memoryTensor: Int32, into language: String, confidence: Float = 1, maxTokens: UInt32 = 64) -> GossAutoCutTranslator {
+        var binding = GossAutoCutTranslator()
+        binding.memory_tensor = memoryTensor
+        binding.max_tokens = maxTokens
+        binding.confidence = confidence
+        let tag = Array(language.utf8.prefix(16))
+        withUnsafeMutableBytes(of: &binding.language) { raw in
+            let slots = raw.bindMemory(to: UInt8.self)
+            for i in tag.indices { slots[i] = tag[i] }
+        }
+        binding.language_len = UInt32(tag.count)
+        return binding
+    }
+
+    /// Feeds one item's own sound, in whatever pieces a host has it.
+    public func clipAudio(item: UInt32, samples: [Float], sampleRate: UInt32, channels: UInt32) throws {
+        let frames = UInt32(samples.count / Int(max(channels, 1)))
+        try samples.withUnsafeBufferPointer { buffer in
+            try checked(goss_engine_autocut_clip_audio(engine.handle, handle, item, buffer.baseAddress, frames, sampleRate, channels))
+        }
+    }
+
+    /// Declares what a caption must clear before it is drawn: the recogniser's
+    /// own confidence compounded with a translator's, and the languages this
+    /// deployment has measured itself against. An empty list takes any tag,
+    /// which is honest and is not the same as having measured one.
+    public func requireCaption(floor: Float, languages: [String] = []) throws {
+        var joined = Array(languages.joined(separator: ",").utf8)
+        if joined.isEmpty {
+            try checked(goss_engine_autocut_require_caption(engine.handle, handle, floor, nil, 0))
+            return
+        }
+        try joined.withUnsafeMutableBufferPointer { buffer in
+            try checked(goss_engine_autocut_require_caption(engine.handle, handle, floor, buffer.baseAddress, buffer.count))
+        }
+    }
+
+    /// Adds what a recogniser heard against one item, on that item's own
+    /// clock. A translation confidence above zero says the text is a
+    /// translator's, and the two compound.
+    public func addCaption(item: UInt32, startUs: Int64, endUs: Int64, text: String, confidence: Float, language: String = "", translation: Float = 0) throws {
+        var caption = GossCaption()
+        caption.item = item
+        caption.start_us = startUs
+        caption.end_us = endUs
+        caption.confidence = confidence
+        caption.translation = translation
+        let said = Array(text.utf8.prefix(192))
+        withUnsafeMutableBytes(of: &caption.text) { raw in
+            let slots = raw.bindMemory(to: UInt8.self)
+            for i in said.indices { slots[i] = said[i] }
+        }
+        caption.text_len = UInt32(said.count)
+        let tag = Array(language.utf8.prefix(16))
+        withUnsafeMutableBytes(of: &caption.language) { raw in
+            let slots = raw.bindMemory(to: UInt8.self)
+            for i in tag.indices { slots[i] = tag[i] }
+        }
+        caption.language_len = UInt32(tag.count)
+        try checked(goss_engine_autocut_add_caption(engine.handle, handle, &caption))
+    }
+
+    /// The caption spans the plan placed, each on the reel's own clock and
+    /// naming the cut it belongs to.
+    public func captions() throws -> [GossCaptionSpan] {
+        var count: UInt32 = 0
+        try checked(goss_engine_autocut_captions(engine.handle, handle, nil, 0, &count))
+        if count == 0 { return [] }
+        var out = [GossCaptionSpan](repeating: GossCaptionSpan(), count: Int(count))
+        try out.withUnsafeMutableBufferPointer { buffer in
+            try checked(goss_engine_autocut_captions(engine.handle, handle, buffer.baseAddress, count, &count))
+        }
+        return out
+    }
+
     /// Builds the edit. An empty template id lets the engine choose the
     /// template that suits the media and the music, and `autoCutNoSound` lets
     /// it choose the track.
@@ -326,5 +469,27 @@ public final class GossAutoCut: @unchecked Sendable {
             out.append(try cut(at: index))
         }
         return out
+    }
+}
+
+public extension GossCaptionSpan {
+    /// What was said, as text rather than a fixed byte array.
+    var said: String {
+        var bytes = text
+        return withUnsafeBytes(of: &bytes) { raw in
+            let slots = raw.bindMemory(to: UInt8.self)
+            let used = Int(min(text_len, 192))
+            return String(decoding: slots[0..<used], as: UTF8.self)
+        }
+    }
+
+    /// The language tag the recogniser gave, empty when it did not say.
+    var languageTag: String {
+        var bytes = language
+        return withUnsafeBytes(of: &bytes) { raw in
+            let slots = raw.bindMemory(to: UInt8.self)
+            let used = Int(min(language_len, 16))
+            return String(decoding: slots[0..<used], as: UTF8.self)
+        }
     }
 }

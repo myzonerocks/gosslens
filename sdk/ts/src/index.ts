@@ -671,6 +671,15 @@ export class Gosslens {
       ["goss_assurance_state", GOSS_ASSURANCE_STATE_BYTES],
       ["goss_assurance_result", GOSS_ASSURANCE_RESULT_BYTES],
       ["goss_autocut_model", GOSS_AUTOCUT_MODEL_BYTES],
+      ["goss_autocut_item", GOSS_EDIT_ITEM_BYTES],
+      ["goss_autocut_sound", GOSS_SOUND_BYTES],
+      ["goss_autocut_cut", GOSS_CUT_BYTES],
+      ["goss_autocut_plan", GOSS_PLAN_BYTES],
+      ["goss_autocut_shot_hint", GOSS_AUTOCUT_SHOT_HINT_BYTES],
+      ["goss_autocut_recognizer", GOSS_AUTOCUT_RECOGNIZER_BYTES],
+      ["goss_autocut_translator", GOSS_AUTOCUT_TRANSLATOR_BYTES],
+      ["goss_autocut_caption", GOSS_AUTOCUT_CAPTION_BYTES],
+      ["goss_autocut_caption_span", GOSS_AUTOCUT_CAPTION_SPAN_BYTES],
     ];
     return expected.filter(([name, bytes]) => this.abiStructBytes(name) !== bytes).map(([name]) => name);
   }
@@ -773,12 +782,32 @@ export const GOSS_BEAT_GRID_BYTES = 48;
 export const GOSS_VIBE_BYTES = 16;
 export const GOSS_SHOT_BYTES = 48;
 export const GOSS_EDIT_TEMPLATE_BYTES = 272;
-export const GOSS_EDIT_ITEM_BYTES = 56;
-export const GOSS_SOUND_BYTES = 80;
-export const GOSS_CUT_BYTES = 88;
+export const GOSS_EDIT_ITEM_BYTES = 344;
+export const GOSS_SOUND_BYTES = 864;
+export const GOSS_CUT_BYTES = 240;
 export const GOSS_PLAN_BYTES = 48;
 export const GOSS_MAX_SECTIONS = 32;
-export const GOSS_AUTOCUT_MODEL_BYTES = 116;
+export const GOSS_AUTOCUT_MODEL_BYTES = 184;
+export const GOSS_AUTOCUT_RECOGNIZER_BYTES = 28;
+export const GOSS_AUTOCUT_TRANSLATOR_BYTES = 44;
+export const GOSS_AUTOCUT_SHOT_HINT_BYTES = 288;
+export const GOSS_AUTOCUT_CAPTION_BYTES = 248;
+export const GOSS_AUTOCUT_CAPTION_SPAN_BYTES = 248;
+export const GOSS_CAPTION_MAX_TEXT = 192;
+export const GOSS_CAPTION_MAX_LANGUAGE = 16;
+export const GOSS_EDIT_EMBEDDING_LEN = 64;
+export const GOSS_EDIT_MAX_ACCENT = 128;
+export const GOSS_EDIT_MAX_VIA = 8;
+
+/** What a shot is, as a frame an editor would name. */
+export const GOSS_AUTOCUT_SHOT_UNKNOWN = 0;
+export const GOSS_AUTOCUT_SHOT_WIDE = 1;
+export const GOSS_AUTOCUT_SHOT_MEDIUM = 2;
+export const GOSS_AUTOCUT_SHOT_CLOSE = 3;
+
+/** How a template orders what it was given. */
+export const GOSS_EDIT_ORDER_GIVEN = 0;
+export const GOSS_EDIT_ORDER_BUILD = 1;
 export const GOSS_SAFETY_CONFIG_BYTES = 16;
 export const GOSS_SAFETY_MODEL_BYTES = 196;
 export const GOSS_SAFETY_REFERENCE_BYTES = 16;
@@ -1095,6 +1124,16 @@ export interface GossEditItem {
   focusX: number;
   focusY: number;
   look: GossVibe;
+  /** Where the subject sits as x, y, width, height in 0..1. A point cannot say
+   * how much of the frame a subject holds, which is what decides whether a cut
+   * may push in. */
+  subject: number[];
+  /** GOSS_AUTOCUT_SHOT_*. */
+  shotType: number;
+  facePresent: boolean;
+  /** What similarity between two shots is measured on; empty when a model read
+   * none, and neighbours are never called alike on nothing. */
+  embedding: number[];
 }
 
 /// A track as its descriptor rather than its audio: about eighty bytes, so a
@@ -1105,6 +1144,12 @@ export interface GossSoundDescriptor {
   look: GossVibe;
   id: number;
   sections?: bigint[];
+  /** Every section change the analysis found, not just the first. */
+  sectionsUs: bigint[];
+  /** How many bars a phrase runs, zero when none was detectable. */
+  phraseBars: number;
+  /** How hard each bar is struck, 0 to 1 against the loudest. */
+  accent: number[];
 }
 
 /// One cut of the finished edit. fromRect and toRect are the normalized
@@ -1118,8 +1163,32 @@ export interface GossCut {
   item: number;
   transition: number;
   speed: number;
+  /** Rate at the cut's start and end, the host interpolating between them, so
+   * a cut can run into a beat and snap back. */
+  speedIn: number;
+  speedOut: number;
+  /** Bounded stops that pull neighbouring shots toward each other, so a reel
+   * from mixed light reads as one piece. Not a look and not a grade. */
+  exposure: number;
+  whiteBalance: number;
+  /** Gain on this cut's own sound, so speech is not lost under the track. */
+  gain: number;
   fromRect: number[];
   toRect: number[];
+  /** Where the frame is read between the two ends, already smoothed. Empty
+   * when the cut walks a straight line. */
+  viaRect: number[][];
+}
+
+/** A caption span on the finished reel's clock. */
+export interface GossCaptionSpan {
+  cut: number;
+  startUs: bigint;
+  endUs: bigint;
+  text: string;
+  confidence: number;
+  language: string;
+  clipped: boolean;
 }
 
 /// How an age-assurance run is configured: thresholds are ages in years,
@@ -1213,6 +1282,33 @@ export interface GossAssuranceResult {
   probabilities: number[];
 }
 
+/** What a translator a host attached claims: where the encoder's memory sits,
+ * the tokens that bracket a sentence, how long one may run, the language it
+ * comes out in, and how sure it is. The confidence compounds with what the
+ * recogniser heard rather than replacing it. */
+export interface GossAutoCutTranslator {
+  memoryTensor: number;
+  language: string;
+  confidence?: number;
+  bos?: number;
+  eos?: number;
+  maxTokens?: number;
+}
+
+/** Windows a clip's audio reaches an attached recogniser in. A model states its
+ * own rate, window and hop; the engine guesses none of them. */
+export interface GossAutoCutRecognizer {
+  /// Which output carries the class scores.
+  logitsTensor: number;
+  /// How many classes that output holds, the blank included.
+  classCount: number;
+  /// How many steps one window decodes into.
+  timeSteps: number;
+  sampleRate?: number;
+  windowSamples?: number;
+  hopSamples?: number;
+}
+
 /// Where an attached model's outputs go. Each hint names an output tensor and
 /// the element to read; a tensor of -1 leaves that hint as measured.
 export interface GossAutoCutModel {
@@ -1226,6 +1322,25 @@ export interface GossAutoCutModel {
   threads?: number;
   inputMean?: number[];
   inputStd?: number[];
+  /// Where the richer reads live, each left out or -1 when the model does not
+  /// emit it. A subject box says how much of the frame a subject holds, which
+  /// a point cannot.
+  subjectTensor?: number[];
+  subjectIndex?: number[];
+  /// Three class scores read from this index on, taken as wide, medium and
+  /// close. The largest wins; unknown stays zero.
+  shotTypeTensor?: number;
+  shotTypeIndex?: number;
+  /// Whether a face is in frame. A nonzero faceLogit puts the value through a
+  /// logistic curve first, as the hint slots do.
+  faceTensor?: number;
+  faceIndex?: number;
+  faceLogit?: number;
+  /// A small embedding, read from this index on, that similarity between two
+  /// shots is measured on.
+  embeddingTensor?: number;
+  embeddingIndex?: number;
+  embeddingCount?: number;
 }
 
 export interface GossPlan {
@@ -1325,6 +1440,10 @@ export function parseEditItem(buffer: ArrayBufferLike, ptr: number): GossEditIte
     focusX: v.getFloat32(32, true),
     focusY: v.getFloat32(36, true),
     look: parseVibe(buffer, ptr + 40),
+    subject: [v.getFloat32(56, true), v.getFloat32(60, true), v.getFloat32(64, true), v.getFloat32(68, true)],
+    shotType: v.getUint32(72, true),
+    facePresent: v.getUint32(76, true) !== 0,
+    embedding: Array.from({ length: Math.min(v.getUint32(336, true), GOSS_EDIT_EMBEDDING_LEN) }, (_, i) => v.getFloat32(80 + i * 4, true)),
   };
 }
 
@@ -1335,6 +1454,9 @@ export function parseSoundDescriptor(buffer: ArrayBufferLike, ptr: number): Goss
     firstSectionUs: v.getBigInt64(48, true),
     look: parseVibe(buffer, ptr + 56),
     id: v.getUint32(72, true),
+    sectionsUs: Array.from({ length: Math.min(v.getUint32(336, true), GOSS_MAX_SECTIONS) }, (_, i) => v.getBigInt64(80 + i * 8, true)),
+    phraseBars: v.getUint32(340, true),
+    accent: Array.from({ length: Math.min(v.getUint32(856, true), GOSS_EDIT_MAX_ACCENT) }, (_, i) => v.getFloat32(344 + i * 4, true)),
   };
 }
 
@@ -1352,6 +1474,32 @@ export function parseCut(buffer: ArrayBufferLike, ptr: number): GossCut {
     speed: v.getFloat32(48, true),
     fromRect: rect(56),
     toRect: rect(72),
+    speedIn: v.getFloat32(88, true),
+    speedOut: v.getFloat32(92, true),
+    exposure: v.getFloat32(96, true),
+    whiteBalance: v.getFloat32(100, true),
+    gain: v.getFloat32(104, true),
+    viaRect: Array.from({ length: Math.min(v.getUint32(236, true), GOSS_EDIT_MAX_VIA) }, (_, i) => rect(108 + i * 16)),
+  };
+}
+
+/** A caption span on the finished reel's clock, naming the cut that carries
+ * it. clipped is set where the cut's end cut the span short, so a host draws a
+ * continuation rather than a sentence that stops mid-word. */
+export function parseCaptionSpan(buffer: ArrayBufferLike, ptr: number): GossCaptionSpan {
+  const v = new DataView(buffer, ptr, GOSS_AUTOCUT_CAPTION_SPAN_BYTES);
+  const bytes = new Uint8Array(buffer, ptr, GOSS_AUTOCUT_CAPTION_SPAN_BYTES);
+  const decoder = new TextDecoder();
+  const textLen = Math.min(v.getUint32(216, true), GOSS_CAPTION_MAX_TEXT);
+  const tagLen = Math.min(v.getUint32(240, true), GOSS_CAPTION_MAX_LANGUAGE);
+  return {
+    cut: v.getUint32(0, true),
+    startUs: v.getBigInt64(8, true),
+    endUs: v.getBigInt64(16, true),
+    text: decoder.decode(bytes.subarray(24, 24 + textLen)),
+    confidence: v.getFloat32(220, true),
+    language: decoder.decode(bytes.subarray(224, 224 + tagLen)),
+    clipped: v.getUint32(244, true) !== 0,
   };
 }
 
@@ -1631,6 +1779,21 @@ export class GossAutoCut {
       v.setFloat32(92 + i * 4, binding.inputMean?.[i] ?? 0, true);
       v.setFloat32(104 + i * 4, binding.inputStd?.[i] ?? 1, true);
     }
+    // A slot left at zero would name tensor zero, so what a model does not
+    // emit is written as -1 rather than left to the buffer.
+    for (let i = 0; i < 4; i += 1) {
+      v.setInt32(116 + i * 4, binding.subjectTensor?.[i] ?? -1, true);
+      v.setInt32(132 + i * 4, binding.subjectIndex?.[i] ?? 0, true);
+    }
+    v.setInt32(148, binding.shotTypeTensor ?? -1, true);
+    v.setInt32(152, binding.shotTypeIndex ?? 0, true);
+    v.setInt32(156, binding.faceTensor ?? -1, true);
+    v.setInt32(160, binding.faceIndex ?? 0, true);
+    v.setInt32(164, binding.faceLogit ?? 0, true);
+    v.setInt32(168, binding.embeddingTensor ?? -1, true);
+    v.setInt32(172, binding.embeddingIndex ?? 0, true);
+    v.setUint32(176, binding.embeddingCount ?? 0, true);
+    v.setUint32(180, 0, true);
     const status = this.mod.ccall(
       "goss_engine_autocut_attach_model",
       "number",
@@ -1640,6 +1803,196 @@ export class GossAutoCut {
     this.free(ptr, model.length);
     this.free(bindPtr, GOSS_AUTOCUT_MODEL_BYTES);
     return status === 0;
+  }
+
+  /// Gives one item the richer read a learned pass would otherwise fill: the
+  /// subject box, the shot type, whether a face is in frame, and the embedding
+  /// similarity between shots is measured on.
+  setShotHint(item: number, subject: number[], shotType = 0, facePresent = false, embedding: number[] = []): boolean {
+    const ptr = this.alloc(GOSS_AUTOCUT_SHOT_HINT_BYTES);
+    const v = new DataView(this.mod.HEAPU8.buffer, ptr, GOSS_AUTOCUT_SHOT_HINT_BYTES);
+    for (let i = 0; i < 4; i += 1) v.setFloat32(i * 4, subject[i] ?? (i < 2 ? 0 : 1), true);
+    v.setUint32(16, shotType, true);
+    v.setUint32(20, facePresent ? 1 : 0, true);
+    const used = Math.min(embedding.length, GOSS_EDIT_EMBEDDING_LEN);
+    for (let i = 0; i < GOSS_EDIT_EMBEDDING_LEN; i += 1) v.setFloat32(24 + i * 4, embedding[i] ?? 0, true);
+    v.setUint32(280, used, true);
+    v.setUint32(284, 0, true);
+    const status = this.mod.ccall(
+      "goss_engine_autocut_set_shot_hint",
+      "number",
+      ["number", "number", "number", "number"],
+      [this.engine, this.handle, item, ptr],
+    );
+    this.free(ptr, GOSS_AUTOCUT_SHOT_HINT_BYTES);
+    return status === 0;
+  }
+
+  /// Attaches a recogniser that hears a clip's own sound, with the dictionary
+  /// its classes name, one token a line and the blank left out. What it says is
+  /// decoded and placed as caption spans; a host that already has a recogniser
+  /// calls addCaption instead.
+  attachRecognizer(model: Uint8Array, dictionary: string, binding: GossAutoCutRecognizer): boolean {
+    const tokens = new TextEncoder().encode(dictionary);
+    const modelPtr = this.alloc(model.length);
+    const dictPtr = this.alloc(Math.max(tokens.length, 1));
+    const bindPtr = this.alloc(GOSS_AUTOCUT_RECOGNIZER_BYTES);
+    this.mod.HEAPU8.set(model, modelPtr);
+    this.mod.HEAPU8.set(tokens, dictPtr);
+    const v = new DataView(this.mod.HEAPU8.buffer, bindPtr, GOSS_AUTOCUT_RECOGNIZER_BYTES);
+    v.setInt32(0, binding.logitsTensor ?? -1, true);
+    v.setUint32(4, binding.classCount ?? 0, true);
+    v.setUint32(8, binding.timeSteps ?? 0, true);
+    v.setUint32(12, binding.sampleRate ?? 16000, true);
+    v.setUint32(16, binding.windowSamples ?? 16000, true);
+    v.setUint32(20, binding.hopSamples ?? 8000, true);
+    v.setUint32(24, 0, true);
+    const status = this.mod.ccall(
+      "goss_engine_autocut_attach_recognizer",
+      "number",
+      ["number", "number", "number", "number", "number", "number", "number"],
+      [this.engine, this.handle, modelPtr, model.length, dictPtr, tokens.length, bindPtr],
+    );
+    this.free(modelPtr, model.length);
+    this.free(dictPtr, Math.max(tokens.length, 1));
+    this.free(bindPtr, GOSS_AUTOCUT_RECOGNIZER_BYTES);
+    return status === 0;
+  }
+
+  /// Attaches a translator over the recogniser already attached: a decoder
+  /// model and the tokens it emits, one a line. Each window the recogniser
+  /// hears is then written in the translator's language, and the two
+  /// confidences compound.
+  attachTranslator(model: Uint8Array, tokens: string, binding: GossAutoCutTranslator): boolean {
+    const vocab = new TextEncoder().encode(tokens);
+    const tag = new TextEncoder().encode(binding.language ?? "").subarray(0, GOSS_CAPTION_MAX_LANGUAGE);
+    const modelPtr = this.alloc(model.length);
+    const tokenPtr = this.alloc(Math.max(vocab.length, 1));
+    const bindPtr = this.alloc(GOSS_AUTOCUT_TRANSLATOR_BYTES);
+    this.mod.HEAPU8.set(model, modelPtr);
+    this.mod.HEAPU8.set(vocab, tokenPtr);
+    this.mod.HEAPU8.fill(0, bindPtr, bindPtr + GOSS_AUTOCUT_TRANSLATOR_BYTES);
+    const v = new DataView(this.mod.HEAPU8.buffer, bindPtr, GOSS_AUTOCUT_TRANSLATOR_BYTES);
+    v.setInt32(0, binding.memoryTensor, true);
+    v.setUint32(4, binding.bos ?? 0, true);
+    v.setUint32(8, binding.eos ?? 0, true);
+    v.setUint32(12, binding.maxTokens ?? 64, true);
+    v.setFloat32(16, binding.confidence ?? 1, true);
+    this.mod.HEAPU8.set(tag, bindPtr + 20);
+    v.setUint32(36, tag.length, true);
+    v.setUint32(40, 0, true);
+    const status = this.mod.ccall(
+      "goss_engine_autocut_attach_translator",
+      "number",
+      ["number", "number", "number", "number", "number", "number", "number"],
+      [this.engine, this.handle, modelPtr, model.length, tokenPtr, vocab.length, bindPtr],
+    );
+    this.free(modelPtr, model.length);
+    this.free(tokenPtr, Math.max(vocab.length, 1));
+    this.free(bindPtr, GOSS_AUTOCUT_TRANSLATOR_BYTES);
+    return status === 0;
+  }
+
+  /// Feeds one item's own sound, in whatever pieces a host has it.
+  clipAudio(item: number, samples: Float32Array, sampleRate: number, channels: number): boolean {
+    const bytes = samples.length * 4;
+    const ptr = this.alloc(bytes);
+    this.mod.HEAPU8.set(new Uint8Array(samples.buffer, samples.byteOffset, bytes), ptr);
+    const frames = Math.floor(samples.length / Math.max(channels, 1));
+    const status = this.mod.ccall(
+      "goss_engine_autocut_clip_audio",
+      "number",
+      ["number", "number", "number", "number", "number", "number", "number"],
+      [this.engine, this.handle, item, ptr, frames, sampleRate, channels],
+    );
+    this.free(ptr, bytes);
+    return status === 0;
+  }
+
+  /// Declares what a caption must clear before it is drawn: the recogniser's
+  /// own confidence compounded with a translator's, and the languages this
+  /// deployment has measured itself against. An empty list takes any tag,
+  /// which is honest and is not the same as having measured one.
+  requireCaption(floor: number, languages: string[] = []): boolean {
+    if (languages.length === 0) {
+      return this.mod.ccall(
+        "goss_engine_autocut_require_caption",
+        "number",
+        ["number", "number", "number", "number", "number"],
+        [this.engine, this.handle, floor, 0, 0],
+      ) === 0;
+    }
+    const bytes = new TextEncoder().encode(languages.join(","));
+    const ptr = this.alloc(bytes.length);
+    this.mod.HEAPU8.set(bytes, ptr);
+    const status = this.mod.ccall(
+      "goss_engine_autocut_require_caption",
+      "number",
+      ["number", "number", "number", "number", "number"],
+      [this.engine, this.handle, floor, ptr, bytes.length],
+    );
+    this.free(ptr, bytes.length);
+    return status === 0;
+  }
+
+  /// Adds what a recogniser heard against one item, on that item's own clock.
+  /// A translation confidence above zero says the text is a translator's, and
+  /// the two compound.
+  addCaption(item: number, startUs: bigint, endUs: bigint, text: string, confidence: number, language = "", translation = 0): boolean {
+    const said = new TextEncoder().encode(text).subarray(0, GOSS_CAPTION_MAX_TEXT);
+    const tag = new TextEncoder().encode(language).subarray(0, GOSS_CAPTION_MAX_LANGUAGE);
+    const ptr = this.alloc(GOSS_AUTOCUT_CAPTION_BYTES);
+    this.mod.HEAPU8.fill(0, ptr, ptr + GOSS_AUTOCUT_CAPTION_BYTES);
+    const v = new DataView(this.mod.HEAPU8.buffer, ptr, GOSS_AUTOCUT_CAPTION_BYTES);
+    v.setUint32(0, item, true);
+    v.setBigInt64(8, startUs, true);
+    v.setBigInt64(16, endUs, true);
+    this.mod.HEAPU8.set(said, ptr + 24);
+    v.setUint32(216, said.length, true);
+    v.setFloat32(220, confidence, true);
+    this.mod.HEAPU8.set(tag, ptr + 224);
+    v.setUint32(240, tag.length, true);
+    v.setFloat32(244, translation, true);
+    const status = this.mod.ccall(
+      "goss_engine_autocut_add_caption",
+      "number",
+      ["number", "number", "number"],
+      [this.engine, this.handle, ptr],
+    );
+    this.free(ptr, GOSS_AUTOCUT_CAPTION_BYTES);
+    return status === 0;
+  }
+
+  /// The caption spans the plan placed, each on the reel's own clock and
+  /// naming the cut it belongs to.
+  captions(): GossCaptionSpan[] {
+    const countPtr = this.alloc(4);
+    const sized = this.mod.ccall(
+      "goss_engine_autocut_captions",
+      "number",
+      ["number", "number", "number", "number", "number"],
+      [this.engine, this.handle, 0, 0, countPtr],
+    );
+    const total = sized === 0 ? new DataView(this.mod.HEAPU8.buffer, countPtr, 4).getUint32(0, true) : 0;
+    const out: GossCaptionSpan[] = [];
+    if (total > 0) {
+      const bytes = total * GOSS_AUTOCUT_CAPTION_SPAN_BYTES;
+      const ptr = this.alloc(bytes);
+      const status = this.mod.ccall(
+        "goss_engine_autocut_captions",
+        "number",
+        ["number", "number", "number", "number", "number"],
+        [this.engine, this.handle, ptr, total, countPtr],
+      );
+      if (status === 0) {
+        for (let i = 0; i < total; i += 1) {
+          out.push(parseCaptionSpan(this.mod.HEAPU8.buffer, ptr + i * GOSS_AUTOCUT_CAPTION_SPAN_BYTES));
+        }
+      }
+      this.free(ptr, bytes);
+    }
+    this.free(countPtr, 4);
+    return out;
   }
 
   /// The plan last built, written as a lens the engine draws itself: one
