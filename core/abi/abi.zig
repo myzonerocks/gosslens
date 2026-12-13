@@ -1312,6 +1312,11 @@ const autocut_max_audio_frames: u32 = 1 << 24;
 const autocut_max_clip_frames = 36_000;
 const autocut_max_shots = 128;
 
+/// Candidates one item may spread into. A clip is usually one or two moments
+/// worth cutting to, and the cap is what keeps a long clip from crowding out
+/// every other item a host added.
+const autocut_candidates_per_item: usize = 4;
+
 /// One automatic edit: the media a host picked, the tracks it offered, and the
 /// plan the last call built. The measurements are kept, so asking for another
 /// template re-plans without touching a pixel again.
@@ -1384,6 +1389,11 @@ const AutoCut = struct {
     /// and freed on every call is churn a budget gate counts even when the
     /// footprint never moves.
     audio_scratch: std.ArrayList(f32) = .empty,
+    /// The planning candidates and the item each came from, grown once and
+    /// reused. A clip of many shots makes this far too large to stand on the
+    /// stack of whatever thread a host plans from.
+    candidates: std.ArrayList(edit.plan.Item) = .empty,
+    came_from: std.ArrayList(u32) = .empty,
     /// A translator a host attached: the decoder, the tokens it emits, and the
     /// language and confidence it claims. A translation compounds with what the
     /// recogniser heard, so two nine-tenths steps make an eight-tenths sentence.
@@ -1414,6 +1424,8 @@ const AutoCut = struct {
         for (ac.windowers.items) |*w| w.deinit(gpa);
         ac.windowers.deinit(gpa);
         ac.audio_scratch.deinit(gpa);
+        ac.candidates.deinit(gpa);
+        ac.came_from.deinit(gpa);
         if (ac.translator) |d| ml_infer.genericDestroy(d);
         if (ac.token_text.len > 0) gpa.free(ac.token_text);
         if (ac.tokens.len > 0) gpa.free(ac.tokens);
@@ -17586,7 +17598,21 @@ fn spreadShots(ac: *AutoCut, out: []edit.plan.Item, from: []u32) usize {
         }
         const scored = i < ac.hinted_score.items.len and ac.hinted_score.items[i];
         const focused = i < ac.hinted_focus.items.len and ac.hinted_focus.items[i];
+        // A clip offers its strongest moments, not its earliest: past the cap
+        // the weakest shots are left out, and the ones kept stay in time order
+        // so a reel reads forward through a clip it returns to.
+        var keep: [autocut_max_shots]bool = @splat(false);
+        var kept: usize = 0;
+        while (kept < @min(found, autocut_candidates_per_item)) : (kept += 1) {
+            var best: ?usize = null;
+            for (buf[0..found], 0..) |sh, k| {
+                if (keep[k]) continue;
+                if (best == null or sh.score > buf[best.?].score) best = k;
+            }
+            keep[best orelse break] = true;
+        }
         for (buf[0..found], 0..) |sh, k| {
+            if (!keep[k]) continue;
             if (n >= out.len) break;
             var c = it;
             c.source_start_us = sh.start_us;
@@ -18007,12 +18033,15 @@ pub export fn goss_engine_autocut_plan(engine: ?*Engine, autocut: u32, template_
     // can give a reel two different moments rather than one. The map carries
     // each candidate back to the item a host added, because a cut names the
     // item, not the shot the engine split out of it.
-    var candidates: [autocut_max_items * 4]edit.plan.Item = undefined;
-    var came_from: [autocut_max_items * 4]u32 = undefined;
-    const spread = spreadShots(ac, &candidates, &came_from);
-    ac.plan = edit.plan.build(candidates[0..spread], ac.sounds.items, &tpl, sound_index, seed, &ac.cuts);
+    const room = ac.items.items.len * autocut_candidates_per_item + 1;
+    ac.candidates.ensureTotalCapacity(ac.gpa, room) catch return .out_of_memory;
+    ac.came_from.ensureTotalCapacity(ac.gpa, room) catch return .out_of_memory;
+    ac.candidates.expandToCapacity();
+    ac.came_from.expandToCapacity();
+    const spread = spreadShots(ac, ac.candidates.items, ac.came_from.items);
+    ac.plan = edit.plan.build(ac.candidates.items[0..spread], ac.sounds.items, &tpl, sound_index, seed, &ac.cuts);
     for (ac.cuts[0..@min(ac.plan.cut_count, ac.cuts.len)]) |*c| {
-        if (c.item < spread) c.item = came_from[c.item];
+        if (c.item < spread) c.item = ac.came_from.items[c.item];
     }
     autocutPlaceCaptions(ac);
     // The planner does not know the row it was handed a template from, so the
