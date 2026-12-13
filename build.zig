@@ -2667,6 +2667,9 @@ fn editModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.bui
     const m = b.createModule(.{ .root_source_file = b.path("core/edit/edit.zig"), .target = target, .optimize = optimize });
     m.addImport("fft", fft_m);
     m.addImport("medialib", medialibModule(b, target, optimize));
+    // The caption rail decodes a recogniser's output with the same greedy CTC
+    // the frame reader uses rather than carrying a second copy of it.
+    m.addImport("text", textModule(b, target, optimize));
     return m;
 }
 
@@ -4879,14 +4882,16 @@ const asan_runtime_name = "libclang_rt.asan_osx_dynamic.dylib";
 /// failing on a toolchain it was never going to have.
 fn swiftTypecheckCommand(b: *std.Build) ?*std.Build.Step.Run {
     if (@import("builtin").os.tag != .macos) return null;
-    var code: u8 = undefined;
+    // runAllowFail writes the code only when the child fails, so an
+    // uninitialised one reads as a refusal and silently drops the lane.
+    var code: u8 = 0;
     const sdk_out = b.runAllowFail(&.{ "xcrun", "--sdk", "iphonesimulator", "--show-sdk-path" }, &code, .ignore) catch return null;
     const sdk = std.mem.trim(u8, sdk_out, " \r\n\t");
     if (sdk.len == 0) return null;
     // The sdk path resolving is not the compiler being runnable: a nix shell can
     // answer the first and not have swiftc on its path, and a gate that reds for
     // that is the false gate this project keeps removing.
-    var swift_code: u8 = undefined;
+    var swift_code: u8 = 0;
     _ = b.runAllowFail(&.{ "xcrun", "swiftc", "--version" }, &swift_code, .ignore) catch return null;
     if (swift_code != 0) return null;
     const cmd = b.addSystemCommand(&.{
@@ -4905,10 +4910,14 @@ fn swiftTypecheckCommand(b: *std.Build) ?*std.Build.Step.Run {
 /// The TypeScript SDK typechecks. It was the one SDK sdk-check did not run a
 /// compiler over, and an undeclared constant slipped through on exactly that.
 fn typescriptTypecheckCommand(b: *std.Build) ?*std.Build.Step.Run {
-    var code: u8 = undefined;
+    var code: u8 = 0;
     _ = b.runAllowFail(&.{ "/bin/sh", "-c", "command -v bun >/dev/null && test -f sdk/ts/tsconfig.json" }, &code, .ignore) catch return null;
     if (code != 0) return null;
-    const cmd = b.addSystemCommand(&.{ "bun", "x", "tsc", "--noEmit" });
+    // The type packages have to be present for the check to mean anything: a
+    // bare `bun x tsc` fetches the compiler and nothing the project declares,
+    // so on a clean checkout it failed on the bun types and passed only where
+    // somebody had installed by hand.
+    const cmd = b.addSystemCommand(&.{ "/bin/sh", "-c", "bun install --frozen-lockfile && bun x tsc --noEmit" });
     cmd.setCwd(b.path("sdk/ts"));
     cmd.setName("tsc --noEmit (sdk/ts)");
     return cmd;
@@ -4927,7 +4936,7 @@ fn cDemoCommand(b: *std.Build, c_step: *std.Build.Step) *std.Build.Step.Run {
 }
 
 fn kotlinCompileCommand(b: *std.Build) ?*std.Build.Step.Run {
-    var code: u8 = undefined;
+    var code: u8 = 0;
     _ = b.runAllowFail(&.{
         "/bin/sh", "-c",
         // The wrapper, an android sdk, and a gradle distribution already on the
@@ -4951,14 +4960,14 @@ fn kotlinCompileCommand(b: *std.Build) ?*std.Build.Step.Run {
 /// directories for one clang, so take whichever actually holds the dylib.
 fn detectAsanRuntimeDir(b: *std.Build) ?[]const u8 {
     if (@import("builtin").os.tag != .macos) return null;
-    var code: u8 = undefined;
+    var code: u8 = 0;
     const clang_out = b.runAllowFail(&.{ "xcrun", "--find", "clang" }, &code, .ignore) catch return null;
     const clang = std.mem.trim(u8, clang_out, " \r\n\t");
     if (clang.len == 0) return null;
     const bin = std.fs.path.dirname(clang) orelse return null;
     const usr = std.fs.path.dirname(bin) orelse return null;
     const clang_root = b.pathJoin(&.{ usr, "lib", "clang" });
-    var find_code: u8 = undefined;
+    var find_code: u8 = 0;
     const found = b.runAllowFail(&.{
         "/bin/sh",                                                                                     "-c",
         b.fmt("ls -d {s}/*/lib/darwin/{s} 2>/dev/null | head -1", .{ clang_root, asan_runtime_name }),
@@ -5280,7 +5289,7 @@ const IosStepConfig = struct {
 /// and the caller falls back to its self-documenting error.
 fn detectAppleSdk(b: *std.Build, xcrun_sdk: []const u8) ?[]const u8 {
     if (@import("builtin").os.tag != .macos) return null;
-    var code: u8 = undefined;
+    var code: u8 = 0;
     const stdout = b.runAllowFail(
         &.{ "xcrun", "--sdk", xcrun_sdk, "--show-sdk-path" },
         &code,

@@ -168,6 +168,12 @@ pub const Splitter = struct {
     prev_hist: [hist_len]f32 = @splat(0),
     prev_grid: [grid_side * grid_side]u8 = @splat(0),
     has_prev: bool = false,
+    /// Boundaries settled so far, which is also the index of the shot being
+    /// fed. A boundary cannot be judged until the frame after it arrives, so
+    /// this lags one frame rather than guessing and taking it back.
+    closed: u32 = 0,
+    judged: usize = 0,
+    last_cut_us: i64 = 0,
 
     pub fn init(gpa: std.mem.Allocator) Splitter {
         return .{ .gpa = gpa };
@@ -230,6 +236,7 @@ pub const Splitter = struct {
         self.prev_hist = m.hist;
         self.prev_grid = m.grid;
         self.has_prev = true;
+        self.advanceBoundaries();
     }
 
     /// Whether sample `i` starts a new shot: a jump well above the recent
@@ -264,6 +271,26 @@ pub const Splitter = struct {
     /// Every shot found, written into `out` in time order. Returns how many
     /// there were even when `out` could not hold them all, so a caller sizes a
     /// buffer and asks again.
+    /// Which shot the frames arriving now belong to. Pairs with `shots`: the
+    /// list it writes holds this many closed shots plus the open one.
+    pub fn openShot(self: *const Splitter) u32 {
+        return self.closed;
+    }
+
+    /// Settles every boundary question the newest frame made answerable.
+    fn advanceBoundaries(self: *Splitter) void {
+        const s = self.samples.items;
+        if (s.len == 0) return;
+        if (self.judged == 0 and self.closed == 0) self.last_cut_us = s[0].t_us;
+        while (self.judged + 1 < s.len) {
+            self.judged += 1;
+            if (self.isBoundary(self.judged, self.last_cut_us)) {
+                self.closed += 1;
+                self.last_cut_us = s[self.judged].t_us;
+            }
+        }
+    }
+
     pub fn shots(self: *const Splitter, out: []Shot) usize {
         const s = self.samples.items;
         if (s.len == 0) return 0;
@@ -521,4 +548,32 @@ test "the shot holds the frozen layout the boundary carries" {
     try t.expectEqual(@as(usize, 48), @sizeOf(Shot));
     try t.expectEqual(@as(usize, 24), @offsetOf(Shot, "score"));
     try t.expectEqual(@as(usize, 40), @offsetOf(Shot, "focus_x"));
+}
+
+test "the open shot index keeps step with the shots a split would report" {
+    const gpa = t.allocator;
+    const w = 128;
+    const h = 128;
+    const buf = try gpa.alloc(u8, w * h * 4);
+    defer gpa.free(buf);
+    var sp = Splitter.init(gpa);
+    defer sp.deinit();
+    try t.expectEqual(@as(u32, 0), sp.openShot());
+
+    const colors = [3][3]u8{ .{ 200, 60, 60 }, .{ 60, 200, 60 }, .{ 60, 60, 200 } };
+    var frame: i64 = 0;
+    var out: [8]Shot = undefined;
+    for (colors) |c| {
+        for (0..90) |_| {
+            paint(buf, w, h, c[0], c[1], c[2], 40);
+            try sp.feed(buf, w, h, frame * 33_333);
+            frame += 1;
+            // The walk settles a boundary one frame late, which is the most
+            // the open index may ever trail what a full split would say.
+            const split = sp.shots(&out);
+            try t.expect(sp.openShot() + 1 == split or sp.openShot() + 2 == split);
+        }
+    }
+    try t.expectEqual(@as(usize, 3), sp.shots(&out));
+    try t.expectEqual(@as(u32, 2), sp.openShot());
 }

@@ -24,6 +24,8 @@ const prior_width: f32 = 0.9;
 /// The most section changes a grid reports. A song with more than this many
 /// distinct passages is past what a short montage can follow anyway.
 pub const max_sections = 32;
+/// Bars of accent an analysis keeps.
+pub const max_accent: usize = 128;
 
 /// A regular grid over a track: the tempo, the time of its first beat, and the
 /// bar it falls in. Beats are derived rather than listed, so the grid stays one
@@ -75,6 +77,16 @@ pub const Grid = extern struct {
 pub const Analysis = struct {
     grid: Grid = .{},
     sections: [max_sections]i64 = @splat(0),
+    /// How hard each bar lands, 0 to 1 against the track's loudest bar. The
+    /// curve that finds the sections, kept instead of dropped.
+    accent: [max_accent]f32 = @splat(0),
+    accent_len: u32 = 0,
+    /// Bars a phrase runs for, or zero where the track did not say.
+    phrase_bars: u32 = 0,
+
+    pub fn accentSlice(a: *const Analysis) []const f32 {
+        return a.accent[0..@min(a.accent_len, max_accent)];
+    }
 
     pub fn sectionsSlice(a: *const Analysis) []const i64 {
         return a.sections[0..@min(a.grid.section_count, max_sections)];
@@ -321,7 +333,34 @@ fn estimateDownbeat(env: []const f32, phase: f64, period: f64, beats_per_bar: u3
 
 /// Bars whose loudness jumps from the bar before, which is where a passage
 /// changes. Writes times into `out` and returns how many it found.
-fn findSections(samples: []const f32, frame_count: u32, sample_rate: u32, channels: u32, grid: Grid, out: *[max_sections]i64) u32 {
+/// Scales a bar-energy curve into 0 to 1 against its own loudest bar, so an
+/// accent means the same on a quiet track as on a loud one.
+fn normaliseAccent(accent: []f32) void {
+    var top: f32 = 0;
+    for (accent) |v| top = @max(top, v);
+    if (top <= 0) return;
+    for (accent) |*v| v.* = v.* / top;
+}
+
+/// Bars a phrase runs for, read from the spacing of the passage changes the
+/// analysis found. Zero when there were too few to say, because a guess here
+/// would place cuts confidently in the wrong place.
+fn phraseBars(sections: []const i64, grid: Grid) u32 {
+    if (sections.len < 2) return 0;
+    const bar_us = grid.beat_period_us * @as(i64, grid.beats_per_bar);
+    if (bar_us <= 0) return 0;
+    var shortest: i64 = std.math.maxInt(i64);
+    for (1..sections.len) |i| {
+        const gap = sections[i] - sections[i - 1];
+        if (gap > 0) shortest = @min(shortest, gap);
+    }
+    if (shortest == std.math.maxInt(i64)) return 0;
+    const bars = @divTrunc(shortest, bar_us);
+    if (bars <= 0) return 0;
+    return @intCast(@min(bars, 64));
+}
+
+fn findSections(samples: []const f32, frame_count: u32, sample_rate: u32, channels: u32, grid: Grid, out: *[max_sections]i64, accent: []f32, accent_len: *u32) u32 {
     if (grid.beat_period_us <= 0) return 0;
     const bar_us = grid.beat_period_us * @as(i64, grid.beats_per_bar);
     if (bar_us <= 0) return 0;
@@ -349,6 +388,12 @@ fn findSections(samples: []const f32, frame_count: u32, sample_rate: u32, channe
         }
         const energy = @sqrt(acc / @as(f64, @floatFromInt(b - a)));
         defer prev_energy = energy;
+        // The bar's own loudness, kept rather than dropped: this is the curve
+        // that finds the sections, and a cut placed on a loud bar lands.
+        if (bar < accent.len) {
+            accent[bar] = @floatCast(energy);
+            accent_len.* = @intCast(bar + 1);
+        }
         if (prev_energy < 0 or bar == 0) continue;
         const novelty = @abs(energy - prev_energy) / (energy + prev_energy + 1e-6);
         // A quarter change in loudness, no closer than four bars to the last
@@ -390,7 +435,9 @@ pub fn analyze(gpa: std.mem.Allocator, samples: []const f32, frame_count: u32, s
     result.grid.downbeat_index = estimateDownbeat(env, phase, period, beats_per_bar);
     const span = result.grid.duration_us - result.grid.first_beat_us;
     result.grid.beat_count = if (span > 0) @intCast(@divTrunc(span, result.grid.beat_period_us)) else 0;
-    result.grid.section_count = findSections(samples, frame_count, sample_rate, channels, result.grid, &result.sections);
+    result.grid.section_count = findSections(samples, frame_count, sample_rate, channels, result.grid, &result.sections, &result.accent, &result.accent_len);
+    normaliseAccent(result.accent[0..result.accent_len]);
+    result.phrase_bars = phraseBars(result.sections[0..result.grid.section_count], result.grid);
     return result;
 }
 

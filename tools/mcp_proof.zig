@@ -79,6 +79,8 @@ const requests = [_][]const u8{
     ,
     \\{"jsonrpc":"2.0","id":32,"method":"tools/call","params":{"name":"read_cuts","arguments":{}}}
     ,
+    \\{"jsonrpc":"2.0","id":35,"method":"tools/call","params":{"name":"read_captions","arguments":{}}}
+    ,
     \\{"jsonrpc":"2.0","id":33,"method":"tools/call","params":{"name":"add_clip","arguments":{"path":"third_party/models/does-not-exist.mp4"}}}
     ,
     \\{"jsonrpc":"2.0","id":34,"method":"tools/call","params":{"name":"close_edit","arguments":{}}}
@@ -261,6 +263,12 @@ pub fn main(init: std.process.Init) !u8 {
     check(std.mem.indexOf(u8, text, "cannot read third_party/models/does-not-exist.wav") != null, "add_sound names the file it could not read");
     check(std.mem.indexOf(u8, text, "\\\"cut_count\\\":3") != null, "plan_edit cuts three pictures into three cuts");
     check(std.mem.indexOf(u8, text, "\\\"start_us\\\":") != null, "read_cuts hands the cuts back with their timeline positions");
+    check(std.mem.indexOf(u8, text, "\\\"speed_in\\\":") != null, "read_cuts says the rate at each end of a cut");
+    check(std.mem.indexOf(u8, text, "\\\"via\\\":") != null, "read_cuts hands back the path a reframe walks");
+    check(std.mem.indexOf(u8, text, "\\\"order\\\":") != null, "list_templates says how a template lays its media out");
+    // Nothing was heard against these pictures, so an empty list is the right
+    // answer and a tool that cannot answer at all is the failure.
+    check(std.mem.indexOf(u8, text, "the engine would not read its captions") == null, "read_captions answers on an edit with no words against it");
     check(std.mem.indexOf(u8, text, "cannot open third_party/models/does-not-exist.mp4") != null, "add_clip names the file it could not open");
     check(std.mem.indexOf(u8, text, "edit closed") != null, "close_edit frees the edit");
     // A lens run and driven: activated from its manifest, its info key written,

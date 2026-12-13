@@ -1284,6 +1284,64 @@ object Gosslens {
         binding: ByteBuffer,
     ): Int
 
+    internal external fun nativeAutoCutAttachRecognizer(
+        engine: Long,
+        autocut: Int,
+        model: ByteBuffer,
+        modelLen: Int,
+        dictionary: ByteBuffer,
+        dictionaryLen: Int,
+        binding: ByteBuffer,
+    ): Int
+
+    internal external fun nativeAutoCutAttachTranslator(
+        engine: Long,
+        autocut: Int,
+        model: ByteBuffer,
+        modelLen: Int,
+        tokens: ByteBuffer,
+        tokensLen: Int,
+        binding: ByteBuffer,
+    ): Int
+
+    internal external fun nativeAutoCutClipAudio(
+        engine: Long,
+        autocut: Int,
+        item: Int,
+        samples: ByteBuffer,
+        frameCount: Int,
+        sampleRate: Int,
+        channels: Int,
+    ): Int
+
+    internal external fun nativeAutoCutSetShotHint(
+        engine: Long,
+        autocut: Int,
+        item: Int,
+        hint: ByteBuffer,
+    ): Int
+
+    internal external fun nativeAutoCutRequireCaption(
+        engine: Long,
+        autocut: Int,
+        floor: Float,
+        languages: ByteBuffer?,
+        languagesLen: Int,
+    ): Int
+
+    internal external fun nativeAutoCutAddCaption(
+        engine: Long,
+        autocut: Int,
+        caption: ByteBuffer,
+    ): Int
+
+    internal external fun nativeAutoCutCaptions(
+        engine: Long,
+        autocut: Int,
+        out: ByteBuffer?,
+        capacity: Int,
+    ): Int
+
     internal external fun nativeAutoCutToLens(
         engine: Long,
         autocut: Int,
@@ -1913,6 +1971,17 @@ object Gosslens {
                 "goss_assurance_state" to ASSURANCE_STATE_BYTES,
                 "goss_assurance_result" to ASSURANCE_RESULT_BYTES,
                 "goss_autocut_model" to AUTOCUT_MODEL_BYTES,
+                "goss_edit_template" to EDIT_TEMPLATE_BYTES,
+                "goss_autocut_item" to EDIT_ITEM_BYTES,
+                "goss_autocut_sound" to SOUND_BYTES,
+                "goss_autocut_cut" to CUT_BYTES,
+                "goss_autocut_plan" to PLAN_BYTES,
+                "goss_autocut_shot_hint" to SHOT_HINT_BYTES,
+                "goss_autocut_recognizer" to RECOGNIZER_BYTES,
+                "goss_autocut_translator" to TRANSLATOR_BYTES,
+                "goss_autocut_caption" to CAPTION_BYTES,
+                "goss_autocut_caption_span" to CAPTION_SPAN_BYTES,
+                "goss_shot" to SHOT_BYTES,
             )
         return expected.filter { abiStructBytes(it.key) != it.value }.keys.toList()
     }
@@ -2861,18 +2930,38 @@ object Gosslens {
     const val BEAT_GRID_BYTES = 48
     const val VIBE_BYTES = 16
     const val SHOT_BYTES = 48
-    const val EDIT_TEMPLATE_BYTES = 272
-    const val EDIT_ITEM_BYTES = 56
-    const val SOUND_BYTES = 80
-    const val CUT_BYTES = 88
+    const val EDIT_TEMPLATE_BYTES = 312
+    const val EDIT_ITEM_BYTES = 344
+    const val SOUND_BYTES = 864
+    const val CUT_BYTES = 240
     const val PLAN_BYTES = 48
     const val EDIT_MAX_SECTIONS = 32
+    const val EDIT_MAX_ACCENT = 128
+    const val EDIT_EMBEDDING_LEN = 64
+    const val EDIT_MAX_VIA = 8
+    const val RECOGNIZER_BYTES = 28
+    const val TRANSLATOR_BYTES = 44
+    const val SHOT_HINT_BYTES = 288
+    const val CAPTION_BYTES = 248
+    const val CAPTION_SPAN_BYTES = 248
+    const val CAPTION_MAX_TEXT = 192
+    const val CAPTION_MAX_LANGUAGE = 16
+
+    /** What a shot is, as a frame an editor would name. */
+    const val SHOT_UNKNOWN = 0
+    const val SHOT_WIDE = 1
+    const val SHOT_MEDIUM = 2
+    const val SHOT_CLOSE = 3
+
+    /** How a template orders what it was given. */
+    const val EDIT_ORDER_GIVEN = 0
+    const val EDIT_ORDER_BUILD = 1
 
     /** Passed as the sound index to let the engine choose the track itself. */
     const val AUTOCUT_NO_SOUND = -1
 
     /** The attached-model binding's frozen size, and which hint each slot feeds. */
-    const val AUTOCUT_MODEL_BYTES = 116
+    const val AUTOCUT_MODEL_BYTES = 184
     const val SAFETY_CONFIG_BYTES = 16
     const val SAFETY_MODEL_BYTES = 196
     const val SAFETY_REFERENCE_BYTES = 16
@@ -7248,6 +7337,16 @@ data class GossEditItem(
     val focusX: Float,
     val focusY: Float,
     val look: GossVibe,
+    /** Where the subject sits as x, y, width, height in 0..1. A point cannot
+     * say how much of the frame a subject holds, which is what decides whether
+     * a cut may push in. */
+    val subject: FloatArray,
+    /** SHOT_UNKNOWN, SHOT_WIDE, SHOT_MEDIUM or SHOT_CLOSE. */
+    val shotType: Int,
+    val facePresent: Int,
+    /** What similarity between two shots is measured on; empty when a model
+     * read none, and neighbours are never called alike on nothing. */
+    val embedding: FloatArray,
 )
 
 /** A track as its descriptor rather than its audio: about eighty bytes, so a
@@ -7257,6 +7356,12 @@ data class GossSoundDescriptor(
     val firstSectionUs: Long,
     val look: GossVibe,
     val id: Int,
+    /** Every section change the analysis found, not just the first. */
+    val sectionsUs: LongArray = LongArray(0),
+    /** How many bars a phrase runs, zero when none was detectable. */
+    val phraseBars: Int = 0,
+    /** How hard each bar is struck, 0 to 1 against the loudest. */
+    val accent: FloatArray = FloatArray(0),
 )
 
 /** One cut of the finished edit. fromRect and toRect are the normalized
@@ -7272,6 +7377,32 @@ data class GossCut(
     val speed: Float,
     val fromRect: FloatArray,
     val toRect: FloatArray,
+    /** Rate at the cut's start and end, the host interpolating between them,
+     * so a cut can run into a beat and snap back. */
+    val speedIn: Float = 1f,
+    val speedOut: Float = 1f,
+    /** Bounded stops that pull neighbouring shots toward each other, so a reel
+     * from mixed light reads as one piece. Not a look and not a grade. */
+    val exposure: Float = 0f,
+    val whiteBalance: Float = 0f,
+    /** Gain on this cut's own sound, so speech is not lost under the track. */
+    val gain: Float = 1f,
+    /** Where the frame is read between the two ends, already smoothed. Empty
+     * when the cut walks a straight line. */
+    val viaRect: Array<FloatArray> = emptyArray(),
+)
+
+/** A caption span on the finished reel's clock, naming the cut that carries
+ * it. clipped is set where the cut's end cut the span short, so a host draws a
+ * continuation rather than a sentence that stops mid-word. */
+data class GossCaptionSpan(
+    val cut: Int,
+    val startUs: Long,
+    val endUs: Long,
+    val text: String,
+    val confidence: Float,
+    val language: String,
+    val clipped: Boolean,
 )
 
 /** What the planner decided. */
@@ -7344,21 +7475,55 @@ internal object GossEditLayout {
 
     fun item(buffer: ByteBuffer): GossEditItem {
         buffer.rewind()
+        val sourceStartUs = buffer.long
+        val sourceEndUs = buffer.long
+        val bestUs = buffer.long
+        val kind = buffer.int
+        val score = buffer.float
+        val focusX = buffer.float
+        val focusY = buffer.float
+        val look = vibe(buffer)
+        val subject = FloatArray(4) { buffer.float }
+        val shotType = buffer.int
+        val facePresent = buffer.int
+        val embeddingAll = FloatArray(Gosslens.EDIT_EMBEDDING_LEN) { buffer.float }
+        val used = minOf(buffer.int, Gosslens.EDIT_EMBEDDING_LEN)
         return GossEditItem(
-            sourceStartUs = buffer.long,
-            sourceEndUs = buffer.long,
-            bestUs = buffer.long,
-            kind = buffer.int,
-            score = buffer.float,
-            focusX = buffer.float,
-            focusY = buffer.float,
-            look = vibe(buffer),
+            sourceStartUs = sourceStartUs,
+            sourceEndUs = sourceEndUs,
+            bestUs = bestUs,
+            kind = kind,
+            score = score,
+            focusX = focusX,
+            focusY = focusY,
+            look = look,
+            subject = subject,
+            shotType = shotType,
+            facePresent = facePresent,
+            embedding = embeddingAll.copyOf(maxOf(used, 0)),
         )
     }
 
     fun sound(buffer: ByteBuffer): GossSoundDescriptor {
         val grid = beatGrid(buffer)
-        return GossSoundDescriptor(grid, buffer.long, vibe(buffer), buffer.int)
+        val firstSectionUs = buffer.long
+        val look = vibe(buffer)
+        val id = buffer.int
+        buffer.int
+        val sectionsAll = LongArray(Gosslens.EDIT_MAX_SECTIONS) { buffer.long }
+        val sectionLen = minOf(buffer.int, Gosslens.EDIT_MAX_SECTIONS)
+        val phraseBars = buffer.int
+        val accentAll = FloatArray(Gosslens.EDIT_MAX_ACCENT) { buffer.float }
+        val accentLen = minOf(buffer.int, Gosslens.EDIT_MAX_ACCENT)
+        return GossSoundDescriptor(
+            grid = grid,
+            firstSectionUs = firstSectionUs,
+            look = look,
+            id = id,
+            sectionsUs = sectionsAll.copyOf(maxOf(sectionLen, 0)),
+            phraseBars = phraseBars,
+            accent = accentAll.copyOf(maxOf(accentLen, 0)),
+        )
     }
 
     fun writeSound(
@@ -7382,6 +7547,16 @@ internal object GossEditLayout {
         buffer.putFloat(sound.look.warmth)
         buffer.putInt(sound.id)
         buffer.putInt(0)
+        for (i in 0 until Gosslens.EDIT_MAX_SECTIONS) {
+            buffer.putLong(if (i < sound.sectionsUs.size) sound.sectionsUs[i] else 0L)
+        }
+        buffer.putInt(minOf(sound.sectionsUs.size, Gosslens.EDIT_MAX_SECTIONS))
+        buffer.putInt(sound.phraseBars)
+        for (i in 0 until Gosslens.EDIT_MAX_ACCENT) {
+            buffer.putFloat(if (i < sound.accent.size) sound.accent[i] else 0f)
+        }
+        buffer.putInt(minOf(sound.accent.size, Gosslens.EDIT_MAX_ACCENT))
+        buffer.putInt(0)
         buffer.rewind()
     }
 
@@ -7398,7 +7573,53 @@ internal object GossEditLayout {
         buffer.int
         val from = FloatArray(4) { buffer.float }
         val to = FloatArray(4) { buffer.float }
-        return GossCut(sourceIn, sourceOut, start, end, transitionUs, item, transition, speed, from, to)
+        val speedIn = buffer.float
+        val speedOut = buffer.float
+        val exposure = buffer.float
+        val whiteBalance = buffer.float
+        val gain = buffer.float
+        val viaAll = Array(Gosslens.EDIT_MAX_VIA) { FloatArray(4) { buffer.float } }
+        val viaCount = minOf(buffer.int, Gosslens.EDIT_MAX_VIA)
+        return GossCut(
+            sourceIn,
+            sourceOut,
+            start,
+            end,
+            transitionUs,
+            item,
+            transition,
+            speed,
+            from,
+            to,
+            speedIn,
+            speedOut,
+            exposure,
+            whiteBalance,
+            gain,
+            viaAll.copyOfRange(0, maxOf(viaCount, 0)),
+        )
+    }
+
+    fun captionSpan(buffer: ByteBuffer): GossCaptionSpan {
+        val cut = buffer.int
+        buffer.int
+        val startUs = buffer.long
+        val endUs = buffer.long
+        val said = ByteArray(Gosslens.CAPTION_MAX_TEXT) { buffer.get() }
+        val saidLen = minOf(buffer.int, Gosslens.CAPTION_MAX_TEXT)
+        val confidence = buffer.float
+        val tag = ByteArray(Gosslens.CAPTION_MAX_LANGUAGE) { buffer.get() }
+        val tagLen = minOf(buffer.int, Gosslens.CAPTION_MAX_LANGUAGE)
+        val clipped = buffer.int
+        return GossCaptionSpan(
+            cut = cut,
+            startUs = startUs,
+            endUs = endUs,
+            text = String(said, 0, maxOf(saidLen, 0), Charsets.UTF_8),
+            confidence = confidence,
+            language = String(tag, 0, maxOf(tagLen, 0), Charsets.UTF_8),
+            clipped = clipped != 0,
+        )
     }
 
     fun plan(buffer: ByteBuffer): GossPlan {
@@ -7613,6 +7834,16 @@ class GossAutoCut internal constructor(
         threads: Int = 1,
         inputMean: FloatArray = floatArrayOf(0f, 0f, 0f),
         inputStd: FloatArray = floatArrayOf(1f, 1f, 1f),
+        subjectTensor: IntArray = IntArray(0),
+        subjectIndex: IntArray = IntArray(0),
+        shotTypeTensor: Int = -1,
+        shotTypeIndex: Int = 0,
+        faceTensor: Int = -1,
+        faceIndex: Int = 0,
+        faceLogit: Int = 0,
+        embeddingTensor: Int = -1,
+        embeddingIndex: Int = 0,
+        embeddingCount: Int = 0,
     ): Boolean {
         val binding = ByteBuffer.allocateDirect(Gosslens.AUTOCUT_MODEL_BYTES).order(ByteOrder.nativeOrder())
         for (i in 0 until Gosslens.AUTOCUT_HINT_COUNT) binding.putInt(tensor.getOrElse(i) { -1 })
@@ -7622,8 +7853,186 @@ class GossAutoCut internal constructor(
         binding.putInt(threads)
         for (i in 0 until 3) binding.putFloat(inputMean.getOrElse(i) { 0f })
         for (i in 0 until 3) binding.putFloat(inputStd.getOrElse(i) { 1f })
+        // A slot left at zero would name tensor zero, so what a model does not
+        // emit is written as -1 rather than left to the buffer.
+        for (i in 0 until 4) binding.putInt(subjectTensor.getOrElse(i) { -1 })
+        for (i in 0 until 4) binding.putInt(subjectIndex.getOrElse(i) { 0 })
+        binding.putInt(shotTypeTensor)
+        binding.putInt(shotTypeIndex)
+        binding.putInt(faceTensor)
+        binding.putInt(faceIndex)
+        binding.putInt(faceLogit)
+        binding.putInt(embeddingTensor)
+        binding.putInt(embeddingIndex)
+        binding.putInt(embeddingCount)
+        binding.putInt(0)
         binding.rewind()
         return Gosslens.nativeAutoCutAttachModel(engine.handle, handle, model, modelLen, binding) == 0
+    }
+
+    /** Gives one item the richer read a learned pass would otherwise fill: the
+     * subject box, the shot type, whether a face is in frame, and the
+     * embedding similarity between shots is measured on. */
+    fun setShotHint(
+        item: Int,
+        subject: FloatArray,
+        shotType: Int = Gosslens.SHOT_UNKNOWN,
+        facePresent: Boolean = false,
+        embedding: FloatArray = FloatArray(0),
+    ): Boolean {
+        val hint = ByteBuffer.allocateDirect(Gosslens.SHOT_HINT_BYTES).order(ByteOrder.nativeOrder())
+        for (i in 0 until 4) hint.putFloat(subject.getOrElse(i) { if (i < 2) 0f else 1f })
+        hint.putInt(shotType)
+        hint.putInt(if (facePresent) 1 else 0)
+        val used = minOf(embedding.size, Gosslens.EDIT_EMBEDDING_LEN)
+        for (i in 0 until Gosslens.EDIT_EMBEDDING_LEN) hint.putFloat(embedding.getOrElse(i) { 0f })
+        hint.putInt(used)
+        hint.putInt(0)
+        hint.rewind()
+        return Gosslens.nativeAutoCutSetShotHint(engine.handle, handle, item, hint) == 0
+    }
+
+    /** Attaches a recogniser that hears a clip's own sound, with the dictionary
+     * its classes name, one token a line and the blank left out. What it says
+     * is decoded and placed as caption spans; a host that already has a
+     * recogniser calls addCaption instead. */
+    fun attachRecognizer(
+        model: ByteBuffer,
+        modelLen: Int,
+        dictionary: String,
+        logitsTensor: Int,
+        classCount: Int,
+        timeSteps: Int,
+        sampleRate: Int = 16000,
+        windowSamples: Int = 16000,
+        hopSamples: Int = 8000,
+    ): Boolean {
+        val tokens = dictionary.toByteArray(Charsets.UTF_8)
+        val dict = ByteBuffer.allocateDirect(maxOf(tokens.size, 1)).order(ByteOrder.nativeOrder())
+        dict.put(tokens)
+        dict.rewind()
+        val binding = ByteBuffer.allocateDirect(Gosslens.RECOGNIZER_BYTES).order(ByteOrder.nativeOrder())
+        binding.putInt(logitsTensor)
+        binding.putInt(classCount)
+        binding.putInt(timeSteps)
+        binding.putInt(sampleRate)
+        binding.putInt(windowSamples)
+        binding.putInt(hopSamples)
+        binding.putInt(0)
+        binding.rewind()
+        return Gosslens.nativeAutoCutAttachRecognizer(engine.handle, handle, model, modelLen, dict, tokens.size, binding) == 0
+    }
+
+    /** Attaches a translator over the recogniser already attached: a decoder
+     * model and the tokens it emits, one a line. Each window the recogniser
+     * hears is then written in the translator's language, and the two
+     * confidences compound. */
+    fun attachTranslator(
+        model: ByteBuffer,
+        modelLen: Int,
+        tokens: String,
+        memoryTensor: Int,
+        language: String,
+        confidence: Float = 1f,
+        bos: Int = 0,
+        eos: Int = 0,
+        maxTokens: Int = 64,
+    ): Boolean {
+        val vocab = tokens.toByteArray(Charsets.UTF_8)
+        val toks = ByteBuffer.allocateDirect(maxOf(vocab.size, 1)).order(ByteOrder.nativeOrder())
+        toks.put(vocab)
+        toks.rewind()
+        val tag = language.toByteArray(Charsets.UTF_8)
+        val tagLen = minOf(tag.size, Gosslens.CAPTION_MAX_LANGUAGE)
+        val binding = ByteBuffer.allocateDirect(Gosslens.TRANSLATOR_BYTES).order(ByteOrder.nativeOrder())
+        binding.putInt(memoryTensor)
+        binding.putInt(bos)
+        binding.putInt(eos)
+        binding.putInt(maxTokens)
+        binding.putFloat(confidence)
+        for (i in 0 until Gosslens.CAPTION_MAX_LANGUAGE) binding.put(if (i < tagLen) tag[i] else 0)
+        binding.putInt(tagLen)
+        binding.putInt(0)
+        binding.rewind()
+        return Gosslens.nativeAutoCutAttachTranslator(engine.handle, handle, model, modelLen, toks, vocab.size, binding) == 0
+    }
+
+    /** Feeds one item's own sound, in whatever pieces a host has it. */
+    fun clipAudio(
+        item: Int,
+        samples: FloatArray,
+        sampleRate: Int,
+        channels: Int,
+    ): Boolean {
+        val buffer = ByteBuffer.allocateDirect(samples.size * 4).order(ByteOrder.nativeOrder())
+        buffer.asFloatBuffer().put(samples)
+        buffer.rewind()
+        val frames = samples.size / maxOf(channels, 1)
+        return Gosslens.nativeAutoCutClipAudio(engine.handle, handle, item, buffer, frames, sampleRate, channels) == 0
+    }
+
+    /** Declares what a caption must clear before it is drawn: the recogniser's
+     * own confidence compounded with a translator's, and the languages this
+     * deployment has measured itself against. An empty list takes any tag,
+     * which is honest and is not the same as having measured one. */
+    fun requireCaption(
+        floor: Float,
+        languages: List<String> = emptyList(),
+    ): Boolean {
+        if (languages.isEmpty()) {
+            return Gosslens.nativeAutoCutRequireCaption(engine.handle, handle, floor, null, 0) == 0
+        }
+        val bytes = languages.joinToString(",").toByteArray(Charsets.UTF_8)
+        val buffer = ByteBuffer.allocateDirect(bytes.size).order(ByteOrder.nativeOrder())
+        buffer.put(bytes)
+        buffer.rewind()
+        return Gosslens.nativeAutoCutRequireCaption(engine.handle, handle, floor, buffer, bytes.size) == 0
+    }
+
+    /** Adds what a recogniser heard against one item, on that item's own clock.
+     * A translation confidence above zero says the text is a translator's, and
+     * the two compound. */
+    fun addCaption(
+        item: Int,
+        startUs: Long,
+        endUs: Long,
+        text: String,
+        confidence: Float,
+        language: String = "",
+        translation: Float = 0f,
+    ): Boolean {
+        val said = text.toByteArray(Charsets.UTF_8)
+        val saidLen = minOf(said.size, Gosslens.CAPTION_MAX_TEXT)
+        val tag = language.toByteArray(Charsets.UTF_8)
+        val tagLen = minOf(tag.size, Gosslens.CAPTION_MAX_LANGUAGE)
+        val buffer = ByteBuffer.allocateDirect(Gosslens.CAPTION_BYTES).order(ByteOrder.nativeOrder())
+        buffer.putInt(item)
+        buffer.putInt(0)
+        buffer.putLong(startUs)
+        buffer.putLong(endUs)
+        for (i in 0 until Gosslens.CAPTION_MAX_TEXT) buffer.put(if (i < saidLen) said[i] else 0)
+        buffer.putInt(saidLen)
+        buffer.putFloat(confidence)
+        for (i in 0 until Gosslens.CAPTION_MAX_LANGUAGE) buffer.put(if (i < tagLen) tag[i] else 0)
+        buffer.putInt(tagLen)
+        buffer.putFloat(translation)
+        buffer.rewind()
+        return Gosslens.nativeAutoCutAddCaption(engine.handle, handle, buffer) == 0
+    }
+
+    /** The caption spans the plan placed, each on the reel's own clock and
+     * naming the cut it belongs to. */
+    fun captions(): List<GossCaptionSpan> {
+        val count = Gosslens.nativeAutoCutCaptions(engine.handle, handle, null, 0)
+        if (count <= 0) return emptyList()
+        val buffer =
+            ByteBuffer
+                .allocateDirect(Gosslens.CAPTION_SPAN_BYTES * count)
+                .order(ByteOrder.nativeOrder())
+        val written = Gosslens.nativeAutoCutCaptions(engine.handle, handle, buffer, count)
+        if (written <= 0) return emptyList()
+        buffer.rewind()
+        return (0 until minOf(written, count)).map { GossEditLayout.captionSpan(buffer) }
     }
 
     /** The plan last built, written as a lens the engine draws itself: one

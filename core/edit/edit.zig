@@ -9,6 +9,8 @@ pub const vibe = @import("vibe.zig");
 pub const template = @import("template.zig");
 pub const plan = @import("plan.zig");
 pub const glf = @import("glf.zig");
+pub const caption = @import("caption.zig");
+pub const listen = @import("listen.zig");
 
 pub const Grid = beat.Grid;
 pub const Shot = shot.Shot;
@@ -22,12 +24,16 @@ pub const ItemKind = plan.ItemKind;
 pub const Sound = plan.Sound;
 pub const Cut = plan.Cut;
 pub const Plan = plan.Plan;
+pub const Heard = caption.Heard;
+pub const Span = caption.Span;
 
 test {
     _ = beat;
     _ = shot;
     _ = vibe;
     _ = template;
+    _ = caption;
+    _ = listen;
     _ = plan;
     _ = glf;
 }

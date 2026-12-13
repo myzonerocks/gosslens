@@ -199,6 +199,26 @@ pub const AutoCutModel = extern struct {
     threads: i32 = 1,
     input_mean: [3]f32 = @splat(0),
     input_std: [3]f32 = @splat(1),
+    /// Where the richer reads live, each -1 when the model does not emit it.
+    /// A subject box says how much of the frame a subject holds, which a point
+    /// cannot, and that is what decides whether a cut may push in.
+    subject_tensor: [4]i32 = @splat(-1),
+    subject_index: [4]i32 = @splat(0),
+    /// Three class scores read from this index on, taken as wide, medium and
+    /// close. The largest wins; nothing is read when they are not finite.
+    shot_type_tensor: i32 = -1,
+    shot_type_index: i32 = 0,
+    /// Whether a face is in the frame. Nonzero `face_logit` puts the value
+    /// through a logistic curve first, as the hint slots do.
+    face_tensor: i32 = -1,
+    face_index: i32 = 0,
+    face_logit: i32 = 0,
+    /// A small embedding, read from this index on, that similarity between
+    /// two shots is measured on.
+    embedding_tensor: i32 = -1,
+    embedding_index: i32 = 0,
+    embedding_count: u32 = 0,
+    reserved: u32 = 0,
 };
 
 /// How an age-assurance run is configured. Thresholds are ages in years and
@@ -497,7 +517,7 @@ pub const SiteChange = extern struct {
     worst_h: f32 = 0,
 };
 
-pub const abi_surface_types = .{ FrameDesc, Landmarks, EngineConfig, SessionConfig, RendererDesc, FramePlanes, FaceResult, HandResult, PoseResult, PetResult, PetFaceResult, ObjectResult, LensSignals, CameraControls, RecordingPolicy, CaptureUiIntent, CaptionSegment, CaptureGuidance, NodeReport, EngineReport, SessionReport, AnnotationDesc, CaptureConfig, ClipInfo, EgressConfig, EgressDecision, Event, Footprint, MediaCapabilities, Occupant, Placement, RecordingConfig, RecordingReport, ScreenSurface, SharedLandmark, TextEntry, WorldAnchor, WorldLight, WorldPlane, WorldState, TrackingFilter, BeatGrid, Vibe, EditShot, EditTemplate, AutoCutItem, AutoCutSound, AutoCutCut, AutoCutPlan, AutoCutModel, SafetyConfig, SafetyModel, SafetyAudioModel, SafetyActivityModel, SafetyAudioMapping, SafetyReference, SafetyRedaction, SafetyObservation, SafetyVerdict, AssuranceConfig, AssuranceModel, AssuranceState, AssuranceResult, MonoMapping, MonoReading, SitePlace, SiteChange };
+pub const abi_surface_types = .{ FrameDesc, Landmarks, EngineConfig, SessionConfig, RendererDesc, FramePlanes, FaceResult, HandResult, PoseResult, PetResult, PetFaceResult, ObjectResult, LensSignals, CameraControls, RecordingPolicy, CaptureUiIntent, CaptionSegment, CaptureGuidance, NodeReport, EngineReport, SessionReport, AnnotationDesc, CaptureConfig, ClipInfo, EgressConfig, EgressDecision, Event, Footprint, MediaCapabilities, Occupant, Placement, RecordingConfig, RecordingReport, ScreenSurface, SharedLandmark, TextEntry, WorldAnchor, WorldLight, WorldPlane, WorldState, TrackingFilter, BeatGrid, Vibe, EditShot, EditTemplate, AutoCutItem, AutoCutSound, AutoCutCut, AutoCutPlan, AutoCutModel, SafetyConfig, SafetyModel, SafetyAudioModel, SafetyActivityModel, SafetyAudioMapping, SafetyReference, SafetyRedaction, SafetyObservation, SafetyVerdict, AssuranceConfig, AssuranceModel, AssuranceState, AssuranceResult, MonoMapping, MonoReading, SitePlace, SiteChange, AutoCutShotHint, AutoCutCaption, AutoCutCaptionSpan, AutoCutRecognizer, AutoCutTranslator };
 
 /// What each surface struct is called in the frozen header. An SDK compiles
 /// against that spelling, so the runtime layout op and the baseline dump read
@@ -528,6 +548,9 @@ pub const abi_surface_type_names = [abi_surface_types.len][]const u8{
     "goss_assurance_model", "goss_assurance_state",    "goss_assurance_result",
     "goss_mono_mapping",    "goss_mono_reading",
     "goss_site_place",      "goss_site_change",
+    "goss_autocut_shot_hint",
+    "goss_autocut_caption", "goss_autocut_caption_span",
+    "goss_autocut_recognizer", "goss_autocut_translator",
 };
 
 pub const abi_functions = [_][]const u8{
@@ -804,6 +827,13 @@ pub const abi_functions = [_][]const u8{
     "goss_status goss_engine_autocut_plan(goss_engine *engine, uint32_t autocut, const uint8_t *template_id, size_t template_id_len, uint32_t sound_index, uint32_t seed, goss_autocut_plan *out_plan)",
     "goss_status goss_engine_autocut_cut_at(goss_engine *engine, uint32_t autocut, uint32_t index, goss_autocut_cut *out_cut)",
     "goss_status goss_engine_autocut_attach_model(goss_engine *engine, uint32_t autocut, const uint8_t *model_bytes, size_t model_len, const goss_autocut_model *binding)",
+    "goss_status goss_engine_autocut_attach_recognizer(goss_engine *engine, uint32_t autocut, const uint8_t *model_bytes, size_t model_len, const uint8_t *dictionary, size_t dictionary_len, const goss_autocut_recognizer *binding)",
+    "goss_status goss_engine_autocut_attach_translator(goss_engine *engine, uint32_t autocut, const uint8_t *model_bytes, size_t model_len, const uint8_t *tokens, size_t tokens_len, const goss_autocut_translator *binding)",
+    "goss_status goss_engine_autocut_clip_audio(goss_engine *engine, uint32_t autocut, uint32_t item, const float *samples, uint32_t frame_count, uint32_t sample_rate, uint32_t channels)",
+    "goss_status goss_engine_autocut_set_shot_hint(goss_engine *engine, uint32_t autocut, uint32_t item, const goss_autocut_shot_hint *hint)",
+    "goss_status goss_engine_autocut_require_caption(goss_engine *engine, uint32_t autocut, float floor, const uint8_t *languages, size_t languages_len)",
+    "goss_status goss_engine_autocut_add_caption(goss_engine *engine, uint32_t autocut, const goss_autocut_caption *caption)",
+    "goss_status goss_engine_autocut_captions(goss_engine *engine, uint32_t autocut, goss_autocut_caption_span *out_spans, uint32_t capacity, uint32_t *out_count)",
     "goss_status goss_engine_autocut_to_lens(goss_engine *engine, uint32_t autocut, const uint8_t *source_prefix, size_t prefix_len, uint8_t *out, size_t capacity, size_t *out_len)",
     "goss_status goss_session_assurance_begin(goss_session *session, const goss_assurance_config *config)",
     "goss_status goss_session_assurance_attach_model(goss_session *session, uint32_t kind, const uint8_t *model_bytes, size_t model_len, const goss_assurance_model *binding)",
@@ -1274,12 +1304,44 @@ pub const Engine = struct {
 /// caller is not making a montage.
 const autocut_max_items = 256;
 const autocut_max_sounds = 512;
+const autocut_max_captions = 1024;
+
+/// Frames one feed of a clip's own sound may carry, which bounds the resample
+/// before any cast and keeps a 32-bit size from wrapping on the web target.
+const autocut_max_audio_frames: u32 = 1 << 24;
 const autocut_max_clip_frames = 36_000;
 const autocut_max_shots = 128;
+
+/// Candidates one item may spread into. A clip is usually one or two moments
+/// worth cutting to, and the cap is what keeps a long clip from crowding out
+/// every other item a host added.
+const autocut_candidates_per_item: usize = 4;
 
 /// One automatic edit: the media a host picked, the tracks it offered, and the
 /// plan the last call built. The measurements are kept, so asking for another
 /// template re-plans without touching a pixel again.
+/// What a learned pass read from one shot. A clip's shots each get their own,
+/// because a sixty second clip is not one moment and a single read of it
+/// describes whichever frame happened to be sharpest.
+const ShotRead = struct {
+    shot: u32 = 0,
+    best_sharp: f32 = -1,
+    runs: u8 = 0,
+    has_score: bool = false,
+    has_focus: bool = false,
+    has_look: bool = false,
+    has_subject: bool = false,
+    score: f32 = 0,
+    focus_x: f32 = 0.5,
+    focus_y: f32 = 0.5,
+    look: edit.vibe.Vibe = .{},
+    subject: [4]f32 = .{ 0, 0, 1, 1 },
+    shot_type: u32 = 0,
+    face_present: u32 = 0,
+    embedding: [edit.plan.embedding_len]f32 = @splat(0),
+    embedding_len: u32 = 0,
+};
+
 const AutoCut = struct {
     gpa: std.mem.Allocator,
     items: std.ArrayList(edit.plan.Item) = .empty,
@@ -1303,6 +1365,43 @@ const AutoCut = struct {
     /// has run on it, so a long clip cannot run the model on every frame.
     best_sharp: std.ArrayList(f32) = .empty,
     model_runs: std.ArrayList(u8) = .empty,
+    /// Per clip item, one read per shot the model has seen. Grown as shots
+    /// arrive rather than sized for the worst clip anybody could add.
+    reads: std.ArrayList(std.ArrayList(ShotRead)) = .empty,
+    /// What a recogniser heard, against the items a host added, and where the
+    /// plan put each of those on the reel's own clock.
+    heard: std.ArrayList(edit.caption.Heard) = .empty,
+    caption_spans: [edit.caption.max_spans]edit.caption.Span = @splat(.{}),
+    caption_count: u32 = 0,
+    caption_floor: f32 = 0.6,
+    caption_languages: [max_declared_languages][edit.caption.max_language]u8 = @splat(@splat(0)),
+    caption_language_lengths: [max_declared_languages]u8 = @splat(0),
+    caption_language_count: u32 = 0,
+    /// A recogniser a host attached, the dictionary its classes name, and one
+    /// windower per item, so a clip's audio arrives in whatever pieces a host
+    /// has and still reaches the model in the window it asked for.
+    recognizer: ?*ml_infer.AudioInfer = null,
+    recognizer_binding: edit.listen.Binding = .{},
+    dictionary_text: []u8 = &.{},
+    dictionary: []const []const u8 = &.{},
+    windowers: std.ArrayList(edit.listen.Windower) = .empty,
+    /// Grown once to the largest feed and reused, because a buffer allocated
+    /// and freed on every call is churn a budget gate counts even when the
+    /// footprint never moves.
+    audio_scratch: std.ArrayList(f32) = .empty,
+    /// The planning candidates and the item each came from, grown once and
+    /// reused. A clip of many shots makes this far too large to stand on the
+    /// stack of whatever thread a host plans from.
+    candidates: std.ArrayList(edit.plan.Item) = .empty,
+    came_from: std.ArrayList(u32) = .empty,
+    /// A translator a host attached: the decoder, the tokens it emits, and the
+    /// language and confidence it claims. A translation compounds with what the
+    /// recogniser heard, so two nine-tenths steps make an eight-tenths sentence.
+    translator: ?*ml_infer.GenericModel = null,
+    translator_binding: AutoCutTranslator = .{},
+    token_text: []u8 = &.{},
+    tokens: [][]u8 = &.{},
+    onehot_scratch: []f32 = &.{},
 
     fn destroy(ac: *AutoCut) void {
         const gpa = ac.gpa;
@@ -1316,6 +1415,21 @@ const AutoCut = struct {
         if (ac.model_bytes.len > 0) gpa.free(ac.model_bytes);
         ac.best_sharp.deinit(gpa);
         ac.model_runs.deinit(gpa);
+        for (ac.reads.items) |*list| list.deinit(gpa);
+        ac.reads.deinit(gpa);
+        ac.heard.deinit(gpa);
+        if (ac.recognizer) |r| ml_infer.audioDestroy(r);
+        if (ac.dictionary_text.len > 0) gpa.free(ac.dictionary_text);
+        if (ac.dictionary.len > 0) gpa.free(ac.dictionary);
+        for (ac.windowers.items) |*w| w.deinit(gpa);
+        ac.windowers.deinit(gpa);
+        ac.audio_scratch.deinit(gpa);
+        ac.candidates.deinit(gpa);
+        ac.came_from.deinit(gpa);
+        if (ac.translator) |d| ml_infer.genericDestroy(d);
+        if (ac.token_text.len > 0) gpa.free(ac.token_text);
+        if (ac.tokens.len > 0) gpa.free(ac.tokens);
+        if (ac.onehot_scratch.len > 0) gpa.free(ac.onehot_scratch);
         ac.items.deinit(gpa);
         ac.clips.deinit(gpa);
         ac.hinted_score.deinit(gpa);
@@ -17063,24 +17177,30 @@ fn autocutGrowFlags(ac: *AutoCut) !void {
     while (ac.hinted_focus.items.len < ac.items.items.len) try ac.hinted_focus.append(ac.gpa, false);
     while (ac.best_sharp.items.len < ac.items.items.len) try ac.best_sharp.append(ac.gpa, -1);
     while (ac.model_runs.items.len < ac.items.items.len) try ac.model_runs.append(ac.gpa, 0);
+    while (ac.reads.items.len < ac.items.items.len) try ac.reads.append(ac.gpa, .empty);
+    while (ac.windowers.items.len < ac.items.items.len) try ac.windowers.append(ac.gpa, .{});
 }
 
 /// How many times an attached model may run on one clip item. Sharpness
 /// climbs then settles, so a handful of runs reaches the best frame.
-const autocut_model_runs_per_item = 8;
+/// Runs allowed on one shot. Sharpness climbs then settles inside a shot the
+/// same way it does across a clip, so a handful is all it takes.
+const autocut_model_runs_per_shot = 3;
 
 /// Runs an attached model over one item's frame and writes whatever the
 /// binding names into that item's hints. Silent when no model is attached,
 /// so every caller can ask unconditionally.
-fn autocutApplyModel(ac: *AutoCut, item: usize, rgba: []const u8, width: u32, height: u32) void {
-    const core = ac.model orelse return;
-    if (item >= ac.items.items.len) return;
+/// Runs the attached model on one frame and gathers everything the binding
+/// names. Nothing is written anywhere from here: a still and a shot want the
+/// same read put in different places.
+fn autocutReadModel(ac: *AutoCut, rgba: []const u8, width: u32, height: u32) ?ShotRead {
+    const core = ac.model orelse return null;
     const frame: ml_infer.Frame = .{ .pixels = .{ .rgba8 = rgba }, .width = width, .height = height };
-    if (!core.compute(frame)) return;
+    if (!core.compute(frame)) return null;
     // compute runs the model; publish is what copies its outputs into the
     // buffers a reader sees, and without it every read is zero.
     core.publish();
-    const it = &ac.items.items[item];
+    var read: ShotRead = .{};
     for (0..autocut_hint_count) |h| {
         const tensor = ac.binding.tensor[h];
         if (tensor < 0) continue;
@@ -17091,24 +17211,181 @@ fn autocutApplyModel(ac: *AutoCut, item: usize, rgba: []const u8, width: u32, he
         const v = std.math.clamp(mapped, 0, 1);
         switch (h) {
             0 => {
-                it.score = v;
-                if (item < ac.hinted_score.items.len) ac.hinted_score.items[item] = true;
+                read.score = v;
+                read.has_score = true;
             },
             1 => {
-                it.focus_x = v;
-                if (item < ac.hinted_focus.items.len) ac.hinted_focus.items[item] = true;
+                read.focus_x = v;
+                read.has_focus = true;
             },
             2 => {
-                it.focus_y = v;
-                if (item < ac.hinted_focus.items.len) ac.hinted_focus.items[item] = true;
+                read.focus_y = v;
+                read.has_focus = true;
             },
-            3 => it.look.energy = v,
-            4 => it.look.pace = v,
-            5 => it.look.brightness = v,
-            6 => it.look.warmth = v,
+            3 => {
+                read.look.energy = v;
+                read.has_look = true;
+            },
+            4 => {
+                read.look.pace = v;
+                read.has_look = true;
+            },
+            5 => {
+                read.look.brightness = v;
+                read.has_look = true;
+            },
+            6 => {
+                read.look.warmth = v;
+                read.has_look = true;
+            },
             else => {},
         }
     }
+
+    var box: [4]f32 = .{ 0, 0, 1, 1 };
+    var box_read = true;
+    for (0..4) |c| {
+        const tensor = ac.binding.subject_tensor[c];
+        if (tensor < 0) {
+            box_read = false;
+            break;
+        }
+        const raw = core.readOutput(@intCast(tensor), @intCast(@max(ac.binding.subject_index[c], 0)));
+        if (!std.math.isFinite(raw)) {
+            box_read = false;
+            break;
+        }
+        box[c] = std.math.clamp(raw, 0, 1);
+    }
+    // A box with no width or height says nothing about how much of the frame a
+    // subject holds, so it is no box at all.
+    if (box_read and box[2] > 0 and box[3] > 0) {
+        box[0] = @min(box[0], 1.0 - box[2]);
+        box[1] = @min(box[1], 1.0 - box[3]);
+        read.subject = box;
+        read.has_subject = true;
+    }
+
+    if (ac.binding.shot_type_tensor >= 0) {
+        const at: u32 = @intCast(@max(ac.binding.shot_type_index, 0));
+        var best: usize = 0;
+        var best_v: f32 = -std.math.inf(f32);
+        var seen = true;
+        for (0..3) |c| {
+            const raw = core.readOutput(@intCast(ac.binding.shot_type_tensor), at + @as(u32, @intCast(c)));
+            if (!std.math.isFinite(raw)) {
+                seen = false;
+                break;
+            }
+            if (raw > best_v) {
+                best_v = raw;
+                best = c;
+            }
+        }
+        // The classes are wide, medium and close, and unknown stays zero.
+        if (seen) read.shot_type = @intCast(best + 1);
+    }
+
+    if (ac.binding.face_tensor >= 0) {
+        const raw = core.readOutput(@intCast(ac.binding.face_tensor), @intCast(@max(ac.binding.face_index, 0)));
+        if (std.math.isFinite(raw)) {
+            const v = if (ac.binding.face_logit != 0) 1.0 / (1.0 + @exp(-raw)) else raw;
+            if (std.math.isFinite(v) and v >= 0.5) read.face_present = 1;
+        }
+    }
+
+    if (ac.binding.embedding_tensor >= 0 and ac.binding.embedding_count > 0) {
+        const want = @min(ac.binding.embedding_count, edit.plan.embedding_len);
+        const at: u32 = @intCast(@max(ac.binding.embedding_index, 0));
+        var n: u32 = 0;
+        while (n < want) : (n += 1) {
+            const raw = core.readOutput(@intCast(ac.binding.embedding_tensor), at + n);
+            if (!std.math.isFinite(raw)) break;
+            read.embedding[n] = raw;
+        }
+        read.embedding_len = n;
+    }
+    return read;
+}
+
+/// Writes a read onto a still, which is one moment and has no shots.
+fn autocutApplyModel(ac: *AutoCut, item: usize, rgba: []const u8, width: u32, height: u32) void {
+    if (item >= ac.items.items.len) return;
+    const read = autocutReadModel(ac, rgba, width, height) orelse return;
+    const it = &ac.items.items[item];
+    if (read.has_score) {
+        it.score = read.score;
+        if (item < ac.hinted_score.items.len) ac.hinted_score.items[item] = true;
+    }
+    if (read.has_focus) {
+        it.focus_x = read.focus_x;
+        it.focus_y = read.focus_y;
+        if (item < ac.hinted_focus.items.len) ac.hinted_focus.items[item] = true;
+    }
+    if (read.has_look) it.look = read.look;
+    if (read.has_subject) it.subject = read.subject;
+    it.shot_type = read.shot_type;
+    it.face_present = read.face_present;
+    it.embedding = read.embedding;
+    it.embedding_len_used = read.embedding_len;
+}
+
+/// Keeps one read per shot of a clip, replacing a shot's read when a sharper
+/// frame of that same shot arrives. A shot gets its own budget, so a clip of
+/// twenty shots is read twenty times rather than once.
+fn autocutApplyShot(ac: *AutoCut, item: usize, shot: u32, sharp: f32, rgba: []const u8, width: u32, height: u32) void {
+    if (ac.model == null) return;
+    if (item >= ac.reads.items.len) return;
+    const list = &ac.reads.items[item];
+    var found: ?*ShotRead = null;
+    // The shot being fed is almost always the one read last.
+    if (list.items.len > 0 and list.items[list.items.len - 1].shot == shot) {
+        found = &list.items[list.items.len - 1];
+    } else for (list.items) |*r| {
+        if (r.shot == shot) found = r;
+    }
+    if (found) |r| {
+        if (sharp <= r.best_sharp or r.runs >= autocut_model_runs_per_shot) return;
+        var next = autocutReadModel(ac, rgba, width, height) orelse return;
+        next.shot = shot;
+        next.best_sharp = sharp;
+        next.runs = r.runs + 1;
+        r.* = next;
+        return;
+    }
+    if (list.items.len >= autocut_max_shots) return;
+    var first = autocutReadModel(ac, rgba, width, height) orelse return;
+    first.shot = shot;
+    first.best_sharp = sharp;
+    first.runs = 1;
+    list.append(ac.gpa, first) catch return;
+}
+
+/// Places everything heard onto the cuts that survived the plan. Called with
+/// the plan, so a host that replans gets captions for the reel it now has.
+fn autocutPlaceCaptions(ac: *AutoCut) void {
+    ac.caption_count = 0;
+    if (ac.heard.items.len == 0) return;
+    var declared: [max_declared_languages][]const u8 = undefined;
+    const count = @min(ac.caption_language_count, max_declared_languages);
+    for (0..count) |i| {
+        declared[i] = ac.caption_languages[i][0..ac.caption_language_lengths[i]];
+    }
+    const require: edit.caption.Require = .{
+        .floor = ac.caption_floor,
+        .declared = declared[0..count],
+    };
+    const drawn = ac.cuts[0..@min(ac.plan.cut_count, ac.cuts.len)];
+    ac.caption_count = edit.caption.place(ac.heard.items, drawn, require, &ac.caption_spans);
+}
+
+/// The read kept for one shot of a clip, if the model has seen it.
+fn shotReadOf(ac: *const AutoCut, item: usize, shot: u32) ?ShotRead {
+    if (item >= ac.reads.items.len) return null;
+    for (ac.reads.items[item].items) |r| {
+        if (r.shot == shot) return r;
+    }
+    return null;
 }
 
 /// Opens a clip item. Frames go in through goss_engine_autocut_clip_frame in
@@ -17145,15 +17422,13 @@ pub export fn goss_engine_autocut_clip_frame(engine: ?*Engine, autocut: u32, ite
     if (sp.frameCount() >= autocut_max_clip_frames) return .invalid_argument;
     const pixels = src[0 .. @as(usize, width) * height * 4];
     sp.feed(pixels, width, height, timestamp_us) catch return .out_of_memory;
-    // A model reads the clip's best frame, which is whichever is sharpest so
-    // far; sharpness climbs then settles, so this runs a handful of times.
+    // A model reads each shot's best frame, which is whichever is sharpest so
+    // far within that shot; sharpness climbs then settles, so this runs a
+    // handful of times per shot rather than once per clip.
     if (ac.model != null and item < ac.best_sharp.items.len) {
         const sharp = sp.lastSharpness();
-        if (sharp > ac.best_sharp.items[item] and ac.model_runs.items[item] < autocut_model_runs_per_item) {
-            ac.best_sharp.items[item] = sharp;
-            ac.model_runs.items[item] += 1;
-            autocutApplyModel(ac, item, pixels, width, height);
-        }
+        autocutApplyShot(ac, item, sp.openShot(), sharp, pixels, width, height);
+        if (sharp > ac.best_sharp.items[item]) ac.best_sharp.items[item] = sharp;
     }
     return .ok;
 }
@@ -17181,6 +17456,41 @@ pub export fn goss_engine_autocut_set_hint(engine: ?*Engine, autocut: u32, item:
         ac.hinted_score.items[item] = true;
     }
     if (look) |v| it.look = v.*;
+    return .ok;
+}
+
+/// What a host's own tagger read of one shot: the same shape a learned pass
+/// fills, so a host that already has a tagger need not attach a model to get
+/// ordering, variety and a reframe that holds a face.
+pub const AutoCutShotHint = extern struct {
+    subject: [4]f32 = .{ 0, 0, 1, 1 },
+    /// GOSS_AUTOCUT_SHOT_*.
+    shot_type: u32 = 0,
+    face_present: u32 = 0,
+    embedding: [edit.plan.embedding_len]f32 = @splat(0),
+    embedding_len: u32 = 0,
+    reserved: u32 = 0,
+};
+
+/// Gives one item the richer read. A zero embedding length leaves similarity
+/// unmeasured, and neighbours are never called alike on nothing.
+pub export fn goss_engine_autocut_set_shot_hint(engine: ?*Engine, autocut: u32, item: u32, hint: ?*const AutoCutShotHint) Status {
+    const e = engine orelse return .invalid_argument;
+    const ac = autocutAt(e, autocut) orelse return .invalid_argument;
+    const want = hint orelse return .invalid_argument;
+    if (item >= ac.items.items.len) return .invalid_argument;
+    if (want.shot_type > @backingInt(edit.plan.ShotType.close)) return .invalid_argument;
+    if (want.embedding_len > edit.plan.embedding_len) return .invalid_argument;
+    for (want.subject) |v| {
+        if (!(std.math.isFinite(v) and v >= 0 and v <= 1)) return .invalid_argument;
+    }
+    if (!(want.subject[2] > 0 and want.subject[3] > 0)) return .invalid_argument;
+    const it = &ac.items.items[item];
+    it.subject = want.subject;
+    it.shot_type = want.shot_type;
+    it.face_present = want.face_present;
+    it.embedding = want.embedding;
+    it.embedding_len_used = want.embedding_len;
     return .ok;
 }
 
@@ -17263,6 +17573,79 @@ pub export fn goss_engine_autocut_shot_at(engine: ?*Engine, autocut: u32, item: 
 
 /// Folds every clip item's shots into the score, focus and usable range the
 /// planner reads, so planning never depends on when the frames arrived.
+/// Lays every clip's shots out as candidates beside the photographs. A clip
+/// with one shot is itself; a clip with several offers each, so the planner
+/// chooses a moment rather than being handed one.
+fn spreadShots(ac: *AutoCut, out: []edit.plan.Item, from: []u32) usize {
+    var n: usize = 0;
+    for (ac.items.items, 0..) |it, i| {
+        const sp = if (i < ac.clips.items.len) ac.clips.items[i] else null;
+        if (sp == null) {
+            if (n >= out.len) break;
+            out[n] = it;
+            from[n] = @intCast(i);
+            n += 1;
+            continue;
+        }
+        var buf: [autocut_max_shots]edit.shot.Shot = undefined;
+        const found = @min(sp.?.shots(&buf), buf.len);
+        if (found <= 1) {
+            if (n >= out.len) break;
+            out[n] = it;
+            from[n] = @intCast(i);
+            n += 1;
+            continue;
+        }
+        const scored = i < ac.hinted_score.items.len and ac.hinted_score.items[i];
+        const focused = i < ac.hinted_focus.items.len and ac.hinted_focus.items[i];
+        // A clip offers its strongest moments, not its earliest: past the cap
+        // the weakest shots are left out, and the ones kept stay in time order
+        // so a reel reads forward through a clip it returns to.
+        var keep: [autocut_max_shots]bool = @splat(false);
+        var kept: usize = 0;
+        while (kept < @min(found, autocut_candidates_per_item)) : (kept += 1) {
+            var best: ?usize = null;
+            for (buf[0..found], 0..) |sh, k| {
+                if (keep[k]) continue;
+                if (best == null or sh.score > buf[best.?].score) best = k;
+            }
+            keep[best orelse break] = true;
+        }
+        for (buf[0..found], 0..) |sh, k| {
+            if (!keep[k]) continue;
+            if (n >= out.len) break;
+            var c = it;
+            c.source_start_us = sh.start_us;
+            c.source_end_us = sh.end_us;
+            c.best_us = sh.best_us;
+            if (!scored) c.score = sh.score;
+            if (!focused) {
+                c.focus_x = sh.focus_x;
+                c.focus_y = sh.focus_y;
+            }
+            // What the model read of this shot, where it read it. A hint a
+            // host gave still wins, the same way it does over a measurement.
+            if (shotReadOf(ac, i, @intCast(k))) |r| {
+                if (r.has_score and !scored) c.score = r.score;
+                if (r.has_focus and !focused) {
+                    c.focus_x = r.focus_x;
+                    c.focus_y = r.focus_y;
+                }
+                if (r.has_look) c.look = r.look;
+                if (r.has_subject) c.subject = r.subject;
+                c.shot_type = r.shot_type;
+                c.face_present = r.face_present;
+                c.embedding = r.embedding;
+                c.embedding_len_used = r.embedding_len;
+            }
+            out[n] = c;
+            from[n] = @intCast(i);
+            n += 1;
+        }
+    }
+    return n;
+}
+
 fn settleClipItems(ac: *AutoCut) void {
     for (ac.clips.items, 0..) |maybe, i| {
         const sp = maybe orelse continue;
@@ -17321,6 +17704,21 @@ pub export fn goss_engine_autocut_attach_model(engine: ?*Engine, autocut: u32, m
     for (want.input_mean) |v| {
         if (!std.math.isFinite(v)) return .invalid_argument;
     }
+    // A subject box is four slots or none: three of four describes nothing.
+    var box_slots: u32 = 0;
+    for (want.subject_tensor) |slot| {
+        if (slot >= 0) box_slots += 1;
+    }
+    if (box_slots != 0 and box_slots != 4) return .invalid_argument;
+    for (want.subject_index) |at| {
+        if (at < 0) return .invalid_argument;
+    }
+    if (want.shot_type_tensor >= 0 and want.shot_type_index < 0) return .invalid_argument;
+    if (want.face_tensor >= 0 and want.face_index < 0) return .invalid_argument;
+    if (want.embedding_tensor >= 0) {
+        if (want.embedding_index < 0) return .invalid_argument;
+        if (want.embedding_count == 0 or want.embedding_count > edit.plan.embedding_len) return .invalid_argument;
+    }
 
     // The runtime maps the model in place, so the bytes have to outlive it.
     const owned = ac.gpa.dupe(u8, src[0..model_len]) catch return .out_of_memory;
@@ -17338,6 +17736,269 @@ pub export fn goss_engine_autocut_attach_model(engine: ?*Engine, autocut: u32, m
     ac.model = core;
     ac.model_bytes = owned;
     ac.binding = want.*;
+    return .ok;
+}
+
+/// Windows a clip's audio reaches an attached recogniser in. Frozen layout.
+pub const AutoCutRecognizer = edit.listen.Binding;
+
+/// Attaches a recogniser that hears a clip's own sound, with the dictionary
+/// its classes name, one token a line and the blank left out. What it says is
+/// decoded with the one greedy CTC the frame reader uses and placed as spans.
+/// A host with its own recogniser adds captions directly and attaches nothing.
+pub export fn goss_engine_autocut_attach_recognizer(engine: ?*Engine, autocut: u32, model_bytes: ?[*]const u8, model_len: usize, dictionary: ?[*]const u8, dictionary_len: usize, binding: ?*const AutoCutRecognizer) Status {
+    const e = engine orelse return .invalid_argument;
+    const ac = autocutAt(e, autocut) orelse return .invalid_argument;
+    const src = model_bytes orelse return .invalid_argument;
+    const dict_src = dictionary orelse return .invalid_argument;
+    const want = binding orelse return .invalid_argument;
+    if (model_len == 0 or dictionary_len == 0) return .invalid_argument;
+    if (!edit.listen.usable(want.*)) return .invalid_argument;
+    if (!ml_infer.supported) return .unsupported;
+
+    const dict_text = ac.gpa.dupe(u8, dict_src[0..dictionary_len]) catch return .out_of_memory;
+    const entries = edit.listen.Dictionary.parse(ac.gpa, dict_text) catch {
+        ac.gpa.free(dict_text);
+        return .out_of_memory;
+    };
+    if (entries.len == 0) {
+        ac.gpa.free(dict_text);
+        ac.gpa.free(entries);
+        return .invalid_argument;
+    }
+    const worker = ml_infer.audioCreate(ac.gpa, src[0..model_len], .{}, 1) catch {
+        ac.gpa.free(dict_text);
+        ac.gpa.free(entries);
+        return .invalid_argument;
+    };
+    if (ac.recognizer) |old| ml_infer.audioDestroy(old);
+    if (ac.dictionary_text.len > 0) ac.gpa.free(ac.dictionary_text);
+    if (ac.dictionary.len > 0) ac.gpa.free(ac.dictionary);
+    ac.recognizer = worker;
+    ac.dictionary_text = dict_text;
+    ac.dictionary = entries;
+    ac.recognizer_binding = want.*;
+    return .ok;
+}
+
+/// What a translator a host attached claims: where the encoder's memory sits,
+/// the tokens that bracket a sentence, how long one may run, the language it
+/// comes out in, and how sure it is. Frozen layout.
+pub const AutoCutTranslator = extern struct {
+    memory_tensor: i32 = -1,
+    bos: u32 = 0,
+    eos: u32 = 0,
+    max_tokens: u32 = 64,
+    /// How sure the translator is, zero to one. It compounds with what the
+    /// recogniser heard rather than replacing it.
+    confidence: f32 = 1,
+    language: [edit.caption.max_language]u8 = @splat(0),
+    language_len: u32 = 0,
+    reserved: u32 = 0,
+};
+
+/// What a translator holds once it is built, so the fallible half runs where
+/// an errdefer is live and the export only has to publish it.
+const Translator = struct {
+    decoder: *ml_infer.GenericModel,
+    token_text: []u8,
+    tokens: [][]u8,
+    onehot: []f32,
+};
+
+fn buildTranslator(ac: *AutoCut, bytes: []const u8, token_src: []const u8, want: AutoCutTranslator) !Translator {
+    const token_text = try ac.gpa.dupe(u8, token_src);
+    errdefer ac.gpa.free(token_text);
+    var list: std.ArrayList([]u8) = .empty;
+    errdefer list.deinit(ac.gpa);
+    var rows = std.mem.splitScalar(u8, token_text, '\n');
+    while (rows.next()) |line| {
+        try list.append(ac.gpa, @constCast(std.mem.trimEnd(u8, line, "\r")));
+    }
+    if (list.items.len == 0) return error.InvalidBinding;
+    if (want.bos >= list.items.len or want.eos >= list.items.len) return error.InvalidBinding;
+    const owned = try list.toOwnedSlice(ac.gpa);
+    errdefer ac.gpa.free(owned);
+    const onehot = try ac.gpa.alloc(f32, owned.len);
+    errdefer ac.gpa.free(onehot);
+    const decoder = ml_infer.genericCreate(ac.gpa, bytes, .{}, 1) catch return error.InvalidBinding;
+    return .{ .decoder = decoder, .token_text = token_text, .tokens = owned, .onehot = onehot };
+}
+
+/// Attaches a translator over the recogniser already attached: a decoder model
+/// and the tokens it emits, one a line. Each window the recogniser hears is
+/// then written in the translator's language, and the two confidences compound.
+pub export fn goss_engine_autocut_attach_translator(engine: ?*Engine, autocut: u32, model_bytes: ?[*]const u8, model_len: usize, tokens: ?[*]const u8, tokens_len: usize, binding: ?*const AutoCutTranslator) Status {
+    const e = engine orelse return .invalid_argument;
+    const ac = autocutAt(e, autocut) orelse return .invalid_argument;
+    const src = model_bytes orelse return .invalid_argument;
+    const token_src = tokens orelse return .invalid_argument;
+    const want = binding orelse return .invalid_argument;
+    if (model_len == 0 or tokens_len == 0) return .invalid_argument;
+    if (want.memory_tensor < 0 or want.max_tokens == 0 or want.max_tokens > 4096) return .invalid_argument;
+    if (!(want.confidence >= 0 and want.confidence <= 1)) return .invalid_argument;
+    if (want.language_len > edit.caption.max_language) return .invalid_argument;
+    // A translator with nothing to translate is a surface answering nothing.
+    if (ac.recognizer == null) return .invalid_argument;
+    if (!ml_infer.supported) return .unsupported;
+
+    const built = buildTranslator(ac, src[0..model_len], token_src[0..tokens_len], want.*) catch |err| switch (err) {
+        error.OutOfMemory => return .out_of_memory,
+        else => return .invalid_argument,
+    };
+    if (ac.translator) |old| ml_infer.genericDestroy(old);
+    if (ac.token_text.len > 0) ac.gpa.free(ac.token_text);
+    if (ac.tokens.len > 0) ac.gpa.free(ac.tokens);
+    if (ac.onehot_scratch.len > 0) ac.gpa.free(ac.onehot_scratch);
+    ac.translator = built.decoder;
+    ac.token_text = built.token_text;
+    ac.tokens = built.tokens;
+    ac.onehot_scratch = built.onehot;
+    ac.translator_binding = want.*;
+    return .ok;
+}
+
+/// Feeds one item's own sound, in whatever pieces a host has it. Resampled to
+/// the rate the model asked for and read a window at a time as it arrives, so
+/// a long clip is never held whole.
+pub export fn goss_engine_autocut_clip_audio(engine: ?*Engine, autocut: u32, item: u32, samples: ?[*]const f32, frame_count: u32, sample_rate: u32, channels: u32) Status {
+    const e = engine orelse return .invalid_argument;
+    const ac = autocutAt(e, autocut) orelse return .invalid_argument;
+    const src = samples orelse return .invalid_argument;
+    if (item >= ac.items.items.len) return .invalid_argument;
+    if (frame_count == 0 or channels == 0 or channels > 8) return .invalid_argument;
+    if (sample_rate < 4000 or sample_rate > 192_000) return .invalid_argument;
+    if (ac.recognizer == null) return .unsupported;
+    autocutGrowFlags(ac) catch return .out_of_memory;
+    if (item >= ac.windowers.items.len) return .invalid_argument;
+
+    // Counted in u64 and bounded before any cast, because this many frames
+    // times a rate overflows a 32-bit size on the web target.
+    if (frame_count > autocut_max_audio_frames) return .invalid_argument;
+    const given = src[0 .. @as(usize, frame_count) * @as(usize, channels)];
+    const b = ac.recognizer_binding;
+    const wanted: u64 = (@as(u64, frame_count) * @as(u64, b.sample_rate)) / @max(sample_rate, 1) + 1;
+    if (wanted > autocut_max_audio_frames) return .invalid_argument;
+    const want: usize = @intCast(wanted);
+    ac.audio_scratch.ensureTotalCapacity(ac.gpa, want) catch return .out_of_memory;
+    ac.audio_scratch.expandToCapacity();
+    const mono = ac.audio_scratch.items[0..want];
+    const held = edit.listen.resample(given, channels, sample_rate, b.sample_rate, mono);
+    if (held == 0) return .ok;
+
+    var run: RecognizerRun = .{ .ac = ac, .item = item };
+    ac.windowers.items[item].feed(ac.gpa, b, mono[0..held], &run, RecognizerRun.hear) catch return .out_of_memory;
+    // A caption heard after a plan is placed against the plan that stands.
+    if (run.added > 0) autocutPlaceCaptions(ac);
+    return .ok;
+}
+
+/// One item's pass through the recogniser: the model runs on each full window
+/// and what it said becomes a span against that item's own clock.
+const RecognizerRun = struct {
+    ac: *AutoCut,
+    item: u32,
+    added: u32 = 0,
+
+    fn hear(self: *RecognizerRun, window: []const f32, index: u64) void {
+        const worker = self.ac.recognizer orelse return;
+        const b = self.ac.recognizer_binding;
+        if (self.ac.heard.items.len >= autocut_max_captions) return;
+        if (!ml_infer.audioCompute(worker, window)) return;
+        const scores = ml_infer.audioOutputSlice(worker, @intCast(@max(b.logits_tensor, 0)));
+        const steps = @as(usize, b.time_steps) * @as(usize, b.class_count);
+        if (scores.len < steps) return;
+        var heard: edit.caption.Heard = .{};
+        const dict: edit.listen.Dictionary = .{ .entries = self.ac.dictionary };
+        if (!edit.listen.readWindow(scores[0..steps], b, dict, self.item, index, &heard)) return;
+        if (self.ac.translator) |dec| {
+            const tb = self.ac.translator_binding;
+            const memory = ml_infer.audioOutputSlice(worker, @intCast(@max(tb.memory_tensor, 0)));
+            var said: [edit.caption.max_text]u8 = undefined;
+            const len = translateFromMemory(dec, memory, self.ac.tokens, self.ac.onehot_scratch, tb.bos, tb.eos, tb.max_tokens, &said);
+            // A translator that said nothing leaves what was heard standing,
+            // rather than replacing a sentence with an empty one.
+            if (len > 0) {
+                @memcpy(heard.text[0..len], said[0..len]);
+                heard.text_len = @intCast(len);
+                heard.translation = tb.confidence;
+                heard.language = tb.language;
+                heard.language_len = tb.language_len;
+            }
+        }
+        self.ac.heard.append(self.ac.gpa, heard) catch return;
+        self.added += 1;
+    }
+};
+
+/// What a recogniser heard, against one item's own clock. Frozen layout.
+pub const AutoCutCaption = edit.caption.Heard;
+
+/// A caption span on the finished reel's clock. Frozen layout.
+pub const AutoCutCaptionSpan = edit.caption.Span;
+
+/// Declares what a caption must clear before it is drawn: the recogniser's
+/// own confidence, compounded with a translator's where one was used, and the
+/// languages this deployment has measured itself against. An empty list takes
+/// any tag, which is honest and is not the same as having measured one.
+pub export fn goss_engine_autocut_require_caption(engine: ?*Engine, autocut: u32, floor: f32, languages: ?[*]const u8, languages_len: usize) Status {
+    const e = engine orelse return .invalid_argument;
+    const ac = autocutAt(e, autocut) orelse return .invalid_argument;
+    if (!(floor >= 0 and floor <= 1)) return .invalid_argument;
+    ac.caption_language_count = 0;
+    ac.caption_floor = floor;
+    if (languages) |src| {
+        if (languages_len == 0 or languages_len > 1 << 12) return .invalid_argument;
+        // One comma-separated list, the same shape a transcript is declared in.
+        var it = std.mem.splitScalar(u8, src[0..languages_len], ',');
+        while (it.next()) |raw| {
+            const name = std.mem.trim(u8, raw, " \t");
+            if (name.len == 0) continue;
+            if (name.len > edit.caption.max_language) return .invalid_argument;
+            if (ac.caption_language_count >= max_declared_languages) return .invalid_argument;
+            const at = ac.caption_language_count;
+            @memcpy(ac.caption_languages[at][0..name.len], name);
+            ac.caption_language_lengths[at] = @intCast(name.len);
+            ac.caption_language_count += 1;
+        }
+        if (ac.caption_language_count == 0) return .invalid_argument;
+    }
+    return .ok;
+}
+
+/// Adds what a recogniser heard against one item. A translation confidence
+/// above zero says the text is a translator's, not the recogniser's, and the
+/// two compound: two nine-tenths steps make an eight-tenths sentence.
+pub export fn goss_engine_autocut_add_caption(engine: ?*Engine, autocut: u32, caption: ?*const AutoCutCaption) Status {
+    const e = engine orelse return .invalid_argument;
+    const ac = autocutAt(e, autocut) orelse return .invalid_argument;
+    const want = caption orelse return .invalid_argument;
+    if (ac.heard.items.len >= autocut_max_captions) return .invalid_argument;
+    if (want.item >= ac.items.items.len) return .invalid_argument;
+    if (want.end_us <= want.start_us) return .invalid_argument;
+    if (want.text_len == 0 or want.text_len > edit.caption.max_text) return .invalid_argument;
+    if (want.language_len > edit.caption.max_language) return .invalid_argument;
+    if (!(want.confidence >= 0 and want.confidence <= 1)) return .invalid_argument;
+    if (!(want.translation >= 0 and want.translation <= 1)) return .invalid_argument;
+    ac.heard.append(ac.gpa, want.*) catch return .out_of_memory;
+    // A caption added after a plan is placed against the plan that stands, so
+    // a host need not replan to see it drawn.
+    autocutPlaceCaptions(ac);
+    return .ok;
+}
+
+/// Reads the caption spans the plan placed, each on the reel's own clock and
+/// naming the cut it belongs to. Answers how many there are even when the
+/// buffer could not hold them all, so a caller sizes one and asks again.
+pub export fn goss_engine_autocut_captions(engine: ?*Engine, autocut: u32, out_spans: ?[*]AutoCutCaptionSpan, capacity: u32, out_count: ?*u32) Status {
+    const e = engine orelse return .invalid_argument;
+    const ac = autocutAt(e, autocut) orelse return .invalid_argument;
+    const total = @min(ac.caption_count, edit.caption.max_spans);
+    if (out_count) |n| n.* = total;
+    if (out_spans) |dst| {
+        const copy = @min(total, capacity);
+        for (0..copy) |i| dst[i] = ac.caption_spans[i];
+    }
     return .ok;
 }
 
@@ -17368,7 +18029,21 @@ pub export fn goss_engine_autocut_plan(engine: ?*Engine, autocut: u32, template_
 
     settleClipItems(ac);
     const tpl = e.edit_templates.items[which];
-    ac.plan = edit.plan.build(ac.items.items, ac.sounds.items, &tpl, sound_index, seed, &ac.cuts);
+    // Every shot of every clip stands as its own candidate, so a long clip
+    // can give a reel two different moments rather than one. The map carries
+    // each candidate back to the item a host added, because a cut names the
+    // item, not the shot the engine split out of it.
+    const room = ac.items.items.len * autocut_candidates_per_item + 1;
+    ac.candidates.ensureTotalCapacity(ac.gpa, room) catch return .out_of_memory;
+    ac.came_from.ensureTotalCapacity(ac.gpa, room) catch return .out_of_memory;
+    ac.candidates.expandToCapacity();
+    ac.came_from.expandToCapacity();
+    const spread = spreadShots(ac, ac.candidates.items, ac.came_from.items);
+    ac.plan = edit.plan.build(ac.candidates.items[0..spread], ac.sounds.items, &tpl, sound_index, seed, &ac.cuts);
+    for (ac.cuts[0..@min(ac.plan.cut_count, ac.cuts.len)]) |*c| {
+        if (c.item < spread) c.item = ac.came_from.items[c.item];
+    }
+    autocutPlaceCaptions(ac);
     // The planner does not know the row it was handed a template from, so the
     // index is written here, where the choice was made.
     ac.plan.template_index = which;
@@ -20353,36 +21028,21 @@ fn freeCaptionLabels(gpa: std.mem.Allocator, labels: [][]u8) void {
 /// Greedy CTC decode of a caption worker's [timesteps, vocab] logits into text:
 /// per timestep take the argmax class, drop the blank (index 0), and collapse
 /// consecutive repeats, mapping the surviving classes to their labels.
+/// The same greedy CTC the frame reader and the edit's own recogniser use. The
+/// labels carry the blank at class zero, which is where a dictionary starts
+/// counting, so entry zero is class one either way.
+fn captionFromLogits(labels: []const []u8, logits: []const f32, out: []u8) usize {
+    const vocab = labels.len;
+    if (vocab == 0 or logits.len < vocab) return 0;
+    const entries: []const []const u8 = @ptrCast(labels[1..]);
+    const dict: text_core.recognize.Dictionary = .{ .entries = entries };
+    var chars: [caption_max]text_core.recognize.Char = undefined;
+    const reading = text_core.recognize.decode(logits, logits.len / vocab, vocab, dict, out, &chars);
+    return reading.text.len;
+}
+
 fn decodeCaption(aw: *AudioWorker, logits: []const f32) void {
-    const vocab = aw.labels.len;
-    if (vocab == 0 or logits.len < vocab) {
-        aw.caption_len = 0;
-        return;
-    }
-    const timesteps = logits.len / vocab;
-    var out_len: usize = 0;
-    var prev: usize = std.math.maxInt(usize);
-    var ts: usize = 0;
-    while (ts < timesteps) : (ts += 1) {
-        const base = ts * vocab;
-        var best: usize = 0;
-        var best_v: f32 = logits[base];
-        for (1..vocab) |v| {
-            if (logits[base + v] > best_v) {
-                best_v = logits[base + v];
-                best = v;
-            }
-        }
-        if (best != 0 and best != prev) {
-            const label = aw.labels[best];
-            if (out_len + label.len <= aw.caption_buf.len) {
-                @memcpy(aw.caption_buf[out_len..][0..label.len], label);
-                out_len += label.len;
-            }
-        }
-        prev = best;
-    }
-    aw.caption_len = out_len;
+    aw.caption_len = captionFromLogits(aw.labels, logits, &aw.caption_buf);
 }
 
 /// Writes a 44-byte canonical mono 16-bit PCM WAV header for `frames` samples at
@@ -20501,21 +21161,32 @@ fn matchSpeaker(aw: *AudioWorker, emb: []const f32) u32 {
 /// (the audio.infer output) feeds the decoder step model with the previous token
 /// each step, taking the argmax, until the eos token or max_tokens, detokenizing
 /// the surviving tokens into caption_buf. A fixed-iteration loop, so no hang.
-fn runTranslate(aw: *AudioWorker) void {
-    const dec = aw.decoder orelse return;
-    const memory = ml_infer.audioOutputSlice(aw.worker, aw.translate_memory_tensor);
-    const vocab = aw.tokens.len;
-    if (memory.len == 0 or vocab == 0 or aw.onehot_scratch.len < vocab) return;
+/// A sequence-to-sequence greedy decode over an encoder's memory: feed the
+/// memory and the token just emitted, take the best next token, stop at the
+/// end token or the cap. One loop serves the live caption and the edit, so a
+/// translation means the same thing in both.
+fn translateFromMemory(
+    dec: *ml_infer.GenericModel,
+    memory: []const f32,
+    tokens: []const []u8,
+    onehot: []f32,
+    bos: u32,
+    eos: u32,
+    max_tokens: u32,
+    out: []u8,
+) usize {
+    const vocab = tokens.len;
+    if (memory.len == 0 or vocab == 0 or onehot.len < vocab) return 0;
     // The decoder's memory input must match the encoder's memory length.
-    if (ml_infer.genericInputLen(dec, 0) != memory.len) return;
+    if (ml_infer.genericInputLen(dec, 0) != memory.len) return 0;
     var out_len: usize = 0;
-    var prev: u32 = aw.translate_bos;
+    var prev: u32 = bos;
     var step: u32 = 0;
-    while (step < aw.translate_max_tokens) : (step += 1) {
-        @memset(aw.onehot_scratch[0..vocab], 0);
-        if (prev < vocab) aw.onehot_scratch[prev] = 1;
+    while (step < max_tokens) : (step += 1) {
+        @memset(onehot[0..vocab], 0);
+        if (prev < vocab) onehot[prev] = 1;
         if (!ml_infer.genericWriteFloats(dec, 0, memory)) break;
-        if (!ml_infer.genericWriteFloats(dec, 1, aw.onehot_scratch[0..vocab])) break;
+        if (!ml_infer.genericWriteFloats(dec, 1, onehot[0..vocab])) break;
         if (!ml_infer.genericInvoke(dec)) break;
         const logits = ml_infer.genericOutput(dec, 0);
         if (logits.len == 0) break;
@@ -20527,15 +21198,30 @@ fn runTranslate(aw: *AudioWorker) void {
                 best = @intCast(i);
             }
         }
-        if (best == aw.translate_eos) break;
-        const tok = if (best < vocab) aw.tokens[best] else "";
-        if (out_len + tok.len <= aw.caption_buf.len) {
-            @memcpy(aw.caption_buf[out_len..][0..tok.len], tok);
+        if (best == eos) break;
+        const tok = if (best < vocab) tokens[best] else "";
+        if (out_len + tok.len <= out.len) {
+            @memcpy(out[out_len..][0..tok.len], tok);
             out_len += tok.len;
         }
         prev = best;
     }
-    aw.caption_len = out_len;
+    return out_len;
+}
+
+fn runTranslate(aw: *AudioWorker) void {
+    const dec = aw.decoder orelse return;
+    const memory = ml_infer.audioOutputSlice(aw.worker, aw.translate_memory_tensor);
+    aw.caption_len = translateFromMemory(
+        dec,
+        memory,
+        aw.tokens,
+        aw.onehot_scratch,
+        aw.translate_bos,
+        aw.translate_eos,
+        aw.translate_max_tokens,
+        &aw.caption_buf,
+    );
 }
 
 /// Copies the newest `out.len` samples of the microphone ring into `out` in
@@ -25176,4 +25862,35 @@ test "the text entry's layout is the one every sdk reads" {
     try std.testing.expectEqual(@as(usize, 56), @offsetOf(TextEntry, "paragraph"));
     try std.testing.expectEqual(@as(usize, 60), @offsetOf(TextEntry, "text_len"));
     try std.testing.expectEqual(@as(usize, 80), @sizeOf(TextEntry));
+}
+
+test "the autocut structs hold the frozen layouts the header asserts" {
+    try std.testing.expectEqual(@as(usize, 184), @sizeOf(AutoCutModel));
+    try std.testing.expectEqual(@as(usize, 248), @sizeOf(AutoCutCaption));
+    try std.testing.expectEqual(@as(usize, 248), @sizeOf(AutoCutCaptionSpan));
+    try std.testing.expectEqual(@as(usize, 56), @offsetOf(edit.plan.Cut, "from_rect"));
+}
+
+test "a spoken caption drops blanks and repeats and keeps what was said" {
+    var blank = [_]u8{0};
+    var hey = [_]u8{ 'h', 'e', 'y' };
+    var there = [_]u8{ ' ', 't', 'h', 'e', 'r', 'e' };
+    const labels = [_][]u8{ blank[0..], hey[0..], there[0..] };
+    // Steps: blank, "hey", "hey" again, blank, " there".
+    const logits = [_]f32{
+        0.9, 0.05, 0.05,
+        0.1, 0.8,  0.1,
+        0.1, 0.8,  0.1,
+        0.9, 0.05, 0.05,
+        0.1, 0.1,  0.8,
+    };
+    var out: [caption_max]u8 = undefined;
+    const held = captionFromLogits(&labels, &logits, &out);
+    try std.testing.expectEqualStrings("hey there", out[0..held]);
+
+    // A window of nothing but the blank says nothing at all.
+    const quiet = [_]f32{ 0.9, 0.05, 0.05, 0.9, 0.05, 0.05 };
+    try std.testing.expectEqual(@as(usize, 0), captionFromLogits(&labels, &quiet, &out));
+    // Fewer scores than classes is not a one-step reading, it is no reading.
+    try std.testing.expectEqual(@as(usize, 0), captionFromLogits(&labels, logits[0..2], &out));
 }

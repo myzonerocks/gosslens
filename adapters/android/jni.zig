@@ -1612,6 +1612,69 @@ export fn Java_com_gosslens_Gosslens_nativeAutoCutAttachModel(env: *JniEnv, cls:
     return @backingInt(abi.goss_engine_autocut_attach_model(e, @intCast(@max(autocut, 0)), bytes, @intCast(@max(model_len, 0)), want));
 }
 
+export fn Java_com_gosslens_Gosslens_nativeAutoCutAttachRecognizer(env: *JniEnv, cls: jobject, engine: i64, autocut: i32, model: jobject, model_len: i32, dictionary: jobject, dictionary_len: i32, binding: jobject) i32 {
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return @backingInt(abi.Status.invalid_argument);
+    const bytes = getDirectBufferAddress(env, model) orelse return @backingInt(abi.Status.invalid_argument);
+    const dict = getDirectBufferAddress(env, dictionary) orelse return @backingInt(abi.Status.invalid_argument);
+    const bind_bytes = getDirectBufferAddress(env, binding) orelse return @backingInt(abi.Status.invalid_argument);
+    const want: *const abi.AutoCutRecognizer = @ptrCast(@alignCast(bind_bytes));
+    return @backingInt(abi.goss_engine_autocut_attach_recognizer(e, @intCast(@max(autocut, 0)), bytes, @intCast(@max(model_len, 0)), dict, @intCast(@max(dictionary_len, 0)), want));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeAutoCutAttachTranslator(env: *JniEnv, cls: jobject, engine: i64, autocut: i32, model: jobject, model_len: i32, tokens: jobject, tokens_len: i32, binding: jobject) i32 {
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return @backingInt(abi.Status.invalid_argument);
+    const bytes = getDirectBufferAddress(env, model) orelse return @backingInt(abi.Status.invalid_argument);
+    const toks = getDirectBufferAddress(env, tokens) orelse return @backingInt(abi.Status.invalid_argument);
+    const bind_bytes = getDirectBufferAddress(env, binding) orelse return @backingInt(abi.Status.invalid_argument);
+    const want: *const abi.AutoCutTranslator = @ptrCast(@alignCast(bind_bytes));
+    return @backingInt(abi.goss_engine_autocut_attach_translator(e, @intCast(@max(autocut, 0)), bytes, @intCast(@max(model_len, 0)), toks, @intCast(@max(tokens_len, 0)), want));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeAutoCutClipAudio(env: *JniEnv, cls: jobject, engine: i64, autocut: i32, item: i32, samples: jobject, frame_count: i32, sample_rate: i32, channels: i32) i32 {
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return @backingInt(abi.Status.invalid_argument);
+    const bytes = getDirectBufferAddress(env, samples) orelse return @backingInt(abi.Status.invalid_argument);
+    const pcm: [*]const f32 = @ptrCast(@alignCast(bytes));
+    return @backingInt(abi.goss_engine_autocut_clip_audio(e, @intCast(@max(autocut, 0)), @intCast(@max(item, 0)), pcm, @intCast(@max(frame_count, 0)), @intCast(@max(sample_rate, 0)), @intCast(@max(channels, 0))));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeAutoCutSetShotHint(env: *JniEnv, cls: jobject, engine: i64, autocut: i32, item: i32, hint: jobject) i32 {
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return @backingInt(abi.Status.invalid_argument);
+    const bytes = getDirectBufferAddress(env, hint) orelse return @backingInt(abi.Status.invalid_argument);
+    const want: *const abi.AutoCutShotHint = @ptrCast(@alignCast(bytes));
+    return @backingInt(abi.goss_engine_autocut_set_shot_hint(e, @intCast(@max(autocut, 0)), @intCast(@max(item, 0)), want));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeAutoCutRequireCaption(env: *JniEnv, cls: jobject, engine: i64, autocut: i32, floor: f32, languages: jobject, languages_len: i32) i32 {
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return @backingInt(abi.Status.invalid_argument);
+    const bytes: ?[*]const u8 = if (getDirectBufferAddress(env, languages)) |b| b else null;
+    return @backingInt(abi.goss_engine_autocut_require_caption(e, @intCast(@max(autocut, 0)), floor, bytes, @intCast(@max(languages_len, 0))));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeAutoCutAddCaption(env: *JniEnv, cls: jobject, engine: i64, autocut: i32, caption: jobject) i32 {
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return @backingInt(abi.Status.invalid_argument);
+    const bytes = getDirectBufferAddress(env, caption) orelse return @backingInt(abi.Status.invalid_argument);
+    const want: *const abi.AutoCutCaption = @ptrCast(@alignCast(bytes));
+    return @backingInt(abi.goss_engine_autocut_add_caption(e, @intCast(@max(autocut, 0)), want));
+}
+
+/// Answers how many spans the plan placed; a null buffer asks for the count,
+/// and a negative answer is the failure.
+export fn Java_com_gosslens_Gosslens_nativeAutoCutCaptions(env: *JniEnv, cls: jobject, engine: i64, autocut: i32, out: jobject, capacity: i32) i32 {
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return -1;
+    const out_bytes: ?[*]abi.AutoCutCaptionSpan = if (getDirectBufferAddress(env, out)) |b| @ptrCast(@alignCast(b)) else null;
+    var count: u32 = 0;
+    const status = abi.goss_engine_autocut_captions(e, @intCast(@max(autocut, 0)), out_bytes, @intCast(@max(capacity, 0)), &count);
+    if (status != .ok) return -1;
+    return @intCast(count);
+}
+
 /// Answers the lens's length; a null out asks for the size, and a negative
 /// answer is the failure.
 export fn Java_com_gosslens_Gosslens_nativeAutoCutToLens(env: *JniEnv, cls: jobject, engine: i64, autocut: i32, prefix: jobject, prefix_len: i32, out: jobject, capacity: i32) i32 {

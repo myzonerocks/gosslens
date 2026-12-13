@@ -50,6 +50,34 @@ pub const PhotoMotion = enum(u32) {
     }
 };
 
+/// A transition and how long it takes, named so the fixed walk and the
+/// palette choice answer with the same type.
+pub const Choice = struct { kind: Transition, beats: f32 };
+
+/// How much of the frame a shot's subject fills, as a template reads it.
+pub const ShotKind = enum(u32) {
+    unknown = 0,
+    wide = 1,
+    medium = 2,
+    close = 3,
+};
+
+/// How a reel is laid out. Opening on the best frame and weakening from there
+/// is worse than the order it arrived in, so building climbs into a placement
+/// rather than sorting downward.
+pub const Order = enum(u32) {
+    given = 0,
+    build = 1,
+
+    pub fn fromName(name: []const u8) ?Order {
+        const info = @typeInfo(Order).@"enum";
+        inline for (info.field_names, info.field_values) |field, value| {
+            if (std.mem.eql(u8, name, field)) return @fromBackingInt(@as(u32, value));
+        }
+        return null;
+    }
+};
+
 /// Where in the track the first cut lands.
 pub const Start = enum(u32) {
     /// The first bar line, which is what a listener hears as the beginning.
@@ -90,6 +118,15 @@ pub const Template = extern struct {
     tempo_max: f32 = 0,
     energy_min: f32 = 0,
     energy_max: f32 = 1,
+    /// How the chosen media is laid out along the reel. Given keeps the order
+    /// the caller handed them. Build opens on the strongest, holds the next
+    /// strongest for the first section change, and climbs into it.
+    order: u32 = @backingInt(Order.given),
+    /// Transitions the planner may draw from, chosen on the pair of shots it
+    /// joins and how hard the beat lands, rather than walked in a fixed
+    /// order. Empty falls back to the fixed list above.
+    palette: [max_transitions]u32 = @splat(0),
+    palette_len: u32 = 0,
 
     pub fn idSlice(tpl: *const Template) []const u8 {
         return std.mem.sliceTo(&tpl.id, 0);
@@ -105,8 +142,35 @@ pub const Template = extern struct {
         return tpl.cadence[index % tpl.cadence_len];
     }
 
+    /// The transition into a cut, chosen for the two shots it joins and how
+    /// hard the beat lands. A hard beat takes a cut, two closes in a row want
+    /// something that moves, and a wide after a close can afford a dissolve.
+    /// Falls back to the fixed list when the template declares no palette.
+    pub fn transitionFor(tpl: *const Template, index: usize, from_shot: u32, to_shot: u32, accent: f32) Choice {
+        if (tpl.palette_len == 0) return tpl.transitionAt(index);
+        const walked = tpl.transitionAt(index);
+        // A beat that lands hard is a cut: nothing reads as on-the-beat like
+        // no transition at all.
+        if (accent >= 0.75) return .{ .kind = .cut, .beats = 0 };
+        var want: Transition = .cut;
+        const close = @backingInt(ShotKind.close);
+        const wide = @backingInt(ShotKind.wide);
+        if (from_shot == close and to_shot == close) {
+            want = .zoom;
+        } else if (from_shot == close and to_shot == wide) {
+            want = .crossfade;
+        } else if (accent <= 0.25) {
+            want = .crossfade;
+        }
+        // Only what the template actually offered.
+        for (tpl.palette[0..tpl.palette_len]) |p| {
+            if (p == @backingInt(want)) return .{ .kind = want, .beats = walked.beats };
+        }
+        return .{ .kind = @fromBackingInt(@as(u32, tpl.palette[index % tpl.palette_len])), .beats = walked.beats };
+    }
+
     /// The transition into the cut at `index`, and how long it takes in beats.
-    pub fn transitionAt(tpl: *const Template, index: usize) struct { kind: Transition, beats: f32 } {
+    pub fn transitionAt(tpl: *const Template, index: usize) Choice {
         if (tpl.transition_len == 0) return .{ .kind = .cut, .beats = 0 };
         const at = index % tpl.transition_len;
         return .{ .kind = @fromBackingInt(@intCast(tpl.transitions[at])), .beats = tpl.transition_beats[at] };
@@ -256,6 +320,23 @@ pub fn parse(gpa: std.mem.Allocator, source: []const u8) error{OutOfMemory}!Pars
         const motion = PhotoMotion.fromName(v.string) orelse return .{ .fail = "a template names a photo motion this engine does not move" };
         tpl.photo_motion = @backingInt(motion);
     }
+    if (root.get("order")) |v| {
+        if (v != .string) return .{ .fail = "a template's order is not a name" };
+        const order = Order.fromName(v.string) orelse return .{ .fail = "a template names an order this engine does not lay out" };
+        tpl.order = @backingInt(order);
+    }
+
+    if (root.get("palette")) |pv| {
+        if (pv != .array) return .{ .fail = "a template's palette is not a list" };
+        for (pv.array.items) |item| {
+            if (tpl.palette_len >= max_transitions) break;
+            if (item != .string) return .{ .fail = "a template's palette holds something that is not a name" };
+            const kind = Transition.fromName(item.string) orelse return .{ .fail = "a template's palette names a transition this engine does not draw" };
+            tpl.palette[tpl.palette_len] = @backingInt(kind);
+            tpl.palette_len += 1;
+        }
+    }
+
     if (root.get("start")) |v| {
         if (v != .string) return .{ .fail = "a template's start is not a name" };
         const start = Start.fromName(v.string) orelse return .{ .fail = "a template names a start this engine does not find" };
@@ -404,5 +485,5 @@ test "the template holds the frozen layout the boundary carries" {
     try t.expectEqual(@as(usize, 48), @offsetOf(Template, "display_name"));
     try t.expectEqual(@as(usize, 96), @offsetOf(Template, "cadence"));
     try t.expectEqual(@as(usize, 224), @offsetOf(Template, "cadence_len"));
-    try t.expectEqual(@as(usize, 272), @sizeOf(Template));
+    try t.expectEqual(@as(usize, 312), @sizeOf(Template));
 }

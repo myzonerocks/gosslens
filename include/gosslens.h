@@ -33,7 +33,7 @@ extern "C" {
 #endif
 
 #define GOSS_ABI_MAJOR 0u
-#define GOSS_ABI_MINOR 538u
+#define GOSS_ABI_MINOR 619u
 #define GOSS_ABI_VERSION ((GOSS_ABI_MAJOR << 16) | GOSS_ABI_MINOR)
 /* The same value as a constant rather than a macro. Swift's importer drops a
  * macro whose body is a shift and an or, so a Swift caller reading the macro
@@ -996,6 +996,25 @@ goss_status goss_session_pet_face_result(goss_session *session, goss_pet_face_re
 /* Passed as the sound index to let the engine choose the track itself. */
 #define GOSS_AUTOCUT_NO_SOUND 0xFFFFFFFFu
 
+/* What a shot is, as a frame an editor would name. An opening shot is a wide
+ * one, and three closes in a row is a montage with no establishing frame. */
+enum {
+    GOSS_AUTOCUT_SHOT_UNKNOWN = 0,
+    GOSS_AUTOCUT_SHOT_WIDE = 1,
+    GOSS_AUTOCUT_SHOT_MEDIUM = 2,
+    GOSS_AUTOCUT_SHOT_CLOSE = 3
+};
+
+/* How a template orders what it was given. GIVEN keeps the caller's order,
+ * which is what a hand-picked set wants; BUILD opens on an establishing shot,
+ * holds the strongest back for the first section change, and spreads the rest
+ * by score. Either way near-identical neighbours are penalised, never barred,
+ * so twenty photographs of one thing still cut. */
+enum {
+    GOSS_EDIT_ORDER_GIVEN = 0,
+    GOSS_EDIT_ORDER_BUILD = 1
+};
+
 /* How one cut gives way to the next. */
 typedef enum goss_transition {
     GOSS_TRANSITION_CUT = 0,
@@ -1089,6 +1108,15 @@ typedef struct goss_edit_template {
     float tempo_max;
     float energy_min;
     float energy_max;
+    /* How the chosen media is laid out along the reel: 0 keeps the caller's
+     * order, 1 opens on the strongest, holds the next for the first section
+     * change, and climbs into it. */
+    uint32_t order;
+    /* Transitions this template permits, chosen on the pair of shots and the
+     * beat a cut lands on rather than walked in order. Only the first
+     * palette_len are read; an empty palette falls back to the sequence. */
+    uint32_t palette[8];
+    uint32_t palette_len;
 } goss_edit_template;
 
 /* One piece of media the planner can place. A photo leaves the source range
@@ -1103,6 +1131,20 @@ typedef struct goss_autocut_item {
     float focus_x;
     float focus_y;
     goss_vibe look;
+    /* Where the subject sits as x, y, width, height in 0..1. A point cannot
+     * say how much of the frame a subject holds, which is what decides whether
+     * a cut may push in and whether a reframe would cut a head. */
+    float subject[4];
+    /* GOSS_AUTOCUT_SHOT_* : unknown, wide, medium or close. */
+    uint32_t shot_type;
+    uint32_t face_present;
+    /* What similarity between two shots is measured on, and how much of it a
+     * model filled. Zero length means nothing was read and neighbours are
+     * never called alike on it. */
+    float embedding[64];
+    uint32_t embedding_len_used;
+    /* Fills the tail the alignment would otherwise leave. */
+    uint32_t reserved_tail;
 } goss_autocut_item;
 
 /* A candidate track as its descriptor rather than its audio. About eighty
@@ -1113,6 +1155,18 @@ typedef struct goss_autocut_sound {
     goss_vibe look;
     uint32_t id;
     uint32_t reserved;
+    /* Every section change the analysis found, not just the first, so a reel
+     * longer than one section can change at each of them. */
+    int64_t sections_us[32];
+    uint32_t section_len;
+    /* How many bars a phrase runs, or zero when none was detectable. A guess
+     * here would place cuts confidently in the wrong place. */
+    uint32_t phrase_bars;
+    /* How hard each bar lands, 0 to 1 against the loudest. */
+    float accent[128];
+    uint32_t accent_len;
+    /* Fills the tail the alignment would otherwise leave. */
+    uint32_t reserved_tail;
 } goss_autocut_sound;
 
 /* One cut of the finished edit. from_rect and to_rect are the normalized
@@ -1130,6 +1184,23 @@ typedef struct goss_autocut_cut {
     uint32_t reserved;
     float from_rect[4];
     float to_rect[4];
+    /* Rate at the cut's start and end, the host interpolating between them, so
+     * a cut can run into a beat and snap back. Both equal speed when nothing
+     * ramps. */
+    float speed_in;
+    float speed_out;
+    /* Bounded stops on this cut's exposure and white balance that pull
+     * neighbouring shots toward each other, so a reel from mixed light reads
+     * as one piece. Not a look and not a grade. */
+    float exposure;
+    float white_balance;
+    /* Gain on this cut's own sound, so speech is not lost under the track. */
+    float gain;
+    /* Where the frame is read between the two ends, already smoothed, so a
+     * subject that moved is followed by a curve rather than a straight line.
+     * Only the first via_count are set. */
+    float via_rect[8][4];
+    uint32_t via_count;
 } goss_autocut_cut;
 
 /* What the planner decided. sound is GOSS_AUTOCUT_NO_SOUND when no usable
@@ -1256,6 +1327,24 @@ typedef struct goss_autocut_model {
     int32_t threads;
     float input_mean[3];
     float input_std[3];
+    /* Where the richer reads live, each -1 when the model does not emit it. */
+    int32_t subject_tensor[4];
+    int32_t subject_index[4];
+    /* Three class scores read from this index on, taken as wide, medium and
+     * close. The largest wins; unknown stays zero. */
+    int32_t shot_type_tensor;
+    int32_t shot_type_index;
+    /* Whether a face is in the frame. Nonzero face_logit puts the value
+     * through a logistic curve first, as the hint slots do. */
+    int32_t face_tensor;
+    int32_t face_index;
+    int32_t face_logit;
+    /* A small embedding, read from this index on, that similarity between two
+     * shots is measured on. */
+    int32_t embedding_tensor;
+    int32_t embedding_index;
+    uint32_t embedding_count;
+    uint32_t reserved;
 } goss_autocut_model;
 
 /* Attaches a model that measures what the engine cannot: a learned score,
@@ -1263,6 +1352,131 @@ typedef struct goss_autocut_model {
  * added after this and on a clip's sharpest frame, writing only the hints the
  * binding names. TFLite or ONNX by its own bytes, under a lens model's bounds. */
 goss_status goss_engine_autocut_attach_model(goss_engine *engine, uint32_t autocut, const uint8_t *model_bytes, size_t model_len, const goss_autocut_model *binding);
+
+/* What a host's own tagger read of one shot: the same shape a learned pass
+ * fills, so a host with a tagger need not attach a model to get ordering,
+ * variety and a reframe that holds a face. */
+typedef struct goss_autocut_shot_hint {
+    /* x, y, width, height in 0..1. Width and height must both be above zero. */
+    float subject[4];
+    /* GOSS_AUTOCUT_SHOT_*. */
+    uint32_t shot_type;
+    uint32_t face_present;
+    float embedding[64];
+    /* Zero leaves similarity unmeasured, and neighbours are never called
+     * alike on nothing. */
+    uint32_t embedding_len;
+    uint32_t reserved;
+} goss_autocut_shot_hint;
+
+/* Gives one item the richer read a learned pass would otherwise fill. */
+goss_status goss_engine_autocut_set_shot_hint(goss_engine *engine, uint32_t autocut, uint32_t item, const goss_autocut_shot_hint *hint);
+
+/* Windows a clip's audio reaches an attached recogniser in. A model states its
+ * own rate, window and hop; the engine guesses none of them. */
+typedef struct goss_autocut_recognizer {
+    /* Which output carries the class scores, -1 when nothing was named. */
+    int32_t logits_tensor;
+    /* How many classes that output holds, the blank included. */
+    uint32_t class_count;
+    /* How many steps one window decodes into. */
+    uint32_t time_steps;
+    /* The rate the model wants, which the engine resamples a clip to. */
+    uint32_t sample_rate;
+    uint32_t window_samples;
+    uint32_t hop_samples;
+    uint32_t reserved;
+} goss_autocut_recognizer;
+
+/* Attaches a recogniser that hears a clip's own sound, with the dictionary its
+ * classes name, one token a line and the blank left out. What it says is
+ * decoded with the same greedy CTC the frame reader uses and placed as caption
+ * spans. A host that already has a recogniser adds captions directly instead
+ * and attaches nothing. */
+goss_status goss_engine_autocut_attach_recognizer(goss_engine *engine, uint32_t autocut, const uint8_t *model_bytes, size_t model_len, const uint8_t *dictionary, size_t dictionary_len, const goss_autocut_recognizer *binding);
+
+/* What a translator a host attached claims: where the encoder's memory sits,
+ * the tokens that bracket a sentence, how long one may run, the language it
+ * comes out in, and how sure it is. */
+typedef struct goss_autocut_translator {
+    int32_t memory_tensor;
+    uint32_t bos;
+    uint32_t eos;
+    uint32_t max_tokens;
+    /* 0 to 1. It compounds with what the recogniser heard rather than
+     * replacing it, so two nine-tenths steps make an eight-tenths sentence. */
+    float confidence;
+    uint8_t language[16];
+    uint32_t language_len;
+    uint32_t reserved;
+} goss_autocut_translator;
+
+/* Attaches a translator over the recogniser already attached: a decoder model
+ * and the tokens it emits, one a line. Each window the recogniser hears is then
+ * written in the translator's language, and the two confidences compound.
+ * Refused while no recogniser is attached, since there would be nothing to
+ * translate. */
+goss_status goss_engine_autocut_attach_translator(goss_engine *engine, uint32_t autocut, const uint8_t *model_bytes, size_t model_len, const uint8_t *tokens, size_t tokens_len, const goss_autocut_translator *binding);
+
+/* Feeds one item's own sound, in whatever pieces a host has it. Resampled to
+ * the rate the model asked for and read a window at a time as it arrives, so a
+ * long clip is never held whole. GOSS_UNSUPPORTED until a recogniser is
+ * attached. */
+goss_status goss_engine_autocut_clip_audio(goss_engine *engine, uint32_t autocut, uint32_t item, const float *samples, uint32_t frame_count, uint32_t sample_rate, uint32_t channels);
+
+/* What a recogniser heard against one item's own clock. The engine does not
+ * listen: a host hands over what its recogniser produced, with how sure it is,
+ * and the engine decides which cut carries it and where. */
+typedef struct goss_autocut_caption {
+    uint32_t item;
+    uint32_t reserved;
+    int64_t start_us;
+    int64_t end_us;
+    uint8_t text[192];
+    uint32_t text_len;
+    /* 0 to 1. A recogniser that is unsure has given a candidate, not a
+     * sentence, so a floor decides whether it is drawn at all. */
+    float confidence;
+    uint8_t language[16];
+    uint32_t language_len;
+    /* How sure a translator is, 0 when nothing was translated. It compounds
+     * with the recogniser: two nine-tenths steps make an eight-tenths
+     * sentence. */
+    float translation;
+} goss_autocut_caption;
+
+/* Where a caption sits in the finished reel. */
+typedef struct goss_autocut_caption_span {
+    /* Index into the plan's cuts. */
+    uint32_t cut;
+    uint32_t reserved;
+    /* On the reel's clock, already carrying the cut's speed. */
+    int64_t start_us;
+    int64_t end_us;
+    uint8_t text[192];
+    uint32_t text_len;
+    float confidence;
+    uint8_t language[16];
+    uint32_t language_len;
+    /* Set where the cut's end cut the span short, so a host can draw a
+     * continuation rather than a sentence that stops mid-word. */
+    uint32_t clipped;
+} goss_autocut_caption_span;
+
+/* Declares what a caption must clear before it is drawn: the recogniser's own
+ * confidence compounded with a translator's, and the languages this deployment
+ * has measured itself against, as one comma-separated list. An empty list
+ * takes any tag, which is honest and is not the same as having measured one. */
+goss_status goss_engine_autocut_require_caption(goss_engine *engine, uint32_t autocut, float floor, const uint8_t *languages, size_t languages_len);
+
+/* Adds what a recogniser heard against one item. Placed against the plan that
+ * stands, so a caption added after planning is drawn without replanning. */
+goss_status goss_engine_autocut_add_caption(goss_engine *engine, uint32_t autocut, const goss_autocut_caption *caption);
+
+/* Reads the caption spans the plan placed, each on the reel's clock and naming
+ * the cut it belongs to. Answers how many there are even when the buffer could
+ * not hold them all, so a caller sizes one and asks again. */
+goss_status goss_engine_autocut_captions(goss_engine *engine, uint32_t autocut, goss_autocut_caption_span *out_spans, uint32_t capacity, uint32_t *out_count);
 
 /* Writes the plan last built as a lens, so the engine draws the edit itself:
  * one sprite per cut reads the host source named <prefix><item index>, and
@@ -3008,12 +3222,17 @@ _Static_assert(offsetof(goss_lens_signals, world_tracking_state) == 8, "goss_len
 _Static_assert(sizeof(goss_beat_grid) == 48, "goss_beat_grid layout is frozen");
 _Static_assert(sizeof(goss_vibe) == 16, "goss_vibe layout is frozen");
 _Static_assert(sizeof(goss_shot) == 48, "goss_shot layout is frozen");
-_Static_assert(sizeof(goss_edit_template) == 272, "goss_edit_template layout is frozen");
-_Static_assert(sizeof(goss_autocut_item) == 56, "goss_autocut_item layout is frozen");
-_Static_assert(sizeof(goss_autocut_sound) == 80, "goss_autocut_sound layout is frozen");
-_Static_assert(sizeof(goss_autocut_cut) == 88, "goss_autocut_cut layout is frozen");
+_Static_assert(sizeof(goss_edit_template) == 312, "goss_edit_template layout is frozen");
+_Static_assert(sizeof(goss_autocut_item) == 344, "goss_autocut_item layout is frozen");
+_Static_assert(sizeof(goss_autocut_sound) == 864, "goss_autocut_sound layout is frozen");
+_Static_assert(sizeof(goss_autocut_cut) == 240, "goss_autocut_cut layout is frozen");
 _Static_assert(sizeof(goss_autocut_plan) == 48, "goss_autocut_plan layout is frozen");
-_Static_assert(sizeof(goss_autocut_model) == 116, "goss_autocut_model layout is frozen");
+_Static_assert(sizeof(goss_autocut_model) == 184, "goss_autocut_model layout is frozen");
+_Static_assert(sizeof(goss_autocut_translator) == 44, "goss_autocut_translator layout is frozen");
+_Static_assert(sizeof(goss_autocut_recognizer) == 28, "goss_autocut_recognizer layout is frozen");
+_Static_assert(sizeof(goss_autocut_shot_hint) == 288, "goss_autocut_shot_hint layout is frozen");
+_Static_assert(sizeof(goss_autocut_caption) == 248, "goss_autocut_caption layout is frozen");
+_Static_assert(sizeof(goss_autocut_caption_span) == 248, "goss_autocut_caption_span layout is frozen");
 _Static_assert(offsetof(goss_autocut_model, input_mean) == 92, "goss_autocut_model layout is frozen");
 _Static_assert(offsetof(goss_autocut_cut, from_rect) == 56, "goss_autocut_cut layout is frozen");
 _Static_assert(offsetof(goss_edit_template, cadence) == 96, "goss_edit_template layout is frozen");
