@@ -4913,7 +4913,11 @@ fn typescriptTypecheckCommand(b: *std.Build) ?*std.Build.Step.Run {
     var code: u8 = 0;
     _ = b.runAllowFail(&.{ "/bin/sh", "-c", "command -v bun >/dev/null && test -f sdk/ts/tsconfig.json" }, &code, .ignore) catch return null;
     if (code != 0) return null;
-    const cmd = b.addSystemCommand(&.{ "bun", "x", "tsc", "--noEmit" });
+    // The type packages have to be present for the check to mean anything: a
+    // bare `bun x tsc` fetches the compiler and nothing the project declares,
+    // so on a clean checkout it failed on the bun types and passed only where
+    // somebody had installed by hand.
+    const cmd = b.addSystemCommand(&.{ "/bin/sh", "-c", "bun install --frozen-lockfile && bun x tsc --noEmit" });
     cmd.setCwd(b.path("sdk/ts"));
     cmd.setName("tsc --noEmit (sdk/ts)");
     return cmd;
