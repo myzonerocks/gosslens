@@ -2630,6 +2630,21 @@ fn barcodeModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.
 
 /// Memoized, because the memory plane seals through these primitives too and two
 /// modules over one file collide the moment a compile pulls in both.
+/// Whether the person running the build named an option on the command line.
+/// The table moved from the builder onto its package, so the spelling is read
+/// at compile time and only the one that exists is ever analysed.
+fn userGaveOption(b: *std.Build, name: []const u8) bool {
+    if (comptime @hasField(std.Build, "user_input_options")) return b.user_input_options.contains(name);
+    return b.package.user_input_options.contains(name);
+}
+
+/// Where this build was invoked from. Moved onto the package alongside the
+/// options table, and read the same way.
+fn buildRoot(b: *std.Build) std.Build.Cache.Path {
+    if (comptime @hasField(std.Build, "root")) return b.root;
+    return b.package.root;
+}
+
 /// Modules memoized by name. The cache used to be the builder's own module
 /// table, which is its business rather than ours: a compiler free to rename or
 /// drop that field broke every memoized helper at once. This map is ours, so
@@ -5221,7 +5236,7 @@ fn listReferenceLenses(b: *std.Build) [][]const u8 {
 /// The mode a shipped slice is built in: the one -Doptimize named, else ReleaseFast, so a
 /// library that leaves the checkout is never a debug build unless one was asked for.
 fn shipOptimize(b: *std.Build, optimize: std.builtin.OptimizeMode) std.builtin.OptimizeMode {
-    return if (b.user_input_options.contains("optimize")) optimize else .fast;
+    return if (userGaveOption(b, "optimize")) optimize else .fast;
 }
 
 // A shipped library carries no debug tables: a release build of every compile a client links
@@ -6676,7 +6691,7 @@ fn addUserArgsOr(run: *std.Build.Step.Run, default: []const []const u8) void {
 
 /// The directory holding build.zig.
 fn rootDir(b: *std.Build) std.Build.Cache.Directory {
-    return b.root.root_dir;
+    return buildRoot(b).root_dir;
 }
 
 /// A path under the directory holding build.zig, as a string, for the C compiler flags and
