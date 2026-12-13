@@ -5,6 +5,8 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+## v0.17.0 (2026-12-13)
+
 - An automatic edit cuts like an edit rather than to a metronome. A clip's shots now stand as
   candidates in their own right, so one clip can be cut to at several moments and a host no longer
   splits clips by hand to put a cut on a shot boundary. A learned pass runs once per shot instead

@@ -27,7 +27,7 @@ publishes the signed artifact to Maven Central. Add one coordinate:
 ```kotlin
 // build.gradle.kts
 dependencies {
-    implementation("io.github.avosa:gosslens:0.16.2")
+    implementation("io.github.avosa:gosslens:0.17.0")
 }
 ```
 
@@ -59,7 +59,7 @@ dependencyResolutionManagement {
 
 // build.gradle.kts
 dependencies {
-    implementation("com.github.myzonerocks:gosslens:v0.16.2")
+    implementation("com.github.myzonerocks:gosslens:v0.17.0")
 }
 ```
 
