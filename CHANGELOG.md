@@ -5,6 +5,12 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- A model that reads sound runs on the engine's own inference. Both convolutions took four
+  dimensions and nothing else, so a one-dimensional window, which is how audio is written, was
+  refused outright. One adapter widens such a window into the kernel that already exists and
+  narrows the answer back, carrying the window's own stride and padding with it rather than
+  leaving them to a length check that would quietly read a stride of five as one.
+
 ## v0.17.0 (2026-12-13)
 
 - An automatic edit cuts like an edit rather than to a metronome. A clip's shots now stand as

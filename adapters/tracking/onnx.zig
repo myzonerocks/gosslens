@@ -1555,11 +1555,99 @@ fn transpose2d(ra: std.mem.Allocator, data: []const f32, rows: usize, cols: usiz
     return out;
 }
 
+/// One dimension of convolution is two with a single row. Audio models are
+/// written in one dimension, so the shapes and the window are widened here and
+/// the answer narrowed again, which keeps one kernel doing the arithmetic.
+pub const WideConv = struct {
+    x: Tensor,
+    w: Tensor,
+    node: Node,
+};
+
+/// Widens a 1-D convolution into the 2-D one. The data is untouched: only the
+/// shape and the window move, so nothing is copied.
+pub fn widenConv(ra: std.mem.Allocator, node: *const Node, x: Tensor, w: Tensor) Error!WideConv {
+    if (x.dims.len != 3 or w.dims.len != 3) return error.TensorShapeMismatch;
+    const x_dims = try ra.alloc(i64, 4);
+    x_dims[0] = x.dims[0];
+    x_dims[1] = x.dims[1];
+    x_dims[2] = 1;
+    x_dims[3] = x.dims[2];
+    const w_dims = try ra.alloc(i64, 4);
+    w_dims[0] = w.dims[0];
+    w_dims[1] = w.dims[1];
+    w_dims[2] = 1;
+    w_dims[3] = w.dims[2];
+
+    // A one-dimensional window names one stride, one dilation and two pads.
+    // Read as two dimensions those mean something else entirely, which is why
+    // the attributes are rewritten rather than left to a length check.
+    const strides = node.attrInts("strides");
+    const dilations = node.attrInts("dilations");
+    const pads = node.attrInts("pads");
+    const kernel = node.attrInts("kernel_shape");
+    var attrs = try ra.alloc(Attr, node.attrs.len + 4);
+    var n: usize = 0;
+    for (node.attrs) |a| {
+        if (std.mem.eql(u8, a.name, "strides") or std.mem.eql(u8, a.name, "dilations") or
+            std.mem.eql(u8, a.name, "pads") or std.mem.eql(u8, a.name, "kernel_shape")) continue;
+        attrs[n] = a;
+        n += 1;
+    }
+    const stride_ints = try ra.alloc(i64, 2);
+    stride_ints[0] = 1;
+    stride_ints[1] = if (strides.len > 0) strides[0] else 1;
+    attrs[n] = .{ .name = "strides", .ints = stride_ints };
+    n += 1;
+    const dil_ints = try ra.alloc(i64, 2);
+    dil_ints[0] = 1;
+    dil_ints[1] = if (dilations.len > 0) dilations[0] else 1;
+    attrs[n] = .{ .name = "dilations", .ints = dil_ints };
+    n += 1;
+    const pad_ints = try ra.alloc(i64, 4);
+    pad_ints[0] = 0;
+    pad_ints[1] = if (pads.len > 0) pads[0] else 0;
+    pad_ints[2] = 0;
+    pad_ints[3] = if (pads.len > 1) pads[1] else 0;
+    attrs[n] = .{ .name = "pads", .ints = pad_ints };
+    n += 1;
+    const kernel_ints = try ra.alloc(i64, 2);
+    kernel_ints[0] = 1;
+    kernel_ints[1] = if (kernel.len > 0) kernel[0] else w.dims[2];
+    attrs[n] = .{ .name = "kernel_shape", .ints = kernel_ints };
+    n += 1;
+
+    return .{
+        .x = .{ .dims = x_dims, .data = x.data, .dtype = x.dtype },
+        .w = .{ .dims = w_dims, .data = w.data, .dtype = w.dtype },
+        .node = .{ .op_type = node.op_type, .inputs = node.inputs, .outputs = node.outputs, .attrs = attrs[0..n] },
+    };
+}
+
+/// Drops the single row a widened convolution answered with.
+pub fn narrowConv(ra: std.mem.Allocator, t: Tensor) Error!Tensor {
+    if (t.dims.len != 4 or t.dims[2] != 1) return error.TensorShapeMismatch;
+    const dims = try ra.alloc(i64, 3);
+    dims[0] = t.dims[0];
+    dims[1] = t.dims[1];
+    dims[2] = t.dims[3];
+    return .{ .dims = dims, .data = t.data, .dtype = t.dtype };
+}
+
 // ---- convolution (NCHW) ----
 
 pub fn conv(ra: std.mem.Allocator, node: *const Node, table: *std.StringHashMapUnmanaged(Tensor)) Error!Tensor {
-    const x = try in(table, node, 0); // [N, C, H, W]
-    const w = try in(table, node, 1); // [M, C/group, kH, kW]
+    var x = try in(table, node, 0); // [N, C, H, W]
+    var w = try in(table, node, 1); // [M, C/group, kH, kW]
+    var nd = node;
+    var narrow = false;
+    if (x.dims.len == 3 and w.dims.len == 3) {
+        const wide = try widenConv(ra, node, x, w);
+        x = wide.x;
+        w = wide.w;
+        nd = &wide.node;
+        narrow = true;
+    }
     if (x.dims.len != 4 or w.dims.len != 4) return error.TensorShapeMismatch;
 
     const n: usize = @intCast(x.dims[0]);
@@ -1571,16 +1659,16 @@ pub fn conv(ra: std.mem.Allocator, node: *const Node, table: *std.StringHashMapU
     const kh: usize = @intCast(w.dims[2]);
     const kw: usize = @intCast(w.dims[3]);
 
-    const group = try posAttr(node.attrInt("group", 1));
+    const group = try posAttr(nd.attrInt("group", 1));
     if (c % group != 0 or m % group != 0 or cpg != c / group) return error.TensorShapeMismatch;
 
-    const strides = node.attrInts("strides");
+    const strides = nd.attrInts("strides");
     const sh: usize = if (strides.len >= 2) try posAttr(strides[0]) else 1;
     const sw: usize = if (strides.len >= 2) try posAttr(strides[1]) else 1;
-    const dil = node.attrInts("dilations");
+    const dil = nd.attrInts("dilations");
     const dh: usize = if (dil.len >= 2) try posAttr(dil[0]) else 1;
     const dw: usize = if (dil.len >= 2) try posAttr(dil[1]) else 1;
-    const pads = node.attrInts("pads");
+    const pads = nd.attrInts("pads");
     const pt: i64 = if (pads.len >= 4) try padAttr(pads[0]) else 0;
     const pl: i64 = if (pads.len >= 4) try padAttr(pads[1]) else 0;
     const pb: i64 = if (pads.len >= 4) try padAttr(pads[2]) else 0;
@@ -1647,6 +1735,7 @@ pub fn conv(ra: std.mem.Allocator, node: *const Node, table: *std.StringHashMapU
             }
         }
     }
+    if (narrow) return narrowConv(ra, out);
     return out;
 }
 
@@ -2734,6 +2823,54 @@ test "onnx runs a 1-channel conv with known weights" {
     try testing.expectApproxEqAbs(@as(f32, 16), y[1], 1e-5);
     try testing.expectApproxEqAbs(@as(f32, 24), y[2], 1e-5);
     try testing.expectApproxEqAbs(@as(f32, 28), y[3], 1e-5);
+}
+
+test "onnx convolves in one dimension at the stride the model asked for" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+
+    // A kernel of ones over three samples, stepping two at a time, which is
+    // how an audio model's feature extractor is written. A stride read as one
+    // would answer with more steps and every one of them wrong.
+    const w = tensorProto(a, "W", &.{ 1, 1, 3 }, &.{ 1, 1, 1 });
+    const conv_node = nodeProto(a, .{
+        .op = "Conv",
+        .inputs = &.{ "x", "W" },
+        .outputs = &.{"y"},
+        .attrs = &.{
+            .{ .name = "kernel_shape", .ints = &.{3} },
+            .{ .name = "strides", .ints = &.{2} },
+            .{ .name = "pads", .ints = &.{ 0, 0 } },
+        },
+    });
+    const model = modelProto(a, .{
+        .nodes = &.{conv_node},
+        .inits = &.{w},
+        .inputs = &.{ valueInfo(a, "x", &.{ 1, 1, 9 }), valueInfo(a, "W", &.{ 1, 1, 3 }) },
+        .outputs = &.{valueInfo(a, "y", &.{ 1, 1, 4 })},
+    });
+
+    var engine = try Engine.init(testing.allocator, model);
+    defer engine.deinit();
+
+    const x = [_]f32{ 1, 2, 3, 4, 5, 6, 7, 8, 9 };
+    try engine.writeInput(0, std.mem.sliceAsBytes(&x));
+    try engine.invoke();
+    const y = try engine.outputFloats(0);
+    // Windows at 0, 2, 4 and 6: 1+2+3, 3+4+5, 5+6+7, 7+8+9.
+    try testing.expectEqual(@as(usize, 4), y.len);
+    try testing.expectApproxEqAbs(@as(f32, 6), y[0], 1e-5);
+    try testing.expectApproxEqAbs(@as(f32, 12), y[1], 1e-5);
+    try testing.expectApproxEqAbs(@as(f32, 18), y[2], 1e-5);
+    try testing.expectApproxEqAbs(@as(f32, 24), y[3], 1e-5);
+
+    // The answer keeps the shape it was given rather than the one the kernel
+    // works in, so the node after it reads three dimensions as it expects.
+    var dims: [8]i32 = undefined;
+    const shape = try engine.outputDims(0, &dims);
+    try testing.expectEqual(@as(usize, 3), shape.len);
+    try testing.expectEqual(@as(i32, 4), shape[2]);
 }
 
 test "onnx broadcasts an add and reduces with softmax" {
