@@ -151,6 +151,7 @@ fn runTool(live: *Live, arena: std.mem.Allocator, name: []const u8, arguments: ?
     if (std.mem.eql(u8, name, "generate_sound")) return generateSound(arena, live, arguments, w);
     if (std.mem.eql(u8, name, "plan_edit")) return planEdit(live, arguments, w);
     if (std.mem.eql(u8, name, "read_cuts")) return readCuts(live, w);
+    if (std.mem.eql(u8, name, "read_captions")) return readCaptions(live, w);
     if (std.mem.eql(u8, name, "close_edit")) return closeEdit(live, w);
     if (std.mem.eql(u8, name, "activate_lens")) return activateLens(arena, live, arguments, w);
     if (std.mem.eql(u8, name, "set_info")) return setInfo(live, arguments, w);
@@ -958,7 +959,12 @@ fn listTemplates(live: *Live, w: *std.Io.Writer) !bool {
             if (c > 0) try w.writeAll(",");
             try w.print("{d:.2}", .{tpl.cadence[c]});
         }
-        try w.print("],\"clips\":[{d},{d}],\"tempo\":[{d:.0},{d:.0}]}}", .{ tpl.min_clips, tpl.max_clips, tpl.tempo_min, tpl.tempo_max });
+        try w.print("],\"clips\":[{d},{d}],\"tempo\":[{d:.0},{d:.0}],\"order\":\"{s}\",\"palette\":[", .{ tpl.min_clips, tpl.max_clips, tpl.tempo_min, tpl.tempo_max, if (tpl.order == 1) "build" else "given" });
+        for (0..@min(tpl.palette_len, tpl.palette.len)) |k| {
+            if (k > 0) try w.writeAll(",");
+            try w.print("{d}", .{tpl.palette[k]});
+        }
+        try w.writeAll("]}");
     }
     try w.writeAll("]");
     return false;
@@ -1180,7 +1186,46 @@ fn readCuts(live: *Live, w: *std.Io.Writer) !bool {
         var cut: abi.AutoCutCut = .{};
         if (abi.goss_engine_autocut_cut_at(engine, live.autocut, i, &cut) != .ok) break;
         if (i > 0) try w.writeAll(",");
-        try w.print("{{\"item\":{d},\"start_us\":{d},\"end_us\":{d},\"source_in_us\":{d},\"source_out_us\":{d},\"transition\":{d},\"transition_us\":{d},\"speed\":{d:.2},\"from\":[{d:.3},{d:.3},{d:.3},{d:.3}],\"to\":[{d:.3},{d:.3},{d:.3},{d:.3}]}}", .{ cut.item, cut.start_us, cut.end_us, cut.source_in_us, cut.source_out_us, cut.transition, cut.transition_us, cut.speed, cut.from_rect[0], cut.from_rect[1], cut.from_rect[2], cut.from_rect[3], cut.to_rect[0], cut.to_rect[1], cut.to_rect[2], cut.to_rect[3] });
+        try w.print("{{\"item\":{d},\"start_us\":{d},\"end_us\":{d},\"source_in_us\":{d},\"source_out_us\":{d},\"transition\":{d},\"transition_us\":{d},\"speed\":{d:.2},\"speed_in\":{d:.2},\"speed_out\":{d:.2},\"exposure\":{d:.3},\"white_balance\":{d:.3},\"gain\":{d:.2},\"from\":[{d:.3},{d:.3},{d:.3},{d:.3}],\"to\":[{d:.3},{d:.3},{d:.3},{d:.3}],\"via\":[", .{ cut.item, cut.start_us, cut.end_us, cut.source_in_us, cut.source_out_us, cut.transition, cut.transition_us, cut.speed, cut.speed_in, cut.speed_out, cut.exposure, cut.white_balance, cut.gain, cut.from_rect[0], cut.from_rect[1], cut.from_rect[2], cut.from_rect[3], cut.to_rect[0], cut.to_rect[1], cut.to_rect[2], cut.to_rect[3] });
+        const waypoints = @min(cut.via_count, cut.via_rect.len);
+        for (cut.via_rect[0..waypoints], 0..) |r, k| {
+            if (k > 0) try w.writeAll(",");
+            try w.print("[{d:.3},{d:.3},{d:.3},{d:.3}]", .{ r[0], r[1], r[2], r[3] });
+        }
+        try w.writeAll("]}");
+    }
+    try w.writeAll("]");
+    return false;
+}
+
+/// What the plan placed, on the reel's own clock. A host draws these; the
+/// engine decided only which cut carries each span and where it lands.
+fn readCaptions(live: *Live, w: *std.Io.Writer) !bool {
+    const engine = (try editOrNull(live, w)) orelse return true;
+    var count: u32 = 0;
+    if (abi.goss_engine_autocut_captions(engine, live.autocut, null, 0, &count) != .ok) {
+        try w.writeAll("the engine would not read its captions");
+        return true;
+    }
+    var spans: [32]abi.AutoCutCaptionSpan = @splat(.{});
+    var held: u32 = 0;
+    if (abi.goss_engine_autocut_captions(engine, live.autocut, &spans, spans.len, &held) != .ok) {
+        try w.writeAll("the engine would not read its captions");
+        return true;
+    }
+    try w.writeAll("[");
+    const drawn = @min(@min(count, held), spans.len);
+    for (spans[0..drawn], 0..) |span, i| {
+        if (i > 0) try w.writeAll(",");
+        try w.print("{{\"cut\":{d},\"start_us\":{d},\"end_us\":{d},\"confidence\":{d:.2},\"clipped\":{},\"language\":\"{s}\",\"text\":\"{s}\"}}", .{
+            span.cut,
+            span.start_us,
+            span.end_us,
+            span.confidence,
+            span.clipped != 0,
+            span.language[0..@min(span.language_len, span.language.len)],
+            span.text[0..@min(span.text_len, span.text.len)],
+        });
     }
     try w.writeAll("]");
     return false;

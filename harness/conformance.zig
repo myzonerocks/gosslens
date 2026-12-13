@@ -25335,6 +25335,241 @@ fn proveSourceSprite(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     return true;
 }
 
+/// A built reel reads as an edit: it opens on its strongest frame, it changes
+/// at the drop, it does not put two near-identical shots side by side, and a
+/// caption lands on the cut that carries the moment it was spoken in.
+fn proveAutoCutBuildsAReel(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    var handle: u32 = 0;
+    if (abi.goss_engine_autocut_open(engine, &handle) != .ok) return false;
+    defer abi.goss_engine_autocut_close(engine, handle);
+
+    const build_json =
+        \\{"get":"1.0","id":"goss.template.proof.build","display_name":"Build",
+        \\"cadence":[1,1,1,1,1,1],"clips":{"min":3,"max":16},
+        \\"transitions":[{"kind":"cut"}],"order":"build",
+        \\"palette":["cut","crossfade","zoom"],"photo_motion":"zoom_in",
+        \\"start":"downbeat","motion_amount":0.2,"speed":1.0,
+        \\"music":{"tempo_min":60,"tempo_max":200,"energy_min":0,"energy_max":1}}
+    ;
+    var template_index: u32 = 0;
+    if (abi.goss_engine_template_register(engine, build_json.ptr, build_json.len, &template_index) != .ok) {
+        std.debug.print("conformance: FAIL a template that builds its order would not register\n", .{});
+        return false;
+    }
+
+    // Six pictures. The fourth is the strongest and a wide frame, so an
+    // establishing cut has something to find; the last two are given the same
+    // embedding, so variety has something to keep apart.
+    const pw: u32 = 64;
+    const ph: u32 = 64;
+    const frame = try gpa.alloc(u8, pw * ph * 4);
+    defer gpa.free(frame);
+    const scores = [6]f32{ 0.30, 0.45, 0.40, 0.95, 0.80, 0.78 };
+    for (scores, 0..) |score, i| {
+        paintFrame(frame, pw, ph, @intCast(40 + i * 30), 90, @intCast(200 - i * 25), @intCast(12 + i * 8));
+        if (abi.goss_engine_autocut_add_photo(engine, handle, frame.ptr, pw, ph, null) != .ok) return false;
+        if (abi.goss_engine_autocut_set_hint(engine, handle, @intCast(i), -1, -1, score, null) != .ok) return false;
+        var hint: abi.AutoCutShotHint = .{};
+        hint.shot_type = if (i == 3) 1 else 3;
+        hint.face_present = if (i == 3) 0 else 1;
+        hint.subject = if (i == 3) .{ 0.1, 0.1, 0.8, 0.8 } else .{ 0.3, 0.25, 0.4, 0.5 };
+        // The last two read as the same thing; everything else is its own.
+        const like: usize = if (i >= 4) 4 else i;
+        hint.embedding[like] = 1;
+        hint.embedding_len = 6;
+        if (abi.goss_engine_autocut_set_shot_hint(engine, handle, @intCast(i), &hint) != .ok) return false;
+    }
+
+    const song = try generateSong(gpa, engine, "upbeat happy dance", 8);
+    defer gpa.free(song);
+    _ = abi.goss_engine_autocut_add_sound(engine, handle, 1, song.ptr, @intCast(song.len), 48000, 1, null);
+
+    // A caption against the strongest picture, well inside it.
+    var said: abi.AutoCutCaption = .{ .item = 3, .start_us = 0, .end_us = 120_000, .confidence = 0.95 };
+    const words = "this is the one";
+    @memcpy(said.text[0..words.len], words);
+    said.text_len = words.len;
+    @memcpy(said.language[0..2], "en");
+    said.language_len = 2;
+    if (abi.goss_engine_autocut_require_caption(engine, handle, 0.6, "en", 2) != .ok) return false;
+    if (abi.goss_engine_autocut_add_caption(engine, handle, &said) != .ok) return false;
+
+    const id = "goss.template.proof.build";
+    var plan: abi.AutoCutPlan = .{};
+    if (abi.goss_engine_autocut_plan(engine, handle, id.ptr, id.len, 0, 0, &plan) != .ok or plan.cut_count < 4) {
+        std.debug.print("conformance: FAIL a built reel did not plan\n", .{});
+        return false;
+    }
+    var cuts: [16]abi.AutoCutCut = undefined;
+    const drawn = @min(plan.cut_count, cuts.len);
+    for (0..drawn) |i| {
+        if (abi.goss_engine_autocut_cut_at(engine, handle, @intCast(i), &cuts[i]) != .ok) return false;
+    }
+
+    var items: [6]abi.AutoCutItem = undefined;
+    for (0..6) |i| _ = abi.goss_engine_autocut_item_at(engine, handle, @intCast(i), &items[i]);
+
+    // It opens on its strongest frame.
+    if (cuts[0].item != 3) {
+        std.debug.print("conformance: FAIL a built reel opened on item {d}, not its strongest\n", .{cuts[0].item});
+        return false;
+    }
+
+    // It changes at the drop: a cut starts within a beat of the first section
+    // change, and the track's sections are what says where that is.
+    var sound: abi.AutoCutSound = .{};
+    _ = abi.goss_engine_autocut_sound_at(engine, handle, plan.sound, &sound);
+    if (sound.section_len > 0) {
+        const drop_us = sound.sections_us[0] - plan.sound_start_us;
+        var nearest: i64 = std.math.maxInt(i64);
+        for (cuts[0..drawn]) |drawn_cut| {
+            const gap: i64 = @intCast(@abs(drawn_cut.start_us - drop_us));
+            if (gap < nearest) nearest = gap;
+        }
+        const beat_us: i64 = if (sound.grid.beat_period_us > 0) sound.grid.beat_period_us else 500_000;
+        if (drop_us > 0 and nearest > beat_us) {
+            std.debug.print("conformance: FAIL no cut landed within a beat of the drop\n", .{});
+            return false;
+        }
+    }
+
+    // It does not cut two near-identical shots together.
+    for (1..drawn) |i| {
+        const a = cuts[i - 1].item;
+        const b = cuts[i].item;
+        if (a == b) continue;
+        if (a >= items.len or b >= items.len) continue;
+        var dot: f32 = 0;
+        const len = @min(items[a].embedding_len_used, items[b].embedding_len_used);
+        for (0..len) |k| dot += items[a].embedding[k] * items[b].embedding[k];
+        if (dot >= 0.9) {
+            std.debug.print("conformance: FAIL items {d} and {d} read alike and were cut together\n", .{ a, b });
+            return false;
+        }
+    }
+
+    // A reframe holds the face it was given, and carries a path rather than a
+    // straight line between two rectangles.
+    for (cuts[0..drawn]) |reframed| {
+        if (reframed.item >= items.len or items[reframed.item].face_present == 0) continue;
+        if (reframed.via_count == 0) {
+            std.debug.print("conformance: FAIL a reframe over a face carried no path\n", .{});
+            return false;
+        }
+        const box = items[reframed.item].subject;
+        for (reframed.via_rect[0..@min(reframed.via_count, reframed.via_rect.len)]) |r| {
+            const holds = r[0] <= box[0] + 0.001 and r[1] <= box[1] + 0.001 and
+                r[0] + r[2] >= box[0] + box[2] - 0.001 and r[1] + r[3] >= box[1] + box[3] - 0.001;
+            if (!holds) {
+                std.debug.print("conformance: FAIL a reframe walked across the subject it was given\n", .{});
+                return false;
+            }
+        }
+    }
+
+    // Every cut carries both ends of its rate, and an edit from mixed light
+    // carries bounded stops rather than a grade.
+    for (cuts[0..drawn]) |rated| {
+        if (!(rated.speed_in > 0 and rated.speed_out > 0)) {
+            std.debug.print("conformance: FAIL a cut carried no rate at one of its ends\n", .{});
+            return false;
+        }
+        if (@abs(rated.exposure) > 0.2001 or @abs(rated.white_balance) > 0.2001) {
+            std.debug.print("conformance: FAIL a cut's stop ran past what a match may move\n", .{});
+            return false;
+        }
+    }
+
+    // The caption landed on a cut that carries the moment it was spoken in.
+    var span_count: u32 = 0;
+    var spans: [8]abi.AutoCutCaptionSpan = undefined;
+    if (abi.goss_engine_autocut_captions(engine, handle, &spans, spans.len, &span_count) != .ok or span_count == 0) {
+        std.debug.print("conformance: FAIL the plan placed no caption\n", .{});
+        return false;
+    }
+    const span = spans[0];
+    if (span.cut >= drawn or cuts[span.cut].item != 3) {
+        std.debug.print("conformance: FAIL a caption landed on a cut that is not the one spoken in\n", .{});
+        return false;
+    }
+    if (span.start_us < cuts[span.cut].start_us or span.end_us > cuts[span.cut].end_us) {
+        std.debug.print("conformance: FAIL a caption ran outside the cut that carries it\n", .{});
+        return false;
+    }
+    if (!std.mem.eql(u8, span.text[0..span.text_len], words)) {
+        std.debug.print("conformance: FAIL a caption lost its words on the way to the reel\n", .{});
+        return false;
+    }
+
+    // An unsure reading is not drawn, and neither is a language nobody here
+    // has measured against.
+    var unsure = said;
+    unsure.confidence = 0.2;
+    unsure.start_us = 200_000;
+    unsure.end_us = 260_000;
+    if (abi.goss_engine_autocut_add_caption(engine, handle, &unsure) != .ok) return false;
+    var after: u32 = 0;
+    _ = abi.goss_engine_autocut_captions(engine, handle, null, 0, &after);
+    if (after != span_count) {
+        std.debug.print("conformance: FAIL an unsure reading was drawn anyway\n", .{});
+        return false;
+    }
+    if (abi.goss_engine_autocut_require_caption(engine, handle, 0.6, "fr", 2) != .ok) return false;
+    _ = abi.goss_engine_autocut_add_caption(engine, handle, &said);
+    _ = abi.goss_engine_autocut_captions(engine, handle, null, 0, &after);
+    if (after != 0) {
+        std.debug.print("conformance: FAIL a language nobody measured was drawn\n", .{});
+        return false;
+    }
+
+    // A recogniser the engine can run is attached, never assumed: a binding
+    // that names no output, no classes or a hop longer than its window is
+    // refused, and a clip's sound is refused outright until one is attached.
+    const dictionary = "a\nb\nc";
+    const rubbish = [_]u8{ 1, 2, 3, 4 };
+    var listening: abi.AutoCutRecognizer = .{};
+    if (abi.goss_engine_autocut_attach_recognizer(engine, handle, &rubbish, rubbish.len, dictionary, dictionary.len, &listening) != .invalid_argument) {
+        std.debug.print("conformance: FAIL a recogniser binding naming no output was taken\n", .{});
+        return false;
+    }
+    listening = .{ .logits_tensor = 0, .class_count = 4, .time_steps = 8, .sample_rate = 16000, .window_samples = 16000, .hop_samples = 32000 };
+    if (abi.goss_engine_autocut_attach_recognizer(engine, handle, &rubbish, rubbish.len, dictionary, dictionary.len, &listening) != .invalid_argument) {
+        std.debug.print("conformance: FAIL a hop longer than its own window was taken\n", .{});
+        return false;
+    }
+    listening.hop_samples = 8000;
+    if (abi.goss_engine_autocut_attach_recognizer(engine, handle, &rubbish, rubbish.len, "", 0, &listening) != .invalid_argument) {
+        std.debug.print("conformance: FAIL a recogniser was taken with no dictionary to read it by\n", .{});
+        return false;
+    }
+    if (abi.goss_engine_autocut_attach_recognizer(engine, handle, &rubbish, rubbish.len, dictionary, dictionary.len, &listening) == .ok) {
+        std.debug.print("conformance: FAIL bytes that are not a model were loaded as a recogniser\n", .{});
+        return false;
+    }
+    // A translator with nothing to translate is a surface answering nothing,
+    // so it is refused until a recogniser is attached.
+    const vocabulary = "<s>\n</s>\nhello";
+    var into: abi.AutoCutTranslator = .{ .memory_tensor = 0, .bos = 0, .eos = 1, .max_tokens = 8, .confidence = 0.9 };
+    if (abi.goss_engine_autocut_attach_translator(engine, handle, &rubbish, rubbish.len, vocabulary, vocabulary.len, &into) != .invalid_argument) {
+        std.debug.print("conformance: FAIL a translator was taken with no recogniser to translate\n", .{});
+        return false;
+    }
+    into.memory_tensor = -1;
+    if (abi.goss_engine_autocut_attach_translator(engine, handle, &rubbish, rubbish.len, vocabulary, vocabulary.len, &into) != .invalid_argument) {
+        std.debug.print("conformance: FAIL a translator naming no memory was taken\n", .{});
+        return false;
+    }
+
+    var quiet: [800]f32 = @splat(0);
+    if (abi.goss_engine_autocut_clip_audio(engine, handle, 0, &quiet, quiet.len, 16000, 1) != .unsupported) {
+        std.debug.print("conformance: FAIL a clip's sound was taken with no recogniser to hear it\n", .{});
+        return false;
+    }
+
+    std.debug.print("conformance: a built reel opens strongest, changes at the drop, keeps alike shots apart and carries its captions\n", .{});
+    return true;
+}
+
 /// The engine draws its own edit: a plan written as a lens, its sources fed
 /// with the pictures, shows the first cut's picture at the start and the
 /// second cut's picture once the reel's timer passes that cut's time.
@@ -25538,9 +25773,12 @@ fn proveAutoCut(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
         return false;
     }
 
-    // Every boundary on a beat, every item used once, and a clip cut reading
-    // only inside the shot it was given.
+    // Every boundary on a beat, no moment used twice, and a clip cut reading
+    // only inside one of its own shots. A clip may be cut to more than once,
+    // because its shots stand as candidates in their own right, but never
+    // twice to the same shot.
     var seen: [abi_autocut_max_items]bool = @splat(false);
+    var used_shots: [abi_autocut_max_items * abi_autocut_max_items]bool = @splat(false);
     var cuts: [64]abi.AutoCutCut = undefined;
     for (0..plan.cut_count) |i| {
         if (abi.goss_engine_autocut_cut_at(engine, handle, @intCast(i), &cuts[i]) != .ok) {
@@ -25560,16 +25798,40 @@ fn proveAutoCut(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
             std.debug.print("conformance: FAIL cut {d} is empty or names item {d}\n", .{ i, cut.item });
             return false;
         }
-        if (seen[cut.item]) {
-            std.debug.print("conformance: FAIL cut {d} reuses item {d}\n", .{ i, cut.item });
-            return false;
-        }
-        seen[cut.item] = true;
         var item: abi.AutoCutItem = .{};
         _ = abi.goss_engine_autocut_item_at(engine, handle, cut.item, &item);
-        if (item.kind == 1 and (cut.source_in_us < item.source_start_us or cut.source_out_us > item.source_end_us)) {
-            std.debug.print("conformance: FAIL cut {d} reads outside the shot it was given\n", .{i});
-            return false;
+        if (item.kind == 1) {
+            // Which of the clip's shots this cut reads, and whether it reads
+            // inside any of them at all.
+            var found_shots: u32 = 0;
+            _ = abi.goss_engine_autocut_shot_count(engine, handle, cut.item, &found_shots);
+            var within: ?u32 = null;
+            var k: u32 = 0;
+            while (k < found_shots) : (k += 1) {
+                var shot: abi.EditShot = .{};
+                if (abi.goss_engine_autocut_shot_at(engine, handle, cut.item, k, &shot) != .ok) continue;
+                if (cut.source_in_us >= shot.start_us and cut.source_out_us <= shot.end_us) within = k;
+            }
+            if (found_shots > 0 and within == null) {
+                std.debug.print("conformance: FAIL cut {d} reads across the shots it was given\n", .{i});
+                return false;
+            }
+            if (within) |which| {
+                const slot = cut.item * abi_autocut_max_items + which;
+                if (slot < used_shots.len) {
+                    if (used_shots[slot]) {
+                        std.debug.print("conformance: FAIL cut {d} reads a shot another cut already took\n", .{i});
+                        return false;
+                    }
+                    used_shots[slot] = true;
+                }
+            }
+        } else {
+            if (seen[cut.item]) {
+                std.debug.print("conformance: FAIL cut {d} reuses still {d}\n", .{ i, cut.item });
+                return false;
+            }
+            seen[cut.item] = true;
         }
         for ([_][4]f32{ cut.from_rect, cut.to_rect }) |r| {
             if (r[0] < 0 or r[1] < 0 or r[0] + r[2] > 1.001 or r[1] + r[3] > 1.001 or r[2] <= 0) {
@@ -27697,6 +27959,7 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveAutoCutModel(gpa, engine)) conformance_failures += 1;
             if (!try proveSourceSprite(gpa, engine)) conformance_failures += 1;
             if (!try proveAutoCutLens(gpa, engine)) conformance_failures += 1;
+            if (!try proveAutoCutBuildsAReel(gpa, engine)) conformance_failures += 1;
         } else if (std.mem.eql(u8, only, "safety")) {
             if (!try proveSafetyEvidence(gpa, engine)) conformance_failures += 1;
             if (!try proveSafetyClassifier(gpa, engine)) conformance_failures += 1;
@@ -28045,6 +28308,7 @@ pub fn main(init_args: std.process.Init) !u8 {
     if (!try proveAutoCutModel(gpa, engine)) conformance_failures += 1;
     if (!try proveSourceSprite(gpa, engine)) conformance_failures += 1;
     if (!try proveAutoCutLens(gpa, engine)) conformance_failures += 1;
+    if (!try proveAutoCutBuildsAReel(gpa, engine)) conformance_failures += 1;
     if (!try proveAgeAssurance(gpa, engine)) conformance_failures += 1;
     if (!try proveAssuranceEvidence(gpa, engine)) conformance_failures += 1;
     if (!try proveSafetyEvidence(gpa, engine)) conformance_failures += 1;

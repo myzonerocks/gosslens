@@ -195,7 +195,14 @@ const tools = [_]Tool{
     },
     .{
         .name = "read_cuts",
-        .description = "Every cut of the plan last built: which item, the source range, where it sits on the timeline, the transition in, the speed, and the two source rectangles the move runs between.",
+        .description = "Every cut of the plan last built: which item, the source range, where it sits on the timeline, the transition in, the rate at each end, the bounded exposure and white-balance stops that hold a reel together across mixed light, the gain on the clip's own sound, and the smoothed path of source rectangles the move runs through.",
+        .schema =
+        \\{"type":"object","properties":{}}
+        ,
+    },
+    .{
+        .name = "read_captions",
+        .description = "The caption spans the plan placed, each on the reel's own clock, naming the cut it belongs to and marked where a cut's end cut a sentence short. The engine does not listen: a host's recogniser supplies the words and the engine decides where they land.",
         .schema =
         \\{"type":"object","properties":{}}
         ,
