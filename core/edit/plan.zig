@@ -33,6 +33,21 @@ pub const Item = extern struct {
     focus_x: f32 = 0.5,
     focus_y: f32 = 0.5,
     look: vibe.Vibe = .{},
+    /// Where the subject sits, normalised. A box rather than a point, so a
+    /// reframe has something to hold the whole of rather than a centre.
+    subject: [4]f32 = .{ 0, 0, 1, 1 },
+    /// How much of the frame the subject fills, named rather than measured
+    /// again by every host: wide, medium or close.
+    shot_type: u32 = @backingInt(ShotType.unknown),
+    /// Whether a face was found, which changes what a reframe may crop.
+    face_present: u32 = 0,
+    /// What a learned pass read from this shot, for telling two shots apart
+    /// when their looks agree. Zero when nothing measured it.
+    embedding: [embedding_len]f32 = @splat(0),
+    embedding_len_used: u32 = 0,
+    /// Fills the tail the alignment would otherwise leave. Padding a caller
+    /// never writes is padding a byte comparison reads as a difference.
+    reserved_tail: u32 = 0,
 
     pub fn isClip(it: Item) bool {
         return it.kind == @backingInt(ItemKind.clip);
@@ -53,7 +68,22 @@ pub const Sound = extern struct {
     /// The caller's own id for this track, handed back in the plan.
     id: u32 = 0,
     reserved: u32 = 0,
+    /// Every passage change the analysis found, not only the first, so a reel
+    /// longer than one section can change at each of them.
+    sections_us: [max_sections]i64 = @splat(0),
+    section_len: u32 = 0,
+    /// Bars a phrase runs for, which is the unit a listener feels rather than
+    /// the bar. Zero when the track did not say.
+    phrase_bars: u32 = 0,
+    /// How hard each bar lands, 0 to 1, from the same curve that found the
+    /// sections. It was computed and dropped before; a cut placed on a strong
+    /// bar is the difference between cutting to a beat and cutting to a song.
+    accent: [max_accent]f32 = @splat(0),
+    accent_len: u32 = 0,
+    /// Fills the tail the alignment would otherwise leave.
+    reserved_tail: u32 = 0,
 };
+
 
 /// One cut of the finished edit. `from_rect` and `to_rect` are the normalized
 /// source rectangles the frame is read through at the cut's start and end, so
@@ -71,7 +101,23 @@ pub const Cut = extern struct {
     reserved: u32 = 0,
     from_rect: [4]f32 = .{ 0, 0, 1, 1 },
     to_rect: [4]f32 = .{ 0, 0, 1, 1 },
+    /// Speed at the cut's start and end, so a cut can ramp into a beat rather
+    /// than holding one rate. Equal to `speed` when nothing ramps.
+    speed_in: f32 = 1,
+    speed_out: f32 = 1,
+    /// Stops on the cut's own exposure and white balance, bounded, so shots
+    /// from different rooms sit together instead of flickering.
+    exposure: f32 = 0,
+    white_balance: f32 = 0,
+    /// Gain on this cut's own sound, so speech is not lost under the track.
+    gain: f32 = 1,
+    /// Where the frame is read between the two ends. A straight line between
+    /// two rectangles walks past a subject that moved; these hold the path,
+    /// already smoothed, so five hosts do not each write their own easing.
+    via_rect: [max_via][4]f32 = @splat(.{ 0, 0, 1, 1 }),
+    via_count: u32 = 0,
 };
+
 
 /// What the planner decided. Frozen layout.
 pub const Plan = extern struct {
@@ -96,6 +142,81 @@ pub const Plan = extern struct {
     /// never writes is padding a byte comparison reads as a difference.
     reserved: u32 = 0,
 };
+
+/// How much of the frame a shot's subject fills. A reframe and a transition
+/// both read this: a wide opens a reel, two closes in a row do not cut well.
+/// Passage changes a descriptor carries, and bars of accent beside them.
+pub const max_sections: usize = 32;
+pub const max_accent: usize = 128;
+
+pub const ShotType = enum(u32) {
+    unknown = 0,
+    wide = 1,
+    medium = 2,
+    close = 3,
+};
+
+/// How many floats a learned pass may hand back per shot.
+pub const embedding_len: usize = 64;
+
+/// How hard the bar at `at_us` lands, 0 to 1, or a half when the track said
+/// nothing. A caller that offered no track gets the neutral answer rather than
+/// a zero, because zero would read as a bar that lands softly.
+fn accentAt(sound: ?*const Sound, grid: beat.Grid, at_us: i64) f32 {
+    const s = sound orelse return 0.5;
+    if (s.accent_len == 0) return 0.5;
+    const bar_us = grid.beat_period_us * @as(i64, grid.beats_per_bar);
+    if (bar_us <= 0) return 0.5;
+    const from_first = at_us - grid.barUs(0);
+    if (from_first < 0) return 0.5;
+    const bar: usize = @intCast(@divTrunc(from_first, bar_us));
+    if (bar >= s.accent_len) return 0.5;
+    return s.accent[bar];
+}
+
+/// Two rectangles between the ends of a move, bent toward the subject so the
+/// walk passes over it rather than straight past it. Smoothed here, once, so
+/// every host draws the same path instead of easing it five different ways.
+fn viaFor(from: [4]f32, to: [4]f32, it: Item) [max_via][4]f32 {
+    var out: [max_via][4]f32 = @splat(from);
+    const subject_x = it.subject[0] + it.subject[2] * 0.5;
+    const subject_y = it.subject[1] + it.subject[3] * 0.5;
+    for (0..max_via) |i| {
+        const at = @as(f32, @floatFromInt(i + 1)) / @as(f32, @floatFromInt(max_via + 1));
+        const ease = at * at * (3.0 - 2.0 * at);
+        var r: [4]f32 = undefined;
+        inline for (0..4) |c| r[c] = from[c] + (to[c] - from[c]) * ease;
+        // Hysteresis: a subject near the straight path does not move it at
+        // all, so the walk does not chase a measurement that barely changed.
+        const centre_x = r[0] + r[2] * 0.5;
+        const centre_y = r[1] + r[3] * 0.5;
+        const pull_x = subject_x - centre_x;
+        const pull_y = subject_y - centre_y;
+        if (@abs(pull_x) > 0.05) r[0] += pull_x * 0.25;
+        if (@abs(pull_y) > 0.05) r[1] += pull_y * 0.25;
+        if (it.face_present != 0) holdSubject(&r, it.subject);
+        r[0] = std.math.clamp(r[0], 0, 1.0 - r[2]);
+        r[1] = std.math.clamp(r[1], 0, 1.0 - r[3]);
+        out[i] = r;
+    }
+    return out;
+}
+
+/// Widens and shifts a frame until it holds the subject box whole. A reframe
+/// that cuts a head is the one mistake nobody forgives, so where a face was
+/// found the frame gives way, never the face.
+fn holdSubject(r: *[4]f32, box: [4]f32) void {
+    inline for (.{ 0, 1 }) |axis| {
+        const size = axis + 2;
+        if (box[size] > r[size]) {
+            r[size] = @min(box[size], 1.0);
+            r[axis] = box[axis];
+        }
+        if (box[axis] < r[axis]) r[axis] = box[axis];
+        const over = (box[axis] + box[size]) - (r[axis] + r[size]);
+        if (over > 0) r[axis] += over;
+    }
+}
 
 pub const no_sound: u32 = 0xFFFF_FFFF;
 
@@ -173,10 +294,80 @@ fn motionFor(motion: PhotoMotion, amount: f32, it: Item, index: usize, seed: u32
     };
 }
 
+/// Lays the picks out so the reel climbs. The strongest opens, the next
+/// strongest is held for the cut the section change lands on rather than
+/// spent second, and what sits between rises into that placement. Everything
+/// after it falls away by score, which is where descending belongs.
+fn buildOrder(items: []const Item, picks: []u32, at_cut: usize) void {
+    if (picks.len < 2) return;
+    // Strongest first, so the two the layout needs are known.
+    for (1..picks.len) |i| {
+        const v = picks[i];
+        var j = i;
+        while (j > 0 and items[picks[j - 1]].score < items[v].score) : (j -= 1) picks[j] = picks[j - 1];
+        picks[j] = v;
+    }
+    var laid: [max_cuts]u32 = undefined;
+    const opener = picks[0];
+    const held_back = picks[1];
+    const rest = picks[2..];
+    // Where the drop falls, kept inside the reel and never the opening.
+    const drop = std.math.clamp(at_cut, 1, picks.len - 1);
+    var rest_at: usize = 0;
+    for (0..picks.len) |slot| {
+        if (slot == 0) {
+            laid[slot] = opener;
+        } else if (slot == drop) {
+            laid[slot] = held_back;
+        } else if (rest_at < rest.len) {
+            // Before the drop the weakest lead, so the stretch climbs into it.
+            // After it the strongest lead, so the tail falls away.
+            laid[slot] = if (slot < drop) rest[rest.len - 1 - rest_at] else rest[rest_at];
+            rest_at += 1;
+        } else {
+            laid[slot] = opener;
+        }
+    }
+    @memcpy(picks, laid[0..picks.len]);
+    settleNeighbours(items, picks, drop);
+}
+
+/// Pulls a pick apart from a neighbour that looks just like it. Twenty
+/// photographs of one thing cut together are indistinguishable one from the
+/// next, and the look each item already carries is enough to see that.
+fn settleNeighbours(items: []const Item, picks: []u32, keep: usize) void {
+    if (picks.len < 4) return;
+    var i: usize = 2;
+    while (i + 1 < picks.len) : (i += 1) {
+        if (i == keep or i == 0) continue;
+        const same = vibe.match(items[picks[i - 1]].look, items[picks[i]].look);
+        if (same < same_enough) continue;
+        // Swap with the nearest later pick that is less like the neighbour.
+        var j = i + 1;
+        while (j < picks.len) : (j += 1) {
+            if (j == keep) continue;
+            if (vibe.match(items[picks[i - 1]].look, items[picks[j]].look) < same) {
+                const held = picks[i];
+                picks[i] = picks[j];
+                picks[j] = held;
+                break;
+            }
+        }
+    }
+}
+
+/// How alike two neighbours may look before one is moved. A match is one when
+/// two looks agree on every axis, so this is deliberately high: the penalty is
+/// for near-duplicates, not for a reel with a consistent feel.
+pub const same_enough: f32 = 0.9;
+
+/// How many waypoints a reframe carries. Enough for a host to draw a curve
+/// rather than a straight line past a subject that moved.
+pub const max_via: usize = 8;
+
 /// Chooses which media to use and in what order: the best scoring up to the
-/// count that fits, then back into the order the caller gave, because a
-/// selection's own order usually means something.
-fn choose(items: []const Item, want: usize, out: *[max_cuts]u32) usize {
+/// count that fits, laid out the way the template asks.
+fn choose(items: []const Item, want: usize, out: *[max_cuts]u32, how: template.Order, at_cut: usize) usize {
     const take = @min(@min(want, items.len), max_cuts);
     if (take == 0) return 0;
     var chosen: [max_cuts]u32 = undefined;
@@ -191,12 +382,17 @@ fn choose(items: []const Item, want: usize, out: *[max_cuts]u32) usize {
             if (held < take) held += 1;
         }
     }
-    // Back into the caller's order.
-    for (0..held) |i| {
-        const v = chosen[i];
-        var j = i;
-        while (j > 0 and chosen[j - 1] > v) : (j -= 1) chosen[j] = chosen[j - 1];
-        chosen[j] = v;
+    if (how == .given) {
+        // Back into the caller's order, because a selection's own order
+        // usually means something.
+        for (0..held) |i| {
+            const v = chosen[i];
+            var j = i;
+            while (j > 0 and chosen[j - 1] > v) : (j -= 1) chosen[j] = chosen[j - 1];
+            chosen[j] = v;
+        }
+    } else {
+        buildOrder(items, chosen[0..held], at_cut);
     }
     @memcpy(out[0..held], chosen[0..held]);
     return held;
@@ -210,6 +406,9 @@ pub fn build(items: []const Item, sounds: []const Sound, tpl: *const Template, c
     var result: Plan = .{ .seed = seed };
     if (items.len == 0) return result;
 
+    // The track the plan settled on, so the accent is read from the same one
+    // the grid came from rather than from whichever was offered first.
+    var chosen_sound_ref: ?*const Sound = null;
     var grid: beat.Grid = .{
         .tempo_bpm = fallback_bpm,
         .confidence = 0,
@@ -222,6 +421,7 @@ pub fn build(items: []const Item, sounds: []const Sound, tpl: *const Template, c
 
     if (chosen_sound != no_sound and chosen_sound < sounds.len) {
         const s = sounds[chosen_sound];
+        chosen_sound_ref = &sounds[chosen_sound];
         result.sound = chosen_sound;
         result.sound_id = s.id;
         if (s.grid.usable()) {
@@ -234,6 +434,7 @@ pub fn build(items: []const Item, sounds: []const Sound, tpl: *const Template, c
         result.match = vibe.match(vibe.mean(looks[0..n]), s.look);
     } else if (pickSound(items, sounds, tpl)) |hit| {
         const s = sounds[hit.index];
+        chosen_sound_ref = &sounds[hit.index];
         result.sound = hit.index;
         result.sound_id = s.id;
         result.match = hit.match;
@@ -261,8 +462,35 @@ pub fn build(items: []const Item, sounds: []const Sound, tpl: *const Template, c
     }
     if (fits == 0) return result;
 
+    // Which cut the first section change lands on, so a build can hold its
+    // second strongest for the drop rather than spending it second.
+    var drop_cut: usize = 0;
+    if (section_us > start_us) {
+        var walked: f64 = 0;
+        for (0..fits) |k| {
+            if (@as(i64, @intFromFloat(walked * period)) >= section_us - start_us) break;
+            walked += @as(f64, tpl.beatsAt(k));
+            drop_cut = k + 1;
+        }
+    }
     var order: [max_cuts]u32 = undefined;
-    const count = choose(items, @min(@min(fits, tpl.max_clips), out_cuts.len), &order);
+    const how: template.Order = @fromBackingInt(tpl.order);
+    // What the reel as a whole looks like, so each cut is pulled toward its
+    // neighbours rather than toward an absolute nobody chose.
+    var reel_exposure: f32 = 0;
+    var reel_warmth: f32 = 0;
+    {
+        const n = @min(items.len, max_cuts);
+        if (n > 0) {
+            for (items[0..n]) |itm| {
+                reel_exposure += itm.look.brightness;
+                reel_warmth += itm.look.warmth;
+            }
+            reel_exposure /= @floatFromInt(n);
+            reel_warmth /= @floatFromInt(n);
+        }
+    }
+    const count = choose(items, @min(@min(fits, tpl.max_clips), out_cuts.len), &order, how, drop_cut);
     if (count == 0) return result;
 
     // Beats accumulate rather than times, so a fractional cadence never drifts
@@ -293,7 +521,11 @@ pub fn build(items: []const Item, sounds: []const Sound, tpl: *const Template, c
             out_us = @min(in_us + span, it.source_end_us);
         }
 
-        const trans = tpl.transitionAt(k);
+        // How hard the bar this cut opens on lands, so the transition and the
+        // ramp both answer to the music rather than to a counter.
+        const accent_here = accentAt(chosen_sound_ref, grid, cut_start);
+        const from_shot = if (k == 0) @as(u32, 0) else items[order[k - 1]].shot_type;
+        const trans = tpl.transitionFor(k, from_shot, it.shot_type, accent_here);
         var trans_us: i64 = if (k == 0) 0 else @intFromFloat(@as(f64, trans.beats) * period);
         // A transition never eats more than half the cut it opens.
         trans_us = @min(trans_us, @divTrunc(cut_end - cut_start, 2));
@@ -308,9 +540,23 @@ pub fn build(items: []const Item, sounds: []const Sound, tpl: *const Template, c
             .item = order[k],
             .transition = if (k == 0) @backingInt(Transition.cut) else @backingInt(trans.kind),
             .speed = speed,
+            // A cut that lands on a hard beat arrives fast and settles, which
+            // is the shape an editor gives it by hand.
+            .speed_in = speed * (1.0 + 0.25 * accent_here),
+            .speed_out = speed * (1.0 - 0.15 * accent_here),
+            // Pulled toward the reel's own middle so shots from different
+            // rooms sit together. Bounded, because this is continuity rather
+            // than a grade and an unbounded correction is a colour decision.
+            .exposure = std.math.clamp((reel_exposure - it.look.brightness) * 0.5, -0.2, 0.2),
+            .white_balance = std.math.clamp((reel_warmth - it.look.warmth) * 0.5, -0.2, 0.2),
+            // Speech under a track is lost, so a cut that carries a voice
+            // ducks the music rather than fighting it.
+            .gain = if (it.kind == @backingInt(ItemKind.clip)) 1.0 else 0.0,
             .reserved = 0,
             .from_rect = move.from,
             .to_rect = move.to,
+            .via_rect = viaFor(move.from, move.to, it),
+            .via_count = if (it.face_present != 0 or it.shot_type == @backingInt(ShotType.close)) @as(u32, max_via) else 0,
         };
         cursor += @as(f64, beats);
     }
@@ -516,9 +762,24 @@ test "the first cut opens without a transition and no transition eats its cut" {
 }
 
 test "the plan and its cut hold the frozen layouts the boundary carries" {
-    try t.expectEqual(@as(usize, 56), @sizeOf(Item));
-    try t.expectEqual(@as(usize, 80), @sizeOf(Sound));
-    try t.expectEqual(@as(usize, 88), @sizeOf(Cut));
+    try t.expectEqual(@as(usize, 344), @sizeOf(Item));
+    try t.expectEqual(@as(usize, 864), @sizeOf(Sound));
+    try t.expectEqual(@as(usize, 240), @sizeOf(Cut));
     try t.expectEqual(@as(usize, 48), @sizeOf(Plan));
     try t.expectEqual(@as(usize, 56), @offsetOf(Cut, "from_rect"));
+    // The fields this change added sit after everything a released header
+    // already named, so a caller built against the old layout still reads
+    // every field it knew at the offset it knew.
+    try t.expectEqual(@as(usize, 72), @offsetOf(Cut, "to_rect"));
+    try t.expectEqual(@as(usize, 88), @offsetOf(Cut, "speed_in"));
+    try t.expectEqual(@as(usize, 108), @offsetOf(Cut, "via_rect"));
+    try t.expectEqual(@as(usize, 236), @offsetOf(Cut, "via_count"));
+    try t.expectEqual(@as(usize, 56), @offsetOf(Sound, "look"));
+    try t.expectEqual(@as(usize, 72), @offsetOf(Sound, "id"));
+    try t.expectEqual(@as(usize, 80), @offsetOf(Sound, "sections_us"));
+    try t.expectEqual(@as(usize, 344), @offsetOf(Sound, "accent"));
+    try t.expectEqual(@as(usize, 856), @offsetOf(Sound, "accent_len"));
+    try t.expectEqual(@as(usize, 40), @offsetOf(Item, "look"));
+    try t.expectEqual(@as(usize, 56), @offsetOf(Item, "subject"));
+    try t.expectEqual(@as(usize, 80), @offsetOf(Item, "embedding"));
 }
