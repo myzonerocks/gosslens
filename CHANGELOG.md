@@ -5,6 +5,12 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- The engine hears a clip and captions it from a model rather than from a host. A recogniser
+  attaches as the two graphs it ships in, a frontend over the waveform and a head that answers
+  class scores, both pinned by digest; a clip's own sound goes in at whatever rate the host has
+  it, and each word comes back as its own span at the moment it was spoken. Only words whose
+  moment falls inside a cut are drawn, so nothing is captioned over footage a reel does not show.
+
 - A model that reads sound runs on the engine's own inference. Both convolutions took four
   dimensions and nothing else, so a one-dimensional window, which is how audio is written, was
   refused outright. One adapter widens such a window into the kernel that already exists and
