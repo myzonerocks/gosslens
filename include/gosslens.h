@@ -33,7 +33,7 @@ extern "C" {
 #endif
 
 #define GOSS_ABI_MAJOR 0u
-#define GOSS_ABI_MINOR 619u
+#define GOSS_ABI_MINOR 620u
 #define GOSS_ABI_VERSION ((GOSS_ABI_MAJOR << 16) | GOSS_ABI_MINOR)
 /* The same value as a constant rather than a macro. Swift's importer drops a
  * macro whose body is a shift and an or, so a Swift caller reading the macro

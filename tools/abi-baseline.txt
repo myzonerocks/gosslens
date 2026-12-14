@@ -1,4 +1,4 @@
-abi 0.619
+abi 0.620
 type abi.FrameDesc size=32 align=8
   field width offset=0 size=4
   field height offset=4 size=4
@@ -927,6 +927,7 @@ fn goss_status goss_engine_autocut_plan(goss_engine *engine, uint32_t autocut, c
 fn goss_status goss_engine_autocut_cut_at(goss_engine *engine, uint32_t autocut, uint32_t index, goss_autocut_cut *out_cut)
 fn goss_status goss_engine_autocut_attach_model(goss_engine *engine, uint32_t autocut, const uint8_t *model_bytes, size_t model_len, const goss_autocut_model *binding)
 fn goss_status goss_engine_autocut_attach_recognizer(goss_engine *engine, uint32_t autocut, const uint8_t *model_bytes, size_t model_len, const uint8_t *dictionary, size_t dictionary_len, const goss_autocut_recognizer *binding)
+fn goss_status goss_engine_autocut_attach_recognizer_head(goss_engine *engine, uint32_t autocut, const uint8_t *model_bytes, size_t model_len)
 fn goss_status goss_engine_autocut_attach_translator(goss_engine *engine, uint32_t autocut, const uint8_t *model_bytes, size_t model_len, const uint8_t *tokens, size_t tokens_len, const goss_autocut_translator *binding)
 fn goss_status goss_engine_autocut_clip_audio(goss_engine *engine, uint32_t autocut, uint32_t item, const float *samples, uint32_t frame_count, uint32_t sample_rate, uint32_t channels)
 fn goss_status goss_engine_autocut_set_shot_hint(goss_engine *engine, uint32_t autocut, uint32_t item, const goss_autocut_shot_hint *hint)
