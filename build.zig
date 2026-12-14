@@ -2630,10 +2630,47 @@ fn barcodeModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.
 
 /// Memoized, because the memory plane seals through these primitives too and two
 /// modules over one file collide the moment a compile pulls in both.
+/// Whether the person running the build named an option on the command line.
+/// The table moved from the builder onto its package, so the spelling is read
+/// at compile time and only the one that exists is ever analysed.
+fn userGaveOption(b: *std.Build, name: []const u8) bool {
+    if (comptime @hasField(std.Build, "user_input_options")) return b.user_input_options.contains(name);
+    return b.package.user_input_options.contains(name);
+}
+
+/// Where this build was invoked from. Moved onto the package alongside the
+/// options table, and read the same way.
+fn buildRoot(b: *std.Build) std.Build.Cache.Path {
+    if (comptime @hasField(std.Build, "root")) return b.root;
+    return b.package.root;
+}
+
+/// Modules memoized by name. The cache used to be the builder's own module
+/// table, which is its business rather than ours: a compiler free to rename or
+/// drop that field broke every memoized helper at once. This map is ours, so
+/// the helpers below read the same on any compiler.
+var memoized_modules: ?std.StringHashMap(*std.Build.Module) = null;
+
+/// The module already memoized under `key`, where one is.
+fn memoized(key: []const u8) ?*std.Build.Module {
+    const map = memoized_modules orelse return null;
+    return map.get(key);
+}
+
+/// The module registered under `key`, created from `options` the first time and
+/// handed back after that. Two modules over one file collide the moment a
+/// compile pulls in both, which is what the memo exists to stop.
+fn memoModule(b: *std.Build, key: []const u8, options: std.Build.Module.CreateOptions) *std.Build.Module {
+    if (memoized_modules == null) memoized_modules = std.StringHashMap(*std.Build.Module).init(b.allocator);
+    if (memoized_modules.?.get(key)) |existing| return existing;
+    const made = b.createModule(options);
+    memoized_modules.?.put(key, made) catch @panic("out of memory memoizing a module");
+    return made;
+}
+
 fn medialibModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) *std.Build.Module {
     const key = b.fmt("goss-medialib-{s}-{s}", .{ target.result.zigTriple(b.allocator) catch "t", @tagName(optimize) });
-    if (b.modules.get(key)) |existing| return existing;
-    return b.addModule(key, .{ .root_source_file = b.path("core/media/library.zig"), .target = target, .optimize = optimize });
+    return memoModule(b, key, .{ .root_source_file = b.path("core/media/library.zig"), .target = target, .optimize = optimize });
 }
 
 fn qrModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) *std.Build.Module {
@@ -2685,11 +2722,11 @@ fn compositeLayoutModule(b: *std.Build, target: std.Build.ResolvedTarget, optimi
 
 fn geoModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) *std.Build.Module {
     const key = b.fmt("goss-geo-{s}-{s}", .{ target.result.zigTriple(b.allocator) catch "t", @tagName(optimize) });
-    if (b.modules.get(key)) |existing| return existing;
+    if (memoized(key)) |existing| return existing;
     // A site reference reads the same sampled grid and perceptual hash the
     // content rail makes, so the place module reaches it as a named import
     // rather than carrying a second copy of the arithmetic.
-    const module = b.addModule(key, .{ .root_source_file = b.path("core/geo/geo.zig"), .target = target, .optimize = optimize });
+    const module = memoModule(b, key, .{ .root_source_file = b.path("core/geo/geo.zig"), .target = target, .optimize = optimize });
     module.addImport("safety", safetyModule(b, target, optimize));
     return module;
 }
@@ -2757,8 +2794,7 @@ fn buildQuickjsLib(b: *std.Build, target: std.Build.ResolvedTarget, optimize: st
 /// never pulls in two modules over the same file.
 fn blobModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) *std.Build.Module {
     const key = b.fmt("goss-blob-{s}-{s}", .{ target.result.zigTriple(b.allocator) catch "t", @tagName(optimize) });
-    if (b.modules.get(key)) |existing| return existing;
-    return b.addModule(key, .{
+    return memoModule(b, key, .{
         .root_source_file = b.path("adapters/bgfx/blob.zig"),
         .target = target,
         .optimize = optimize,
@@ -2769,8 +2805,7 @@ fn blobModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.bui
 /// math module and its own tests read directly.
 fn fitModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) *std.Build.Module {
     const key = b.fmt("goss-fit-{s}-{s}", .{ target.result.zigTriple(b.allocator) catch "t", @tagName(optimize) });
-    if (b.modules.get(key)) |existing| return existing;
-    return b.addModule(key, .{
+    return memoModule(b, key, .{
         .root_source_file = b.path("core/math/fit.zig"),
         .target = target,
         .optimize = optimize,
@@ -2781,8 +2816,7 @@ fn fitModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.buil
 /// adjacency, and the search that routes between two points on them.
 fn navmeshModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) *std.Build.Module {
     const key = b.fmt("goss-navmesh-{s}-{s}", .{ target.result.zigTriple(b.allocator) catch "t", @tagName(optimize) });
-    if (b.modules.get(key)) |existing| return existing;
-    return b.addModule(key, .{
+    return memoModule(b, key, .{
         .root_source_file = b.path("core/nav/navmesh.zig"),
         .target = target,
         .optimize = optimize,
@@ -2792,8 +2826,7 @@ fn navmeshModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.
 /// Spatial semantics: what a plane is, and the placement questions asked of it.
 fn spatialModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, math: *std.Build.Module) *std.Build.Module {
     const key = b.fmt("goss-spatial-{s}-{s}", .{ target.result.zigTriple(b.allocator) catch "t", @tagName(optimize) });
-    if (b.modules.get(key)) |existing| return existing;
-    return b.addModule(key, .{
+    return memoModule(b, key, .{
         .root_source_file = b.path("core/spatial/spatial.zig"),
         .target = target,
         .optimize = optimize,
@@ -2805,8 +2838,8 @@ fn spatialModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.
 /// search it is measured against.
 fn memoryModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) *std.Build.Module {
     const key = b.fmt("goss-memory-{s}-{s}", .{ target.result.zigTriple(b.allocator) catch "t", @tagName(optimize) });
-    if (b.modules.get(key)) |existing| return existing;
-    const module = b.addModule(key, .{
+    if (memoized(key)) |existing| return existing;
+    const module = memoModule(b, key, .{
         .root_source_file = b.path("core/memory/memory.zig"),
         .target = target,
         .optimize = optimize,
@@ -2823,7 +2856,7 @@ fn memoryModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
 /// the grant and feeds the frames. The web uses getDisplayMedia in its own SDK.
 fn screenCaptureModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) *std.Build.Module {
     const key = b.fmt("goss-screen-capture-{s}-{s}", .{ target.result.zigTriple(b.allocator) catch "t", @tagName(optimize) });
-    if (b.modules.get(key)) |existing| return existing;
+    if (memoized(key)) |existing| return existing;
     // macOS alone, not every apple target: ScreenCaptureKit does not exist on iOS, and
     // an iPhone's screen is only readable from a broadcast extension out of process, so
     // there is no in-process backend for the engine to call there.
@@ -2843,7 +2876,7 @@ fn screenCaptureModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize
         "adapters/screen/screen_capture_windows.zig"
     else
         "adapters/screen/screen_capture_stub.zig";
-    const module = b.addModule(key, .{
+    const module = memoModule(b, key, .{
         .root_source_file = b.path(root_file),
         .target = target,
         .optimize = optimize,
@@ -2871,8 +2904,7 @@ fn screenCaptureModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize
 /// an agent's point on a real pixel, and the structured layer the platform knows.
 fn screenModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) *std.Build.Module {
     const key = b.fmt("goss-screen-{s}-{s}", .{ target.result.zigTriple(b.allocator) catch "t", @tagName(optimize) });
-    if (b.modules.get(key)) |existing| return existing;
-    return b.addModule(key, .{
+    return memoModule(b, key, .{
         .root_source_file = b.path("core/screen/screen.zig"),
         .target = target,
         .optimize = optimize,
@@ -2884,8 +2916,7 @@ fn screenModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
 /// one file collide the moment a compile pulls in both.
 fn textModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) *std.Build.Module {
     const key = b.fmt("goss-text-{s}-{s}", .{ target.result.zigTriple(b.allocator) catch "t", @tagName(optimize) });
-    if (b.modules.get(key)) |existing| return existing;
-    return b.addModule(key, .{
+    return memoModule(b, key, .{
         .root_source_file = b.path("core/text/text.zig"),
         .target = target,
         .optimize = optimize,
@@ -2909,8 +2940,7 @@ fn textInferModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: st
 
 fn safetyModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) *std.Build.Module {
     const key = b.fmt("goss-safety-{s}-{s}", .{ target.result.zigTriple(b.allocator) catch "t", @tagName(optimize) });
-    if (b.modules.get(key)) |existing| return existing;
-    return b.addModule(key, .{
+    return memoModule(b, key, .{
         .root_source_file = b.path("core/safety/safety.zig"),
         .target = target,
         .optimize = optimize,
@@ -2919,8 +2949,7 @@ fn safetyModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
 
 fn perceptionModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) *std.Build.Module {
     const key = b.fmt("goss-perception-{s}-{s}", .{ target.result.zigTriple(b.allocator) catch "t", @tagName(optimize) });
-    if (b.modules.get(key)) |existing| return existing;
-    return b.addModule(key, .{
+    return memoModule(b, key, .{
         .root_source_file = b.path("core/perception/perception.zig"),
         .target = target,
         .optimize = optimize,
@@ -2933,8 +2962,7 @@ fn perceptionModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: s
 /// roots for it, which zig refuses.
 fn emMathModule(b: *std.Build, em_target: std.Build.ResolvedTarget) *std.Build.Module {
     const key = "goss-math-emscripten-small";
-    if (b.modules.get(key)) |existing| return existing;
-    return b.addModule(key, .{
+    return memoModule(b, key, .{
         .root_source_file = b.path("core/math/math.zig"),
         .target = em_target,
         .optimize = .small,
@@ -2943,8 +2971,8 @@ fn emMathModule(b: *std.Build, em_target: std.Build.ResolvedTarget) *std.Build.M
 
 fn mediaCoreModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, math: *std.Build.Module) *std.Build.Module {
     const key = b.fmt("goss-media-core-{s}-{s}", .{ target.result.zigTriple(b.allocator) catch "t", @tagName(optimize) });
-    if (b.modules.get(key)) |existing| return existing;
-    const module = b.addModule(key, .{
+    if (memoized(key)) |existing| return existing;
+    const module = memoModule(b, key, .{
         .root_source_file = b.path("core/media/media.zig"),
         .target = target,
         .optimize = optimize,
@@ -2961,8 +2989,8 @@ fn mediaCoreModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: st
 /// the abi module's own test hit the moment both its importers made their own.
 fn quietModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) *std.Build.Module {
     const key = b.fmt("goss-quiet-{s}-{s}", .{ target.result.zigTriple(b.allocator) catch "t", @tagName(optimize) });
-    if (b.modules.get(key)) |existing| return existing;
-    const module = b.addModule(key, .{
+    if (memoized(key)) |existing| return existing;
+    const module = memoModule(b, key, .{
         .root_source_file = b.path("core/diag/quiet.zig"),
         .target = target,
         .optimize = optimize,
@@ -3538,15 +3566,15 @@ fn syncMlChain(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.bu
     const triple = target.result.zigTriple(b.allocator) catch "t";
     const engine_key = b.fmt("goss-onnx-engine-{s}-{s}", .{ triple, @tagName(optimize) });
     const sample_key = b.fmt("goss-onnx-sample-{s}-{s}", .{ triple, @tagName(optimize) });
-    if (b.modules.get(engine_key)) |engine| {
-        return .{ .engine = engine, .sample = b.modules.get(sample_key).? };
+    if (memoized(engine_key)) |engine| {
+        return .{ .engine = engine, .sample = memoized(sample_key).? };
     }
-    const runtime_stub = b.addModule(b.fmt("goss-onnx-runtime-stub-{s}-{s}", .{ triple, @tagName(optimize) }), .{
+    const runtime_stub = memoModule(b, b.fmt("goss-onnx-runtime-stub-{s}-{s}", .{ triple, @tagName(optimize) }), .{
         .root_source_file = b.path("adapters/tracking/runtime_stub.zig"),
         .target = target,
         .optimize = optimize,
     });
-    const engine = b.addModule(engine_key, .{
+    const engine = memoModule(b, engine_key, .{
         .root_source_file = b.path("adapters/tracking/ml_engine.zig"),
         .target = target,
         .optimize = optimize,
@@ -3555,7 +3583,7 @@ fn syncMlChain(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.bu
             .{ .name = "onnx", .module = onnxModule(b, target, optimize) },
         },
     });
-    const sample = b.addModule(sample_key, .{
+    const sample = memoModule(b, sample_key, .{
         .root_source_file = b.path("adapters/tracking/ml_sample.zig"),
         .target = target,
         .optimize = optimize,
@@ -5208,7 +5236,7 @@ fn listReferenceLenses(b: *std.Build) [][]const u8 {
 /// The mode a shipped slice is built in: the one -Doptimize named, else ReleaseFast, so a
 /// library that leaves the checkout is never a debug build unless one was asked for.
 fn shipOptimize(b: *std.Build, optimize: std.builtin.OptimizeMode) std.builtin.OptimizeMode {
-    return if (b.user_input_options.contains("optimize")) optimize else .fast;
+    return if (userGaveOption(b, "optimize")) optimize else .fast;
 }
 
 // A shipped library carries no debug tables: a release build of every compile a client links
@@ -6663,7 +6691,7 @@ fn addUserArgsOr(run: *std.Build.Step.Run, default: []const []const u8) void {
 
 /// The directory holding build.zig.
 fn rootDir(b: *std.Build) std.Build.Cache.Directory {
-    return b.root.root_dir;
+    return buildRoot(b).root_dir;
 }
 
 /// A path under the directory holding build.zig, as a string, for the C compiler flags and

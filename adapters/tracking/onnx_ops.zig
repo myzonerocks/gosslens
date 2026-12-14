@@ -1210,20 +1210,34 @@ fn matMulInteger(ra: std.mem.Allocator, node: *const Node, table: *Table) Error!
 
     const batches = if (m * k == 0) 0 else a.data.len / (m * k);
     const b_batches = if (k * n == 0) 0 else b.data.len / (k * n);
+
+    // One row of the answer at a time, walking b along its rows rather than
+    // down its columns. The column walk costs a cache miss per multiply, which
+    // on a transformer's matrices is the difference between seconds and
+    // minutes; the accumulator stays exact in i64 either way.
+    const acc = ra.alloc(i64, n) catch return error.OutOfMemory;
+    defer ra.free(acc);
+    const b_zeros = ra.alloc(i64, n) catch return error.OutOfMemory;
+    defer ra.free(b_zeros);
+    for (0..n) |j| {
+        b_zeros[j] = if (b_zero_t) |t| (if (t.data.len == 1) intAt(t, 0) else intAt(t, j)) else 0;
+    }
+
     for (0..batches) |bi| {
         const ab = a.data[bi * m * k ..][0 .. m * k];
         const bb = b.data[(if (b_batches > 1) bi else 0) * k * n ..][0 .. k * n];
         for (0..m) |i| {
-            for (0..n) |j| {
-                const b_zero: i64 = if (b_zero_t) |t| (if (t.data.len == 1) intAt(t, 0) else intAt(t, j)) else 0;
-                var acc: i64 = 0;
-                for (0..k) |kk| {
-                    const av: i64 = @intFromFloat(ab[i * k + kk] - a_zero);
-                    const bv: i64 = @intFromFloat(bb[kk * n + j]);
-                    acc += av * (bv - b_zero);
+            @memset(acc, 0);
+            for (0..k) |kk| {
+                const av: i64 = @intFromFloat(ab[i * k + kk] - a_zero);
+                if (av == 0) continue;
+                const row = bb[kk * n ..][0..n];
+                for (acc, row, b_zeros) |*cell, bv, bz| {
+                    cell.* += av * (@as(i64, @intFromFloat(bv)) - bz);
                 }
-                out.data[bi * m * n + i * n + j] = @floatFromInt(acc);
             }
+            const out_row = out.data[bi * m * n + i * n ..][0..n];
+            for (out_row, acc) |*cell, v| cell.* = @floatFromInt(v);
         }
     }
     return out;

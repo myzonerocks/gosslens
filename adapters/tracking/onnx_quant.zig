@@ -458,10 +458,23 @@ fn qLinearConv(ra: std.mem.Allocator, node: *const Node, table: *Table) Error!Te
 }
 
 fn convInteger(ra: std.mem.Allocator, node: *const Node, table: *Table) Error!Tensor {
-    const x = try in(table, node, 0);
-    const w = try in(table, node, 1);
+    var x = try in(table, node, 0);
+    var w = try in(table, node, 1);
     const x_zero = try optional(node, table, 2);
     const w_zero = try optional(node, table, 3);
-    const g = try geometryOf(node, x, w);
-    return integerConv(ra, g, x, w, @intFromFloat(scalarAt(x_zero, 0, 0)), w_zero, .i32, null);
+    // A one-dimensional convolution, which is how an audio model is written,
+    // runs through the same kernel with a single row.
+    var nd = node;
+    var narrow = false;
+    if (x.dims.len == 3 and w.dims.len == 3) {
+        const wide = try onnx.widenConv(ra, node, x, w);
+        x = wide.x;
+        w = wide.w;
+        nd = &wide.node;
+        narrow = true;
+    }
+    const g = try geometryOf(nd, x, w);
+    const out = try integerConv(ra, g, x, w, @intFromFloat(scalarAt(x_zero, 0, 0)), w_zero, .i32, null);
+    if (narrow) return onnx.narrowConv(ra, out);
+    return out;
 }

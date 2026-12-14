@@ -1859,6 +1859,21 @@ export class GossAutoCut {
     return status === 0;
   }
 
+  /// Attaches the second graph of a recogniser that ships in two: a frontend
+  /// over the waveform and a head that answers the class scores.
+  attachRecognizerHead(model: Uint8Array): boolean {
+    const ptr = this.alloc(model.length);
+    this.mod.HEAPU8.set(model, ptr);
+    const status = this.mod.ccall(
+      "goss_engine_autocut_attach_recognizer_head",
+      "number",
+      ["number", "number", "number", "number"],
+      [this.engine, this.handle, ptr, model.length],
+    );
+    this.free(ptr, model.length);
+    return status === 0;
+  }
+
   /// Attaches a translator over the recogniser already attached: a decoder
   /// model and the tokens it emits, one a line. Each window the recogniser
   /// hears is then written in the translator's language, and the two

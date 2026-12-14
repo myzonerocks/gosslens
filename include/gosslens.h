@@ -33,7 +33,7 @@ extern "C" {
 #endif
 
 #define GOSS_ABI_MAJOR 0u
-#define GOSS_ABI_MINOR 619u
+#define GOSS_ABI_MINOR 620u
 #define GOSS_ABI_VERSION ((GOSS_ABI_MAJOR << 16) | GOSS_ABI_MINOR)
 /* The same value as a constant rather than a macro. Swift's importer drops a
  * macro whose body is a shift and an or, so a Swift caller reading the macro
@@ -1410,6 +1410,13 @@ typedef struct goss_autocut_translator {
     uint32_t language_len;
     uint32_t reserved;
 } goss_autocut_translator;
+
+/* Attaches the second graph of a recogniser that ships in two: a frontend over
+ * the waveform and a head that answers the class scores. The features the
+ * frontend writes go straight in, so the window and the classes the binding
+ * names still describe what comes out. Refused while no recogniser is
+ * attached, since there would be nothing feeding it. */
+goss_status goss_engine_autocut_attach_recognizer_head(goss_engine *engine, uint32_t autocut, const uint8_t *model_bytes, size_t model_len);
 
 /* Attaches a translator over the recogniser already attached: a decoder model
  * and the tokens it emits, one a line. Each window the recogniser hears is then

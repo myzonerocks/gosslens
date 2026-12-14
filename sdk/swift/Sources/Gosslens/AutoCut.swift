@@ -333,6 +333,14 @@ public final class GossAutoCut: @unchecked Sendable {
         return binding
     }
 
+    /// Attaches the second graph of a recogniser that ships in two: a
+    /// frontend over the waveform and a head that answers the class scores.
+    public func attachRecognizerHead(_ model: Data) throws {
+        try model.withUnsafeBytes { buffer in
+            try checked(goss_engine_autocut_attach_recognizer_head(engine.handle, handle, buffer.bindMemory(to: UInt8.self).baseAddress, buffer.count))
+        }
+    }
+
     /// Attaches a translator over the recogniser already attached: a decoder
     /// model and the tokens it emits, one a line. Each window the recogniser
     /// hears is then written in the translator's language, and the two

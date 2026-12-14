@@ -254,6 +254,39 @@
             .license = "Apache-2.0",
         },
         .{
+            // Speech, as two graphs: a convolutional frontend over the raw
+            // waveform and a transformer head that answers CTC logits. The
+            // split is the publisher's, and it keeps the frontend small enough
+            // to run where the head cannot.
+            .name = "speech_frontend.tflite",
+            .url = "https://huggingface.co/litert-community/wav2vec2-base-960h-LiteRT/resolve/main/w2v2_asr_frontend_fp16.tflite",
+            .sha256 = "250afae9aaa8d65c90af038b35590fd23d1ef1b43a432dee8d78f4cdc1125182",
+            .license = "Apache-2.0",
+        },
+        .{
+            .name = "speech_head.tflite",
+            .url = "https://huggingface.co/litert-community/wav2vec2-base-960h-LiteRT/resolve/main/w2v2_asr_head_fp16.tflite",
+            .sha256 = "ed4ef4d37dc12a58e40e8d964d7cfac5d880def72b9431d504c4c3671d575ad9",
+            .license = "Apache-2.0",
+        },
+        .{
+            // Speech to prove the recogniser on: a 1961 presidential address,
+            // a work of the United States government and so in the public
+            // domain, at the sixteen kilohertz the model reads.
+            .name = "corpus/speech_address.wav",
+            .url = "https://raw.githubusercontent.com/ggml-org/whisper.cpp/master/samples/jfk.wav",
+            .sha256 = "59dfb9a4acb36fe2a2affc14bacbee2920ff435cb13cc314a08c13f66ba7860e",
+            .license = "Public-domain-US-government",
+        },
+        .{
+            // The classes those logits name, the blank first, exactly as the
+            // model ships them.
+            .name = "speech_tokens.txt",
+            .url = "https://huggingface.co/litert-community/wav2vec2-base-960h-LiteRT/resolve/main/tokens.txt",
+            .sha256 = "65b0eb237d8df19b01d868d3265b8befaf7567b7e8cf5b6ae3dcf37bc8272dd1",
+            .license = "Apache-2.0",
+        },
+        .{
             .name = "text_keys.txt",
             .url = "https://huggingface.co/webnn/PP-OCRv4-ONNX/resolve/main/ch_PP-OCR_keys_v1.txt",
             .sha256 = "28b2362ad4ab2dc38769aa72feb535e3a9ddb3fd2a7585a05920e6393b1dc7f7",
