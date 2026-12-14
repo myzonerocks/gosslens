@@ -1294,6 +1294,13 @@ object Gosslens {
         binding: ByteBuffer,
     ): Int
 
+    internal external fun nativeAutoCutAttachRecognizerHead(
+        engine: Long,
+        autocut: Int,
+        model: ByteBuffer,
+        modelLen: Int,
+    ): Int
+
     internal external fun nativeAutoCutAttachTranslator(
         engine: Long,
         autocut: Int,
@@ -7922,6 +7929,13 @@ class GossAutoCut internal constructor(
         binding.rewind()
         return Gosslens.nativeAutoCutAttachRecognizer(engine.handle, handle, model, modelLen, dict, tokens.size, binding) == 0
     }
+
+    /** Attaches the second graph of a recogniser that ships in two: a frontend
+     * over the waveform and a head that answers the class scores. */
+    fun attachRecognizerHead(
+        model: ByteBuffer,
+        modelLen: Int,
+    ): Boolean = Gosslens.nativeAutoCutAttachRecognizerHead(engine.handle, handle, model, modelLen) == 0
 
     /** Attaches a translator over the recogniser already attached: a decoder
      * model and the tokens it emits, one a line. Each window the recogniser

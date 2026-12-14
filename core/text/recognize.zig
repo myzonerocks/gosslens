@@ -41,14 +41,18 @@ pub const Dictionary = struct {
     /// Parses a dictionary file into entries the caller owns. The file is one
     /// token per line and the blank is not in it, which is why class one is
     /// entry zero.
+    ///
+    /// An empty line is a class that says nothing, as a recogniser's own start,
+    /// end and unknown markers are. Dropping those lines would shift every
+    /// class after them. Only the line a trailing newline leaves is dropped.
     pub fn parse(gpa: std.mem.Allocator, text: []const u8) ![]const []const u8 {
         var list: std.ArrayList([]const u8) = .empty;
         errdefer list.deinit(gpa);
-        var rows = std.mem.splitScalar(u8, text, '\n');
+        const body = if (std.mem.endsWith(u8, text, "\n")) text[0 .. text.len - 1] else text;
+        if (body.len == 0) return list.toOwnedSlice(gpa);
+        var rows = std.mem.splitScalar(u8, body, '\n');
         while (rows.next()) |line| {
-            const token = std.mem.trimEnd(u8, line, "\r");
-            if (token.len == 0) continue;
-            try list.append(gpa, token);
+            try list.append(gpa, std.mem.trimEnd(u8, line, "\r"));
         }
         return list.toOwnedSlice(gpa);
     }
@@ -288,6 +292,37 @@ test "ctc drops blanks and repeats and keeps the character extents" {
     try testing.expectApproxEqAbs(@as(f32, 2.0 / 6.0), reading.chars[0].end, 1e-6);
     try testing.expectApproxEqAbs(@as(f32, 3.0 / 6.0), reading.chars[1].start, 1e-6);
     try testing.expectEqual(region.Script.latin, reading.script);
+}
+
+test "a dictionary keeps the classes that say nothing in their places" {
+    // A speech recogniser's classes one to four are its start, end and unknown
+    // markers and its word separator. The first three say nothing; dropping
+    // their lines would move every letter after them by three classes.
+    const file = "\n\n\n \nE\nT\n";
+    const entries = try Dictionary.parse(std.testing.allocator, file);
+    defer std.testing.allocator.free(entries);
+    const dict: Dictionary = .{ .entries = entries };
+    try std.testing.expectEqual(@as(usize, 6), entries.len);
+    try std.testing.expectEqualStrings("", dict.at(1));
+    try std.testing.expectEqualStrings("", dict.at(3));
+    try std.testing.expectEqualStrings(" ", dict.at(4));
+    try std.testing.expectEqualStrings("E", dict.at(5));
+    try std.testing.expectEqualStrings("T", dict.at(6));
+    // The blank class is never a token, whatever the file holds.
+    try std.testing.expectEqualStrings("", dict.at(blank_class));
+
+    // A class that says nothing contributes nothing to a reading, rather than
+    // ending it or shifting what follows.
+    const scores = [_]f32{
+        0.1, 0.9, 0.0, 0.0, 0.0, 0.0, 0.0, // the start marker
+        0.1, 0.0, 0.0, 0.0, 0.0, 0.9, 0.0, // E
+        0.9, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, // blank
+        0.1, 0.0, 0.0, 0.0, 0.0, 0.0, 0.9, // T
+    };
+    var said: [16]u8 = undefined;
+    var chars: [16]Char = undefined;
+    const reading = decode(&scores, 4, 7, dict, &said, &chars);
+    try std.testing.expectEqualStrings("ET", reading.text);
 }
 
 test "a repeated character survives when a blank separates it" {

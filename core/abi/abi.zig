@@ -828,6 +828,7 @@ pub const abi_functions = [_][]const u8{
     "goss_status goss_engine_autocut_cut_at(goss_engine *engine, uint32_t autocut, uint32_t index, goss_autocut_cut *out_cut)",
     "goss_status goss_engine_autocut_attach_model(goss_engine *engine, uint32_t autocut, const uint8_t *model_bytes, size_t model_len, const goss_autocut_model *binding)",
     "goss_status goss_engine_autocut_attach_recognizer(goss_engine *engine, uint32_t autocut, const uint8_t *model_bytes, size_t model_len, const uint8_t *dictionary, size_t dictionary_len, const goss_autocut_recognizer *binding)",
+    "goss_status goss_engine_autocut_attach_recognizer_head(goss_engine *engine, uint32_t autocut, const uint8_t *model_bytes, size_t model_len)",
     "goss_status goss_engine_autocut_attach_translator(goss_engine *engine, uint32_t autocut, const uint8_t *model_bytes, size_t model_len, const uint8_t *tokens, size_t tokens_len, const goss_autocut_translator *binding)",
     "goss_status goss_engine_autocut_clip_audio(goss_engine *engine, uint32_t autocut, uint32_t item, const float *samples, uint32_t frame_count, uint32_t sample_rate, uint32_t channels)",
     "goss_status goss_engine_autocut_set_shot_hint(goss_engine *engine, uint32_t autocut, uint32_t item, const goss_autocut_shot_hint *hint)",
@@ -1381,6 +1382,9 @@ const AutoCut = struct {
     /// windower per item, so a clip's audio arrives in whatever pieces a host
     /// has and still reaches the model in the window it asked for.
     recognizer: ?*ml_infer.AudioInfer = null,
+    /// A second graph the window's features pass through, where a recogniser
+    /// ships as a frontend and a head rather than one model.
+    recognizer_head: ?*ml_infer.GenericModel = null,
     recognizer_binding: edit.listen.Binding = .{},
     dictionary_text: []u8 = &.{},
     dictionary: []const []const u8 = &.{},
@@ -1419,6 +1423,7 @@ const AutoCut = struct {
         ac.reads.deinit(gpa);
         ac.heard.deinit(gpa);
         if (ac.recognizer) |r| ml_infer.audioDestroy(r);
+        if (ac.recognizer_head) |h| ml_infer.genericDestroy(h);
         if (ac.dictionary_text.len > 0) gpa.free(ac.dictionary_text);
         if (ac.dictionary.len > 0) gpa.free(ac.dictionary);
         for (ac.windowers.items) |*w| w.deinit(gpa);
@@ -17797,6 +17802,23 @@ pub const AutoCutTranslator = extern struct {
     reserved: u32 = 0,
 };
 
+/// Attaches the second graph of a recogniser that ships in two: a frontend
+/// over the waveform and a head that answers the class scores. The frontend's
+/// features go straight in, so the binding still describes what comes out.
+/// Refused while nothing is attached to feed it.
+pub export fn goss_engine_autocut_attach_recognizer_head(engine: ?*Engine, autocut: u32, model_bytes: ?[*]const u8, model_len: usize) Status {
+    const e = engine orelse return .invalid_argument;
+    const ac = autocutAt(e, autocut) orelse return .invalid_argument;
+    const src = model_bytes orelse return .invalid_argument;
+    if (model_len == 0) return .invalid_argument;
+    if (ac.recognizer == null) return .invalid_argument;
+    if (!ml_infer.supported) return .unsupported;
+    const head = ml_infer.genericCreate(ac.gpa, src[0..model_len], .{}, 1) catch return .invalid_argument;
+    if (ac.recognizer_head) |old| ml_infer.genericDestroy(old);
+    ac.recognizer_head = head;
+    return .ok;
+}
+
 /// What a translator holds once it is built, so the fallible half runs where
 /// an errdefer is live and the export only has to publish it.
 const Translator = struct {
@@ -17905,7 +17927,14 @@ const RecognizerRun = struct {
         const b = self.ac.recognizer_binding;
         if (self.ac.heard.items.len >= autocut_max_captions) return;
         if (!ml_infer.audioCompute(worker, window)) return;
-        const scores = ml_infer.audioOutputSlice(worker, @intCast(@max(b.logits_tensor, 0)));
+        var scores = ml_infer.audioOutputSlice(worker, @intCast(@max(b.logits_tensor, 0)));
+        // A recogniser in two graphs answers features here, not classes: the
+        // head turns them into the scores the decode reads.
+        if (self.ac.recognizer_head) |head| {
+            if (!ml_infer.genericWriteFloats(head, 0, scores)) return;
+            if (!ml_infer.genericInvoke(head)) return;
+            scores = ml_infer.genericOutput(head, 0);
+        }
         const steps = @as(usize, b.time_steps) * @as(usize, b.class_count);
         if (scores.len < steps) return;
         var heard: edit.caption.Heard = .{};
