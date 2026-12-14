@@ -18092,7 +18092,7 @@ pub export fn goss_engine_autocut_plan(engine: ?*Engine, autocut: u32, template_
     if (ac.recognizer != null) {
         for (ac.windowers.items, 0..) |*w, i| {
             var run: RecognizerRun = .{ .ac = ac, .item = @intCast(i) };
-            w.flush(ac.gpa, ac.recognizer_binding, &run, RecognizerRun.hear) catch {};
+            w.flush(ac.gpa, ac.recognizer_binding, &run, RecognizerRun.hear) catch return .out_of_memory;
         }
     }
     autocutPlaceCaptions(ac);
