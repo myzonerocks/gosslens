@@ -54,28 +54,64 @@ pub fn windowEndUs(b: Binding, window_index: u64) i64 {
 /// Turns one window's class scores into what was said. The confidence is the
 /// decoder's own, which is a raw reading: it sorts and softens what a host
 /// draws, and never decides anything on its own.
+/// Turns one window's class scores into what was said, a word at a time. The
+/// decode knows where each character sat in the window, so a word carries its
+/// own moment rather than the whole window's: a sentence spoken across a cut
+/// then lands on the cuts that actually hold its words.
 pub fn readWindow(
     scores: []const f32,
     b: Binding,
     dict: Dictionary,
     item: u32,
     window_index: u64,
-    out: *caption.Heard,
-) bool {
+    out: []caption.Heard,
+) u32 {
+    if (out.len == 0) return 0;
     var said: [caption.max_text]u8 = undefined;
     var chars: [caption.max_text]text.recognize.Char = undefined;
     const reading = text.recognize.decode(scores, b.time_steps, b.class_count, dict, &said, &chars);
-    if (reading.text.len == 0) return false;
-    out.* = .{
-        .item = item,
-        .start_us = windowStartUs(b, window_index),
-        .end_us = windowEndUs(b, window_index),
-        .confidence = std.math.clamp(reading.confidence, 0, 1),
-    };
-    const len = @min(reading.text.len, caption.max_text);
-    @memcpy(out.text[0..len], reading.text[0..len]);
-    out.text_len = @intCast(len);
-    return true;
+    if (reading.text.len == 0) return 0;
+
+    const from = windowStartUs(b, window_index);
+    const span_us = windowEndUs(b, window_index) - from;
+    const confidence = std.math.clamp(reading.confidence, 0, 1);
+
+    var n: u32 = 0;
+    var word_start: usize = 0;
+    var at: usize = 0;
+    // The reading's characters and its text run together, so a character's
+    // index is its place in the text as well as its place in the window.
+    while (at <= reading.text.len) : (at += 1) {
+        const ends = at == reading.text.len or reading.text[at] == ' ';
+        if (!ends) continue;
+        if (at > word_start) {
+            const first = @min(word_start, reading.chars.len -| 1);
+            const last = @min(at -| 1, reading.chars.len -| 1);
+            var heard: caption.Heard = .{
+                .item = item,
+                .start_us = from + atOf(span_us, reading.chars, first, true),
+                .end_us = from + atOf(span_us, reading.chars, last, false),
+                .confidence = confidence,
+            };
+            const len = @min(at - word_start, caption.max_text);
+            @memcpy(heard.text[0..len], reading.text[word_start..][0..len]);
+            heard.text_len = @intCast(len);
+            if (heard.end_us <= heard.start_us) heard.end_us = heard.start_us + 1;
+            out[n] = heard;
+            n += 1;
+            if (n == out.len) return n;
+        }
+        word_start = at + 1;
+    }
+    return n;
+}
+
+/// Where a character sits in the window, in microseconds from its start.
+fn atOf(span_us: i64, chars: []const text.recognize.Char, index: usize, start: bool) i64 {
+    if (chars.len == 0) return 0;
+    const c = chars[@min(index, chars.len - 1)];
+    const fraction = std.math.clamp(if (start) c.start else c.end, 0, 1);
+    return @intFromFloat(@as(f32, @floatFromInt(span_us)) * fraction);
 }
 
 /// Collects samples until a window is full, so a host feeds audio in whatever
@@ -86,6 +122,10 @@ pub const Windower = struct {
     index: u64 = 0,
     /// Carried across feeds so a rate change does not restart the clock.
     phase: f32 = 0,
+
+    /// Whether the tail has already been read, so a plan built twice does not
+    /// hear the end of a clip twice.
+    flushed: bool = false,
 
     pub fn deinit(self: *Windower, gpa: std.mem.Allocator) void {
         self.held.deinit(gpa);
@@ -109,6 +149,25 @@ pub const Windower = struct {
             self.held.shrinkRetainingCapacity(self.held.items.len - hop);
             self.index += 1;
         }
+    }
+
+    /// Reads what is left once no more sound is coming, padded with silence to
+    /// the window the model asked for. Without this a clip shorter than one
+    /// window is never heard at all, and every clip loses its tail.
+    pub fn flush(
+        self: *Windower,
+        gpa: std.mem.Allocator,
+        b: Binding,
+        context: anytype,
+        comptime run: fn (@TypeOf(context), []const f32, u64) void,
+    ) !void {
+        if (self.flushed) return;
+        self.flushed = true;
+        if (self.held.items.len == 0) return;
+        try self.held.appendNTimes(gpa, 0, b.window_samples - @min(self.held.items.len, b.window_samples));
+        run(context, self.held.items[0..b.window_samples], self.index);
+        self.index += 1;
+        self.held.clearRetainingCapacity();
     }
 };
 
@@ -202,12 +261,13 @@ test "a decoded window becomes a span on the item it was heard against" {
         0.9, 0.05, 0.05,
         0.1, 0.1,  0.8,
     };
-    var heard: caption.Heard = .{};
-    try t.expect(readWindow(&scores, b, dict, 2, 1, &heard));
-    try t.expectEqualStrings("ab", heard.said());
-    try t.expectEqual(@as(u32, 2), heard.item);
-    try t.expectEqual(@as(i64, 1_000_000), heard.start_us);
-    try t.expect(heard.confidence > 0);
+    var heard: [8]caption.Heard = @splat(.{});
+    try t.expectEqual(@as(u32, 1), readWindow(&scores, b, dict, 2, 1, &heard));
+    try t.expectEqualStrings("ab", heard[0].said());
+    try t.expectEqual(@as(u32, 2), heard[0].item);
+    try t.expect(heard[0].start_us >= 1_000_000);
+    try t.expect(heard[0].end_us <= 2_000_000);
+    try t.expect(heard[0].confidence > 0);
 
     // A window the model had nothing to say about is not a span at all.
     const silence = [_]f32{
@@ -216,7 +276,28 @@ test "a decoded window becomes a span on the item it was heard against" {
         0.9, 0.05, 0.05,
         0.9, 0.05, 0.05,
     };
-    try t.expect(!readWindow(&silence, b, dict, 2, 0, &heard));
+    try t.expectEqual(@as(u32, 0), readWindow(&silence, b, dict, 2, 0, &heard));
+}
+
+test "a window of several words is several spans, each at its own moment" {
+    // Classes: blank, "a", a space, "b". Two words either side of the space.
+    const entries = [_][]const u8{ "a", " ", "b" };
+    const dict: Dictionary = .{ .entries = &entries };
+    const b: Binding = .{ .logits_tensor = 0, .class_count = 4, .time_steps = 4, .sample_rate = 16000, .window_samples = 16000, .hop_samples = 16000 };
+    const scores = [_]f32{
+        0.1, 0.9, 0.0, 0.0,
+        0.1, 0.0, 0.9, 0.0,
+        0.9, 0.0, 0.0, 0.0,
+        0.1, 0.0, 0.0, 0.9,
+    };
+    var heard: [8]caption.Heard = @splat(.{});
+    try t.expectEqual(@as(u32, 2), readWindow(&scores, b, dict, 0, 0, &heard));
+    try t.expectEqualStrings("a", heard[0].said());
+    try t.expectEqualStrings("b", heard[1].said());
+    // The second word is later in the window than the first, which is what
+    // lets a sentence spoken across a cut land on the cuts holding its words.
+    try t.expect(heard[1].start_us > heard[0].start_us);
+    try t.expect(heard[0].end_us > heard[0].start_us);
 }
 
 test "a clip at another rate is heard at the rate the model wants" {

@@ -137,6 +137,10 @@ const face_bundle_path = ".models/face_landmarker.task";
 const body_corpus_path = ".models/corpus/body_standing.jpg";
 const pose_bundle_path = ".models/pose_landmarker_full.task";
 const pet_detector_path = ".models/pet_detector.tflite";
+const speech_frontend_path = ".models/speech_frontend.tflite";
+const speech_head_path = ".models/speech_head.tflite";
+const speech_tokens_path = ".models/speech_tokens.txt";
+const speech_clip_path = ".models/corpus/speech_address.wav";
 const pet_pose_path = ".models/pet_pose.tflite";
 const pet_corpus_path = ".models/corpus/dog_playing.jpg";
 const no_pet_corpus_path = ".models/corpus/no_face_control.jpg";
@@ -25335,6 +25339,174 @@ fn proveSourceSprite(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     return true;
 }
 
+/// The engine hears a clip and captions it. A recogniser that ships as two
+/// graphs is attached, a clip's own sound goes in at the rate a host has it,
+/// and what the model said comes back as spans on the reel's own clock.
+fn proveAutoCutHearsAClip(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const frontend = std.Io.Dir.cwd().readFileAlloc(harness_io, speech_frontend_path, gpa, .limited(64 << 20)) catch {
+        std.debug.print("conformance: SKIP the speech frontend is not fetched\n", .{});
+        return true;
+    };
+    defer gpa.free(frontend);
+    const head = std.Io.Dir.cwd().readFileAlloc(harness_io, speech_head_path, gpa, .limited(512 << 20)) catch {
+        std.debug.print("conformance: SKIP the speech head is not fetched\n", .{});
+        return true;
+    };
+    defer gpa.free(head);
+    const tokens = std.Io.Dir.cwd().readFileAlloc(harness_io, speech_tokens_path, gpa, .limited(1 << 16)) catch {
+        std.debug.print("conformance: SKIP the speech tokens are not fetched\n", .{});
+        return true;
+    };
+    defer gpa.free(tokens);
+    const clip = std.Io.Dir.cwd().readFileAlloc(harness_io, speech_clip_path, gpa, .limited(64 << 20)) catch {
+        std.debug.print("conformance: SKIP the speech clip is not fetched\n", .{});
+        return true;
+    };
+    defer gpa.free(clip);
+
+    // The model's own token list names the blank first and the engine's
+    // dictionary leaves it out, so the first line goes; a marker that stands
+    // for nothing said keeps its place as an empty line, and the word
+    // separator is a space.
+    var dictionary: std.ArrayList(u8) = .empty;
+    defer dictionary.deinit(gpa);
+    var lines = std.mem.splitScalar(u8, std.mem.trimEnd(u8, tokens, "\n"), '\n');
+    var written: usize = 0;
+    while (lines.next()) |raw| {
+        const token = std.mem.trimEnd(u8, raw, "\r");
+        // The blank is class zero and the dictionary starts at class one.
+        if (written == 0 and std.mem.eql(u8, token, "<pad>")) {
+            written += 1;
+            continue;
+        }
+        // Counted rather than measured: a marker that says nothing writes an
+        // empty line, and a buffer still empty after three of them would lose
+        // its separators and shift every letter that follows.
+        if (written > 1) try dictionary.append(gpa, '\n');
+        written += 1;
+        if (std.mem.eql(u8, token, "|")) {
+            try dictionary.append(gpa, ' ');
+        } else if (!(token.len > 1 and token[0] == '<')) {
+            try dictionary.appendSlice(gpa, token);
+        }
+    }
+
+    var handle: u32 = 0;
+    if (abi.goss_engine_autocut_open(engine, &handle) != .ok) return false;
+    defer abi.goss_engine_autocut_close(engine, handle);
+
+    // One clip, long enough to hold the window the model reads.
+    const pw: u32 = 64;
+    const ph: u32 = 64;
+    const frame = try gpa.alloc(u8, pw * ph * 4);
+    defer gpa.free(frame);
+    var item: u32 = 0;
+    if (abi.goss_engine_autocut_add_clip(engine, handle, &item) != .ok) return false;
+    var at: i64 = 0;
+    while (at < 11_000_000) : (at += 100_000) {
+        paintFrame(frame, pw, ph, @intCast(60 + @rem(@divTrunc(at, 100_000), 120)), 90, 140, 24);
+        _ = abi.goss_engine_autocut_clip_frame(engine, handle, item, frame.ptr, pw, ph, at);
+    }
+
+    // The window the model states, in samples at the rate it states.
+    var binding: abi.AutoCutRecognizer = .{
+        .logits_tensor = 0,
+        .class_count = 32,
+        .time_steps = 799,
+        .sample_rate = 16000,
+        .window_samples = 256000,
+        .hop_samples = 256000,
+    };
+    const attached = abi.goss_engine_autocut_attach_recognizer(engine, handle, frontend.ptr, frontend.len, dictionary.items.ptr, dictionary.items.len, &binding);
+    if (attached != .ok) {
+        std.debug.print("conformance: FAIL the speech frontend would not attach: {s}\n", .{@tagName(attached)});
+        return false;
+    }
+    const headed = abi.goss_engine_autocut_attach_recognizer_head(engine, handle, head.ptr, head.len);
+    if (headed != .ok) {
+        std.debug.print("conformance: FAIL the speech head would not attach: {s}\n", .{@tagName(headed)});
+        return false;
+    }
+
+    // Sixteen-bit mono samples after the canonical header, as the clip ships.
+    const pcm_bytes = clip[44..];
+    const count = pcm_bytes.len / 2;
+    const pcm = try gpa.alloc(f32, count);
+    defer gpa.free(pcm);
+    for (0..count) |i| {
+        const sample = std.mem.readInt(i16, pcm_bytes[i * 2 ..][0..2], .little);
+        pcm[i] = @as(f32, @floatFromInt(sample)) / 32768.0;
+    }
+    const fed = abi.goss_engine_autocut_clip_audio(engine, handle, item, pcm.ptr, @intCast(count), 16000, 1);
+    if (fed != .ok) {
+        std.debug.print("conformance: FAIL a clip's own sound was refused: {s}\n", .{@tagName(fed)});
+        return false;
+    }
+
+    const id = "goss.template.punch";
+    var plan: abi.AutoCutPlan = .{};
+    if (abi.goss_engine_autocut_plan(engine, handle, id.ptr, id.len, 0xFFFF_FFFF, 0, &plan) != .ok) return false;
+
+    var spans: [64]abi.AutoCutCaptionSpan = @splat(.{});
+    var held: u32 = 0;
+    if (abi.goss_engine_autocut_captions(engine, handle, &spans, spans.len, &held) != .ok) return false;
+    if (held == 0) {
+        std.debug.print("conformance: FAIL the engine heard nothing in a clip that speaks\n", .{});
+        return false;
+    }
+
+    // Only the words whose moment falls inside a cut are captioned, which is
+    // the point: a reel of four short cuts does not carry the whole address.
+    // So the proof asks that every word returned is one the address holds,
+    // which a misread dictionary or a shifted class could not satisfy.
+    var heard: [1024]u8 = undefined;
+    var n: usize = 0;
+    for (spans[0..@min(held, spans.len)]) |span| {
+        const said = span.text[0..@min(span.text_len, span.text.len)];
+        if (n + said.len + 1 > heard.len) break;
+        if (n > 0) {
+            heard[n] = ' ';
+            n += 1;
+        }
+        @memcpy(heard[n..][0..said.len], said);
+        n += said.len;
+    }
+    const words = heard[0..n];
+    std.debug.print("conformance: the engine heard \"{s}\"\n", .{words});
+    const address = "AND SO MY FELLOW AMERICANS ASK NOT WHAT YOUR COUNTRY CAN DO FOR YOU ASK WHAT YOU CAN DO FOR YOUR COUNTRY";
+    var spoken = std.mem.tokenizeScalar(u8, words, ' ');
+    var counted: usize = 0;
+    while (spoken.next()) |word| {
+        if (std.mem.indexOf(u8, address, word) == null) {
+            std.debug.print("conformance: FAIL the engine heard \"{s}\", which was never said\n", .{word});
+            return false;
+        }
+        counted += 1;
+    }
+    if (counted < 3) {
+        std.debug.print("conformance: FAIL a clip that speaks for eleven seconds gave {d} words\n", .{counted});
+        return false;
+    }
+
+    // Every span sits inside the cut it names, on the reel's own clock.
+    var cuts: [16]abi.AutoCutCut = undefined;
+    const drawn = @min(plan.cut_count, cuts.len);
+    for (0..drawn) |i| _ = abi.goss_engine_autocut_cut_at(engine, handle, @intCast(i), &cuts[i]);
+    for (spans[0..@min(held, spans.len)]) |span| {
+        if (span.cut >= drawn) {
+            std.debug.print("conformance: FAIL a caption names a cut the plan does not hold\n", .{});
+            return false;
+        }
+        if (span.start_us < cuts[span.cut].start_us or span.end_us > cuts[span.cut].end_us) {
+            std.debug.print("conformance: FAIL a caption runs outside the cut that carries it\n", .{});
+            return false;
+        }
+    }
+
+    std.debug.print("conformance: a clip the engine heard carries its own words\n", .{});
+    return true;
+}
+
 /// A built reel reads as an edit: it opens on its strongest frame, it changes
 /// at the drop, it does not put two near-identical shots side by side, and a
 /// caption lands on the cut that carries the moment it was spoken in.
@@ -27960,6 +28132,7 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveSourceSprite(gpa, engine)) conformance_failures += 1;
             if (!try proveAutoCutLens(gpa, engine)) conformance_failures += 1;
             if (!try proveAutoCutBuildsAReel(gpa, engine)) conformance_failures += 1;
+            if (!try proveAutoCutHearsAClip(gpa, engine)) conformance_failures += 1;
         } else if (std.mem.eql(u8, only, "safety")) {
             if (!try proveSafetyEvidence(gpa, engine)) conformance_failures += 1;
             if (!try proveSafetyClassifier(gpa, engine)) conformance_failures += 1;
@@ -28309,6 +28482,7 @@ pub fn main(init_args: std.process.Init) !u8 {
     if (!try proveSourceSprite(gpa, engine)) conformance_failures += 1;
     if (!try proveAutoCutLens(gpa, engine)) conformance_failures += 1;
     if (!try proveAutoCutBuildsAReel(gpa, engine)) conformance_failures += 1;
+    if (!try proveAutoCutHearsAClip(gpa, engine)) conformance_failures += 1;
     if (!try proveAgeAssurance(gpa, engine)) conformance_failures += 1;
     if (!try proveAssuranceEvidence(gpa, engine)) conformance_failures += 1;
     if (!try proveSafetyEvidence(gpa, engine)) conformance_failures += 1;

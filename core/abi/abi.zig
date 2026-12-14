@@ -17771,7 +17771,10 @@ pub export fn goss_engine_autocut_attach_recognizer(engine: ?*Engine, autocut: u
         ac.gpa.free(entries);
         return .invalid_argument;
     }
-    const worker = ml_infer.audioCreate(ac.gpa, src[0..model_len], .{}, 1) catch {
+    // A model a host hands over is bounded by its own size, as a host's
+    // safety model is: the bound exists to stop a lens loading something
+    // unbounded, and a recogniser is not a lens.
+    const worker = ml_infer.audioCreate(ac.gpa, src[0..model_len], .{ .max_model_bytes = model_len }, 1) catch {
         ac.gpa.free(dict_text);
         ac.gpa.free(entries);
         return .invalid_argument;
@@ -17813,7 +17816,7 @@ pub export fn goss_engine_autocut_attach_recognizer_head(engine: ?*Engine, autoc
     if (model_len == 0) return .invalid_argument;
     if (ac.recognizer == null) return .invalid_argument;
     if (!ml_infer.supported) return .unsupported;
-    const head = ml_infer.genericCreate(ac.gpa, src[0..model_len], .{}, 1) catch return .invalid_argument;
+    const head = ml_infer.genericCreate(ac.gpa, src[0..model_len], .{ .max_model_bytes = model_len }, 1) catch return .invalid_argument;
     if (ac.recognizer_head) |old| ml_infer.genericDestroy(old);
     ac.recognizer_head = head;
     return .ok;
@@ -17843,7 +17846,7 @@ fn buildTranslator(ac: *AutoCut, bytes: []const u8, token_src: []const u8, want:
     errdefer ac.gpa.free(owned);
     const onehot = try ac.gpa.alloc(f32, owned.len);
     errdefer ac.gpa.free(onehot);
-    const decoder = ml_infer.genericCreate(ac.gpa, bytes, .{}, 1) catch return error.InvalidBinding;
+    const decoder = ml_infer.genericCreate(ac.gpa, bytes, .{ .max_model_bytes = bytes.len }, 1) catch return error.InvalidBinding;
     return .{ .decoder = decoder, .token_text = token_text, .tokens = owned, .onehot = onehot };
 }
 
@@ -17937,26 +17940,38 @@ const RecognizerRun = struct {
         }
         const steps = @as(usize, b.time_steps) * @as(usize, b.class_count);
         if (scores.len < steps) return;
-        var heard: edit.caption.Heard = .{};
+        var words: [edit.caption.max_spans]edit.caption.Heard = @splat(.{});
         const dict: edit.listen.Dictionary = .{ .entries = self.ac.dictionary };
-        if (!edit.listen.readWindow(scores[0..steps], b, dict, self.item, index, &heard)) return;
+        const room = @min(words.len, autocut_max_captions -| self.ac.heard.items.len);
+        const said = edit.listen.readWindow(scores[0..steps], b, dict, self.item, index, words[0..room]);
+        if (said == 0) return;
+        for (words[0..said]) |*heard| {
+            self.ac.heard.append(self.ac.gpa, heard.*) catch return;
+            self.added += 1;
+        }
         if (self.ac.translator) |dec| {
             const tb = self.ac.translator_binding;
             const memory = ml_infer.audioOutputSlice(worker, @intCast(@max(tb.memory_tensor, 0)));
-            var said: [edit.caption.max_text]u8 = undefined;
-            const len = translateFromMemory(dec, memory, self.ac.tokens, self.ac.onehot_scratch, tb.bos, tb.eos, tb.max_tokens, &said);
-            // A translator that said nothing leaves what was heard standing,
-            // rather than replacing a sentence with an empty one.
+            var written: [edit.caption.max_text]u8 = undefined;
+            const len = translateFromMemory(dec, memory, self.ac.tokens, self.ac.onehot_scratch, tb.bos, tb.eos, tb.max_tokens, &written);
+            // A translation is of the window, not of one word, so it replaces
+            // what this window said rather than sitting beside it. A
+            // translator that said nothing leaves the words standing.
             if (len > 0) {
-                @memcpy(heard.text[0..len], said[0..len]);
-                heard.text_len = @intCast(len);
-                heard.translation = tb.confidence;
-                heard.language = tb.language;
-                heard.language_len = tb.language_len;
+                const kept = self.ac.heard.items.len - said;
+                self.ac.heard.shrinkRetainingCapacity(kept);
+                self.added -= said;
+                var whole: edit.caption.Heard = words[0];
+                whole.end_us = words[said - 1].end_us;
+                @memcpy(whole.text[0..len], written[0..len]);
+                whole.text_len = @intCast(len);
+                whole.translation = tb.confidence;
+                whole.language = tb.language;
+                whole.language_len = tb.language_len;
+                self.ac.heard.append(self.ac.gpa, whole) catch return;
+                self.added += 1;
             }
         }
-        self.ac.heard.append(self.ac.gpa, heard) catch return;
-        self.added += 1;
     }
 };
 
@@ -18071,6 +18086,14 @@ pub export fn goss_engine_autocut_plan(engine: ?*Engine, autocut: u32, template_
     ac.plan = edit.plan.build(ac.candidates.items[0..spread], ac.sounds.items, &tpl, sound_index, seed, &ac.cuts);
     for (ac.cuts[0..@min(ac.plan.cut_count, ac.cuts.len)]) |*c| {
         if (c.item < spread) c.item = ac.came_from.items[c.item];
+    }
+    // No more sound is coming once a plan is asked for, so each clip's tail is
+    // read before the captions are placed.
+    if (ac.recognizer != null) {
+        for (ac.windowers.items, 0..) |*w, i| {
+            var run: RecognizerRun = .{ .ac = ac, .item = @intCast(i) };
+            w.flush(ac.gpa, ac.recognizer_binding, &run, RecognizerRun.hear) catch {};
+        }
     }
     autocutPlaceCaptions(ac);
     // The planner does not know the row it was handed a template from, so the
