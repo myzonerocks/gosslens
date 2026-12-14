@@ -5,6 +5,8 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+## v0.18.0 (2026-12-14)
+
 - The engine hears a clip and captions it from a model rather than from a host. A recogniser
   attaches as the two graphs it ships in, a frontend over the waveform and a head that answers
   class scores, both pinned by digest; a clip's own sound goes in at whatever rate the host has
