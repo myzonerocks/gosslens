@@ -18784,6 +18784,15 @@ pub export fn goss_project_clip_at(engine: ?*Engine, project: u32, track: u32, i
                 filled.source_rate = range.start.rate;
             }
         },
+        .stack => |nested| {
+            filled.kind = 3;
+            copyInto(&filled.name, &filled.name_len, nested.name);
+            if (nested.source_range) |range| {
+                filled.source_start_value = range.start.value;
+                filled.source_end_value = range.end.value;
+                filled.source_rate = range.start.rate;
+            }
+        },
         .transition => |transition| {
             filled.kind = 2;
             copyInto(&filled.name, &filled.name_len, transition.name);

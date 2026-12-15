@@ -288,23 +288,13 @@ test "every fixture the upstream implementation wrote reads, and says what it co
             return error.FixtureRefused;
         };
 
-        // A document holding something the subset does not carry says so, and
-        // one holding nothing of the kind reports nothing.
-        const expects_loss = std.mem.eql(u8, fixture.name, "nested") or
-            std.mem.eql(u8, fixture.name, "effects-and-markers");
-        if (expects_loss and read.diagnostics.len == 0) {
-            std.debug.print("fixture '{s}' carries what the subset does not and reported no loss\n", .{fixture.name});
-            return error.LossNotReported;
+        if (read.timeline.tracks.len == 0) {
+            std.debug.print("fixture '{s}' read no tracks\n", .{fixture.name});
+            return error.FixtureEmpty;
         }
-        if (!expects_loss) {
-            if (read.timeline.tracks.len == 0) {
-                std.debug.print("fixture '{s}' read no tracks\n", .{fixture.name});
-                return error.FixtureEmpty;
-            }
-            if (read.diagnostics.len != 0) {
-                std.debug.print("fixture '{s}' reported {d} loss(es) it should carry\n", .{ fixture.name, read.diagnostics.len });
-                return error.LossOverreported;
-            }
+        if (read.diagnostics.len != 0) {
+            std.debug.print("fixture '{s}' reported {d} loss(es) it should carry\n", .{ fixture.name, read.diagnostics.len });
+            return error.LossOverreported;
         }
     }
 }
@@ -337,4 +327,31 @@ test "an upstream fixture's own values survive the read" {
     const middle = joined.timeline.tracks[0].children[1];
     try t.expect(middle == .transition);
     try t.expectEqual(edit.transition.byName("crossfade").?, edit.transition.fromOtioType(middle.transition.transition_type).?);
+}
+
+test "a nested composition, an effect and a marker all survive the read" {
+    const gpa = t.allocator;
+    var arena = std.heap.ArenaAllocator.init(gpa);
+    defer arena.deinit();
+
+    const nested = try edit.otio.read(arena.allocator(), otio_fixtures[5].source);
+    const inner = nested.timeline.tracks[0].children[0];
+    try t.expect(inner == .stack);
+    try t.expectEqualStrings("inner", inner.stack.name);
+    try t.expectEqual(@as(usize, 1), inner.stack.tracks.len);
+    try t.expectEqualStrings("deep", inner.stack.tracks[0].children[0].clip.name);
+
+    const marked = try edit.otio.read(arena.allocator(), otio_fixtures[6].source);
+    const clip = marked.timeline.tracks[0].children[0].clip;
+    try t.expectEqual(@as(usize, 1), clip.effects.len);
+    try t.expectEqualStrings("half", clip.effects[0].name);
+    try t.expectEqual(@as(f64, 0.5), clip.effects[0].time_scalar.?);
+    try t.expectEqual(@as(usize, 1), clip.markers.len);
+    try t.expectEqualStrings("look here", clip.markers[0].name);
+
+    // And what this engine writes back still holds them.
+    const written = try edit.otio.write(gpa, nested.timeline);
+    defer gpa.free(written);
+    const again = try edit.otio.read(arena.allocator(), written);
+    try t.expectEqualStrings("deep", again.timeline.tracks[0].children[0].stack.tracks[0].children[0].clip.name);
 }
