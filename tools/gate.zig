@@ -380,6 +380,7 @@ const Gate = struct {
         var lines = std.mem.splitScalar(u8, out, '\n');
         while (lines.next()) |line| {
             if (std.mem.startsWith(u8, line, "+++ ")) {
+                g.examined += 1;
                 try g.flagOverlongCommentBlock(current_path, run_len, run_first);
                 run_len = 0;
                 const rest = line["+++ ".len..];
