@@ -5,6 +5,15 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- The engine says which specification each capability answers to, and the build refuses a claim
+  without evidence. A register carries the edition, class, status, scope, tests, deviations and
+  licensing per capability; an entry that says qualified without naming a test, or against an
+  unpinned edition, fails.
+
+- A caller now names the compatibility revision it was built against, not just the major. While
+  the major is zero the major alone cannot separate two incompatible surfaces, and saying nothing
+  read as agreement. Both are refused now, and every sdk passes the revision.
+
 ## v0.18.0 (2026-12-14)
 
 - The engine hears a clip and captions it from a model rather than from a host. A recogniser

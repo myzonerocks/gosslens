@@ -23,7 +23,7 @@ int main(void) {
      * major, rather than every embedder writing the comparison itself. */
     uint32_t abi = goss_abi_version();
     printf("abi %u.%u\n", abi >> 16, abi & 0xffffu);
-    CHECK(goss_abi_check(GOSS_ABI_VERSION));
+    CHECK(goss_abi_check(GOSS_ABI_CALLER));
 
     /* What a lens asks for against what this build has, answered before activating
      * anything. A catalogue filters on this instead of activating to find out. */

@@ -3092,6 +3092,11 @@ object Gosslens {
      * Engine.create asks it, so a caller need not remember to. */
     fun abiCheck(): Boolean = nativeAbiCheck((GOSS_ABI_MAJOR shl 16) or GOSS_ABI_COMPAT) == 0
 
+    /** The compatibility revision this build implements. */
+    fun abiCompat(): Int = nativeAbiCompat()
+
+    internal external fun nativeAbiCompat(): Int
+
     /** The rails a lens declares that this build lacks, as CAP_ bits; zero means every
      * one it asked for is here. A catalogue filters on this rather than activating a
      * lens to find out. */

@@ -36,6 +36,12 @@ export fn Java_com_gosslens_Gosslens_nativeAbiVersion(env: *JniEnv, cls: jobject
     return @bitCast(abi.goss_abi_version());
 }
 
+export fn Java_com_gosslens_Gosslens_nativeAbiCompat(env: *JniEnv, cls: jobject) i32 {
+    _ = env;
+    _ = cls;
+    return @intCast(abi.goss_abi_compat());
+}
+
 export fn Java_com_gosslens_Gosslens_nativeAbiCheck(env: *JniEnv, cls: jobject, caller_version: i32) i32 {
     _ = env;
     _ = cls;

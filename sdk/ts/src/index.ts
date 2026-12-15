@@ -721,7 +721,8 @@ export class Gosslens {
     // The engine decides, rather than this file comparing against a literal major
     // that would go stale the day the major moves.
     const version = mod.ccall("goss_abi_version", "number", [], []) >>> 0;
-    if (mod.ccall("goss_abi_check", "number", ["number"], [(GOSS_ABI_MAJOR << 16) | GOSS_ABI_COMPAT]) !== GOSS_OK) {
+    const compat = mod.ccall("goss_abi_compat", "number", [], []) >>> 0;
+    if (compat !== GOSS_ABI_COMPAT || mod.ccall("goss_abi_check", "number", ["number"], [(GOSS_ABI_MAJOR << 16) | GOSS_ABI_COMPAT]) !== GOSS_OK) {
       throw new Error(`gosslens abi major mismatch: ${version >> 16}`);
     }
     return new Gosslens(mod, version);

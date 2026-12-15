@@ -137,7 +137,8 @@ file must move together.
 |---|---|---|
 | `goss_abi_version` | `Gosslens.abiVersion()` | all SDKs |
 | `goss_lens_capabilities_missing` | `Gosslens.lensCapabilitiesMissing(manifestJson)`, the rails a lens declares that this build lacks, so a catalogue filters before activating rather than activating to find out | all SDKs |
-| `goss_abi_check` | `Gosslens.abiCheck()`, the caller passing the major it was built against and the engine refusing another one, which every SDK asks at engine creation rather than leaving a caller to remember | all SDKs |
+| `goss_abi_check` | `Gosslens.abiCheck()`, the caller passing the major and the compatibility revision it was built against and the engine refusing another one, which every SDK asks at engine creation rather than leaving a caller to remember. Naming no revision is refused: while the major is zero that is the same value a caller saying nothing would send | all SDKs |
+| `goss_abi_compat` | `Gosslens.abiCompat()`, the compatibility revision this build implements. It advances with every approved incompatible change while the major stays at zero | all SDKs |
 | `goss_capabilities` | `Gosslens.capabilities()`, which rails this build compiled real as `GOSS_CAP_*` bits, so a stub library is told apart from the full one before any bytes are fed | all SDKs |
 | `goss_color_yuv_to_rgb` | `Gosslens.yuvToRgb(colorStandard, colorRange)`, returning the conversion matrix | all SDKs |
 | `goss_solve_two_bone_ik` | `Gosslens.solveTwoBoneIk(root, upperLen, lowerLen, target, pole)`, analytic two-bone IK returning the mid joint and end positions; an out-of-reach target extends the limb straight at it | all SDKs |
