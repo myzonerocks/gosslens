@@ -1349,11 +1349,14 @@ object Gosslens {
         capacity: Int,
     ): Int
 
+    internal external fun nativeAutoCutLensWindow(): Int
+
     internal external fun nativeAutoCutToLens(
         engine: Long,
         autocut: Int,
         prefix: ByteBuffer,
         prefixLen: Int,
+        firstCut: Int,
         out: ByteBuffer?,
         capacity: Int,
     ): Int
@@ -8062,15 +8065,19 @@ class GossAutoCut internal constructor(
      * sprite per cut reads the host source named `<prefix><item>`, and the
      * lens's own `reel` timer ramps each cut in at its time. Null when there
      * is no plan. */
-    fun toLens(sourcePrefix: String = "item"): String? {
+    /** How many cuts one lens carries; a longer reel is written a window at a
+     * time from firstCut. */
+    fun lensWindow(): Int = Gosslens.nativeAutoCutLensWindow()
+
+    fun toLens(sourcePrefix: String = "item", firstCut: Int = 0): String? {
         val prefixBytes = sourcePrefix.toByteArray(Charsets.UTF_8)
         val prefix = ByteBuffer.allocateDirect(maxOf(prefixBytes.size, 1)).order(ByteOrder.nativeOrder())
         prefix.put(prefixBytes)
         prefix.rewind()
-        val needed = Gosslens.nativeAutoCutToLens(engine.handle, handle, prefix, prefixBytes.size, null, 0)
+        val needed = Gosslens.nativeAutoCutToLens(engine.handle, handle, prefix, prefixBytes.size, firstCut, null, 0)
         if (needed <= 0) return null
         val out = ByteBuffer.allocateDirect(needed).order(ByteOrder.nativeOrder())
-        if (Gosslens.nativeAutoCutToLens(engine.handle, handle, prefix, prefixBytes.size, out, needed) < 0) return null
+        if (Gosslens.nativeAutoCutToLens(engine.handle, handle, prefix, prefixBytes.size, firstCut, out, needed) < 0) return null
         val bytes = ByteArray(needed)
         out.rewind()
         out.get(bytes)

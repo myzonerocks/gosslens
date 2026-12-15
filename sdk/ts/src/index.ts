@@ -2015,16 +2015,23 @@ export class GossAutoCut {
   /// sprite per cut reads the host source named `<prefix><item>`, and the
   /// lens's own `reel` timer ramps each cut in at its time. Define and feed
   /// those sources, then activate the lens.
-  toLens(sourcePrefix = "item"): string | null {
+  /// How many cuts one lens carries; a longer reel is written a window at a
+  /// time from firstCut.
+  lensWindow(): number {
+    return this.mod.ccall("goss_engine_autocut_lens_window", "number", [], []) >>> 0;
+  }
+
+  toLens(sourcePrefix = "item", firstCut = 0): string | null {
     const prefix = new TextEncoder().encode(sourcePrefix);
     const prefixPtr = this.alloc(prefix.length);
     this.mod.HEAPU8.set(prefix, prefixPtr);
     const lenPtr = this.alloc(4);
+    const signature = ["number", "number", "number", "number", "number", "number", "number", "number", "number"];
     const sized = this.mod.ccall(
       "goss_engine_autocut_to_lens",
       "number",
-      ["number", "number", "number", "number", "number", "number", "number"],
-      [this.engine, this.handle, prefixPtr, prefix.length, 0, 0, lenPtr],
+      signature,
+      [this.engine, this.handle, prefixPtr, prefix.length, firstCut, 0, 0, lenPtr, 0],
     );
     let out: string | null = null;
     const needed = sized === 0 ? new DataView(this.mod.HEAPU8.buffer, lenPtr, 4).getUint32(0, true) : 0;
@@ -2033,8 +2040,8 @@ export class GossAutoCut {
       const status = this.mod.ccall(
         "goss_engine_autocut_to_lens",
         "number",
-        ["number", "number", "number", "number", "number", "number", "number"],
-        [this.engine, this.handle, prefixPtr, prefix.length, outPtr, needed, lenPtr],
+        signature,
+        [this.engine, this.handle, prefixPtr, prefix.length, firstCut, outPtr, needed, lenPtr, 0],
       );
       if (status === 0) out = new TextDecoder().decode(this.mod.HEAPU8.subarray(outPtr, outPtr + needed));
       this.free(outPtr, needed);

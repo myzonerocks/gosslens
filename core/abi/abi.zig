@@ -836,7 +836,8 @@ pub const abi_functions = [_][]const u8{
     "goss_status goss_engine_autocut_require_caption(goss_engine *engine, uint32_t autocut, float floor, const uint8_t *languages, size_t languages_len)",
     "goss_status goss_engine_autocut_add_caption(goss_engine *engine, uint32_t autocut, const goss_autocut_caption *caption)",
     "goss_status goss_engine_autocut_captions(goss_engine *engine, uint32_t autocut, goss_autocut_caption_span *out_spans, uint32_t capacity, uint32_t *out_count)",
-    "goss_status goss_engine_autocut_to_lens(goss_engine *engine, uint32_t autocut, const uint8_t *source_prefix, size_t prefix_len, uint8_t *out, size_t capacity, size_t *out_len)",
+    "uint32_t goss_engine_autocut_lens_window(void)",
+    "goss_status goss_engine_autocut_to_lens(goss_engine *engine, uint32_t autocut, const uint8_t *source_prefix, size_t prefix_len, uint32_t first_cut, uint8_t *out, size_t capacity, size_t *out_len, uint32_t *out_cuts)",
     "goss_status goss_session_assurance_begin(goss_session *session, const goss_assurance_config *config)",
     "goss_status goss_session_assurance_attach_model(goss_session *session, uint32_t kind, const uint8_t *model_bytes, size_t model_len, const goss_assurance_model *binding)",
     "goss_status goss_session_assurance_state(goss_session *session, goss_assurance_state *out_state)",
@@ -18107,16 +18108,36 @@ pub export fn goss_engine_autocut_plan(engine: ?*Engine, autocut: u32, template_
     return .ok;
 }
 
+/// What a lens manifest admits, read from the runtime that parses it so one
+/// set of ceilings governs both.
+fn lensBounds() edit.glf.Bounds {
+    return .{
+        .parameters = manifest.max_parameters,
+        .nodes = manifest.max_nodes,
+        .triggers = manifest.max_triggers,
+    };
+}
+
+/// How many cuts one lens can carry, so a caller walks a long reel in windows
+/// rather than asking for a manifest the runtime would refuse.
+pub export fn goss_engine_autocut_lens_window() u32 {
+    return @intCast(edit.glf.cutsPerLens(lensBounds()));
+}
+
 /// Writes the plan the last call built as a lens, so the engine draws the edit
 /// itself: one sprite per cut reads the host source named `<prefix><item>` and
-/// triggers on the `reel` timer ramp each cut in at its own time. Writes up to
-/// capacity bytes and always reports the full length, so a caller sizes a buffer.
-pub export fn goss_engine_autocut_to_lens(engine: ?*Engine, autocut: u32, source_prefix: ?[*]const u8, prefix_len: usize, out: ?[*]u8, capacity: usize, out_len: ?*usize) Status {
+/// triggers on the `reel` timer ramp each cut in at its own time. Writes the
+/// window starting at `first_cut`, up to capacity bytes, and always reports the
+/// full length and how many cuts it wrote.
+pub export fn goss_engine_autocut_to_lens(engine: ?*Engine, autocut: u32, source_prefix: ?[*]const u8, prefix_len: usize, first_cut: u32, out: ?[*]u8, capacity: usize, out_len: ?*usize, out_cuts: ?*u32) Status {
     const e = engine orelse return .invalid_argument;
     const ac = autocutAt(e, autocut) orelse return .invalid_argument;
     const prefix: []const u8 = if (source_prefix) |p| p[0..prefix_len] else "item";
     if (prefix.len == 0 or prefix.len > max_source_name - 4) return .invalid_argument;
-    const json = edit.glf.emit(e.gpa, ac.plan, ac.cuts[0..ac.plan.cut_count], prefix) catch return .out_of_memory;
+    const drawn = ac.cuts[0..@min(ac.plan.cut_count, ac.cuts.len)];
+    const window = edit.glf.windowFrom(ac.plan, drawn, lensBounds(), first_cut);
+    if (out_cuts) |p| p.* = @intCast(window.count);
+    const json = edit.glf.emit(e.gpa, ac.plan, drawn, prefix, lensBounds(), first_cut) catch return .out_of_memory;
     defer e.gpa.free(json);
     if (out_len) |p| p.* = json.len;
     if (out) |dst| {

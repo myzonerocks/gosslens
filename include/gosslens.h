@@ -33,7 +33,7 @@ extern "C" {
 #endif
 
 #define GOSS_ABI_MAJOR 0u
-#define GOSS_ABI_MINOR 620u
+#define GOSS_ABI_MINOR 622u
 /* Advances with every approved incompatible change, which the pre-1.0 migration
  * permits. The major alone cannot separate two incompatible surfaces in one
  * pre-1.0 line, so a caller built against another revision is refused. */
@@ -1501,7 +1501,11 @@ goss_status goss_engine_autocut_captions(goss_engine *engine, uint32_t autocut, 
  * one sprite per cut reads the host source named <prefix><item index>, and
  * triggers on the lens timer "reel", which the host resets at playback, ramp
  * each cut in at its own time. Reports the full length; size a buffer and ask. */
-goss_status goss_engine_autocut_to_lens(goss_engine *engine, uint32_t autocut, const uint8_t *source_prefix, size_t prefix_len, uint8_t *out, size_t capacity, size_t *out_len);
+/* How many cuts one lens can carry. A reel longer than this is written a window
+ * at a time, because a manifest holding every cut is one the runtime refuses. */
+uint32_t goss_engine_autocut_lens_window(void);
+
+goss_status goss_engine_autocut_to_lens(goss_engine *engine, uint32_t autocut, const uint8_t *source_prefix, size_t prefix_len, uint32_t first_cut, uint8_t *out, size_t capacity, size_t *out_len, uint32_t *out_cuts);
 
 
 /* Content analysis: what the engine can say a piece of content holds, as

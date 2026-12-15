@@ -25772,14 +25772,14 @@ fn proveAutoCutLens(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     for (0..2) |i| _ = abi.goss_engine_autocut_cut_at(engine, handle, @intCast(i), &cuts[i]);
 
     var needed: usize = 0;
-    _ = abi.goss_engine_autocut_to_lens(engine, handle, "item", 4, null, 0, &needed);
+    _ = abi.goss_engine_autocut_to_lens(engine, handle, "item", 4, 0, null, 0, &needed, null);
     if (needed == 0) {
         std.debug.print("conformance: FAIL the plan wrote no lens\n", .{});
         return false;
     }
     const lens_json = try gpa.alloc(u8, needed);
     defer gpa.free(lens_json);
-    if (abi.goss_engine_autocut_to_lens(engine, handle, "item", 4, lens_json.ptr, lens_json.len, &needed) != .ok) return false;
+    if (abi.goss_engine_autocut_to_lens(engine, handle, "item", 4, 0, lens_json.ptr, lens_json.len, &needed, null) != .ok) return false;
 
     const session = try abi.createSession(engine, .{ .frame_budget_us = 0, .reserved = 0 });
     defer abi.destroySession(session);

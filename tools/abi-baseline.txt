@@ -1,4 +1,4 @@
-abi 0.620
+abi 0.622
 type abi.FrameDesc size=32 align=8
   field width offset=0 size=4
   field height offset=4 size=4
@@ -655,6 +655,7 @@ type abi.AutoCutTranslator size=44 align=4
   field reserved offset=40 size=4
 fn uint32_t goss_abi_version(void)
 fn goss_status goss_abi_check(uint32_t caller_version)
+fn uint32_t goss_abi_compat(void)
 fn goss_status goss_lens_capabilities_missing(const uint8_t *manifest_json, size_t manifest_len, uint64_t *out_missing)
 fn uint64_t goss_capabilities(void)
 fn void *goss_alloc(size_t size)
@@ -934,7 +935,8 @@ fn goss_status goss_engine_autocut_set_shot_hint(goss_engine *engine, uint32_t a
 fn goss_status goss_engine_autocut_require_caption(goss_engine *engine, uint32_t autocut, float floor, const uint8_t *languages, size_t languages_len)
 fn goss_status goss_engine_autocut_add_caption(goss_engine *engine, uint32_t autocut, const goss_autocut_caption *caption)
 fn goss_status goss_engine_autocut_captions(goss_engine *engine, uint32_t autocut, goss_autocut_caption_span *out_spans, uint32_t capacity, uint32_t *out_count)
-fn goss_status goss_engine_autocut_to_lens(goss_engine *engine, uint32_t autocut, const uint8_t *source_prefix, size_t prefix_len, uint8_t *out, size_t capacity, size_t *out_len)
+fn uint32_t goss_engine_autocut_lens_window(void)
+fn goss_status goss_engine_autocut_to_lens(goss_engine *engine, uint32_t autocut, const uint8_t *source_prefix, size_t prefix_len, uint32_t first_cut, uint8_t *out, size_t capacity, size_t *out_len, uint32_t *out_cuts)
 fn goss_status goss_session_assurance_begin(goss_session *session, const goss_assurance_config *config)
 fn goss_status goss_session_assurance_attach_model(goss_session *session, uint32_t kind, const uint8_t *model_bytes, size_t model_len, const goss_assurance_model *binding)
 fn goss_status goss_session_assurance_state(goss_session *session, goss_assurance_state *out_state)

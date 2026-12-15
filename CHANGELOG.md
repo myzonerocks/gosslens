@@ -5,6 +5,12 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- A long reel no longer writes a lens the runtime refuses to read. Each cut costs a sprite, five
+  parameters and six moves, so a reel past about forty cuts exceeded what a manifest may hold and
+  the lens failed at load rather than at write. The engine now says how many cuts one lens carries
+  and writes the reel a window at a time from a cut a caller names, with the ceilings read from the
+  runtime that parses them rather than copied.
+
 - The engine says which specification each capability answers to, and the build refuses a claim
   without evidence. A register carries the edition, class, status, scope, tests, deviations and
   licensing per capability; an entry that says qualified without naming a test, or against an
