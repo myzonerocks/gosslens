@@ -5,6 +5,11 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- A join can be composed frame by frame on the CPU from the transition's own sampling, through
+  `goss_composite_join`. A wipe hands pixels over by column, a flash throws its colour over the
+  result, and either side of a join may be absent. This is the reference a GPU path is compared
+  against, and what a host without one renders with.
+
 - Captions are a track of the project, not a loss reported at the edge. A reel carries its cues on
   the reel's own clock, exports them as WebVTT through `goss_engine_autocut_to_vtt`, and carries
   the same text in the interchange document; a WebVTT file reads back as cues, and a cue setting

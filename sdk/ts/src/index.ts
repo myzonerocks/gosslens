@@ -2091,6 +2091,29 @@ export class GossAutoCut {
     return result;
   }
 
+  /// One frame of a join composed on the CPU, as RGBA8. Either side may be
+  /// null, which is what the ends of a join look like.
+  compositeJoin(transition: number, progress: number, width: number, height: number, from: Uint8Array | null, to: Uint8Array | null): Uint8Array | null {
+    const count = width * height * 4;
+    if (count === 0) return null;
+    const fromPtr = from ? this.alloc(count) : 0;
+    const toPtr = to ? this.alloc(count) : 0;
+    const outPtr = this.alloc(count);
+    if (from) this.mod.HEAPU8.set(from, fromPtr);
+    if (to) this.mod.HEAPU8.set(to, toPtr);
+    const status = this.mod.ccall(
+      "goss_composite_join",
+      "number",
+      ["number", "number", "number", "number", "number", "number", "number"],
+      [transition, progress, width, height, fromPtr, toPtr, outPtr],
+    );
+    const out = status === 0 ? new Uint8Array(this.mod.HEAPU8.subarray(outPtr, outPtr + count)) : null;
+    if (from) this.free(fromPtr, count);
+    if (to) this.free(toPtr, count);
+    this.free(outPtr, count);
+    return out;
+  }
+
   /// Whether a lens can draw this join. Every other join is written into a
   /// lens as a cut, and a host draws the real one from the sample.
   transitionDrawableInLens(id: number): boolean {

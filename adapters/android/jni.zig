@@ -1543,6 +1543,20 @@ export fn Java_com_gosslens_Gosslens_nativeAutoCutLiveSources(env: *JniEnv, cls:
     return if (status == .ok) @intCast(count) else -1;
 }
 
+export fn Java_com_gosslens_Gosslens_nativeCompositeJoin(env: *JniEnv, cls: jobject, transition: i32, progress: f32, width: i32, height: i32, from: jobject, to: jobject, out: jobject) i32 {
+    _ = cls;
+    const dst = getDirectBufferAddress(env, out) orelse return @backingInt(abi.Status.invalid_argument);
+    return @backingInt(abi.goss_composite_join(
+        @intCast(@max(transition, 0)),
+        progress,
+        @intCast(@max(width, 0)),
+        @intCast(@max(height, 0)),
+        getDirectBufferAddress(env, from),
+        getDirectBufferAddress(env, to),
+        dst,
+    ));
+}
+
 export fn Java_com_gosslens_Gosslens_nativeEditTransitionLensDrawable(env: *JniEnv, cls: jobject, id: i32) i32 {
     _ = env;
     _ = cls;

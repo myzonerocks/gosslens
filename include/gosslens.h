@@ -1600,6 +1600,12 @@ enum {
  * than capacity fills it and reports capacity. */
 goss_status goss_engine_autocut_live_sources(goss_engine *engine, uint32_t autocut, int64_t from_value, int64_t to_value, int64_t time_rate, uint32_t *out_items, uint32_t capacity, uint32_t *out_count);
 
+/* Any-thread. Composes one frame of a join on the CPU: the outgoing frame, the
+ * incoming frame and the transition's own sampling, written as RGBA8 of
+ * width * height * 4 bytes. Either source may be NULL, which is what the ends
+ * of a join look like. This is the reference a GPU path is compared against. */
+goss_status goss_composite_join(uint32_t transition, float progress, uint32_t width, uint32_t height, const uint8_t *from_rgba, const uint8_t *to_rgba, uint8_t *out_rgba);
+
 /* Any-thread. Whether a lens can draw this join. A lens ramps a sprite's
  * opacity, so it draws a cut and a crossfade; every other join is written into
  * a lens as a cut, and a host that wants the real one draws it from

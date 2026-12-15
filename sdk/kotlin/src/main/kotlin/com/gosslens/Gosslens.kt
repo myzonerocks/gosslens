@@ -1207,6 +1207,16 @@ object Gosslens {
         capacity: Int,
     ): Int
 
+    internal external fun nativeCompositeJoin(
+        transition: Int,
+        progress: Float,
+        width: Int,
+        height: Int,
+        from: ByteBuffer?,
+        to: ByteBuffer?,
+        out: ByteBuffer,
+    ): Int
+
     internal external fun nativeEditTransitionLensDrawable(id: Int): Int
 
     internal external fun nativeCompositeBlend(
@@ -8277,6 +8287,23 @@ class GossAutoCut internal constructor(
         out.rewind()
         out.get(bytes)
         return String(bytes, Charsets.UTF_8)
+    }
+
+    /** One frame of a join composed on the CPU, as RGBA8. Either side may be
+     * null, which is what the ends of a join look like. */
+    fun compositeJoin(
+        transition: Int,
+        progress: Float,
+        width: Int,
+        height: Int,
+        from: ByteBuffer?,
+        to: ByteBuffer?,
+    ): ByteBuffer? {
+        val count = width * height * 4
+        if (count <= 0) return null
+        val out = ByteBuffer.allocateDirect(count).order(ByteOrder.nativeOrder())
+        if (Gosslens.nativeCompositeJoin(transition, progress, width, height, from, to, out) != 0) return null
+        return out
     }
 
     /** Whether a lens can draw this join. Every other join is written into a

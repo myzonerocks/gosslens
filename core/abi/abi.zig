@@ -847,6 +847,7 @@ pub const abi_functions = [_][]const u8{
     "goss_status goss_engine_autocut_frame_at(goss_engine *engine, uint32_t autocut, int64_t time_value, int64_t time_rate, goss_autocut_frame *out_frame)",
     "goss_status goss_edit_transition_sample(uint32_t id, float u, float v, float progress, goss_transition_sample *out_sample)",
     "goss_status goss_composite_blend(uint32_t mode, const float *backdrop_rgba, const float *source_rgba, float *out_rgba)",
+    "goss_status goss_composite_join(uint32_t transition, float progress, uint32_t width, uint32_t height, const uint8_t *from_rgba, const uint8_t *to_rgba, uint8_t *out_rgba)",
     "uint32_t goss_edit_transition_lens_drawable(uint32_t id)",
     "goss_status goss_engine_autocut_live_sources(goss_engine *engine, uint32_t autocut, int64_t from_value, int64_t to_value, int64_t time_rate, uint32_t *out_items, uint32_t capacity, uint32_t *out_count)",
     "goss_status goss_engine_autocut_to_lens(goss_engine *engine, uint32_t autocut, const uint8_t *source_prefix, size_t prefix_len, uint32_t first_cut, uint8_t *out, size_t capacity, size_t *out_len, uint32_t *out_cuts)",
@@ -18336,6 +18337,48 @@ pub export fn goss_engine_autocut_live_sources(engine: ?*Engine, autocut: u32, f
         items[0..capacity],
     ) catch return .invalid_argument;
     count.* = @intCast(written);
+    return .ok;
+}
+
+/// What one join reads at a point, bound to a transition id so the per-pixel
+/// evaluation stays with the registry that owns it.
+const JoinContext = struct {
+    transition: u32,
+    progress: f32,
+
+    fn at(context: *const anyopaque, uv: [2]f32) comp.frame.Join {
+        const self: *const JoinContext = @ptrCast(@alignCast(context));
+        const sample = edit.transition.sample(self.transition, uv, self.progress);
+        return .{
+            .from_uv = sample.from_uv,
+            .to_uv = sample.to_uv,
+            .mix = sample.mix,
+            .flash = sample.flash,
+        };
+    }
+};
+
+/// Any-thread. Composes one frame of a join on the CPU: the outgoing frame,
+/// the incoming frame and the transition's own sampling, written as RGBA8.
+/// Either side may be null, which is what the ends of a join look like.
+///
+/// This is the reference a GPU path is compared against, and it is what a host
+/// without one renders with.
+pub export fn goss_composite_join(transition: u32, progress: f32, width: u32, height: u32, from_rgba: ?[*]const u8, to_rgba: ?[*]const u8, out_rgba: ?[*]u8) Status {
+    const out = out_rgba orelse return .invalid_argument;
+    if (width == 0 or height == 0) return .invalid_argument;
+    if (edit.transition.at(transition) == null) return .not_found;
+    const pixels = @as(usize, width) * height * 4;
+    const context: JoinContext = .{ .transition = transition, .progress = progress };
+    comp.frame.renderJoin(
+        out[0..pixels],
+        width,
+        height,
+        if (from_rgba) |p| .{ .pixels = p[0..pixels], .width = width, .height = height } else null,
+        if (to_rgba) |p| .{ .pixels = p[0..pixels], .width = width, .height = height } else null,
+        &context,
+        JoinContext.at,
+    );
     return .ok;
 }
 

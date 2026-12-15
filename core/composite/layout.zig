@@ -8,6 +8,10 @@ const std = @import("std");
 /// hand their colours to.
 pub const blend = @import("blend.zig");
 
+/// One output frame composed on the CPU, which is the reference the GPU path
+/// is held to.
+pub const frame = @import("frame.zig");
+
 /// The composite source pool ceiling, so a live grid holds the camera plus
 /// fifteen guests. Not the frame graph's per-node port count; nothing couples
 /// them. Larger grids chain layout nodes.
@@ -217,4 +221,5 @@ test "the grid holds a full sixteen-source live wall" {
 
 test {
     _ = blend;
+    _ = frame;
 }

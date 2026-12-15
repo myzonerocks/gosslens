@@ -521,6 +521,26 @@ public final class GossAutoCut: @unchecked Sendable {
         return (String(decoding: bytes, as: UTF8.self), losses)
     }
 
+    /// One frame of a join composed on the CPU, as RGBA8. Either side may be
+    /// absent, which is what the ends of a join look like.
+    public static func compositeJoin(transition: UInt32, progress: Float, width: UInt32, height: UInt32, from: [UInt8]?, to: [UInt8]?) -> [UInt8]? {
+        let count = Int(width) * Int(height) * 4
+        guard count > 0, from == nil || from!.count == count, to == nil || to!.count == count else { return nil }
+        var out = [UInt8](repeating: 0, count: count)
+        let status = out.withUnsafeMutableBufferPointer { o -> goss_status in
+            let run: (UnsafePointer<UInt8>?, UnsafePointer<UInt8>?) -> goss_status = { a, b in
+                goss_composite_join(transition, progress, width, height, a, b, o.baseAddress)
+            }
+            if let from, let to {
+                return from.withUnsafeBufferPointer { a in to.withUnsafeBufferPointer { b in run(a.baseAddress, b.baseAddress) } }
+            }
+            if let from { return from.withUnsafeBufferPointer { a in run(a.baseAddress, nil) } }
+            if let to { return to.withUnsafeBufferPointer { b in run(nil, b.baseAddress) } }
+            return run(nil, nil)
+        }
+        return status == GOSS_OK ? out : nil
+    }
+
     /// Whether a lens can draw this join. Every other join is written into a
     /// lens as a cut, and a host draws the real one from the sample.
     public static func transitionDrawableInLens(id: UInt32) -> Bool {
