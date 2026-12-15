@@ -847,6 +847,7 @@ pub const abi_functions = [_][]const u8{
     "goss_status goss_edit_transition_sample(uint32_t id, float u, float v, float progress, goss_transition_sample *out_sample)",
     "goss_status goss_composite_blend(uint32_t mode, const float *backdrop_rgba, const float *source_rgba, float *out_rgba)",
     "goss_status goss_color_convert(uint32_t from_space, uint32_t from_transfer, uint32_t to_space, uint32_t to_transfer, const float *rgb, float *out_rgb)",
+    "goss_status goss_color_convert_frame(uint32_t from_space, uint32_t from_transfer, uint32_t to_space, uint32_t to_transfer, double tone_map_peak, uint32_t width, uint32_t height, const uint8_t *in_rgba, uint8_t *out_rgba)",
     "goss_status goss_composite_join(uint32_t transition, float progress, uint32_t width, uint32_t height, const uint8_t *from_rgba, const uint8_t *to_rgba, uint8_t *out_rgba)",
     "goss_status goss_engine_autocut_render_frame(goss_engine *engine, uint32_t autocut, int64_t time_value, int64_t time_rate, uint32_t width, uint32_t height, const uint8_t *from_rgba, const uint8_t *to_rgba, uint8_t *out_rgba)",
     "goss_status goss_engine_autocut_live_sources(goss_engine *engine, uint32_t autocut, int64_t from_value, int64_t to_value, int64_t time_rate, uint32_t *out_items, uint32_t capacity, uint32_t *out_count)",
@@ -19165,6 +19166,22 @@ const JoinContext = struct {
 pub export fn goss_reading_decide(score: f32, calibration: u32, threshold: f32) u32 {
     const held: safety.Calibration = if (calibration == 1) .calibrated else .raw;
     return @intFromEnum(safety.evidence.decide(score, held, threshold));
+}
+
+/// Any-thread. Converts a whole RGBA8 frame between colour spaces and transfer
+/// functions. Alpha is carried untouched because alpha is coverage, not light.
+/// A peak above zero tone maps the highlights on the way down.
+pub export fn goss_color_convert_frame(from_space: u32, from_transfer: u32, to_space: u32, to_transfer: u32, tone_map_peak: f64, width: u32, height: u32, in_rgba: ?[*]const u8, out_rgba: ?[*]u8) Status {
+    const src = in_rgba orelse return .invalid_argument;
+    const dst = out_rgba orelse return .invalid_argument;
+    if (width == 0 or height == 0) return .invalid_argument;
+    const from = media.color_transform.Space.fromInt(from_space) orelse return .invalid_argument;
+    const to = media.color_transform.Space.fromInt(to_space) orelse return .invalid_argument;
+    const from_curve = media.color_transform.Transfer.fromInt(from_transfer) orelse return .invalid_argument;
+    const to_curve = media.color_transform.Transfer.fromInt(to_transfer) orelse return .invalid_argument;
+    const pixels = @as(usize, width) * height * 4;
+    media.color_transform.convertFrame(dst[0..pixels], src[0..pixels], from, from_curve, to, to_curve, tone_map_peak);
+    return .ok;
 }
 
 /// Any-thread. Converts one encoded RGB triple between colour spaces and

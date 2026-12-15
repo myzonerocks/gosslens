@@ -224,6 +224,38 @@ pub fn fullToLimited8(value: u8) u8 {
     return @intFromFloat(@round(held * 219.0 / 255.0 + 16.0));
 }
 
+/// Converts a whole RGBA8 frame in place of a caller's own loop: the same
+/// transforms as `convert`, applied per pixel, with alpha carried untouched
+/// because alpha is coverage and not light. A peak above zero tone maps the
+/// highlights on the way down.
+pub fn convertFrame(
+    out: []u8,
+    in: []const u8,
+    from_space: Space,
+    from_transfer: Transfer,
+    to_space: Space,
+    to_transfer: Transfer,
+    tone_map_peak: f64,
+) void {
+    std.debug.assert(out.len == in.len);
+    const matrix = between(from_space, to_space);
+    const same_space = from_space == to_space;
+    var at: usize = 0;
+    while (at + 4 <= in.len) : (at += 4) {
+        var linear: [3]f64 = undefined;
+        for (0..3) |i| linear[i] = toLinear(from_transfer, @as(f64, @floatFromInt(in[at + i])) / 255.0);
+        if (!same_space) linear = apply(matrix, linear);
+        if (tone_map_peak > 0) {
+            for (0..3) |i| linear[i] = toneMapReinhard(linear[i], tone_map_peak);
+        }
+        for (0..3) |i| {
+            const held = std.math.clamp(fromLinear(to_transfer, std.math.clamp(linear[i], 0, 1)), 0, 1);
+            out[at + i] = @intFromFloat(@round(held * 255.0));
+        }
+        out[at + 3] = in[at + 3];
+    }
+}
+
 const t = std.testing;
 
 fn near(want: f64, got: f64, tolerance: f64) !void {
@@ -317,4 +349,50 @@ test "an unknown space or transfer resolves to none rather than to a default" {
     try t.expect(Transfer.fromInt(9) == null);
     try t.expectEqual(Space.rec2020, Space.fromInt(2).?);
     try t.expectEqual(Transfer.hlg, Transfer.fromInt(4).?);
+}
+
+test "a frame converts pixel by pixel and keeps its alpha" {
+    const gpa = t.allocator;
+    const frame = try gpa.alloc(u8, 4 * 4);
+    defer gpa.free(frame);
+    const out = try gpa.alloc(u8, frame.len);
+    defer gpa.free(out);
+
+    // A luminance ramp with four different alphas.
+    for (0..4) |i| {
+        const value: u8 = @intCast(i * 60);
+        @memcpy(frame[i * 4 ..][0..4], &[_]u8{ value, value, value, @intCast(i * 20) });
+    }
+
+    convertFrame(out, frame, .srgb, .srgb, .rec2020, .srgb, 0);
+    for (0..4) |i| {
+        try t.expectEqual(frame[i * 4 + 3], out[i * 4 + 3]);
+    }
+    // Grey stays grey across a change of primaries, because every one of these
+    // spaces is the same white.
+    try t.expectApproxEqAbs(@as(f32, @floatFromInt(out[4])), @as(f32, @floatFromInt(out[6])), 2);
+
+    // Black and white are fixed points of any of these conversions.
+    try t.expectEqual(@as(u8, 0), out[0]);
+    convertFrame(out[0..4], &[_]u8{ 255, 255, 255, 255 }, .srgb, .srgb, .display_p3, .srgb, 0);
+    try t.expect(out[0] > 250 and out[1] > 250 and out[2] > 250);
+}
+
+test "a tone map brings a bright frame back inside range" {
+    const gpa = t.allocator;
+    const bright = [_]u8{ 255, 200, 150, 255 };
+    const out = try gpa.alloc(u8, bright.len);
+    defer gpa.free(out);
+
+    // Read as the perceptual quantiser, full signal is its peak, and mapping
+    // it to a display without a tone map clips.
+    convertFrame(out, &bright, .rec2020, .pq, .srgb, .srgb, 0);
+    try t.expectEqual(@as(u8, 255), out[0]);
+
+    // With a peak the highlight comes down instead.
+    const mapped = try gpa.alloc(u8, bright.len);
+    defer gpa.free(mapped);
+    convertFrame(mapped, &bright, .rec2020, .pq, .srgb, .srgb, 1.0);
+    try t.expect(mapped[0] <= out[0]);
+    try t.expectEqual(bright[3], mapped[3]);
 }

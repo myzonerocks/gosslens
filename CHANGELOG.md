@@ -5,6 +5,9 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- A whole frame can be converted between colour spaces and transfer functions, with alpha carried
+  untouched and an optional tone map for the highlights, through `goss_color_convert_frame`.
+
 - Nested compositions, effects and markers travel through interchange instead of being reported as
   losses. A stack inside a track is read and written as one, a clip's effects and markers come
   through with a time warp's scalar, and the project's clip read-back names a nested composition

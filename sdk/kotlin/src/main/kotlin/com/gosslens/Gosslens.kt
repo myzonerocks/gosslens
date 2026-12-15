@@ -1404,6 +1404,18 @@ object Gosslens {
         threshold: Float,
     ): Int
 
+    internal external fun nativeColorConvertFrame(
+        fromSpace: Int,
+        fromTransfer: Int,
+        toSpace: Int,
+        toTransfer: Int,
+        toneMapPeak: Double,
+        width: Int,
+        height: Int,
+        input: ByteBuffer,
+        out: ByteBuffer,
+    ): Int
+
     internal external fun nativeColorConvert(
         fromSpace: Int,
         fromTransfer: Int,
@@ -8819,6 +8831,25 @@ class GossAutoCut internal constructor(
         calibrated: Boolean,
         threshold: Float,
     ): Int = Gosslens.nativeReadingDecide(score, if (calibrated) 1 else 0, threshold)
+
+    /** A whole RGBA8 frame moved between colour spaces and transfer
+     * functions, alpha carried untouched. */
+    fun colorConvertFrame(
+        fromSpace: Int,
+        fromTransfer: Int,
+        toSpace: Int,
+        toTransfer: Int,
+        toneMapPeak: Double,
+        width: Int,
+        height: Int,
+        rgba: ByteBuffer,
+    ): ByteBuffer? {
+        val count = width * height * 4
+        if (count <= 0) return null
+        val out = ByteBuffer.allocateDirect(count).order(ByteOrder.nativeOrder())
+        if (Gosslens.nativeColorConvertFrame(fromSpace, fromTransfer, toSpace, toTransfer, toneMapPeak, width, height, rgba, out) != 0) return null
+        return out
+    }
 
     /** One RGB triple moved between colour spaces and transfer functions
      * through linear light. Values are 0..1, clamped to the destination. */

@@ -762,6 +762,20 @@ public final class GossAutoCut: @unchecked Sendable {
         GossDecision(rawValue: goss_reading_decide(score, calibrated ? 1 : 0, threshold)) ?? .abstain
     }
 
+    /// A whole RGBA8 frame moved between colour spaces and transfer
+    /// functions, alpha carried untouched.
+    public static func colorConvertFrame(fromSpace: UInt32, fromTransfer: UInt32, toSpace: UInt32, toTransfer: UInt32, toneMapPeak: Double, width: UInt32, height: UInt32, rgba: [UInt8]) -> [UInt8]? {
+        let count = Int(width) * Int(height) * 4
+        guard count > 0, rgba.count == count else { return nil }
+        var out = [UInt8](repeating: 0, count: count)
+        let status = rgba.withUnsafeBufferPointer { input in
+            out.withUnsafeMutableBufferPointer { o in
+                goss_color_convert_frame(fromSpace, fromTransfer, toSpace, toTransfer, toneMapPeak, width, height, input.baseAddress, o.baseAddress)
+            }
+        }
+        return status == GOSS_OK ? out : nil
+    }
+
     /// One RGB triple moved between colour spaces and transfer functions
     /// through linear light. Values are 0..1 and clamped to the destination.
     public static func colorConvert(fromSpace: UInt32, fromTransfer: UInt32, toSpace: UInt32, toTransfer: UInt32, rgb: [Float]) -> [Float]? {

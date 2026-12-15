@@ -1747,6 +1747,11 @@ enum {
     GOSS_TRANSFER_HLG = 4
 };
 
+/* Any-thread. Converts a whole RGBA8 frame between colour spaces and transfer
+ * functions. Alpha is carried untouched because alpha is coverage, not light.
+ * A tone_map_peak above zero brings the highlights down on the way. */
+goss_status goss_color_convert_frame(uint32_t from_space, uint32_t from_transfer, uint32_t to_space, uint32_t to_transfer, double tone_map_peak, uint32_t width, uint32_t height, const uint8_t *in_rgba, uint8_t *out_rgba);
+
 /* Any-thread. Converts one encoded RGB triple (three floats) between colour
  * spaces and transfer functions, through linear light and the primaries each
  * standard fixes. Spaces are 0 sRGB, 1 Display-P3, 2 Rec.2020. */

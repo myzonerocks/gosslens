@@ -2135,6 +2135,26 @@ export class GossAutoCut {
     return this.mod.ccall("goss_reading_decide", "number", ["number", "number", "number"], [score, calibrated ? 1 : 0, threshold]) >>> 0;
   }
 
+  /// A whole RGBA8 frame moved between colour spaces and transfer functions,
+  /// alpha carried untouched.
+  colorConvertFrame(fromSpace: number, fromTransfer: number, toSpace: number, toTransfer: number, toneMapPeak: number, width: number, height: number, rgba: Uint8Array): Uint8Array | null {
+    const count = width * height * 4;
+    if (count === 0 || rgba.length !== count) return null;
+    const inPtr = this.mod.ccall("goss_alloc", "number", ["number"], [count]) as number;
+    const outPtr = this.mod.ccall("goss_alloc", "number", ["number"], [count]) as number;
+    this.mod.HEAPU8.set(rgba, inPtr);
+    const status = this.mod.ccall(
+      "goss_color_convert_frame",
+      "number",
+      ["number", "number", "number", "number", "number", "number", "number", "number", "number"],
+      [fromSpace, fromTransfer, toSpace, toTransfer, toneMapPeak, width, height, inPtr, outPtr],
+    );
+    const out = status === 0 ? new Uint8Array(this.mod.HEAPU8.subarray(outPtr, outPtr + count)) : null;
+    this.mod.ccall("goss_free", null, ["number", "number"], [inPtr, count]);
+    this.mod.ccall("goss_free", null, ["number", "number"], [outPtr, count]);
+    return out;
+  }
+
   /// One RGB triple moved between colour spaces and transfer functions
   /// through linear light. Values are 0..1 and clamped to the destination.
   colorConvert(fromSpace: number, fromTransfer: number, toSpace: number, toTransfer: number, rgb: number[]): number[] | null {
