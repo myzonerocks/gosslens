@@ -223,11 +223,23 @@ fn jsonDepth(v: std.json.Value) usize {
 }
 
 fn number(v: std.json.Value) ?f32 {
-    return switch (v) {
+    const value: f32 = switch (v) {
         .integer => |i| @floatFromInt(i),
         .float => |f| @floatCast(f),
-        else => null,
+        else => return null,
     };
+    if (!std.math.isFinite(value)) return null;
+    return value;
+}
+
+/// A whole number inside a range, refused rather than clamped or wrapped. The
+/// cast is where a document's number becomes the engine's, and an unchecked
+/// one there is how a template nobody wrote becomes a template that parses.
+fn whole(v: std.json.Value, low: u32, high: u32) ?u32 {
+    const value = number(v) orelse return null;
+    if (!(value >= @as(f32, @floatFromInt(low)) and value <= @as(f32, @floatFromInt(high)))) return null;
+    if (value != @trunc(value)) return null;
+    return @intFromFloat(value);
 }
 
 /// Reads a template from its JSON. Malformed input yields a reason, never a
@@ -258,7 +270,7 @@ pub fn parse(gpa: std.mem.Allocator, source: []const u8) error{OutOfMemory}!Pars
     if (root.get("cadence")) |c| {
         if (c != .array or c.array.items.len == 0) return .{ .fail = "a template's cadence is not a list of beats" };
         for (c.array.items) |item| {
-            if (tpl.cadence_len >= max_cadence) break;
+            if (tpl.cadence_len >= max_cadence) return .{ .fail = "a template's cadence is longer than this engine holds" };
             const beats = number(item) orelse return .{ .fail = "a template's cadence holds something that is not a number" };
             // A cut shorter than a sixteenth of a beat is a flicker, and one
             // longer than eight bars is not a cut.
@@ -271,7 +283,7 @@ pub fn parse(gpa: std.mem.Allocator, source: []const u8) error{OutOfMemory}!Pars
     if (root.get("transitions")) |tv| {
         if (tv != .array) return .{ .fail = "a template's transitions are not a list" };
         for (tv.array.items) |item| {
-            if (tpl.transition_len >= max_transitions) break;
+            if (tpl.transition_len >= max_transitions) return .{ .fail = "a template has more transitions than this engine holds" };
             if (item != .object) return .{ .fail = "a template's transition is not an object" };
             const kind_v = item.object.get("kind") orelse return .{ .fail = "a template's transition names no kind" };
             if (kind_v != .string) return .{ .fail = "a template's transition kind is not a name" };
@@ -293,8 +305,8 @@ pub fn parse(gpa: std.mem.Allocator, source: []const u8) error{OutOfMemory}!Pars
 
     if (root.get("clips")) |c| {
         if (c != .object) return .{ .fail = "a template's clip range is not an object" };
-        if (c.object.get("min")) |v| tpl.min_clips = @intFromFloat(@max(number(v) orelse 1, 1));
-        if (c.object.get("max")) |v| tpl.max_clips = @intFromFloat(@max(number(v) orelse 32, 1));
+        if (c.object.get("min")) |v| tpl.min_clips = whole(v, 1, 4096) orelse return .{ .fail = "a template's least clip count is not a whole number in range" };
+        if (c.object.get("max")) |v| tpl.max_clips = whole(v, 1, 4096) orelse return .{ .fail = "a template's most clip count is not a whole number in range" };
         if (tpl.max_clips < tpl.min_clips) return .{ .fail = "a template wants fewer clips at most than at least" };
     }
 
@@ -312,7 +324,7 @@ pub fn parse(gpa: std.mem.Allocator, source: []const u8) error{OutOfMemory}!Pars
     if (root.get("palette")) |pv| {
         if (pv != .array) return .{ .fail = "a template's palette is not a list" };
         for (pv.array.items) |item| {
-            if (tpl.palette_len >= max_transitions) break;
+            if (tpl.palette_len >= max_transitions) return .{ .fail = "a template's palette is larger than this engine holds" };
             if (item != .string) return .{ .fail = "a template's palette holds something that is not a name" };
             const kind = transition.byName(item.string) orelse return .{ .fail = "a template's palette names a transition this engine does not draw" };
             tpl.palette[tpl.palette_len] = kind;
@@ -469,4 +481,31 @@ test "the template holds the frozen layout the boundary carries" {
     try t.expectEqual(@as(usize, 96), @offsetOf(Template, "cadence"));
     try t.expectEqual(@as(usize, 224), @offsetOf(Template, "cadence_len"));
     try t.expectEqual(@as(usize, 312), @sizeOf(Template));
+}
+
+test "a template the engine cannot hold is refused, not quietly shortened" {
+    var long_cadence: std.ArrayList(u8) = .empty;
+    defer long_cadence.deinit(t.allocator);
+    try long_cadence.appendSlice(t.allocator, "{\"get\":\"1.0\",\"id\":\"a.b\",\"cadence\":[");
+    for (0..max_cadence + 1) |index| {
+        if (index > 0) try long_cadence.append(t.allocator, ',');
+        try long_cadence.appendSlice(t.allocator, "1");
+    }
+    try long_cadence.appendSlice(t.allocator, "]}");
+    try t.expect((try parse(t.allocator, long_cadence.items)) == .fail);
+
+    // A cadence the engine does hold still parses, so the refusal is the
+    // length and not the shape.
+    try t.expect((try parse(t.allocator, "{\"get\":\"1.0\",\"id\":\"a.b\",\"cadence\":[1,2]}")) == .ok);
+}
+
+test "a number that is not finite or not whole never reaches a field" {
+    const nan = "{\"get\":\"1.0\",\"id\":\"a.b\",\"cadence\":[1],\"motion_amount\":1e400}";
+    try t.expect((try parse(t.allocator, nan)) == .fail);
+    const fractional = "{\"get\":\"1.0\",\"id\":\"a.b\",\"cadence\":[1],\"clips\":{\"min\":1.5,\"max\":4}}";
+    try t.expect((try parse(t.allocator, fractional)) == .fail);
+    const past_range = "{\"get\":\"1.0\",\"id\":\"a.b\",\"cadence\":[1],\"clips\":{\"min\":1,\"max\":99999}}";
+    try t.expect((try parse(t.allocator, past_range)) == .fail);
+    const sound = "{\"get\":\"1.0\",\"id\":\"a.b\",\"cadence\":[1],\"clips\":{\"min\":2,\"max\":8}}";
+    try t.expect((try parse(t.allocator, sound)) == .ok);
 }

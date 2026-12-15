@@ -5,6 +5,11 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- A template the engine cannot hold is refused instead of quietly shortened. A longer cadence,
+  transition list or palette used to be truncated at the limit and parse as if it were what the
+  author wrote; now it fails and says so. A value that is not finite never reaches a field, and a
+  clip count must be a whole number inside a range rather than a float the cast rounded away.
+
 - A plan opens as a timeline rather than a list of cuts. Each cut becomes a clip that keeps the
   identity the planner gave it, transitions sit between the clips they join, the chosen track is
   its own, and the speed ramp, colour stops, gain and reframe path travel as a binding beside the
