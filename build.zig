@@ -609,6 +609,7 @@ pub fn build(b: *std.Build) void {
             }) },
             .{ .name = "lens_manifest", .module = lens_manifest_module },
             .{ .name = "perception", .module = perceptionModule(b, target, optimize) },
+
         },
     }) });
 

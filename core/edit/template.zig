@@ -4,7 +4,7 @@
 //! lens is. The parser is a trust boundary and fails closed.
 
 const std = @import("std");
-const transition = @import("transition.zig");
+pub const transition = @import("transition.zig");
 
 pub const max_name = 48;
 pub const max_version = 16;

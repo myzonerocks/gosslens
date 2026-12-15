@@ -7,10 +7,12 @@ const t = std.testing;
 const template = @import("edit_template");
 const manifest = @import("lens_manifest");
 const snapshot = @import("perception").snapshot;
+const transition = template.transition;
 
 const get_vectors = @embedFile("get/1.0/vectors.json");
 const glf_vectors = @embedFile("glf/1.0/vectors.json");
 const gsp_vectors = @embedFile("gsp/1.0/vectors.json");
+const transition_vectors = @embedFile("transition/1.0/vectors.json");
 
 test "every vector the published edition carries reads as the edition says" {
     const gpa = t.allocator;
@@ -181,5 +183,84 @@ test "every vector the perception edition carries reads as the edition says" {
         const want_tags = case.object.get("tags").?.array.items;
         try t.expectEqual(want_tags.len, tags.items.len);
         for (want_tags, tags.items) |want, got| try t.expectEqual(@as(u16, @intCast(want.integer)), got);
+    }
+}
+
+fn axis(value: std.json.Value) f32 {
+    return switch (value) {
+        .float => |f| @floatCast(f),
+        .integer => |i| @floatFromInt(i),
+        else => std.math.nan(f32),
+    };
+}
+
+fn pair(value: std.json.Value) [2]f32 {
+    return .{ axis(value.array.items[0]), axis(value.array.items[1]) };
+}
+
+test "every vector the transition edition carries reads as the edition says" {
+    const gpa = t.allocator;
+    var doc = try std.json.parseFromSlice(std.json.Value, gpa, transition_vectors, .{});
+    defer doc.deinit();
+    try t.expectEqualStrings("transition-1.0", doc.value.object.get("edition").?.string);
+    const tolerance = axis(doc.value.object.get("tolerance").?);
+
+    for (doc.value.object.get("cases").?.array.items) |case| {
+        const name = case.object.get("name").?.string;
+        const id = transition.byName(case.object.get("transition").?.string) orelse return error.VectorNamesNoSuchTransition;
+        const uv = pair(case.object.get("uv").?);
+        const got = transition.sample(id, uv, axis(case.object.get("progress").?));
+        const want_from = pair(case.object.get("from_uv").?);
+        const want_to = pair(case.object.get("to_uv").?);
+        const checks = [_][2]f32{
+            .{ want_from[0], got.from_uv[0] },  .{ want_from[1], got.from_uv[1] },
+            .{ want_to[0], got.to_uv[0] },      .{ want_to[1], got.to_uv[1] },
+            .{ axis(case.object.get("mix").?), got.mix },
+            .{ axis(case.object.get("flash").?), got.flash },
+        };
+        for (checks) |check| {
+            if (@abs(check[0] - check[1]) > tolerance) {
+                std.debug.print("vector '{s}': want {d:.4}, got {d:.4}\n", .{ name, check[0], check[1] });
+                return error.VectorMismatch;
+            }
+        }
+    }
+}
+
+test "no two registered transitions draw the same join" {
+    const steps = 9;
+    for (0..transition.count()) |a| {
+        for (a + 1..transition.count()) |b| {
+            var differs = false;
+            for (0..steps) |i| {
+                const p = @as(f32, @floatFromInt(i)) / (steps - 1);
+                for (0..steps) |j| {
+                    const uv: [2]f32 = .{ @as(f32, @floatFromInt(j)) / (steps - 1), 0.5 };
+                    const left = transition.sample(@intCast(a), uv, p);
+                    const right = transition.sample(@intCast(b), uv, p);
+                    if (!std.meta.eql(left, right)) differs = true;
+                }
+            }
+            if (!differs) {
+                std.debug.print("{s} and {s} draw the same join\n", .{ transition.nameOf(@intCast(a)), transition.nameOf(@intCast(b)) });
+                return error.TransitionsAlike;
+            }
+        }
+    }
+}
+
+test "every registered transition resolves its endpoints" {
+    for (0..transition.count()) |id| {
+        for (0..5) |j| {
+            const uv: [2]f32 = .{ @as(f32, @floatFromInt(j)) / 4, 0.25 };
+            const start = transition.sample(@intCast(id), uv, 0);
+            try t.expectEqual(uv, start.from_uv);
+            try t.expectEqual(@as(f32, 0), start.mix);
+            try t.expectEqual(@as(f32, 0), start.flash);
+            const end = transition.sample(@intCast(id), uv, 1);
+            try t.expectEqual(uv, end.to_uv);
+            try t.expectEqual(@as(f32, 1), end.mix);
+            try t.expectEqual(@as(f32, 0), end.flash);
+        }
     }
 }

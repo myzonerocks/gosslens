@@ -5,6 +5,12 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- A transition is defined by what it draws, not by its name alone. The registry edition pins the
+  sampling contract: where each frame is read, how much of the incoming frame shows and how much
+  white is thrown over it, with progress 0 resolving the outgoing frame and 1 the incoming. Wipe,
+  slide, flash and zoom are now distinguishable from a crossfade and from each other, which the
+  vectors hold them to.
+
 - The edit template, lens and perception formats are defined by published editions under `spec/`,
   with normative text and test vectors beside it, rather than by whichever reader happened to be
   compiled. The readers run every vector in the build, so a sentence nothing exercises cannot ship.
