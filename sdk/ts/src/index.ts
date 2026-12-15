@@ -2822,6 +2822,75 @@ export class GossEngine {
     return digest;
   }
 
+  /// A reel's audio being assembled at a rate and a channel count.
+  openAudioBed(autocut: number, sampleRate: number, channels: number): number | null {
+    const outPtr = this.mod.ccall("goss_alloc", "number", ["number"], [4]) as number;
+    const status = this.mod.ccall(
+      "goss_engine_autocut_audio_open",
+      "number",
+      ["number", "number", "number", "number", "number"],
+      [this.handle, autocut, sampleRate, channels, outPtr],
+    );
+    const bed = status === 0 ? new DataView(this.mod.HEAPU8.buffer, outPtr, 4).getUint32(0, true) : 0;
+    this.mod.ccall("goss_free", null, ["number", "number"], [outPtr, 4]);
+    return bed === 0 ? null : bed;
+  }
+
+  closeAudioBed(bed: number): void {
+    this.mod.ccall("goss_engine_autocut_audio_close", null, ["number", "number"], [this.handle, bed]);
+  }
+
+  /// One item's audio, interleaved at the bed's own rate. Pass 0xFFFFFFFF for
+  /// the chosen track, which ducks under the clips.
+  audioBedAdd(bed: number, item: number, samples: Float32Array, frames: number): boolean {
+    if (samples.length === 0) return false;
+    const bytes = samples.length * 4;
+    const ptr = this.mod.ccall("goss_alloc", "number", ["number"], [bytes]) as number;
+    new Float32Array(this.mod.HEAPU8.buffer, ptr, samples.length).set(samples);
+    const status = this.mod.ccall(
+      "goss_engine_autocut_audio_add",
+      "number",
+      ["number", "number", "number", "number", "number"],
+      [this.handle, bed, item, ptr, frames],
+    );
+    this.mod.ccall("goss_free", null, ["number", "number"], [ptr, bytes]);
+    return status === 0;
+  }
+
+  /// The mixed bed and its programme loudness in LUFS.
+  audioBedMix(bed: number, channels: number): { samples: Float32Array; lufs: number } | null {
+    const framesPtr = this.mod.ccall("goss_alloc", "number", ["number"], [4]) as number;
+    const lufsPtr = this.mod.ccall("goss_alloc", "number", ["number"], [8]) as number;
+    this.mod.ccall(
+      "goss_engine_autocut_audio_mix",
+      "number",
+      ["number", "number", "number", "number", "number", "number"],
+      [this.handle, bed, 0, 0, framesPtr, lufsPtr],
+    );
+    const frames = new DataView(this.mod.HEAPU8.buffer, framesPtr, 4).getUint32(0, true);
+    let held: { samples: Float32Array; lufs: number } | null = null;
+    if (frames > 0) {
+      const bytes = frames * channels * 4;
+      const outPtr = this.mod.ccall("goss_alloc", "number", ["number"], [bytes]) as number;
+      const status = this.mod.ccall(
+        "goss_engine_autocut_audio_mix",
+        "number",
+        ["number", "number", "number", "number", "number", "number"],
+        [this.handle, bed, outPtr, frames, framesPtr, lufsPtr],
+      );
+      if (status === 0) {
+        held = {
+          samples: new Float32Array(this.mod.HEAPU8.buffer.slice(outPtr, outPtr + bytes)),
+          lufs: new DataView(this.mod.HEAPU8.buffer, lufsPtr, 8).getFloat64(0, true),
+        };
+      }
+      this.mod.ccall("goss_free", null, ["number", "number"], [outPtr, bytes]);
+    }
+    this.mod.ccall("goss_free", null, ["number", "number"], [framesPtr, 4]);
+    this.mod.ccall("goss_free", null, ["number", "number"], [lufsPtr, 8]);
+    return held;
+  }
+
   /// The reel's own frame at a time, as RGBA8: each side read through its
   /// cut's rectangle and wearing its cut's colour stops.
   autoCutRenderFrame(autocut: number, timeValue: bigint, timeRate: bigint, width: number, height: number, from: Uint8Array | null, to: Uint8Array | null): Uint8Array | null {

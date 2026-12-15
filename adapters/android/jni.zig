@@ -1508,6 +1508,62 @@ export fn Java_com_gosslens_Gosslens_nativeAutoCutFrameAt(env: *JniEnv, cls: job
     return @backingInt(abi.goss_engine_autocut_frame_at(e, @intCast(@max(autocut, 0)), time_value, time_rate, frame));
 }
 
+export fn Java_com_gosslens_Gosslens_nativeAudioBedOpen(env: *JniEnv, cls: jobject, engine: i64, autocut: i32, sample_rate: i32, channels: i32) i32 {
+    _ = env;
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return -1;
+    var bed: u32 = 0;
+    const status = abi.goss_engine_autocut_audio_open(
+        e,
+        @intCast(@max(autocut, 0)),
+        @intCast(@max(sample_rate, 0)),
+        @intCast(@max(channels, 0)),
+        &bed,
+    );
+    return if (status == .ok) @intCast(bed) else -1;
+}
+
+export fn Java_com_gosslens_Gosslens_nativeAudioBedClose(env: *JniEnv, cls: jobject, engine: i64, bed: i32) void {
+    _ = env;
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return;
+    abi.goss_engine_autocut_audio_close(e, @intCast(@max(bed, 0)));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeAudioBedAdd(env: *JniEnv, cls: jobject, engine: i64, bed: i32, item: i32, samples: jobject, frames: i32) i32 {
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return @backingInt(abi.Status.invalid_argument);
+    const bytes = getDirectBufferAddress(env, samples) orelse return @backingInt(abi.Status.invalid_argument);
+    // Minus one is how Kotlin writes the music item, which is the unsigned
+    // sentinel the engine carries.
+    const held: u32 = if (item < 0) abi.autocut_music_item else @intCast(item);
+    return @backingInt(abi.goss_engine_autocut_audio_add(
+        e,
+        @intCast(@max(bed, 0)),
+        held,
+        @ptrCast(@alignCast(bytes)),
+        @intCast(@max(frames, 0)),
+    ));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeAudioBedMix(env: *JniEnv, cls: jobject, engine: i64, bed: i32, out: jobject, capacity_frames: i32, lufs: jobject) i32 {
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return -1;
+    const lufs_bytes = getDirectBufferAddress(env, lufs) orelse return -1;
+    var frames: usize = 0;
+    const held: usize = @intCast(@max(capacity_frames, 0));
+    const status = abi.goss_engine_autocut_audio_mix(
+        e,
+        @intCast(@max(bed, 0)),
+        if (held == 0) null else @ptrCast(@alignCast(getDirectBufferAddress(env, out))),
+        held,
+        &frames,
+        @ptrCast(@alignCast(lufs_bytes)),
+    );
+    if (held == 0) return if (status == .ok) @intCast(frames) else -1;
+    return if (status == .ok) @intCast(frames) else -1;
+}
+
 export fn Java_com_gosslens_Gosslens_nativeAutoCutRenderFrame(env: *JniEnv, cls: jobject, engine: i64, autocut: i32, time_value: i64, time_rate: i64, width: i32, height: i32, from: jobject, to: jobject, out: jobject) i32 {
     _ = cls;
     const e = engineFromHandle(engine) orelse return @backingInt(abi.Status.invalid_argument);

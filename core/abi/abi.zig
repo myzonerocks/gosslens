@@ -853,6 +853,10 @@ pub const abi_functions = [_][]const u8{
     "uint32_t goss_edit_transition_lens_drawable(uint32_t id)",
     "goss_status goss_engine_autocut_live_sources(goss_engine *engine, uint32_t autocut, int64_t from_value, int64_t to_value, int64_t time_rate, uint32_t *out_items, uint32_t capacity, uint32_t *out_count)",
     "goss_status goss_engine_autocut_export_walk(goss_engine *engine, uint32_t autocut, int64_t rate_numerator, int64_t rate_denominator, int64_t sample_rate, goss_export_walk *out_walk)",
+    "goss_status goss_engine_autocut_audio_open(goss_engine *engine, uint32_t autocut, uint32_t sample_rate, uint32_t channels, uint32_t *out_bed)",
+    "void goss_engine_autocut_audio_close(goss_engine *engine, uint32_t bed)",
+    "goss_status goss_engine_autocut_audio_add(goss_engine *engine, uint32_t bed, uint32_t item, const float *samples, uint32_t frames)",
+    "goss_status goss_engine_autocut_audio_mix(goss_engine *engine, uint32_t bed, float *out, size_t capacity_frames, size_t *out_frames, double *out_lufs)",
     "goss_status goss_muxer_open(goss_engine *engine, uint32_t *out_muxer)",
     "void goss_muxer_close(goss_engine *engine, uint32_t muxer)",
     "goss_status goss_muxer_add_track(goss_engine *engine, uint32_t muxer, uint32_t kind, uint32_t timescale, const uint8_t *codec, const uint8_t *config_kind, const uint8_t *config, size_t config_len, uint32_t width, uint32_t height, uint32_t channels, uint32_t sample_rate, uint32_t *out_track)",
@@ -1325,6 +1329,8 @@ pub const Engine = struct {
     /// Open muxers, by handle. A closed slot is emptied rather than removed,
     /// so a handle never comes to name a different file later.
     muxers: std.ArrayList(?*Mux) = .empty,
+    /// Open audio beds, by handle. Same emptied-slot rule as the muxers.
+    beds: std.ArrayList(?*AudioBed) = .empty,
     /// Edit templates: the built-ins, then whatever a host registered. Filled
     /// on first use so an engine that never cuts never parses them.
     edit_templates: std.ArrayList(edit.template.Template) = .empty,
@@ -1375,6 +1381,31 @@ const ShotRead = struct {
     face_present: u32 = 0,
     embedding: [edit.plan.embedding_len]f32 = @splat(0),
     embedding_len: u32 = 0,
+};
+
+/// The item number that means the chosen music rather than a piece of media.
+pub const autocut_music_item: u32 = 0xFFFF_FFFF;
+
+/// One reel's audio being assembled: the media a host hands over, placed where
+/// the plan puts it and mixed at the plan's own gains.
+const AudioBed = struct {
+    gpa: std.mem.Allocator,
+    autocut: u32,
+    sample_rate: u32,
+    channels: u32,
+    /// Per item, the audio a host gave for it. An item nobody fed is silence.
+    held: std.ArrayList(?[]f32) = .empty,
+    music: ?[]f32 = null,
+
+    fn destroy(b: *AudioBed) void {
+        for (b.held.items) |maybe| {
+            if (maybe) |samples| b.gpa.free(samples);
+        }
+        b.held.deinit(b.gpa);
+        if (b.music) |samples| b.gpa.free(samples);
+        const gpa = b.gpa;
+        gpa.destroy(b);
+    }
 };
 
 /// One file being written. Samples are copied in as they arrive, so a host
@@ -3014,6 +3045,10 @@ pub fn destroyEngine(engine: *Engine) void {
         if (maybe) |mux| mux.destroy();
     }
     engine.muxers.deinit(engine.gpa);
+    for (engine.beds.items) |maybe| {
+        if (maybe) |bed| bed.destroy();
+    }
+    engine.beds.deinit(engine.gpa);
     engine.edit_templates.deinit(engine.gpa);
     engine.template_digests.deinit(engine.gpa);
     // Every pooled target goes while bgfx is still up: destroying a frame buffer
@@ -18360,6 +18395,153 @@ fn muxAt(e: *Engine, handle: u32) ?*Mux {
     return e.muxers.items[handle - 1];
 }
 
+fn bedAt(e: *Engine, handle: u32) ?*AudioBed {
+    if (handle == 0 or handle > e.beds.items.len) return null;
+    return e.beds.items[handle - 1];
+}
+
+/// Any-thread. Opens an audio bed for a reel at a rate and a channel count.
+/// The bed holds what a host feeds it until it is mixed or closed.
+pub export fn goss_engine_autocut_audio_open(engine: ?*Engine, autocut: u32, sample_rate: u32, channels: u32, out_bed: ?*u32) Status {
+    const e = engine orelse return .invalid_argument;
+    const out = out_bed orelse return .invalid_argument;
+    _ = autocutAt(e, autocut) orelse return .invalid_argument;
+    if (sample_rate < 4000 or sample_rate > 192_000 or channels == 0 or channels > 8) return .invalid_argument;
+    const bed = e.gpa.create(AudioBed) catch return .out_of_memory;
+    bed.* = .{ .gpa = e.gpa, .autocut = autocut, .sample_rate = sample_rate, .channels = channels };
+    for (e.beds.items, 0..) |slot, index| {
+        if (slot == null) {
+            e.beds.items[index] = bed;
+            out.* = @intCast(index + 1);
+            return .ok;
+        }
+    }
+    e.beds.append(e.gpa, bed) catch {
+        bed.destroy();
+        return .out_of_memory;
+    };
+    out.* = @intCast(e.beds.items.len);
+    return .ok;
+}
+
+/// Any-thread. Closes an audio bed and frees what it held.
+pub export fn goss_engine_autocut_audio_close(engine: ?*Engine, bed: u32) void {
+    const e = engine orelse return;
+    if (bed == 0 or bed > e.beds.items.len) return;
+    if (e.beds.items[bed - 1]) |held| held.destroy();
+    e.beds.items[bed - 1] = null;
+}
+
+/// Any-thread. Hands the bed one item's audio, interleaved at the bed's own
+/// rate and channel count. GOSS_AUTOCUT_MUSIC_ITEM is the chosen track, which
+/// ducks under whatever the clips are saying.
+pub export fn goss_engine_autocut_audio_add(engine: ?*Engine, bed: u32, item: u32, samples: ?[*]const f32, frames: u32) Status {
+    const e = engine orelse return .invalid_argument;
+    const held = bedAt(e, bed) orelse return .invalid_argument;
+    const src = samples orelse return .invalid_argument;
+    if (frames == 0 or frames > autocut_max_audio_frames) return .invalid_argument;
+    // The item is checked before the copy, so a refusal frees nothing and an
+    // export never pays for audio it will not place.
+    if (item != autocut_music_item) {
+        const ac = autocutAt(e, held.autocut) orelse return .invalid_argument;
+        if (item >= ac.items.items.len) return .invalid_argument;
+        held.held.ensureTotalCapacity(e.gpa, item + 1) catch return .out_of_memory;
+        while (held.held.items.len <= item) held.held.appendAssumeCapacity(null);
+    }
+
+    const count = @as(usize, frames) * held.channels;
+    const copy = e.gpa.dupe(f32, src[0..count]) catch return .out_of_memory;
+    if (item == autocut_music_item) {
+        if (held.music) |old| e.gpa.free(old);
+        held.music = copy;
+        return .ok;
+    }
+    if (held.held.items[item]) |old| e.gpa.free(old);
+    held.held.items[item] = copy;
+    return .ok;
+}
+
+/// Any-thread. Mixes the bed: every cut's audio placed where the plan puts it
+/// and at the gain the plan gave it, the music under it, and the programme
+/// loudness of the result. Always reports the full length in frames.
+pub export fn goss_engine_autocut_audio_mix(engine: ?*Engine, bed: u32, out: ?[*]f32, capacity_frames: usize, out_frames: ?*usize, out_lufs: ?*f64) Status {
+    const e = engine orelse return .invalid_argument;
+    const held = bedAt(e, bed) orelse return .invalid_argument;
+    const ac = autocutAt(e, held.autocut) orelse return .invalid_argument;
+
+    var arena_state = std.heap.ArenaAllocator.init(e.gpa);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    const drawn = ac.cuts[0..@min(ac.plan.cut_count, ac.cuts.len)];
+    var clips: std.ArrayList(media.audio_graph.Clip) = .empty;
+    for (drawn) |cut| {
+        if (cut.item >= held.held.items.len) continue;
+        const source = held.held.items[cut.item] orelse continue;
+        const available = source.len / held.channels;
+        const start = usFrames(cut.start_us, held.sample_rate);
+        const want = usFrames(cut.end_us - cut.start_us, held.sample_rate);
+        const read_from = usFrames(cut.source_in_us, held.sample_rate);
+        if (read_from >= available) continue;
+        clips.append(arena, .{
+            .samples = source,
+            .channels = held.channels,
+            .start_frame = start,
+            .source_frame = read_from,
+            .frames = @min(want, available - read_from),
+            .gain = cut.gain,
+        }) catch return .out_of_memory;
+    }
+
+    var tracks: std.ArrayList(media.audio_graph.Track) = .empty;
+    tracks.append(arena, .{ .clips = clips.items }) catch return .out_of_memory;
+    if (held.music) |track_samples| {
+        const music_clip = arena.alloc(media.audio_graph.Clip, 1) catch return .out_of_memory;
+        music_clip[0] = .{
+            .samples = track_samples,
+            .channels = held.channels,
+            .start_frame = 0,
+            .frames = track_samples.len / held.channels,
+        };
+        tracks.append(arena, .{
+            .clips = music_clip,
+            .duck_db = 12,
+            .duck_under = 0,
+        }) catch return .out_of_memory;
+    }
+
+    const mixed = media.audio_graph.render(e.gpa, .{
+        .tracks = tracks.items,
+        .channels = held.channels,
+        .rate = held.sample_rate,
+        .frames = usFrames(ac.plan.duration_us, held.sample_rate),
+    }) catch |err| switch (err) {
+        error.OutOfMemory => return .out_of_memory,
+        else => return .invalid_argument,
+    };
+    defer e.gpa.free(mixed);
+
+    const frames = mixed.len / held.channels;
+    if (out_frames) |p| p.* = frames;
+    if (out_lufs) |p| {
+        const measured = media.loudness.measure(e.gpa, mixed, held.channels, held.sample_rate) catch return .out_of_memory;
+        p.* = measured.integrated_lufs;
+    }
+    if (out) |dst| {
+        const n = @min(frames, capacity_frames) * held.channels;
+        @memcpy(dst[0..n], mixed[0..n]);
+        if (frames > capacity_frames) return .invalid_argument;
+    }
+    return .ok;
+}
+
+/// Frames of a rate that fit in a span of microseconds, floored: a sample
+/// boundary is where a sample starts, not where it rounds to.
+fn usFrames(us: i64, rate: u32) usize {
+    if (us <= 0) return 0;
+    return @intCast(@divFloor(us * @as(i64, rate), 1_000_000));
+}
+
 /// Any-thread. Opens a muxer, which holds the samples a host feeds it until
 /// the file is finished or the muxer is closed.
 pub export fn goss_muxer_open(engine: ?*Engine, out_muxer: ?*u32) Status {
@@ -26660,4 +26842,47 @@ test "a muxer writes a file from the samples it was fed, and closing cancels it"
     goss_muxer_close(engine, muxer);
     try t.expectEqual(Status.invalid_argument, goss_muxer_finish(engine, muxer, null, 0, &needed));
     try t.expectEqual(Status.invalid_argument, goss_muxer_add_sample(engine, muxer, track, &payload, payload.len, 1000, 1));
+}
+
+test "an audio bed places each cut's own sound at the gain the plan gave it" {
+    const engine = try createEngine(t.allocator, .{ .texture_pool_capacity = 0, .staging_pool_capacity = 0 });
+    defer destroyEngine(engine);
+
+    var autocut: u32 = 0;
+    try t.expectEqual(Status.ok, goss_engine_autocut_open(engine, &autocut));
+    defer goss_engine_autocut_close(engine, autocut);
+
+    const ac = autocutAt(engine, autocut).?;
+    try ac.items.append(ac.gpa, .{});
+    try ac.items.append(ac.gpa, .{});
+    ac.plan = .{ .cut_count = 2, .duration_us = 2_000_000, .sound = edit.plan.no_sound };
+    ac.cuts[0] = .{ .item = 0, .start_us = 0, .end_us = 1_000_000, .source_out_us = 1_000_000, .gain = 1 };
+    ac.cuts[1] = .{ .item = 1, .start_us = 1_000_000, .end_us = 2_000_000, .source_out_us = 1_000_000, .gain = 0.5 };
+
+    var bed: u32 = 0;
+    try t.expectEqual(Status.ok, goss_engine_autocut_audio_open(engine, autocut, 48_000, 1, &bed));
+
+    const frames: u32 = 48_000;
+    const tone = try t.allocator.alloc(f32, frames);
+    defer t.allocator.free(tone);
+    @memset(tone, 0.4);
+    try t.expectEqual(Status.ok, goss_engine_autocut_audio_add(engine, bed, 0, tone.ptr, frames));
+    try t.expectEqual(Status.ok, goss_engine_autocut_audio_add(engine, bed, 1, tone.ptr, frames));
+
+    var mixed_frames: usize = 0;
+    var lufs: f64 = 0;
+    try t.expectEqual(Status.ok, goss_engine_autocut_audio_mix(engine, bed, null, 0, &mixed_frames, &lufs));
+    try t.expectEqual(@as(usize, 96_000), mixed_frames);
+
+    const out = try t.allocator.alloc(f32, mixed_frames);
+    defer t.allocator.free(out);
+    try t.expectEqual(Status.ok, goss_engine_autocut_audio_mix(engine, bed, out.ptr, mixed_frames, &mixed_frames, &lufs));
+    // The first cut plays whole and the second at half, which is the gain the
+    // plan carried rather than a number the host applied.
+    try t.expectApproxEqAbs(@as(f32, 0.4), out[100], 0.001);
+    try t.expectApproxEqAbs(@as(f32, 0.2), out[60_000], 0.001);
+    try t.expect(lufs < 0);
+
+    goss_engine_autocut_audio_close(engine, bed);
+    try t.expectEqual(Status.invalid_argument, goss_engine_autocut_audio_mix(engine, bed, null, 0, &mixed_frames, &lufs));
 }

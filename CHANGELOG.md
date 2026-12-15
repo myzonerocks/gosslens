@@ -5,6 +5,10 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- A reel's audio is mixed by the engine: each cut's own sound placed at its own sample and played
+  at the gain the plan gave it, the chosen track ducked under it, and the programme loudness of the
+  result reported with the mix.
+
 - The engine renders the reel's own frame at a time, rather than handing a host the fields and
   leaving it to apply them: each side is read through its cut's rectangle and wears its cut's
   exposure and white balance before the transition joins them.

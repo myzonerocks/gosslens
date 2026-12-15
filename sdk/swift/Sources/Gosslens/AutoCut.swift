@@ -155,6 +155,38 @@ public extension GossEngine {
         return digest
     }
 
+    /// A reel's audio being assembled at a rate and a channel count.
+    func openAudioBed(_ autocut: UInt32, sampleRate: UInt32, channels: UInt32) throws -> UInt32 {
+        var bed: UInt32 = 0
+        try checked(goss_engine_autocut_audio_open(handle, autocut, sampleRate, channels, &bed))
+        return bed
+    }
+
+    func closeAudioBed(_ bed: UInt32) {
+        goss_engine_autocut_audio_close(handle, bed)
+    }
+
+    /// One item's audio, interleaved at the bed's own rate. Pass
+    /// GOSS_AUTOCUT_MUSIC_ITEM for the chosen track.
+    func audioBedAdd(_ bed: UInt32, item: UInt32, samples: [Float], frames: UInt32) throws {
+        var held = samples
+        try held.withUnsafeMutableBufferPointer { buffer in
+            try checked(goss_engine_autocut_audio_add(handle, bed, item, buffer.baseAddress, frames))
+        }
+    }
+
+    /// The mixed bed and its programme loudness.
+    func audioBedMix(_ bed: UInt32, channels: UInt32) throws -> (samples: [Float], lufs: Double) {
+        var frames = 0
+        var lufs: Double = 0
+        try checked(goss_engine_autocut_audio_mix(handle, bed, nil, 0, &frames, &lufs))
+        var samples = [Float](repeating: 0, count: frames * Int(channels))
+        try samples.withUnsafeMutableBufferPointer { buffer in
+            try checked(goss_engine_autocut_audio_mix(handle, bed, buffer.baseAddress, frames, &frames, &lufs))
+        }
+        return (samples, lufs)
+    }
+
     /// The reel's own frame at a time, as RGBA8: each side read through its
     /// cut's rectangle and wearing its cut's colour stops.
     func autoCutRenderFrame(_ autocut: UInt32, timeValue: Int64, timeRate: Int64, width: UInt32, height: UInt32, from: [UInt8]?, to: [UInt8]?) throws -> [UInt8] {

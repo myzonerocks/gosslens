@@ -1190,6 +1190,34 @@ object Gosslens {
         frameBuffer: ByteBuffer,
     ): Int
 
+    internal external fun nativeAudioBedOpen(
+        engine: Long,
+        autocut: Int,
+        sampleRate: Int,
+        channels: Int,
+    ): Int
+
+    internal external fun nativeAudioBedClose(
+        engine: Long,
+        bed: Int,
+    )
+
+    internal external fun nativeAudioBedAdd(
+        engine: Long,
+        bed: Int,
+        item: Int,
+        samples: ByteBuffer,
+        frames: Int,
+    ): Int
+
+    internal external fun nativeAudioBedMix(
+        engine: Long,
+        bed: Int,
+        out: ByteBuffer?,
+        capacityFrames: Int,
+        lufs: ByteBuffer,
+    ): Int
+
     internal external fun nativeAutoCutRenderFrame(
         engine: Long,
         autocut: Int,
@@ -3102,6 +3130,9 @@ object Gosslens {
     const val SHOT_BYTES = 48
     const val EDIT_TEMPLATE_BYTES = 328
     const val AUTOCUT_FRAME_BYTES = 88
+
+    /** The item number that means the chosen music rather than a piece of media. */
+    const val AUTOCUT_MUSIC_ITEM = -1
     const val EXPORT_WALK_BYTES = 48
     const val TRANSITION_SAMPLE_BYTES = 24
     const val EDIT_ITEM_BYTES = 344
@@ -3584,6 +3615,47 @@ class GossEngine private constructor(
      * so two spellings of one template answer alike. Zero when there is
      * none. */
     fun templateDigest(index: Int): Long = Gosslens.nativeTemplateDigest(handle, index)
+
+    /** A reel's audio being assembled at a rate and a channel count. */
+    fun openAudioBed(
+        autocut: Int,
+        sampleRate: Int,
+        channels: Int,
+    ): Int? {
+        val bed = Gosslens.nativeAudioBedOpen(handle, autocut, sampleRate, channels)
+        return if (bed <= 0) null else bed
+    }
+
+    fun closeAudioBed(bed: Int) = Gosslens.nativeAudioBedClose(handle, bed)
+
+    /** One item's audio, interleaved at the bed's own rate. Pass
+     * AUTOCUT_MUSIC_ITEM for the chosen track, which ducks under the clips. */
+    fun audioBedAdd(
+        bed: Int,
+        item: Int,
+        samples: FloatArray,
+        frames: Int,
+    ): Boolean {
+        if (samples.isEmpty()) return false
+        val buffer = ByteBuffer.allocateDirect(samples.size * 4).order(ByteOrder.nativeOrder())
+        buffer.asFloatBuffer().put(samples)
+        return Gosslens.nativeAudioBedAdd(handle, bed, item, buffer, frames) == 0
+    }
+
+    /** The mixed bed and its programme loudness in LUFS. */
+    fun audioBedMix(
+        bed: Int,
+        channels: Int,
+    ): Pair<FloatArray, Double>? {
+        val lufs = ByteBuffer.allocateDirect(8).order(ByteOrder.nativeOrder())
+        val frames = Gosslens.nativeAudioBedMix(handle, bed, null, 0, lufs)
+        if (frames <= 0) return null
+        val out = ByteBuffer.allocateDirect(frames * channels * 4).order(ByteOrder.nativeOrder())
+        if (Gosslens.nativeAudioBedMix(handle, bed, out, frames, lufs) < 0) return null
+        val samples = FloatArray(frames * channels)
+        out.asFloatBuffer().get(samples)
+        return Pair(samples, lufs.asDoubleBuffer().get(0))
+    }
 
     /** The reel's own frame at a time, as RGBA8: each side read through its
      * cut's rectangle and wearing its cut's colour stops. */

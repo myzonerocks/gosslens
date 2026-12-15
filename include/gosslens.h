@@ -1594,6 +1594,26 @@ enum {
     GOSS_BLEND_EXCLUSION = 11
 };
 
+/* The item number that means the chosen music rather than a piece of media. */
+#define GOSS_AUTOCUT_MUSIC_ITEM 0xFFFFFFFFu
+
+/* Any-thread. Opens an audio bed for a reel at a rate and a channel count. The
+ * bed holds what is fed to it until it is mixed or closed. */
+goss_status goss_engine_autocut_audio_open(goss_engine *engine, uint32_t autocut, uint32_t sample_rate, uint32_t channels, uint32_t *out_bed);
+
+/* Any-thread. Closes an audio bed and frees what it held. */
+void goss_engine_autocut_audio_close(goss_engine *engine, uint32_t bed);
+
+/* Any-thread. Hands the bed one item's audio, interleaved at the bed's own rate
+ * and channel count. GOSS_AUTOCUT_MUSIC_ITEM is the chosen track, which ducks
+ * under whatever the clips are saying. */
+goss_status goss_engine_autocut_audio_add(goss_engine *engine, uint32_t bed, uint32_t item, const float *samples, uint32_t frames);
+
+/* Any-thread. Mixes the bed: every cut's audio where the plan puts it and at
+ * the gain the plan gave it, the music under it, and the programme loudness of
+ * the result in LUFS. Always reports the full length in frames. */
+goss_status goss_engine_autocut_audio_mix(goss_engine *engine, uint32_t bed, float *out, size_t capacity_frames, size_t *out_frames, double *out_lufs);
+
 /* GOSS_MUX_TRACK_* : which kind of track a muxer is told about. */
 enum {
     GOSS_MUX_TRACK_VIDEO = 0,

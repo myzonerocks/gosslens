@@ -576,6 +576,9 @@ switches between them with no further measurement. The template format is
 | `goss_engine_template_register` | `registerTemplate(json)`, adds an authored template and returns its index; a malformed template is refused whole, and an id already held is replaced only by a later version | all SDKs |
 | `goss_engine_autocut_frame_at` | `autoCutFrameAt(handle, timeValue, timeRate)`, the reel at an explicit time as a value over a rate, holding the outgoing source, the incoming source and how far through the join the frame is; a seek answers the same whatever order the times are asked in | all SDKs |
 | `goss_engine_autocut_to_vtt` | `autoCutToVtt(handle)`, the reel's captions as WebVTT, a timed-text format any player reads; captions are a track of the project rather than a reported loss | all SDKs |
+| `goss_engine_autocut_audio_open` / `goss_engine_autocut_audio_close` | `openAudioBed(handle, sampleRate, channels)` / `closeAudioBed(bed)`, a reel's audio being assembled | all SDKs |
+| `goss_engine_autocut_audio_add` | `audioBedAdd(bed, item, samples, frames)`, one item's audio, or the chosen track with `GOSS_AUTOCUT_MUSIC_ITEM` | all SDKs |
+| `goss_engine_autocut_audio_mix` | `audioBedMix(bed)`, every cut's audio placed where the plan puts it and at the gain it gave, the music ducked under it, with the programme loudness of the result | all SDKs |
 | `goss_muxer_open` / `goss_muxer_close` | `openMuxer()` / `closeMuxer(handle)`, a file being written; closing without finishing cancels an export and leaves no partial file | all SDKs |
 | `goss_muxer_add_track` | `muxerAddTrack(handle, kind, timescale, codec, configKind, config, width, height, channels, sampleRate)`, declares a track and the decoder configuration its samples need | all SDKs |
 | `goss_muxer_add_sample` | `muxerAddSample(handle, track, bytes, duration, sync)`, one encoded sample, copied so an encoder may reuse its buffer at once | all SDKs |
