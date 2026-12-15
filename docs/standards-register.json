@@ -1,0 +1,92 @@
+{
+  "schema": "gosslens.standards-register/1",
+  "note": "Adoption intent and evidence per capability. A status of qualified requires a test identifier; a claim of conformance requires an edition. The gate refuses an entry that says more than its evidence supports.",
+  "status_values": ["intent", "partial", "qualified", "unsupported"],
+  "class_values": ["normative-profile", "interchange", "runtime-interface", "mathematical-reference", "optional-ecosystem", "prior-art"],
+  "entries": [
+    {
+      "id": "abi.c99",
+      "domain": "abi",
+      "specification": "ISO/IEC 9899:1999 (C99)",
+      "publisher": "ISO/IEC",
+      "edition": "1999",
+      "url": "https://www.iso.org/standard/29237.html",
+      "class": "normative-profile",
+      "status": "qualified",
+      "scope": "Public declarations in include/gosslens.h compile as C99 with fixed-width descriptors and static-asserted layouts.",
+      "tests": ["abi_dump.test.every exported function is declared in the frozen public header"],
+      "deviations": [],
+      "licensing": "Specification text is purchased from ISO; no dependency ships."
+    },
+    {
+      "id": "security.ed25519",
+      "domain": "security",
+      "specification": "Edwards-Curve Digital Signature Algorithm (EdDSA)",
+      "publisher": "IETF",
+      "edition": "RFC 8032",
+      "url": "https://www.rfc-editor.org/rfc/rfc8032",
+      "class": "normative-profile",
+      "status": "partial",
+      "scope": "Package signatures over the canonical archive bytes.",
+      "tests": [],
+      "deviations": ["Revocation and key rotation are not specified yet."],
+      "licensing": "IETF Trust, implementable without fee."
+    },
+    {
+      "id": "editorial.otio",
+      "domain": "edit",
+      "specification": "OpenTimelineIO timeline structure",
+      "publisher": "Academy Software Foundation",
+      "edition": "unpinned",
+      "url": "https://opentimelineio.readthedocs.io/en/latest/tutorials/otio-timeline-structure.html",
+      "class": "normative-profile",
+      "status": "intent",
+      "scope": "Editorial interchange for tracks, stacks, clips, gaps, transitions, markers and rational time. Rendering semantics are not supplied by OTIO.",
+      "tests": [],
+      "deviations": ["No edition pinned; no reader or writer exists yet."],
+      "licensing": "Apache-2.0 upstream; a native implementation carries no dependency."
+    },
+    {
+      "id": "effects.gl-transition-v1",
+      "domain": "edit",
+      "specification": "GL Transition v1 community contract",
+      "publisher": "gl-transitions",
+      "edition": "unpinned",
+      "url": "https://github.com/gl-transitions/gl-transitions",
+      "class": "normative-profile",
+      "status": "intent",
+      "scope": "Two-source transition shaders with progress, ratio and sampler conventions.",
+      "tests": [],
+      "deviations": ["Per-file licensing is not reviewed; no shader is imported yet."],
+      "licensing": "Per-file and not uniform. An unreviewed file must not enter the tree."
+    },
+    {
+      "id": "animation.css-easing-1",
+      "domain": "animation",
+      "specification": "CSS Easing Functions Level 1",
+      "publisher": "W3C",
+      "edition": "unpinned",
+      "url": "https://www.w3.org/TR/css-easing-1/",
+      "class": "mathematical-reference",
+      "status": "intent",
+      "scope": "Linear, cubic Bezier and step timing functions for keyframed parameters.",
+      "tests": [],
+      "deviations": ["CSS property semantics are out of scope."],
+      "licensing": "W3C Document Licence; implementable royalty-free."
+    },
+    {
+      "id": "composite.blending-1",
+      "domain": "composite",
+      "specification": "Compositing and Blending Level 1",
+      "publisher": "W3C",
+      "edition": "unpinned",
+      "url": "https://www.w3.org/TR/compositing-1/",
+      "class": "mathematical-reference",
+      "status": "intent",
+      "scope": "Porter-Duff operators, separable blend modes, group isolation and premultiplied alpha.",
+      "tests": [],
+      "deviations": ["Current compositing is not audited against the equations."],
+      "licensing": "W3C Document Licence; implementable royalty-free."
+    }
+  ]
+}

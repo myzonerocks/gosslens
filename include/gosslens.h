@@ -34,15 +34,27 @@ extern "C" {
 
 #define GOSS_ABI_MAJOR 0u
 #define GOSS_ABI_MINOR 620u
+/* Advances with every approved incompatible change, which the pre-1.0 migration
+ * permits. The major alone cannot separate two incompatible surfaces in one
+ * pre-1.0 line, so a caller built against another revision is refused. */
+#define GOSS_ABI_COMPAT 1u
 #define GOSS_ABI_VERSION ((GOSS_ABI_MAJOR << 16) | GOSS_ABI_MINOR)
+/* What a caller passes to goss_abi_check. Passing anything else is refused. */
+#define GOSS_ABI_CALLER ((GOSS_ABI_MAJOR << 16) | GOSS_ABI_COMPAT)
 /* The same value as a constant rather than a macro. Swift's importer drops a
  * macro whose body is a shift and an or, so a Swift caller reading the macro
  * does not compile; it reads this instead, and the assert keeps them in step. */
 enum { GOSS_ABI_VERSION_VALUE = (GOSS_ABI_MAJOR << 16) | GOSS_ABI_MINOR };
 _Static_assert(GOSS_ABI_VERSION_VALUE == GOSS_ABI_VERSION, "the abi version constant and its macro disagree");
+enum { GOSS_ABI_CALLER_VALUE = (GOSS_ABI_MAJOR << 16) | GOSS_ABI_COMPAT };
+_Static_assert(GOSS_ABI_CALLER_VALUE == GOSS_ABI_CALLER, "the caller constant and its macro disagree");
 
-/* Any-thread. Compare the high 16 bits against GOSS_ABI_MAJOR. */
+/* Any-thread. Reports what this build is; goss_abi_check decides what a caller
+ * may link against. */
 uint32_t goss_abi_version(void);
+
+/* Any-thread. The compatibility revision this build implements. */
+uint32_t goss_abi_compat(void);
 
 /* Which capabilities this build compiled real, as GOSS_CAP_* bits. The stub
  * and full libraries share a filename and an abi version, so this is how a

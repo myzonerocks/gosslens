@@ -10,10 +10,15 @@ public enum Gosslens {
         goss_abi_version()
     }
 
+    /// The compatibility revision this engine implements.
+    public static func abiCompat() -> UInt32 {
+        goss_abi_compat()
+    }
+
     /// Any-thread. Whether this binary speaks the major this SDK was built
     /// against. `GossEngine.create` asks it, so a caller need not remember to.
     public static func abiCheck() throws {
-        try checked(goss_abi_check(UInt32(GOSS_ABI_VERSION_VALUE)))
+        try checked(goss_abi_check(UInt32(GOSS_ABI_CALLER_VALUE)))
     }
 
     /// Any-thread. The byte size the loaded engine gives one ABI struct, by

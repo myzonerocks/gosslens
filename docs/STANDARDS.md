@@ -1,0 +1,38 @@
+# Standards
+
+What this engine implements, which edition of it, and what the claim rests on.
+
+The machine-readable companion is `standards-register.json`. It is the source
+the build checks; this page explains how to read it.
+
+## What a status means
+
+| Status | Meaning |
+|---|---|
+| `intent` | The specification is chosen. Nothing implements it yet. |
+| `partial` | Some of the profile is implemented. The gaps are listed on the entry. |
+| `qualified` | The declared profile is implemented and tests name the evidence. |
+| `unsupported` | Examined and deliberately not adopted, with the reason recorded. |
+
+A `qualified` entry must name at least one test and must pin an edition. The
+build refuses a register that claims otherwise, so an entry cannot say more than
+its evidence supports.
+
+## What an entry carries
+
+Every entry names the specification, its publisher, the exact edition, a stable
+URL, the adoption class, the status, the scope adopted, the tests that prove it,
+the deviations, and the licensing position. An entry without those fields fails
+the build.
+
+Adoption classes separate what is promised from what is merely reachable: a
+normative profile is a contract, an interchange adapter reports its losses, a
+runtime interface meets an existing ecosystem, a mathematical reference takes
+selected semantics rather than a whole platform, and prior art is studied rather
+than adopted.
+
+## What this page is not
+
+A listed specification is not a conformance certificate. An entry at `intent`
+means the choice is made and the work is not. Where an edition reads `unpinned`,
+no edition has been fixed yet and no conformance claim may rest on it.

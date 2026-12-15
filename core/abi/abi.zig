@@ -160,6 +160,10 @@ pub const lashLineBand = face.lashLineBand;
 pub const face_landmark_count = face.landmark_count;
 
 pub const abi_major: u16 = 0;
+
+/// Advances with every approved incompatible change while the major stays at
+/// zero, and every SDK moves with it in the same change.
+pub const abi_compat: u16 = 1;
 // The frozen ABI surface lives here so the version and the dump tool read
 // one list. A new export adds a line to abi_functions, its header decl, and
 // its body - nothing else.
@@ -523,39 +527,36 @@ pub const abi_surface_types = .{ FrameDesc, Landmarks, EngineConfig, SessionConf
 /// against that spelling, so the runtime layout op and the baseline dump read
 /// one list rather than two that can drift.
 pub const abi_surface_type_names = [abi_surface_types.len][]const u8{
-    "goss_frame_desc",      "goss_landmarks",          "goss_engine_config",
-    "goss_session_config",  "goss_renderer_desc",      "goss_frame_planes",
-    "goss_face_result",     "goss_hand_result",        "goss_pose_result",
-    "goss_pet_result",      "goss_pet_face_result",    "goss_object_result",
-    "goss_lens_signals",    "goss_camera_controls",    "goss_recording_policy",
-    "goss_capture_ui",      "goss_caption_segment",    "goss_capture_guidance",
-    "goss_node_report",     "goss_engine_report",      "goss_session_report",
-    "goss_annotation",      "goss_capture_config",     "goss_clip_info",
-    "goss_egress_config",   "goss_egress_decision",    "goss_event",
-    "goss_footprint",       "goss_media_capabilities", "goss_occupant",
-    "goss_placement",       "goss_recording_config",   "goss_recording_report",
-    "goss_screen_surface",  "goss_shared_landmark",    "goss_text_entry",
-    "goss_world_anchor",    "goss_world_light",        "goss_world_plane",
-    "goss_world_state",     "goss_tracking_filter",    "goss_beat_grid",
-    "goss_vibe",            "goss_shot",               "goss_edit_template",
-    "goss_autocut_item",    "goss_autocut_sound",      "goss_autocut_cut",
-    "goss_autocut_plan",    "goss_autocut_model",      "goss_safety_config",
-    "goss_safety_model",    "goss_safety_audio_model", "goss_safety_activity_model",
-    "goss_safety_audio_mapping",
-    "goss_safety_reference",   "goss_safety_redaction",
-    "goss_safety_observation",
-    "goss_safety_verdict",  "goss_assurance_config",
-    "goss_assurance_model", "goss_assurance_state",    "goss_assurance_result",
-    "goss_mono_mapping",    "goss_mono_reading",
-    "goss_site_place",      "goss_site_change",
-    "goss_autocut_shot_hint",
-    "goss_autocut_caption", "goss_autocut_caption_span",
-    "goss_autocut_recognizer", "goss_autocut_translator",
+    "goss_frame_desc",           "goss_landmarks",          "goss_engine_config",
+    "goss_session_config",       "goss_renderer_desc",      "goss_frame_planes",
+    "goss_face_result",          "goss_hand_result",        "goss_pose_result",
+    "goss_pet_result",           "goss_pet_face_result",    "goss_object_result",
+    "goss_lens_signals",         "goss_camera_controls",    "goss_recording_policy",
+    "goss_capture_ui",           "goss_caption_segment",    "goss_capture_guidance",
+    "goss_node_report",          "goss_engine_report",      "goss_session_report",
+    "goss_annotation",           "goss_capture_config",     "goss_clip_info",
+    "goss_egress_config",        "goss_egress_decision",    "goss_event",
+    "goss_footprint",            "goss_media_capabilities", "goss_occupant",
+    "goss_placement",            "goss_recording_config",   "goss_recording_report",
+    "goss_screen_surface",       "goss_shared_landmark",    "goss_text_entry",
+    "goss_world_anchor",         "goss_world_light",        "goss_world_plane",
+    "goss_world_state",          "goss_tracking_filter",    "goss_beat_grid",
+    "goss_vibe",                 "goss_shot",               "goss_edit_template",
+    "goss_autocut_item",         "goss_autocut_sound",      "goss_autocut_cut",
+    "goss_autocut_plan",         "goss_autocut_model",      "goss_safety_config",
+    "goss_safety_model",         "goss_safety_audio_model", "goss_safety_activity_model",
+    "goss_safety_audio_mapping", "goss_safety_reference",   "goss_safety_redaction",
+    "goss_safety_observation",   "goss_safety_verdict",     "goss_assurance_config",
+    "goss_assurance_model",      "goss_assurance_state",    "goss_assurance_result",
+    "goss_mono_mapping",         "goss_mono_reading",       "goss_site_place",
+    "goss_site_change",          "goss_autocut_shot_hint",  "goss_autocut_caption",
+    "goss_autocut_caption_span", "goss_autocut_recognizer", "goss_autocut_translator",
 };
 
 pub const abi_functions = [_][]const u8{
     "uint32_t goss_abi_version(void)",
     "goss_status goss_abi_check(uint32_t caller_version)",
+    "uint32_t goss_abi_compat(void)",
     "goss_status goss_lens_capabilities_missing(const uint8_t *manifest_json, size_t manifest_len, uint64_t *out_missing)",
     "uint64_t goss_capabilities(void)",
     "void *goss_alloc(size_t size)",
@@ -6905,13 +6906,17 @@ pub export fn goss_abi_version() u32 {
     return (@as(u32, abi_major) << 16) | abi_minor;
 }
 
-/// Whether a caller's own ABI version can talk to this binary: it passes the major it
-/// compiled against and a different one is refused, which is what `abi_mismatch` is
-/// for. Zero means the caller is not saying. Reading the version and comparing by hand
-/// was the only check before, and two of the SDKs did not.
+pub export fn goss_abi_compat() u32 {
+    return abi_compat;
+}
+
+/// Whether a caller can talk to this binary. It passes the major and the
+/// revision it was built against, and either differing is refused. Naming no
+/// revision is refused too: while the major is zero, that value is also what a
+/// caller saying nothing at all would send.
 pub export fn goss_abi_check(caller_version: u32) Status {
-    if (caller_version == 0) return .ok;
     if (caller_version >> 16 != abi_major) return .abi_mismatch;
+    if (caller_version & 0xFFFF != abi_compat) return .abi_mismatch;
     return .ok;
 }
 
@@ -12384,7 +12389,6 @@ pub export fn goss_abi_struct_name(index: u32, out: ?[*]u8, capacity: usize, out
     return .invalid_argument;
 }
 
-
 /// A content-analysis run on a session: observations in, categories held
 /// present out. The engine measures and says how sure it is; what any of it
 /// means is the consumer's to decide, so nothing here carries an action.
@@ -13356,7 +13360,7 @@ pub export fn goss_site_compare(
         .resemblance = c.resemblance,
         .changed_tiles = c.changed_tiles,
         .comparable = c.comparable,
-        .refusal = @intFromEnum(c.refusal),
+        .refusal = @backingInt(c.refusal),
         .worst_x = c.worst.x,
         .worst_y = c.worst.y,
         .worst_w = c.worst.w,
@@ -25945,4 +25949,15 @@ test "a spoken caption drops blanks and repeats and keeps what was said" {
     try std.testing.expectEqual(@as(usize, 0), captionFromLogits(&labels, &quiet, &out));
     // Fewer scores than classes is not a one-step reading, it is no reading.
     try std.testing.expectEqual(@as(usize, 0), captionFromLogits(&labels, logits[0..2], &out));
+}
+
+test "a caller is refused unless its major and its revision both match" {
+    const caller = (@as(u32, abi_major) << 16) | abi_compat;
+    try std.testing.expectEqual(Status.ok, goss_abi_check(caller));
+    // Naming no revision is refused, and while the major is zero that is the
+    // same value a caller saying nothing at all would send.
+    try std.testing.expectEqual(Status.abi_mismatch, goss_abi_check(@as(u32, abi_major) << 16));
+    try std.testing.expectEqual(Status.abi_mismatch, goss_abi_check(caller + 1));
+    try std.testing.expectEqual(Status.abi_mismatch, goss_abi_check(((@as(u32, abi_major) + 1) << 16) | abi_compat));
+    try std.testing.expectEqual(@as(u32, (@as(u32, abi_major) << 16) | abi_minor), goss_abi_version());
 }

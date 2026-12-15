@@ -3084,9 +3084,13 @@ object Gosslens {
      * moves on every surface change. Held to the header by the abi gate. */
     const val GOSS_ABI_MAJOR: Int = 0
 
+    /** Advances with every approved incompatible change while the major stays
+     * at zero. A build against another revision is refused. */
+    const val GOSS_ABI_COMPAT: Int = 1
+
     /** Whether this binary speaks the major these bindings were built against.
      * Engine.create asks it, so a caller need not remember to. */
-    fun abiCheck(): Boolean = nativeAbiCheck(GOSS_ABI_MAJOR shl 16) == 0
+    fun abiCheck(): Boolean = nativeAbiCheck((GOSS_ABI_MAJOR shl 16) or GOSS_ABI_COMPAT) == 0
 
     /** The rails a lens declares that this build lacks, as CAP_ bits; zero means every
      * one it asked for is here. A catalogue filters on this rather than activating a

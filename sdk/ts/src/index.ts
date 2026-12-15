@@ -636,7 +636,7 @@ export class Gosslens {
   ) {}
 
   /// Any-thread. Compare the high 16 bits against the header's own
-  /// GOSS_ABI_MAJOR before creating anything - load() already has.
+  /// the revision it was built against before creating anything; load() has.
   abiVersion(): number {
     return this.version;
   }
@@ -721,7 +721,7 @@ export class Gosslens {
     // The engine decides, rather than this file comparing against a literal major
     // that would go stale the day the major moves.
     const version = mod.ccall("goss_abi_version", "number", [], []) >>> 0;
-    if (mod.ccall("goss_abi_check", "number", ["number"], [GOSS_ABI_MAJOR << 16]) !== GOSS_OK) {
+    if (mod.ccall("goss_abi_check", "number", ["number"], [(GOSS_ABI_MAJOR << 16) | GOSS_ABI_COMPAT]) !== GOSS_OK) {
       throw new Error(`gosslens abi major mismatch: ${version >> 16}`);
     }
     return new Gosslens(mod, version);
@@ -3026,6 +3026,9 @@ export interface GossEngineReport {
 /// version back would always match and test nothing. The major, not the whole version,
 /// because only the major decides compatibility. Held to the header by the abi gate.
 const GOSS_ABI_MAJOR = 0;
+/** Advances with every approved incompatible change while the major stays at
+ * zero. A build against another revision is refused. */
+const GOSS_ABI_COMPAT = 1;
 
 /// What a report struct measures, checked against the engine's own layout.
 const ENGINE_REPORT_BYTES = 80;
