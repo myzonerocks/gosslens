@@ -5,6 +5,11 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- A scheduler decides which media stays open: what to open for a time and a read-ahead window,
+  what to let go when the budget is full, and which media the budget could not hold. Decisions come
+  from the timeline rather than from playback history, so a seek reopens nothing that is already
+  resident.
+
 - Colour is converted, not only tagged. The sRGB, BT.709, perceptual quantiser and hybrid log
   gamma transfer functions, primaries matrices built from each standard's own chromaticities, a
   named tone map, and studio to full range for eight-bit video, reachable through
