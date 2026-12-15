@@ -784,6 +784,25 @@ export const GOSS_BEAT_GRID_BYTES = 48;
 export const GOSS_VIBE_BYTES = 16;
 export const GOSS_SHOT_BYTES = 48;
 export const GOSS_EDIT_TEMPLATE_BYTES = 328;
+export const GOSS_AUTOCUT_FRAME_BYTES = 88;
+export const GOSS_TRANSITION_SAMPLE_BYTES = 24;
+
+/** What a transition draws at one point and one instant. */
+export interface GossTransitionSample {
+  fromUV: [number, number];
+  toUV: [number, number];
+  mix: number;
+  flash: number;
+}
+
+/** The reel at one instant: the outgoing source, the incoming source, and how
+ * the join between them is drawn. */
+export interface GossAutoCutFrame {
+  from: { item: number; cut: number; sourceUs: bigint; rect: [number, number, number, number]; speed: number } | null;
+  to: { item: number; cut: number; sourceUs: bigint; rect: [number, number, number, number]; speed: number } | null;
+  transition: number;
+  progress: number;
+}
 export const GOSS_EDIT_ITEM_BYTES = 344;
 export const GOSS_SOUND_BYTES = 864;
 export const GOSS_CUT_BYTES = 240;
@@ -1400,6 +1419,31 @@ function readName(buffer: ArrayBufferLike, ptr: number, length: number): string 
   let end = 0;
   while (end < length && bytes[end] !== 0) end += 1;
   return new TextDecoder().decode(bytes.subarray(0, end));
+}
+
+export function parseAutoCutFrame(buffer: ArrayBufferLike, ptr: number): GossAutoCutFrame {
+  const v = new DataView(buffer, ptr, GOSS_AUTOCUT_FRAME_BYTES);
+  const side = (valid: boolean, item: number, cut: number, sourceUs: bigint, rectAt: number, speedAt: number) =>
+    valid
+      ? {
+          item,
+          cut,
+          sourceUs,
+          rect: [
+            v.getFloat32(rectAt, true),
+            v.getFloat32(rectAt + 4, true),
+            v.getFloat32(rectAt + 8, true),
+            v.getFloat32(rectAt + 12, true),
+          ] as [number, number, number, number],
+          speed: v.getFloat32(speedAt, true),
+        }
+      : null;
+  return {
+    from: side(v.getUint32(0, true) !== 0, v.getUint32(8, true), v.getUint32(12, true), v.getBigInt64(24, true), 40, 72),
+    to: side(v.getUint32(4, true) !== 0, v.getUint32(16, true), v.getUint32(20, true), v.getBigInt64(32, true), 56, 76),
+    transition: v.getUint32(80, true),
+    progress: v.getFloat32(84, true),
+  };
 }
 
 export function parseEditTemplate(buffer: ArrayBufferLike, ptr: number): GossEditTemplate {
@@ -2047,6 +2091,30 @@ export class GossAutoCut {
     return result;
   }
 
+  /// What the transition draws at one point and one instant: where each frame
+  /// is read, how much of the incoming frame shows, and how much white is
+  /// thrown over the result. Null when this build draws no such transition.
+  transitionSample(id: number, u: number, v: number, progress: number): GossTransitionSample | null {
+    const outPtr = this.alloc(GOSS_TRANSITION_SAMPLE_BYTES);
+    const status = this.mod.ccall(
+      "goss_edit_transition_sample",
+      "number",
+      ["number", "number", "number", "number", "number"],
+      [id, u, v, progress, outPtr],
+    );
+    const view = new DataView(this.mod.HEAPU8.buffer, outPtr, GOSS_TRANSITION_SAMPLE_BYTES);
+    const sample: GossTransitionSample | null = status === 0
+      ? {
+          fromUV: [view.getFloat32(0, true), view.getFloat32(4, true)],
+          toUV: [view.getFloat32(8, true), view.getFloat32(12, true)],
+          mix: view.getFloat32(16, true),
+          flash: view.getFloat32(20, true),
+        }
+      : null;
+    this.free(outPtr, GOSS_TRANSITION_SAMPLE_BYTES);
+    return sample;
+  }
+
   /// Every transition this build draws, by the stable name a template and a
   /// document carry. The id is an index into this build alone.
   transitionNames(): string[] {
@@ -2665,6 +2733,22 @@ export class GossEngine {
     const digest = status === 0 ? new DataView(this.mod.HEAPU8.buffer, outPtr, 8).getBigUint64(0, true) : 0n;
     this.mod.ccall("goss_free", null, ["number", "number"], [outPtr, 8]);
     return digest;
+  }
+
+  /// The reel at an explicit time, as a value over a rate so a frame at 29.97
+  /// lands where it belongs. A seek answers the same whatever order the times
+  /// are asked in.
+  autoCutFrameAt(autocut: number, timeValue: bigint, timeRate: bigint): GossAutoCutFrame | null {
+    const outPtr = this.mod.ccall("goss_alloc", "number", ["number"], [GOSS_AUTOCUT_FRAME_BYTES]) as number;
+    const status = this.mod.ccall(
+      "goss_engine_autocut_frame_at",
+      "number",
+      ["number", "number", "bigint", "bigint", "number"],
+      [this.handle, autocut, timeValue, timeRate, outPtr],
+    );
+    const frame = status === 0 ? parseAutoCutFrame(this.mod.HEAPU8.buffer, outPtr) : null;
+    this.mod.ccall("goss_free", null, ["number", "number"], [outPtr, GOSS_AUTOCUT_FRAME_BYTES]);
+    return frame;
   }
 
   /// Opens an automatic edit, which holds what it measured until it is closed.

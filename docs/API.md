@@ -574,6 +574,8 @@ switches between them with no further measurement. The template format is
 | `goss_engine_measure_photo` | `measurePhoto(rgba, width, height)`, the quality, focus point and feel of one still, so a camera roll is ranked without opening an edit | all SDKs |
 | `goss_engine_template_count` / `goss_engine_template_at` | `templateCount()` / `templateAt(index)`, the templates this engine can cut with, which is how a host draws the row a viewer picks from | all SDKs |
 | `goss_engine_template_register` | `registerTemplate(json)`, adds an authored template and returns its index; a malformed template is refused whole, and an id already held is replaced only by a later version | all SDKs |
+| `goss_engine_autocut_frame_at` | `autoCutFrameAt(handle, timeValue, timeRate)`, the reel at an explicit time as a value over a rate, holding the outgoing source, the incoming source and how far through the join the frame is; a seek answers the same whatever order the times are asked in | all SDKs |
+| `goss_edit_transition_sample` | `transitionSample(id, u, v, progress)`, what a transition draws at one point and one instant, so a host drawing its own frames joins two shots the way the engine would | all SDKs |
 | `goss_engine_template_by_id` | `templateById(id)`, the index of the template registered under an id, which is the identity a template keeps while an index moves | all SDKs |
 | `goss_engine_template_digest` | `templateDigest(index)`, the digest of a template as parsed, so two spellings of one template answer alike and two templates are told apart by content | all SDKs |
 | `goss_engine_autocut_open` / `goss_engine_autocut_close` | `openAutoCut()` / `closeAutoCut(handle)`, an edit that holds what it measured until it is closed | all SDKs |

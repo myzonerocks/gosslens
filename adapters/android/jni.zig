@@ -1500,6 +1500,21 @@ export fn Java_com_gosslens_Gosslens_nativeTemplateRegister(env: *JniEnv, cls: j
     return if (status == .ok) @intCast(index) else -1;
 }
 
+export fn Java_com_gosslens_Gosslens_nativeAutoCutFrameAt(env: *JniEnv, cls: jobject, engine: i64, autocut: i32, time_value: i64, time_rate: i64, frame_buffer: jobject) i32 {
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return @backingInt(abi.Status.invalid_argument);
+    const bytes = getDirectBufferAddress(env, frame_buffer) orelse return @backingInt(abi.Status.invalid_argument);
+    const frame: *abi.AutoCutFrame = @ptrCast(@alignCast(bytes));
+    return @backingInt(abi.goss_engine_autocut_frame_at(e, @intCast(@max(autocut, 0)), time_value, time_rate, frame));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeEditTransitionSample(env: *JniEnv, cls: jobject, id: i32, u: f32, v: f32, progress: f32, sample_buffer: jobject) i32 {
+    _ = cls;
+    const bytes = getDirectBufferAddress(env, sample_buffer) orelse return @backingInt(abi.Status.invalid_argument);
+    const sample: *abi.TransitionSample = @ptrCast(@alignCast(bytes));
+    return @backingInt(abi.goss_edit_transition_sample(@intCast(@max(id, 0)), u, v, progress, sample));
+}
+
 export fn Java_com_gosslens_Gosslens_nativeTemplateById(env: *JniEnv, cls: jobject, engine: i64, id: jobject, id_len: i32) i32 {
     _ = cls;
     const e = engineFromHandle(engine) orelse return -1;

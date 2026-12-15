@@ -1141,6 +1141,36 @@ typedef struct goss_edit_template {
 /* One piece of media the planner can place. A photo leaves the source range
  * empty. score, focus and look are what goss_engine_autocut_set_hint
  * overrides when a model knows better. */
+/* What the reel shows at one instant: which media is live, where each is read
+ * from, and how far through a join the frame is. A frame outside the reel holds
+ * neither side; a frame mid-join holds both. */
+typedef struct goss_autocut_frame {
+    uint32_t from_valid;
+    uint32_t to_valid;
+    uint32_t from_item;
+    uint32_t from_cut;
+    uint32_t to_item;
+    uint32_t to_cut;
+    int64_t from_source_us;
+    int64_t to_source_us;
+    float from_rect[4];
+    float to_rect[4];
+    float from_speed;
+    float to_speed;
+    uint32_t transition;
+    float progress;
+} goss_autocut_frame;
+
+/* What a transition draws at one point and one instant: where each frame is
+ * read, how much of the incoming frame shows, and how much white is thrown
+ * over the result. */
+typedef struct goss_transition_sample {
+    float from_uv[2];
+    float to_uv[2];
+    float mix;
+    float flash;
+} goss_transition_sample;
+
 typedef struct goss_autocut_item {
     int64_t source_start_us;
     int64_t source_end_us;
@@ -1532,6 +1562,15 @@ goss_status goss_edit_transition_by_name(const uint8_t *name, size_t name_len, u
 /* How many cuts one lens can carry. A reel longer than this is written a window
  * at a time, because a manifest holding every cut is one the runtime refuses. */
 uint32_t goss_engine_autocut_lens_window(void);
+
+/* Any-thread. The reel at an explicit time, given as a value over a rate so a
+ * frame at 29.97 lands where it belongs. A seek answers the same whatever order
+ * the times are asked in. */
+goss_status goss_engine_autocut_frame_at(goss_engine *engine, uint32_t autocut, int64_t time_value, int64_t time_rate, goss_autocut_frame *out_frame);
+
+/* Any-thread. What a transition draws at one point and one instant, so a host
+ * drawing its own frames joins two shots the way the engine would. */
+goss_status goss_edit_transition_sample(uint32_t id, float u, float v, float progress, goss_transition_sample *out_sample);
 
 goss_status goss_engine_autocut_to_lens(goss_engine *engine, uint32_t autocut, const uint8_t *source_prefix, size_t prefix_len, uint32_t first_cut, uint8_t *out, size_t capacity, size_t *out_len, uint32_t *out_cuts);
 
@@ -3275,6 +3314,8 @@ _Static_assert(sizeof(goss_vibe) == 16, "goss_vibe layout is frozen");
 _Static_assert(sizeof(goss_shot) == 48, "goss_shot layout is frozen");
 _Static_assert(sizeof(goss_edit_template) == 328, "goss_edit_template layout is pinned to ABI compat 2");
 _Static_assert(sizeof(goss_autocut_item) == 344, "goss_autocut_item layout is frozen");
+_Static_assert(sizeof(goss_autocut_frame) == 88, "goss_autocut_frame layout is pinned to ABI compat 2");
+_Static_assert(sizeof(goss_transition_sample) == 24, "goss_transition_sample layout is pinned to ABI compat 2");
 _Static_assert(sizeof(goss_autocut_sound) == 864, "goss_autocut_sound layout is frozen");
 _Static_assert(sizeof(goss_autocut_cut) == 240, "goss_autocut_cut layout is frozen");
 _Static_assert(sizeof(goss_autocut_plan) == 48, "goss_autocut_plan layout is frozen");

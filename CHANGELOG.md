@@ -5,6 +5,12 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- A reel can be read at an explicit time rather than played forward. `goss_engine_autocut_frame_at`
+  answers which media is live at a value-over-rate time, where each is read from, and how far
+  through a join the frame is, and it answers the same whatever order the times are asked in.
+  `goss_edit_transition_sample` hands a host the join itself, so one drawing its own frames joins
+  two shots the way the engine would instead of fading them.
+
 - A transition is defined by what it draws, not by its name alone. The registry edition pins the
   sampling contract: where each frame is read, how much of the incoming frame shows and how much
   white is thrown over it, with progress 0 resolving the outgoing frame and 1 the incoming. Wipe,

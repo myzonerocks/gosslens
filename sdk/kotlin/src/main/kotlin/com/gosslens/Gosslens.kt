@@ -1182,6 +1182,22 @@ object Gosslens {
         jsonLen: Int,
     ): Int
 
+    internal external fun nativeAutoCutFrameAt(
+        engine: Long,
+        autocut: Int,
+        timeValue: Long,
+        timeRate: Long,
+        frameBuffer: ByteBuffer,
+    ): Int
+
+    internal external fun nativeEditTransitionSample(
+        id: Int,
+        u: Float,
+        v: Float,
+        progress: Float,
+        sampleBuffer: ByteBuffer,
+    ): Int
+
     internal external fun nativeTemplateById(
         engine: Long,
         id: ByteBuffer,
@@ -2974,6 +2990,8 @@ object Gosslens {
     const val VIBE_BYTES = 16
     const val SHOT_BYTES = 48
     const val EDIT_TEMPLATE_BYTES = 328
+    const val AUTOCUT_FRAME_BYTES = 88
+    const val TRANSITION_SAMPLE_BYTES = 24
     const val EDIT_ITEM_BYTES = 344
     const val SOUND_BYTES = 864
     const val CUT_BYTES = 240
@@ -3454,6 +3472,19 @@ class GossEngine private constructor(
      * so two spellings of one template answer alike. Zero when there is
      * none. */
     fun templateDigest(index: Int): Long = Gosslens.nativeTemplateDigest(handle, index)
+
+    /** The reel at an explicit time, as a value over a rate so a frame at
+     * 29.97 lands where it belongs. A seek answers the same whatever order the
+     * times are asked in. */
+    fun autoCutFrameAt(
+        autocut: Int,
+        timeValue: Long,
+        timeRate: Long,
+    ): GossAutoCutFrame? {
+        val raw = ByteBuffer.allocateDirect(Gosslens.AUTOCUT_FRAME_BYTES).order(ByteOrder.nativeOrder())
+        if (Gosslens.nativeAutoCutFrameAt(handle, autocut, timeValue, timeRate, raw) != 0) return null
+        return GossEditLayout.autoCutFrame(raw)
+    }
 
     /** Opens an automatic edit, which holds what it measured until it is
      * closed. */
@@ -7487,6 +7518,33 @@ data class GossPlan(
     val templateIndex: Int,
 )
 
+/** What a transition draws at one point and one instant. */
+data class GossTransitionSample(
+    val fromUV: FloatArray,
+    val toUV: FloatArray,
+    val mix: Float,
+    val flash: Float,
+)
+
+/** One source live at an instant: which media, where it is read, and through
+ * what rectangle. */
+data class GossAutoCutSide(
+    val item: Int,
+    val cut: Int,
+    val sourceUs: Long,
+    val rect: FloatArray,
+    val speed: Float,
+)
+
+/** The reel at one instant: the outgoing source, the incoming source, and how
+ * the join between them is drawn. */
+data class GossAutoCutFrame(
+    val from: GossAutoCutSide?,
+    val to: GossAutoCutSide?,
+    val transition: Int,
+    val progress: Float,
+)
+
 /** A parsed edit template, with its fixed-width names read back as strings. */
 data class GossEditTemplate(
     val id: String,
@@ -7704,6 +7762,29 @@ internal object GossEditLayout {
             match = buffer.float,
             seed = buffer.int,
             templateIndex = buffer.int,
+        )
+    }
+
+    fun autoCutFrame(buffer: ByteBuffer): GossAutoCutFrame {
+        buffer.rewind()
+        val fromValid = buffer.int != 0
+        val toValid = buffer.int != 0
+        val fromItem = buffer.int
+        val fromCut = buffer.int
+        val toItem = buffer.int
+        val toCut = buffer.int
+        buffer.position(24)
+        val fromSource = buffer.long
+        val toSource = buffer.long
+        val fromRect = FloatArray(4) { buffer.float }
+        val toRect = FloatArray(4) { buffer.float }
+        val fromSpeed = buffer.float
+        val toSpeed = buffer.float
+        return GossAutoCutFrame(
+            from = if (fromValid) GossAutoCutSide(fromItem, fromCut, fromSource, fromRect, fromSpeed) else null,
+            to = if (toValid) GossAutoCutSide(toItem, toCut, toSource, toRect, toSpeed) else null,
+            transition = buffer.int,
+            progress = buffer.float,
         )
     }
 
@@ -8137,6 +8218,25 @@ class GossAutoCut internal constructor(
         out.rewind()
         out.get(bytes)
         return String(bytes, Charsets.UTF_8)
+    }
+
+    /** What the transition draws at one point and one instant, or null when
+     * this build draws no such transition. */
+    fun transitionSample(
+        id: Int,
+        u: Float,
+        v: Float,
+        progress: Float,
+    ): GossTransitionSample? {
+        val raw = ByteBuffer.allocateDirect(Gosslens.TRANSITION_SAMPLE_BYTES).order(ByteOrder.nativeOrder())
+        if (Gosslens.nativeEditTransitionSample(id, u, v, progress, raw) != 0) return null
+        raw.rewind()
+        return GossTransitionSample(
+            fromUV = floatArrayOf(raw.float, raw.float),
+            toUV = floatArrayOf(raw.float, raw.float),
+            mix = raw.float,
+            flash = raw.float,
+        )
     }
 
     /** Every transition this build draws, by the stable name a template and a

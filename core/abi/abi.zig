@@ -843,6 +843,8 @@ pub const abi_functions = [_][]const u8{
     "goss_status goss_edit_transition_name(uint32_t id, uint8_t *out, size_t capacity, size_t *out_len)",
     "goss_status goss_edit_transition_by_name(const uint8_t *name, size_t name_len, uint32_t *out_id)",
     "uint32_t goss_engine_autocut_lens_window(void)",
+    "goss_status goss_engine_autocut_frame_at(goss_engine *engine, uint32_t autocut, int64_t time_value, int64_t time_rate, goss_autocut_frame *out_frame)",
+    "goss_status goss_edit_transition_sample(uint32_t id, float u, float v, float progress, goss_transition_sample *out_sample)",
     "goss_status goss_engine_autocut_to_lens(goss_engine *engine, uint32_t autocut, const uint8_t *source_prefix, size_t prefix_len, uint32_t first_cut, uint8_t *out, size_t capacity, size_t *out_len, uint32_t *out_cuts)",
     "goss_status goss_session_assurance_begin(goss_session *session, const goss_assurance_config *config)",
     "goss_status goss_session_assurance_attach_model(goss_session *session, uint32_t kind, const uint8_t *model_bytes, size_t model_len, const goss_assurance_model *binding)",
@@ -18249,6 +18251,77 @@ fn lensBounds() edit.glf.Bounds {
     };
 }
 
+/// What the reel shows at one instant: which media is live, where each is read
+/// from, and how far through a join the frame is. Frozen layout.
+pub const AutoCutFrame = extern struct {
+    /// Whether each side holds a source. A frame outside the reel holds
+    /// neither; a frame mid-join holds both.
+    from_valid: u32 = 0,
+    to_valid: u32 = 0,
+    from_item: u32 = 0,
+    from_cut: u32 = 0,
+    to_item: u32 = 0,
+    to_cut: u32 = 0,
+    from_source_us: i64 = 0,
+    to_source_us: i64 = 0,
+    from_rect: [4]f32 = .{ 0, 0, 1, 1 },
+    to_rect: [4]f32 = .{ 0, 0, 1, 1 },
+    from_speed: f32 = 1,
+    to_speed: f32 = 1,
+    /// The registry id of the join, meaningful only with both sides.
+    transition: u32 = 0,
+    progress: f32 = 0,
+};
+
+/// What a transition draws at one point and one instant. Frozen layout.
+pub const TransitionSample = extern struct {
+    from_uv: [2]f32 = .{ 0, 0 },
+    to_uv: [2]f32 = .{ 0, 0 },
+    mix: f32 = 0,
+    flash: f32 = 0,
+};
+
+/// Any-thread. The reel at an explicit time, given as a value over a rate so a
+/// frame at 29.97 lands where it belongs. A seek answers the same whatever
+/// order the times are asked in: nothing here depends on how many frames ran.
+pub export fn goss_engine_autocut_frame_at(engine: ?*Engine, autocut: u32, time_value: i64, time_rate: i64, out_frame: ?*AutoCutFrame) Status {
+    const e = engine orelse return .invalid_argument;
+    const out = out_frame orelse return .invalid_argument;
+    const ac = autocutAt(e, autocut) orelse return .invalid_argument;
+    if (time_rate <= 0) return .invalid_argument;
+    const when = edit.rational.Time.init(time_value, time_rate) catch return .invalid_argument;
+    const frame = edit.evaluate.at(ac.plan, ac.cuts[0..@min(ac.plan.cut_count, ac.cuts.len)], when) catch return .invalid_argument;
+    out.* = .{ .transition = frame.transition, .progress = frame.progress };
+    if (frame.from) |side| {
+        out.from_valid = 1;
+        out.from_item = side.item;
+        out.from_cut = side.cut;
+        out.from_source_us = side.source_us;
+        out.from_rect = side.rect;
+        out.from_speed = side.speed;
+    }
+    if (frame.to) |side| {
+        out.to_valid = 1;
+        out.to_item = side.item;
+        out.to_cut = side.cut;
+        out.to_source_us = side.source_us;
+        out.to_rect = side.rect;
+        out.to_speed = side.speed;
+    }
+    return .ok;
+}
+
+/// Any-thread. What a transition draws at one point and one instant, so a host
+/// that draws its own frames joins two shots the way the engine would rather
+/// than fading them and hoping.
+pub export fn goss_edit_transition_sample(id: u32, u: f32, v: f32, progress: f32, out_sample: ?*TransitionSample) Status {
+    const out = out_sample orelse return .invalid_argument;
+    if (edit.transition.at(id) == null) return .not_found;
+    const sample = edit.transition.sample(id, .{ u, v }, progress);
+    out.* = .{ .from_uv = sample.from_uv, .to_uv = sample.to_uv, .mix = sample.mix, .flash = sample.flash };
+    return .ok;
+}
+
 /// How many cuts one lens can carry, so a caller walks a long reel in windows
 /// rather than asking for a manifest the runtime would refuse.
 pub export fn goss_engine_autocut_lens_window() u32 {
@@ -26148,4 +26221,14 @@ test "a caller is refused unless its major and its revision both match" {
     try std.testing.expectEqual(Status.abi_mismatch, goss_abi_check(caller + 1));
     try std.testing.expectEqual(Status.abi_mismatch, goss_abi_check(((@as(u32, abi_major) + 1) << 16) | abi_compat));
     try std.testing.expectEqual(@as(u32, (@as(u32, abi_major) << 16) | abi_minor), goss_abi_version());
+}
+
+test "the time-addressed frame and the transition sample hold the layouts the header asserts" {
+    try std.testing.expectEqual(@as(usize, 88), @sizeOf(AutoCutFrame));
+    try std.testing.expectEqual(@as(usize, 24), @sizeOf(TransitionSample));
+    try std.testing.expectEqual(@as(usize, 24), @offsetOf(AutoCutFrame, "from_source_us"));
+    var sample: TransitionSample = .{};
+    try std.testing.expectEqual(Status.not_found, goss_edit_transition_sample(edit.transition.count(), 0, 0, 0, &sample));
+    try std.testing.expectEqual(Status.ok, goss_edit_transition_sample(edit.transition.byName("wipe").?, 0.25, 0.5, 0.5, &sample));
+    try std.testing.expectEqual(@as(f32, 1), sample.mix);
 }

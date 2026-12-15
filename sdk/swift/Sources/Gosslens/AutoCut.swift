@@ -155,6 +155,15 @@ public extension GossEngine {
         return digest
     }
 
+    /// The reel at an explicit time, as a value over a rate so a frame at
+    /// 29.97 lands where it belongs. A seek answers the same whatever order
+    /// the times are asked in.
+    func autoCutFrame(_ autocut: UInt32, timeValue: Int64, timeRate: Int64) throws -> goss_autocut_frame {
+        var frame = goss_autocut_frame()
+        try checked(goss_engine_autocut_frame_at(handle, autocut, timeValue, timeRate, &frame))
+        return frame
+    }
+
     /// Opens an automatic edit, which holds what it measured until it is
     /// closed.
     func openAutoCut() throws -> GossAutoCut {
@@ -485,6 +494,29 @@ public final class GossAutoCut: @unchecked Sendable {
             }
         }
         return (String(decoding: bytes, as: UTF8.self), losses)
+    }
+
+    /// What a transition draws at one point and one instant: where each frame
+    /// is read, how much of the incoming frame shows, and how much white is
+    /// thrown over the result.
+    public struct TransitionSample: Sendable {
+        public let fromUV: (Float, Float)
+        public let toUV: (Float, Float)
+        public let mix: Float
+        public let flash: Float
+    }
+
+    /// What the named transition draws at `uv` when it is `progress` through.
+    /// Progress 0 is the outgoing frame untouched and 1 the incoming.
+    public static func transitionSample(id: UInt32, u: Float, v: Float, progress: Float) -> TransitionSample? {
+        var raw = goss_transition_sample()
+        guard goss_edit_transition_sample(id, u, v, progress, &raw) == GOSS_OK else { return nil }
+        return .init(
+            fromUV: (raw.from_uv.0, raw.from_uv.1),
+            toUV: (raw.to_uv.0, raw.to_uv.1),
+            mix: raw.mix,
+            flash: raw.flash
+        )
     }
 
     /// Every transition this build draws, by the stable name a template and a

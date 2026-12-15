@@ -15,6 +15,7 @@ pub const rational = @import("rational.zig");
 pub const otio = @import("otio.zig");
 pub const transition = @import("transition.zig");
 pub const project = @import("project.zig");
+pub const evaluate = @import("evaluate.zig");
 
 pub const Grid = beat.Grid;
 pub const Shot = shot.Shot;
@@ -42,6 +43,7 @@ test {
     _ = otio;
     _ = transition;
     _ = project;
+    _ = evaluate;
     _ = plan;
     _ = glf;
 }
