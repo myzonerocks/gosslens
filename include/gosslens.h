@@ -1621,6 +1621,12 @@ goss_status goss_project_from_otio(goss_engine *engine, const uint8_t *json, siz
  * full length, so a caller sizes its buffer by asking with a NULL out. */
 goss_status goss_project_to_otio(goss_engine *engine, uint32_t project, uint8_t *out, size_t capacity, size_t *out_len, uint32_t *out_losses);
 
+/* Any-thread. The template a project was drawn by: the id it carries and the
+ * digest of the template as it stood then. Compare that digest with
+ * goss_engine_template_digest to learn whether the template has moved under a
+ * project that is open. GOSS_NOT_FOUND when no template drew it. */
+goss_status goss_project_template_pin(goss_engine *engine, uint32_t project, uint8_t *out_id, size_t capacity, size_t *out_len, uint64_t *out_digest);
+
 /* Any-thread. Adds a track: 0 for pictures, 1 for sound. */
 goss_status goss_project_add_track(goss_engine *engine, uint32_t project, uint32_t kind, const uint8_t *name, size_t name_len, uint32_t *out_track);
 

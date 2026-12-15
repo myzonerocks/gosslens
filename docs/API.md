@@ -580,6 +580,7 @@ switches between them with no further measurement. The template format is
 | `goss_project_from_autocut` | `projectFromAutoCut(handle, prefix)`, the plan an automatic edit built, as a project a person can open and move | all SDKs |
 | `goss_project_from_otio` | `projectFromOtio(json)`, a project read from an interchange document, with what the subset could not carry counted | all SDKs |
 | `goss_project_to_otio` | `projectToOtio(project)`, the project as an interchange document | all SDKs |
+| `goss_project_template_pin` | `projectTemplatePin(project)`, the template a project was drawn by and the digest it had then, so a template replaced afterwards does not silently change an open project | all SDKs |
 | `goss_project_add_track` | `projectAddTrack(project, kind, name)`, a track of pictures or sound | all SDKs |
 | `goss_project_add_clip` | `projectAddClip(project, track, index, name, media, start, end, rate)`, a clip at a position, or at the end | all SDKs |
 | `goss_project_set_transition` | `projectSetTransition(project, track, index, transition, inValue, outValue, rate)`, a join before a clip, by the name the registry carries | all SDKs |

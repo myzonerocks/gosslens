@@ -2889,6 +2889,39 @@ export class GossEngine {
     return held;
   }
 
+  /// The template a project was drawn by, and the digest it had then.
+  projectTemplatePin(project: number): { id: string; digest: bigint } | null {
+    const lenPtr = this.mod.ccall("goss_alloc", "number", ["number"], [4]) as number;
+    const digestPtr = this.mod.ccall("goss_alloc", "number", ["number"], [8]) as number;
+    const sized = this.mod.ccall(
+      "goss_project_template_pin",
+      "number",
+      ["number", "number", "number", "number", "number", "number"],
+      [this.handle, project, 0, 0, lenPtr, digestPtr],
+    );
+    const needed = sized === 0 ? new DataView(this.mod.HEAPU8.buffer, lenPtr, 4).getUint32(0, true) : 0;
+    let held: { id: string; digest: bigint } | null = null;
+    if (needed > 0) {
+      const outPtr = this.mod.ccall("goss_alloc", "number", ["number"], [needed]) as number;
+      const status = this.mod.ccall(
+        "goss_project_template_pin",
+        "number",
+        ["number", "number", "number", "number", "number", "number"],
+        [this.handle, project, outPtr, needed, lenPtr, digestPtr],
+      );
+      if (status === 0) {
+        held = {
+          id: new TextDecoder().decode(this.mod.HEAPU8.subarray(outPtr, outPtr + needed)),
+          digest: new DataView(this.mod.HEAPU8.buffer, digestPtr, 8).getBigUint64(0, true),
+        };
+      }
+      this.mod.ccall("goss_free", null, ["number", "number"], [outPtr, needed]);
+    }
+    this.mod.ccall("goss_free", null, ["number", "number"], [lenPtr, 4]);
+    this.mod.ccall("goss_free", null, ["number", "number"], [digestPtr, 8]);
+    return held;
+  }
+
   /// A track of pictures or sound.
   projectAddTrack(project: number, kind: number, name: string): number | null {
     const bytes = new TextEncoder().encode(name);

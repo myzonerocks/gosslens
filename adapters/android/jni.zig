@@ -1560,6 +1560,23 @@ export fn Java_com_gosslens_Gosslens_nativeProjectToOtio(env: *JniEnv, cls: jobj
     return if (status == .ok) @intCast(needed) else -1;
 }
 
+export fn Java_com_gosslens_Gosslens_nativeProjectTemplatePin(env: *JniEnv, cls: jobject, engine: i64, project: i32, out: jobject, capacity: i32, digest: jobject) i32 {
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return -1;
+    const digest_bytes = getDirectBufferAddress(env, digest) orelse return -1;
+    var needed: usize = 0;
+    const held: usize = @intCast(@max(capacity, 0));
+    const status = abi.goss_project_template_pin(
+        e,
+        @intCast(@max(project, 0)),
+        if (held == 0) null else getDirectBufferAddress(env, out),
+        held,
+        &needed,
+        @ptrCast(@alignCast(digest_bytes)),
+    );
+    return if (status == .ok) @intCast(needed) else -1;
+}
+
 export fn Java_com_gosslens_Gosslens_nativeProjectAddTrack(env: *JniEnv, cls: jobject, engine: i64, project: i32, kind: i32, name: jobject, name_len: i32) i32 {
     _ = cls;
     const e = engineFromHandle(engine) orelse return -1;

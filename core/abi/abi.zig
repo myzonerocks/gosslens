@@ -856,6 +856,7 @@ pub const abi_functions = [_][]const u8{
     "goss_status goss_project_from_autocut(goss_engine *engine, uint32_t autocut, const uint8_t *source_prefix, size_t prefix_len, uint32_t *out_project)",
     "goss_status goss_project_from_otio(goss_engine *engine, const uint8_t *json, size_t json_len, uint32_t *out_project, uint32_t *out_losses)",
     "goss_status goss_project_to_otio(goss_engine *engine, uint32_t project, uint8_t *out, size_t capacity, size_t *out_len, uint32_t *out_losses)",
+    "goss_status goss_project_template_pin(goss_engine *engine, uint32_t project, uint8_t *out_id, size_t capacity, size_t *out_len, uint64_t *out_digest)",
     "goss_status goss_project_add_track(goss_engine *engine, uint32_t project, uint32_t kind, const uint8_t *name, size_t name_len, uint32_t *out_track)",
     "goss_status goss_project_add_clip(goss_engine *engine, uint32_t project, uint32_t track, uint32_t index, const uint8_t *name, size_t name_len, const uint8_t *media, size_t media_len, int64_t source_start, int64_t source_end, int64_t source_rate)",
     "goss_status goss_project_set_transition(goss_engine *engine, uint32_t project, uint32_t track, uint32_t index, uint32_t transition, int64_t in_value, int64_t out_value, int64_t rate)",
@@ -1404,6 +1405,12 @@ const Project = struct {
     timeline: edit.otio.Timeline = .{},
     cues: []edit.timed_text.Cue = &.{},
     losses: u32 = 0,
+    /// The template this project was drawn by, as the id it carries and the
+    /// digest of the template that was held when it was drawn. A later version
+    /// of that template does not change what this project resolved.
+    template_id: [edit.template.max_name]u8 = @splat(0),
+    template_id_len: u32 = 0,
+    template_digest: u64 = 0,
     /// The editable tracks. `timeline` points into these, so a read and an
     /// edit are the same project rather than two copies of one.
     tracks: std.ArrayList(TrackState) = .empty,
@@ -18536,6 +18543,17 @@ pub export fn goss_project_from_autocut(engine: ?*Engine, autocut: u32, source_p
     };
     project.cues = built.cues;
     project.losses = @intCast(built.diagnostics.len);
+    // The template is pinned here, not looked up later: a registration that
+    // replaces it afterwards must not change what this project was drawn by.
+    if (ac.plan.template_index < e.edit_templates.items.len) {
+        const used = &e.edit_templates.items[ac.plan.template_index];
+        const id = used.idSlice();
+        @memcpy(project.template_id[0..id.len], id);
+        project.template_id_len = @intCast(id.len);
+        if (ac.plan.template_index < e.template_digests.items.len) {
+            project.template_digest = e.template_digests.items[ac.plan.template_index];
+        }
+    }
     project.adopt(built.timeline) catch {
         project.destroy();
         return .out_of_memory;
@@ -18581,6 +18599,24 @@ pub export fn goss_project_to_otio(engine: ?*Engine, project: u32, out: ?[*]u8, 
         const n = @min(json.len, capacity);
         @memcpy(dst[0..n], json[0..n]);
         if (n < json.len) return .invalid_argument;
+    }
+    return .ok;
+}
+
+/// Any-thread. The template a project was drawn by: the id it carries and the
+/// digest of the template as it stood then. A caller compares that digest with
+/// `goss_engine_template_digest` to learn whether the template has moved under
+/// a project that is open.
+pub export fn goss_project_template_pin(engine: ?*Engine, project: u32, out_id: ?[*]u8, capacity: usize, out_len: ?*usize, out_digest: ?*u64) Status {
+    const e = engine orelse return .invalid_argument;
+    const held = projectAt(e, project) orelse return .invalid_argument;
+    if (held.template_id_len == 0) return .not_found;
+    if (out_len) |p| p.* = held.template_id_len;
+    if (out_digest) |p| p.* = held.template_digest;
+    if (out_id) |dst| {
+        const n = @min(@as(usize, held.template_id_len), capacity);
+        @memcpy(dst[0..n], held.template_id[0..n]);
+        if (n < held.template_id_len) return .invalid_argument;
     }
     return .ok;
 }
@@ -27321,4 +27357,50 @@ test "a project is edited through its own operations" {
     var losses: u32 = 0;
     try t.expectEqual(Status.ok, goss_project_to_otio(engine, project, null, 0, &needed, &losses));
     try t.expect(needed > 0);
+}
+
+test "a project remembers the template it was drawn by, whatever happens to that template after" {
+    const engine = try createEngine(t.allocator, .{ .texture_pool_capacity = 0, .staging_pool_capacity = 0 });
+    defer destroyEngine(engine);
+
+    var autocut: u32 = 0;
+    try t.expectEqual(Status.ok, goss_engine_autocut_open(engine, &autocut));
+    defer goss_engine_autocut_close(engine, autocut);
+    const pixels: [16]u8 = @splat(180);
+    var item: u32 = 0;
+    try t.expectEqual(Status.ok, goss_engine_autocut_add_photo(engine, autocut, &pixels, 2, 2, &item));
+    try t.expectEqual(Status.ok, goss_engine_autocut_add_photo(engine, autocut, &pixels, 2, 2, &item));
+    var plan: AutoCutPlan = .{};
+    try t.expectEqual(Status.ok, goss_engine_autocut_plan(engine, autocut, "", 0, 0xFFFF_FFFF, 7, &plan));
+
+    var project: u32 = 0;
+    try t.expectEqual(Status.ok, goss_project_from_autocut(engine, autocut, "item", 4, &project));
+    defer goss_project_close(engine, project);
+
+    var needed: usize = 0;
+    var digest: u64 = 0;
+    try t.expectEqual(Status.ok, goss_project_template_pin(engine, project, null, 0, &needed, &digest));
+    try t.expect(needed > 0 and digest != 0);
+    const id = try t.allocator.alloc(u8, needed);
+    defer t.allocator.free(id);
+    try t.expectEqual(Status.ok, goss_project_template_pin(engine, project, id.ptr, id.len, &needed, &digest));
+
+    // Replacing that template at a later version moves the engine's digest and
+    // leaves the project's pin where it was.
+    var registered: u32 = 0;
+    const replacement = try std.fmt.allocPrint(
+        t.allocator,
+        "{{\"get\":\"1.0\",\"id\":\"{s}\",\"version\":\"99.0.0\",\"cadence\":[4]}}",
+        .{id},
+    );
+    defer t.allocator.free(replacement);
+    try t.expectEqual(Status.ok, goss_engine_template_register(engine, replacement.ptr, replacement.len, &registered));
+
+    var moved: u64 = 0;
+    try t.expectEqual(Status.ok, goss_engine_template_digest(engine, registered, &moved));
+    try t.expect(moved != digest);
+
+    var pinned: u64 = 0;
+    try t.expectEqual(Status.ok, goss_project_template_pin(engine, project, null, 0, &needed, &pinned));
+    try t.expectEqual(digest, pinned);
 }

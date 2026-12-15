@@ -1217,6 +1217,14 @@ object Gosslens {
         capacity: Int,
     ): Int
 
+    internal external fun nativeProjectTemplatePin(
+        engine: Long,
+        project: Int,
+        out: ByteBuffer?,
+        capacity: Int,
+        digest: ByteBuffer,
+    ): Int
+
     internal external fun nativeProjectAddTrack(
         engine: Long,
         project: Int,
@@ -3740,6 +3748,19 @@ class GossEngine private constructor(
         out.rewind()
         out.get(bytes)
         return String(bytes, Charsets.UTF_8)
+    }
+
+    /** The template a project was drawn by, and the digest it had then. */
+    fun projectTemplatePin(project: Int): Pair<String, Long>? {
+        val digest = ByteBuffer.allocateDirect(8).order(ByteOrder.nativeOrder())
+        val needed = Gosslens.nativeProjectTemplatePin(handle, project, null, 0, digest)
+        if (needed <= 0) return null
+        val out = ByteBuffer.allocateDirect(needed).order(ByteOrder.nativeOrder())
+        if (Gosslens.nativeProjectTemplatePin(handle, project, out, needed, digest) < 0) return null
+        val bytes = ByteArray(needed)
+        out.rewind()
+        out.get(bytes)
+        return Pair(String(bytes, Charsets.UTF_8), digest.asLongBuffer().get(0))
     }
 
     /** A track of pictures or sound. */

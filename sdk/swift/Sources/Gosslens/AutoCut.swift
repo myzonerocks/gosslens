@@ -200,6 +200,18 @@ public extension GossEngine {
         return (String(decoding: bytes, as: UTF8.self), losses)
     }
 
+    /// The template a project was drawn by, and the digest it had then.
+    func projectTemplatePin(_ project: UInt32) throws -> (id: String, digest: UInt64) {
+        var needed = 0
+        var digest: UInt64 = 0
+        try checked(goss_project_template_pin(handle, project, nil, 0, &needed, &digest))
+        var bytes = [UInt8](repeating: 0, count: needed)
+        try bytes.withUnsafeMutableBufferPointer { buffer in
+            try checked(goss_project_template_pin(self.handle, project, buffer.baseAddress, buffer.count, &needed, &digest))
+        }
+        return (String(decoding: bytes, as: UTF8.self), digest)
+    }
+
     /// A track of pictures or sound.
     @discardableResult
     func projectAddTrack(_ project: UInt32, kind: UInt32, name: String) throws -> UInt32 {

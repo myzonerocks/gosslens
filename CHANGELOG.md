@@ -5,6 +5,9 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- A project pins the template it was drawn by, with the digest that template had at the time, so a
+  later version registered under the same id does not change what an open project resolved.
+
 - The generated-lens editing path is retired. A plan used to be written out as a lens that drew
   itself from timer triggers, which was a second renderer living beside the canonical one;
   `goss_engine_autocut_to_lens`, `goss_engine_autocut_lens_window` and
