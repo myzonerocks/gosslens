@@ -33,7 +33,7 @@ extern "C" {
 #endif
 
 #define GOSS_ABI_MAJOR 0u
-#define GOSS_ABI_MINOR 622u
+#define GOSS_ABI_MINOR 625u
 /* Advances with every approved incompatible change, which the pre-1.0 migration
  * permits. The major alone cannot separate two incompatible surfaces in one
  * pre-1.0 line, so a caller built against another revision is refused. */
@@ -1501,6 +1501,12 @@ goss_status goss_engine_autocut_captions(goss_engine *engine, uint32_t autocut, 
  * one sprite per cut reads the host source named <prefix><item index>, and
  * triggers on the lens timer "reel", which the host resets at playback, ramp
  * each cut in at its own time. Reports the full length; size a buffer and ask. */
+/* How many transitions this build draws. The stable name is the contract; the
+ * id is an index into this build and must not be written down. */
+uint32_t goss_edit_transition_count(void);
+goss_status goss_edit_transition_name(uint32_t id, uint8_t *out, size_t capacity, size_t *out_len);
+goss_status goss_edit_transition_by_name(const uint8_t *name, size_t name_len, uint32_t *out_id);
+
 /* How many cuts one lens can carry. A reel longer than this is written a window
  * at a time, because a manifest holding every cut is one the runtime refuses. */
 uint32_t goss_engine_autocut_lens_window(void);

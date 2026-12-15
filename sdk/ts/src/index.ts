@@ -2015,6 +2015,39 @@ export class GossAutoCut {
   /// sprite per cut reads the host source named `<prefix><item>`, and the
   /// lens's own `reel` timer ramps each cut in at its time. Define and feed
   /// those sources, then activate the lens.
+  /// Every transition this build draws, by the stable name a template and a
+  /// document carry. The id is an index into this build alone.
+  transitionNames(): string[] {
+    const names: string[] = [];
+    const total = this.mod.ccall("goss_edit_transition_count", "number", [], []) >>> 0;
+    const lenPtr = this.alloc(4);
+    for (let id = 0; id < total; id += 1) {
+      const sized = this.mod.ccall("goss_edit_transition_name", "number", ["number", "number", "number", "number"], [id, 0, 0, lenPtr]);
+      const needed = sized === 0 ? new DataView(this.mod.HEAPU8.buffer, lenPtr, 4).getUint32(0, true) : 0;
+      if (needed === 0) continue;
+      const outPtr = this.alloc(needed);
+      if (this.mod.ccall("goss_edit_transition_name", "number", ["number", "number", "number", "number"], [id, outPtr, needed, lenPtr]) === 0) {
+        names.push(new TextDecoder().decode(this.mod.HEAPU8.subarray(outPtr, outPtr + needed)));
+      }
+      this.free(outPtr, needed);
+    }
+    this.free(lenPtr, 4);
+    return names;
+  }
+
+  /// The id a name resolves to in this build, or null when it draws none.
+  transitionId(name: string): number | null {
+    const bytes = new TextEncoder().encode(name);
+    const namePtr = this.alloc(bytes.length);
+    this.mod.HEAPU8.set(bytes, namePtr);
+    const idPtr = this.alloc(4);
+    const status = this.mod.ccall("goss_edit_transition_by_name", "number", ["number", "number", "number"], [namePtr, bytes.length, idPtr]);
+    const id = status === 0 ? new DataView(this.mod.HEAPU8.buffer, idPtr, 4).getUint32(0, true) : null;
+    this.free(namePtr, bytes.length);
+    this.free(idPtr, 4);
+    return id;
+  }
+
   /// How many cuts one lens carries; a longer reel is written a window at a
   /// time from firstCut.
   lensWindow(): number {

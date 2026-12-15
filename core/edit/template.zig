@@ -4,6 +4,7 @@
 //! lens is. The parser is a trust boundary and fails closed.
 
 const std = @import("std");
+const transition = @import("transition.zig");
 
 pub const max_name = 48;
 pub const max_cadence = 16;
@@ -11,24 +12,6 @@ pub const max_transitions = 8;
 /// A template past this is malformed, not generous.
 pub const max_bytes = 16 * 1024;
 const max_depth = 8;
-
-/// How one cut gives way to the next.
-pub const Transition = enum(u32) {
-    cut = 0,
-    crossfade = 1,
-    wipe = 2,
-    slide = 3,
-    flash = 4,
-    zoom = 5,
-
-    pub fn fromName(name: []const u8) ?Transition {
-        const info = @typeInfo(Transition).@"enum";
-        inline for (info.field_names, info.field_values) |field, value| {
-            if (std.mem.eql(u8, name, field)) return @fromBackingInt(@as(u32, value));
-        }
-        return null;
-    }
-};
 
 /// How a still photo moves while it is on screen, so a photo reel is never a
 /// slideshow of frozen rectangles.
@@ -52,7 +35,7 @@ pub const PhotoMotion = enum(u32) {
 
 /// A transition and how long it takes, named so the fixed walk and the
 /// palette choice answer with the same type.
-pub const Choice = struct { kind: Transition, beats: f32 };
+pub const Choice = struct { kind: u32, beats: f32 };
 
 /// How much of the frame a shot's subject fills, as a template reads it.
 pub const ShotKind = enum(u32) {
@@ -151,29 +134,29 @@ pub const Template = extern struct {
         const walked = tpl.transitionAt(index);
         // A beat that lands hard is a cut: nothing reads as on-the-beat like
         // no transition at all.
-        if (accent >= 0.75) return .{ .kind = .cut, .beats = 0 };
-        var want: Transition = .cut;
+        if (accent >= 0.75) return .{ .kind = transition.hard_cut, .beats = 0 };
+        var want = transition.hard_cut;
         const close = @backingInt(ShotKind.close);
         const wide = @backingInt(ShotKind.wide);
         if (from_shot == close and to_shot == close) {
-            want = .zoom;
+            want = transition.byName("zoom") orelse transition.hard_cut;
         } else if (from_shot == close and to_shot == wide) {
-            want = .crossfade;
+            want = transition.byName("crossfade") orelse transition.hard_cut;
         } else if (accent <= 0.25) {
-            want = .crossfade;
+            want = transition.byName("crossfade") orelse transition.hard_cut;
         }
         // Only what the template actually offered.
         for (tpl.palette[0..tpl.palette_len]) |p| {
-            if (p == @backingInt(want)) return .{ .kind = want, .beats = walked.beats };
+            if (p == want) return .{ .kind = want, .beats = walked.beats };
         }
-        return .{ .kind = @fromBackingInt(@as(u32, tpl.palette[index % tpl.palette_len])), .beats = walked.beats };
+        return .{ .kind = tpl.palette[index % tpl.palette_len], .beats = walked.beats };
     }
 
     /// The transition into the cut at `index`, and how long it takes in beats.
     pub fn transitionAt(tpl: *const Template, index: usize) Choice {
-        if (tpl.transition_len == 0) return .{ .kind = .cut, .beats = 0 };
+        if (tpl.transition_len == 0) return .{ .kind = transition.hard_cut, .beats = 0 };
         const at = index % tpl.transition_len;
-        return .{ .kind = @fromBackingInt(@intCast(tpl.transitions[at])), .beats = tpl.transition_beats[at] };
+        return .{ .kind = tpl.transitions[at], .beats = tpl.transition_beats[at] };
     }
 
     /// Whether a track's tempo and energy fall inside what this template was
@@ -292,19 +275,19 @@ pub fn parse(gpa: std.mem.Allocator, source: []const u8) error{OutOfMemory}!Pars
             if (item != .object) return .{ .fail = "a template's transition is not an object" };
             const kind_v = item.object.get("kind") orelse return .{ .fail = "a template's transition names no kind" };
             if (kind_v != .string) return .{ .fail = "a template's transition kind is not a name" };
-            const kind = Transition.fromName(kind_v.string) orelse return .{ .fail = "a template names a transition this engine does not draw" };
+            const kind = transition.byName(kind_v.string) orelse return .{ .fail = "a template names a transition this engine does not draw" };
             var beats: f32 = 0;
             if (item.object.get("beats")) |b| {
                 beats = number(b) orelse return .{ .fail = "a template's transition length is not a number" };
                 if (!(beats >= 0 and beats <= 8)) return .{ .fail = "a template's transition is longer than eight beats" };
             }
-            tpl.transitions[tpl.transition_len] = @backingInt(kind);
+            tpl.transitions[tpl.transition_len] = kind;
             tpl.transition_beats[tpl.transition_len] = beats;
             tpl.transition_len += 1;
         }
     }
     if (tpl.transition_len == 0) {
-        tpl.transitions[0] = @backingInt(Transition.cut);
+        tpl.transitions[0] = transition.hard_cut;
         tpl.transition_len = 1;
     }
 
@@ -331,8 +314,8 @@ pub fn parse(gpa: std.mem.Allocator, source: []const u8) error{OutOfMemory}!Pars
         for (pv.array.items) |item| {
             if (tpl.palette_len >= max_transitions) break;
             if (item != .string) return .{ .fail = "a template's palette holds something that is not a name" };
-            const kind = Transition.fromName(item.string) orelse return .{ .fail = "a template's palette names a transition this engine does not draw" };
-            tpl.palette[tpl.palette_len] = @backingInt(kind);
+            const kind = transition.byName(item.string) orelse return .{ .fail = "a template's palette names a transition this engine does not draw" };
+            tpl.palette[tpl.palette_len] = kind;
             tpl.palette_len += 1;
         }
     }
@@ -405,7 +388,7 @@ test "every built-in template parses and reads back what its file says" {
             try t.expectEqual(@as(f32, 1), tpl.beatsAt(0));
             try t.expectEqual(@as(f32, 2), tpl.beatsAt(2));
             try t.expectEqual(@as(f32, 1), tpl.beatsAt(3));
-            try t.expectEqual(Transition.flash, tpl.transitionAt(2).kind);
+            try t.expectEqual(transition.byName("flash").?, tpl.transitionAt(2).kind);
             try t.expectEqual(PhotoMotion.zoom_in, @as(PhotoMotion, @fromBackingInt(@intCast(tpl.photo_motion))));
             try t.expect(tpl.suitsMusic(140, 0.7));
             try t.expect(!tpl.suitsMusic(80, 0.7));
@@ -474,7 +457,7 @@ test "a minimal template takes the documented defaults" {
     };
     try t.expectEqualStrings("goss.template.bare", tpl.idSlice());
     try t.expectEqualStrings("goss.template.bare", tpl.nameSlice());
-    try t.expectEqual(Transition.cut, tpl.transitionAt(0).kind);
+    try t.expectEqual(transition.hard_cut, tpl.transitionAt(0).kind);
     try t.expectEqual(@as(f32, 1.0), tpl.speed);
     try t.expectEqual(Start.downbeat, @as(Start, @fromBackingInt(@intCast(tpl.start))));
     try t.expect(tpl.suitsMusic(200, 1.0));

@@ -5,6 +5,12 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- A transition is named, not numbered. The closed list of six is gone; a template, a document and
+  a package all carry the stable name, the engine answers which names it draws and what number
+  each has in this build, and that number is an index a host must not write down. Each name also
+  says what an OpenTimelineIO document calls it, and whether the clips either side overlap, which
+  a cut does not.
+
 - Timelines are read and written as OpenTimelineIO rather than as a format of our own. Tracks,
   clips, gaps, transitions, media references and time ranges come in and go back out at the exact
   rational times they arrived with, metadata the engine does not own is carried through untouched,

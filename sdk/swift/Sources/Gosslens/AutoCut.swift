@@ -447,6 +447,32 @@ public final class GossAutoCut: @unchecked Sendable {
     /// The plan last built, written as a lens the engine draws itself: one
     /// sprite per cut reads the host source named `<prefix><item>`, and the
     /// lens's own `reel` timer ramps each cut in at its time.
+    /// Every transition this build draws, by the stable name a template and a
+    /// document carry. The id is an index into this build alone.
+    public static func transitionNames() -> [String] {
+        var names: [String] = []
+        for id in 0..<goss_edit_transition_count() {
+            var needed = 0
+            guard goss_edit_transition_name(id, nil, 0, &needed) == GOSS_OK, needed > 0 else { continue }
+            var bytes = [UInt8](repeating: 0, count: needed)
+            let ok = bytes.withUnsafeMutableBufferPointer { b in
+                goss_edit_transition_name(id, b.baseAddress, b.count, &needed) == GOSS_OK
+            }
+            if ok { names.append(String(decoding: bytes, as: UTF8.self)) }
+        }
+        return names
+    }
+
+    /// The id a name resolves to in this build.
+    public static func transitionID(named name: String) -> UInt32? {
+        var id: UInt32 = 0
+        var bytes = Array(name.utf8)
+        let ok = bytes.withUnsafeMutableBufferPointer { b in
+            goss_edit_transition_by_name(b.baseAddress, b.count, &id) == GOSS_OK
+        }
+        return ok ? id : nil
+    }
+
     /// How many cuts one lens carries; a longer reel is written a window at a
     /// time from `firstCut`.
     public static func lensWindow() -> UInt32 {

@@ -59,8 +59,9 @@ Up to 16 entries.
 "transitions": [{"kind": "cut"}, {"kind": "crossfade", "beats": 0.5}]
 ```
 
-One entry per cut, repeating the same way the cadence does. `kind` is one of
-`cut`, `crossfade`, `wipe`, `slide`, `flash` or `zoom`. `beats` is how long the
+One entry per cut, repeating the same way the cadence does. `kind` is a transition this build draws, by name. Ask the engine which
+names it knows rather than writing an index down: the names are the contract
+and the numbers are not. `beats` is how long the
 transition takes, from `0` to `8`, defaulting to `0`.
 
 Two rules the planner enforces rather than the author:

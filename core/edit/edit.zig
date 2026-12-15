@@ -13,13 +13,14 @@ pub const caption = @import("caption.zig");
 pub const listen = @import("listen.zig");
 pub const rational = @import("rational.zig");
 pub const otio = @import("otio.zig");
+pub const transition = @import("transition.zig");
 
 pub const Grid = beat.Grid;
 pub const Shot = shot.Shot;
 pub const Splitter = shot.Splitter;
 pub const Vibe = vibe.Vibe;
 pub const Template = template.Template;
-pub const Transition = template.Transition;
+pub const TransitionDescriptor = transition.Descriptor;
 pub const PhotoMotion = template.PhotoMotion;
 pub const Item = plan.Item;
 pub const ItemKind = plan.ItemKind;
@@ -38,6 +39,7 @@ test {
     _ = listen;
     _ = rational;
     _ = otio;
+    _ = transition;
     _ = plan;
     _ = glf;
 }

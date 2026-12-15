@@ -10,7 +10,7 @@ const vibe = @import("vibe.zig");
 const template = @import("template.zig");
 
 const Template = template.Template;
-const Transition = template.Transition;
+const transition_registry = @import("transition.zig");
 const PhotoMotion = template.PhotoMotion;
 
 /// The most cuts one plan holds. Past this a reel is a film, not a montage.
@@ -538,7 +538,7 @@ pub fn build(items: []const Item, sounds: []const Sound, tpl: *const Template, c
             .end_us = cut_end,
             .transition_us = trans_us,
             .item = order[k],
-            .transition = if (k == 0) @backingInt(Transition.cut) else @backingInt(trans.kind),
+            .transition = if (k == 0) transition_registry.hard_cut else trans.kind,
             .speed = speed,
             // A cut that lands on a hard beat arrives fast and settles, which
             // is the shape an editor gives it by hand.
@@ -753,9 +753,9 @@ test "the first cut opens without a transition and no transition eats its cut" {
     var cuts: [max_cuts]Cut = undefined;
     const p = build(&items, &sounds, &tpl, no_sound, 0, &cuts);
     try t.expectEqual(@as(i64, 0), cuts[0].transition_us);
-    try t.expectEqual(@backingInt(Transition.cut), cuts[0].transition);
+    try t.expectEqual(transition_registry.hard_cut, cuts[0].transition);
     for (cuts[1..p.cut_count]) |c| {
-        try t.expectEqual(@backingInt(Transition.crossfade), c.transition);
+        try t.expectEqual(transition_registry.byName("crossfade").?, c.transition);
         try t.expect(c.transition_us > 0);
         try t.expect(c.transition_us * 2 <= c.end_us - c.start_us);
     }

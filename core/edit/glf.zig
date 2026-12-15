@@ -5,7 +5,7 @@
 
 const std = @import("std");
 const plan_mod = @import("plan.zig");
-const template = @import("template.zig");
+const transition_registry = @import("transition.zig");
 
 /// The timer the emitted triggers read. A lens timer counts from activation,
 /// so a host only activates the lens and ticks it.
@@ -155,7 +155,7 @@ test "a two-cut plan writes two source sprites, their crops and the ramps betwee
     const gpa = t.allocator;
     const cuts = [_]plan_mod.Cut{
         .{ .item = 3, .start_us = 1_000_000, .end_us = 2_000_000, .from_rect = .{ 0, 0, 1, 1 }, .to_rect = .{ 0.1, 0.1, 0.8, 0.8 } },
-        .{ .item = 1, .start_us = 2_000_000, .end_us = 3_000_000, .transition = @backingInt(template.Transition.crossfade), .transition_us = 250_000, .from_rect = .{ 0.1, 0.1, 0.8, 0.8 }, .to_rect = .{ 0, 0, 1, 1 } },
+        .{ .item = 1, .start_us = 2_000_000, .end_us = 3_000_000, .transition = transition_registry.byName("crossfade").?, .transition_us = 250_000, .from_rect = .{ 0.1, 0.1, 0.8, 0.8 }, .to_rect = .{ 0, 0, 1, 1 } },
     };
     const plan: plan_mod.Plan = .{ .cut_count = 2, .sound_start_us = 1_000_000, .duration_us = 2_000_000 };
     const json = try emit(gpa, plan, &cuts, "item", test_bounds, 0);

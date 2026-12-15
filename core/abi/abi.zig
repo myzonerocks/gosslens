@@ -836,6 +836,9 @@ pub const abi_functions = [_][]const u8{
     "goss_status goss_engine_autocut_require_caption(goss_engine *engine, uint32_t autocut, float floor, const uint8_t *languages, size_t languages_len)",
     "goss_status goss_engine_autocut_add_caption(goss_engine *engine, uint32_t autocut, const goss_autocut_caption *caption)",
     "goss_status goss_engine_autocut_captions(goss_engine *engine, uint32_t autocut, goss_autocut_caption_span *out_spans, uint32_t capacity, uint32_t *out_count)",
+    "uint32_t goss_edit_transition_count(void)",
+    "goss_status goss_edit_transition_name(uint32_t id, uint8_t *out, size_t capacity, size_t *out_len)",
+    "goss_status goss_edit_transition_by_name(const uint8_t *name, size_t name_len, uint32_t *out_id)",
     "uint32_t goss_engine_autocut_lens_window(void)",
     "goss_status goss_engine_autocut_to_lens(goss_engine *engine, uint32_t autocut, const uint8_t *source_prefix, size_t prefix_len, uint32_t first_cut, uint8_t *out, size_t capacity, size_t *out_len, uint32_t *out_cuts)",
     "goss_status goss_session_assurance_begin(goss_session *session, const goss_assurance_config *config)",
@@ -18105,6 +18108,33 @@ pub export fn goss_engine_autocut_plan(engine: ?*Engine, autocut: u32, template_
     // index is written here, where the choice was made.
     ac.plan.template_index = which;
     if (out_plan) |p| p.* = ac.plan;
+    return .ok;
+}
+
+/// How many transitions this build draws.
+pub export fn goss_edit_transition_count() u32 {
+    return edit.transition.count();
+}
+
+/// The stable name of transition `id`, which is what a template, a document
+/// and a package carry. The number is an index and belongs to no contract.
+pub export fn goss_edit_transition_name(id: u32, out: ?[*]u8, capacity: usize, out_len: ?*usize) Status {
+    const name = edit.transition.nameOf(id);
+    if (name.len == 0) return .invalid_argument;
+    if (out_len) |p| p.* = name.len;
+    if (out) |dst| {
+        if (capacity < name.len) return .invalid_argument;
+        @memcpy(dst[0..name.len], name);
+    }
+    return .ok;
+}
+
+/// The id a name resolves to, so a host never writes an index down.
+pub export fn goss_edit_transition_by_name(name: ?[*]const u8, name_len: usize, out_id: ?*u32) Status {
+    const src = name orelse return .invalid_argument;
+    const out = out_id orelse return .invalid_argument;
+    if (name_len == 0 or name_len > 64) return .invalid_argument;
+    out.* = edit.transition.byName(src[0..name_len]) orelse return .invalid_argument;
     return .ok;
 }
 

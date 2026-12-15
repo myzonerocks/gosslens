@@ -76,11 +76,14 @@
       "edition": "unpinned",
       "url": "https://github.com/gl-transitions/gl-transitions",
       "class": "normative-profile",
-      "status": "intent",
-      "scope": "Two-source transition shaders with progress, ratio and sampler conventions.",
-      "tests": [],
+      "status": "partial",
+      "scope": "Transitions are named rather than numbered, and a name maps to what a document calls it. The shader contract itself is not adopted yet: no upstream shader is imported.",
+      "tests": [
+        "transition.test.a transition is found by its own name and by what a document calls it"
+      ],
       "deviations": [
-        "Per-file licensing is not reviewed; no shader is imported yet."
+        "No edition pinned and no shader imported; per-file licensing is unreviewed.",
+        "Only the naming and document mapping exist, not the sampling, progress or uniform contract."
       ],
       "licensing": "Per-file and not uniform. An unreviewed file must not enter the tree."
     },

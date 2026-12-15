@@ -1349,6 +1349,19 @@ object Gosslens {
         capacity: Int,
     ): Int
 
+    internal external fun nativeEditTransitionCount(): Int
+
+    internal external fun nativeEditTransitionName(
+        id: Int,
+        out: ByteBuffer,
+        capacity: Int,
+    ): Int
+
+    internal external fun nativeEditTransitionByName(
+        name: ByteBuffer,
+        nameLen: Int,
+    ): Int
+
     internal external fun nativeAutoCutLensWindow(): Int
 
     internal external fun nativeAutoCutToLens(
@@ -8065,6 +8078,33 @@ class GossAutoCut internal constructor(
      * sprite per cut reads the host source named `<prefix><item>`, and the
      * lens's own `reel` timer ramps each cut in at its time. Null when there
      * is no plan. */
+    /** Every transition this build draws, by the stable name a template and a
+     * document carry. The id is an index into this build alone. */
+    fun transitionNames(): List<String> {
+        val names = mutableListOf<String>()
+        val out = ByteBuffer.allocateDirect(64).order(ByteOrder.nativeOrder())
+        for (id in 0 until Gosslens.nativeEditTransitionCount()) {
+            out.rewind()
+            val written = Gosslens.nativeEditTransitionName(id, out, out.capacity())
+            if (written <= 0) continue
+            val bytes = ByteArray(written)
+            out.rewind()
+            out.get(bytes)
+            names.add(String(bytes, Charsets.UTF_8))
+        }
+        return names
+    }
+
+    /** The id a name resolves to in this build, or null when it draws none. */
+    fun transitionId(name: String): Int? {
+        val bytes = name.toByteArray(Charsets.UTF_8)
+        val buffer = ByteBuffer.allocateDirect(maxOf(bytes.size, 1)).order(ByteOrder.nativeOrder())
+        buffer.put(bytes)
+        buffer.rewind()
+        val id = Gosslens.nativeEditTransitionByName(buffer, bytes.size)
+        return if (id < 0) null else id
+    }
+
     /** How many cuts one lens carries; a longer reel is written a window at a
      * time from firstCut. */
     fun lensWindow(): Int = Gosslens.nativeAutoCutLensWindow()

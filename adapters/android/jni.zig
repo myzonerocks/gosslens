@@ -1690,6 +1690,28 @@ export fn Java_com_gosslens_Gosslens_nativeAutoCutCaptions(env: *JniEnv, cls: jo
 
 /// Answers the lens's length; a null out asks for the size, and a negative
 /// answer is the failure.
+export fn Java_com_gosslens_Gosslens_nativeEditTransitionCount(env: *JniEnv, cls: jobject) i32 {
+    _ = env;
+    _ = cls;
+    return @intCast(abi.goss_edit_transition_count());
+}
+
+export fn Java_com_gosslens_Gosslens_nativeEditTransitionName(env: *JniEnv, cls: jobject, id: i32, out: jobject, capacity: i32) i32 {
+    _ = cls;
+    const bytes = getDirectBufferAddress(env, out) orelse return -1;
+    var needed: usize = 0;
+    if (abi.goss_edit_transition_name(@intCast(@max(id, 0)), bytes, @intCast(@max(capacity, 0)), &needed) != .ok) return -1;
+    return @intCast(@min(needed, std.math.maxInt(i32)));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeEditTransitionByName(env: *JniEnv, cls: jobject, name: jobject, name_len: i32) i32 {
+    _ = cls;
+    const bytes = getDirectBufferAddress(env, name) orelse return -1;
+    var id: u32 = 0;
+    if (abi.goss_edit_transition_by_name(bytes, @intCast(@max(name_len, 0)), &id) != .ok) return -1;
+    return @intCast(id);
+}
+
 export fn Java_com_gosslens_Gosslens_nativeAutoCutLensWindow(env: *JniEnv, cls: jobject) i32 {
     _ = env;
     _ = cls;
