@@ -2102,6 +2102,25 @@ export class GossAutoCut {
     return result;
   }
 
+  /// One RGB triple moved between colour spaces and transfer functions
+  /// through linear light. Values are 0..1 and clamped to the destination.
+  colorConvert(fromSpace: number, fromTransfer: number, toSpace: number, toTransfer: number, rgb: number[]): number[] | null {
+    if (rgb.length !== 3) return null;
+    const inPtr = this.mod.ccall("goss_alloc", "number", ["number"], [12]) as number;
+    const outPtr = this.mod.ccall("goss_alloc", "number", ["number"], [12]) as number;
+    new Float32Array(this.mod.HEAPU8.buffer, inPtr, 3).set(rgb);
+    const status = this.mod.ccall(
+      "goss_color_convert",
+      "number",
+      ["number", "number", "number", "number", "number", "number"],
+      [fromSpace, fromTransfer, toSpace, toTransfer, inPtr, outPtr],
+    );
+    const out = status === 0 ? Array.from(new Float32Array(this.mod.HEAPU8.buffer, outPtr, 3)) : null;
+    this.mod.ccall("goss_free", null, ["number", "number"], [inPtr, 12]);
+    this.mod.ccall("goss_free", null, ["number", "number"], [outPtr, 12]);
+    return out;
+  }
+
   /// One frame of a join composed on the CPU, as RGBA8. Either side may be
   /// null, which is what the ends of a join look like.
   compositeJoin(transition: number, progress: number, width: number, height: number, from: Uint8Array | null, to: Uint8Array | null): Uint8Array | null {

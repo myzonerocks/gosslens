@@ -155,6 +155,47 @@
       "licensing": "W3C Document Licence covers the text; the format carries no implementation restriction."
     },
     {
+      "id": "itu.bt709",
+      "domain": "color",
+      "specification": "ITU-R BT.709, Parameter values for HDTV",
+      "publisher": "ITU-R",
+      "edition": "BT.709-6 (06/2015)",
+      "url": "https://www.itu.int/rec/R-REC-BT.709/en",
+      "class": "mathematical-reference",
+      "status": "partial",
+      "scope": "The BT.709 camera transfer function forward and inverse, and studio to full range conversion for eight-bit video.",
+      "tests": [
+        "color_transform.test.each transfer function decodes to the light its standard states",
+        "color_transform.test.studio range maps to full range at both ends"
+      ],
+      "deviations": [
+        "The YCbCr matrix lives in the capture path and is not part of this module.",
+        "Ten and twelve bit range conversion is not implemented."
+      ],
+      "licensing": "ITU recommendation text is licensed by the ITU; the formulas carry no implementation restriction."
+    },
+    {
+      "id": "itu.bt2100",
+      "domain": "color",
+      "specification": "ITU-R BT.2100, Image parameter values for high dynamic range television",
+      "publisher": "ITU-R",
+      "edition": "BT.2100-2 (07/2018)",
+      "url": "https://www.itu.int/rec/R-REC-BT.2100/en",
+      "class": "mathematical-reference",
+      "status": "partial",
+      "scope": "The perceptual quantiser and hybrid log gamma transfer functions, forward and inverse, and the Rec.2020 primaries as a matrix built from the stated chromaticities.",
+      "tests": [
+        "color_transform.test.each transfer function decodes to the light its standard states",
+        "color_transform.test.every transfer round trips through its own inverse",
+        "color_transform.test.the primaries matrix carries white to white and red where it belongs"
+      ],
+      "deviations": [
+        "HLG's system gamma and the OOTF are not applied; the transfer is taken on its own.",
+        "Tone mapping is the Reinhard curve, which is a choice rather than a clause of this recommendation."
+      ],
+      "licensing": "ITU recommendation text is licensed by the ITU; the formulas carry no implementation restriction."
+    },
+    {
       "id": "itu.bs1770",
       "domain": "audio",
       "specification": "ITU-R BS.1770-4, Algorithms to measure audio programme loudness and true-peak audio level",

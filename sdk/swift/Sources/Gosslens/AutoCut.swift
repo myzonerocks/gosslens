@@ -529,6 +529,19 @@ public final class GossAutoCut: @unchecked Sendable {
         return (String(decoding: bytes, as: UTF8.self), losses)
     }
 
+    /// One RGB triple moved between colour spaces and transfer functions
+    /// through linear light. Values are 0..1 and clamped to the destination.
+    public static func colorConvert(fromSpace: UInt32, fromTransfer: UInt32, toSpace: UInt32, toTransfer: UInt32, rgb: [Float]) -> [Float]? {
+        guard rgb.count == 3 else { return nil }
+        var out = [Float](repeating: 0, count: 3)
+        let status = rgb.withUnsafeBufferPointer { input in
+            out.withUnsafeMutableBufferPointer { o in
+                goss_color_convert(fromSpace, fromTransfer, toSpace, toTransfer, input.baseAddress, o.baseAddress)
+            }
+        }
+        return status == GOSS_OK ? out : nil
+    }
+
     /// One frame of a join composed on the CPU, as RGBA8. Either side may be
     /// absent, which is what the ends of a join look like.
     public static func compositeJoin(transition: UInt32, progress: Float, width: UInt32, height: UInt32, from: [UInt8]?, to: [UInt8]?) -> [UInt8]? {

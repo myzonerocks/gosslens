@@ -1616,6 +1616,22 @@ goss_status goss_engine_autocut_export_walk(goss_engine *engine, uint32_t autocu
  * than capacity fills it and reports capacity. */
 goss_status goss_engine_autocut_live_sources(goss_engine *engine, uint32_t autocut, int64_t from_value, int64_t to_value, int64_t time_rate, uint32_t *out_items, uint32_t capacity, uint32_t *out_count);
 
+/* GOSS_TRANSFER_* : how a signal encodes light. Linear, the sRGB curve, the
+ * BT.709 camera curve, BT.2100's perceptual quantiser, BT.2100's hybrid log
+ * gamma. */
+enum {
+    GOSS_TRANSFER_LINEAR = 0,
+    GOSS_TRANSFER_SRGB = 1,
+    GOSS_TRANSFER_BT709 = 2,
+    GOSS_TRANSFER_PQ = 3,
+    GOSS_TRANSFER_HLG = 4
+};
+
+/* Any-thread. Converts one encoded RGB triple (three floats) between colour
+ * spaces and transfer functions, through linear light and the primaries each
+ * standard fixes. Spaces are 0 sRGB, 1 Display-P3, 2 Rec.2020. */
+goss_status goss_color_convert(uint32_t from_space, uint32_t from_transfer, uint32_t to_space, uint32_t to_transfer, const float *rgb, float *out_rgb);
+
 /* Any-thread. Composes one frame of a join on the CPU: the outgoing frame, the
  * incoming frame and the transition's own sampling, written as RGBA8 of
  * width * height * 4 bytes. Either source may be NULL, which is what the ends

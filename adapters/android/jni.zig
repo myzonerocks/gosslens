@@ -1551,6 +1551,20 @@ export fn Java_com_gosslens_Gosslens_nativeAutoCutLiveSources(env: *JniEnv, cls:
     return if (status == .ok) @intCast(count) else -1;
 }
 
+export fn Java_com_gosslens_Gosslens_nativeColorConvert(env: *JniEnv, cls: jobject, from_space: i32, from_transfer: i32, to_space: i32, to_transfer: i32, rgb: jobject, out: jobject) i32 {
+    _ = cls;
+    const src = getDirectBufferAddress(env, rgb) orelse return @backingInt(abi.Status.invalid_argument);
+    const dst = getDirectBufferAddress(env, out) orelse return @backingInt(abi.Status.invalid_argument);
+    return @backingInt(abi.goss_color_convert(
+        @intCast(@max(from_space, 0)),
+        @intCast(@max(from_transfer, 0)),
+        @intCast(@max(to_space, 0)),
+        @intCast(@max(to_transfer, 0)),
+        @ptrCast(@alignCast(src)),
+        @ptrCast(@alignCast(dst)),
+    ));
+}
+
 export fn Java_com_gosslens_Gosslens_nativeCompositeJoin(env: *JniEnv, cls: jobject, transition: i32, progress: f32, width: i32, height: i32, from: jobject, to: jobject, out: jobject) i32 {
     _ = cls;
     const dst = getDirectBufferAddress(env, out) orelse return @backingInt(abi.Status.invalid_argument);

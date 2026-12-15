@@ -1,0 +1,320 @@
+//! Colour transforms, not colour tags. A pixel moved between spaces goes
+//! through its transfer function, a matrix built from the primaries each
+//! standard fixes, and back out through the destination's transfer. Tagging a
+//! buffer is not converting it, and this is the converting half.
+
+const std = @import("std");
+
+/// How a signal encodes light. A transfer function is what separates a number
+/// in a file from the light a display emits.
+pub const Transfer = enum(u32) {
+    /// Scene and display referred linear.
+    linear = 0,
+    /// IEC 61966-2-1, the sRGB piecewise curve.
+    srgb = 1,
+    /// ITU-R BT.709 camera encoding, which is not sRGB's curve.
+    bt709 = 2,
+    /// ITU-R BT.2100 perceptual quantiser, absolute to 10000 cd/m2.
+    pq = 3,
+    /// ITU-R BT.2100 hybrid log gamma, scene referred.
+    hlg = 4,
+
+    pub fn fromInt(value: u32) ?Transfer {
+        return switch (value) {
+            0 => .linear,
+            1 => .srgb,
+            2 => .bt709,
+            3 => .pq,
+            4 => .hlg,
+            else => null,
+        };
+    }
+};
+
+/// The primaries a space is defined by. All three are D65, so moving between
+/// them needs no chromatic adaptation.
+pub const Space = enum(u32) {
+    srgb = 0,
+    display_p3 = 1,
+    rec2020 = 2,
+
+    pub fn fromInt(value: u32) ?Space {
+        return switch (value) {
+            0 => .srgb,
+            1 => .display_p3,
+            2 => .rec2020,
+            else => null,
+        };
+    }
+};
+
+/// The peak the perceptual quantiser is defined against, in candela per square
+/// metre.
+pub const pq_peak: f64 = 10_000.0;
+
+const Chromaticity = struct { rx: f64, ry: f64, gx: f64, gy: f64, bx: f64, by: f64, wx: f64, wy: f64 };
+
+const srgb_xy = Chromaticity{ .rx = 0.64, .ry = 0.33, .gx = 0.30, .gy = 0.60, .bx = 0.15, .by = 0.06, .wx = 0.3127, .wy = 0.3290 };
+const p3_xy = Chromaticity{ .rx = 0.680, .ry = 0.320, .gx = 0.265, .gy = 0.690, .bx = 0.150, .by = 0.060, .wx = 0.3127, .wy = 0.3290 };
+const rec2020_xy = Chromaticity{ .rx = 0.708, .ry = 0.292, .gx = 0.170, .gy = 0.797, .bx = 0.131, .by = 0.046, .wx = 0.3127, .wy = 0.3290 };
+
+fn chromaticityOf(space: Space) Chromaticity {
+    return switch (space) {
+        .srgb => srgb_xy,
+        .display_p3 => p3_xy,
+        .rec2020 => rec2020_xy,
+    };
+}
+
+pub const Matrix = [9]f64;
+
+fn multiply(a: Matrix, b: Matrix) Matrix {
+    var out: Matrix = @splat(0);
+    for (0..3) |row| {
+        for (0..3) |column| {
+            var sum: f64 = 0;
+            for (0..3) |k| sum += a[row * 3 + k] * b[k * 3 + column];
+            out[row * 3 + column] = sum;
+        }
+    }
+    return out;
+}
+
+fn invert(m: Matrix) Matrix {
+    const det = m[0] * (m[4] * m[8] - m[5] * m[7]) - m[1] * (m[3] * m[8] - m[5] * m[6]) + m[2] * (m[3] * m[7] - m[4] * m[6]);
+    const inv = 1.0 / det;
+    return .{
+        (m[4] * m[8] - m[5] * m[7]) * inv, (m[2] * m[7] - m[1] * m[8]) * inv, (m[1] * m[5] - m[2] * m[4]) * inv,
+        (m[5] * m[6] - m[3] * m[8]) * inv, (m[0] * m[8] - m[2] * m[6]) * inv, (m[2] * m[3] - m[0] * m[5]) * inv,
+        (m[3] * m[7] - m[4] * m[6]) * inv, (m[1] * m[6] - m[0] * m[7]) * inv, (m[0] * m[4] - m[1] * m[3]) * inv,
+    };
+}
+
+fn apply(m: Matrix, v: [3]f64) [3]f64 {
+    return .{
+        m[0] * v[0] + m[1] * v[1] + m[2] * v[2],
+        m[3] * v[0] + m[4] * v[1] + m[5] * v[2],
+        m[6] * v[0] + m[7] * v[1] + m[8] * v[2],
+    };
+}
+
+/// Linear RGB to CIE XYZ for a space, built from its primaries rather than
+/// copied from a table: a table is a number nobody can check.
+pub fn toXyz(space: Space) Matrix {
+    const c = chromaticityOf(space);
+    const xyz: Matrix = .{
+        c.rx / c.ry,                     c.gx / c.gy,                     c.bx / c.by,
+        1.0,                             1.0,                             1.0,
+        (1 - c.rx - c.ry) / c.ry,        (1 - c.gx - c.gy) / c.gy,        (1 - c.bx - c.by) / c.by,
+    };
+    const white: [3]f64 = .{ c.wx / c.wy, 1.0, (1 - c.wx - c.wy) / c.wy };
+    const scale = apply(invert(xyz), white);
+    return .{
+        xyz[0] * scale[0], xyz[1] * scale[1], xyz[2] * scale[2],
+        xyz[3] * scale[0], xyz[4] * scale[1], xyz[5] * scale[2],
+        xyz[6] * scale[0], xyz[7] * scale[1], xyz[8] * scale[2],
+    };
+}
+
+pub fn fromXyz(space: Space) Matrix {
+    return invert(toXyz(space));
+}
+
+/// The matrix that carries linear RGB from one space to another. Both are
+/// D65, so this is one multiply and no adaptation.
+pub fn between(from: Space, to: Space) Matrix {
+    return multiply(fromXyz(to), toXyz(from));
+}
+
+fn pqToLinear(value: f64) f64 {
+    const m1: f64 = 2610.0 / 16384.0;
+    const m2: f64 = 2523.0 / 4096.0 * 128.0;
+    const c1: f64 = 3424.0 / 4096.0;
+    const c2: f64 = 2413.0 / 4096.0 * 32.0;
+    const c3: f64 = 2392.0 / 4096.0 * 32.0;
+    const held = std.math.clamp(value, 0, 1);
+    const powed = std.math.pow(f64, held, 1.0 / m2);
+    const numerator = @max(powed - c1, 0.0);
+    const denominator = c2 - c3 * powed;
+    return std.math.pow(f64, numerator / denominator, 1.0 / m1);
+}
+
+fn pqFromLinear(value: f64) f64 {
+    const m1: f64 = 2610.0 / 16384.0;
+    const m2: f64 = 2523.0 / 4096.0 * 128.0;
+    const c1: f64 = 3424.0 / 4096.0;
+    const c2: f64 = 2413.0 / 4096.0 * 32.0;
+    const c3: f64 = 2392.0 / 4096.0 * 32.0;
+    const held = std.math.pow(f64, std.math.clamp(value, 0, 1), m1);
+    return std.math.pow(f64, (c1 + c2 * held) / (1.0 + c3 * held), m2);
+}
+
+fn hlgToLinear(value: f64) f64 {
+    const a: f64 = 0.17883277;
+    const b: f64 = 0.28466892;
+    const c: f64 = 0.55991073;
+    const held = std.math.clamp(value, 0, 1);
+    if (held <= 0.5) return held * held / 3.0;
+    return (@exp((held - c) / a) + b) / 12.0;
+}
+
+fn hlgFromLinear(value: f64) f64 {
+    const a: f64 = 0.17883277;
+    const b: f64 = 0.28466892;
+    const c: f64 = 0.55991073;
+    const held = std.math.clamp(value, 0, 1);
+    if (held <= 1.0 / 12.0) return @sqrt(3.0 * held);
+    return a * @log(12.0 * held - b) + c;
+}
+
+/// Decodes one channel to linear light, normalised so 1.0 is the space's own
+/// reference white. For the perceptual quantiser that is its 10000 cd/m2 peak.
+pub fn toLinear(transfer: Transfer, value: f64) f64 {
+    return switch (transfer) {
+        .linear => value,
+        .srgb => if (value <= 0.04045) value / 12.92 else std.math.pow(f64, (value + 0.055) / 1.055, 2.4),
+        .bt709 => if (value < 0.081) value / 4.5 else std.math.pow(f64, (value + 0.099) / 1.099, 1.0 / 0.45),
+        .pq => pqToLinear(value),
+        .hlg => hlgToLinear(value),
+    };
+}
+
+/// Encodes one channel of linear light back into a signal.
+pub fn fromLinear(transfer: Transfer, value: f64) f64 {
+    return switch (transfer) {
+        .linear => value,
+        .srgb => if (value <= 0.0031308) value * 12.92 else 1.055 * std.math.pow(f64, value, 1.0 / 2.4) - 0.055,
+        .bt709 => if (value < 0.018) value * 4.5 else 1.099 * std.math.pow(f64, value, 0.45) - 0.099,
+        .pq => pqFromLinear(value),
+        .hlg => hlgFromLinear(value),
+    };
+}
+
+/// A tone map from a high dynamic range signal to a display-referred one, as
+/// the Reinhard curve against a stated peak. Named because a tone map is a
+/// choice, not a conversion: a different operator gives different pixels.
+pub fn toneMapReinhard(linear: f64, peak: f64) f64 {
+    if (peak <= 0) return linear;
+    const held = @max(linear, 0);
+    return held * (1.0 + held / (peak * peak)) / (1.0 + held);
+}
+
+/// Converts one encoded RGB triple between spaces and transfers. Values are
+/// clamped into the destination's range, so a colour outside the destination
+/// gamut lands on its edge rather than wrapping.
+pub fn convert(rgb: [3]f64, from_space: Space, from_transfer: Transfer, to_space: Space, to_transfer: Transfer) [3]f64 {
+    var linear: [3]f64 = undefined;
+    for (0..3) |i| linear[i] = toLinear(from_transfer, rgb[i]);
+    if (from_space != to_space) linear = apply(between(from_space, to_space), linear);
+    var out: [3]f64 = undefined;
+    for (0..3) |i| out[i] = std.math.clamp(fromLinear(to_transfer, std.math.clamp(linear[i], 0, 1)), 0, 1);
+    return out;
+}
+
+/// Studio range to full range for eight-bit video: 16 becomes 0 and 235
+/// becomes 255. A frame decoded as full when it was studio looks washed out,
+/// and nothing in a tag prevents that; this is the arithmetic that does.
+pub fn limitedToFull8(value: u8) u8 {
+    const held = std.math.clamp(@as(f64, @floatFromInt(value)), 16.0, 235.0);
+    return @intFromFloat(@round((held - 16.0) * 255.0 / 219.0));
+}
+
+pub fn fullToLimited8(value: u8) u8 {
+    const held = @as(f64, @floatFromInt(value));
+    return @intFromFloat(@round(held * 219.0 / 255.0 + 16.0));
+}
+
+const t = std.testing;
+
+fn near(want: f64, got: f64, tolerance: f64) !void {
+    try t.expectApproxEqAbs(want, got, tolerance);
+}
+
+test "each transfer function decodes to the light its standard states" {
+    // sRGB's midpoint is not half the light, which is the whole reason the
+    // curve exists.
+    try near(0.2140, toLinear(.srgb, 0.5), 0.0005);
+    try near(0.5, fromLinear(.srgb, 0.2140), 0.0005);
+    try near(0.0, toLinear(.srgb, 0.0), 1e-9);
+    try near(1.0, toLinear(.srgb, 1.0), 1e-9);
+
+    // BT.709 is a different curve from sRGB, and reading one as the other is
+    // a visible error rather than a rounding one.
+    try t.expect(@abs(toLinear(.bt709, 0.5) - toLinear(.srgb, 0.5)) > 0.01);
+
+    // The perceptual quantiser is absolute: full signal is its peak, and the
+    // reference white of 100 cd/m2 sits near 0.51.
+    try near(1.0, toLinear(.pq, 1.0), 1e-6);
+    try near(0.01, toLinear(.pq, 0.5081), 0.0005);
+    try near(0.5081, fromLinear(.pq, 0.01), 0.0005);
+
+    // Hybrid log gamma's lower half is a square root and its upper half a log.
+    try near(1.0 / 12.0, hlgToLinear(0.5), 1e-9);
+    try near(0.5, hlgFromLinear(1.0 / 12.0), 1e-9);
+}
+
+test "every transfer round trips through its own inverse" {
+    for ([_]Transfer{ .linear, .srgb, .bt709, .pq, .hlg }) |transfer| {
+        var step: f64 = 0;
+        while (step <= 1.0) : (step += 0.05) {
+            const held = fromLinear(transfer, toLinear(transfer, step));
+            try near(step, held, 0.0005);
+        }
+    }
+}
+
+test "the primaries matrix carries white to white and red where it belongs" {
+    for ([_]Space{ .srgb, .display_p3, .rec2020 }) |space| {
+        const white = apply(toXyz(space), .{ 1, 1, 1 });
+        // D65 in XYZ with Y at one.
+        try near(0.9505, white[0], 0.001);
+        try near(1.0, white[1], 0.001);
+        try near(1.0890, white[2], 0.001);
+    }
+
+    // Rec.2020's red is outside sRGB, so converting it lands on the edge
+    // rather than inside the gamut.
+    const wide_red = convert(.{ 1, 0, 0 }, .rec2020, .linear, .srgb, .linear);
+    try near(1.0, wide_red[0], 0.0001);
+    try t.expectEqual(@as(f64, 0), wide_red[1]);
+}
+
+test "a colour inside both gamuts survives the round trip" {
+    const grey: [3]f64 = .{ 0.5, 0.5, 0.5 };
+    const out = convert(convert(grey, .srgb, .srgb, .display_p3, .srgb), .display_p3, .srgb, .srgb, .srgb);
+    for (grey, out) |want, got| try near(want, got, 0.001);
+
+    // White is white in every one of these spaces, by construction.
+    const white = convert(.{ 1, 1, 1 }, .srgb, .srgb, .rec2020, .srgb);
+    for (white) |channel| try near(1.0, channel, 0.001);
+}
+
+test "a tone map brings a highlight back inside range without flattening mid grey" {
+    const mapped = toneMapReinhard(4.0, 4.0);
+    try t.expect(mapped <= 1.0001 and mapped > 0.9);
+    const mid = toneMapReinhard(0.18, 4.0);
+    try t.expect(mid > 0.15 and mid < 0.18);
+    try t.expectEqual(@as(f64, 0), toneMapReinhard(0, 4));
+}
+
+test "studio range maps to full range at both ends" {
+    try t.expectEqual(@as(u8, 0), limitedToFull8(16));
+    try t.expectEqual(@as(u8, 255), limitedToFull8(235));
+    try t.expectEqual(@as(u8, 0), limitedToFull8(0));
+    try t.expectEqual(@as(u8, 255), limitedToFull8(255));
+    try t.expectEqual(@as(u8, 16), fullToLimited8(0));
+    try t.expectEqual(@as(u8, 235), fullToLimited8(255));
+    // Back and forth returns where it started, give or take the rounding
+    // eight bits forces.
+    for ([_]u8{ 0, 32, 128, 200, 255 }) |value| {
+        const held = limitedToFull8(fullToLimited8(value));
+        try t.expect(@abs(@as(i32, held) - @as(i32, value)) <= 1);
+    }
+}
+
+test "an unknown space or transfer resolves to none rather than to a default" {
+    try t.expect(Space.fromInt(9) == null);
+    try t.expect(Transfer.fromInt(9) == null);
+    try t.expectEqual(Space.rec2020, Space.fromInt(2).?);
+    try t.expectEqual(Transfer.hlg, Transfer.fromInt(4).?);
+}

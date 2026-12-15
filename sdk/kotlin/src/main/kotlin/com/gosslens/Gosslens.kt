@@ -1216,6 +1216,15 @@ object Gosslens {
         capacity: Int,
     ): Int
 
+    internal external fun nativeColorConvert(
+        fromSpace: Int,
+        fromTransfer: Int,
+        toSpace: Int,
+        toTransfer: Int,
+        rgb: ByteBuffer,
+        out: ByteBuffer,
+    ): Int
+
     internal external fun nativeCompositeJoin(
         transition: Int,
         progress: Float,
@@ -8321,6 +8330,25 @@ class GossAutoCut internal constructor(
         out.rewind()
         out.get(bytes)
         return String(bytes, Charsets.UTF_8)
+    }
+
+    /** One RGB triple moved between colour spaces and transfer functions
+     * through linear light. Values are 0..1, clamped to the destination. */
+    fun colorConvert(
+        fromSpace: Int,
+        fromTransfer: Int,
+        toSpace: Int,
+        toTransfer: Int,
+        rgb: FloatArray,
+    ): FloatArray? {
+        if (rgb.size != 3) return null
+        val input = ByteBuffer.allocateDirect(12).order(ByteOrder.nativeOrder())
+        val out = ByteBuffer.allocateDirect(12).order(ByteOrder.nativeOrder())
+        input.asFloatBuffer().put(rgb)
+        if (Gosslens.nativeColorConvert(fromSpace, fromTransfer, toSpace, toTransfer, input, out) != 0) return null
+        val held = FloatArray(3)
+        out.asFloatBuffer().get(held)
+        return held
     }
 
     /** One frame of a join composed on the CPU, as RGBA8. Either side may be

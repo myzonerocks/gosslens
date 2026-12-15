@@ -5,6 +5,11 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- Colour is converted, not only tagged. The sRGB, BT.709, perceptual quantiser and hybrid log
+  gamma transfer functions, primaries matrices built from each standard's own chromaticities, a
+  named tone map, and studio to full range for eight-bit video, reachable through
+  `goss_color_convert`.
+
 - An export is planned at an exact cadence. A rate is a numerator over a denominator, so 30000/1001
   is itself rather than 29.97, a frame index maps to an instant with no drift however long the reel
   runs, audio samples are placed against that same clock, and a reel that ends mid-frame still ends

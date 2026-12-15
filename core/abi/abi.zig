@@ -847,6 +847,7 @@ pub const abi_functions = [_][]const u8{
     "goss_status goss_engine_autocut_frame_at(goss_engine *engine, uint32_t autocut, int64_t time_value, int64_t time_rate, goss_autocut_frame *out_frame)",
     "goss_status goss_edit_transition_sample(uint32_t id, float u, float v, float progress, goss_transition_sample *out_sample)",
     "goss_status goss_composite_blend(uint32_t mode, const float *backdrop_rgba, const float *source_rgba, float *out_rgba)",
+    "goss_status goss_color_convert(uint32_t from_space, uint32_t from_transfer, uint32_t to_space, uint32_t to_transfer, const float *rgb, float *out_rgb)",
     "goss_status goss_composite_join(uint32_t transition, float progress, uint32_t width, uint32_t height, const uint8_t *from_rgba, const uint8_t *to_rgba, uint8_t *out_rgba)",
     "uint32_t goss_edit_transition_lens_drawable(uint32_t id)",
     "goss_status goss_engine_autocut_live_sources(goss_engine *engine, uint32_t autocut, int64_t from_value, int64_t to_value, int64_t time_rate, uint32_t *out_items, uint32_t capacity, uint32_t *out_count)",
@@ -18392,6 +18393,27 @@ const JoinContext = struct {
         };
     }
 };
+
+/// Any-thread. Converts one encoded RGB triple between colour spaces and
+/// transfer functions, through linear light and the primaries each standard
+/// fixes. Tagging a buffer is not converting it; this is the converting half.
+pub export fn goss_color_convert(from_space: u32, from_transfer: u32, to_space: u32, to_transfer: u32, rgb: ?[*]const f32, out_rgb: ?[*]f32) Status {
+    const src = rgb orelse return .invalid_argument;
+    const out = out_rgb orelse return .invalid_argument;
+    const from = media.color_transform.Space.fromInt(from_space) orelse return .invalid_argument;
+    const to = media.color_transform.Space.fromInt(to_space) orelse return .invalid_argument;
+    const from_curve = media.color_transform.Transfer.fromInt(from_transfer) orelse return .invalid_argument;
+    const to_curve = media.color_transform.Transfer.fromInt(to_transfer) orelse return .invalid_argument;
+    const held = media.color_transform.convert(
+        .{ src[0], src[1], src[2] },
+        from,
+        from_curve,
+        to,
+        to_curve,
+    );
+    for (0..3) |i| out[i] = @floatCast(held[i]);
+    return .ok;
+}
 
 /// Any-thread. Composes one frame of a join on the CPU as RGBA8, from the
 /// transition's own sampling. Either side may be null, which is what the ends
