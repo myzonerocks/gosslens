@@ -2822,6 +2822,29 @@ export class GossEngine {
     return digest;
   }
 
+  /// The reel's own frame at a time, as RGBA8: each side read through its
+  /// cut's rectangle and wearing its cut's colour stops.
+  autoCutRenderFrame(autocut: number, timeValue: bigint, timeRate: bigint, width: number, height: number, from: Uint8Array | null, to: Uint8Array | null): Uint8Array | null {
+    const count = width * height * 4;
+    if (count === 0) return null;
+    const fromPtr = from ? (this.mod.ccall("goss_alloc", "number", ["number"], [count]) as number) : 0;
+    const toPtr = to ? (this.mod.ccall("goss_alloc", "number", ["number"], [count]) as number) : 0;
+    const outPtr = this.mod.ccall("goss_alloc", "number", ["number"], [count]) as number;
+    if (from) this.mod.HEAPU8.set(from, fromPtr);
+    if (to) this.mod.HEAPU8.set(to, toPtr);
+    const status = this.mod.ccall(
+      "goss_engine_autocut_render_frame",
+      "number",
+      ["number", "number", "bigint", "bigint", "number", "number", "number", "number", "number"],
+      [this.handle, autocut, timeValue, timeRate, width, height, fromPtr, toPtr, outPtr],
+    );
+    const out = status === 0 ? new Uint8Array(this.mod.HEAPU8.subarray(outPtr, outPtr + count)) : null;
+    if (from) this.mod.ccall("goss_free", null, ["number", "number"], [fromPtr, count]);
+    if (to) this.mod.ccall("goss_free", null, ["number", "number"], [toPtr, count]);
+    this.mod.ccall("goss_free", null, ["number", "number"], [outPtr, count]);
+    return out;
+  }
+
   /// A file being written. Closing without finishing cancels the export and
   /// leaves no partial file behind.
   openMuxer(): number | null {

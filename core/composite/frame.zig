@@ -53,6 +53,39 @@ pub fn sampleBilinear(image: Image, u: f32, v: f32) blend.Color {
     return out;
 }
 
+/// One side of a join as the plan describes it: the frame, the rectangle of it
+/// the cut reads, and the colour stops the cut carries. Exposure is in stops
+/// and white balance is warm above zero, cool below.
+pub const Layer = struct {
+    image: Image,
+    /// x, y, w, h of the source the cut reads, normalised.
+    rect: [4]f32 = .{ 0, 0, 1, 1 },
+    exposure: f32 = 0,
+    white_balance: f32 = 0,
+};
+
+fn graded(color: blend.Color, exposure: f32, white_balance: f32) blend.Color {
+    var out = color;
+    if (exposure != 0) {
+        const gain = std.math.pow(f32, 2, exposure);
+        for (0..3) |i| out[i] *= gain;
+    }
+    if (white_balance != 0) {
+        // Warm lifts red and drops blue; cool does the reverse. A tenth of the
+        // channel per unit, which is the range a cut's stop is written in.
+        out[0] = out[0] * (1 + white_balance * 0.1);
+        out[2] = out[2] * (1 - white_balance * 0.1);
+    }
+    for (0..3) |i| out[i] = std.math.clamp(out[i], 0, 1);
+    return out;
+}
+
+fn layerAt(layer: Layer, uv: [2]f32) blend.Color {
+    const u = layer.rect[0] + uv[0] * layer.rect[2];
+    const v = layer.rect[1] + uv[1] * layer.rect[3];
+    return graded(sampleBilinear(layer.image, u, v), layer.exposure, layer.white_balance);
+}
+
 /// How a transition reads at one point, as the four values the registry's
 /// sampling contract yields. Passed rather than imported, so the compositor
 /// holds no opinion about which transitions exist.
@@ -106,6 +139,43 @@ pub fn renderJoin(
             for (0..4) |i| {
                 out[at + i] = @intFromFloat(@round(std.math.clamp(color[i], 0, 1) * 255.0));
             }
+        }
+    }
+}
+
+/// Composes one frame of a join where each side is a layer: read through the
+/// cut's own rectangle and with the cut's own colour stops applied, which is
+/// what makes a planned field enacted rather than merely carried.
+pub fn renderCut(
+    out: []u8,
+    width: u32,
+    height: u32,
+    from: ?Layer,
+    to: ?Layer,
+    context: *const anyopaque,
+    join_at: JoinAt,
+) void {
+    std.debug.assert(out.len == @as(usize, width) * height * 4);
+    for (0..height) |row| {
+        for (0..width) |column| {
+            const uv: [2]f32 = .{
+                (@as(f32, @floatFromInt(column)) + 0.5) / @as(f32, @floatFromInt(width)),
+                (@as(f32, @floatFromInt(row)) + 0.5) / @as(f32, @floatFromInt(height)),
+            };
+            const join = join_at(context, uv);
+            const left: blend.Color = if (from) |layer| layerAt(layer, join.from_uv) else .{ 0, 0, 0, 0 };
+            const right: blend.Color = if (to) |layer| layerAt(layer, join.to_uv) else .{ 0, 0, 0, 0 };
+
+            var color: blend.Color = undefined;
+            const mix = std.math.clamp(join.mix, 0, 1);
+            for (0..4) |i| color[i] = left[i] + (right[i] - left[i]) * mix;
+            if (join.flash > 0) {
+                const flash = std.math.clamp(join.flash, 0, 1);
+                for (0..3) |i| color[i] += (join.flash_rgb[i] - color[i]) * flash;
+                color[3] += (1 - color[3]) * flash;
+            }
+            const at = (row * width + column) * 4;
+            for (0..4) |i| out[at + i] = @intFromFloat(@round(std.math.clamp(color[i], 0, 1) * 255.0));
         }
     }
 }
@@ -255,4 +325,36 @@ test "a layer over another uses the profile's own arithmetic" {
     renderOver(out, 2, 2, .{ .pixels = backdrop, .width = 2, .height = 2 }, .{ .pixels = source, .width = 2, .height = 2 }, .multiply);
     // Half times half is a quarter, which is what multiply means.
     try t.expectApproxEqAbs(@as(f32, 64), @as(f32, @floatFromInt(out[0])), 2);
+}
+
+test "a cut reads through its own rectangle and wears its own stops" {
+    const gpa = t.allocator;
+    const pixels = try gpa.alloc(u8, 4 * 1 * 4);
+    defer gpa.free(pixels);
+    for (0..4) |column| {
+        const value: u8 = @intCast(column * 60);
+        @memcpy(pixels[column * 4 ..][0..4], &[_]u8{ value, value, value, 255 });
+    }
+    const image: Image = .{ .pixels = pixels, .width = 4, .height = 1 };
+    const out = try gpa.alloc(u8, 2 * 1 * 4);
+    defer gpa.free(out);
+
+    // The right half of the source, so the output opens on what was the third
+    // column rather than the first.
+    const fixed: Fixed = .{ .join = .{ .from_uv = .{ 0, 0 }, .to_uv = .{ 0, 0 }, .mix = 0 } };
+    renderCut(out, 2, 1, .{ .image = image, .rect = .{ 0.5, 0, 0.5, 1 } }, null, &fixed, Fixed.at);
+    try t.expect(out[0] > 100);
+
+    // A stop of exposure doubles the light against the same frame read flat.
+    const ungraded: Layer = .{ .image = image };
+    renderCut(out, 2, 1, ungraded, null, &fixed, Fixed.at);
+    const plain = out[0];
+    const brighter: Layer = .{ .image = image, .exposure = 1 };
+    renderCut(out, 2, 1, brighter, null, &fixed, Fixed.at);
+    try t.expectApproxEqAbs(@as(f32, @floatFromInt(plain)) * 2, @as(f32, @floatFromInt(out[0])), 2);
+
+    // Warm lifts red over blue, which is the whole of what the stop says.
+    const warm: Layer = .{ .image = image, .white_balance = 1 };
+    renderCut(out, 2, 1, warm, null, &fixed, Fixed.at);
+    try t.expect(out[0] > out[2]);
 }

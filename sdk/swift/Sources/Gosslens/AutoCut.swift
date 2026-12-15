@@ -155,6 +155,28 @@ public extension GossEngine {
         return digest
     }
 
+    /// The reel's own frame at a time, as RGBA8: each side read through its
+    /// cut's rectangle and wearing its cut's colour stops.
+    func autoCutRenderFrame(_ autocut: UInt32, timeValue: Int64, timeRate: Int64, width: UInt32, height: UInt32, from: [UInt8]?, to: [UInt8]?) throws -> [UInt8] {
+        let count = Int(width) * Int(height) * 4
+        var out = [UInt8](repeating: 0, count: count)
+        try out.withUnsafeMutableBufferPointer { o in
+            let run: (UnsafePointer<UInt8>?, UnsafePointer<UInt8>?) -> goss_status = { a, b in
+                goss_engine_autocut_render_frame(self.handle, autocut, timeValue, timeRate, width, height, a, b, o.baseAddress)
+            }
+            if let from, let to {
+                try checked(from.withUnsafeBufferPointer { a in to.withUnsafeBufferPointer { b in run(a.baseAddress, b.baseAddress) } })
+            } else if let from {
+                try checked(from.withUnsafeBufferPointer { a in run(a.baseAddress, nil) })
+            } else if let to {
+                try checked(to.withUnsafeBufferPointer { b in run(nil, b.baseAddress) })
+            } else {
+                try checked(run(nil, nil))
+            }
+        }
+        return out
+    }
+
     /// A file being written. Closing without finishing cancels the export and
     /// leaves no partial file behind.
     func openMuxer() throws -> UInt32 {

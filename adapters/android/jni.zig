@@ -1508,6 +1508,23 @@ export fn Java_com_gosslens_Gosslens_nativeAutoCutFrameAt(env: *JniEnv, cls: job
     return @backingInt(abi.goss_engine_autocut_frame_at(e, @intCast(@max(autocut, 0)), time_value, time_rate, frame));
 }
 
+export fn Java_com_gosslens_Gosslens_nativeAutoCutRenderFrame(env: *JniEnv, cls: jobject, engine: i64, autocut: i32, time_value: i64, time_rate: i64, width: i32, height: i32, from: jobject, to: jobject, out: jobject) i32 {
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return @backingInt(abi.Status.invalid_argument);
+    const dst = getDirectBufferAddress(env, out) orelse return @backingInt(abi.Status.invalid_argument);
+    return @backingInt(abi.goss_engine_autocut_render_frame(
+        e,
+        @intCast(@max(autocut, 0)),
+        time_value,
+        time_rate,
+        @intCast(@max(width, 0)),
+        @intCast(@max(height, 0)),
+        getDirectBufferAddress(env, from),
+        getDirectBufferAddress(env, to),
+        dst,
+    ));
+}
+
 export fn Java_com_gosslens_Gosslens_nativeMuxerOpen(env: *JniEnv, cls: jobject, engine: i64) i32 {
     _ = env;
     _ = cls;

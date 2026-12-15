@@ -1190,6 +1190,18 @@ object Gosslens {
         frameBuffer: ByteBuffer,
     ): Int
 
+    internal external fun nativeAutoCutRenderFrame(
+        engine: Long,
+        autocut: Int,
+        timeValue: Long,
+        timeRate: Long,
+        width: Int,
+        height: Int,
+        from: ByteBuffer?,
+        to: ByteBuffer?,
+        out: ByteBuffer,
+    ): Int
+
     internal external fun nativeMuxerOpen(engine: Long): Int
 
     internal external fun nativeMuxerClose(
@@ -3572,6 +3584,24 @@ class GossEngine private constructor(
      * so two spellings of one template answer alike. Zero when there is
      * none. */
     fun templateDigest(index: Int): Long = Gosslens.nativeTemplateDigest(handle, index)
+
+    /** The reel's own frame at a time, as RGBA8: each side read through its
+     * cut's rectangle and wearing its cut's colour stops. */
+    fun autoCutRenderFrame(
+        autocut: Int,
+        timeValue: Long,
+        timeRate: Long,
+        width: Int,
+        height: Int,
+        from: ByteBuffer?,
+        to: ByteBuffer?,
+    ): ByteBuffer? {
+        val count = width * height * 4
+        if (count <= 0) return null
+        val out = ByteBuffer.allocateDirect(count).order(ByteOrder.nativeOrder())
+        if (Gosslens.nativeAutoCutRenderFrame(handle, autocut, timeValue, timeRate, width, height, from, to, out) != 0) return null
+        return out
+    }
 
     /** A file being written. Closing without finishing cancels the export and
      * leaves no partial file behind. */

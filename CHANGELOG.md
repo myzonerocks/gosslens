@@ -5,6 +5,10 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- The engine renders the reel's own frame at a time, rather than handing a host the fields and
+  leaving it to apply them: each side is read through its cut's rectangle and wears its cut's
+  exposure and white balance before the transition joins them.
+
 - An export lands as a file. The ISO base media container is written from encoded samples through
   a muxer a host feeds incrementally: tracks keep their own clocks, every sample offset points at
   its own bytes, a variable frame rate writes runs rather than a row per sample, and closing a

@@ -849,6 +849,7 @@ pub const abi_functions = [_][]const u8{
     "goss_status goss_composite_blend(uint32_t mode, const float *backdrop_rgba, const float *source_rgba, float *out_rgba)",
     "goss_status goss_color_convert(uint32_t from_space, uint32_t from_transfer, uint32_t to_space, uint32_t to_transfer, const float *rgb, float *out_rgb)",
     "goss_status goss_composite_join(uint32_t transition, float progress, uint32_t width, uint32_t height, const uint8_t *from_rgba, const uint8_t *to_rgba, uint8_t *out_rgba)",
+    "goss_status goss_engine_autocut_render_frame(goss_engine *engine, uint32_t autocut, int64_t time_value, int64_t time_rate, uint32_t width, uint32_t height, const uint8_t *from_rgba, const uint8_t *to_rgba, uint8_t *out_rgba)",
     "uint32_t goss_edit_transition_lens_drawable(uint32_t id)",
     "goss_status goss_engine_autocut_live_sources(goss_engine *engine, uint32_t autocut, int64_t from_value, int64_t to_value, int64_t time_rate, uint32_t *out_items, uint32_t capacity, uint32_t *out_count)",
     "goss_status goss_engine_autocut_export_walk(goss_engine *engine, uint32_t autocut, int64_t rate_numerator, int64_t rate_denominator, int64_t sample_rate, goss_export_walk *out_walk)",
@@ -18585,6 +18586,54 @@ pub export fn goss_color_convert(from_space: u32, from_transfer: u32, to_space: 
     );
     for (0..3) |i| out[i] = @floatCast(held[i]);
     return .ok;
+}
+
+/// Any-thread. Renders the reel's own frame at a time: each side read through
+/// its cut's rectangle, wearing its cut's exposure and white balance, joined
+/// by its transition. The caller hands over the decoded media for the items
+/// `goss_engine_autocut_frame_at` named, in the same frame size.
+pub export fn goss_engine_autocut_render_frame(
+    engine: ?*Engine,
+    autocut: u32,
+    time_value: i64,
+    time_rate: i64,
+    width: u32,
+    height: u32,
+    from_rgba: ?[*]const u8,
+    to_rgba: ?[*]const u8,
+    out_rgba: ?[*]u8,
+) Status {
+    const e = engine orelse return .invalid_argument;
+    const out = out_rgba orelse return .invalid_argument;
+    const ac = autocutAt(e, autocut) orelse return .invalid_argument;
+    if (width == 0 or height == 0 or time_rate <= 0) return .invalid_argument;
+    const when = edit.rational.Time.init(time_value, time_rate) catch return .invalid_argument;
+    const frame = edit.evaluate.at(ac.plan, ac.cuts[0..@min(ac.plan.cut_count, ac.cuts.len)], when) catch return .invalid_argument;
+
+    const pixels = @as(usize, width) * height * 4;
+    const context: JoinContext = .{ .transition = frame.transition, .progress = frame.progress };
+    var from_layer: ?comp.frame.Layer = null;
+    var to_layer: ?comp.frame.Layer = null;
+    if (frame.from) |side| {
+        if (from_rgba) |p| from_layer = layerFor(ac, side, .{ .pixels = p[0..pixels], .width = width, .height = height });
+    }
+    if (frame.to) |side| {
+        if (to_rgba) |p| to_layer = layerFor(ac, side, .{ .pixels = p[0..pixels], .width = width, .height = height });
+    }
+    comp.frame.renderCut(out[0..pixels], width, height, from_layer, to_layer, &context, JoinContext.at);
+    return .ok;
+}
+
+/// The layer one live source draws as: its own rectangle at this instant, and
+/// the colour stops the cut carries.
+fn layerFor(ac: *AutoCut, side: edit.evaluate.Active, media_image: comp.frame.Image) comp.frame.Layer {
+    const cut = ac.cuts[@min(side.cut, ac.cuts.len - 1)];
+    return .{
+        .image = media_image,
+        .rect = side.rect,
+        .exposure = cut.exposure,
+        .white_balance = cut.white_balance,
+    };
 }
 
 /// Any-thread. Composes one frame of a join on the CPU as RGBA8, from the
