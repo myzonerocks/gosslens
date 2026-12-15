@@ -8,6 +8,8 @@ const otio = @import("otio.zig");
 const plan_mod = @import("plan.zig");
 const rational = @import("rational.zig");
 const transition = @import("transition.zig");
+const caption_mod = @import("caption.zig");
+const timed_text = @import("timed_text.zig");
 
 const t = std.testing;
 
@@ -20,6 +22,9 @@ pub const Built = struct {
     timeline: otio.Timeline,
     /// What the document cannot carry portably, named so a caller reports it.
     diagnostics: []otio.Diagnostic,
+    /// The project's timed text, as cues on the reel's own clock. A caption is
+    /// a track of the project, not a note about one.
+    cues: []timed_text.Cue,
 };
 
 fn timeAt(us: i64) Error!rational.Time {
@@ -60,7 +65,7 @@ pub fn fromPlan(
     plan: plan_mod.Plan,
     cuts: []const plan_mod.Cut,
     source_prefix: []const u8,
-    caption_count: usize,
+    captions: []const caption_mod.Span,
 ) Error!Built {
     var diagnostics: std.ArrayList(otio.Diagnostic) = .empty;
     var children: std.ArrayList(otio.Child) = .empty;
@@ -106,12 +111,35 @@ pub fn fromPlan(
         });
     }
 
-    // The published vocabulary has no timed text track, so captions travel as
-    // a binding and the loss is reported rather than assumed.
-    if (caption_count > 0) {
-        try diagnostics.append(arena, .{
-            .path = "tracks.captions",
-            .schema = "goss.captions/1",
+    // A caption is a track of the project. OpenTimelineIO has no timed-text
+    // schema at this edition, so the track carries its text in a binding and
+    // the same cues are written as WebVTT, which does have one.
+    var cues: std.ArrayList(timed_text.Cue) = .empty;
+    if (captions.len > 0) {
+        var text_children: std.ArrayList(otio.Child) = .empty;
+        for (captions, 0..) |span, index| {
+            const said = span.said();
+            try cues.append(arena, .{
+                .start = try timeAt(span.start_us),
+                .end = try timeAt(span.end_us),
+                .text = try arena.dupe(u8, said),
+                .language = try arena.dupe(u8, span.language[0..@min(span.language_len, span.language.len)]),
+                .confidence = span.confidence,
+            });
+            try text_children.append(arena, .{ .clip = .{
+                .name = try std.fmt.allocPrint(arena, "caption.{d}", .{index}),
+                .source_range = try rangeOf(span.start_us, span.end_us),
+                .metadata = try std.fmt.allocPrint(
+                    arena,
+                    "{{\"goss.text/1\": {{\"text\": {f}, \"confidence\": {d:.4}, \"clipped\": {d}}}}}",
+                    .{ std.json.fmt(said, .{}), span.confidence, span.clipped },
+                ),
+            } });
+        }
+        try tracks.append(arena, .{
+            .name = "T1",
+            .kind = .video,
+            .children = try text_children.toOwnedSlice(arena),
         });
     }
 
@@ -123,10 +151,11 @@ pub fn fromPlan(
             .metadata = try std.fmt.allocPrint(
                 arena,
                 "{{\"goss.plan/1\": {{\"template_index\": {d}, \"seed\": {d}, \"tempo_bpm\": {d:.4}, \"match\": {d:.4}, \"captions\": {d}}}}}",
-                .{ plan.template_index, plan.seed, plan.tempo_bpm, plan.match, caption_count },
+                .{ plan.template_index, plan.seed, plan.tempo_bpm, plan.match, captions.len },
             ),
         },
         .diagnostics = try diagnostics.toOwnedSlice(arena),
+        .cues = try cues.toOwnedSlice(arena),
     };
 }
 
@@ -153,9 +182,17 @@ test "a plan becomes a timeline that keeps every field it was given" {
         },
     };
     const plan: plan_mod.Plan = .{ .cut_count = 2, .duration_us = 1_250_000, .sound = 0, .sound_id = 7, .tempo_bpm = 120 };
-    const built = try fromPlan(arena, plan, &cuts, "item", 3);
+    const spoken = [_]caption_mod.Span{
+        .{ .cut = 0, .start_us = 0, .end_us = 900_000, .text = blk: {
+            var text: [caption_mod.max_text]u8 = @splat(0);
+            @memcpy(text[0..5], "hello");
+            break :blk text;
+        }, .text_len = 5, .confidence = 0.9 },
+    };
+    const built = try fromPlan(arena, plan, &cuts, "item", &spoken);
 
-    try t.expectEqual(@as(usize, 2), built.timeline.tracks.len);
+    // Video, the chosen sound, and the text the recogniser heard.
+    try t.expectEqual(@as(usize, 3), built.timeline.tracks.len);
     const video = built.timeline.tracks[0];
     try t.expectEqual(otio.TrackKind.video, video.kind);
     // Two clips with the transition between them.
@@ -176,9 +213,14 @@ test "a plan becomes a timeline that keeps every field it was given" {
     try t.expect(std.mem.indexOf(u8, second.metadata, "\"exposure\": -0.1") != null);
     try t.expect(std.mem.indexOf(u8, built.timeline.tracks[0].children[0].clip.metadata, "\"gain\": 0.5") != null);
 
-    // Captions have no track in the vocabulary, so the loss is reported.
-    try t.expectEqual(@as(usize, 1), built.diagnostics.len);
-    try t.expectEqualStrings("goss.captions/1", built.diagnostics[0].schema);
+    // A caption is a track of the project and a cue a caller can write out,
+    // not a loss reported at the edge.
+    try t.expectEqual(@as(usize, 0), built.diagnostics.len);
+    try t.expectEqual(@as(usize, 1), built.cues.len);
+    try t.expectEqualStrings("hello", built.cues[0].text);
+    const text_track = built.timeline.tracks[built.timeline.tracks.len - 1];
+    try t.expectEqualStrings("T1", text_track.name);
+    try t.expect(std.mem.indexOf(u8, text_track.children[0].clip.metadata, "\"text\": \"hello\"") != null);
 
     // A sound the planner chose becomes its own track.
     try t.expectEqual(otio.TrackKind.audio, built.timeline.tracks[1].kind);
@@ -203,7 +245,7 @@ test "a hard cut takes no time from its neighbours" {
         .{ .item = 0, .source_out_us = 500_000, .end_us = 500_000 },
         .{ .item = 1, .source_in_us = 0, .source_out_us = 500_000, .start_us = 500_000, .end_us = 1_000_000, .transition_us = 250_000 },
     };
-    const built = try fromPlan(arena, .{ .cut_count = 2, .sound = plan_mod.no_sound }, &cuts, "item", 0);
+    const built = try fromPlan(arena, .{ .cut_count = 2, .sound = plan_mod.no_sound }, &cuts, "item", &.{});
     // Two clips and nothing between them: the second cut is hard, whatever
     // length it carries.
     try t.expectEqual(@as(usize, 2), built.timeline.tracks[0].children.len);

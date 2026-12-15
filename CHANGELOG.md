@@ -5,6 +5,11 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- Captions are a track of the project, not a loss reported at the edge. A reel carries its cues on
+  the reel's own clock, exports them as WebVTT through `goss_engine_autocut_to_vtt`, and carries
+  the same text in the interchange document; a WebVTT file reads back as cues, and a cue setting
+  this does not apply is named rather than dropped.
+
 - Offline audio: several tracks of clips mixed on one timeline at sample-accurate positions, with
   gain, linear and equal-power fades, ducking and written silence in the gaps, plus programme
   loudness by ITU-R BS.1770 and the gain to an EBU R128 target. The meter found a filter bug that

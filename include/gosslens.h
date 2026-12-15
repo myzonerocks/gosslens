@@ -1561,6 +1561,11 @@ goss_status goss_edit_transition_by_name(const uint8_t *name, size_t name_len, u
 
 /* How many cuts one lens can carry. A reel longer than this is written a window
  * at a time, because a manifest holding every cut is one the runtime refuses. */
+/* Any-thread. Writes the reel's captions as WebVTT, which a player reads with
+ * no knowledge of this engine. Always reports the full length, so a caller
+ * sizes its buffer by asking first with a null out. */
+goss_status goss_engine_autocut_to_vtt(goss_engine *engine, uint32_t autocut, uint8_t *out, size_t capacity, size_t *out_len);
+
 uint32_t goss_engine_autocut_lens_window(void);
 
 /* Any-thread. The reel at an explicit time, given as a value over a rate so a

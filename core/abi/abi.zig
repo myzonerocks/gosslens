@@ -839,6 +839,7 @@ pub const abi_functions = [_][]const u8{
     "goss_status goss_engine_autocut_add_caption(goss_engine *engine, uint32_t autocut, const goss_autocut_caption *caption)",
     "goss_status goss_engine_autocut_captions(goss_engine *engine, uint32_t autocut, goss_autocut_caption_span *out_spans, uint32_t capacity, uint32_t *out_count)",
     "goss_status goss_engine_autocut_to_otio(goss_engine *engine, uint32_t autocut, const uint8_t *source_prefix, size_t prefix_len, uint8_t *out, size_t capacity, size_t *out_len, uint32_t *out_losses)",
+    "goss_status goss_engine_autocut_to_vtt(goss_engine *engine, uint32_t autocut, uint8_t *out, size_t capacity, size_t *out_len)",
     "uint32_t goss_edit_transition_count(void)",
     "goss_status goss_edit_transition_name(uint32_t id, uint8_t *out, size_t capacity, size_t *out_len)",
     "goss_status goss_edit_transition_by_name(const uint8_t *name, size_t name_len, uint32_t *out_id)",
@@ -18201,7 +18202,7 @@ pub export fn goss_engine_autocut_to_otio(engine: ?*Engine, autocut: u32, source
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const drawn = ac.cuts[0..@min(ac.plan.cut_count, ac.cuts.len)];
-    const built = edit.project.fromPlan(arena, ac.plan, drawn, prefix, ac.caption_count) catch |err| switch (err) {
+    const built = edit.project.fromPlan(arena, ac.plan, drawn, prefix, ac.caption_spans[0..@min(ac.caption_count, ac.caption_spans.len)]) catch |err| switch (err) {
         error.OutOfMemory => return .out_of_memory,
         else => return .invalid_argument,
     };
@@ -18369,6 +18370,32 @@ pub export fn goss_edit_transition_sample(id: u32, u: f32, v: f32, progress: f32
     if (edit.transition.at(id) == null) return .not_found;
     const sample = edit.transition.sample(id, .{ u, v }, progress);
     out.* = .{ .from_uv = sample.from_uv, .to_uv = sample.to_uv, .mix = sample.mix, .flash = sample.flash };
+    return .ok;
+}
+
+/// Writes the reel's captions as WebVTT, which is a timed-text format a player
+/// reads without knowing anything about this engine. Always reports the full
+/// length, so a caller sizes a buffer by asking first.
+pub export fn goss_engine_autocut_to_vtt(engine: ?*Engine, autocut: u32, out: ?[*]u8, capacity: usize, out_len: ?*usize) Status {
+    const e = engine orelse return .invalid_argument;
+    const ac = autocutAt(e, autocut) orelse return .invalid_argument;
+
+    var arena_state = std.heap.ArenaAllocator.init(e.gpa);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const drawn = ac.cuts[0..@min(ac.plan.cut_count, ac.cuts.len)];
+    const built = edit.project.fromPlan(arena, ac.plan, drawn, "item", ac.caption_spans[0..@min(ac.caption_count, ac.caption_spans.len)]) catch |err| switch (err) {
+        error.OutOfMemory => return .out_of_memory,
+        else => return .invalid_argument,
+    };
+    const vtt = edit.timed_text.writeVtt(e.gpa, built.cues) catch return .out_of_memory;
+    defer e.gpa.free(vtt);
+    if (out_len) |p| p.* = vtt.len;
+    if (out) |dst| {
+        const n = @min(vtt.len, capacity);
+        @memcpy(dst[0..n], vtt[0..n]);
+        if (n < vtt.len) return .invalid_argument;
+    }
     return .ok;
 }
 

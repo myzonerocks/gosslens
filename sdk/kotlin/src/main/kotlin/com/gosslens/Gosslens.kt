@@ -1190,6 +1190,13 @@ object Gosslens {
         frameBuffer: ByteBuffer,
     ): Int
 
+    internal external fun nativeAutoCutToVtt(
+        engine: Long,
+        autocut: Int,
+        out: ByteBuffer,
+        capacity: Int,
+    ): Int
+
     internal external fun nativeAutoCutLiveSources(
         engine: Long,
         autocut: Int,
@@ -3491,6 +3498,19 @@ class GossEngine private constructor(
      * so two spellings of one template answer alike. Zero when there is
      * none. */
     fun templateDigest(index: Int): Long = Gosslens.nativeTemplateDigest(handle, index)
+
+    /** The reel's captions as WebVTT, which a player reads with no knowledge
+     * of this engine. */
+    fun autoCutToVtt(autocut: Int): String {
+        val needed = Gosslens.nativeAutoCutToVtt(handle, autocut, ByteBuffer.allocateDirect(1).order(ByteOrder.nativeOrder()), 0)
+        if (needed <= 0) return ""
+        val out = ByteBuffer.allocateDirect(needed).order(ByteOrder.nativeOrder())
+        if (Gosslens.nativeAutoCutToVtt(handle, autocut, out, needed) < 0) return ""
+        val bytes = ByteArray(needed)
+        out.rewind()
+        out.get(bytes)
+        return String(bytes, Charsets.UTF_8)
+    }
 
     /** The media the reel needs resident over a half-open time range, which is
      * what a host binds textures for. A range needing more than [capacity]

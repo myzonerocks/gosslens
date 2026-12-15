@@ -132,6 +132,29 @@
       "licensing": "Freely published by the EBU; no implementation restriction."
     },
     {
+      "id": "w3c.webvtt",
+      "domain": "editorial",
+      "specification": "WebVTT: The Web Video Text Tracks Format",
+      "publisher": "W3C",
+      "edition": "Candidate Recommendation, 4 April 2019",
+      "url": "https://www.w3.org/TR/webvtt1/",
+      "class": "interchange",
+      "status": "partial",
+      "scope": "Cue timings and multi-line cue payloads, written and read. A reel's captions export as WebVTT and a WebVTT file reads back as cues.",
+      "tests": [
+        "timed_text.test.cues written as WebVTT read back as the same cues",
+        "timed_text.test.a file that is not WebVTT, and a cue that ends before it starts, are refused",
+        "timed_text.test.a cue setting this does not carry is named rather than dropped",
+        "timed_text.test.a multi-line cue keeps its lines and a blank line ends it"
+      ],
+      "deviations": [
+        "Cue settings (line, align, position, size, vertical) are reported rather than applied.",
+        "Regions, styling blocks and cue spans are not carried.",
+        "IMSC is not implemented; timed text leaves as WebVTT only."
+      ],
+      "licensing": "W3C Document Licence covers the text; the format carries no implementation restriction."
+    },
+    {
       "id": "itu.bs1770",
       "domain": "audio",
       "specification": "ITU-R BS.1770-4, Algorithms to measure audio programme loudness and true-peak audio level",

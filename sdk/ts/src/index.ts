@@ -2763,6 +2763,23 @@ export class GossEngine {
     return digest;
   }
 
+  /// The reel's captions as WebVTT, which a player reads with no knowledge of
+  /// this engine.
+  autoCutToVtt(autocut: number): string {
+    const lenPtr = this.mod.ccall("goss_alloc", "number", ["number"], [4]) as number;
+    this.mod.ccall("goss_engine_autocut_to_vtt", "number", ["number", "number", "number", "number", "number"], [this.handle, autocut, 0, 0, lenPtr]);
+    const needed = new DataView(this.mod.HEAPU8.buffer, lenPtr, 4).getUint32(0, true);
+    let text = "";
+    if (needed > 0) {
+      const outPtr = this.mod.ccall("goss_alloc", "number", ["number"], [needed]) as number;
+      const status = this.mod.ccall("goss_engine_autocut_to_vtt", "number", ["number", "number", "number", "number", "number"], [this.handle, autocut, outPtr, needed, lenPtr]);
+      if (status === 0) text = new TextDecoder().decode(this.mod.HEAPU8.subarray(outPtr, outPtr + needed));
+      this.mod.ccall("goss_free", null, ["number", "number"], [outPtr, needed]);
+    }
+    this.mod.ccall("goss_free", null, ["number", "number"], [lenPtr, 4]);
+    return text;
+  }
+
   /// The media the reel needs resident over a half-open time range, which is
   /// what a host binds textures for. A range needing more than `capacity`
   /// fills it, so a full array is not proof there was no more.

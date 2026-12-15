@@ -155,6 +155,19 @@ public extension GossEngine {
         return digest
     }
 
+    /// The reel's captions as WebVTT, which a player reads with no knowledge
+    /// of this engine.
+    func autoCutToVtt(_ autocut: UInt32) throws -> String {
+        var needed = 0
+        try checked(goss_engine_autocut_to_vtt(handle, autocut, nil, 0, &needed))
+        if needed == 0 { return "" }
+        var bytes = [UInt8](repeating: 0, count: needed)
+        try bytes.withUnsafeMutableBufferPointer { buffer in
+            try checked(goss_engine_autocut_to_vtt(handle, autocut, buffer.baseAddress, buffer.count, &needed))
+        }
+        return String(decoding: bytes, as: UTF8.self)
+    }
+
     /// The media the reel needs resident over a half-open time range, which is
     /// what a host binds textures for. A range needing more than `capacity`
     /// fills it, so a short answer is not proof there was no more.
