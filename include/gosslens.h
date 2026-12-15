@@ -1628,6 +1628,23 @@ goss_status goss_project_from_otio(goss_engine *engine, const uint8_t *json, siz
  * full length, so a caller sizes its buffer by asking with a NULL out. */
 goss_status goss_project_to_otio(goss_engine *engine, uint32_t project, uint8_t *out, size_t capacity, size_t *out_len, uint32_t *out_losses);
 
+/* Any-thread. Adds a track: 0 for pictures, 1 for sound. */
+goss_status goss_project_add_track(goss_engine *engine, uint32_t project, uint32_t kind, const uint8_t *name, size_t name_len, uint32_t *out_track);
+
+/* Any-thread. Adds a clip at index, or at the end when index is the child
+ * count. The media name is what a host resolves to real bytes. */
+goss_status goss_project_add_clip(goss_engine *engine, uint32_t project, uint32_t track, uint32_t index, const uint8_t *name, size_t name_len, const uint8_t *media, size_t media_len, int64_t source_start, int64_t source_end, int64_t source_rate);
+
+/* Any-thread. Puts a transition before the clip at index, by registry id. An
+ * index with no clip before it is refused: a transition joins two shots. */
+goss_status goss_project_set_transition(goss_engine *engine, uint32_t project, uint32_t track, uint32_t index, uint32_t transition, int64_t in_value, int64_t out_value, int64_t rate);
+
+/* Any-thread. Removes one child of a track. */
+goss_status goss_project_remove_child(goss_engine *engine, uint32_t project, uint32_t track, uint32_t index);
+
+/* Any-thread. Moves one child of a track to another position in that track. */
+goss_status goss_project_move_child(goss_engine *engine, uint32_t project, uint32_t track, uint32_t from_index, uint32_t to_index);
+
 /* Any-thread. How many tracks the project holds. */
 goss_status goss_project_track_count(goss_engine *engine, uint32_t project, uint32_t *out_count);
 

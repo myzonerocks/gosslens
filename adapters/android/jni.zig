@@ -1560,6 +1560,65 @@ export fn Java_com_gosslens_Gosslens_nativeProjectToOtio(env: *JniEnv, cls: jobj
     return if (status == .ok) @intCast(needed) else -1;
 }
 
+export fn Java_com_gosslens_Gosslens_nativeProjectAddTrack(env: *JniEnv, cls: jobject, engine: i64, project: i32, kind: i32, name: jobject, name_len: i32) i32 {
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return -1;
+    const bytes = getDirectBufferAddress(env, name) orelse return -1;
+    var track: u32 = 0;
+    const status = abi.goss_project_add_track(e, @intCast(@max(project, 0)), @intCast(@max(kind, 0)), bytes, @intCast(@max(name_len, 0)), &track);
+    return if (status == .ok) @intCast(track) else -1;
+}
+
+export fn Java_com_gosslens_Gosslens_nativeProjectAddClip(env: *JniEnv, cls: jobject, engine: i64, project: i32, track: i32, index: i32, name: jobject, name_len: i32, media: jobject, media_len: i32, source_start: i64, source_end: i64, source_rate: i64) i32 {
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return @backingInt(abi.Status.invalid_argument);
+    const name_bytes = getDirectBufferAddress(env, name) orelse return @backingInt(abi.Status.invalid_argument);
+    const media_bytes = getDirectBufferAddress(env, media) orelse return @backingInt(abi.Status.invalid_argument);
+    return @backingInt(abi.goss_project_add_clip(
+        e,
+        @intCast(@max(project, 0)),
+        @intCast(@max(track, 0)),
+        @intCast(@max(index, 0)),
+        name_bytes,
+        @intCast(@max(name_len, 0)),
+        media_bytes,
+        @intCast(@max(media_len, 0)),
+        source_start,
+        source_end,
+        source_rate,
+    ));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeProjectSetTransition(env: *JniEnv, cls: jobject, engine: i64, project: i32, track: i32, index: i32, transition: i32, in_value: i64, out_value: i64, rate: i64) i32 {
+    _ = env;
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return @backingInt(abi.Status.invalid_argument);
+    return @backingInt(abi.goss_project_set_transition(
+        e,
+        @intCast(@max(project, 0)),
+        @intCast(@max(track, 0)),
+        @intCast(@max(index, 0)),
+        @intCast(@max(transition, 0)),
+        in_value,
+        out_value,
+        rate,
+    ));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeProjectRemoveChild(env: *JniEnv, cls: jobject, engine: i64, project: i32, track: i32, index: i32) i32 {
+    _ = env;
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return @backingInt(abi.Status.invalid_argument);
+    return @backingInt(abi.goss_project_remove_child(e, @intCast(@max(project, 0)), @intCast(@max(track, 0)), @intCast(@max(index, 0))));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeProjectMoveChild(env: *JniEnv, cls: jobject, engine: i64, project: i32, track: i32, from_index: i32, to_index: i32) i32 {
+    _ = env;
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return @backingInt(abi.Status.invalid_argument);
+    return @backingInt(abi.goss_project_move_child(e, @intCast(@max(project, 0)), @intCast(@max(track, 0)), @intCast(@max(from_index, 0)), @intCast(@max(to_index, 0))));
+}
+
 export fn Java_com_gosslens_Gosslens_nativeProjectTrackCount(env: *JniEnv, cls: jobject, engine: i64, project: i32) i32 {
     _ = env;
     _ = cls;

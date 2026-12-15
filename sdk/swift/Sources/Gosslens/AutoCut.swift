@@ -200,6 +200,42 @@ public extension GossEngine {
         return (String(decoding: bytes, as: UTF8.self), losses)
     }
 
+    /// A track of pictures or sound.
+    @discardableResult
+    func projectAddTrack(_ project: UInt32, kind: UInt32, name: String) throws -> UInt32 {
+        var track: UInt32 = 0
+        var bytes = Array(name.utf8)
+        try bytes.withUnsafeMutableBufferPointer { buffer in
+            try checked(goss_project_add_track(handle, project, kind, buffer.baseAddress, buffer.count, &track))
+        }
+        return track
+    }
+
+    /// A clip at a position, or at the end when index is the child count.
+    func projectAddClip(_ project: UInt32, track: UInt32, index: UInt32, name: String, media: String, sourceStart: Int64, sourceEnd: Int64, sourceRate: Int64) throws {
+        var nameBytes = Array(name.utf8)
+        var mediaBytes = Array(media.utf8)
+        try nameBytes.withUnsafeMutableBufferPointer { n in
+            try mediaBytes.withUnsafeMutableBufferPointer { m in
+                try checked(goss_project_add_clip(self.handle, project, track, index, n.baseAddress, n.count, m.baseAddress, m.count, sourceStart, sourceEnd, sourceRate))
+            }
+        }
+    }
+
+    /// A join before the clip at index, by the id the registry carries.
+    func projectSetTransition(_ project: UInt32, track: UInt32, index: UInt32, transition: UInt32, inValue: Int64, outValue: Int64, rate: Int64) throws {
+        try checked(goss_project_set_transition(handle, project, track, index, transition, inValue, outValue, rate))
+    }
+
+    /// The two edits a timeline drag is made of.
+    func projectRemoveChild(_ project: UInt32, track: UInt32, index: UInt32) throws {
+        try checked(goss_project_remove_child(handle, project, track, index))
+    }
+
+    func projectMoveChild(_ project: UInt32, track: UInt32, from: UInt32, to: UInt32) throws {
+        try checked(goss_project_move_child(handle, project, track, from, to))
+    }
+
     /// How many tracks the project holds.
     func projectTrackCount(_ project: UInt32) throws -> UInt32 {
         var count: UInt32 = 0

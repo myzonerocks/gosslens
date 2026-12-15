@@ -5,6 +5,10 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- A project can be edited: a track added, a clip placed at a position, a join set before a clip by
+  the name the registry carries, a child removed, a child moved. A join with no clip before it is
+  refused rather than written, because a transition joins two shots.
+
 - A project is a thing a caller holds. `goss_project_*` opens one empty, from the plan an automatic
   edit built, or from an interchange document, reads its tracks and children back, and writes it out
   again, with what the subset could not carry counted rather than dropped.

@@ -858,6 +858,11 @@ pub const abi_functions = [_][]const u8{
     "goss_status goss_project_from_autocut(goss_engine *engine, uint32_t autocut, const uint8_t *source_prefix, size_t prefix_len, uint32_t *out_project)",
     "goss_status goss_project_from_otio(goss_engine *engine, const uint8_t *json, size_t json_len, uint32_t *out_project, uint32_t *out_losses)",
     "goss_status goss_project_to_otio(goss_engine *engine, uint32_t project, uint8_t *out, size_t capacity, size_t *out_len, uint32_t *out_losses)",
+    "goss_status goss_project_add_track(goss_engine *engine, uint32_t project, uint32_t kind, const uint8_t *name, size_t name_len, uint32_t *out_track)",
+    "goss_status goss_project_add_clip(goss_engine *engine, uint32_t project, uint32_t track, uint32_t index, const uint8_t *name, size_t name_len, const uint8_t *media, size_t media_len, int64_t source_start, int64_t source_end, int64_t source_rate)",
+    "goss_status goss_project_set_transition(goss_engine *engine, uint32_t project, uint32_t track, uint32_t index, uint32_t transition, int64_t in_value, int64_t out_value, int64_t rate)",
+    "goss_status goss_project_remove_child(goss_engine *engine, uint32_t project, uint32_t track, uint32_t index)",
+    "goss_status goss_project_move_child(goss_engine *engine, uint32_t project, uint32_t track, uint32_t from_index, uint32_t to_index)",
     "goss_status goss_project_track_count(goss_engine *engine, uint32_t project, uint32_t *out_count)",
     "goss_status goss_project_track_at(goss_engine *engine, uint32_t project, uint32_t track, uint32_t *out_kind, uint32_t *out_children)",
     "goss_status goss_project_clip_at(goss_engine *engine, uint32_t project, uint32_t track, uint32_t index, goss_project_clip *out_clip)",
@@ -1402,12 +1407,51 @@ const Project = struct {
     timeline: edit.otio.Timeline = .{},
     cues: []edit.timed_text.Cue = &.{},
     losses: u32 = 0,
+    /// The editable tracks. `timeline` points into these, so a read and an
+    /// edit are the same project rather than two copies of one.
+    tracks: std.ArrayList(TrackState) = .empty,
+    views: std.ArrayList(edit.otio.Track) = .empty,
 
     fn destroy(p: *Project) void {
+        for (p.tracks.items) |*track| track.children.deinit(p.gpa);
+        p.tracks.deinit(p.gpa);
+        p.views.deinit(p.gpa);
         p.arena.deinit();
         const gpa = p.gpa;
         gpa.destroy(p);
     }
+
+    /// Takes a built timeline into the editable lists, so whatever built it
+    /// does not have to know how a project is held.
+    fn adopt(p: *Project, timeline: edit.otio.Timeline) !void {
+        p.timeline = timeline;
+        for (timeline.tracks) |track| {
+            var children: std.ArrayList(edit.otio.Child) = .empty;
+            try children.appendSlice(p.gpa, track.children);
+            try p.tracks.append(p.gpa, .{ .name = track.name, .kind = track.kind, .children = children });
+        }
+        try p.sync();
+    }
+
+    /// Points the timeline at the editable lists. Called after every change,
+    /// because a slice taken before one is a slice of what used to be there.
+    fn sync(p: *Project) !void {
+        p.views.clearRetainingCapacity();
+        for (p.tracks.items) |track| {
+            try p.views.append(p.gpa, .{
+                .name = track.name,
+                .kind = track.kind,
+                .children = track.children.items,
+            });
+        }
+        p.timeline.tracks = p.views.items;
+    }
+};
+
+const TrackState = struct {
+    name: []const u8,
+    kind: edit.otio.TrackKind,
+    children: std.ArrayList(edit.otio.Child) = .empty,
 };
 
 /// One clip of a project, as a caller reads it back. Frozen layout.
@@ -18500,9 +18544,12 @@ pub export fn goss_project_from_autocut(engine: ?*Engine, autocut: u32, source_p
         project.destroy();
         return .out_of_memory;
     };
-    project.timeline = built.timeline;
     project.cues = built.cues;
     project.losses = @intCast(built.diagnostics.len);
+    project.adopt(built.timeline) catch {
+        project.destroy();
+        return .out_of_memory;
+    };
     return placeProject(e, project, out);
 }
 
@@ -18522,8 +18569,11 @@ pub export fn goss_project_from_otio(engine: ?*Engine, json: ?[*]const u8, json_
             else => .invalid_argument,
         };
     };
-    project.timeline = read.timeline;
     project.losses = @intCast(read.diagnostics.len);
+    project.adopt(read.timeline) catch {
+        project.destroy();
+        return .out_of_memory;
+    };
     if (out_losses) |p| p.* = project.losses;
     return placeProject(e, project, out);
 }
@@ -18542,6 +18592,116 @@ pub export fn goss_project_to_otio(engine: ?*Engine, project: u32, out: ?[*]u8, 
         @memcpy(dst[0..n], json[0..n]);
         if (n < json.len) return .invalid_argument;
     }
+    return .ok;
+}
+
+/// Any-thread. Adds a track to a project: 0 for pictures, 1 for sound.
+pub export fn goss_project_add_track(engine: ?*Engine, project: u32, kind: u32, name: ?[*]const u8, name_len: usize, out_track: ?*u32) Status {
+    const e = engine orelse return .invalid_argument;
+    const held = projectAt(e, project) orelse return .invalid_argument;
+    const out = out_track orelse return .invalid_argument;
+    if (kind > 1 or name_len > 64) return .invalid_argument;
+    const text = if (name) |p| p[0..name_len] else "";
+    const owned = held.arena.allocator().dupe(u8, text) catch return .out_of_memory;
+    held.tracks.append(e.gpa, .{
+        .name = owned,
+        .kind = if (kind == 0) .video else .audio,
+    }) catch return .out_of_memory;
+    held.sync() catch return .out_of_memory;
+    out.* = @intCast(held.tracks.items.len - 1);
+    return .ok;
+}
+
+/// Any-thread. Adds a clip to a track at `index`, or at the end when `index`
+/// is the child count. The media name is what a host resolves to real bytes.
+pub export fn goss_project_add_clip(
+    engine: ?*Engine,
+    project: u32,
+    track: u32,
+    index: u32,
+    name: ?[*]const u8,
+    name_len: usize,
+    media_name: ?[*]const u8,
+    media_len: usize,
+    source_start: i64,
+    source_end: i64,
+    source_rate: i64,
+) Status {
+    const e = engine orelse return .invalid_argument;
+    const held = projectAt(e, project) orelse return .invalid_argument;
+    if (track >= held.tracks.items.len) return .invalid_argument;
+    if (name_len > 64 or media_len > 128 or source_rate <= 0) return .invalid_argument;
+    if (source_end < source_start) return .invalid_argument;
+
+    const arena = held.arena.allocator();
+    const clip_name = arena.dupe(u8, if (name) |p| p[0..name_len] else "") catch return .out_of_memory;
+    const clip_media = arena.dupe(u8, if (media_name) |p| p[0..media_len] else "") catch return .out_of_memory;
+    const range = edit.rational.Range.init(
+        edit.rational.Time.init(source_start, source_rate) catch return .invalid_argument,
+        edit.rational.Time.init(source_end, source_rate) catch return .invalid_argument,
+    ) catch return .invalid_argument;
+
+    const children = &held.tracks.items[track].children;
+    if (index > children.items.len) return .invalid_argument;
+    children.insert(e.gpa, index, .{ .clip = .{
+        .name = clip_name,
+        .source_range = range,
+        .media = .{ .target_url = clip_media },
+    } }) catch return .out_of_memory;
+    held.sync() catch return .out_of_memory;
+    return .ok;
+}
+
+/// Any-thread. Puts a transition before the clip at `index`, by the name the
+/// registry carries. An index with no clip after it is refused: a transition
+/// joins two shots and cannot hang off the end.
+pub export fn goss_project_set_transition(engine: ?*Engine, project: u32, track: u32, index: u32, transition: u32, in_value: i64, out_value: i64, rate: i64) Status {
+    const e = engine orelse return .invalid_argument;
+    const held = projectAt(e, project) orelse return .invalid_argument;
+    if (track >= held.tracks.items.len) return .invalid_argument;
+    const descriptor = edit.transition.at(transition) orelse return .not_found;
+    if (rate <= 0 or in_value < 0 or out_value < 0) return .invalid_argument;
+
+    const children = &held.tracks.items[track].children;
+    if (index == 0 or index > children.items.len) return .invalid_argument;
+    if (children.items[index - 1] != .clip) return .invalid_argument;
+
+    const arena = held.arena.allocator();
+    const name = std.fmt.allocPrint(arena, "transition.{d}", .{index}) catch return .out_of_memory;
+    children.insert(e.gpa, index, .{ .transition = .{
+        .name = name,
+        .transition_type = descriptor.otio_type,
+        .in_offset = edit.rational.Time.init(in_value, rate) catch return .invalid_argument,
+        .out_offset = edit.rational.Time.init(out_value, rate) catch return .invalid_argument,
+    } }) catch return .out_of_memory;
+    held.sync() catch return .out_of_memory;
+    return .ok;
+}
+
+/// Any-thread. Removes one child of a track.
+pub export fn goss_project_remove_child(engine: ?*Engine, project: u32, track: u32, index: u32) Status {
+    const e = engine orelse return .invalid_argument;
+    const held = projectAt(e, project) orelse return .invalid_argument;
+    if (track >= held.tracks.items.len) return .invalid_argument;
+    const children = &held.tracks.items[track].children;
+    if (index >= children.items.len) return .invalid_argument;
+    _ = children.orderedRemove(index);
+    held.sync() catch return .out_of_memory;
+    return .ok;
+}
+
+/// Any-thread. Moves one child of a track to another position in the same
+/// track, which is what dragging a clip along a timeline does.
+pub export fn goss_project_move_child(engine: ?*Engine, project: u32, track: u32, from_index: u32, to_index: u32) Status {
+    const e = engine orelse return .invalid_argument;
+    const held = projectAt(e, project) orelse return .invalid_argument;
+    if (track >= held.tracks.items.len) return .invalid_argument;
+    const children = &held.tracks.items[track].children;
+    if (from_index >= children.items.len or to_index >= children.items.len) return .invalid_argument;
+    if (from_index == to_index) return .ok;
+    const moved = children.orderedRemove(from_index);
+    children.insert(e.gpa, to_index, moved) catch return .out_of_memory;
+    held.sync() catch return .out_of_memory;
     return .ok;
 }
 
@@ -27164,4 +27324,50 @@ test "a project reads back the reel it was built from and writes it out again" {
     try t.expectEqual(@as(u32, 0), tracks);
     goss_project_close(engine, empty);
     try t.expectEqual(Status.invalid_argument, goss_project_track_count(engine, empty, &tracks));
+}
+
+test "a project is edited through its own operations" {
+    const engine = try createEngine(t.allocator, .{ .texture_pool_capacity = 0, .staging_pool_capacity = 0 });
+    defer destroyEngine(engine);
+
+    var project: u32 = 0;
+    try t.expectEqual(Status.ok, goss_project_open(engine, &project));
+    defer goss_project_close(engine, project);
+
+    var track: u32 = 99;
+    try t.expectEqual(Status.ok, goss_project_add_track(engine, project, 0, "V1", 2, &track));
+    try t.expectEqual(@as(u32, 0), track);
+
+    try t.expectEqual(Status.ok, goss_project_add_clip(engine, project, track, 0, "a", 1, "media0", 6, 0, 1_000_000, 1_000_000));
+    try t.expectEqual(Status.ok, goss_project_add_clip(engine, project, track, 1, "b", 1, "media1", 6, 0, 1_000_000, 1_000_000));
+
+    var kind: u32 = 0;
+    var children: u32 = 0;
+    try t.expectEqual(Status.ok, goss_project_track_at(engine, project, track, &kind, &children));
+    try t.expectEqual(@as(u32, 2), children);
+
+    // A join goes between the two, and an end with no clip before it is
+    // refused rather than written.
+    try t.expectEqual(Status.ok, goss_project_set_transition(engine, project, track, 1, edit.transition.byName("crossfade").?, 250_000, 250_000, 1_000_000));
+    try t.expectEqual(Status.invalid_argument, goss_project_set_transition(engine, project, track, 0, edit.transition.hard_cut, 0, 0, 1_000_000));
+    try t.expectEqual(Status.not_found, goss_project_set_transition(engine, project, track, 1, edit.transition.count(), 0, 0, 1_000_000));
+
+    var clip: ProjectClip = .{};
+    try t.expectEqual(Status.ok, goss_project_clip_at(engine, project, track, 1, &clip));
+    try t.expectEqual(@as(u32, 2), clip.kind);
+
+    // Moving the second clip to the front reorders what a reader sees.
+    try t.expectEqual(Status.ok, goss_project_move_child(engine, project, track, 2, 0));
+    try t.expectEqual(Status.ok, goss_project_clip_at(engine, project, track, 0, &clip));
+    try t.expectEqualStrings("b", clip.name[0..clip.name_len]);
+
+    try t.expectEqual(Status.ok, goss_project_remove_child(engine, project, track, 0));
+    try t.expectEqual(Status.ok, goss_project_track_at(engine, project, track, &kind, &children));
+    try t.expectEqual(@as(u32, 2), children);
+
+    // And the edited project still writes a document a reader takes back.
+    var needed: usize = 0;
+    var losses: u32 = 0;
+    try t.expectEqual(Status.ok, goss_project_to_otio(engine, project, null, 0, &needed, &losses));
+    try t.expect(needed > 0);
 }

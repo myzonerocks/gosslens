@@ -2931,6 +2931,62 @@ export class GossEngine {
     return held;
   }
 
+  /// A track of pictures or sound.
+  projectAddTrack(project: number, kind: number, name: string): number | null {
+    const bytes = new TextEncoder().encode(name);
+    const ptr = this.mod.ccall("goss_alloc", "number", ["number"], [bytes.length || 4]) as number;
+    const outPtr = this.mod.ccall("goss_alloc", "number", ["number"], [4]) as number;
+    this.mod.HEAPU8.set(bytes, ptr);
+    const status = this.mod.ccall(
+      "goss_project_add_track",
+      "number",
+      ["number", "number", "number", "number", "number", "number"],
+      [this.handle, project, kind, ptr, bytes.length, outPtr],
+    );
+    const track = status === 0 ? new DataView(this.mod.HEAPU8.buffer, outPtr, 4).getUint32(0, true) : -1;
+    this.mod.ccall("goss_free", null, ["number", "number"], [ptr, bytes.length || 4]);
+    this.mod.ccall("goss_free", null, ["number", "number"], [outPtr, 4]);
+    return track < 0 ? null : track;
+  }
+
+  /// A clip at a position, or at the end when index is the child count.
+  projectAddClip(project: number, track: number, index: number, name: string, media: string, sourceStart: bigint, sourceEnd: bigint, sourceRate: bigint): boolean {
+    const nameBytes = new TextEncoder().encode(name);
+    const mediaBytes = new TextEncoder().encode(media);
+    const namePtr = this.mod.ccall("goss_alloc", "number", ["number"], [nameBytes.length || 4]) as number;
+    const mediaPtr = this.mod.ccall("goss_alloc", "number", ["number"], [mediaBytes.length || 4]) as number;
+    this.mod.HEAPU8.set(nameBytes, namePtr);
+    this.mod.HEAPU8.set(mediaBytes, mediaPtr);
+    const status = this.mod.ccall(
+      "goss_project_add_clip",
+      "number",
+      ["number", "number", "number", "number", "number", "number", "number", "number", "bigint", "bigint", "bigint"],
+      [this.handle, project, track, index, namePtr, nameBytes.length, mediaPtr, mediaBytes.length, sourceStart, sourceEnd, sourceRate],
+    );
+    this.mod.ccall("goss_free", null, ["number", "number"], [namePtr, nameBytes.length || 4]);
+    this.mod.ccall("goss_free", null, ["number", "number"], [mediaPtr, mediaBytes.length || 4]);
+    return status === 0;
+  }
+
+  /// A join before the clip at index, by the id the registry carries.
+  projectSetTransition(project: number, track: number, index: number, transition: number, inValue: bigint, outValue: bigint, rate: bigint): boolean {
+    return this.mod.ccall(
+      "goss_project_set_transition",
+      "number",
+      ["number", "number", "number", "number", "number", "bigint", "bigint", "bigint"],
+      [this.handle, project, track, index, transition, inValue, outValue, rate],
+    ) === 0;
+  }
+
+  /// The two edits a timeline drag is made of.
+  projectRemoveChild(project: number, track: number, index: number): boolean {
+    return this.mod.ccall("goss_project_remove_child", "number", ["number", "number", "number", "number"], [this.handle, project, track, index]) === 0;
+  }
+
+  projectMoveChild(project: number, track: number, from: number, to: number): boolean {
+    return this.mod.ccall("goss_project_move_child", "number", ["number", "number", "number", "number", "number"], [this.handle, project, track, from, to]) === 0;
+  }
+
   /// How many tracks the project holds.
   projectTrackCount(project: number): number {
     const outPtr = this.mod.ccall("goss_alloc", "number", ["number"], [4]) as number;

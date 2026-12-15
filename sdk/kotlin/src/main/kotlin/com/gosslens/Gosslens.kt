@@ -1217,6 +1217,54 @@ object Gosslens {
         capacity: Int,
     ): Int
 
+    internal external fun nativeProjectAddTrack(
+        engine: Long,
+        project: Int,
+        kind: Int,
+        name: ByteBuffer,
+        nameLen: Int,
+    ): Int
+
+    internal external fun nativeProjectAddClip(
+        engine: Long,
+        project: Int,
+        track: Int,
+        index: Int,
+        name: ByteBuffer,
+        nameLen: Int,
+        media: ByteBuffer,
+        mediaLen: Int,
+        sourceStart: Long,
+        sourceEnd: Long,
+        sourceRate: Long,
+    ): Int
+
+    internal external fun nativeProjectSetTransition(
+        engine: Long,
+        project: Int,
+        track: Int,
+        index: Int,
+        transition: Int,
+        inValue: Long,
+        outValue: Long,
+        rate: Long,
+    ): Int
+
+    internal external fun nativeProjectRemoveChild(
+        engine: Long,
+        project: Int,
+        track: Int,
+        index: Int,
+    ): Int
+
+    internal external fun nativeProjectMoveChild(
+        engine: Long,
+        project: Int,
+        track: Int,
+        fromIndex: Int,
+        toIndex: Int,
+    ): Int
+
     internal external fun nativeProjectTrackCount(
         engine: Long,
         project: Int,
@@ -3704,6 +3752,67 @@ class GossEngine private constructor(
         out.get(bytes)
         return String(bytes, Charsets.UTF_8)
     }
+
+    /** A track of pictures or sound. */
+    fun projectAddTrack(
+        project: Int,
+        kind: Int,
+        name: String,
+    ): Int? {
+        val bytes = name.toByteArray(Charsets.UTF_8)
+        val buffer = ByteBuffer.allocateDirect(maxOf(bytes.size, 1)).order(ByteOrder.nativeOrder())
+        buffer.put(bytes).rewind()
+        val track = Gosslens.nativeProjectAddTrack(handle, project, kind, buffer, bytes.size)
+        return if (track < 0) null else track
+    }
+
+    /** A clip at a position, or at the end when index is the child count. */
+    fun projectAddClip(
+        project: Int,
+        track: Int,
+        index: Int,
+        name: String,
+        media: String,
+        sourceStart: Long,
+        sourceEnd: Long,
+        sourceRate: Long,
+    ): Boolean {
+        val nameBytes = name.toByteArray(Charsets.UTF_8)
+        val mediaBytes = media.toByteArray(Charsets.UTF_8)
+        val nameBuffer = ByteBuffer.allocateDirect(maxOf(nameBytes.size, 1)).order(ByteOrder.nativeOrder())
+        val mediaBuffer = ByteBuffer.allocateDirect(maxOf(mediaBytes.size, 1)).order(ByteOrder.nativeOrder())
+        nameBuffer.put(nameBytes).rewind()
+        mediaBuffer.put(mediaBytes).rewind()
+        return Gosslens.nativeProjectAddClip(
+            handle, project, track, index, nameBuffer, nameBytes.size, mediaBuffer, mediaBytes.size,
+            sourceStart, sourceEnd, sourceRate,
+        ) == 0
+    }
+
+    /** A join before the clip at index, by the id the registry carries. */
+    fun projectSetTransition(
+        project: Int,
+        track: Int,
+        index: Int,
+        transition: Int,
+        inValue: Long,
+        outValue: Long,
+        rate: Long,
+    ): Boolean = Gosslens.nativeProjectSetTransition(handle, project, track, index, transition, inValue, outValue, rate) == 0
+
+    /** The two edits a timeline drag is made of. */
+    fun projectRemoveChild(
+        project: Int,
+        track: Int,
+        index: Int,
+    ): Boolean = Gosslens.nativeProjectRemoveChild(handle, project, track, index) == 0
+
+    fun projectMoveChild(
+        project: Int,
+        track: Int,
+        fromIndex: Int,
+        toIndex: Int,
+    ): Boolean = Gosslens.nativeProjectMoveChild(handle, project, track, fromIndex, toIndex) == 0
 
     /** How many tracks the project holds. */
     fun projectTrackCount(project: Int): Int = maxOf(Gosslens.nativeProjectTrackCount(handle, project), 0)

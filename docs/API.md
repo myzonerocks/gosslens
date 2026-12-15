@@ -580,6 +580,10 @@ switches between them with no further measurement. The template format is
 | `goss_project_from_autocut` | `projectFromAutoCut(handle, prefix)`, the plan an automatic edit built, as a project a person can open and move | all SDKs |
 | `goss_project_from_otio` | `projectFromOtio(json)`, a project read from an interchange document, with what the subset could not carry counted | all SDKs |
 | `goss_project_to_otio` | `projectToOtio(project)`, the project as an interchange document | all SDKs |
+| `goss_project_add_track` | `projectAddTrack(project, kind, name)`, a track of pictures or sound | all SDKs |
+| `goss_project_add_clip` | `projectAddClip(project, track, index, name, media, start, end, rate)`, a clip at a position, or at the end | all SDKs |
+| `goss_project_set_transition` | `projectSetTransition(project, track, index, transition, inValue, outValue, rate)`, a join before a clip, by the name the registry carries | all SDKs |
+| `goss_project_remove_child` / `goss_project_move_child` | `projectRemoveChild(...)` / `projectMoveChild(...)`, the two edits a timeline drag is made of | all SDKs |
 | `goss_project_track_count` / `goss_project_track_at` | `projectTrackCount(project)` / `projectTrackAt(project, track)`, the tracks and what each carries | all SDKs |
 | `goss_project_clip_at` | `projectClipAt(project, track, index)`, one clip, gap or transition of a track | all SDKs |
 | `goss_engine_autocut_audio_open` / `goss_engine_autocut_audio_close` | `openAudioBed(handle, sampleRate, channels)` / `closeAudioBed(bed)`, a reel's audio being assembled | all SDKs |
