@@ -12,6 +12,7 @@ pub const color_reference = @import("color_reference.zig");
 pub const loudness = @import("loudness.zig");
 pub const audio_graph = @import("audio_graph.zig");
 pub const color_transform = @import("color_transform.zig");
+pub const mp4 = @import("mp4.zig");
 
 pub const VideoCodec = types.VideoCodec;
 pub const AudioCodec = types.AudioCodec;

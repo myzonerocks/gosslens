@@ -155,6 +155,56 @@ public extension GossEngine {
         return digest
     }
 
+    /// A file being written. Closing without finishing cancels the export and
+    /// leaves no partial file behind.
+    func openMuxer() throws -> UInt32 {
+        var muxer: UInt32 = 0
+        try checked(goss_muxer_open(handle, &muxer))
+        return muxer
+    }
+
+    func closeMuxer(_ muxer: UInt32) {
+        goss_muxer_close(handle, muxer)
+    }
+
+    /// Declares a track and the decoder configuration its samples need.
+    @discardableResult
+    func muxerAddTrack(_ muxer: UInt32, kind: UInt32, timescale: UInt32, codec: String, configKind: String, config: [UInt8], width: UInt32 = 0, height: UInt32 = 0, channels: UInt32 = 0, sampleRate: UInt32 = 0) throws -> UInt32 {
+        var track: UInt32 = 0
+        var codecBytes = Array(codec.utf8)
+        var kindBytes = Array(configKind.utf8)
+        guard codecBytes.count == 4, kindBytes.count == 4 else { throw GossStatus.invalidArgument }
+        var configBytes = config
+        try codecBytes.withUnsafeMutableBufferPointer { c in
+            try kindBytes.withUnsafeMutableBufferPointer { k in
+                try configBytes.withUnsafeMutableBufferPointer { cfg in
+                    try checked(goss_muxer_add_track(handle, muxer, kind, timescale, c.baseAddress, k.baseAddress, cfg.baseAddress, cfg.count, width, height, channels, sampleRate, &track))
+                }
+            }
+        }
+        return track
+    }
+
+    /// One encoded sample. The bytes are copied, so an encoder may reuse its
+    /// buffer at once.
+    func muxerAddSample(_ muxer: UInt32, track: UInt32, bytes: [UInt8], duration: UInt32, sync: Bool) throws {
+        var held = bytes
+        try held.withUnsafeMutableBufferPointer { b in
+            try checked(goss_muxer_add_sample(handle, muxer, track, b.baseAddress, b.count, duration, sync ? 1 : 0))
+        }
+    }
+
+    /// The finished container bytes, from the samples fed so far.
+    func muxerFinish(_ muxer: UInt32) throws -> [UInt8] {
+        var needed = 0
+        try checked(goss_muxer_finish(handle, muxer, nil, 0, &needed))
+        var bytes = [UInt8](repeating: 0, count: needed)
+        try bytes.withUnsafeMutableBufferPointer { buffer in
+            try checked(goss_muxer_finish(handle, muxer, buffer.baseAddress, buffer.count, &needed))
+        }
+        return bytes
+    }
+
     /// How many frames and samples an export of this reel covers at an exact
     /// cadence. A rate is a numerator over a denominator, never a decimal.
     func autoCutExportWalk(_ autocut: UInt32, rateNumerator: Int64, rateDenominator: Int64, sampleRate: Int64) throws -> goss_export_walk {

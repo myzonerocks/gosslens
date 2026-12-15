@@ -1594,6 +1594,33 @@ enum {
     GOSS_BLEND_EXCLUSION = 11
 };
 
+/* GOSS_MUX_TRACK_* : which kind of track a muxer is told about. */
+enum {
+    GOSS_MUX_TRACK_VIDEO = 0,
+    GOSS_MUX_TRACK_AUDIO = 1
+};
+
+/* Any-thread. Opens a muxer, which holds the samples fed to it until the file
+ * is finished or the muxer is closed. */
+goss_status goss_muxer_open(goss_engine *engine, uint32_t *out_muxer);
+
+/* Any-thread. Closes a muxer and frees what it held. Closing without finishing
+ * cancels an export: no file, and no partial file. */
+void goss_muxer_close(goss_engine *engine, uint32_t muxer);
+
+/* Any-thread. Declares a track. codec and config_kind are four-character codes
+ * ("avc1", "avcC", "Opus", "dOps"), and config is the decoder configuration
+ * written into the sample entry verbatim. */
+goss_status goss_muxer_add_track(goss_engine *engine, uint32_t muxer, uint32_t kind, uint32_t timescale, const uint8_t *codec, const uint8_t *config_kind, const uint8_t *config, size_t config_len, uint32_t width, uint32_t height, uint32_t channels, uint32_t sample_rate, uint32_t *out_track);
+
+/* Any-thread. Adds one encoded sample. The bytes are copied, so an encoder may
+ * reuse its buffer at once. duration is in the track's own timescale. */
+goss_status goss_muxer_add_sample(goss_engine *engine, uint32_t muxer, uint32_t track, const uint8_t *bytes, size_t len, uint32_t duration, uint32_t sync);
+
+/* Any-thread. Writes the file. Always reports the full length, so a caller
+ * sizes its buffer by asking with a NULL out first. */
+goss_status goss_muxer_finish(goss_engine *engine, uint32_t muxer, uint8_t *out, size_t capacity, size_t *out_len);
+
 /* What an export covers: how many frames at the asked cadence, how many audio
  * samples beside them, and the reel's own length as a value over a rate. */
 typedef struct goss_export_walk {

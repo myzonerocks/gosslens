@@ -5,6 +5,11 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- An export lands as a file. The ISO base media container is written from encoded samples through
+  a muxer a host feeds incrementally: tracks keep their own clocks, every sample offset points at
+  its own bytes, a variable frame rate writes runs rather than a row per sample, and closing a
+  muxer without finishing cancels the export and leaves no partial file.
+
 - A score becomes a verdict in one place. `goss_reading_decide` compares a reading to a threshold
   only where a measurement backs it and abstains otherwise, and a presence built from raw readings
   now reports no verdict however many readings agreed.

@@ -2822,6 +2822,87 @@ export class GossEngine {
     return digest;
   }
 
+  /// A file being written. Closing without finishing cancels the export and
+  /// leaves no partial file behind.
+  openMuxer(): number | null {
+    const outPtr = this.mod.ccall("goss_alloc", "number", ["number"], [4]) as number;
+    const status = this.mod.ccall("goss_muxer_open", "number", ["number", "number"], [this.handle, outPtr]);
+    const muxer = status === 0 ? new DataView(this.mod.HEAPU8.buffer, outPtr, 4).getUint32(0, true) : 0;
+    this.mod.ccall("goss_free", null, ["number", "number"], [outPtr, 4]);
+    return muxer === 0 ? null : muxer;
+  }
+
+  closeMuxer(muxer: number): void {
+    this.mod.ccall("goss_muxer_close", null, ["number", "number"], [this.handle, muxer]);
+  }
+
+  /// Declares a track and the decoder configuration its samples need. The
+  /// codec and configKind are four-character codes.
+  muxerAddTrack(
+    muxer: number,
+    kind: number,
+    timescale: number,
+    codec: string,
+    configKind: string,
+    config: Uint8Array,
+    width = 0,
+    height = 0,
+    channels = 0,
+    sampleRate = 0,
+  ): number | null {
+    if (codec.length !== 4 || configKind.length !== 4) return null;
+    const codecPtr = this.mod.ccall("goss_alloc", "number", ["number"], [4]) as number;
+    const kindPtr = this.mod.ccall("goss_alloc", "number", ["number"], [4]) as number;
+    const configPtr = this.mod.ccall("goss_alloc", "number", ["number"], [Math.max(config.length, 1)]) as number;
+    const outPtr = this.mod.ccall("goss_alloc", "number", ["number"], [4]) as number;
+    this.mod.HEAPU8.set(new TextEncoder().encode(codec), codecPtr);
+    this.mod.HEAPU8.set(new TextEncoder().encode(configKind), kindPtr);
+    if (config.length > 0) this.mod.HEAPU8.set(config, configPtr);
+    const status = this.mod.ccall(
+      "goss_muxer_add_track",
+      "number",
+      ["number", "number", "number", "number", "number", "number", "number", "number", "number", "number", "number", "number", "number"],
+      [this.handle, muxer, kind, timescale, codecPtr, kindPtr, configPtr, config.length, width, height, channels, sampleRate, outPtr],
+    );
+    const track = status === 0 ? new DataView(this.mod.HEAPU8.buffer, outPtr, 4).getUint32(0, true) : -1;
+    this.mod.ccall("goss_free", null, ["number", "number"], [codecPtr, 4]);
+    this.mod.ccall("goss_free", null, ["number", "number"], [kindPtr, 4]);
+    this.mod.ccall("goss_free", null, ["number", "number"], [configPtr, Math.max(config.length, 1)]);
+    this.mod.ccall("goss_free", null, ["number", "number"], [outPtr, 4]);
+    return track < 0 ? null : track;
+  }
+
+  /// One encoded sample, copied so an encoder may reuse its buffer at once.
+  muxerAddSample(muxer: number, track: number, bytes: Uint8Array, duration: number, sync: boolean): boolean {
+    if (bytes.length === 0) return false;
+    const ptr = this.mod.ccall("goss_alloc", "number", ["number"], [bytes.length]) as number;
+    this.mod.HEAPU8.set(bytes, ptr);
+    const status = this.mod.ccall(
+      "goss_muxer_add_sample",
+      "number",
+      ["number", "number", "number", "number", "number", "number", "number"],
+      [this.handle, muxer, track, ptr, bytes.length, duration, sync ? 1 : 0],
+    );
+    this.mod.ccall("goss_free", null, ["number", "number"], [ptr, bytes.length]);
+    return status === 0;
+  }
+
+  /// The finished container bytes, from the samples fed so far.
+  muxerFinish(muxer: number): Uint8Array | null {
+    const lenPtr = this.mod.ccall("goss_alloc", "number", ["number"], [4]) as number;
+    this.mod.ccall("goss_muxer_finish", "number", ["number", "number", "number", "number", "number"], [this.handle, muxer, 0, 0, lenPtr]);
+    const needed = new DataView(this.mod.HEAPU8.buffer, lenPtr, 4).getUint32(0, true);
+    let out: Uint8Array | null = null;
+    if (needed > 0) {
+      const outPtr = this.mod.ccall("goss_alloc", "number", ["number"], [needed]) as number;
+      const status = this.mod.ccall("goss_muxer_finish", "number", ["number", "number", "number", "number", "number"], [this.handle, muxer, outPtr, needed, lenPtr]);
+      if (status === 0) out = new Uint8Array(this.mod.HEAPU8.subarray(outPtr, outPtr + needed));
+      this.mod.ccall("goss_free", null, ["number", "number"], [outPtr, needed]);
+    }
+    this.mod.ccall("goss_free", null, ["number", "number"], [lenPtr, 4]);
+    return out;
+  }
+
   /// How many frames and samples an export of this reel covers at an exact
   /// cadence. A rate is a numerator over a denominator, never a decimal.
   autoCutExportWalk(autocut: number, rateNumerator: bigint, rateDenominator: bigint, sampleRate: bigint): GossExportWalk | null {

@@ -1190,6 +1190,45 @@ object Gosslens {
         frameBuffer: ByteBuffer,
     ): Int
 
+    internal external fun nativeMuxerOpen(engine: Long): Int
+
+    internal external fun nativeMuxerClose(
+        engine: Long,
+        muxer: Int,
+    )
+
+    internal external fun nativeMuxerAddTrack(
+        engine: Long,
+        muxer: Int,
+        kind: Int,
+        timescale: Int,
+        codec: ByteBuffer,
+        configKind: ByteBuffer,
+        config: ByteBuffer?,
+        configLen: Int,
+        width: Int,
+        height: Int,
+        channels: Int,
+        sampleRate: Int,
+    ): Int
+
+    internal external fun nativeMuxerAddSample(
+        engine: Long,
+        muxer: Int,
+        track: Int,
+        bytes: ByteBuffer,
+        len: Int,
+        duration: Int,
+        sync: Int,
+    ): Int
+
+    internal external fun nativeMuxerFinish(
+        engine: Long,
+        muxer: Int,
+        out: ByteBuffer?,
+        capacity: Int,
+    ): Int
+
     internal external fun nativeAutoCutExportWalk(
         engine: Long,
         autocut: Int,
@@ -3533,6 +3572,70 @@ class GossEngine private constructor(
      * so two spellings of one template answer alike. Zero when there is
      * none. */
     fun templateDigest(index: Int): Long = Gosslens.nativeTemplateDigest(handle, index)
+
+    /** A file being written. Closing without finishing cancels the export and
+     * leaves no partial file behind. */
+    fun openMuxer(): Int? {
+        val muxer = Gosslens.nativeMuxerOpen(handle)
+        return if (muxer <= 0) null else muxer
+    }
+
+    fun closeMuxer(muxer: Int) = Gosslens.nativeMuxerClose(handle, muxer)
+
+    /** Declares a track and the decoder configuration its samples need. The
+     * codec and config kind are four-character codes. */
+    fun muxerAddTrack(
+        muxer: Int,
+        kind: Int,
+        timescale: Int,
+        codec: String,
+        configKind: String,
+        config: ByteArray,
+        width: Int = 0,
+        height: Int = 0,
+        channels: Int = 0,
+        sampleRate: Int = 0,
+    ): Int? {
+        if (codec.length != 4 || configKind.length != 4) return null
+        val codecBuffer = ByteBuffer.allocateDirect(4).order(ByteOrder.nativeOrder())
+        val kindBuffer = ByteBuffer.allocateDirect(4).order(ByteOrder.nativeOrder())
+        val configBuffer = ByteBuffer.allocateDirect(maxOf(config.size, 1)).order(ByteOrder.nativeOrder())
+        codecBuffer.put(codec.toByteArray(Charsets.US_ASCII)).rewind()
+        kindBuffer.put(configKind.toByteArray(Charsets.US_ASCII)).rewind()
+        if (config.isNotEmpty()) configBuffer.put(config).rewind()
+        val track = Gosslens.nativeMuxerAddTrack(
+            handle, muxer, kind, timescale, codecBuffer, kindBuffer, configBuffer, config.size,
+            width, height, channels, sampleRate,
+        )
+        return if (track < 0) null else track
+    }
+
+    /** One encoded sample, copied so an encoder may reuse its buffer at
+     * once. */
+    fun muxerAddSample(
+        muxer: Int,
+        track: Int,
+        bytes: ByteArray,
+        duration: Int,
+        sync: Boolean,
+    ): Boolean {
+        if (bytes.isEmpty()) return false
+        val buffer = ByteBuffer.allocateDirect(bytes.size).order(ByteOrder.nativeOrder())
+        buffer.put(bytes).rewind()
+        return Gosslens.nativeMuxerAddSample(handle, muxer, track, buffer, bytes.size, duration, if (sync) 1 else 0) == 0
+    }
+
+    /** The finished container bytes, from the samples fed so far. */
+    fun muxerFinish(muxer: Int): ByteArray? {
+        val needed = Gosslens.nativeMuxerFinish(handle, muxer, null, 0)
+        if (needed <= 0) return null
+        val out = ByteBuffer.allocateDirect(needed).order(ByteOrder.nativeOrder())
+        if (Gosslens.nativeMuxerFinish(handle, muxer, out, needed) < 0) return null
+        val bytes = ByteArray(needed)
+        out.rewind()
+        out.get(bytes)
+        return bytes
+    }
 
     /** How many frames and samples an export of this reel covers at an exact
      * cadence. A rate is a numerator over a denominator, never a decimal. */

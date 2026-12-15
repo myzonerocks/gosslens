@@ -1,8 +1,7 @@
-//! Which media stays open. A reel references more media than any machine
-//! holds decoders for, so the scheduler answers, for a time and a budget,
-//! what to open now, what to keep and what to let go. Decisions come from the
-//! timeline rather than from playback history, so a seek is not a special
-//! case.
+//! Which media stays open. A reel references more media than a machine holds
+//! decoders for, so this answers what to open, keep and let go for a time and
+//! a budget. Decisions come from the timeline, not from playback history, so a
+//! seek is not a special case.
 
 const std = @import("std");
 const plan_mod = @import("plan.zig");
@@ -73,11 +72,9 @@ pub const Scheduler = struct {
         return item;
     }
 
-    /// Plans the step for rendering at `when`, reading ahead by `prefetch`.
-    /// The lists are allocated from `gpa` and owned by the caller.
-    ///
-    /// Media already open is never reopened: that is what makes a seek cheap
-    /// when it lands inside what is already resident.
+    /// Plans the step for rendering at `when`, reading ahead by `prefetch`;
+    /// the lists are the caller's. Media already open is never reopened, which
+    /// is what makes a seek cheap inside what is already resident.
     pub fn advance(
         self: *Scheduler,
         gpa: std.mem.Allocator,

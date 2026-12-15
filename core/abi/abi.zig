@@ -852,6 +852,11 @@ pub const abi_functions = [_][]const u8{
     "uint32_t goss_edit_transition_lens_drawable(uint32_t id)",
     "goss_status goss_engine_autocut_live_sources(goss_engine *engine, uint32_t autocut, int64_t from_value, int64_t to_value, int64_t time_rate, uint32_t *out_items, uint32_t capacity, uint32_t *out_count)",
     "goss_status goss_engine_autocut_export_walk(goss_engine *engine, uint32_t autocut, int64_t rate_numerator, int64_t rate_denominator, int64_t sample_rate, goss_export_walk *out_walk)",
+    "goss_status goss_muxer_open(goss_engine *engine, uint32_t *out_muxer)",
+    "void goss_muxer_close(goss_engine *engine, uint32_t muxer)",
+    "goss_status goss_muxer_add_track(goss_engine *engine, uint32_t muxer, uint32_t kind, uint32_t timescale, const uint8_t *codec, const uint8_t *config_kind, const uint8_t *config, size_t config_len, uint32_t width, uint32_t height, uint32_t channels, uint32_t sample_rate, uint32_t *out_track)",
+    "goss_status goss_muxer_add_sample(goss_engine *engine, uint32_t muxer, uint32_t track, const uint8_t *bytes, size_t len, uint32_t duration, uint32_t sync)",
+    "goss_status goss_muxer_finish(goss_engine *engine, uint32_t muxer, uint8_t *out, size_t capacity, size_t *out_len)",
     "goss_status goss_engine_autocut_to_lens(goss_engine *engine, uint32_t autocut, const uint8_t *source_prefix, size_t prefix_len, uint32_t first_cut, uint8_t *out, size_t capacity, size_t *out_len, uint32_t *out_cuts)",
     "goss_status goss_session_assurance_begin(goss_session *session, const goss_assurance_config *config)",
     "goss_status goss_session_assurance_attach_model(goss_session *session, uint32_t kind, const uint8_t *model_bytes, size_t model_len, const goss_assurance_model *binding)",
@@ -1316,6 +1321,9 @@ pub const Engine = struct {
     /// Open automatic-edit sessions, by handle. A closed slot is emptied rather
     /// than removed, so a handle never comes to name a different edit later.
     autocuts: std.ArrayList(?*AutoCut) = .empty,
+    /// Open muxers, by handle. A closed slot is emptied rather than removed,
+    /// so a handle never comes to name a different file later.
+    muxers: std.ArrayList(?*Mux) = .empty,
     /// Edit templates: the built-ins, then whatever a host registered. Filled
     /// on first use so an engine that never cuts never parses them.
     edit_templates: std.ArrayList(edit.template.Template) = .empty,
@@ -1366,6 +1374,29 @@ const ShotRead = struct {
     face_present: u32 = 0,
     embedding: [edit.plan.embedding_len]f32 = @splat(0),
     embedding_len: u32 = 0,
+};
+
+/// One file being written. Samples are copied in as they arrive, so a host
+/// may free its encoder's buffers at once and an export survives a frame the
+/// encoder reused.
+const Mux = struct {
+    gpa: std.mem.Allocator,
+    specs: std.ArrayList(media.mp4.TrackSpec) = .empty,
+    samples: std.ArrayList(std.ArrayList(media.mp4.Sample)) = .empty,
+
+    fn destroy(m: *Mux) void {
+        for (m.specs.items) |spec| {
+            if (spec.config.len > 0) m.gpa.free(@constCast(spec.config));
+        }
+        for (m.samples.items) |*track| {
+            for (track.items) |sample| m.gpa.free(@constCast(sample.bytes));
+            track.deinit(m.gpa);
+        }
+        m.samples.deinit(m.gpa);
+        m.specs.deinit(m.gpa);
+        const gpa = m.gpa;
+        gpa.destroy(m);
+    }
 };
 
 const AutoCut = struct {
@@ -2978,6 +3009,10 @@ pub fn destroyEngine(engine: *Engine) void {
         if (maybe) |ac| ac.destroy();
     }
     engine.autocuts.deinit(engine.gpa);
+    for (engine.muxers.items) |maybe| {
+        if (maybe) |mux| mux.destroy();
+    }
+    engine.muxers.deinit(engine.gpa);
     engine.edit_templates.deinit(engine.gpa);
     engine.template_digests.deinit(engine.gpa);
     // Every pooled target goes while bgfx is still up: destroying a frame buffer
@@ -18319,6 +18354,133 @@ pub export fn goss_engine_autocut_frame_at(engine: ?*Engine, autocut: u32, time_
     return .ok;
 }
 
+fn muxAt(e: *Engine, handle: u32) ?*Mux {
+    if (handle == 0 or handle > e.muxers.items.len) return null;
+    return e.muxers.items[handle - 1];
+}
+
+/// Any-thread. Opens a muxer, which holds the samples a host feeds it until
+/// the file is finished or the muxer is closed.
+pub export fn goss_muxer_open(engine: ?*Engine, out_muxer: ?*u32) Status {
+    const e = engine orelse return .invalid_argument;
+    const out = out_muxer orelse return .invalid_argument;
+    const mux = e.gpa.create(Mux) catch return .out_of_memory;
+    mux.* = .{ .gpa = e.gpa };
+    for (e.muxers.items, 0..) |slot, index| {
+        if (slot == null) {
+            e.muxers.items[index] = mux;
+            out.* = @intCast(index + 1);
+            return .ok;
+        }
+    }
+    e.muxers.append(e.gpa, mux) catch {
+        mux.destroy();
+        return .out_of_memory;
+    };
+    out.* = @intCast(e.muxers.items.len);
+    return .ok;
+}
+
+/// Any-thread. Closes a muxer and frees everything it held. Closing without
+/// finishing is how an export is cancelled: no file, no partial file.
+pub export fn goss_muxer_close(engine: ?*Engine, muxer: u32) void {
+    const e = engine orelse return;
+    if (muxer == 0 or muxer > e.muxers.items.len) return;
+    if (e.muxers.items[muxer - 1]) |mux| mux.destroy();
+    e.muxers.items[muxer - 1] = null;
+}
+
+/// Any-thread. Declares a track. `codec` and `config_kind` are the
+/// four-character codes the container carries, and `config` is the decoder
+/// configuration written into the sample entry verbatim.
+pub export fn goss_muxer_add_track(
+    engine: ?*Engine,
+    muxer: u32,
+    kind: u32,
+    timescale: u32,
+    codec: ?[*]const u8,
+    config_kind: ?[*]const u8,
+    config: ?[*]const u8,
+    config_len: usize,
+    width: u32,
+    height: u32,
+    channels: u32,
+    sample_rate: u32,
+    out_track: ?*u32,
+) Status {
+    const e = engine orelse return .invalid_argument;
+    const mux = muxAt(e, muxer) orelse return .invalid_argument;
+    const codec_code = codec orelse return .invalid_argument;
+    const config_code = config_kind orelse return .invalid_argument;
+    const out = out_track orelse return .invalid_argument;
+    if (kind > 1 or timescale == 0) return .invalid_argument;
+
+    var spec: media.mp4.TrackSpec = .{
+        .kind = if (kind == 0) .video else .audio,
+        .timescale = timescale,
+        .codec = codec_code[0..4].*,
+        .config_kind = config_code[0..4].*,
+        .width = @intCast(@min(width, std.math.maxInt(u16))),
+        .height = @intCast(@min(height, std.math.maxInt(u16))),
+        .channels = @intCast(@min(channels, std.math.maxInt(u16))),
+        .sample_rate = sample_rate,
+    };
+    if (config_len > 0) {
+        const src = config orelse return .invalid_argument;
+        spec.config = e.gpa.dupe(u8, src[0..config_len]) catch return .out_of_memory;
+    }
+    mux.specs.append(e.gpa, spec) catch return .out_of_memory;
+    mux.samples.append(e.gpa, .empty) catch return .out_of_memory;
+    out.* = @intCast(mux.specs.items.len - 1);
+    return .ok;
+}
+
+/// Any-thread. Adds one encoded sample to a track. The bytes are copied, so
+/// the caller's encoder may reuse its buffer at once.
+pub export fn goss_muxer_add_sample(engine: ?*Engine, muxer: u32, track: u32, bytes: ?[*]const u8, len: usize, duration: u32, sync: u32) Status {
+    const e = engine orelse return .invalid_argument;
+    const mux = muxAt(e, muxer) orelse return .invalid_argument;
+    const src = bytes orelse return .invalid_argument;
+    if (track >= mux.samples.items.len or len == 0) return .invalid_argument;
+    const copy = e.gpa.dupe(u8, src[0..len]) catch return .out_of_memory;
+    mux.samples.items[track].append(e.gpa, .{
+        .bytes = copy,
+        .duration = duration,
+        .sync = sync != 0,
+    }) catch {
+        e.gpa.free(copy);
+        return .out_of_memory;
+    };
+    return .ok;
+}
+
+/// Any-thread. Writes the file. Always reports the full length, so a caller
+/// sizes its buffer by asking with a null out first. The muxer stays open,
+/// which is what lets a caller ask twice without rebuilding.
+pub export fn goss_muxer_finish(engine: ?*Engine, muxer: u32, out: ?[*]u8, capacity: usize, out_len: ?*usize) Status {
+    const e = engine orelse return .invalid_argument;
+    const mux = muxAt(e, muxer) orelse return .invalid_argument;
+    if (mux.specs.items.len == 0) return .invalid_argument;
+
+    var tracks = e.gpa.alloc(media.mp4.TrackData, mux.specs.items.len) catch return .out_of_memory;
+    defer e.gpa.free(tracks);
+    for (mux.specs.items, 0..) |spec, index| {
+        tracks[index] = .{ .spec = spec, .samples = mux.samples.items[index].items };
+    }
+    const file = media.mp4.write(e.gpa, tracks) catch |err| switch (err) {
+        error.OutOfMemory => return .out_of_memory,
+        else => return .invalid_argument,
+    };
+    defer e.gpa.free(file);
+    if (out_len) |p| p.* = file.len;
+    if (out) |dst| {
+        const n = @min(file.len, capacity);
+        @memcpy(dst[0..n], file[0..n]);
+        if (n < file.len) return .invalid_argument;
+    }
+    return .ok;
+}
+
 /// What an export of this reel covers: how many frames at the asked cadence,
 /// how many audio samples beside them, and the reel's own length as a value
 /// over a rate. Frozen layout.
@@ -26420,4 +26582,33 @@ test "the time-addressed frame and the transition sample hold the layouts the he
 test "the export walk holds the layout the header asserts" {
     try std.testing.expectEqual(@as(usize, 48), @sizeOf(ExportWalk));
     try std.testing.expectEqual(@as(usize, 8), @offsetOf(ExportWalk, "samples"));
+}
+
+test "a muxer writes a file from the samples it was fed, and closing cancels it" {
+    const engine = try createEngine(t.allocator, .{ .texture_pool_capacity = 0, .staging_pool_capacity = 0 });
+    defer destroyEngine(engine);
+
+    var muxer: u32 = 0;
+    try t.expectEqual(Status.ok, goss_muxer_open(engine, &muxer));
+    var track: u32 = 0;
+    try t.expectEqual(Status.ok, goss_muxer_add_track(engine, muxer, 0, 30_000, "avc1", "avcC", &[_]u8{ 1, 66, 0, 30 }, 4, 1920, 1080, 0, 0, &track));
+
+    var payload: [64]u8 = @splat(7);
+    for (0..4) |_| {
+        try t.expectEqual(Status.ok, goss_muxer_add_sample(engine, muxer, track, &payload, payload.len, 1000, 1));
+    }
+
+    var needed: usize = 0;
+    try t.expectEqual(Status.ok, goss_muxer_finish(engine, muxer, null, 0, &needed));
+    try t.expect(needed > 0);
+    const file = try t.allocator.alloc(u8, needed);
+    defer t.allocator.free(file);
+    try t.expectEqual(Status.ok, goss_muxer_finish(engine, muxer, file.ptr, file.len, &needed));
+    try t.expectEqualStrings("ftyp", file[4..8]);
+    try t.expect((try media.mp4.find(file, "moov")) != null);
+
+    // Closing frees everything and the handle stops naming a file.
+    goss_muxer_close(engine, muxer);
+    try t.expectEqual(Status.invalid_argument, goss_muxer_finish(engine, muxer, null, 0, &needed));
+    try t.expectEqual(Status.invalid_argument, goss_muxer_add_sample(engine, muxer, track, &payload, payload.len, 1000, 1));
 }

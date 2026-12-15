@@ -195,6 +195,31 @@
       "licensing": "Published in this repository under Apache-2.0."
     },
     {
+      "id": "iso.14496-12",
+      "domain": "media",
+      "specification": "ISO/IEC 14496-12, ISO base media file format",
+      "publisher": "ISO/IEC",
+      "edition": "ISO/IEC 14496-12:2022",
+      "url": "https://www.iso.org/standard/83102.html",
+      "class": "interchange",
+      "status": "partial",
+      "scope": "A progressive file written from encoded samples: ftyp, moov with mvhd, trak, tkhd, mdia, mdhd, hdlr, minf, dinf, stbl with stsd, stts, stss, stsc, stsz and stco, then mdat. Boxes are also walked, so a reader finds a track by checking sizes rather than trusting them.",
+      "tests": [
+        "mp4.test.a written file opens as the boxes the format requires",
+        "mp4.test.every sample offset points at that sample's own bytes",
+        "mp4.test.two tracks each keep their own clock and their own samples",
+        "mp4.test.a variable frame rate writes runs rather than a row per sample",
+        "mp4.test.a truncated file is refused rather than read past its end",
+        "abi.test.a muxer writes a file from the samples it was fed, and closing cancels it"
+      ],
+      "deviations": [
+        "Fragmented files (moof, mfra) are not written.",
+        "Edit lists, composition offsets (ctts) and 64-bit offsets (co64) are not written, so B-frame reordering and files past four gigabytes are not yet covered.",
+        "One sample per chunk, which is correct but larger than a grouped table."
+      ],
+      "licensing": "The specification text is sold by ISO; the format carries no implementation restriction."
+    },
+    {
       "id": "itu.bt2100",
       "domain": "color",
       "specification": "ITU-R BT.2100, Image parameter values for high dynamic range television",

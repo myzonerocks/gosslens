@@ -1508,6 +1508,77 @@ export fn Java_com_gosslens_Gosslens_nativeAutoCutFrameAt(env: *JniEnv, cls: job
     return @backingInt(abi.goss_engine_autocut_frame_at(e, @intCast(@max(autocut, 0)), time_value, time_rate, frame));
 }
 
+export fn Java_com_gosslens_Gosslens_nativeMuxerOpen(env: *JniEnv, cls: jobject, engine: i64) i32 {
+    _ = env;
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return -1;
+    var muxer: u32 = 0;
+    if (abi.goss_muxer_open(e, &muxer) != .ok) return -1;
+    return @intCast(muxer);
+}
+
+export fn Java_com_gosslens_Gosslens_nativeMuxerClose(env: *JniEnv, cls: jobject, engine: i64, muxer: i32) void {
+    _ = env;
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return;
+    abi.goss_muxer_close(e, @intCast(@max(muxer, 0)));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeMuxerAddTrack(env: *JniEnv, cls: jobject, engine: i64, muxer: i32, kind: i32, timescale: i32, codec: jobject, config_kind: jobject, config: jobject, config_len: i32, width: i32, height: i32, channels: i32, sample_rate: i32) i32 {
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return -1;
+    const codec_bytes = getDirectBufferAddress(env, codec) orelse return -1;
+    const kind_bytes = getDirectBufferAddress(env, config_kind) orelse return -1;
+    var track: u32 = 0;
+    const status = abi.goss_muxer_add_track(
+        e,
+        @intCast(@max(muxer, 0)),
+        @intCast(@max(kind, 0)),
+        @intCast(@max(timescale, 0)),
+        codec_bytes,
+        kind_bytes,
+        getDirectBufferAddress(env, config),
+        @intCast(@max(config_len, 0)),
+        @intCast(@max(width, 0)),
+        @intCast(@max(height, 0)),
+        @intCast(@max(channels, 0)),
+        @intCast(@max(sample_rate, 0)),
+        &track,
+    );
+    return if (status == .ok) @intCast(track) else -1;
+}
+
+export fn Java_com_gosslens_Gosslens_nativeMuxerAddSample(env: *JniEnv, cls: jobject, engine: i64, muxer: i32, track: i32, bytes: jobject, len: i32, duration: i32, sync: i32) i32 {
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return @backingInt(abi.Status.invalid_argument);
+    const src = getDirectBufferAddress(env, bytes) orelse return @backingInt(abi.Status.invalid_argument);
+    return @backingInt(abi.goss_muxer_add_sample(
+        e,
+        @intCast(@max(muxer, 0)),
+        @intCast(@max(track, 0)),
+        src,
+        @intCast(@max(len, 0)),
+        @intCast(@max(duration, 0)),
+        @intCast(@max(sync, 0)),
+    ));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeMuxerFinish(env: *JniEnv, cls: jobject, engine: i64, muxer: i32, out: jobject, capacity: i32) i32 {
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return -1;
+    var needed: usize = 0;
+    const held: usize = @intCast(@max(capacity, 0));
+    const status = abi.goss_muxer_finish(
+        e,
+        @intCast(@max(muxer, 0)),
+        if (held == 0) null else getDirectBufferAddress(env, out),
+        held,
+        &needed,
+    );
+    if (held == 0) return if (status == .ok) @intCast(needed) else -1;
+    return if (status == .ok) @intCast(needed) else -1;
+}
+
 export fn Java_com_gosslens_Gosslens_nativeAutoCutExportWalk(env: *JniEnv, cls: jobject, engine: i64, autocut: i32, rate_numerator: i64, rate_denominator: i64, sample_rate: i64, walk: jobject) i32 {
     _ = cls;
     const e = engineFromHandle(engine) orelse return @backingInt(abi.Status.invalid_argument);
