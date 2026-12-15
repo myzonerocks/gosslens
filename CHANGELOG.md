@@ -5,6 +5,11 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- Edit time is exact. A frame at 29.97 is 1001/30000 of a second and no binary float holds it, so
+  times are an integer value over the clock they were counted against, conversions round to a
+  named rule, and anything that would wrap is refused rather than silently landing elsewhere.
+  Ranges are half-open, so cuts sit end to end without overlapping or losing the instant between.
+
 - A long reel no longer writes a lens the runtime refuses to read. Each cut costs a sprite, five
   parameters and six moves, so a reel past about forty cuts exceeded what a manifest may hold and
   the lens failed at load rather than at write. The engine now says how many cuts one lens carries

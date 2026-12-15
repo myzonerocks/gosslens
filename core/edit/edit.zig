@@ -11,6 +11,7 @@ pub const plan = @import("plan.zig");
 pub const glf = @import("glf.zig");
 pub const caption = @import("caption.zig");
 pub const listen = @import("listen.zig");
+pub const rational = @import("rational.zig");
 
 pub const Grid = beat.Grid;
 pub const Shot = shot.Shot;
@@ -34,6 +35,7 @@ test {
     _ = template;
     _ = caption;
     _ = listen;
+    _ = rational;
     _ = plan;
     _ = glf;
 }
