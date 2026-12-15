@@ -117,6 +117,24 @@ pub fn build(b: *std.Build) void {
         check.setCwd(b.path("."));
         check.addArgs(&.{ "--check", "tools/snapshot-baseline.txt" });
         b.step("schema-check", "Check the snapshot schema against its baseline").dependOn(&check.step);
+
+        // The interchange oracle: a document this engine wrote, read by the
+        // upstream implementation. Skips loudly when upstream is absent.
+        const otio_dump = b.addExecutable(.{
+            .name = "gosslens-otio-dump",
+            .root_module = b.createModule(.{
+                .root_source_file = b.path("tools/otio_dump.zig"),
+                .target = target,
+                .optimize = optimize,
+                .imports = &.{.{ .name = "edit", .module = editModule(b, target, optimize, fftModule(b, target, optimize)) }},
+            }),
+        });
+        const write_document = b.addRunArtifact(otio_dump);
+        const document = write_document.captureStdOut(.{});
+        const oracle = b.addSystemCommand(&.{ "python3", "tools/otio_oracle.py" });
+        oracle.setCwd(b.path("."));
+        oracle.addFileArg(document);
+        b.step("otio-oracle", "Read a document this engine wrote with the upstream implementation").dependOn(&oracle.step);
         ci_step.dependOn(&check.step);
 
         const update = b.addRunArtifact(schema_dump);

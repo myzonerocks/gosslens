@@ -151,3 +151,15 @@ Three consequences a consumer can rely on:
   Ordering is what a raw score is for.
 - A category with no row in the calibration list cannot claim calibration, and
   a host declaring otherwise is refused.
+
+## The interchange oracle
+
+`zig build otio-oracle` writes a document from a plan and hands it to the
+upstream OpenTimelineIO implementation at the pinned edition. It checks that
+upstream reads the clips and the transition this engine wrote, that the media
+reference arrives, and that upstream's own round trip of the document does not
+change the track.
+
+The lane skips loudly when upstream is not installed, and a skipped run is not
+evidence. Upstream is a desktop development dependency: nothing in the engine,
+on a device or in a client links it.
