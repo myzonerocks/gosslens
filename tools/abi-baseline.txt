@@ -1,4 +1,4 @@
-abi 0.625
+abi 0.626
 type abi.FrameDesc size=32 align=8
   field width offset=0 size=4
   field height offset=4 size=4
@@ -935,6 +935,7 @@ fn goss_status goss_engine_autocut_set_shot_hint(goss_engine *engine, uint32_t a
 fn goss_status goss_engine_autocut_require_caption(goss_engine *engine, uint32_t autocut, float floor, const uint8_t *languages, size_t languages_len)
 fn goss_status goss_engine_autocut_add_caption(goss_engine *engine, uint32_t autocut, const goss_autocut_caption *caption)
 fn goss_status goss_engine_autocut_captions(goss_engine *engine, uint32_t autocut, goss_autocut_caption_span *out_spans, uint32_t capacity, uint32_t *out_count)
+fn goss_status goss_engine_autocut_to_otio(goss_engine *engine, uint32_t autocut, const uint8_t *source_prefix, size_t prefix_len, uint8_t *out, size_t capacity, size_t *out_len, uint32_t *out_losses)
 fn uint32_t goss_edit_transition_count(void)
 fn goss_status goss_edit_transition_name(uint32_t id, uint8_t *out, size_t capacity, size_t *out_len)
 fn goss_status goss_edit_transition_by_name(const uint8_t *name, size_t name_len, uint32_t *out_id)

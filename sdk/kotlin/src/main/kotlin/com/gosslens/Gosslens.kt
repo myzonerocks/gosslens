@@ -1349,6 +1349,15 @@ object Gosslens {
         capacity: Int,
     ): Int
 
+    internal external fun nativeAutoCutToOtio(
+        engine: Long,
+        autocut: Int,
+        prefix: ByteBuffer,
+        prefixLen: Int,
+        out: ByteBuffer?,
+        capacity: Int,
+    ): Int
+
     internal external fun nativeEditTransitionCount(): Int
 
     internal external fun nativeEditTransitionName(
@@ -8078,6 +8087,23 @@ class GossAutoCut internal constructor(
      * sprite per cut reads the host source named `<prefix><item>`, and the
      * lens's own `reel` timer ramps each cut in at its time. Null when there
      * is no plan. */
+    /** The plan as an OpenTimelineIO document, or null when it cannot be
+     * written. */
+    fun timeline(sourcePrefix: String = "item"): String? {
+        val prefixBytes = sourcePrefix.toByteArray(Charsets.UTF_8)
+        val prefix = ByteBuffer.allocateDirect(maxOf(prefixBytes.size, 1)).order(ByteOrder.nativeOrder())
+        prefix.put(prefixBytes)
+        prefix.rewind()
+        val needed = Gosslens.nativeAutoCutToOtio(engine.handle, handle, prefix, prefixBytes.size, null, 0)
+        if (needed <= 0) return null
+        val out = ByteBuffer.allocateDirect(needed).order(ByteOrder.nativeOrder())
+        if (Gosslens.nativeAutoCutToOtio(engine.handle, handle, prefix, prefixBytes.size, out, needed) < 0) return null
+        val bytes = ByteArray(needed)
+        out.rewind()
+        out.get(bytes)
+        return String(bytes, Charsets.UTF_8)
+    }
+
     /** Every transition this build draws, by the stable name a template and a
      * document carry. The id is an index into this build alone. */
     fun transitionNames(): List<String> {

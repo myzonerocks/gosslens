@@ -57,10 +57,12 @@
       "url": "https://opentimelineio.readthedocs.io/en/v0.18.1/tutorials/otio-timeline-structure.html",
       "class": "normative-profile",
       "status": "partial",
-      "scope": "Timeline, Stack, Track, Clip, Gap, Transition, ExternalReference, MissingReference, TimeRange and RationalTime, read and written natively. Unknown metadata is carried through; an element outside the subset is reported rather than dropped.",
+      "scope": "Timeline, Stack, Track, Clip, Gap, Transition, ExternalReference, MissingReference, TimeRange and RationalTime, read and written natively, and a plan exported as one. Unknown metadata is carried through; an element outside the subset is reported rather than dropped.",
       "tests": [
         "otio.test.a document reads into the model and writes back to the same shape",
-        "otio.test.a document that is not a timeline, or is malformed, is refused"
+        "otio.test.a document that is not a timeline, or is malformed, is refused",
+        "project.test.a plan becomes a timeline that keeps every field it was given",
+        "project.test.a hard cut takes no time from its neighbours"
       ],
       "deviations": [
         "Markers, effects, nested stacks and generator references are read as diagnostics, not model.",

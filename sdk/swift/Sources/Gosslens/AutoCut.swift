@@ -447,6 +447,24 @@ public final class GossAutoCut: @unchecked Sendable {
     /// The plan last built, written as a lens the engine draws itself: one
     /// sprite per cut reads the host source named `<prefix><item>`, and the
     /// lens's own `reel` timer ramps each cut in at its time.
+    /// The plan as an OpenTimelineIO document, with the count of what the
+    /// vocabulary could not carry.
+    public func timeline(sourcePrefix: String = "item") throws -> (document: String, losses: UInt32) {
+        var prefix = Array(sourcePrefix.utf8)
+        var needed = 0
+        var losses: UInt32 = 0
+        try prefix.withUnsafeMutableBufferPointer { p in
+            try checked(goss_engine_autocut_to_otio(engine.handle, handle, p.baseAddress, p.count, nil, 0, &needed, &losses))
+        }
+        var bytes = [UInt8](repeating: 0, count: needed)
+        try prefix.withUnsafeMutableBufferPointer { p in
+            try bytes.withUnsafeMutableBufferPointer { b in
+                try checked(goss_engine_autocut_to_otio(engine.handle, handle, p.baseAddress, p.count, b.baseAddress, b.count, &needed, &losses))
+            }
+        }
+        return (String(decoding: bytes, as: UTF8.self), losses)
+    }
+
     /// Every transition this build draws, by the stable name a template and a
     /// document carry. The id is an index into this build alone.
     public static func transitionNames() -> [String] {

@@ -1690,6 +1690,18 @@ export fn Java_com_gosslens_Gosslens_nativeAutoCutCaptions(env: *JniEnv, cls: jo
 
 /// Answers the lens's length; a null out asks for the size, and a negative
 /// answer is the failure.
+export fn Java_com_gosslens_Gosslens_nativeAutoCutToOtio(env: *JniEnv, cls: jobject, engine: i64, autocut: i32, prefix: jobject, prefix_len: i32, out: jobject, capacity: i32) i32 {
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return -1;
+    const prefix_bytes = getDirectBufferAddress(env, prefix) orelse return -1;
+    const out_bytes: ?[*]u8 = if (getDirectBufferAddress(env, out)) |b| b else null;
+    var needed: usize = 0;
+    var losses: u32 = 0;
+    const status = abi.goss_engine_autocut_to_otio(e, @intCast(@max(autocut, 0)), prefix_bytes, @intCast(@max(prefix_len, 0)), out_bytes, @intCast(@max(capacity, 0)), &needed, &losses);
+    if (status != .ok) return -1;
+    return @intCast(@min(needed, std.math.maxInt(i32)));
+}
+
 export fn Java_com_gosslens_Gosslens_nativeEditTransitionCount(env: *JniEnv, cls: jobject) i32 {
     _ = env;
     _ = cls;

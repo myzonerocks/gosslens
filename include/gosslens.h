@@ -33,7 +33,7 @@ extern "C" {
 #endif
 
 #define GOSS_ABI_MAJOR 0u
-#define GOSS_ABI_MINOR 625u
+#define GOSS_ABI_MINOR 626u
 /* Advances with every approved incompatible change, which the pre-1.0 migration
  * permits. The major alone cannot separate two incompatible surfaces in one
  * pre-1.0 line, so a caller built against another revision is refused. */
@@ -1501,6 +1501,11 @@ goss_status goss_engine_autocut_captions(goss_engine *engine, uint32_t autocut, 
  * one sprite per cut reads the host source named <prefix><item index>, and
  * triggers on the lens timer "reel", which the host resets at playback, ramp
  * each cut in at its own time. Reports the full length; size a buffer and ask. */
+/* Writes the plan as an OpenTimelineIO document: a clip per cut keeping the
+ * identity the planner gave it, and the parts the vocabulary cannot carry
+ * written as a binding beside them. Answers how many losses it reported. */
+goss_status goss_engine_autocut_to_otio(goss_engine *engine, uint32_t autocut, const uint8_t *source_prefix, size_t prefix_len, uint8_t *out, size_t capacity, size_t *out_len, uint32_t *out_losses);
+
 /* How many transitions this build draws. The stable name is the contract; the
  * id is an index into this build and must not be written down. */
 uint32_t goss_edit_transition_count(void);

@@ -5,6 +5,12 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- A plan opens as a timeline rather than a list of cuts. Each cut becomes a clip that keeps the
+  identity the planner gave it, transitions sit between the clips they join, the chosen track is
+  its own, and the speed ramp, colour stops, gain and reframe path travel as a binding beside the
+  document because the published vocabulary does not carry them. Captions have no track in that
+  vocabulary, so their loss is reported rather than assumed.
+
 - A transition is named, not numbered. The closed list of six is gone; a template, a document and
   a package all carry the stable name, the engine answers which names it draws and what number
   each has in this build, and that number is an index a host must not write down. Each name also

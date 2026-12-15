@@ -2015,6 +2015,34 @@ export class GossAutoCut {
   /// sprite per cut reads the host source named `<prefix><item>`, and the
   /// lens's own `reel` timer ramps each cut in at its time. Define and feed
   /// those sources, then activate the lens.
+  /// The plan as an OpenTimelineIO document, with the count of what the
+  /// vocabulary could not carry.
+  timeline(sourcePrefix = "item"): { document: string; losses: number } | null {
+    const prefix = new TextEncoder().encode(sourcePrefix);
+    const prefixPtr = this.alloc(prefix.length);
+    this.mod.HEAPU8.set(prefix, prefixPtr);
+    const lenPtr = this.alloc(4);
+    const lossPtr = this.alloc(4);
+    const signature = ["number", "number", "number", "number", "number", "number", "number", "number"];
+    const sized = this.mod.ccall("goss_engine_autocut_to_otio", "number", signature, [this.engine, this.handle, prefixPtr, prefix.length, 0, 0, lenPtr, lossPtr]);
+    const needed = sized === 0 ? new DataView(this.mod.HEAPU8.buffer, lenPtr, 4).getUint32(0, true) : 0;
+    let result: { document: string; losses: number } | null = null;
+    if (needed > 0) {
+      const outPtr = this.alloc(needed);
+      if (this.mod.ccall("goss_engine_autocut_to_otio", "number", signature, [this.engine, this.handle, prefixPtr, prefix.length, outPtr, needed, lenPtr, lossPtr]) === 0) {
+        result = {
+          document: new TextDecoder().decode(this.mod.HEAPU8.subarray(outPtr, outPtr + needed)),
+          losses: new DataView(this.mod.HEAPU8.buffer, lossPtr, 4).getUint32(0, true),
+        };
+      }
+      this.free(outPtr, needed);
+    }
+    this.free(prefixPtr, prefix.length);
+    this.free(lenPtr, 4);
+    this.free(lossPtr, 4);
+    return result;
+  }
+
   /// Every transition this build draws, by the stable name a template and a
   /// document carry. The id is an index into this build alone.
   transitionNames(): string[] {

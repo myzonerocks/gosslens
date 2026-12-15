@@ -836,6 +836,7 @@ pub const abi_functions = [_][]const u8{
     "goss_status goss_engine_autocut_require_caption(goss_engine *engine, uint32_t autocut, float floor, const uint8_t *languages, size_t languages_len)",
     "goss_status goss_engine_autocut_add_caption(goss_engine *engine, uint32_t autocut, const goss_autocut_caption *caption)",
     "goss_status goss_engine_autocut_captions(goss_engine *engine, uint32_t autocut, goss_autocut_caption_span *out_spans, uint32_t capacity, uint32_t *out_count)",
+    "goss_status goss_engine_autocut_to_otio(goss_engine *engine, uint32_t autocut, const uint8_t *source_prefix, size_t prefix_len, uint8_t *out, size_t capacity, size_t *out_len, uint32_t *out_losses)",
     "uint32_t goss_edit_transition_count(void)",
     "goss_status goss_edit_transition_name(uint32_t id, uint8_t *out, size_t capacity, size_t *out_len)",
     "goss_status goss_edit_transition_by_name(const uint8_t *name, size_t name_len, uint32_t *out_id)",
@@ -18108,6 +18109,35 @@ pub export fn goss_engine_autocut_plan(engine: ?*Engine, autocut: u32, template_
     // index is written here, where the choice was made.
     ac.plan.template_index = which;
     if (out_plan) |p| p.* = ac.plan;
+    return .ok;
+}
+
+/// Writes the plan as an OpenTimelineIO document: a clip per cut, the
+/// transitions between them, the chosen track, and the parts the vocabulary
+/// cannot carry written as a binding. Answers how many losses it reported.
+pub export fn goss_engine_autocut_to_otio(engine: ?*Engine, autocut: u32, source_prefix: ?[*]const u8, prefix_len: usize, out: ?[*]u8, capacity: usize, out_len: ?*usize, out_losses: ?*u32) Status {
+    const e = engine orelse return .invalid_argument;
+    const ac = autocutAt(e, autocut) orelse return .invalid_argument;
+    const prefix: []const u8 = if (source_prefix) |p| p[0..prefix_len] else "item";
+    if (prefix.len == 0 or prefix.len > max_source_name - 4) return .invalid_argument;
+
+    var arena_state = std.heap.ArenaAllocator.init(e.gpa);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const drawn = ac.cuts[0..@min(ac.plan.cut_count, ac.cuts.len)];
+    const built = edit.project.fromPlan(arena, ac.plan, drawn, prefix, ac.caption_count) catch |err| switch (err) {
+        error.OutOfMemory => return .out_of_memory,
+        else => return .invalid_argument,
+    };
+    if (out_losses) |p| p.* = @intCast(built.diagnostics.len);
+    const json = edit.otio.write(e.gpa, built.timeline) catch return .out_of_memory;
+    defer e.gpa.free(json);
+    if (out_len) |p| p.* = json.len;
+    if (out) |dst| {
+        const n = @min(json.len, capacity);
+        @memcpy(dst[0..n], json[0..n]);
+        if (n < json.len) return .invalid_argument;
+    }
     return .ok;
 }
 
