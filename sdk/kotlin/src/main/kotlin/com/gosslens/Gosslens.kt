@@ -1182,6 +1182,17 @@ object Gosslens {
         jsonLen: Int,
     ): Int
 
+    internal external fun nativeTemplateById(
+        engine: Long,
+        id: ByteBuffer,
+        idLen: Int,
+    ): Int
+
+    internal external fun nativeTemplateDigest(
+        engine: Long,
+        index: Int,
+    ): Long
+
     internal external fun nativeAutoCutOpen(engine: Long): Int
 
     internal external fun nativeAutoCutClose(
@@ -2962,7 +2973,7 @@ object Gosslens {
     const val BEAT_GRID_BYTES = 48
     const val VIBE_BYTES = 16
     const val SHOT_BYTES = 48
-    const val EDIT_TEMPLATE_BYTES = 312
+    const val EDIT_TEMPLATE_BYTES = 328
     const val EDIT_ITEM_BYTES = 344
     const val SOUND_BYTES = 864
     const val CUT_BYTES = 240
@@ -3095,6 +3106,7 @@ object Gosslens {
     /** The session's scope does not carry the verb an op needs. A host can grant
      * this one; STATUS_UNSUPPORTED means no amount of asking will help. */
     const val STATUS_OUT_OF_SCOPE = 9
+    const val STATUS_NOT_FOUND = 10
     const val STATUS_UNSUPPORTED = 6
 
     /** How many verbs this engine build knows, asked of the engine rather than
@@ -3111,7 +3123,7 @@ object Gosslens {
 
     /** Advances with every approved incompatible change while the major stays
      * at zero. A build against another revision is refused. */
-    const val GOSS_ABI_COMPAT: Int = 1
+    const val GOSS_ABI_COMPAT: Int = 2
 
     /** Whether this binary speaks the major these bindings were built against.
      * Engine.create asks it, so a caller need not remember to. */
@@ -3427,6 +3439,21 @@ class GossEngine private constructor(
         buffer.rewind()
         return Gosslens.nativeTemplateRegister(handle, buffer, bytes.size)
     }
+
+    /** The index of the template registered under this id, or -1 when none
+     * is. An id is the identity a template keeps across releases. */
+    fun templateById(id: String): Int {
+        val bytes = id.toByteArray(Charsets.UTF_8)
+        val buffer = ByteBuffer.allocateDirect(maxOf(bytes.size, 1)).order(ByteOrder.nativeOrder())
+        buffer.put(bytes)
+        buffer.rewind()
+        return Gosslens.nativeTemplateById(handle, buffer, bytes.size)
+    }
+
+    /** The digest of the template at this index, over the template as parsed,
+     * so two spellings of one template answer alike. Zero when there is
+     * none. */
+    fun templateDigest(index: Int): Long = Gosslens.nativeTemplateDigest(handle, index)
 
     /** Opens an automatic edit, which holds what it measured until it is
      * closed. */
@@ -7477,6 +7504,8 @@ data class GossEditTemplate(
     val tempoMax: Float,
     val energyMin: Float,
     val energyMax: Float,
+    /** The author's revision, as the dotted number they wrote. */
+    val version: String,
 )
 
 /** Reads the frozen automatic-edit layouts out of the direct buffers the
@@ -7703,7 +7732,13 @@ internal object GossEditLayout {
             tempoMax = buffer.float,
             energyMin = buffer.float,
             energyMax = buffer.float,
+            version = versionAt(buffer),
         )
+    }
+
+    private fun versionAt(buffer: ByteBuffer): String {
+        buffer.position(312)
+        return name(buffer, 16)
     }
 
     private fun name(

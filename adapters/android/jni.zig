@@ -1500,6 +1500,24 @@ export fn Java_com_gosslens_Gosslens_nativeTemplateRegister(env: *JniEnv, cls: j
     return if (status == .ok) @intCast(index) else -1;
 }
 
+export fn Java_com_gosslens_Gosslens_nativeTemplateById(env: *JniEnv, cls: jobject, engine: i64, id: jobject, id_len: i32) i32 {
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return -1;
+    const bytes = getDirectBufferAddress(env, id) orelse return -1;
+    var index: u32 = 0;
+    const status = abi.goss_engine_template_by_id(e, bytes, @intCast(@max(id_len, 0)), &index);
+    return if (status == .ok) @intCast(index) else -1;
+}
+
+export fn Java_com_gosslens_Gosslens_nativeTemplateDigest(env: *JniEnv, cls: jobject, engine: i64, index: i32) i64 {
+    _ = env;
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return 0;
+    var digest: u64 = 0;
+    if (abi.goss_engine_template_digest(e, @intCast(@max(index, 0)), &digest) != .ok) return 0;
+    return @bitCast(digest);
+}
+
 export fn Java_com_gosslens_Gosslens_nativeAutoCutOpen(env: *JniEnv, cls: jobject, engine: i64) i32 {
     _ = env;
     _ = cls;

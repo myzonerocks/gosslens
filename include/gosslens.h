@@ -37,7 +37,7 @@ extern "C" {
 /* Advances with every approved incompatible change, which the pre-1.0 migration
  * permits. The major alone cannot separate two incompatible surfaces in one
  * pre-1.0 line, so a caller built against another revision is refused. */
-#define GOSS_ABI_COMPAT 1u
+#define GOSS_ABI_COMPAT 2u
 #define GOSS_ABI_VERSION ((GOSS_ABI_MAJOR << 16) | GOSS_ABI_MINOR)
 /* What a caller passes to goss_abi_check. Passing anything else is refused. */
 #define GOSS_ABI_CALLER ((GOSS_ABI_MAJOR << 16) | GOSS_ABI_COMPAT)
@@ -107,6 +107,9 @@ typedef enum goss_status {
      * GOSS_UNSUPPORTED on purpose: a host can grant this one, and no amount of
      * asking changes the other. */
     GOSS_OUT_OF_SCOPE = 9,
+    /* Nothing is registered under the id the caller named. The argument was
+     * well formed; the thing it names is absent. */
+    GOSS_NOT_FOUND = 10,
 } goss_status;
 
 /* Any-thread. Pass GOSS_ABI_VERSION, the version you compiled against, and get
@@ -1129,6 +1132,10 @@ typedef struct goss_edit_template {
      * palette_len are read; an empty palette falls back to the sequence. */
     uint32_t palette[8];
     uint32_t palette_len;
+    /* The author's revision, as the dotted number they wrote, NUL-padded.
+     * Two templates may share an id across releases; the version says which
+     * one is held. */
+    uint8_t version[16];
 } goss_edit_template;
 
 /* One piece of media the planner can place. A photo leaves the source range
@@ -1254,6 +1261,16 @@ goss_status goss_engine_template_at(goss_engine *engine, uint32_t index, goss_ed
 /* Adds an authored template from its JSON. A malformed template is refused
  * whole and nothing is half registered. */
 goss_status goss_engine_template_register(goss_engine *engine, const uint8_t *json, size_t json_len, uint32_t *out_index);
+
+/* Any-thread. The index of the template registered under this id, or
+ * GOSS_NOT_FOUND. An id is the identity a template keeps across releases; an
+ * index belongs to one engine and moves. */
+goss_status goss_engine_template_by_id(goss_engine *engine, const uint8_t *id, size_t id_len, uint32_t *out_index);
+
+/* Any-thread. The digest of the template at index, taken over the template as
+ * parsed, so two spellings of the same template answer alike. Tells two
+ * templates apart by content rather than by the order they arrived in. */
+goss_status goss_engine_template_digest(goss_engine *engine, uint32_t index, uint64_t *out_digest);
 
 /* Opens an automatic edit. The handle is valid until it is closed or the
  * engine is destroyed. */
@@ -3256,7 +3273,7 @@ _Static_assert(offsetof(goss_lens_signals, world_tracking_state) == 8, "goss_len
 _Static_assert(sizeof(goss_beat_grid) == 48, "goss_beat_grid layout is frozen");
 _Static_assert(sizeof(goss_vibe) == 16, "goss_vibe layout is frozen");
 _Static_assert(sizeof(goss_shot) == 48, "goss_shot layout is frozen");
-_Static_assert(sizeof(goss_edit_template) == 312, "goss_edit_template layout is frozen");
+_Static_assert(sizeof(goss_edit_template) == 328, "goss_edit_template layout is pinned to ABI compat 2");
 _Static_assert(sizeof(goss_autocut_item) == 344, "goss_autocut_item layout is frozen");
 _Static_assert(sizeof(goss_autocut_sound) == 864, "goss_autocut_sound layout is frozen");
 _Static_assert(sizeof(goss_autocut_cut) == 240, "goss_autocut_cut layout is frozen");

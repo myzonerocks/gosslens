@@ -10,6 +10,7 @@ export const GOSS_OK = 0;
 /// The session's scope does not carry the verb an op needs. A host can grant this
 /// one; GOSS_UNSUPPORTED it cannot.
 export const GOSS_OUT_OF_SCOPE = 9;
+export const GOSS_NOT_FOUND = 10;
 
 /// What a scope may carry. Reading is covered by the snapshot sections; these are
 /// the things that change something or reach a resource.
@@ -782,7 +783,7 @@ export interface MusicMatch {
 export const GOSS_BEAT_GRID_BYTES = 48;
 export const GOSS_VIBE_BYTES = 16;
 export const GOSS_SHOT_BYTES = 48;
-export const GOSS_EDIT_TEMPLATE_BYTES = 272;
+export const GOSS_EDIT_TEMPLATE_BYTES = 328;
 export const GOSS_EDIT_ITEM_BYTES = 344;
 export const GOSS_SOUND_BYTES = 864;
 export const GOSS_CUT_BYTES = 240;
@@ -1114,6 +1115,8 @@ export interface GossEditTemplate {
   tempoMax: number;
   energyMin: number;
   energyMax: number;
+  /** The author's revision, as the dotted number they wrote. */
+  version: string;
 }
 
 export interface GossEditItem {
@@ -1427,6 +1430,7 @@ export function parseEditTemplate(buffer: ArrayBufferLike, ptr: number): GossEdi
     tempoMax: v.getFloat32(260, true),
     energyMin: v.getFloat32(264, true),
     energyMax: v.getFloat32(268, true),
+    version: readName(buffer, ptr + 312, 16),
   };
 }
 
@@ -2630,6 +2634,39 @@ export class GossEngine {
     return index;
   }
 
+  /// The index of the template registered under this id, or -1 when none is.
+  templateById(id: string): number {
+    const bytes = new TextEncoder().encode(id);
+    const ptr = this.mod.ccall("goss_alloc", "number", ["number"], [bytes.length || 4]) as number;
+    const outPtr = this.mod.ccall("goss_alloc", "number", ["number"], [4]) as number;
+    this.mod.HEAPU8.set(bytes, ptr);
+    const status = this.mod.ccall(
+      "goss_engine_template_by_id",
+      "number",
+      ["number", "number", "number", "number"],
+      [this.handle, ptr, bytes.length, outPtr],
+    );
+    const index = status === 0 ? new DataView(this.mod.HEAPU8.buffer, outPtr, 4).getUint32(0, true) : -1;
+    this.mod.ccall("goss_free", null, ["number", "number"], [ptr, bytes.length || 4]);
+    this.mod.ccall("goss_free", null, ["number", "number"], [outPtr, 4]);
+    return index;
+  }
+
+  /// The digest of the template at this index, over the template as parsed, so
+  /// two spellings of one template answer alike. Zero when there is none.
+  templateDigest(index: number): bigint {
+    const outPtr = this.mod.ccall("goss_alloc", "number", ["number"], [8]) as number;
+    const status = this.mod.ccall(
+      "goss_engine_template_digest",
+      "number",
+      ["number", "number", "number"],
+      [this.handle, index, outPtr],
+    );
+    const digest = status === 0 ? new DataView(this.mod.HEAPU8.buffer, outPtr, 8).getBigUint64(0, true) : 0n;
+    this.mod.ccall("goss_free", null, ["number", "number"], [outPtr, 8]);
+    return digest;
+  }
+
   /// Opens an automatic edit, which holds what it measured until it is closed.
   openAutoCut(): GossAutoCut | null {
     const outPtr = this.mod.ccall("goss_alloc", "number", ["number"], [4]) as number;
@@ -3097,7 +3134,7 @@ export interface GossEngineReport {
 const GOSS_ABI_MAJOR = 0;
 /** Advances with every approved incompatible change while the major stays at
  * zero. A build against another revision is refused. */
-const GOSS_ABI_COMPAT = 1;
+const GOSS_ABI_COMPAT = 2;
 
 /// What a report struct measures, checked against the engine's own layout.
 const ENGINE_REPORT_BYTES = 80;

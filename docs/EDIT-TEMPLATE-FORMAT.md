@@ -23,7 +23,7 @@ A template is one JSON object with these top-level fields.
 |---|---|---|
 | `get` | yes | Format version, `"1.x"`. This runtime reads the `1` line. |
 | `id` | yes | Stable reverse-DNS identifier, e.g. `com.example.punchy`. Up to 48 bytes. |
-| `version` | no | The template's own semantic version. |
+| `version` | no | The template's own version, dotted digits up to 15 bytes. It is read as numbers, so `1.10.0` is past `1.9.0`. |
 | `display_name` | no | Human-facing name, up to 48 bytes. Defaults to the id. |
 | `cadence` | yes | How many beats each cut lasts, as a list that repeats. |
 | `transitions` | no | How each cut opens, as a list that repeats alongside the cadence. |
@@ -238,3 +238,16 @@ A host hands the JSON to `goss_engine_template_register` and the engine returns
 the index it took. The built-ins are already registered, and
 `goss_engine_template_count` with `goss_engine_template_at` is how a host draws
 the row a viewer picks from. See [API.md](API.md) for the calls.
+
+## Registration
+
+An id is the identity a template keeps; the index an engine hands back is that
+engine's alone and moves as templates arrive. Ask for a template by id when the
+answer has to survive a restart.
+
+Registering an id the engine already holds is governed by the version. A later
+version replaces the one held, at the same index, so a host that ships an
+update does not leave two templates answering one name. The same version is
+accepted only when it is the same template: a digest is taken over the template
+as parsed, not as written, so reformatting changes nothing and a changed value
+is refused. An earlier version is refused.

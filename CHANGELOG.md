@@ -5,6 +5,14 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- A template is registered by id, version and digest. An id is the identity a template keeps while
+  the index an engine hands back moves, and `goss_engine_template_by_id` answers it. Registering an
+  id already held replaces it only at a later version; the same version with changed content is
+  refused, told apart by `goss_engine_template_digest`, which is taken over the template as parsed
+  so reformatting changes nothing. Templates now carry their version across the boundary, which
+  grows `goss_edit_template` and lifts the ABI compatibility revision to 2. The web SDK read that
+  struct at a stale size and allocated short for it.
+
 - A template the engine cannot hold is refused instead of quietly shortened. A longer cadence,
   transition list or palette used to be truncated at the limit and parse as if it were what the
   author wrote; now it fails and says so. A value that is not finite never reaches a field, and a

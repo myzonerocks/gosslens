@@ -48,6 +48,8 @@ public struct GossEditTemplate: Sendable {
     public let tempoMax: Float
     public let energyMin: Float
     public let energyMax: Float
+    /// The author's revision, as the dotted number they wrote.
+    public let version: String
 
     init(_ raw: goss_edit_template) {
         var value = raw
@@ -68,6 +70,7 @@ public struct GossEditTemplate: Sendable {
         tempoMax = value.tempo_max
         energyMin = value.energy_min
         energyMax = value.energy_max
+        version = withUnsafeBytes(of: &value.version) { Self.name($0) }
     }
 
     private static func name(_ bytes: UnsafeRawBufferPointer) -> String {
@@ -131,6 +134,25 @@ public extension GossEngine {
             try checked(goss_engine_template_register(handle, buffer.baseAddress, buffer.count, &index))
         }
         return index
+    }
+
+    /// The index of the template registered under this id. An id is the
+    /// identity a template keeps across releases; an index is this engine's.
+    func templateIndex(id: String) throws -> UInt32 {
+        var index: UInt32 = 0
+        var bytes = Array(id.utf8)
+        try bytes.withUnsafeMutableBufferPointer { buffer in
+            try checked(goss_engine_template_by_id(handle, buffer.baseAddress, buffer.count, &index))
+        }
+        return index
+    }
+
+    /// The digest of the template at `index`, over the template as parsed, so
+    /// two spellings of one template answer alike.
+    func templateDigest(index: UInt32) throws -> UInt64 {
+        var digest: UInt64 = 0
+        try checked(goss_engine_template_digest(handle, index, &digest))
+        return digest
     }
 
     /// Opens an automatic edit, which holds what it measured until it is

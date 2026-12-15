@@ -163,7 +163,7 @@ pub const abi_major: u16 = 0;
 
 /// Advances with every approved incompatible change while the major stays at
 /// zero, and every SDK moves with it in the same change.
-pub const abi_compat: u16 = 1;
+pub const abi_compat: u16 = 2;
 // The frozen ABI surface lives here so the version and the dump tool read
 // one list. A new export adds a line to abi_functions, its header decl, and
 // its body - nothing else.
@@ -813,6 +813,8 @@ pub const abi_functions = [_][]const u8{
     "uint32_t goss_engine_template_count(goss_engine *engine)",
     "goss_status goss_engine_template_at(goss_engine *engine, uint32_t index, goss_edit_template *out_template)",
     "goss_status goss_engine_template_register(goss_engine *engine, const uint8_t *json, size_t json_len, uint32_t *out_index)",
+    "goss_status goss_engine_template_by_id(goss_engine *engine, const uint8_t *id, size_t id_len, uint32_t *out_index)",
+    "goss_status goss_engine_template_digest(goss_engine *engine, uint32_t index, uint64_t *out_digest)",
     "goss_status goss_engine_autocut_open(goss_engine *engine, uint32_t *out_autocut)",
     "void goss_engine_autocut_close(goss_engine *engine, uint32_t autocut)",
     "goss_status goss_engine_autocut_add_photo(goss_engine *engine, uint32_t autocut, const uint8_t *rgba, uint32_t width, uint32_t height, uint32_t *out_item)",
@@ -1056,6 +1058,9 @@ pub const Status = enum(c_int) {
     /// unsupported on purpose: this one a host can grant, and the other one no
     /// amount of asking will change.
     out_of_scope = 9,
+    /// Nothing is registered under the name or id the caller asked for. The
+    /// argument was well formed; the thing it names is simply absent.
+    not_found = 10,
 };
 
 pub const FrameDesc = extern struct {
@@ -1304,6 +1309,10 @@ pub const Engine = struct {
     /// Edit templates: the built-ins, then whatever a host registered. Filled
     /// on first use so an engine that never cuts never parses them.
     edit_templates: std.ArrayList(edit.template.Template) = .empty,
+    /// One digest per registered template, by the same index, over the
+    /// template as parsed rather than as written, so two spellings of the same
+    /// template answer with the same digest.
+    template_digests: std.ArrayList(u64) = .empty,
     edit_templates_loaded: bool = false,
 };
 
@@ -2960,6 +2969,7 @@ pub fn destroyEngine(engine: *Engine) void {
     }
     engine.autocuts.deinit(engine.gpa);
     engine.edit_templates.deinit(engine.gpa);
+    engine.template_digests.deinit(engine.gpa);
     // Every pooled target goes while bgfx is still up: destroying a frame buffer
     // past shutdown dereferences a context that is already gone.
     for (engine.pooled_targets.items) |target| render.Renderer.destroyOffscreenTarget(target);
@@ -17017,7 +17027,10 @@ fn ensureEditTemplates(e: *Engine) !void {
     if (e.edit_templates_loaded) return;
     e.edit_templates_loaded = true;
     for (0..edit.template.builtin_count) |i| {
-        if (try edit.template.builtinAt(e.gpa, i)) |tpl| try e.edit_templates.append(e.gpa, tpl);
+        if (try edit.template.builtinAt(e.gpa, i)) |tpl| {
+            try e.edit_templates.append(e.gpa, tpl);
+            try e.template_digests.append(e.gpa, templateDigest(&tpl));
+        }
     }
 }
 
@@ -17107,17 +17120,75 @@ pub export fn goss_engine_template_at(engine: ?*Engine, index: u32, out_template
     return .ok;
 }
 
+/// A template's digest, taken over the parsed template rather than the bytes
+/// it arrived as, so whitespace and key order do not change it.
+fn templateDigest(tpl: *const edit.template.Template) u64 {
+    return std.hash.Wyhash.hash(0, std.mem.asBytes(tpl));
+}
+
+/// The index of the template with this id, or none. An id is the identity a
+/// template keeps; the index belongs to this engine alone.
+pub export fn goss_engine_template_by_id(engine: ?*Engine, id: ?[*]const u8, id_len: usize, out_index: ?*u32) Status {
+    const e = engine orelse return .invalid_argument;
+    const src = id orelse return .invalid_argument;
+    const out = out_index orelse return .invalid_argument;
+    if (id_len == 0 or id_len > edit.template.max_name) return .invalid_argument;
+    ensureEditTemplates(e) catch return .out_of_memory;
+    const want = src[0..id_len];
+    for (e.edit_templates.items, 0..) |*tpl, index| {
+        if (std.mem.eql(u8, tpl.idSlice(), want)) {
+            out.* = @intCast(index);
+            return .ok;
+        }
+    }
+    return .not_found;
+}
+
+/// The digest of the template at `index`, over the bytes it was registered
+/// from, so a caller can tell two templates apart by content rather than by
+/// the order they arrived in.
+pub export fn goss_engine_template_digest(engine: ?*Engine, index: u32, out_digest: ?*u64) Status {
+    const e = engine orelse return .invalid_argument;
+    const out = out_digest orelse return .invalid_argument;
+    ensureEditTemplates(e) catch return .out_of_memory;
+    if (index >= e.template_digests.items.len) return .invalid_argument;
+    out.* = e.template_digests.items[index];
+    return .ok;
+}
+
 /// Adds an authored template from its JSON, returning the index it took. A
-/// malformed template is refused whole; nothing is half registered.
+/// malformed template is refused whole. A second registration of the same id
+/// at a later version replaces the one held; the same version with different
+/// content is refused, because an id and a version together are a promise
+/// about what a cut was drawn by.
 pub export fn goss_engine_template_register(engine: ?*Engine, json: ?[*]const u8, json_len: usize, out_index: ?*u32) Status {
     const e = engine orelse return .invalid_argument;
     const src = json orelse return .invalid_argument;
     ensureEditTemplates(e) catch return .out_of_memory;
-    const parsed = edit.template.parse(e.gpa, src[0..json_len]) catch return .out_of_memory;
+    const bytes = src[0..json_len];
+    const parsed = edit.template.parse(e.gpa, bytes) catch return .out_of_memory;
     switch (parsed) {
         .fail => return .invalid_argument,
         .ok => |tpl| {
+            const digest = templateDigest(&tpl);
+            for (e.edit_templates.items, 0..) |*existing, index| {
+                if (!std.mem.eql(u8, existing.idSlice(), tpl.idSlice())) continue;
+                switch (edit.template.versionOrder(tpl.versionSlice(), existing.versionSlice())) {
+                    .lt => return .invalid_argument,
+                    .eq => {
+                        if (e.template_digests.items[index] != digest) return .invalid_argument;
+                        if (out_index) |p| p.* = @intCast(index);
+                        return .ok;
+                    },
+                    .gt => {},
+                }
+                e.edit_templates.items[index] = tpl;
+                e.template_digests.items[index] = digest;
+                if (out_index) |p| p.* = @intCast(index);
+                return .ok;
+            }
             e.edit_templates.append(e.gpa, tpl) catch return .out_of_memory;
+            e.template_digests.append(e.gpa, digest) catch return .out_of_memory;
             if (out_index) |p| p.* = @intCast(e.edit_templates.items.len - 1);
             return .ok;
         },
@@ -26030,6 +26101,42 @@ test "a spoken caption drops blanks and repeats and keeps what was said" {
     try std.testing.expectEqual(@as(usize, 0), captionFromLogits(&labels, &quiet, &out));
     // Fewer scores than classes is not a one-step reading, it is no reading.
     try std.testing.expectEqual(@as(usize, 0), captionFromLogits(&labels, logits[0..2], &out));
+}
+
+test "an id and a version together decide what a registration replaces" {
+    const engine = try createEngine(t.allocator, .{ .texture_pool_capacity = 0, .staging_pool_capacity = 0 });
+    defer destroyEngine(engine);
+
+    const first = "{\"get\":\"1.0\",\"id\":\"a.b\",\"version\":\"1.0.0\",\"cadence\":[2]}";
+    var index: u32 = 0;
+    try t.expectEqual(Status.ok, goss_engine_template_register(engine, first, first.len, &index));
+
+    var found: u32 = 0;
+    try t.expectEqual(Status.ok, goss_engine_template_by_id(engine, "a.b", 3, &found));
+    try t.expectEqual(index, found);
+    try t.expectEqual(Status.not_found, goss_engine_template_by_id(engine, "a.c", 3, &found));
+
+    var digest: u64 = 0;
+    try t.expectEqual(Status.ok, goss_engine_template_digest(engine, index, &digest));
+
+    // The same version written differently is the template already held.
+    const respelled = "{ \"get\": \"1.0\", \"id\": \"a.b\", \"version\": \"1.0.0\", \"cadence\": [ 2 ] }";
+    var again: u32 = 0;
+    try t.expectEqual(Status.ok, goss_engine_template_register(engine, respelled, respelled.len, &again));
+    try t.expectEqual(index, again);
+
+    const conflict = "{\"get\":\"1.0\",\"id\":\"a.b\",\"version\":\"1.0.0\",\"cadence\":[3]}";
+    try t.expectEqual(Status.invalid_argument, goss_engine_template_register(engine, conflict, conflict.len, &again));
+
+    const older = "{\"get\":\"1.0\",\"id\":\"a.b\",\"version\":\"0.9.0\",\"cadence\":[3]}";
+    try t.expectEqual(Status.invalid_argument, goss_engine_template_register(engine, older, older.len, &again));
+
+    const newer = "{\"get\":\"1.0\",\"id\":\"a.b\",\"version\":\"1.10.0\",\"cadence\":[3]}";
+    try t.expectEqual(Status.ok, goss_engine_template_register(engine, newer, newer.len, &again));
+    try t.expectEqual(index, again);
+    var moved: u64 = 0;
+    try t.expectEqual(Status.ok, goss_engine_template_digest(engine, index, &moved));
+    try t.expect(moved != digest);
 }
 
 test "a caller is refused unless its major and its revision both match" {

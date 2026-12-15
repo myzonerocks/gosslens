@@ -7,6 +7,7 @@ const std = @import("std");
 const transition = @import("transition.zig");
 
 pub const max_name = 48;
+pub const max_version = 16;
 pub const max_cadence = 16;
 pub const max_transitions = 8;
 /// A template past this is malformed, not generous.
@@ -110,9 +111,16 @@ pub const Template = extern struct {
     /// order. Empty falls back to the fixed list above.
     palette: [max_transitions]u32 = @splat(0),
     palette_len: u32 = 0,
+    /// The author's revision, as the dotted number they wrote. Two templates
+    /// may share an id across releases; the version says which one is held.
+    version: [max_version]u8 = @splat(0),
 
     pub fn idSlice(tpl: *const Template) []const u8 {
         return std.mem.sliceTo(&tpl.id, 0);
+    }
+
+    pub fn versionSlice(tpl: *const Template) []const u8 {
+        return std.mem.sliceTo(&tpl.version, 0);
     }
 
     pub fn nameSlice(tpl: *const Template) []const u8 {
@@ -321,6 +329,15 @@ pub fn parse(gpa: std.mem.Allocator, source: []const u8) error{OutOfMemory}!Pars
         tpl.order = @backingInt(order);
     }
 
+    if (root.get("version")) |v| {
+        if (v != .string) return .{ .fail = "a template's version is not a dotted number" };
+        if (v.string.len == 0 or v.string.len >= max_version) return .{ .fail = "a template's version is longer than this engine holds" };
+        for (v.string) |ch| {
+            if (ch != '.' and (ch < '0' or ch > '9')) return .{ .fail = "a template's version is not a dotted number" };
+        }
+        @memcpy(tpl.version[0..v.string.len], v.string);
+    }
+
     if (root.get("palette")) |pv| {
         if (pv != .array) return .{ .fail = "a template's palette is not a list" };
         for (pv.array.items) |item| {
@@ -379,6 +396,21 @@ pub fn builtinAt(gpa: std.mem.Allocator, index: usize) error{OutOfMemory}!?Templ
         .ok => |tpl| tpl,
         .fail => null,
     };
+}
+
+/// Orders two dotted versions by their numbers rather than their text, so
+/// 1.10.0 is past 1.9.0. A part that is missing counts as zero.
+pub fn versionOrder(a: []const u8, b: []const u8) std.math.Order {
+    var left = std.mem.splitScalar(u8, a, '.');
+    var right = std.mem.splitScalar(u8, b, '.');
+    while (true) {
+        const l = left.next();
+        const r = right.next();
+        if (l == null and r == null) return .eq;
+        const lv = std.fmt.parseUnsigned(u32, l orelse "0", 10) catch 0;
+        const rv = std.fmt.parseUnsigned(u32, r orelse "0", 10) catch 0;
+        if (lv != rv) return if (lv < rv) .lt else .gt;
+    }
 }
 
 const t = std.testing;
@@ -475,12 +507,24 @@ test "a minimal template takes the documented defaults" {
     try t.expect(tpl.suitsMusic(200, 1.0));
 }
 
-test "the template holds the frozen layout the boundary carries" {
+test "the template holds the layout the boundary carries" {
     try t.expectEqual(@as(usize, 0), @offsetOf(Template, "id"));
     try t.expectEqual(@as(usize, 48), @offsetOf(Template, "display_name"));
     try t.expectEqual(@as(usize, 96), @offsetOf(Template, "cadence"));
     try t.expectEqual(@as(usize, 224), @offsetOf(Template, "cadence_len"));
-    try t.expectEqual(@as(usize, 312), @sizeOf(Template));
+    try t.expectEqual(@as(usize, 272), @offsetOf(Template, "order"));
+    try t.expectEqual(@as(usize, 312), @offsetOf(Template, "version"));
+    try t.expectEqual(@as(usize, 328), @sizeOf(Template));
+}
+
+test "a version is read as its numbers, not its text" {
+    try t.expectEqual(std.math.Order.gt, versionOrder("1.10.0", "1.9.0"));
+    try t.expectEqual(std.math.Order.eq, versionOrder("1.2", "1.2.0"));
+    try t.expectEqual(std.math.Order.lt, versionOrder("0.9.9", "1.0.0"));
+    const refused = try parse(t.allocator, "{\"get\":\"1.0\",\"id\":\"a.b\",\"version\":\"v2\"}");
+    try t.expect(refused == .fail);
+    const held = try parse(t.allocator, "{\"get\":\"1.0\",\"id\":\"a.b\",\"version\":\"2.3.4\",\"cadence\":[2]}");
+    try t.expectEqualStrings("2.3.4", held.ok.versionSlice());
 }
 
 test "a template the engine cannot hold is refused, not quietly shortened" {
