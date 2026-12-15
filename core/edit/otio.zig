@@ -186,11 +186,9 @@ fn metadataOf(arena: std.mem.Allocator, object: std.json.ObjectMap) Error![]cons
     return out.toOwnedSlice() catch return error.OutOfMemory;
 }
 
-/// Reads a document into the model. An element the subset does not carry is
-/// recorded and skipped; a document that is not a timeline at all is refused.
 /// The tracks of one stack, which is both a timeline's own stack and a nested
 /// composition inside a track. Written once, so a nested edit is read by the
-/// same code that reads the top level.
+/// code that reads the top level.
 fn readTracks(arena: std.mem.Allocator, stack: std.json.ObjectMap, diagnostics: *std.ArrayList(Diagnostic)) Error![]Track {
     var tracks: std.ArrayList(Track) = .empty;
     const stack_children = switch (stack.get("children") orelse std.json.Value{ .array = .init(arena) }) {
@@ -279,6 +277,8 @@ fn readTracks(arena: std.mem.Allocator, stack: std.json.ObjectMap, diagnostics: 
     return tracks.toOwnedSlice(arena);
 }
 
+/// Reads a document into the model. An element the subset does not carry is
+/// recorded and skipped; one that is not a timeline at all is refused.
 pub fn read(arena: std.mem.Allocator, source: []const u8) Error!Read {
     var parsed = std.json.parseFromSlice(std.json.Value, arena, source, .{}) catch return error.Malformed;
     defer parsed.deinit();
