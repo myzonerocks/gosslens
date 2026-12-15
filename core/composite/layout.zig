@@ -4,6 +4,10 @@
 //! placements; who the sources are and how they arrive is the SDK's, not core's.
 const std = @import("std");
 
+/// Compositing and blending by the W3C profile, which the placements below
+/// hand their colours to.
+pub const blend = @import("blend.zig");
+
 /// The composite source pool ceiling, so a live grid holds the camera plus
 /// fifteen guests. Not the frame graph's per-node port count; nothing couples
 /// them. Larger grids chain layout nodes.
@@ -209,4 +213,8 @@ test "the grid holds a full sixteen-source live wall" {
     try t.expectEqual(@as(u8, 16), g.count);
     try t.expectEqual([4]f32{ 0, 0, 0.25, 0.25 }, g.placements[0].rect);
     try t.expectEqual([4]f32{ 0.75, 0.75, 0.25, 0.25 }, g.placements[15].rect);
+}
+
+test {
+    _ = blend;
 }

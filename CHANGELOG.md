@@ -5,6 +5,11 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- Compositing and blending follow the W3C formulas rather than whatever a shader happened to do.
+  The twelve separable blend modes and source-over are implemented on non-premultiplied colour and
+  reachable through `goss_composite_blend`, so a host drawing its own overlay uses the engine's
+  arithmetic.
+
 - A reel can be read at an explicit time rather than played forward. `goss_engine_autocut_frame_at`
   answers which media is live at a value-over-rate time, where each is read from, and how far
   through a join the frame is, and it answers the same whatever order the times are asked in.

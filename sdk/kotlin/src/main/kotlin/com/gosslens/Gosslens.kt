@@ -1190,6 +1190,13 @@ object Gosslens {
         frameBuffer: ByteBuffer,
     ): Int
 
+    internal external fun nativeCompositeBlend(
+        mode: Int,
+        backdrop: ByteBuffer,
+        source: ByteBuffer,
+        out: ByteBuffer,
+    ): Int
+
     internal external fun nativeEditTransitionSample(
         id: Int,
         u: Float,
@@ -8218,6 +8225,25 @@ class GossAutoCut internal constructor(
         out.rewind()
         out.get(bytes)
         return String(bytes, Charsets.UTF_8)
+    }
+
+    /** One source colour over one backdrop colour, by the W3C compositing and
+     * blending formulas. Colours are non-premultiplied RGBA in 0..1. */
+    fun compositeBlend(
+        mode: Int,
+        backdrop: FloatArray,
+        source: FloatArray,
+    ): FloatArray? {
+        if (backdrop.size != 4 || source.size != 4) return null
+        val b = ByteBuffer.allocateDirect(16).order(ByteOrder.nativeOrder())
+        val s = ByteBuffer.allocateDirect(16).order(ByteOrder.nativeOrder())
+        val o = ByteBuffer.allocateDirect(16).order(ByteOrder.nativeOrder())
+        b.asFloatBuffer().put(backdrop)
+        s.asFloatBuffer().put(source)
+        if (Gosslens.nativeCompositeBlend(mode, b, s, o) != 0) return null
+        val out = FloatArray(4)
+        o.asFloatBuffer().get(out)
+        return out
     }
 
     /** What the transition draws at one point and one instant, or null when

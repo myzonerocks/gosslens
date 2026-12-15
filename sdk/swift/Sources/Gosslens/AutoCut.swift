@@ -496,6 +496,21 @@ public final class GossAutoCut: @unchecked Sendable {
         return (String(decoding: bytes, as: UTF8.self), losses)
     }
 
+    /// One source colour over one backdrop colour, by the W3C compositing and
+    /// blending formulas. Colours are non-premultiplied RGBA in 0..1.
+    public static func compositeBlend(mode: UInt32, backdrop: [Float], source: [Float]) -> [Float]? {
+        guard backdrop.count == 4, source.count == 4 else { return nil }
+        var out = [Float](repeating: 0, count: 4)
+        let status = backdrop.withUnsafeBufferPointer { b in
+            source.withUnsafeBufferPointer { s in
+                out.withUnsafeMutableBufferPointer { o in
+                    goss_composite_blend(mode, b.baseAddress, s.baseAddress, o.baseAddress)
+                }
+            }
+        }
+        return status == GOSS_OK ? out : nil
+    }
+
     /// What a transition draws at one point and one instant: where each frame
     /// is read, how much of the incoming frame shows, and how much white is
     /// thrown over the result.

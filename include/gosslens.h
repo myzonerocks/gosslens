@@ -1572,6 +1572,27 @@ goss_status goss_engine_autocut_frame_at(goss_engine *engine, uint32_t autocut, 
  * drawing its own frames joins two shots the way the engine would. */
 goss_status goss_edit_transition_sample(uint32_t id, float u, float v, float progress, goss_transition_sample *out_sample);
 
+/* GOSS_BLEND_* : the separable blend modes of W3C Compositing and Blending
+ * Level 1, in the order the profile lists them. */
+enum {
+    GOSS_BLEND_NORMAL = 0,
+    GOSS_BLEND_MULTIPLY = 1,
+    GOSS_BLEND_SCREEN = 2,
+    GOSS_BLEND_OVERLAY = 3,
+    GOSS_BLEND_DARKEN = 4,
+    GOSS_BLEND_LIGHTEN = 5,
+    GOSS_BLEND_COLOR_DODGE = 6,
+    GOSS_BLEND_COLOR_BURN = 7,
+    GOSS_BLEND_HARD_LIGHT = 8,
+    GOSS_BLEND_SOFT_LIGHT = 9,
+    GOSS_BLEND_DIFFERENCE = 10,
+    GOSS_BLEND_EXCLUSION = 11
+};
+
+/* Any-thread. Composites one source colour over one backdrop colour with a
+ * blend mode. Colours are non-premultiplied RGBA in 0..1, four floats each. */
+goss_status goss_composite_blend(uint32_t mode, const float *backdrop_rgba, const float *source_rgba, float *out_rgba);
+
 goss_status goss_engine_autocut_to_lens(goss_engine *engine, uint32_t autocut, const uint8_t *source_prefix, size_t prefix_len, uint32_t first_cut, uint8_t *out, size_t capacity, size_t *out_len, uint32_t *out_cuts);
 
 

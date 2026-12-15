@@ -91,6 +91,29 @@
       "licensing": "Published in this repository under Apache-2.0, with implementation and contribution unencumbered."
     },
     {
+      "id": "w3c.compositing",
+      "domain": "composite",
+      "specification": "Compositing and Blending Level 1",
+      "publisher": "W3C",
+      "edition": "Candidate Recommendation Draft, 21 March 2024",
+      "url": "https://www.w3.org/TR/compositing-1/",
+      "class": "mathematical-reference",
+      "status": "partial",
+      "scope": "The twelve separable blend modes and source-over compositing, taken as arithmetic on non-premultiplied RGBA and reachable through goss_composite_blend.",
+      "tests": [
+        "layout.test.each mode folds two colours the way the profile says",
+        "layout.test.the modes that divide hold their edges",
+        "layout.test.soft light takes each of its three branches",
+        "layout.test.a transparent source leaves the backdrop and a transparent backdrop leaves the source"
+      ],
+      "deviations": [
+        "The non-separable modes (hue, saturation, color, luminosity) are not implemented.",
+        "Group isolation and knock-out are not modelled; a composite here is one source over one backdrop.",
+        "The cited edition is a Candidate Recommendation Draft, so this is draft alignment and not certification."
+      ],
+      "licensing": "W3C Document Licence covers the text; the formulas carry no implementation restriction."
+    },
+    {
       "id": "abi.c99",
       "domain": "abi",
       "specification": "ISO/IEC 9899:1999 (C99)",

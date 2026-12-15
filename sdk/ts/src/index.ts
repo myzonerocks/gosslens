@@ -2091,6 +2091,28 @@ export class GossAutoCut {
     return result;
   }
 
+  /// One source colour over one backdrop colour, by the W3C compositing and
+  /// blending formulas. Colours are non-premultiplied RGBA in 0..1.
+  compositeBlend(mode: number, backdrop: number[], source: number[]): number[] | null {
+    if (backdrop.length !== 4 || source.length !== 4) return null;
+    const bPtr = this.alloc(16);
+    const sPtr = this.alloc(16);
+    const oPtr = this.alloc(16);
+    new Float32Array(this.mod.HEAPU8.buffer, bPtr, 4).set(backdrop);
+    new Float32Array(this.mod.HEAPU8.buffer, sPtr, 4).set(source);
+    const status = this.mod.ccall(
+      "goss_composite_blend",
+      "number",
+      ["number", "number", "number", "number"],
+      [mode, bPtr, sPtr, oPtr],
+    );
+    const out = status === 0 ? Array.from(new Float32Array(this.mod.HEAPU8.buffer, oPtr, 4)) : null;
+    this.free(bPtr, 16);
+    this.free(sPtr, 16);
+    this.free(oPtr, 16);
+    return out;
+  }
+
   /// What the transition draws at one point and one instant: where each frame
   /// is read, how much of the incoming frame shows, and how much white is
   /// thrown over the result. Null when this build draws no such transition.

@@ -1508,6 +1508,19 @@ export fn Java_com_gosslens_Gosslens_nativeAutoCutFrameAt(env: *JniEnv, cls: job
     return @backingInt(abi.goss_engine_autocut_frame_at(e, @intCast(@max(autocut, 0)), time_value, time_rate, frame));
 }
 
+export fn Java_com_gosslens_Gosslens_nativeCompositeBlend(env: *JniEnv, cls: jobject, mode: i32, backdrop: jobject, source: jobject, out: jobject) i32 {
+    _ = cls;
+    const b = getDirectBufferAddress(env, backdrop) orelse return @backingInt(abi.Status.invalid_argument);
+    const s = getDirectBufferAddress(env, source) orelse return @backingInt(abi.Status.invalid_argument);
+    const o = getDirectBufferAddress(env, out) orelse return @backingInt(abi.Status.invalid_argument);
+    return @backingInt(abi.goss_composite_blend(
+        @intCast(@max(mode, 0)),
+        @ptrCast(@alignCast(b)),
+        @ptrCast(@alignCast(s)),
+        @ptrCast(@alignCast(o)),
+    ));
+}
+
 export fn Java_com_gosslens_Gosslens_nativeEditTransitionSample(env: *JniEnv, cls: jobject, id: i32, u: f32, v: f32, progress: f32, sample_buffer: jobject) i32 {
     _ = cls;
     const bytes = getDirectBufferAddress(env, sample_buffer) orelse return @backingInt(abi.Status.invalid_argument);
