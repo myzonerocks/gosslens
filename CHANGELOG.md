@@ -5,6 +5,11 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- Offline audio: several tracks of clips mixed on one timeline at sample-accurate positions, with
+  gain, linear and equal-power fades, ducking and written silence in the gaps, plus programme
+  loudness by ITU-R BS.1770 and the gain to an EBU R128 target. The meter found a filter bug that
+  read every measurement 2.8 dB hot.
+
 - A host can ask which media a reel needs resident over a time range, so a thousand-clip project
   binds textures for the cuts that overlap the window rather than for the whole project.
 

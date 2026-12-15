@@ -114,6 +114,45 @@
       "licensing": "W3C Document Licence covers the text; the formulas carry no implementation restriction."
     },
     {
+      "id": "ebu.r128",
+      "domain": "audio",
+      "specification": "EBU R 128, Loudness normalisation and permitted maximum level",
+      "publisher": "EBU",
+      "edition": "R 128 (2020)",
+      "url": "https://tech.ebu.ch/publications/r128",
+      "class": "normative-profile",
+      "status": "partial",
+      "scope": "The programme target of -23 LUFS and the gain that moves a measured programme onto it.",
+      "tests": [
+        "loudness.test.the gain to a target is the distance to it, and silence asks for none"
+      ],
+      "deviations": [
+        "The maximum true-peak level the profile requires is not enforced, because true peak is not measured."
+      ],
+      "licensing": "Freely published by the EBU; no implementation restriction."
+    },
+    {
+      "id": "itu.bs1770",
+      "domain": "audio",
+      "specification": "ITU-R BS.1770-4, Algorithms to measure audio programme loudness and true-peak audio level",
+      "publisher": "ITU-R",
+      "edition": "BS.1770-4 (10/2015)",
+      "url": "https://www.itu.int/rec/R-REC-BS.1770/en",
+      "class": "mathematical-reference",
+      "status": "partial",
+      "scope": "K-weighting, channel weighting, 400 ms block mean squares, the absolute and relative gates, and integrated, momentary and short-term loudness in LUFS.",
+      "tests": [
+        "loudness.test.the K weighting matches the coefficients the specification prints at 48 kHz",
+        "loudness.test.a 1 kHz tone reads the level the specification says it does",
+        "loudness.test.silence between passages does not pull the programme down"
+      ],
+      "deviations": [
+        "True peak is not measured: the reported peak is sample peak, so an inter-sample overshoot is not seen.",
+        "Channel weighting covers the front and surround weights; no other channel layout is weighted."
+      ],
+      "licensing": "ITU recommendation text is licensed by the ITU; the algorithm carries no implementation restriction."
+    },
+    {
       "id": "abi.c99",
       "domain": "abi",
       "specification": "ISO/IEC 9899:1999 (C99)",
