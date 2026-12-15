@@ -218,6 +218,17 @@ pub fn read(arena: std.mem.Allocator, source: []const u8) Error!Read {
                 }
                 if (child.get("media_reference")) |value| {
                     clip.media = try readMedia(arena, value);
+                } else if (child.get("media_references")) |value| {
+                    // The current clip schema holds its references in a map and
+                    // names the live one, so a reader that knows only the older
+                    // single reference finds no media at all.
+                    clip.media = try readMediaMap(arena, value, textOf(child, "active_media_reference_key"));
+                }
+                if (try carriesExtras(child)) |extra| {
+                    try diagnostics.append(arena, .{
+                        .path = try std.fmt.allocPrint(arena, "tracks.children[{d}].children[{d}]", .{ track_index, item_index }),
+                        .schema = extra,
+                    });
                 }
                 try children.append(arena, .{ .clip = clip });
             } else if (schemaIs(child, "Gap")) {
@@ -264,6 +275,33 @@ fn readMedia(arena: std.mem.Allocator, value: std.json.Value) Error!MediaReferen
         if (range != .null) media.available_range = try readRange(range);
     }
     return media;
+}
+
+/// The live reference of a clip that carries several, by the key the document
+/// names. A map with no live key falls back to the only entry it has.
+fn readMediaMap(arena: std.mem.Allocator, value: std.json.Value, active: []const u8) Error!MediaReference {
+    const object = switch (value) {
+        .object => |o| o,
+        .null => return .{ .missing = true },
+        else => return error.Malformed,
+    };
+    if (object.get(active)) |held| return readMedia(arena, held);
+    var it = object.iterator();
+    if (it.next()) |entry| return readMedia(arena, entry.value_ptr.*);
+    return .{ .missing = true };
+}
+
+/// What a clip carries that this subset does not: an effect or a marker is a
+/// decision about the picture, and dropping one in silence is the loss this
+/// reader exists to report.
+fn carriesExtras(object: std.json.ObjectMap) Error!?[]const u8 {
+    if (object.get("effects")) |value| {
+        if (value == .array and value.array.items.len > 0) return "Effect.1";
+    }
+    if (object.get("markers")) |value| {
+        if (value == .array and value.array.items.len > 0) return "Marker.2";
+    }
+    return null;
 }
 
 fn writeTime(w: *std.Io.Writer, time: Time) !void {

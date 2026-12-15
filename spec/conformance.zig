@@ -4,14 +4,27 @@
 
 const std = @import("std");
 const t = std.testing;
-const template = @import("edit_template");
+const edit = @import("edit");
+const template = edit.template;
 const manifest = @import("lens_manifest");
 const snapshot = @import("perception").snapshot;
-const transition = template.transition;
+const transition = edit.transition;
 
 const get_vectors = @embedFile("get/1.0/vectors.json");
 const glf_vectors = @embedFile("glf/1.0/vectors.json");
 const gsp_vectors = @embedFile("gsp/1.0/vectors.json");
+
+/// Fixtures written by the upstream implementation at the edition this engine
+/// pins, so a round trip through our own reader is not the proof.
+const otio_fixtures = [_]struct { name: []const u8, source: []const u8 }{
+    .{ .name = "ranges-24", .source = @embedFile("otio/0.18.1/fixtures/ranges-24.otio") },
+    .{ .name = "transition-24", .source = @embedFile("otio/0.18.1/fixtures/transition-24.otio") },
+    .{ .name = "missing-media", .source = @embedFile("otio/0.18.1/fixtures/missing-media.otio") },
+    .{ .name = "mixed-rates", .source = @embedFile("otio/0.18.1/fixtures/mixed-rates.otio") },
+    .{ .name = "metadata", .source = @embedFile("otio/0.18.1/fixtures/metadata.otio") },
+    .{ .name = "nested", .source = @embedFile("otio/0.18.1/fixtures/nested.otio") },
+    .{ .name = "effects-and-markers", .source = @embedFile("otio/0.18.1/fixtures/effects-and-markers.otio") },
+};
 const transition_vectors = @embedFile("transition/1.0/vectors.json");
 
 test "every vector the published edition carries reads as the edition says" {
@@ -263,4 +276,65 @@ test "every registered transition resolves its endpoints" {
             try t.expectEqual(@as(f32, 0), end.flash);
         }
     }
+}
+
+test "every fixture the upstream implementation wrote reads, and says what it could not carry" {
+    const gpa = t.allocator;
+    for (otio_fixtures) |fixture| {
+        var arena = std.heap.ArenaAllocator.init(gpa);
+        defer arena.deinit();
+        const read = edit.otio.read(arena.allocator(), fixture.source) catch |err| {
+            std.debug.print("fixture '{s}' failed to read: {s}\n", .{ fixture.name, @errorName(err) });
+            return error.FixtureRefused;
+        };
+
+        // A document holding something the subset does not carry says so, and
+        // one holding nothing of the kind reports nothing.
+        const expects_loss = std.mem.eql(u8, fixture.name, "nested") or
+            std.mem.eql(u8, fixture.name, "effects-and-markers");
+        if (expects_loss and read.diagnostics.len == 0) {
+            std.debug.print("fixture '{s}' carries what the subset does not and reported no loss\n", .{fixture.name});
+            return error.LossNotReported;
+        }
+        if (!expects_loss) {
+            if (read.timeline.tracks.len == 0) {
+                std.debug.print("fixture '{s}' read no tracks\n", .{fixture.name});
+                return error.FixtureEmpty;
+            }
+            if (read.diagnostics.len != 0) {
+                std.debug.print("fixture '{s}' reported {d} loss(es) it should carry\n", .{ fixture.name, read.diagnostics.len });
+                return error.LossOverreported;
+            }
+        }
+    }
+}
+
+test "an upstream fixture's own values survive the read" {
+    const gpa = t.allocator;
+    var arena = std.heap.ArenaAllocator.init(gpa);
+    defer arena.deinit();
+    const read = try edit.otio.read(arena.allocator(), otio_fixtures[0].source);
+    try t.expectEqualStrings("ranges", read.timeline.name);
+    try t.expectEqual(@as(usize, 1), read.timeline.tracks.len);
+    const children = read.timeline.tracks[0].children;
+    try t.expectEqual(@as(usize, 3), children.len);
+
+    // Upstream writes a range as a start and a duration; ours is half open, so
+    // the end is the start plus the duration and the rate comes through whole.
+    const first = children[0].clip;
+    try t.expectEqualStrings("one", first.name);
+    try t.expectEqualStrings("one.mov", first.media.target_url);
+    try t.expectEqual(@as(i64, 24), first.source_range.?.start.rate);
+    try t.expectEqual(@as(i64, 10), first.source_range.?.start.value);
+    try t.expectEqual(@as(i64, 58), first.source_range.?.end.value);
+    try t.expect(children[1] == .gap);
+
+    // And a transition upstream wrote as SMPTE_Dissolve resolves to the
+    // transition this engine draws for it.
+    var joined_arena = std.heap.ArenaAllocator.init(gpa);
+    defer joined_arena.deinit();
+    const joined = try edit.otio.read(joined_arena.allocator(), otio_fixtures[1].source);
+    const middle = joined.timeline.tracks[0].children[1];
+    try t.expect(middle == .transition);
+    try t.expectEqual(edit.transition.byName("crossfade").?, edit.transition.fromOtioType(middle.transition.transition_type).?);
 }

@@ -602,11 +602,7 @@ pub fn build(b: *std.Build) void {
         .target = target,
         .optimize = optimize,
         .imports = &.{
-            .{ .name = "edit_template", .module = b.createModule(.{
-                .root_source_file = b.path("core/edit/template.zig"),
-                .target = target,
-                .optimize = optimize,
-            }) },
+            .{ .name = "edit", .module = editModule(b, target, optimize, fftModule(b, target, optimize)) },
             .{ .name = "lens_manifest", .module = lens_manifest_module },
             .{ .name = "perception", .module = perceptionModule(b, target, optimize) },
 

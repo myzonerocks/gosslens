@@ -5,6 +5,11 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- Interchange is checked against documents this engine did not write. Fixtures from the upstream
+  implementation at the pinned edition are read in the build, which found two defects: a clip's
+  media was invisible because the current schema holds its references in a map, and effects and
+  markers on a clip were dropped without a word.
+
 - A project pins the template it was drawn by, with the digest that template had at the time, so a
   later version registered under the same id does not change what an open project resolved.
 
