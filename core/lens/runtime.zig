@@ -39,7 +39,10 @@ pub const EffectSlot = enum(u3) {
 
 pub const NodeType = enum { beauty_face, beauty_reshape, beauty_lipstick, beauty_blusher, shader_pass, lut_pass, blend_pass, blur_pass, grade_pass, dehaze_pass, relight_pass, glare_pass, vignette_pass, fxaa_pass, taa_pass, grain_pass, flare_pass, volume_pass, lowlight_pass, undistort_pass, awb_pass, stabilize_pass, zoom_pass, dereflect_pass, harmonize_pass, inpaint_pass, rolling_pass, parallax_pass, bloom_pass, dof_pass, fog_pass, outline_pass, occluder_pass, cutout_pass, tint_pass, smooth_pass, retouch_pass, matte_refine, stylize_pass, edge_pass, warp_pass, reshape_bank, reshape_body, trail_pass, ssr_pass, env_pass, model_gltf, mesh_face, mesh_lashes, paint_face, draw_board, layout_composite, sprite_2d, text_2d, video_texture, meter_2d, shape_2d, matte_hair, face_swap, splat_cloud };
 
-fn parseNodeType(type_str: []const u8) ?NodeType {
+/// The node type a document's name resolves to, or none. The catalogue in
+/// spec/glf/1.0/nodes.json is checked against this in the build, so a type in
+/// one and not the other is a build failure rather than a surprise.
+pub fn parseNodeType(type_str: []const u8) ?NodeType {
     if (std.mem.eql(u8, type_str, "beauty.face")) return .beauty_face;
     if (std.mem.eql(u8, type_str, "beauty.reshape")) return .beauty_reshape;
     if (std.mem.eql(u8, type_str, "beauty.lipstick")) return .beauty_lipstick;

@@ -87,9 +87,12 @@ activation answer `GOSS_LENS_NODE_FAILED`, with the node and the reason readable
 from the node reports. The lens decides which of its nodes it can live without;
 the engine no longer assumes all of them.
 
-This document names the node families. A node whose type the engine does not
-implement never draws: activation names that node and the reason, and fails
-unless the node declared itself optional.
+The node types are listed in
+[spec/glf/1.0/nodes.json](../spec/glf/1.0/nodes.json), which the engine's own
+registry is checked against in the build. This document names the families and
+what their fields mean. A node whose type is outside the catalogue never draws:
+activation names that node and the reason, and fails unless the node declared
+itself optional.
 
 ## Triggers
 

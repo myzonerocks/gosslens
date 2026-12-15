@@ -43,12 +43,13 @@
       "url": "spec/glf/1.0/glf-1.0.md",
       "class": "normative-profile",
       "status": "qualified",
-      "scope": "The lens document core: required members, the capability contract a lens cannot exceed, document limits, cross-reference integrity, and how a reader treats a node type the engine does not implement.",
+      "scope": "The lens document core: required members, the capability contract a lens cannot exceed, document limits, cross-reference integrity, the node type catalogue, and how a reader treats a type outside it.",
       "tests": [
-        "conformance.test.every vector the lens edition carries reads as the edition says"
+        "conformance.test.every vector the lens edition carries reads as the edition says",
+        "conformance.test.the node catalogue and the engine's own registry name the same types"
       ],
       "deviations": [
-        "None. The edition is the contract and the vectors are exhaustive for what it states."
+        "The catalogue names the types; the per-type field schemas are documented in docs/LENS-FORMAT.md rather than pinned as schemas."
       ],
       "licensing": "Published in this repository under Apache-2.0, with implementation and contribution unencumbered."
     },

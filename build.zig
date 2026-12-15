@@ -622,6 +622,7 @@ pub fn build(b: *std.Build) void {
         .imports = &.{
             .{ .name = "edit", .module = editModule(b, target, optimize, fftModule(b, target, optimize)) },
             .{ .name = "lens_manifest", .module = lens_manifest_module },
+            .{ .name = "lens_runtime", .module = lens_runtime_module },
             .{ .name = "perception", .module = perceptionModule(b, target, optimize) },
 
         },

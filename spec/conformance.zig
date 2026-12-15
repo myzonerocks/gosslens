@@ -7,6 +7,7 @@ const t = std.testing;
 const edit = @import("edit");
 const template = edit.template;
 const manifest = @import("lens_manifest");
+const lens_runtime = @import("lens_runtime");
 const snapshot = @import("perception").snapshot;
 const transition = edit.transition;
 
@@ -26,6 +27,7 @@ const otio_fixtures = [_]struct { name: []const u8, source: []const u8 }{
     .{ .name = "effects-and-markers", .source = @embedFile("otio/0.18.1/fixtures/effects-and-markers.otio") },
 };
 const transition_vectors = @embedFile("transition/1.0/vectors.json");
+const glf_nodes = @embedFile("glf/1.0/nodes.json");
 
 test "every vector the published edition carries reads as the edition says" {
     const gpa = t.allocator;
@@ -354,4 +356,37 @@ test "a nested composition, an effect and a marker all survive the read" {
     defer gpa.free(written);
     const again = try edit.otio.read(arena.allocator(), written);
     try t.expectEqualStrings("deep", again.timeline.tracks[0].children[0].stack.tracks[0].children[0].clip.name);
+}
+
+test "the node catalogue and the engine's own registry name the same types" {
+    const gpa = t.allocator;
+    var doc = try std.json.parseFromSlice(std.json.Value, gpa, glf_nodes, .{});
+    defer doc.deinit();
+    try t.expectEqualStrings("glf-1.0", doc.value.object.get("edition").?.string);
+
+    const listed = doc.value.object.get("types").?.array.items;
+    const info = @typeInfo(lens_runtime.NodeType).@"enum";
+    var seen: [info.field_names.len]bool = @splat(false);
+    for (listed) |entry| {
+        const name = entry.object.get("type").?.string;
+        const resolved = lens_runtime.parseNodeType(name) orelse {
+            std.debug.print("the catalogue names '{s}', which the engine does not draw\n", .{name});
+            return error.CatalogueNamesUnknownType;
+        };
+        // The identifier is how a reader ties a catalogue row to the engine's
+        // own name for it, so a rename shows up here.
+        try t.expectEqualStrings(entry.object.get("identifier").?.string, @tagName(resolved));
+        seen[@intFromEnum(resolved)] = true;
+    }
+
+    inline for (info.field_names, info.field_values) |name, value| {
+        if (!seen[value]) {
+            std.debug.print("the engine draws '{s}', which the catalogue does not name\n", .{name});
+            return error.CatalogueMissesType;
+        }
+    }
+
+    // And a type outside the catalogue resolves to nothing, which is what lets
+    // activation report it rather than draw something arbitrary.
+    try t.expect(lens_runtime.parseNodeType("sorcery.pass") == null);
 }

@@ -75,8 +75,13 @@ them. Parameters are the only mutable state a lens carries.
 A node MUST carry an `id` unique within the document and a `type`. An `inputs`
 member naming a node id the document does not declare MUST be refused.
 
-A node whose `type` the engine does not implement MUST NOT draw. Activation
-reports that node and the reason, and fails unless the node declared
+The node types this edition defines are listed in
+[nodes.json](nodes.json), by the name a document carries and the identifier the
+engine knows it as. An implementation's own registry MUST agree with that
+catalogue; this one is checked against it in the build.
+
+A node whose `type` is outside the catalogue MUST NOT draw. Activation reports
+that node and the reason, and fails unless the node declared
 `"optional": true`, in which case the rest of the lens draws and activation
 succeeds. A reader MUST NOT silently drop such a node.
 

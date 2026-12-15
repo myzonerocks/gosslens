@@ -5,6 +5,9 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- The lens edition carries a node catalogue, and the engine's own registry is checked against it in
+  the build: a type in one and not the other fails rather than surprising somebody later.
+
 - A whole frame can be converted between colour spaces and transfer functions, with alpha carried
   untouched and an optional tone map for the highlights, through `goss_color_convert_frame`.
 
