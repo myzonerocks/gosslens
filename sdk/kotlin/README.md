@@ -510,7 +510,7 @@ for (cut in edit.cuts(plan)) println("${cut.item} ${cut.startUs} ${cut.endUs}")
 // A model of your own sharpens what the engine measured, or the plan is
 // written as a lens the engine draws itself.
 edit.attachModel(modelBuffer, modelLen, tensor = intArrayOf(1), index = intArrayOf(0))
-val lensJson = edit.toLens("item")
+val project = engine.projectFromAutoCut(autocut)
 edit.close()
 ```
 

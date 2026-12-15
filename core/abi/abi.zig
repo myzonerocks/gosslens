@@ -163,7 +163,7 @@ pub const abi_major: u16 = 0;
 
 /// Advances with every approved incompatible change while the major stays at
 /// zero, and every SDK moves with it in the same change.
-pub const abi_compat: u16 = 2;
+pub const abi_compat: u16 = 3;
 // The frozen ABI surface lives here so the version and the dump tool read
 // one list. A new export adds a line to abi_functions, its header decl, and
 // its body - nothing else.
@@ -843,14 +843,12 @@ pub const abi_functions = [_][]const u8{
     "uint32_t goss_edit_transition_count(void)",
     "goss_status goss_edit_transition_name(uint32_t id, uint8_t *out, size_t capacity, size_t *out_len)",
     "goss_status goss_edit_transition_by_name(const uint8_t *name, size_t name_len, uint32_t *out_id)",
-    "uint32_t goss_engine_autocut_lens_window(void)",
     "goss_status goss_engine_autocut_frame_at(goss_engine *engine, uint32_t autocut, int64_t time_value, int64_t time_rate, goss_autocut_frame *out_frame)",
     "goss_status goss_edit_transition_sample(uint32_t id, float u, float v, float progress, goss_transition_sample *out_sample)",
     "goss_status goss_composite_blend(uint32_t mode, const float *backdrop_rgba, const float *source_rgba, float *out_rgba)",
     "goss_status goss_color_convert(uint32_t from_space, uint32_t from_transfer, uint32_t to_space, uint32_t to_transfer, const float *rgb, float *out_rgb)",
     "goss_status goss_composite_join(uint32_t transition, float progress, uint32_t width, uint32_t height, const uint8_t *from_rgba, const uint8_t *to_rgba, uint8_t *out_rgba)",
     "goss_status goss_engine_autocut_render_frame(goss_engine *engine, uint32_t autocut, int64_t time_value, int64_t time_rate, uint32_t width, uint32_t height, const uint8_t *from_rgba, const uint8_t *to_rgba, uint8_t *out_rgba)",
-    "uint32_t goss_edit_transition_lens_drawable(uint32_t id)",
     "goss_status goss_engine_autocut_live_sources(goss_engine *engine, uint32_t autocut, int64_t from_value, int64_t to_value, int64_t time_rate, uint32_t *out_items, uint32_t capacity, uint32_t *out_count)",
     "goss_status goss_engine_autocut_export_walk(goss_engine *engine, uint32_t autocut, int64_t rate_numerator, int64_t rate_denominator, int64_t sample_rate, goss_export_walk *out_walk)",
     "goss_status goss_project_open(goss_engine *engine, uint32_t *out_project)",
@@ -875,7 +873,6 @@ pub const abi_functions = [_][]const u8{
     "goss_status goss_muxer_add_track(goss_engine *engine, uint32_t muxer, uint32_t kind, uint32_t timescale, const uint8_t *codec, const uint8_t *config_kind, const uint8_t *config, size_t config_len, uint32_t width, uint32_t height, uint32_t channels, uint32_t sample_rate, uint32_t *out_track)",
     "goss_status goss_muxer_add_sample(goss_engine *engine, uint32_t muxer, uint32_t track, const uint8_t *bytes, size_t len, uint32_t duration, uint32_t sync)",
     "goss_status goss_muxer_finish(goss_engine *engine, uint32_t muxer, uint8_t *out, size_t capacity, size_t *out_len)",
-    "goss_status goss_engine_autocut_to_lens(goss_engine *engine, uint32_t autocut, const uint8_t *source_prefix, size_t prefix_len, uint32_t first_cut, uint8_t *out, size_t capacity, size_t *out_len, uint32_t *out_cuts)",
     "goss_status goss_session_assurance_begin(goss_session *session, const goss_assurance_config *config)",
     "goss_status goss_session_assurance_attach_model(goss_session *session, uint32_t kind, const uint8_t *model_bytes, size_t model_len, const goss_assurance_model *binding)",
     "goss_status goss_session_assurance_state(goss_session *session, goss_assurance_state *out_state)",
@@ -18412,13 +18409,6 @@ pub export fn goss_edit_transition_by_name(name: ?[*]const u8, name_len: usize, 
 
 /// What a lens manifest admits, read from the runtime that parses it so one
 /// set of ceilings governs both.
-fn lensBounds() edit.glf.Bounds {
-    return .{
-        .parameters = manifest.max_parameters,
-        .nodes = manifest.max_nodes,
-        .triggers = manifest.max_triggers,
-    };
-}
 
 /// What the reel shows at one instant: which media is live, where each is read
 /// from, and how far through a join the frame is. Frozen layout.
@@ -19222,15 +19212,6 @@ pub export fn goss_composite_join(transition: u32, progress: f32, width: u32, he
     return .ok;
 }
 
-/// Any-thread. Whether a lens can draw this join. A lens ramps a sprite's
-/// opacity, so it draws a cut and a crossfade; every other join is written as
-/// a cut, and a host that wants the real one draws it from the transition
-/// sample itself.
-pub export fn goss_edit_transition_lens_drawable(id: u32) u32 {
-    if (edit.transition.at(id) == null) return 0;
-    return @intFromBool(edit.glf.drawable(id));
-}
-
 /// Any-thread. Composites one source colour over one backdrop colour with a
 /// W3C blend mode. Colours are non-premultiplied RGBA in 0..1. A host that
 /// draws its own overlay gets the engine's own arithmetic rather than a
@@ -19278,36 +19259,6 @@ pub export fn goss_engine_autocut_to_vtt(engine: ?*Engine, autocut: u32, out: ?[
         const n = @min(vtt.len, capacity);
         @memcpy(dst[0..n], vtt[0..n]);
         if (n < vtt.len) return .invalid_argument;
-    }
-    return .ok;
-}
-
-/// How many cuts one lens can carry, so a caller walks a long reel in windows
-/// rather than asking for a manifest the runtime would refuse.
-pub export fn goss_engine_autocut_lens_window() u32 {
-    return @intCast(edit.glf.cutsPerLens(lensBounds()));
-}
-
-/// Writes the plan the last call built as a lens, so the engine draws the edit
-/// itself: one sprite per cut reads the host source named `<prefix><item>` and
-/// triggers on the `reel` timer ramp each cut in at its own time. Writes the
-/// window starting at `first_cut`, up to capacity bytes, and always reports the
-/// full length and how many cuts it wrote.
-pub export fn goss_engine_autocut_to_lens(engine: ?*Engine, autocut: u32, source_prefix: ?[*]const u8, prefix_len: usize, first_cut: u32, out: ?[*]u8, capacity: usize, out_len: ?*usize, out_cuts: ?*u32) Status {
-    const e = engine orelse return .invalid_argument;
-    const ac = autocutAt(e, autocut) orelse return .invalid_argument;
-    const prefix: []const u8 = if (source_prefix) |p| p[0..prefix_len] else "item";
-    if (prefix.len == 0 or prefix.len > max_source_name - 4) return .invalid_argument;
-    const drawn = ac.cuts[0..@min(ac.plan.cut_count, ac.cuts.len)];
-    const window = edit.glf.windowFrom(ac.plan, drawn, lensBounds(), first_cut);
-    if (out_cuts) |p| p.* = @intCast(window.count);
-    const json = edit.glf.emit(e.gpa, ac.plan, drawn, prefix, lensBounds(), first_cut) catch return .out_of_memory;
-    defer e.gpa.free(json);
-    if (out_len) |p| p.* = json.len;
-    if (out) |dst| {
-        const n = @min(json.len, capacity);
-        @memcpy(dst[0..n], json[0..n]);
-        if (n < json.len) return .invalid_argument;
     }
     return .ok;
 }

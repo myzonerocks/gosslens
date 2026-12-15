@@ -939,8 +939,6 @@ fn goss_status goss_engine_autocut_to_otio(goss_engine *engine, uint32_t autocut
 fn uint32_t goss_edit_transition_count(void)
 fn goss_status goss_edit_transition_name(uint32_t id, uint8_t *out, size_t capacity, size_t *out_len)
 fn goss_status goss_edit_transition_by_name(const uint8_t *name, size_t name_len, uint32_t *out_id)
-fn uint32_t goss_engine_autocut_lens_window(void)
-fn goss_status goss_engine_autocut_to_lens(goss_engine *engine, uint32_t autocut, const uint8_t *source_prefix, size_t prefix_len, uint32_t first_cut, uint8_t *out, size_t capacity, size_t *out_len, uint32_t *out_cuts)
 fn goss_status goss_session_assurance_begin(goss_session *session, const goss_assurance_config *config)
 fn goss_status goss_session_assurance_attach_model(goss_session *session, uint32_t kind, const uint8_t *model_bytes, size_t model_len, const goss_assurance_model *binding)
 fn goss_status goss_session_assurance_state(goss_session *session, goss_assurance_state *out_state)

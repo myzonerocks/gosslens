@@ -5,6 +5,13 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- The generated-lens editing path is retired. A plan used to be written out as a lens that drew
+  itself from timer triggers, which was a second renderer living beside the canonical one;
+  `goss_engine_autocut_to_lens`, `goss_engine_autocut_lens_window` and
+  `goss_edit_transition_lens_drawable` are gone, and the compatibility revision moves with them. A
+  reel is drawn through the explicit-time renderer, the audio bed and the muxer; the lens format
+  itself is unchanged and still what an AR lens is written in.
+
 - A project can be edited: a track added, a clip placed at a position, a join set before a clip by
   the name the registry carries, a child removed, a child moved. A join with no clip before it is
   refused rather than written, because a transition joins two shots.

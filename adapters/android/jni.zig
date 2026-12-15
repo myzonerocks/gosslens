@@ -1865,12 +1865,6 @@ export fn Java_com_gosslens_Gosslens_nativeCompositeJoin(env: *JniEnv, cls: jobj
     ));
 }
 
-export fn Java_com_gosslens_Gosslens_nativeEditTransitionLensDrawable(env: *JniEnv, cls: jobject, id: i32) i32 {
-    _ = env;
-    _ = cls;
-    return @intCast(abi.goss_edit_transition_lens_drawable(@intCast(@max(id, 0))));
-}
-
 export fn Java_com_gosslens_Gosslens_nativeCompositeBlend(env: *JniEnv, cls: jobject, mode: i32, backdrop: jobject, source: jobject, out: jobject) i32 {
     _ = cls;
     const b = getDirectBufferAddress(env, backdrop) orelse return @backingInt(abi.Status.invalid_argument);
@@ -2131,23 +2125,6 @@ export fn Java_com_gosslens_Gosslens_nativeEditTransitionByName(env: *JniEnv, cl
     var id: u32 = 0;
     if (abi.goss_edit_transition_by_name(bytes, @intCast(@max(name_len, 0)), &id) != .ok) return -1;
     return @intCast(id);
-}
-
-export fn Java_com_gosslens_Gosslens_nativeAutoCutLensWindow(env: *JniEnv, cls: jobject) i32 {
-    _ = env;
-    _ = cls;
-    return @intCast(abi.goss_engine_autocut_lens_window());
-}
-
-export fn Java_com_gosslens_Gosslens_nativeAutoCutToLens(env: *JniEnv, cls: jobject, engine: i64, autocut: i32, prefix: jobject, prefix_len: i32, first_cut: i32, out: jobject, capacity: i32) i32 {
-    _ = cls;
-    const e = engineFromHandle(engine) orelse return -1;
-    const prefix_bytes = getDirectBufferAddress(env, prefix) orelse return -1;
-    const out_bytes: ?[*]u8 = if (getDirectBufferAddress(env, out)) |b| b else null;
-    var needed: usize = 0;
-    const status = abi.goss_engine_autocut_to_lens(e, @intCast(@max(autocut, 0)), prefix_bytes, @intCast(@max(prefix_len, 0)), @intCast(@max(first_cut, 0)), out_bytes, @intCast(@max(capacity, 0)), &needed, null);
-    if (status != .ok) return -1;
-    return @intCast(@min(needed, std.math.maxInt(i32)));
 }
 
 export fn Java_com_gosslens_Gosslens_nativeAutoCutCutAt(env: *JniEnv, cls: jobject, engine: i64, autocut: i32, index: i32, cut_buffer: jobject) i32 {

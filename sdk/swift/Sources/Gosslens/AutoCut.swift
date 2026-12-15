@@ -783,12 +783,6 @@ public final class GossAutoCut: @unchecked Sendable {
         return status == GOSS_OK ? out : nil
     }
 
-    /// Whether a lens can draw this join. Every other join is written into a
-    /// lens as a cut, and a host draws the real one from the sample.
-    public static func transitionDrawableInLens(id: UInt32) -> Bool {
-        goss_edit_transition_lens_drawable(id) != 0
-    }
-
     /// One source colour over one backdrop colour, by the W3C compositing and
     /// blending formulas. Colours are non-premultiplied RGBA in 0..1.
     public static func compositeBlend(mode: UInt32, backdrop: [Float], source: [Float]) -> [Float]? {
@@ -851,27 +845,6 @@ public final class GossAutoCut: @unchecked Sendable {
             goss_edit_transition_by_name(b.baseAddress, b.count, &id) == GOSS_OK
         }
         return ok ? id : nil
-    }
-
-    /// How many cuts one lens carries; a longer reel is written a window at a
-    /// time from `firstCut`.
-    public static func lensWindow() -> UInt32 {
-        goss_engine_autocut_lens_window()
-    }
-
-    public func lens(sourcePrefix: String = "item", firstCut: UInt32 = 0) throws -> String {
-        var prefix = Array(sourcePrefix.utf8)
-        var needed: Int = 0
-        try prefix.withUnsafeMutableBufferPointer { p in
-            try checked(goss_engine_autocut_to_lens(engine.handle, handle, p.baseAddress, p.count, firstCut, nil, 0, &needed, nil))
-        }
-        var bytes = [UInt8](repeating: 0, count: needed)
-        try prefix.withUnsafeMutableBufferPointer { p in
-            try bytes.withUnsafeMutableBufferPointer { b in
-                try checked(goss_engine_autocut_to_lens(engine.handle, handle, p.baseAddress, p.count, firstCut, b.baseAddress, b.count, &needed, nil))
-            }
-        }
-        return String(decoding: bytes, as: UTF8.self)
     }
 
     /// One cut of the plan the last call built.

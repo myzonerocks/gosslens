@@ -584,7 +584,7 @@ if (edit) {
   // A model of your own sharpens what the engine measured, or the plan is
   // written as a lens the engine draws itself.
   edit.attachModel(modelBytes, { tensor: [1], index: [0] });
-  const lensJson = edit.toLens("item");
+  const project = engine.projectFromAutoCut(autocut);
   edit.close();
 }
 ```

@@ -37,7 +37,7 @@ extern "C" {
 /* Advances with every approved incompatible change, which the pre-1.0 migration
  * permits. The major alone cannot separate two incompatible surfaces in one
  * pre-1.0 line, so a caller built against another revision is refused. */
-#define GOSS_ABI_COMPAT 2u
+#define GOSS_ABI_COMPAT 3u
 #define GOSS_ABI_VERSION ((GOSS_ABI_MAJOR << 16) | GOSS_ABI_MINOR)
 /* What a caller passes to goss_abi_check. Passing anything else is refused. */
 #define GOSS_ABI_CALLER ((GOSS_ABI_MAJOR << 16) | GOSS_ABI_COMPAT)
@@ -1544,14 +1544,15 @@ goss_status goss_engine_autocut_add_caption(goss_engine *engine, uint32_t autocu
  * not hold them all, so a caller sizes one and asks again. */
 goss_status goss_engine_autocut_captions(goss_engine *engine, uint32_t autocut, goss_autocut_caption_span *out_spans, uint32_t capacity, uint32_t *out_count);
 
-/* Writes the plan last built as a lens, so the engine draws the edit itself:
- * one sprite per cut reads the host source named <prefix><item index>, and
- * triggers on the lens timer "reel", which the host resets at playback, ramp
- * each cut in at its own time. Reports the full length; size a buffer and ask. */
 /* Writes the plan as an OpenTimelineIO document: a clip per cut keeping the
  * identity the planner gave it, and the parts the vocabulary cannot carry
  * written as a binding beside them. Answers how many losses it reported. */
 goss_status goss_engine_autocut_to_otio(goss_engine *engine, uint32_t autocut, const uint8_t *source_prefix, size_t prefix_len, uint8_t *out, size_t capacity, size_t *out_len, uint32_t *out_losses);
+
+/* Any-thread. Writes the reel's captions as WebVTT, which a player reads with
+ * no knowledge of this engine. Always reports the full length, so a caller
+ * sizes its buffer by asking first with a null out. */
+goss_status goss_engine_autocut_to_vtt(goss_engine *engine, uint32_t autocut, uint8_t *out, size_t capacity, size_t *out_len);
 
 /* How many transitions this build draws. The stable name is the contract; the
  * id is an index into this build and must not be written down. */
@@ -1559,14 +1560,6 @@ uint32_t goss_edit_transition_count(void);
 goss_status goss_edit_transition_name(uint32_t id, uint8_t *out, size_t capacity, size_t *out_len);
 goss_status goss_edit_transition_by_name(const uint8_t *name, size_t name_len, uint32_t *out_id);
 
-/* How many cuts one lens can carry. A reel longer than this is written a window
- * at a time, because a manifest holding every cut is one the runtime refuses. */
-/* Any-thread. Writes the reel's captions as WebVTT, which a player reads with
- * no knowledge of this engine. Always reports the full length, so a caller
- * sizes its buffer by asking first with a null out. */
-goss_status goss_engine_autocut_to_vtt(goss_engine *engine, uint32_t autocut, uint8_t *out, size_t capacity, size_t *out_len);
-
-uint32_t goss_engine_autocut_lens_window(void);
 
 /* Any-thread. The reel at an explicit time, given as a value over a rate so a
  * frame at 29.97 lands where it belongs. A seek answers the same whatever order
@@ -1765,17 +1758,11 @@ goss_status goss_engine_autocut_render_frame(goss_engine *engine, uint32_t autoc
  * of a join look like. This is the reference a GPU path is compared against. */
 goss_status goss_composite_join(uint32_t transition, float progress, uint32_t width, uint32_t height, const uint8_t *from_rgba, const uint8_t *to_rgba, uint8_t *out_rgba);
 
-/* Any-thread. Whether a lens can draw this join. A lens ramps a sprite's
- * opacity, so it draws a cut and a crossfade; every other join is written into
- * a lens as a cut, and a host that wants the real one draws it from
- * goss_edit_transition_sample. Zero for an id this build does not carry. */
-uint32_t goss_edit_transition_lens_drawable(uint32_t id);
 
 /* Any-thread. Composites one source colour over one backdrop colour with a
  * blend mode. Colours are non-premultiplied RGBA in 0..1, four floats each. */
 goss_status goss_composite_blend(uint32_t mode, const float *backdrop_rgba, const float *source_rgba, float *out_rgba);
 
-goss_status goss_engine_autocut_to_lens(goss_engine *engine, uint32_t autocut, const uint8_t *source_prefix, size_t prefix_len, uint32_t first_cut, uint8_t *out, size_t capacity, size_t *out_len, uint32_t *out_cuts);
 
 
 /* Content analysis: what the engine can say a piece of content holds, as

@@ -593,3 +593,72 @@ test "a number that is not finite or not whole never reaches a field" {
 /// The published edition this parser answers to. Its vectors live beside the
 /// text in spec/ and run in spec/conformance.zig.
 pub const edition = "get-1.0";
+
+test "the template parser survives deterministic mutation fuzzing" {
+    // A template is untrusted input from an authoring tool or a package, so
+    // the parser must always return a value or a reason and never read past
+    // what it was given.
+    const base =
+        \\{"get":"1.0","id":"org.goss.fuzz","version":"1.2.3","display_name":"Fuzz","cadence":[1,1,2],"transitions":[{"kind":"crossfade","beats":0.5}],"palette":["wipe"],"order":"build","clips":{"min":4,"max":12},"photo_motion":"zoom_in","motion_amount":0.2,"speed":1.5,"start":"section","music":{"tempo_min":90,"tempo_max":140,"energy_min":0.2,"energy_max":0.9}}
+    ;
+    var prng = std.Random.DefaultPrng.init(0x5851f42d4c957f2d);
+    const rand = prng.random();
+    var buf: std.ArrayList(u8) = .empty;
+    defer buf.deinit(t.allocator);
+
+    var round: usize = 0;
+    while (round < 3000) : (round += 1) {
+        buf.clearRetainingCapacity();
+        try buf.appendSlice(t.allocator, base);
+        var edits = 1 + rand.uintLessThan(usize, 6);
+        while (edits > 0) : (edits -= 1) {
+            if (buf.items.len == 0) break;
+            switch (rand.uintLessThan(u8, 4)) {
+                0 => buf.items[rand.uintLessThan(usize, buf.items.len)] = rand.int(u8),
+                1 => try buf.insert(t.allocator, rand.uintLessThan(usize, buf.items.len), rand.int(u8)),
+                2 => _ = buf.orderedRemove(rand.uintLessThan(usize, buf.items.len)),
+                3 => buf.shrinkRetainingCapacity(rand.uintLessThan(usize, buf.items.len)),
+                else => unreachable,
+            }
+        }
+        const read = parse(t.allocator, buf.items) catch |err| switch (err) {
+            error.OutOfMemory => continue,
+        };
+        switch (read) {
+            .fail => {},
+            .ok => |value| {
+                // Whatever survives mutation still obeys the field bounds: a
+                // parse that accepts is a parse that held every limit.
+                var tpl = value;
+                try t.expect(tpl.cadence_len > 0 and tpl.cadence_len <= max_cadence);
+                try t.expect(tpl.transition_len > 0 and tpl.transition_len <= max_transitions);
+                try t.expect(tpl.palette_len <= max_transitions);
+                try t.expect(tpl.min_clips >= 1 and tpl.max_clips >= tpl.min_clips);
+                try t.expect(tpl.idSlice().len > 0 and tpl.idSlice().len < max_name);
+                try t.expect(std.math.isFinite(tpl.speed) and tpl.speed >= 0.25 and tpl.speed <= 4);
+                try t.expect(std.math.isFinite(tpl.motion_amount) and tpl.motion_amount >= 0 and tpl.motion_amount <= 0.5);
+                for (tpl.cadence[0..tpl.cadence_len]) |beats| {
+                    try t.expect(beats >= 0.25 and beats <= 32);
+                }
+            },
+        }
+    }
+}
+
+test "a number past what a field holds is refused at the cast, not wrapped" {
+    const gpa = t.allocator;
+    // Every integer field goes through one checked cast, so the cases that
+    // would wrap a u32 are refused by the same code that bounds the range.
+    const cases = [_][]const u8{
+        "{\"get\":\"1.0\",\"id\":\"a.b\",\"cadence\":[2],\"clips\":{\"min\":4294967296}}",
+        "{\"get\":\"1.0\",\"id\":\"a.b\",\"cadence\":[2],\"clips\":{\"max\":1e30}}",
+        "{\"get\":\"1.0\",\"id\":\"a.b\",\"cadence\":[2],\"clips\":{\"min\":-1}}",
+        "{\"get\":\"1.0\",\"id\":\"a.b\",\"cadence\":[2],\"music\":{\"tempo_max\":1e40}}",
+        "{\"get\":\"1.0\",\"id\":\"a.b\",\"cadence\":[1e39]}",
+        "{\"get\":\"1.0\",\"id\":\"a.b\",\"cadence\":[2],\"speed\":1e39}",
+    };
+    for (cases) |source| {
+        const read = try parse(gpa, source);
+        try t.expect(read == .fail);
+    }
+}

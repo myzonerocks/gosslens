@@ -2177,12 +2177,6 @@ export class GossAutoCut {
     return out;
   }
 
-  /// Whether a lens can draw this join. Every other join is written into a
-  /// lens as a cut, and a host draws the real one from the sample.
-  transitionDrawableInLens(id: number): boolean {
-    return this.mod.ccall("goss_edit_transition_lens_drawable", "number", ["number"], [id]) !== 0;
-  }
-
   /// One source colour over one backdrop colour, by the W3C compositing and
   /// blending formulas. Colours are non-premultiplied RGBA in 0..1.
   compositeBlend(mode: number, backdrop: number[], source: number[]): number[] | null {
@@ -2260,42 +2254,6 @@ export class GossAutoCut {
     this.free(namePtr, bytes.length);
     this.free(idPtr, 4);
     return id;
-  }
-
-  /// How many cuts one lens carries; a longer reel is written a window at a
-  /// time from firstCut.
-  lensWindow(): number {
-    return this.mod.ccall("goss_engine_autocut_lens_window", "number", [], []) >>> 0;
-  }
-
-  toLens(sourcePrefix = "item", firstCut = 0): string | null {
-    const prefix = new TextEncoder().encode(sourcePrefix);
-    const prefixPtr = this.alloc(prefix.length);
-    this.mod.HEAPU8.set(prefix, prefixPtr);
-    const lenPtr = this.alloc(4);
-    const signature = ["number", "number", "number", "number", "number", "number", "number", "number", "number"];
-    const sized = this.mod.ccall(
-      "goss_engine_autocut_to_lens",
-      "number",
-      signature,
-      [this.engine, this.handle, prefixPtr, prefix.length, firstCut, 0, 0, lenPtr, 0],
-    );
-    let out: string | null = null;
-    const needed = sized === 0 ? new DataView(this.mod.HEAPU8.buffer, lenPtr, 4).getUint32(0, true) : 0;
-    if (needed > 0) {
-      const outPtr = this.alloc(needed);
-      const status = this.mod.ccall(
-        "goss_engine_autocut_to_lens",
-        "number",
-        signature,
-        [this.engine, this.handle, prefixPtr, prefix.length, firstCut, outPtr, needed, lenPtr, 0],
-      );
-      if (status === 0) out = new TextDecoder().decode(this.mod.HEAPU8.subarray(outPtr, outPtr + needed));
-      this.free(outPtr, needed);
-    }
-    this.free(prefixPtr, prefix.length);
-    this.free(lenPtr, 4);
-    return out;
   }
 
   /// Frees what the edit measured. Closing twice does nothing.
@@ -3744,7 +3702,7 @@ export interface GossEngineReport {
 const GOSS_ABI_MAJOR = 0;
 /** Advances with every approved incompatible change while the major stays at
  * zero. A build against another revision is refused. */
-const GOSS_ABI_COMPAT = 2;
+const GOSS_ABI_COMPAT = 3;
 
 /// What a report struct measures, checked against the engine's own layout.
 const ENGINE_REPORT_BYTES = 80;

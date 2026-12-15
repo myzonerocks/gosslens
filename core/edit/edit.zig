@@ -8,7 +8,6 @@ pub const shot = @import("shot.zig");
 pub const vibe = @import("vibe.zig");
 pub const template = @import("template.zig");
 pub const plan = @import("plan.zig");
-pub const glf = @import("glf.zig");
 pub const caption = @import("caption.zig");
 pub const listen = @import("listen.zig");
 pub const rational = @import("rational.zig");
@@ -51,5 +50,4 @@ test {
     _ = export_plan;
     _ = schedule;
     _ = plan;
-    _ = glf;
 }

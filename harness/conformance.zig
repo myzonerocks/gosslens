@@ -25745,88 +25745,39 @@ fn proveAutoCutBuildsAReel(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
 /// The engine draws its own edit: a plan written as a lens, its sources fed
 /// with the pictures, shows the first cut's picture at the start and the
 /// second cut's picture once the reel's timer passes that cut's time.
-fn proveAutoCutLens(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
-    var handle: u32 = 0;
-    if (abi.goss_engine_autocut_open(engine, &handle) != .ok) return false;
-    defer abi.goss_engine_autocut_close(engine, handle);
+fn proveAutoCutRender(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    _ = gpa;
+    var autocut: u32 = 0;
+    if (abi.goss_engine_autocut_open(engine, &autocut) != .ok) return false;
+    defer abi.goss_engine_autocut_close(engine, autocut);
 
-    const colours = [_][3]u8{ .{ 220, 40, 40 }, .{ 40, 200, 60 }, .{ 40, 60, 220 } };
-    const pw: u32 = 64;
-    const ph: u32 = 64;
-    const frame = try gpa.alloc(u8, pw * ph * 4);
-    defer gpa.free(frame);
-    for (colours, 0..) |col, i| {
-        paintFrame(frame, pw, ph, col[0], col[1], col[2], @intCast(10 + i * 10));
-        if (abi.goss_engine_autocut_add_photo(engine, handle, frame.ptr, pw, ph, null) != .ok) return false;
-    }
-    const song = try generateSong(gpa, engine, "upbeat happy dance", 8);
-    defer gpa.free(song);
-    _ = abi.goss_engine_autocut_add_sound(engine, handle, 1, song.ptr, @intCast(song.len), 48000, 1, null);
-    const punch = "goss.template.punch";
+    var item: u32 = 0;
+    const pixels: [16]u8 = @splat(200);
+    if (abi.goss_engine_autocut_add_photo(engine, autocut, &pixels, 2, 2, &item) != .ok) return false;
+    if (abi.goss_engine_autocut_add_photo(engine, autocut, &pixels, 2, 2, &item) != .ok) return false;
     var plan: abi.AutoCutPlan = .{};
-    if (abi.goss_engine_autocut_plan(engine, handle, punch.ptr, punch.len, 0xFFFF_FFFF, 0, &plan) != .ok or plan.cut_count < 2) {
-        std.debug.print("conformance: FAIL autocut lens proof could not plan\n", .{});
+    if (abi.goss_engine_autocut_plan(engine, autocut, "", 0, 0xFFFF_FFFF, 7, &plan) != .ok) return false;
+    if (plan.cut_count == 0) {
+        std.debug.print("autocut render proof could not plan\n", .{});
         return false;
     }
-    var cuts: [3]abi.AutoCutCut = undefined;
-    for (0..2) |i| _ = abi.goss_engine_autocut_cut_at(engine, handle, @intCast(i), &cuts[i]);
 
-    var needed: usize = 0;
-    _ = abi.goss_engine_autocut_to_lens(engine, handle, "item", 4, 0, null, 0, &needed, null);
-    if (needed == 0) {
-        std.debug.print("conformance: FAIL the plan wrote no lens\n", .{});
+    // The reel is read at an explicit time and drawn from the plan's own
+    // fields, which is the canonical path: no generated lens in between.
+    var frame: abi.AutoCutFrame = .{};
+    if (abi.goss_engine_autocut_frame_at(engine, autocut, 0, 1_000_000, &frame) != .ok) return false;
+    if (frame.from_valid == 0) {
+        std.debug.print("autocut render proof found nothing live at zero\n", .{});
         return false;
     }
-    const lens_json = try gpa.alloc(u8, needed);
-    defer gpa.free(lens_json);
-    if (abi.goss_engine_autocut_to_lens(engine, handle, "item", 4, 0, lens_json.ptr, lens_json.len, &needed, null) != .ok) return false;
 
-    const session = try abi.createSession(engine, .{ .frame_budget_us = 0, .reserved = 0 });
-    defer abi.destroySession(session);
-    defer settle(engine);
-    // The camera is black; every picture the reel shows comes from a source.
-    const cam = try gpa.alloc(u8, pw * ph * 4);
-    defer gpa.free(cam);
-    paintFrame(cam, pw, ph, 0, 0, 0, 0);
-    const planes = try rgbaToNv12(gpa, .{ .pixels = .{ .rgba8 = cam }, .width = pw, .height = ph });
-    defer planes.deinit(gpa);
-    var desc: abi.FrameDesc = .{ .width = pw, .height = ph, .pixel_format = 0, .color_standard = 0, .color_range = 1, .flags = 0, .timestamp_us = 33_333 };
-    for (colours, 0..) |col, i| {
-        var name_buf: [16]u8 = undefined;
-        const name = try std.fmt.bufPrint(&name_buf, "item{d}", .{i});
-        if (abi.goss_session_define_source(session, name.ptr, name.len) != .ok) return false;
-        paintFrame(frame, pw, ph, col[0], col[1], col[2], 0);
-        const sdesc: abi.FrameDesc = .{ .width = pw, .height = ph, .pixel_format = 4, .color_standard = 0, .color_range = 1, .flags = 0, .timestamp_us = 40_000 };
-        if (abi.goss_session_submit_source_frame_rgba_copy(session, name.ptr, name.len, &sdesc, frame.ptr, pw * 4) != .ok) return false;
+    var out: [16]u8 = @splat(0);
+    if (abi.goss_engine_autocut_render_frame(engine, autocut, 0, 1_000_000, 2, 2, &pixels, null, &out) != .ok) return false;
+    for (out) |channel| {
+        if (channel != 0) return true;
     }
-    const activated = abi.goss_session_activate_lens(session, lens_json.ptr, lens_json.len);
-    if (activated != .ok) {
-        std.debug.print("conformance: FAIL the lens the plan wrote would not activate: {s}\n", .{@tagName(activated)});
-        return false;
-    }
-    const signals = std.mem.zeroes(abi.LensSignals);
-    _ = abi.goss_session_tick_lens(session, 1_000, &signals);
-    const opening = try captureAfterFrames(gpa, engine, session, &desc, planes);
-    defer gpa.free(opening.rgba);
-    const first = dominantColour(opening.rgba, &colours);
-    if (first.index != cuts[0].item or first.share < 0.9) {
-        std.debug.print("conformance: FAIL the reel opened on item {d} at {d:.2} rather than cut 0's item {d}\n", .{ first.index, first.share, cuts[0].item });
-        return false;
-    }
-    // Past the second cut's start plus its transition, the second picture shows.
-    const advance: u32 = @intCast(cuts[1].start_us - plan.sound_start_us + cuts[1].transition_us + 50_000);
-    _ = abi.goss_session_tick_lens(session, advance, &signals);
-    _ = abi.goss_session_tick_lens(session, 16_000, &signals);
-    desc.timestamp_us = 100_000;
-    const later = try captureAfterFrames(gpa, engine, session, &desc, planes);
-    defer gpa.free(later.rgba);
-    const second = dominantColour(later.rgba, &colours);
-    if (second.index != cuts[1].item or second.share < 0.9) {
-        std.debug.print("conformance: FAIL after cut 1's start the reel showed item {d} at {d:.2} rather than item {d}\n", .{ second.index, second.share, cuts[1].item });
-        return false;
-    }
-    std.debug.print("conformance: PROOF the engine draws its own edit: the lens the plan wrote opened on cut 0's picture at {d:.2} of the frame and showed cut 1's picture at {d:.2} once the reel passed {d} ms\n", .{ first.share, second.share, @divTrunc(cuts[1].start_us - plan.sound_start_us, 1000) });
-    return true;
+    std.debug.print("autocut render proof drew nothing\n", .{});
+    return false;
 }
 
 fn proveAutoCut(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
@@ -28130,7 +28081,7 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveAutoCut(gpa, engine)) conformance_failures += 1;
             if (!try proveAutoCutModel(gpa, engine)) conformance_failures += 1;
             if (!try proveSourceSprite(gpa, engine)) conformance_failures += 1;
-            if (!try proveAutoCutLens(gpa, engine)) conformance_failures += 1;
+            if (!try proveAutoCutRender(gpa, engine)) conformance_failures += 1;
             if (!try proveAutoCutBuildsAReel(gpa, engine)) conformance_failures += 1;
             if (!try proveAutoCutHearsAClip(gpa, engine)) conformance_failures += 1;
         } else if (std.mem.eql(u8, only, "safety")) {
@@ -28480,7 +28431,7 @@ pub fn main(init_args: std.process.Init) !u8 {
     if (!try proveAutoCut(gpa, engine)) conformance_failures += 1;
     if (!try proveAutoCutModel(gpa, engine)) conformance_failures += 1;
     if (!try proveSourceSprite(gpa, engine)) conformance_failures += 1;
-    if (!try proveAutoCutLens(gpa, engine)) conformance_failures += 1;
+    if (!try proveAutoCutRender(gpa, engine)) conformance_failures += 1;
     if (!try proveAutoCutBuildsAReel(gpa, engine)) conformance_failures += 1;
     if (!try proveAutoCutHearsAClip(gpa, engine)) conformance_failures += 1;
     if (!try proveAgeAssurance(gpa, engine)) conformance_failures += 1;

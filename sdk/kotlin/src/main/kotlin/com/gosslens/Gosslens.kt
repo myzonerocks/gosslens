@@ -1415,7 +1415,6 @@ object Gosslens {
         out: ByteBuffer,
     ): Int
 
-    internal external fun nativeEditTransitionLensDrawable(id: Int): Int
 
     internal external fun nativeCompositeBlend(
         mode: Int,
@@ -1632,17 +1631,7 @@ object Gosslens {
         nameLen: Int,
     ): Int
 
-    internal external fun nativeAutoCutLensWindow(): Int
 
-    internal external fun nativeAutoCutToLens(
-        engine: Long,
-        autocut: Int,
-        prefix: ByteBuffer,
-        prefixLen: Int,
-        firstCut: Int,
-        out: ByteBuffer?,
-        capacity: Int,
-    ): Int
 
     internal external fun nativeAutoCutCutAt(
         engine: Long,
@@ -3380,7 +3369,7 @@ object Gosslens {
 
     /** Advances with every approved incompatible change while the major stays
      * at zero. A build against another revision is refused. */
-    const val GOSS_ABI_COMPAT: Int = 2
+    const val GOSS_ABI_COMPAT: Int = 3
 
     /** Whether this binary speaks the major these bindings were built against.
      * Engine.create asks it, so a caller need not remember to. */
@@ -8846,10 +8835,6 @@ class GossAutoCut internal constructor(
         return out
     }
 
-    /** Whether a lens can draw this join. Every other join is written into a
-     * lens as a cut, and a host draws the real one from the sample. */
-    fun transitionDrawableInLens(id: Int): Boolean = Gosslens.nativeEditTransitionLensDrawable(id) != 0
-
     /** One source colour over one backdrop colour, by the W3C compositing and
      * blending formulas. Colours are non-premultiplied RGBA in 0..1. */
     fun compositeBlend(
@@ -8913,25 +8898,6 @@ class GossAutoCut internal constructor(
         buffer.rewind()
         val id = Gosslens.nativeEditTransitionByName(buffer, bytes.size)
         return if (id < 0) null else id
-    }
-
-    /** How many cuts one lens carries; a longer reel is written a window at a
-     * time from firstCut. */
-    fun lensWindow(): Int = Gosslens.nativeAutoCutLensWindow()
-
-    fun toLens(sourcePrefix: String = "item", firstCut: Int = 0): String? {
-        val prefixBytes = sourcePrefix.toByteArray(Charsets.UTF_8)
-        val prefix = ByteBuffer.allocateDirect(maxOf(prefixBytes.size, 1)).order(ByteOrder.nativeOrder())
-        prefix.put(prefixBytes)
-        prefix.rewind()
-        val needed = Gosslens.nativeAutoCutToLens(engine.handle, handle, prefix, prefixBytes.size, firstCut, null, 0)
-        if (needed <= 0) return null
-        val out = ByteBuffer.allocateDirect(needed).order(ByteOrder.nativeOrder())
-        if (Gosslens.nativeAutoCutToLens(engine.handle, handle, prefix, prefixBytes.size, firstCut, out, needed) < 0) return null
-        val bytes = ByteArray(needed)
-        out.rewind()
-        out.get(bytes)
-        return String(bytes, Charsets.UTF_8)
     }
 
     /** Frees what the edit measured. Closing twice does nothing. */

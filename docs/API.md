@@ -595,7 +595,6 @@ switches between them with no further measurement. The template format is
 | `goss_muxer_finish` | `muxerFinish(handle)`, the finished container bytes, written from the samples fed so far | all SDKs |
 | `goss_engine_autocut_export_walk` | `autoCutExportWalk(handle, rateNumerator, rateDenominator, sampleRate)`, how many frames and samples an export covers at an exact cadence, so 30000/1001 is itself and a frame index never drifts | all SDKs |
 | `goss_engine_autocut_live_sources` | `autoCutLiveSources(handle, fromValue, toValue, timeRate, capacity)`, the media a reel needs resident over a time range, so a host binds textures for the overlapping cuts rather than for the whole project | all SDKs |
-| `goss_edit_transition_lens_drawable` | `transitionDrawableInLens(id)`, whether a lens can draw this join; every other join is written into a lens as a cut, and a host draws the real one from the transition sample | all SDKs |
 | `goss_reading_decide` | `readingDecide(score, calibration, threshold)`, a threshold comparison that abstains on a reading nothing measured, so reliability is never inferred from a model's own number | all SDKs |
 | `goss_color_convert` | `colorConvert(fromSpace, fromTransfer, toSpace, toTransfer, rgb)`, one RGB triple moved between spaces and transfer functions through linear light, which is converting rather than tagging | all SDKs |
 | `goss_engine_autocut_render_frame` | `autoCutRenderFrame(handle, timeValue, timeRate, width, height, from, to)`, the reel's own frame at a time, each side read through its cut's rectangle and wearing its cut's exposure and white balance | all SDKs |
@@ -616,8 +615,6 @@ switches between them with no further measurement. The template format is
 | `goss_engine_autocut_attach_model` | `attachModel(handle, modelBytes, binding)`, attaches a model that measures what the engine cannot: a learned aesthetic score, where a subject actually is, a tagger's read of the feel. It runs on every still added after it and on each shot of a clip rather than once per clip, writing only the hints the binding names. Beyond the hint slots the binding may name a subject box, a shot type read from three class scores, whether a face is in frame, and a small embedding that similarity between shots is measured on. A TFLite or ONNX net chosen by its own bytes, loaded under the same bounds an authored lens model gets. Each hint names an output tensor and element, and whether to clamp that output or put it through a logistic curve, which is what a model emitting logits needs | all SDKs |
 | `goss_engine_autocut_to_otio` | `timeline(sourcePrefix)`, the plan as an OpenTimelineIO document: a clip per cut keeping the identity the planner gave it, the transitions between them, the chosen track, and the speed ramp, colour stops, gain and reframe path written as a binding beside them. Answers how many losses it reported, so a caller never assumes fidelity it was not given | all SDKs |
 | `goss_edit_transition_count` / `goss_edit_transition_name` / `goss_edit_transition_by_name` | `transitionNames()` / `transitionId(name)`, the transitions this build draws, by the stable name a template and a document carry. The id is an index into this build and must not be written down: resolve a name at run time instead | all SDKs |
-| `goss_engine_autocut_lens_window` | `lensWindow()`, how many cuts one lens carries. A reel longer than this is written a window at a time, because a manifest holding every cut of a long reel is one the runtime refuses to parse | all SDKs |
-| `goss_engine_autocut_to_lens` | `toLens(handle, sourcePrefix, firstCut)`, the plan written as a lens the engine draws itself: one sprite per cut reads the host source named `<prefix><item>` through its crop, and the lens's own `reel` timer ramps each cut in at its time. A host defines and feeds those sources, activates the lens, and records through the capture path as usual | all SDKs |
 | `goss_engine_autocut_cut_at` | `autoCutCutAt(handle, index)`, one cut of the plan: which item, the source range, where it sits on the timeline, the transition in, the rate at each end, the bounded exposure and white-balance stops that hold a reel together across mixed light, the gain on the clip's own sound, and the smoothed path of source rectangles the move runs through | all SDKs |
 | `goss_engine_autocut_set_shot_hint` | `autoCutSetShotHint(handle, item, subject, shotType, facePresent, embedding)`, gives one item the richer read a learned pass would otherwise fill, so a host with its own tagger gets ordering, variety and a reframe that holds a face without attaching a model. An empty embedding leaves similarity unmeasured, and neighbours are never called alike on nothing | all SDKs |
 | `goss_engine_autocut_attach_recognizer` | `attachRecognizer(handle, modelBytes, dictionary, binding)`, attaches a recogniser that hears a clip's own sound, with the dictionary its classes name, one token a line and the blank left out. A line left empty is a class that says nothing, which a recogniser's own start, end and unknown markers are, and it must keep its place or every class after it shifts. Each word comes back as its own span at the moment the decode says its characters sat. What it says is decoded with the same greedy CTC the frame reader uses and placed as caption spans, so the engine captions an edit rather than each host captioning it differently. A host that already has a recogniser adds captions directly and attaches nothing | all SDKs |
@@ -634,15 +631,18 @@ The plan is an edit decision list, not a render. A host draws it with the
 primitives the engine already has, and the plan says exactly what each one
 needs:
 
-1. Reset a lens timer at playback start and feed `timer('reel')` into
-   `tickLens`, so a trigger can fire at a cut's own time.
-2. For each cut, upload its media into a named source with
-   `submitSourceFrame` and composite it with `setLayout` or a lens node.
-3. Read the cut's `transition` and `transitionUs` to pick between a hard cut
-   and a ramped blend; `setSourceComposite` carries the opacity.
-4. Read `fromRect` and `toRect` and interpolate across the cut: those are the
-   normalized source rectangles the frame is read through, which is the move.
-5. Record the result through the capture path as usual.
+1. Ask `autoCutExportWalk` for the cadence: how many frames the export covers
+   and how many samples sit beside them, at an exact rate.
+2. For each frame, ask `autoCutFrameAt` what is live at that instant and
+   `autoCutLiveSources` what to keep decoded; the scheduler's answer is the
+   same however the time was reached.
+3. Hand the decoded media to `autoCutRenderFrame`, which reads each side
+   through its cut's rectangle, applies its exposure and white balance, and
+   joins the two by the cut's own transition.
+4. Build the sound with `openAudioBed`, `audioBedAdd` and `audioBedMix`, which
+   places each cut's audio at its own sample and at the gain the plan gave it.
+5. Feed the encoded frames and samples to a muxer and finish the file, or
+   close the muxer to cancel without leaving a partial one.
 
 A host that only wants the decision, such as a video editor putting the cut
 list on its own timeline, stops after reading the cuts.
