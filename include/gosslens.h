@@ -1594,6 +1594,50 @@ enum {
     GOSS_BLEND_EXCLUSION = 11
 };
 
+/* One child of a project's track, as a caller reads it back. kind is 0 for a
+ * clip, 1 for a gap, 2 for a transition; a transition's offsets are carried in
+ * the source range fields. */
+typedef struct goss_project_clip {
+    uint8_t name[64];
+    uint32_t name_len;
+    uint32_t kind;
+    int64_t source_start_value;
+    int64_t source_end_value;
+    int64_t source_rate;
+    uint8_t media[128];
+    uint32_t media_len;
+    uint32_t media_present;
+} goss_project_clip;
+
+/* Any-thread. Opens an empty project: the canonical editable object, tracks of
+ * clips on one clock with everything a cut carries beside them. */
+goss_status goss_project_open(goss_engine *engine, uint32_t *out_project);
+
+/* Any-thread. Closes a project and frees everything it held. */
+void goss_project_close(goss_engine *engine, uint32_t project);
+
+/* Any-thread. Opens a project from the plan an automatic edit built, so a
+ * drawn reel becomes something a person can open and move. */
+goss_status goss_project_from_autocut(goss_engine *engine, uint32_t autocut, const uint8_t *source_prefix, size_t prefix_len, uint32_t *out_project);
+
+/* Any-thread. Opens a project from an interchange document. Anything the
+ * subset cannot carry is counted rather than dropped in silence. */
+goss_status goss_project_from_otio(goss_engine *engine, const uint8_t *json, size_t json_len, uint32_t *out_project, uint32_t *out_losses);
+
+/* Any-thread. Writes the project as an interchange document. Always reports the
+ * full length, so a caller sizes its buffer by asking with a NULL out. */
+goss_status goss_project_to_otio(goss_engine *engine, uint32_t project, uint8_t *out, size_t capacity, size_t *out_len, uint32_t *out_losses);
+
+/* Any-thread. How many tracks the project holds. */
+goss_status goss_project_track_count(goss_engine *engine, uint32_t project, uint32_t *out_count);
+
+/* Any-thread. What one track carries: 0 pictures, 1 sound, and how many
+ * children it holds. */
+goss_status goss_project_track_at(goss_engine *engine, uint32_t project, uint32_t track, uint32_t *out_kind, uint32_t *out_children);
+
+/* Any-thread. One child of a track, by index. */
+goss_status goss_project_clip_at(goss_engine *engine, uint32_t project, uint32_t track, uint32_t index, goss_project_clip *out_clip);
+
 /* The item number that means the chosen music rather than a piece of media. */
 #define GOSS_AUTOCUT_MUSIC_ITEM 0xFFFFFFFFu
 
@@ -3459,6 +3503,7 @@ _Static_assert(sizeof(goss_autocut_item) == 344, "goss_autocut_item layout is fr
 _Static_assert(sizeof(goss_autocut_frame) == 88, "goss_autocut_frame layout is pinned to ABI compat 2");
 _Static_assert(sizeof(goss_transition_sample) == 24, "goss_transition_sample layout is pinned to ABI compat 2");
 _Static_assert(sizeof(goss_export_walk) == 48, "goss_export_walk layout is pinned to ABI compat 2");
+_Static_assert(sizeof(goss_project_clip) == 232, "goss_project_clip layout is pinned to ABI compat 2");
 _Static_assert(sizeof(goss_autocut_sound) == 864, "goss_autocut_sound layout is frozen");
 _Static_assert(sizeof(goss_autocut_cut) == 240, "goss_autocut_cut layout is frozen");
 _Static_assert(sizeof(goss_autocut_plan) == 48, "goss_autocut_plan layout is frozen");

@@ -576,6 +576,12 @@ switches between them with no further measurement. The template format is
 | `goss_engine_template_register` | `registerTemplate(json)`, adds an authored template and returns its index; a malformed template is refused whole, and an id already held is replaced only by a later version | all SDKs |
 | `goss_engine_autocut_frame_at` | `autoCutFrameAt(handle, timeValue, timeRate)`, the reel at an explicit time as a value over a rate, holding the outgoing source, the incoming source and how far through the join the frame is; a seek answers the same whatever order the times are asked in | all SDKs |
 | `goss_engine_autocut_to_vtt` | `autoCutToVtt(handle)`, the reel's captions as WebVTT, a timed-text format any player reads; captions are a track of the project rather than a reported loss | all SDKs |
+| `goss_project_open` / `goss_project_close` | `openProject()` / `closeProject(project)`, the canonical editable object | all SDKs |
+| `goss_project_from_autocut` | `projectFromAutoCut(handle, prefix)`, the plan an automatic edit built, as a project a person can open and move | all SDKs |
+| `goss_project_from_otio` | `projectFromOtio(json)`, a project read from an interchange document, with what the subset could not carry counted | all SDKs |
+| `goss_project_to_otio` | `projectToOtio(project)`, the project as an interchange document | all SDKs |
+| `goss_project_track_count` / `goss_project_track_at` | `projectTrackCount(project)` / `projectTrackAt(project, track)`, the tracks and what each carries | all SDKs |
+| `goss_project_clip_at` | `projectClipAt(project, track, index)`, one clip, gap or transition of a track | all SDKs |
 | `goss_engine_autocut_audio_open` / `goss_engine_autocut_audio_close` | `openAudioBed(handle, sampleRate, channels)` / `closeAudioBed(bed)`, a reel's audio being assembled | all SDKs |
 | `goss_engine_autocut_audio_add` | `audioBedAdd(bed, item, samples, frames)`, one item's audio, or the chosen track with `GOSS_AUTOCUT_MUSIC_ITEM` | all SDKs |
 | `goss_engine_autocut_audio_mix` | `audioBedMix(bed)`, every cut's audio placed where the plan puts it and at the gain it gave, the music ducked under it, with the programme loudness of the result | all SDKs |

@@ -1190,6 +1190,53 @@ object Gosslens {
         frameBuffer: ByteBuffer,
     ): Int
 
+    internal external fun nativeProjectOpen(engine: Long): Int
+
+    internal external fun nativeProjectClose(
+        engine: Long,
+        project: Int,
+    )
+
+    internal external fun nativeProjectFromAutoCut(
+        engine: Long,
+        autocut: Int,
+        prefix: ByteBuffer,
+        prefixLen: Int,
+    ): Int
+
+    internal external fun nativeProjectFromOtio(
+        engine: Long,
+        json: ByteBuffer,
+        jsonLen: Int,
+    ): Int
+
+    internal external fun nativeProjectToOtio(
+        engine: Long,
+        project: Int,
+        out: ByteBuffer?,
+        capacity: Int,
+    ): Int
+
+    internal external fun nativeProjectTrackCount(
+        engine: Long,
+        project: Int,
+    ): Int
+
+    internal external fun nativeProjectTrackAt(
+        engine: Long,
+        project: Int,
+        track: Int,
+        out: ByteBuffer,
+    ): Int
+
+    internal external fun nativeProjectClipAt(
+        engine: Long,
+        project: Int,
+        track: Int,
+        index: Int,
+        clip: ByteBuffer,
+    ): Int
+
     internal external fun nativeAudioBedOpen(
         engine: Long,
         autocut: Int,
@@ -3134,6 +3181,7 @@ object Gosslens {
     /** The item number that means the chosen music rather than a piece of media. */
     const val AUTOCUT_MUSIC_ITEM = -1
     const val EXPORT_WALK_BYTES = 48
+    const val PROJECT_CLIP_BYTES = 232
     const val TRANSITION_SAMPLE_BYTES = 24
     const val EDIT_ITEM_BYTES = 344
     const val SOUND_BYTES = 864
@@ -3615,6 +3663,72 @@ class GossEngine private constructor(
      * so two spellings of one template answer alike. Zero when there is
      * none. */
     fun templateDigest(index: Int): Long = Gosslens.nativeTemplateDigest(handle, index)
+
+    /** The canonical editable object: tracks of clips on one clock. */
+    fun openProject(): Int? {
+        val project = Gosslens.nativeProjectOpen(handle)
+        return if (project <= 0) null else project
+    }
+
+    fun closeProject(project: Int) = Gosslens.nativeProjectClose(handle, project)
+
+    /** The plan an automatic edit built, as a project a person can open. */
+    fun projectFromAutoCut(
+        autocut: Int,
+        sourcePrefix: String = "item",
+    ): Int? {
+        val bytes = sourcePrefix.toByteArray(Charsets.UTF_8)
+        val buffer = ByteBuffer.allocateDirect(maxOf(bytes.size, 1)).order(ByteOrder.nativeOrder())
+        buffer.put(bytes).rewind()
+        val project = Gosslens.nativeProjectFromAutoCut(handle, autocut, buffer, bytes.size)
+        return if (project <= 0) null else project
+    }
+
+    /** A project read from an interchange document. */
+    fun projectFromOtio(json: String): Int? {
+        val bytes = json.toByteArray(Charsets.UTF_8)
+        val buffer = ByteBuffer.allocateDirect(maxOf(bytes.size, 1)).order(ByteOrder.nativeOrder())
+        buffer.put(bytes).rewind()
+        val project = Gosslens.nativeProjectFromOtio(handle, buffer, bytes.size)
+        return if (project <= 0) null else project
+    }
+
+    /** The project as an interchange document. */
+    fun projectToOtio(project: Int): String? {
+        val needed = Gosslens.nativeProjectToOtio(handle, project, null, 0)
+        if (needed <= 0) return null
+        val out = ByteBuffer.allocateDirect(needed).order(ByteOrder.nativeOrder())
+        if (Gosslens.nativeProjectToOtio(handle, project, out, needed) < 0) return null
+        val bytes = ByteArray(needed)
+        out.rewind()
+        out.get(bytes)
+        return String(bytes, Charsets.UTF_8)
+    }
+
+    /** How many tracks the project holds. */
+    fun projectTrackCount(project: Int): Int = maxOf(Gosslens.nativeProjectTrackCount(handle, project), 0)
+
+    /** What one track carries, and how many children it holds. */
+    fun projectTrackAt(
+        project: Int,
+        track: Int,
+    ): Pair<Int, Int>? {
+        val out = ByteBuffer.allocateDirect(8).order(ByteOrder.nativeOrder())
+        if (Gosslens.nativeProjectTrackAt(handle, project, track, out) != 0) return null
+        out.rewind()
+        return Pair(out.int, out.int)
+    }
+
+    /** One clip, gap or transition of a track. */
+    fun projectClipAt(
+        project: Int,
+        track: Int,
+        index: Int,
+    ): GossProjectClip? {
+        val raw = ByteBuffer.allocateDirect(Gosslens.PROJECT_CLIP_BYTES).order(ByteOrder.nativeOrder())
+        if (Gosslens.nativeProjectClipAt(handle, project, track, index, raw) != 0) return null
+        return GossEditLayout.projectClip(raw)
+    }
 
     /** A reel's audio being assembled at a rate and a channel count. */
     fun openAudioBed(
@@ -7831,6 +7945,17 @@ data class GossPlan(
     val templateIndex: Int,
 )
 
+/** One child of a project's track: 0 a clip, 1 a gap, 2 a transition. */
+data class GossProjectClip(
+    val name: String,
+    val kind: Int,
+    val sourceStartValue: Long,
+    val sourceEndValue: Long,
+    val sourceRate: Long,
+    val media: String,
+    val mediaPresent: Boolean,
+)
+
 /** What an export covers at an exact cadence. */
 data class GossExportWalk(
     val frames: Long,
@@ -8085,6 +8210,31 @@ internal object GossEditLayout {
             match = buffer.float,
             seed = buffer.int,
             templateIndex = buffer.int,
+        )
+    }
+
+    fun projectClip(buffer: ByteBuffer): GossProjectClip {
+        buffer.rewind()
+        val nameBytes = ByteArray(64)
+        buffer.get(nameBytes)
+        val nameLen = buffer.int
+        val kind = buffer.int
+        buffer.position(72)
+        val start = buffer.long
+        val end = buffer.long
+        val rate = buffer.long
+        val mediaBytes = ByteArray(128)
+        buffer.get(mediaBytes)
+        val mediaLen = buffer.int
+        val present = buffer.int != 0
+        return GossProjectClip(
+            name = String(nameBytes, 0, minOf(nameLen, 64), Charsets.UTF_8),
+            kind = kind,
+            sourceStartValue = start,
+            sourceEndValue = end,
+            sourceRate = rate,
+            media = String(mediaBytes, 0, minOf(mediaLen, 128), Charsets.UTF_8),
+            mediaPresent = present,
         )
     }
 

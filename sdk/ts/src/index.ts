@@ -786,6 +786,18 @@ export const GOSS_SHOT_BYTES = 48;
 export const GOSS_EDIT_TEMPLATE_BYTES = 328;
 export const GOSS_AUTOCUT_FRAME_BYTES = 88;
 export const GOSS_EXPORT_WALK_BYTES = 48;
+export const GOSS_PROJECT_CLIP_BYTES = 232;
+
+/** One child of a project's track: 0 a clip, 1 a gap, 2 a transition. */
+export interface GossProjectClip {
+  name: string;
+  kind: number;
+  sourceStartValue: bigint;
+  sourceEndValue: bigint;
+  sourceRate: bigint;
+  media: string;
+  mediaPresent: boolean;
+}
 
 /** What an export covers at an exact cadence. */
 export interface GossExportWalk {
@@ -1430,6 +1442,21 @@ function readName(buffer: ArrayBufferLike, ptr: number, length: number): string 
   let end = 0;
   while (end < length && bytes[end] !== 0) end += 1;
   return new TextDecoder().decode(bytes.subarray(0, end));
+}
+
+export function parseProjectClip(buffer: ArrayBufferLike, ptr: number): GossProjectClip {
+  const v = new DataView(buffer, ptr, GOSS_PROJECT_CLIP_BYTES);
+  const nameLen = v.getUint32(64, true);
+  const mediaLen = v.getUint32(216, true);
+  return {
+    name: new TextDecoder().decode(new Uint8Array(buffer, ptr, nameLen)),
+    kind: v.getUint32(68, true),
+    sourceStartValue: v.getBigInt64(72, true),
+    sourceEndValue: v.getBigInt64(80, true),
+    sourceRate: v.getBigInt64(88, true),
+    media: new TextDecoder().decode(new Uint8Array(buffer, ptr + 96, mediaLen)),
+    mediaPresent: v.getUint32(220, true) !== 0,
+  };
 }
 
 export function parseAutoCutFrame(buffer: ArrayBufferLike, ptr: number): GossAutoCutFrame {
@@ -2820,6 +2847,128 @@ export class GossEngine {
     const digest = status === 0 ? new DataView(this.mod.HEAPU8.buffer, outPtr, 8).getBigUint64(0, true) : 0n;
     this.mod.ccall("goss_free", null, ["number", "number"], [outPtr, 8]);
     return digest;
+  }
+
+  /// The canonical editable object: tracks of clips on one clock.
+  openProject(): number | null {
+    const outPtr = this.mod.ccall("goss_alloc", "number", ["number"], [4]) as number;
+    const status = this.mod.ccall("goss_project_open", "number", ["number", "number"], [this.handle, outPtr]);
+    const project = status === 0 ? new DataView(this.mod.HEAPU8.buffer, outPtr, 4).getUint32(0, true) : 0;
+    this.mod.ccall("goss_free", null, ["number", "number"], [outPtr, 4]);
+    return project === 0 ? null : project;
+  }
+
+  closeProject(project: number): void {
+    this.mod.ccall("goss_project_close", null, ["number", "number"], [this.handle, project]);
+  }
+
+  /// The plan an automatic edit built, as a project a person can open.
+  projectFromAutoCut(autocut: number, sourcePrefix = "item"): number | null {
+    const bytes = new TextEncoder().encode(sourcePrefix);
+    const ptr = this.mod.ccall("goss_alloc", "number", ["number"], [bytes.length || 4]) as number;
+    const outPtr = this.mod.ccall("goss_alloc", "number", ["number"], [4]) as number;
+    this.mod.HEAPU8.set(bytes, ptr);
+    const status = this.mod.ccall(
+      "goss_project_from_autocut",
+      "number",
+      ["number", "number", "number", "number", "number"],
+      [this.handle, autocut, ptr, bytes.length, outPtr],
+    );
+    const project = status === 0 ? new DataView(this.mod.HEAPU8.buffer, outPtr, 4).getUint32(0, true) : 0;
+    this.mod.ccall("goss_free", null, ["number", "number"], [ptr, bytes.length || 4]);
+    this.mod.ccall("goss_free", null, ["number", "number"], [outPtr, 4]);
+    return project === 0 ? null : project;
+  }
+
+  /// A project read from an interchange document, with the losses counted.
+  projectFromOtio(json: string): { project: number; losses: number } | null {
+    const bytes = new TextEncoder().encode(json);
+    const ptr = this.mod.ccall("goss_alloc", "number", ["number"], [bytes.length || 4]) as number;
+    const outPtr = this.mod.ccall("goss_alloc", "number", ["number"], [4]) as number;
+    const lossPtr = this.mod.ccall("goss_alloc", "number", ["number"], [4]) as number;
+    this.mod.HEAPU8.set(bytes, ptr);
+    const status = this.mod.ccall(
+      "goss_project_from_otio",
+      "number",
+      ["number", "number", "number", "number", "number"],
+      [this.handle, ptr, bytes.length, outPtr, lossPtr],
+    );
+    const view = new DataView(this.mod.HEAPU8.buffer);
+    const held = status === 0
+      ? { project: view.getUint32(outPtr, true), losses: view.getUint32(lossPtr, true) }
+      : null;
+    this.mod.ccall("goss_free", null, ["number", "number"], [ptr, bytes.length || 4]);
+    this.mod.ccall("goss_free", null, ["number", "number"], [outPtr, 4]);
+    this.mod.ccall("goss_free", null, ["number", "number"], [lossPtr, 4]);
+    return held;
+  }
+
+  /// The project as an interchange document.
+  projectToOtio(project: number): { json: string; losses: number } | null {
+    const lenPtr = this.mod.ccall("goss_alloc", "number", ["number"], [4]) as number;
+    const lossPtr = this.mod.ccall("goss_alloc", "number", ["number"], [4]) as number;
+    this.mod.ccall("goss_project_to_otio", "number", ["number", "number", "number", "number", "number", "number"], [this.handle, project, 0, 0, lenPtr, lossPtr]);
+    const needed = new DataView(this.mod.HEAPU8.buffer, lenPtr, 4).getUint32(0, true);
+    let held: { json: string; losses: number } | null = null;
+    if (needed > 0) {
+      const outPtr = this.mod.ccall("goss_alloc", "number", ["number"], [needed]) as number;
+      const status = this.mod.ccall(
+        "goss_project_to_otio",
+        "number",
+        ["number", "number", "number", "number", "number", "number"],
+        [this.handle, project, outPtr, needed, lenPtr, lossPtr],
+      );
+      if (status === 0) {
+        held = {
+          json: new TextDecoder().decode(this.mod.HEAPU8.subarray(outPtr, outPtr + needed)),
+          losses: new DataView(this.mod.HEAPU8.buffer, lossPtr, 4).getUint32(0, true),
+        };
+      }
+      this.mod.ccall("goss_free", null, ["number", "number"], [outPtr, needed]);
+    }
+    this.mod.ccall("goss_free", null, ["number", "number"], [lenPtr, 4]);
+    this.mod.ccall("goss_free", null, ["number", "number"], [lossPtr, 4]);
+    return held;
+  }
+
+  /// How many tracks the project holds.
+  projectTrackCount(project: number): number {
+    const outPtr = this.mod.ccall("goss_alloc", "number", ["number"], [4]) as number;
+    const status = this.mod.ccall("goss_project_track_count", "number", ["number", "number", "number"], [this.handle, project, outPtr]);
+    const count = status === 0 ? new DataView(this.mod.HEAPU8.buffer, outPtr, 4).getUint32(0, true) : 0;
+    this.mod.ccall("goss_free", null, ["number", "number"], [outPtr, 4]);
+    return count;
+  }
+
+  /// What one track carries, and how many children it holds.
+  projectTrackAt(project: number, track: number): { kind: number; children: number } | null {
+    const kindPtr = this.mod.ccall("goss_alloc", "number", ["number"], [4]) as number;
+    const childPtr = this.mod.ccall("goss_alloc", "number", ["number"], [4]) as number;
+    const status = this.mod.ccall(
+      "goss_project_track_at",
+      "number",
+      ["number", "number", "number", "number", "number"],
+      [this.handle, project, track, kindPtr, childPtr],
+    );
+    const view = new DataView(this.mod.HEAPU8.buffer);
+    const held = status === 0 ? { kind: view.getUint32(kindPtr, true), children: view.getUint32(childPtr, true) } : null;
+    this.mod.ccall("goss_free", null, ["number", "number"], [kindPtr, 4]);
+    this.mod.ccall("goss_free", null, ["number", "number"], [childPtr, 4]);
+    return held;
+  }
+
+  /// One clip, gap or transition of a track.
+  projectClipAt(project: number, track: number, index: number): GossProjectClip | null {
+    const outPtr = this.mod.ccall("goss_alloc", "number", ["number"], [GOSS_PROJECT_CLIP_BYTES]) as number;
+    const status = this.mod.ccall(
+      "goss_project_clip_at",
+      "number",
+      ["number", "number", "number", "number", "number"],
+      [this.handle, project, track, index, outPtr],
+    );
+    const held = status === 0 ? parseProjectClip(this.mod.HEAPU8.buffer, outPtr) : null;
+    this.mod.ccall("goss_free", null, ["number", "number"], [outPtr, GOSS_PROJECT_CLIP_BYTES]);
+    return held;
   }
 
   /// A reel's audio being assembled at a rate and a channel count.

@@ -853,6 +853,14 @@ pub const abi_functions = [_][]const u8{
     "uint32_t goss_edit_transition_lens_drawable(uint32_t id)",
     "goss_status goss_engine_autocut_live_sources(goss_engine *engine, uint32_t autocut, int64_t from_value, int64_t to_value, int64_t time_rate, uint32_t *out_items, uint32_t capacity, uint32_t *out_count)",
     "goss_status goss_engine_autocut_export_walk(goss_engine *engine, uint32_t autocut, int64_t rate_numerator, int64_t rate_denominator, int64_t sample_rate, goss_export_walk *out_walk)",
+    "goss_status goss_project_open(goss_engine *engine, uint32_t *out_project)",
+    "void goss_project_close(goss_engine *engine, uint32_t project)",
+    "goss_status goss_project_from_autocut(goss_engine *engine, uint32_t autocut, const uint8_t *source_prefix, size_t prefix_len, uint32_t *out_project)",
+    "goss_status goss_project_from_otio(goss_engine *engine, const uint8_t *json, size_t json_len, uint32_t *out_project, uint32_t *out_losses)",
+    "goss_status goss_project_to_otio(goss_engine *engine, uint32_t project, uint8_t *out, size_t capacity, size_t *out_len, uint32_t *out_losses)",
+    "goss_status goss_project_track_count(goss_engine *engine, uint32_t project, uint32_t *out_count)",
+    "goss_status goss_project_track_at(goss_engine *engine, uint32_t project, uint32_t track, uint32_t *out_kind, uint32_t *out_children)",
+    "goss_status goss_project_clip_at(goss_engine *engine, uint32_t project, uint32_t track, uint32_t index, goss_project_clip *out_clip)",
     "goss_status goss_engine_autocut_audio_open(goss_engine *engine, uint32_t autocut, uint32_t sample_rate, uint32_t channels, uint32_t *out_bed)",
     "void goss_engine_autocut_audio_close(goss_engine *engine, uint32_t bed)",
     "goss_status goss_engine_autocut_audio_add(goss_engine *engine, uint32_t bed, uint32_t item, const float *samples, uint32_t frames)",
@@ -1331,6 +1339,8 @@ pub const Engine = struct {
     muxers: std.ArrayList(?*Mux) = .empty,
     /// Open audio beds, by handle. Same emptied-slot rule as the muxers.
     beds: std.ArrayList(?*AudioBed) = .empty,
+    /// Open projects, by handle. Same emptied-slot rule as the other tables.
+    projects: std.ArrayList(?*Project) = .empty,
     /// Edit templates: the built-ins, then whatever a host registered. Filled
     /// on first use so an engine that never cuts never parses them.
     edit_templates: std.ArrayList(edit.template.Template) = .empty,
@@ -1381,6 +1391,38 @@ const ShotRead = struct {
     face_present: u32 = 0,
     embedding: [edit.plan.embedding_len]f32 = @splat(0),
     embedding_len: u32 = 0,
+};
+
+/// One editable project: a timeline and everything it points at, in one arena
+/// so a project is freed as a unit. This is the canonical object; the edit
+/// paths are expressed through it rather than beside it.
+const Project = struct {
+    gpa: std.mem.Allocator,
+    arena: std.heap.ArenaAllocator,
+    timeline: edit.otio.Timeline = .{},
+    cues: []edit.timed_text.Cue = &.{},
+    losses: u32 = 0,
+
+    fn destroy(p: *Project) void {
+        p.arena.deinit();
+        const gpa = p.gpa;
+        gpa.destroy(p);
+    }
+};
+
+/// One clip of a project, as a caller reads it back. Frozen layout.
+pub const ProjectClip = extern struct {
+    name: [64]u8 = @splat(0),
+    name_len: u32 = 0,
+    /// 0 clip, 1 gap, 2 transition.
+    kind: u32 = 0,
+    source_start_value: i64 = 0,
+    source_end_value: i64 = 0,
+    source_rate: i64 = 1,
+    media: [128]u8 = @splat(0),
+    media_len: u32 = 0,
+    /// Whether the clip's media reference is one the project could resolve.
+    media_present: u32 = 0,
 };
 
 /// The item number that means the chosen music rather than a piece of media.
@@ -3049,6 +3091,10 @@ pub fn destroyEngine(engine: *Engine) void {
         if (maybe) |bed| bed.destroy();
     }
     engine.beds.deinit(engine.gpa);
+    for (engine.projects.items) |maybe| {
+        if (maybe) |project| project.destroy();
+    }
+    engine.projects.deinit(engine.gpa);
     engine.edit_templates.deinit(engine.gpa);
     engine.template_digests.deinit(engine.gpa);
     // Every pooled target goes while bgfx is still up: destroying a frame buffer
@@ -18395,6 +18441,183 @@ fn muxAt(e: *Engine, handle: u32) ?*Mux {
     return e.muxers.items[handle - 1];
 }
 
+fn projectAt(e: *Engine, handle: u32) ?*Project {
+    if (handle == 0 or handle > e.projects.items.len) return null;
+    return e.projects.items[handle - 1];
+}
+
+fn placeProject(e: *Engine, project: *Project, out: *u32) Status {
+    for (e.projects.items, 0..) |slot, index| {
+        if (slot == null) {
+            e.projects.items[index] = project;
+            out.* = @intCast(index + 1);
+            return .ok;
+        }
+    }
+    e.projects.append(e.gpa, project) catch {
+        project.destroy();
+        return .out_of_memory;
+    };
+    out.* = @intCast(e.projects.items.len);
+    return .ok;
+}
+
+/// Any-thread. Opens an empty project, which is the canonical editable object:
+/// tracks of clips on one clock, with everything a cut carries beside them.
+pub export fn goss_project_open(engine: ?*Engine, out_project: ?*u32) Status {
+    const e = engine orelse return .invalid_argument;
+    const out = out_project orelse return .invalid_argument;
+    const project = e.gpa.create(Project) catch return .out_of_memory;
+    project.* = .{ .gpa = e.gpa, .arena = std.heap.ArenaAllocator.init(e.gpa) };
+    return placeProject(e, project, out);
+}
+
+/// Any-thread. Closes a project and frees everything it held.
+pub export fn goss_project_close(engine: ?*Engine, project: u32) void {
+    const e = engine orelse return;
+    if (project == 0 or project > e.projects.items.len) return;
+    if (e.projects.items[project - 1]) |held| held.destroy();
+    e.projects.items[project - 1] = null;
+}
+
+/// Any-thread. Opens a project from the plan an automatic edit built, which is
+/// how a drawn reel becomes something a person can open and move.
+pub export fn goss_project_from_autocut(engine: ?*Engine, autocut: u32, source_prefix: ?[*]const u8, prefix_len: usize, out_project: ?*u32) Status {
+    const e = engine orelse return .invalid_argument;
+    const out = out_project orelse return .invalid_argument;
+    const ac = autocutAt(e, autocut) orelse return .invalid_argument;
+    const prefix = if (source_prefix) |p| p[0..prefix_len] else "item";
+
+    const project = e.gpa.create(Project) catch return .out_of_memory;
+    project.* = .{ .gpa = e.gpa, .arena = std.heap.ArenaAllocator.init(e.gpa) };
+    const built = edit.project.fromPlan(
+        project.arena.allocator(),
+        ac.plan,
+        ac.cuts[0..@min(ac.plan.cut_count, ac.cuts.len)],
+        prefix,
+        ac.caption_spans[0..@min(ac.caption_count, ac.caption_spans.len)],
+    ) catch {
+        project.destroy();
+        return .out_of_memory;
+    };
+    project.timeline = built.timeline;
+    project.cues = built.cues;
+    project.losses = @intCast(built.diagnostics.len);
+    return placeProject(e, project, out);
+}
+
+/// Any-thread. Opens a project from an interchange document. Anything the
+/// subset cannot carry is counted rather than dropped in silence.
+pub export fn goss_project_from_otio(engine: ?*Engine, json: ?[*]const u8, json_len: usize, out_project: ?*u32, out_losses: ?*u32) Status {
+    const e = engine orelse return .invalid_argument;
+    const out = out_project orelse return .invalid_argument;
+    const src = json orelse return .invalid_argument;
+
+    const project = e.gpa.create(Project) catch return .out_of_memory;
+    project.* = .{ .gpa = e.gpa, .arena = std.heap.ArenaAllocator.init(e.gpa) };
+    const read = edit.otio.read(project.arena.allocator(), src[0..json_len]) catch |err| {
+        project.destroy();
+        return switch (err) {
+            error.OutOfMemory => .out_of_memory,
+            else => .invalid_argument,
+        };
+    };
+    project.timeline = read.timeline;
+    project.losses = @intCast(read.diagnostics.len);
+    if (out_losses) |p| p.* = project.losses;
+    return placeProject(e, project, out);
+}
+
+/// Any-thread. Writes the project as an interchange document. Always reports
+/// the full length, so a caller sizes its buffer by asking first.
+pub export fn goss_project_to_otio(engine: ?*Engine, project: u32, out: ?[*]u8, capacity: usize, out_len: ?*usize, out_losses: ?*u32) Status {
+    const e = engine orelse return .invalid_argument;
+    const held = projectAt(e, project) orelse return .invalid_argument;
+    const json = edit.otio.write(e.gpa, held.timeline) catch return .out_of_memory;
+    defer e.gpa.free(json);
+    if (out_len) |p| p.* = json.len;
+    if (out_losses) |p| p.* = held.losses;
+    if (out) |dst| {
+        const n = @min(json.len, capacity);
+        @memcpy(dst[0..n], json[0..n]);
+        if (n < json.len) return .invalid_argument;
+    }
+    return .ok;
+}
+
+/// Any-thread. How many tracks the project holds.
+pub export fn goss_project_track_count(engine: ?*Engine, project: u32, out_count: ?*u32) Status {
+    const e = engine orelse return .invalid_argument;
+    const held = projectAt(e, project) orelse return .invalid_argument;
+    const out = out_count orelse return .invalid_argument;
+    out.* = @intCast(held.timeline.tracks.len);
+    return .ok;
+}
+
+/// Any-thread. How many clips, gaps and transitions one track holds, and
+/// whether it carries pictures or sound.
+pub export fn goss_project_track_at(engine: ?*Engine, project: u32, track: u32, out_kind: ?*u32, out_children: ?*u32) Status {
+    const e = engine orelse return .invalid_argument;
+    const held = projectAt(e, project) orelse return .invalid_argument;
+    if (track >= held.timeline.tracks.len) return .invalid_argument;
+    const found = held.timeline.tracks[track];
+    if (out_kind) |p| p.* = @intFromEnum(found.kind);
+    if (out_children) |p| p.* = @intCast(found.children.len);
+    return .ok;
+}
+
+/// Any-thread. One child of a track, by index: its name, what kind it is, the
+/// source range it reads and the media it points at.
+pub export fn goss_project_clip_at(engine: ?*Engine, project: u32, track: u32, index: u32, out_clip: ?*ProjectClip) Status {
+    const e = engine orelse return .invalid_argument;
+    const held = projectAt(e, project) orelse return .invalid_argument;
+    const out = out_clip orelse return .invalid_argument;
+    if (track >= held.timeline.tracks.len) return .invalid_argument;
+    const children = held.timeline.tracks[track].children;
+    if (index >= children.len) return .invalid_argument;
+
+    var filled: ProjectClip = .{};
+    switch (children[index]) {
+        .clip => |clip| {
+            filled.kind = 0;
+            copyInto(&filled.name, &filled.name_len, clip.name);
+            if (clip.source_range) |range| {
+                filled.source_start_value = range.start.value;
+                filled.source_end_value = range.end.value;
+                filled.source_rate = range.start.rate;
+            }
+            copyInto(&filled.media, &filled.media_len, clip.media.target_url);
+            filled.media_present = if (clip.media.target_url.len > 0) 1 else 0;
+        },
+        .gap => |gap| {
+            filled.kind = 1;
+            copyInto(&filled.name, &filled.name_len, gap.name);
+            if (gap.source_range) |range| {
+                filled.source_start_value = range.start.value;
+                filled.source_end_value = range.end.value;
+                filled.source_rate = range.start.rate;
+            }
+        },
+        .transition => |transition| {
+            filled.kind = 2;
+            copyInto(&filled.name, &filled.name_len, transition.name);
+            filled.source_rate = transition.in_offset.rate;
+            filled.source_start_value = transition.in_offset.value;
+            filled.source_end_value = transition.out_offset.value;
+        },
+    }
+    out.* = filled;
+    return .ok;
+}
+
+/// Copies a name into a fixed field, truncating rather than overrunning, and
+/// says how much arrived.
+fn copyInto(field: []u8, len: *u32, text: []const u8) void {
+    const n = @min(field.len, text.len);
+    @memcpy(field[0..n], text[0..n]);
+    len.* = @intCast(n);
+}
+
 fn bedAt(e: *Engine, handle: u32) ?*AudioBed {
     if (handle == 0 or handle > e.beds.items.len) return null;
     return e.beds.items[handle - 1];
@@ -26885,4 +27108,60 @@ test "an audio bed places each cut's own sound at the gain the plan gave it" {
 
     goss_engine_autocut_audio_close(engine, bed);
     try t.expectEqual(Status.invalid_argument, goss_engine_autocut_audio_mix(engine, bed, null, 0, &mixed_frames, &lufs));
+}
+
+test "a project reads back the reel it was built from and writes it out again" {
+    const engine = try createEngine(t.allocator, .{ .texture_pool_capacity = 0, .staging_pool_capacity = 0 });
+    defer destroyEngine(engine);
+
+    var autocut: u32 = 0;
+    try t.expectEqual(Status.ok, goss_engine_autocut_open(engine, &autocut));
+    defer goss_engine_autocut_close(engine, autocut);
+    const ac = autocutAt(engine, autocut).?;
+    try ac.items.append(ac.gpa, .{});
+    ac.plan = .{ .cut_count = 1, .duration_us = 1_000_000, .sound = edit.plan.no_sound };
+    ac.cuts[0] = .{ .item = 0, .start_us = 0, .end_us = 1_000_000, .source_out_us = 1_000_000 };
+
+    var project: u32 = 0;
+    try t.expectEqual(Status.ok, goss_project_from_autocut(engine, autocut, "item", 4, &project));
+    defer goss_project_close(engine, project);
+
+    var tracks: u32 = 0;
+    try t.expectEqual(Status.ok, goss_project_track_count(engine, project, &tracks));
+    try t.expectEqual(@as(u32, 1), tracks);
+
+    var kind: u32 = 9;
+    var children: u32 = 0;
+    try t.expectEqual(Status.ok, goss_project_track_at(engine, project, 0, &kind, &children));
+    try t.expectEqual(@as(u32, 0), kind);
+    try t.expectEqual(@as(u32, 1), children);
+
+    var clip: ProjectClip = .{};
+    try t.expectEqual(Status.ok, goss_project_clip_at(engine, project, 0, 0, &clip));
+    try t.expectEqualStrings("cut.0", clip.name[0..clip.name_len]);
+    try t.expectEqualStrings("item0", clip.media[0..clip.media_len]);
+    try t.expectEqual(@as(u32, 1), clip.media_present);
+
+    var needed: usize = 0;
+    var losses: u32 = 99;
+    try t.expectEqual(Status.ok, goss_project_to_otio(engine, project, null, 0, &needed, &losses));
+    try t.expectEqual(@as(u32, 0), losses);
+    const json = try t.allocator.alloc(u8, needed);
+    defer t.allocator.free(json);
+    try t.expectEqual(Status.ok, goss_project_to_otio(engine, project, json.ptr, json.len, &needed, &losses));
+
+    // And the document it wrote opens as a project again.
+    var reopened: u32 = 0;
+    try t.expectEqual(Status.ok, goss_project_from_otio(engine, json.ptr, json.len, &reopened, &losses));
+    defer goss_project_close(engine, reopened);
+    try t.expectEqual(Status.ok, goss_project_clip_at(engine, reopened, 0, 0, &clip));
+    try t.expectEqualStrings("cut.0", clip.name[0..clip.name_len]);
+
+    // An empty project holds nothing and says so rather than refusing.
+    var empty: u32 = 0;
+    try t.expectEqual(Status.ok, goss_project_open(engine, &empty));
+    try t.expectEqual(Status.ok, goss_project_track_count(engine, empty, &tracks));
+    try t.expectEqual(@as(u32, 0), tracks);
+    goss_project_close(engine, empty);
+    try t.expectEqual(Status.invalid_argument, goss_project_track_count(engine, empty, &tracks));
 }

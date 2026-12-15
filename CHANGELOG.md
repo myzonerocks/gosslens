@@ -5,6 +5,10 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- A project is a thing a caller holds. `goss_project_*` opens one empty, from the plan an automatic
+  edit built, or from an interchange document, reads its tracks and children back, and writes it out
+  again, with what the subset could not carry counted rather than dropped.
+
 - A reel's audio is mixed by the engine: each cut's own sound placed at its own sample and played
   at the gain the plan gave it, the chosen track ducked under it, and the programme loudness of the
   result reported with the mix.

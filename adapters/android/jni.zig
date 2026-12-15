@@ -1508,6 +1508,83 @@ export fn Java_com_gosslens_Gosslens_nativeAutoCutFrameAt(env: *JniEnv, cls: job
     return @backingInt(abi.goss_engine_autocut_frame_at(e, @intCast(@max(autocut, 0)), time_value, time_rate, frame));
 }
 
+export fn Java_com_gosslens_Gosslens_nativeProjectOpen(env: *JniEnv, cls: jobject, engine: i64) i32 {
+    _ = env;
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return -1;
+    var project: u32 = 0;
+    if (abi.goss_project_open(e, &project) != .ok) return -1;
+    return @intCast(project);
+}
+
+export fn Java_com_gosslens_Gosslens_nativeProjectClose(env: *JniEnv, cls: jobject, engine: i64, project: i32) void {
+    _ = env;
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return;
+    abi.goss_project_close(e, @intCast(@max(project, 0)));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeProjectFromAutoCut(env: *JniEnv, cls: jobject, engine: i64, autocut: i32, prefix: jobject, prefix_len: i32) i32 {
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return -1;
+    const bytes = getDirectBufferAddress(env, prefix) orelse return -1;
+    var project: u32 = 0;
+    const status = abi.goss_project_from_autocut(e, @intCast(@max(autocut, 0)), bytes, @intCast(@max(prefix_len, 0)), &project);
+    return if (status == .ok) @intCast(project) else -1;
+}
+
+export fn Java_com_gosslens_Gosslens_nativeProjectFromOtio(env: *JniEnv, cls: jobject, engine: i64, json: jobject, json_len: i32) i32 {
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return -1;
+    const bytes = getDirectBufferAddress(env, json) orelse return -1;
+    var project: u32 = 0;
+    var losses: u32 = 0;
+    const status = abi.goss_project_from_otio(e, bytes, @intCast(@max(json_len, 0)), &project, &losses);
+    return if (status == .ok) @intCast(project) else -1;
+}
+
+export fn Java_com_gosslens_Gosslens_nativeProjectToOtio(env: *JniEnv, cls: jobject, engine: i64, project: i32, out: jobject, capacity: i32) i32 {
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return -1;
+    var needed: usize = 0;
+    var losses: u32 = 0;
+    const held: usize = @intCast(@max(capacity, 0));
+    const status = abi.goss_project_to_otio(
+        e,
+        @intCast(@max(project, 0)),
+        if (held == 0) null else getDirectBufferAddress(env, out),
+        held,
+        &needed,
+        &losses,
+    );
+    return if (status == .ok) @intCast(needed) else -1;
+}
+
+export fn Java_com_gosslens_Gosslens_nativeProjectTrackCount(env: *JniEnv, cls: jobject, engine: i64, project: i32) i32 {
+    _ = env;
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return -1;
+    var count: u32 = 0;
+    if (abi.goss_project_track_count(e, @intCast(@max(project, 0)), &count) != .ok) return -1;
+    return @intCast(count);
+}
+
+export fn Java_com_gosslens_Gosslens_nativeProjectTrackAt(env: *JniEnv, cls: jobject, engine: i64, project: i32, track: i32, out: jobject) i32 {
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return @backingInt(abi.Status.invalid_argument);
+    const bytes = getDirectBufferAddress(env, out) orelse return @backingInt(abi.Status.invalid_argument);
+    const fields: [*]u32 = @ptrCast(@alignCast(bytes));
+    return @backingInt(abi.goss_project_track_at(e, @intCast(@max(project, 0)), @intCast(@max(track, 0)), &fields[0], &fields[1]));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeProjectClipAt(env: *JniEnv, cls: jobject, engine: i64, project: i32, track: i32, index: i32, clip: jobject) i32 {
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return @backingInt(abi.Status.invalid_argument);
+    const bytes = getDirectBufferAddress(env, clip) orelse return @backingInt(abi.Status.invalid_argument);
+    const out: *abi.ProjectClip = @ptrCast(@alignCast(bytes));
+    return @backingInt(abi.goss_project_clip_at(e, @intCast(@max(project, 0)), @intCast(@max(track, 0)), @intCast(@max(index, 0)), out));
+}
+
 export fn Java_com_gosslens_Gosslens_nativeAudioBedOpen(env: *JniEnv, cls: jobject, engine: i64, autocut: i32, sample_rate: i32, channels: i32) i32 {
     _ = env;
     _ = cls;

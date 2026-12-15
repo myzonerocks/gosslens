@@ -155,6 +155,73 @@ public extension GossEngine {
         return digest
     }
 
+    /// The canonical editable object: tracks of clips on one clock.
+    func openProject() throws -> UInt32 {
+        var project: UInt32 = 0
+        try checked(goss_project_open(handle, &project))
+        return project
+    }
+
+    func closeProject(_ project: UInt32) {
+        goss_project_close(handle, project)
+    }
+
+    /// The plan an automatic edit built, as a project a person can open.
+    func projectFromAutoCut(_ autocut: UInt32, sourcePrefix: String = "item") throws -> UInt32 {
+        var project: UInt32 = 0
+        var bytes = Array(sourcePrefix.utf8)
+        try bytes.withUnsafeMutableBufferPointer { buffer in
+            try checked(goss_project_from_autocut(handle, autocut, buffer.baseAddress, buffer.count, &project))
+        }
+        return project
+    }
+
+    /// A project read from an interchange document, with what the subset could
+    /// not carry counted rather than dropped.
+    func projectFromOtio(_ json: String) throws -> (project: UInt32, losses: UInt32) {
+        var project: UInt32 = 0
+        var losses: UInt32 = 0
+        var bytes = Array(json.utf8)
+        try bytes.withUnsafeMutableBufferPointer { buffer in
+            try checked(goss_project_from_otio(handle, buffer.baseAddress, buffer.count, &project, &losses))
+        }
+        return (project, losses)
+    }
+
+    /// The project as an interchange document.
+    func projectToOtio(_ project: UInt32) throws -> (json: String, losses: UInt32) {
+        var needed = 0
+        var losses: UInt32 = 0
+        try checked(goss_project_to_otio(handle, project, nil, 0, &needed, &losses))
+        var bytes = [UInt8](repeating: 0, count: needed)
+        try bytes.withUnsafeMutableBufferPointer { buffer in
+            try checked(goss_project_to_otio(handle, project, buffer.baseAddress, buffer.count, &needed, &losses))
+        }
+        return (String(decoding: bytes, as: UTF8.self), losses)
+    }
+
+    /// How many tracks the project holds.
+    func projectTrackCount(_ project: UInt32) throws -> UInt32 {
+        var count: UInt32 = 0
+        try checked(goss_project_track_count(handle, project, &count))
+        return count
+    }
+
+    /// What one track carries, and how many children it holds.
+    func projectTrackAt(_ project: UInt32, track: UInt32) throws -> (kind: UInt32, children: UInt32) {
+        var kind: UInt32 = 0
+        var children: UInt32 = 0
+        try checked(goss_project_track_at(handle, project, track, &kind, &children))
+        return (kind, children)
+    }
+
+    /// One clip, gap or transition of a track.
+    func projectClipAt(_ project: UInt32, track: UInt32, index: UInt32) throws -> goss_project_clip {
+        var clip = goss_project_clip()
+        try checked(goss_project_clip_at(handle, project, track, index, &clip))
+        return clip
+    }
+
     /// A reel's audio being assembled at a rate and a channel count.
     func openAudioBed(_ autocut: UInt32, sampleRate: UInt32, channels: UInt32) throws -> UInt32 {
         var bed: UInt32 = 0
