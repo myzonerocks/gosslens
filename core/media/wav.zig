@@ -180,3 +180,80 @@ test "a float file and a 24-bit file both read back in range" {
     defer d24.deinit(gpa);
     try t.expectApproxEqAbs(@as(f32, -1.0), d24.samples[0], 0.0001);
 }
+
+/// Writes interleaved float samples as a 16-bit PCM WAVE file. Sixteen bit is
+/// what every consumer reads; a float file doubles the bytes for headroom an
+/// export has already used.
+///
+/// Samples outside -1..1 are clamped rather than wrapped: a sum of tracks can
+/// exceed full scale, and wrapping turns that into noise instead of a ceiling.
+pub fn encode(gpa: std.mem.Allocator, samples: []const f32, channels: u32, sample_rate: u32) Error![]u8 {
+    if (channels == 0 or sample_rate == 0) return error.Unsupported;
+    const frames = samples.len / channels;
+    if (frames > max_frames) return error.Unsupported;
+
+    const data_bytes = frames * channels * 2;
+    const out = try gpa.alloc(u8, 44 + data_bytes);
+    errdefer gpa.free(out);
+
+    @memcpy(out[0..4], "RIFF");
+    std.mem.writeInt(u32, out[4..8], @intCast(36 + data_bytes), .little);
+    @memcpy(out[8..12], "WAVE");
+    @memcpy(out[12..16], "fmt ");
+    std.mem.writeInt(u32, out[16..20], 16, .little);
+    std.mem.writeInt(u16, out[20..22], 1, .little);
+    std.mem.writeInt(u16, out[22..24], @intCast(channels), .little);
+    std.mem.writeInt(u32, out[24..28], sample_rate, .little);
+    std.mem.writeInt(u32, out[28..32], sample_rate * channels * 2, .little);
+    std.mem.writeInt(u16, out[32..34], @intCast(channels * 2), .little);
+    std.mem.writeInt(u16, out[34..36], 16, .little);
+    @memcpy(out[36..40], "data");
+    std.mem.writeInt(u32, out[40..44], @intCast(data_bytes), .little);
+
+    for (0..frames * channels) |i| {
+        const held = std.math.clamp(samples[i], -1.0, 1.0);
+        const value: i16 = @intFromFloat(@round(held * 32767.0));
+        std.mem.writeInt(i16, out[44 + i * 2 ..][0..2], value, .little);
+    }
+    return out;
+}
+
+test "a file this writes is a file this reads" {
+    const gpa = std.testing.allocator;
+    const frames = 480;
+    const samples = try gpa.alloc(f32, frames * 2);
+    defer gpa.free(samples);
+    for (0..frames) |frame| {
+        const value: f32 = @floatCast(0.5 * @sin(2.0 * std.math.pi * 440.0 * @as(f64, @floatFromInt(frame)) / 48_000.0));
+        samples[frame * 2] = value;
+        samples[frame * 2 + 1] = -value;
+    }
+
+    const bytes = try encode(gpa, samples, 2, 48_000);
+    defer gpa.free(bytes);
+    const read = try decode(gpa, bytes);
+    defer read.deinit(gpa);
+
+    try std.testing.expectEqual(@as(u32, 2), read.channels);
+    try std.testing.expectEqual(@as(u32, 48_000), read.sample_rate);
+    try std.testing.expectEqual(@as(u32, frames), read.frame_count);
+    for (samples, read.samples) |want, got| try std.testing.expectApproxEqAbs(want, got, 1.0 / 32767.0);
+}
+
+test "a sum past full scale meets a ceiling rather than wrapping" {
+    const gpa = std.testing.allocator;
+    const loud = [_]f32{ 1.8, -1.8, 0 };
+    const bytes = try encode(gpa, &loud, 1, 48_000);
+    defer gpa.free(bytes);
+    const read = try decode(gpa, bytes);
+    defer read.deinit(gpa);
+    try std.testing.expect(read.samples[0] > 0.99);
+    try std.testing.expect(read.samples[1] < -0.99);
+    try std.testing.expectEqual(@as(f32, 0), read.samples[2]);
+}
+
+test "a file with no channels or no rate is refused" {
+    const gpa = std.testing.allocator;
+    try std.testing.expectError(error.Unsupported, encode(gpa, &.{}, 0, 48_000));
+    try std.testing.expectError(error.Unsupported, encode(gpa, &.{}, 1, 0));
+}
