@@ -850,6 +850,7 @@ pub const abi_functions = [_][]const u8{
     "goss_status goss_composite_join(uint32_t transition, float progress, uint32_t width, uint32_t height, const uint8_t *from_rgba, const uint8_t *to_rgba, uint8_t *out_rgba)",
     "uint32_t goss_edit_transition_lens_drawable(uint32_t id)",
     "goss_status goss_engine_autocut_live_sources(goss_engine *engine, uint32_t autocut, int64_t from_value, int64_t to_value, int64_t time_rate, uint32_t *out_items, uint32_t capacity, uint32_t *out_count)",
+    "goss_status goss_engine_autocut_export_walk(goss_engine *engine, uint32_t autocut, int64_t rate_numerator, int64_t rate_denominator, int64_t sample_rate, goss_export_walk *out_walk)",
     "goss_status goss_engine_autocut_to_lens(goss_engine *engine, uint32_t autocut, const uint8_t *source_prefix, size_t prefix_len, uint32_t first_cut, uint8_t *out, size_t capacity, size_t *out_len, uint32_t *out_cuts)",
     "goss_status goss_session_assurance_begin(goss_session *session, const goss_assurance_config *config)",
     "goss_status goss_session_assurance_attach_model(goss_session *session, uint32_t kind, const uint8_t *model_bytes, size_t model_len, const goss_assurance_model *binding)",
@@ -18316,6 +18317,41 @@ pub export fn goss_engine_autocut_frame_at(engine: ?*Engine, autocut: u32, time_
     return .ok;
 }
 
+/// What an export of this reel covers: how many frames at the asked cadence,
+/// how many audio samples beside them, and the reel's own length as a value
+/// over a rate. Frozen layout.
+pub const ExportWalk = extern struct {
+    frames: i64 = 0,
+    samples: i64 = 0,
+    duration_value: i64 = 0,
+    duration_rate: i64 = 1,
+    rate_numerator: i64 = 0,
+    rate_denominator: i64 = 1,
+};
+
+/// Any-thread. Plans an export at an exact cadence. A rate is a numerator over
+/// a denominator, so 30000/1001 is itself rather than 29.97, and a frame index
+/// maps to an instant with no drift however long the reel runs.
+pub export fn goss_engine_autocut_export_walk(engine: ?*Engine, autocut: u32, rate_numerator: i64, rate_denominator: i64, sample_rate: i64, out_walk: ?*ExportWalk) Status {
+    const e = engine orelse return .invalid_argument;
+    const out = out_walk orelse return .invalid_argument;
+    const ac = autocutAt(e, autocut) orelse return .invalid_argument;
+    const held = edit.export_plan.forPlan(
+        ac.plan,
+        .{ .numerator = rate_numerator, .denominator = rate_denominator },
+        sample_rate,
+    ) catch return .invalid_argument;
+    out.* = .{
+        .frames = held.frames,
+        .samples = held.samples() catch return .invalid_argument,
+        .duration_value = held.duration.value,
+        .duration_rate = held.duration.rate,
+        .rate_numerator = rate_numerator,
+        .rate_denominator = rate_denominator,
+    };
+    return .ok;
+}
+
 /// Any-thread. The media a reel needs resident over a half-open time range,
 /// which is what a host binds textures for. A long reel needs no more at once
 /// than its overlapping cuts: the count follows the window, not the project.
@@ -26351,4 +26387,9 @@ test "the time-addressed frame and the transition sample hold the layouts the he
     try std.testing.expectEqual(Status.not_found, goss_edit_transition_sample(edit.transition.count(), 0, 0, 0, &sample));
     try std.testing.expectEqual(Status.ok, goss_edit_transition_sample(edit.transition.byName("wipe").?, 0.25, 0.5, 0.5, &sample));
     try std.testing.expectEqual(@as(f32, 1), sample.mix);
+}
+
+test "the export walk holds the layout the header asserts" {
+    try std.testing.expectEqual(@as(usize, 48), @sizeOf(ExportWalk));
+    try std.testing.expectEqual(@as(usize, 8), @offsetOf(ExportWalk, "samples"));
 }

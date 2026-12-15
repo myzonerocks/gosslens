@@ -1594,6 +1594,22 @@ enum {
     GOSS_BLEND_EXCLUSION = 11
 };
 
+/* What an export covers: how many frames at the asked cadence, how many audio
+ * samples beside them, and the reel's own length as a value over a rate. */
+typedef struct goss_export_walk {
+    int64_t frames;
+    int64_t samples;
+    int64_t duration_value;
+    int64_t duration_rate;
+    int64_t rate_numerator;
+    int64_t rate_denominator;
+} goss_export_walk;
+
+/* Any-thread. Plans an export at an exact cadence: a rate is a numerator over
+ * a denominator, so 30000/1001 is itself rather than 29.97 and a frame index
+ * maps to an instant with no drift however long the reel runs. */
+goss_status goss_engine_autocut_export_walk(goss_engine *engine, uint32_t autocut, int64_t rate_numerator, int64_t rate_denominator, int64_t sample_rate, goss_export_walk *out_walk);
+
 /* Any-thread. The media a reel needs resident over a half-open time range,
  * which is what a host binds textures for. A long reel needs no more at once
  * than its overlapping cuts. Reports the count written; a range needing more
@@ -3360,6 +3376,7 @@ _Static_assert(sizeof(goss_edit_template) == 328, "goss_edit_template layout is 
 _Static_assert(sizeof(goss_autocut_item) == 344, "goss_autocut_item layout is frozen");
 _Static_assert(sizeof(goss_autocut_frame) == 88, "goss_autocut_frame layout is pinned to ABI compat 2");
 _Static_assert(sizeof(goss_transition_sample) == 24, "goss_transition_sample layout is pinned to ABI compat 2");
+_Static_assert(sizeof(goss_export_walk) == 48, "goss_export_walk layout is pinned to ABI compat 2");
 _Static_assert(sizeof(goss_autocut_sound) == 864, "goss_autocut_sound layout is frozen");
 _Static_assert(sizeof(goss_autocut_cut) == 240, "goss_autocut_cut layout is frozen");
 _Static_assert(sizeof(goss_autocut_plan) == 48, "goss_autocut_plan layout is frozen");

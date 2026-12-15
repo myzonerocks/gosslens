@@ -155,6 +155,14 @@ public extension GossEngine {
         return digest
     }
 
+    /// How many frames and samples an export of this reel covers at an exact
+    /// cadence. A rate is a numerator over a denominator, never a decimal.
+    func autoCutExportWalk(_ autocut: UInt32, rateNumerator: Int64, rateDenominator: Int64, sampleRate: Int64) throws -> goss_export_walk {
+        var walk = goss_export_walk()
+        try checked(goss_engine_autocut_export_walk(handle, autocut, rateNumerator, rateDenominator, sampleRate, &walk))
+        return walk
+    }
+
     /// The reel's captions as WebVTT, which a player reads with no knowledge
     /// of this engine.
     func autoCutToVtt(_ autocut: UInt32) throws -> String {

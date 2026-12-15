@@ -785,6 +785,17 @@ export const GOSS_VIBE_BYTES = 16;
 export const GOSS_SHOT_BYTES = 48;
 export const GOSS_EDIT_TEMPLATE_BYTES = 328;
 export const GOSS_AUTOCUT_FRAME_BYTES = 88;
+export const GOSS_EXPORT_WALK_BYTES = 48;
+
+/** What an export covers at an exact cadence. */
+export interface GossExportWalk {
+  frames: bigint;
+  samples: bigint;
+  durationValue: bigint;
+  durationRate: bigint;
+  rateNumerator: bigint;
+  rateDenominator: bigint;
+}
 export const GOSS_TRANSITION_SAMPLE_BYTES = 24;
 
 /** What a transition draws at one point and one instant. */
@@ -2784,6 +2795,31 @@ export class GossEngine {
     const digest = status === 0 ? new DataView(this.mod.HEAPU8.buffer, outPtr, 8).getBigUint64(0, true) : 0n;
     this.mod.ccall("goss_free", null, ["number", "number"], [outPtr, 8]);
     return digest;
+  }
+
+  /// How many frames and samples an export of this reel covers at an exact
+  /// cadence. A rate is a numerator over a denominator, never a decimal.
+  autoCutExportWalk(autocut: number, rateNumerator: bigint, rateDenominator: bigint, sampleRate: bigint): GossExportWalk | null {
+    const outPtr = this.mod.ccall("goss_alloc", "number", ["number"], [GOSS_EXPORT_WALK_BYTES]) as number;
+    const status = this.mod.ccall(
+      "goss_engine_autocut_export_walk",
+      "number",
+      ["number", "number", "bigint", "bigint", "bigint", "number"],
+      [this.handle, autocut, rateNumerator, rateDenominator, sampleRate, outPtr],
+    );
+    const view = new DataView(this.mod.HEAPU8.buffer, outPtr, GOSS_EXPORT_WALK_BYTES);
+    const walk: GossExportWalk | null = status === 0
+      ? {
+          frames: view.getBigInt64(0, true),
+          samples: view.getBigInt64(8, true),
+          durationValue: view.getBigInt64(16, true),
+          durationRate: view.getBigInt64(24, true),
+          rateNumerator: view.getBigInt64(32, true),
+          rateDenominator: view.getBigInt64(40, true),
+        }
+      : null;
+    this.mod.ccall("goss_free", null, ["number", "number"], [outPtr, GOSS_EXPORT_WALK_BYTES]);
+    return walk;
   }
 
   /// The reel's captions as WebVTT, which a player reads with no knowledge of

@@ -5,6 +5,11 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- An export is planned at an exact cadence. A rate is a numerator over a denominator, so 30000/1001
+  is itself rather than 29.97, a frame index maps to an instant with no drift however long the reel
+  runs, audio samples are placed against that same clock, and a reel that ends mid-frame still ends
+  on a whole frame.
+
 - A join can be composed frame by frame on the CPU from the transition's own sampling, through
   `goss_composite_join`. A wipe hands pixels over by column, a flash throws its colour over the
   result, and either side of a join may be absent. This is the reference a GPU path is compared

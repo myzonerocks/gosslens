@@ -1508,6 +1508,14 @@ export fn Java_com_gosslens_Gosslens_nativeAutoCutFrameAt(env: *JniEnv, cls: job
     return @backingInt(abi.goss_engine_autocut_frame_at(e, @intCast(@max(autocut, 0)), time_value, time_rate, frame));
 }
 
+export fn Java_com_gosslens_Gosslens_nativeAutoCutExportWalk(env: *JniEnv, cls: jobject, engine: i64, autocut: i32, rate_numerator: i64, rate_denominator: i64, sample_rate: i64, walk: jobject) i32 {
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return @backingInt(abi.Status.invalid_argument);
+    const bytes = getDirectBufferAddress(env, walk) orelse return @backingInt(abi.Status.invalid_argument);
+    const out: *abi.ExportWalk = @ptrCast(@alignCast(bytes));
+    return @backingInt(abi.goss_engine_autocut_export_walk(e, @intCast(@max(autocut, 0)), rate_numerator, rate_denominator, sample_rate, out));
+}
+
 export fn Java_com_gosslens_Gosslens_nativeAutoCutToVtt(env: *JniEnv, cls: jobject, engine: i64, autocut: i32, out: jobject, capacity: i32) i32 {
     _ = cls;
     const e = engineFromHandle(engine) orelse return -1;

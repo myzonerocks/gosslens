@@ -1190,6 +1190,15 @@ object Gosslens {
         frameBuffer: ByteBuffer,
     ): Int
 
+    internal external fun nativeAutoCutExportWalk(
+        engine: Long,
+        autocut: Int,
+        rateNumerator: Long,
+        rateDenominator: Long,
+        sampleRate: Long,
+        walk: ByteBuffer,
+    ): Int
+
     internal external fun nativeAutoCutToVtt(
         engine: Long,
         autocut: Int,
@@ -3027,6 +3036,7 @@ object Gosslens {
     const val SHOT_BYTES = 48
     const val EDIT_TEMPLATE_BYTES = 328
     const val AUTOCUT_FRAME_BYTES = 88
+    const val EXPORT_WALK_BYTES = 48
     const val TRANSITION_SAMPLE_BYTES = 24
     const val EDIT_ITEM_BYTES = 344
     const val SOUND_BYTES = 864
@@ -3508,6 +3518,20 @@ class GossEngine private constructor(
      * so two spellings of one template answer alike. Zero when there is
      * none. */
     fun templateDigest(index: Int): Long = Gosslens.nativeTemplateDigest(handle, index)
+
+    /** How many frames and samples an export of this reel covers at an exact
+     * cadence. A rate is a numerator over a denominator, never a decimal. */
+    fun autoCutExportWalk(
+        autocut: Int,
+        rateNumerator: Long,
+        rateDenominator: Long,
+        sampleRate: Long,
+    ): GossExportWalk? {
+        val raw = ByteBuffer.allocateDirect(Gosslens.EXPORT_WALK_BYTES).order(ByteOrder.nativeOrder())
+        if (Gosslens.nativeAutoCutExportWalk(handle, autocut, rateNumerator, rateDenominator, sampleRate, raw) != 0) return null
+        raw.rewind()
+        return GossExportWalk(raw.long, raw.long, raw.long, raw.long, raw.long, raw.long)
+    }
 
     /** The reel's captions as WebVTT, which a player reads with no knowledge
      * of this engine. */
@@ -7585,6 +7609,16 @@ data class GossPlan(
     val seed: Int,
     /** Which template cut this, an index into the row template() walks. */
     val templateIndex: Int,
+)
+
+/** What an export covers at an exact cadence. */
+data class GossExportWalk(
+    val frames: Long,
+    val samples: Long,
+    val durationValue: Long,
+    val durationRate: Long,
+    val rateNumerator: Long,
+    val rateDenominator: Long,
 )
 
 /** What a transition draws at one point and one instant. */
