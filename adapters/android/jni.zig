@@ -1551,6 +1551,12 @@ export fn Java_com_gosslens_Gosslens_nativeAutoCutLiveSources(env: *JniEnv, cls:
     return if (status == .ok) @intCast(count) else -1;
 }
 
+export fn Java_com_gosslens_Gosslens_nativeReadingDecide(env: *JniEnv, cls: jobject, score: f32, calibration: i32, threshold: f32) i32 {
+    _ = env;
+    _ = cls;
+    return @intCast(abi.goss_reading_decide(score, @intCast(@max(calibration, 0)), threshold));
+}
+
 export fn Java_com_gosslens_Gosslens_nativeColorConvert(env: *JniEnv, cls: jobject, from_space: i32, from_transfer: i32, to_space: i32, to_transfer: i32, rgb: jobject, out: jobject) i32 {
     _ = cls;
     const src = getDirectBufferAddress(env, rgb) orelse return @backingInt(abi.Status.invalid_argument);

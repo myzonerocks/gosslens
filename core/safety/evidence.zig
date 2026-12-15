@@ -48,6 +48,23 @@ pub const Calibration = enum(u8) {
     calibrated = 1,
 };
 
+/// What a threshold comparison answers. A raw score orders observations and
+/// says nothing about probability, so comparing one to a threshold answers
+/// `abstain` rather than a verdict nobody measured.
+pub const Decision = enum(u8) {
+    below = 0,
+    above = 1,
+    abstain = 2,
+};
+
+/// Compares a reading to a threshold, or abstains. This is the only place a
+/// score becomes a verdict, so reliability is never inferred from a number.
+pub fn decide(score: f32, calibration: Calibration, threshold: f32) Decision {
+    if (calibration != .calibrated) return .abstain;
+    if (!std.math.isFinite(score) or !std.math.isFinite(threshold)) return .abstain;
+    return if (score >= threshold) .above else .below;
+}
+
 /// One thing an analysis saw.
 pub const Observation = struct {
     category: u16,
@@ -151,6 +168,15 @@ pub const Tracked = struct {
     pub fn mean(s: *const Tracked) f32 {
         if (s.weighted == 0) return 0;
         return s.sum / @as(f32, @floatFromInt(s.weighted));
+    }
+
+    /// What this category's readings support, as a verdict rather than a
+    /// state. Readings nothing measured abstain however many of them agreed:
+    /// a count of raw scores past a threshold is still raw.
+    pub fn verdict(s: *const Tracked, threshold: f32) Decision {
+        if (s.calibration != .calibrated) return .abstain;
+        if (s.presence == .present or s.presence == .rising) return decide(s.peak, s.calibration, threshold);
+        return decide(s.mean(), s.calibration, threshold);
     }
 };
 
@@ -393,4 +419,32 @@ test "a run that forgets keeps its settings and drops its readings" {
     try t.expectEqual(@as(u32, 0), run.count);
     try t.expectEqual(@as(f32, 0.4), run.config.threshold);
     try t.expectEqual(@as(u32, 2), run.config.enter);
+}
+
+test "a raw score abstains rather than answering a threshold" {
+    try t.expectEqual(Decision.abstain, decide(0.99, .raw, 0.5));
+    try t.expectEqual(Decision.above, decide(0.99, .calibrated, 0.5));
+    try t.expectEqual(Decision.below, decide(0.2, .calibrated, 0.5));
+    // The boundary belongs to above, and a number that is not a number
+    // answers nothing at all.
+    try t.expectEqual(Decision.above, decide(0.5, .calibrated, 0.5));
+    try t.expectEqual(Decision.abstain, decide(std.math.nan(f32), .calibrated, 0.5));
+    try t.expectEqual(Decision.abstain, decide(0.9, .calibrated, std.math.nan(f32)));
+}
+
+test "a presence built from raw readings reports no verdict" {
+    const hate = taxonomy.byName("speech.hate").?.id;
+    var run = Run.begin(.{ .threshold = 0.5, .enter = 1, .leave = 2 });
+    var seen: Analysis = .{};
+    seen.add(.{ .category = hate, .score = 0.9, .model_digest = 7 });
+    for (0..4) |_| run.step(&seen);
+    const raw = run.read(hate).?;
+    try t.expectEqual(Presence.present, raw.presence);
+    try t.expectEqual(Decision.abstain, raw.verdict(0.5));
+
+    var measured = Run.begin(.{ .threshold = 0.5, .enter = 1, .leave = 2 });
+    var measured_seen: Analysis = .{};
+    measured_seen.add(.{ .category = hate, .score = 0.9, .model_digest = 7, .calibration = .calibrated });
+    for (0..4) |_| measured.step(&measured_seen);
+    try t.expectEqual(Decision.above, measured.read(hate).?.verdict(0.5));
 }

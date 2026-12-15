@@ -529,6 +529,20 @@ public final class GossAutoCut: @unchecked Sendable {
         return (String(decoding: bytes, as: UTF8.self), losses)
     }
 
+    /// What a threshold comparison answers. A reading nothing measured
+    /// abstains rather than returning a verdict.
+    public enum GossDecision: UInt32, Sendable {
+        case below = 0
+        case above = 1
+        case abstain = 2
+    }
+
+    /// Compares one reading to a threshold, or abstains. `calibrated` is true
+    /// only where a measurement backs the number.
+    public static func readingDecide(score: Float, calibrated: Bool, threshold: Float) -> GossDecision {
+        GossDecision(rawValue: goss_reading_decide(score, calibrated ? 1 : 0, threshold)) ?? .abstain
+    }
+
     /// One RGB triple moved between colour spaces and transfer functions
     /// through linear light. Values are 0..1 and clamped to the destination.
     public static func colorConvert(fromSpace: UInt32, fromTransfer: UInt32, toSpace: UInt32, toTransfer: UInt32, rgb: [Float]) -> [Float]? {

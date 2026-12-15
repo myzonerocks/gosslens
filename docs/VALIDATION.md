@@ -133,3 +133,21 @@ from permissively licensed sources with each image's own attribution beside
 it, `measure_calibration.py` turns a run over that set into rows, and `pin.py`
 records a model by the digest it actually had rather than by a tag somebody
 can move.
+
+## A score becomes a verdict in one place
+
+A model's own number says how it ordered what it saw. It says nothing about how
+often that order is right, and nothing in a binding makes it say so. The engine
+holds one rule: a reading may be compared to a threshold only where a
+measurement backs it, and `goss_reading_decide` is where that comparison
+happens. A reading nothing measured answers abstain, however confident the
+number looks.
+
+Three consequences a consumer can rely on:
+
+- A presence built from raw readings reports no verdict. Counting raw scores
+  past a threshold does not make them calibrated.
+- An automatic edit uses a model's hints to order shots, never to decide one.
+  Ordering is what a raw score is for.
+- A category with no row in the calibration list cannot claim calibration, and
+  a host declaring otherwise is refused.

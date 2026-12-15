@@ -2102,6 +2102,12 @@ export class GossAutoCut {
     return result;
   }
 
+  /// Compares one reading to a threshold, or abstains. 0 below, 1 above,
+  /// 2 abstain; a reading nothing measured always abstains.
+  readingDecide(score: number, calibrated: boolean, threshold: number): number {
+    return this.mod.ccall("goss_reading_decide", "number", ["number", "number", "number"], [score, calibrated ? 1 : 0, threshold]) >>> 0;
+  }
+
   /// One RGB triple moved between colour spaces and transfer functions
   /// through linear light. Values are 0..1 and clamped to the destination.
   colorConvert(fromSpace: number, fromTransfer: number, toSpace: number, toTransfer: number, rgb: number[]): number[] | null {

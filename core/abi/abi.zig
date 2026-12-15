@@ -883,6 +883,7 @@ pub const abi_functions = [_][]const u8{
     "goss_status goss_safety_hash_text(const uint8_t *text, size_t len, uint64_t *out_hash)",
     "goss_status goss_session_safety_submit_text(goss_session *session, const uint8_t *text, size_t len, int64_t timestamp_us)",
     "goss_status goss_safety_calibrated(uint32_t category, const uint8_t *language, size_t language_len, float *out_recall, float *out_false_positive)",
+    "uint32_t goss_reading_decide(float score, uint32_t calibration, float threshold)",
     "goss_status goss_session_safety_require_transcript(goss_session *session, float floor, const uint8_t *languages, size_t languages_len)",
     "goss_status goss_session_safety_submit_transcript(goss_session *session, const uint8_t *said, size_t len, float confidence, const uint8_t *language, size_t language_len, int64_t timestamp_us)",
     "goss_status goss_session_safety_submit_translation(goss_session *session, const uint8_t *translated, size_t translated_len, float heard_confidence, float translation_confidence, const uint8_t *into_language, size_t into_language_len, int64_t timestamp_us)",
@@ -18393,6 +18394,15 @@ const JoinContext = struct {
         };
     }
 };
+
+/// Any-thread. Compares one reading to a threshold, or abstains. A score that
+/// nothing measured orders observations and says nothing about probability, so
+/// it answers GOSS_DECISION_ABSTAIN rather than a verdict. This is the only
+/// place in the engine where a score becomes a verdict.
+pub export fn goss_reading_decide(score: f32, calibration: u32, threshold: f32) u32 {
+    const held: safety.Calibration = if (calibration == 1) .calibrated else .raw;
+    return @intFromEnum(safety.evidence.decide(score, held, threshold));
+}
 
 /// Any-thread. Converts one encoded RGB triple between colour spaces and
 /// transfer functions, through linear light and the primaries each standard

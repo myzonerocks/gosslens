@@ -1216,6 +1216,12 @@ object Gosslens {
         capacity: Int,
     ): Int
 
+    internal external fun nativeReadingDecide(
+        score: Float,
+        calibration: Int,
+        threshold: Float,
+    ): Int
+
     internal external fun nativeColorConvert(
         fromSpace: Int,
         fromTransfer: Int,
@@ -8331,6 +8337,14 @@ class GossAutoCut internal constructor(
         out.get(bytes)
         return String(bytes, Charsets.UTF_8)
     }
+
+    /** Compares one reading to a threshold, or abstains: 0 below, 1 above,
+     * 2 abstain. A reading nothing measured always abstains. */
+    fun readingDecide(
+        score: Float,
+        calibrated: Boolean,
+        threshold: Float,
+    ): Int = Gosslens.nativeReadingDecide(score, if (calibrated) 1 else 0, threshold)
 
     /** One RGB triple moved between colour spaces and transfer functions
      * through linear light. Values are 0..1, clamped to the destination. */

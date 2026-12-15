@@ -1616,6 +1616,19 @@ goss_status goss_engine_autocut_export_walk(goss_engine *engine, uint32_t autocu
  * than capacity fills it and reports capacity. */
 goss_status goss_engine_autocut_live_sources(goss_engine *engine, uint32_t autocut, int64_t from_value, int64_t to_value, int64_t time_rate, uint32_t *out_items, uint32_t capacity, uint32_t *out_count);
 
+/* What a threshold comparison answers. A reading nothing measured abstains:
+ * a raw score orders observations and says nothing about probability. */
+enum {
+    GOSS_DECISION_BELOW = 0,
+    GOSS_DECISION_ABOVE = 1,
+    GOSS_DECISION_ABSTAIN = 2
+};
+
+/* Any-thread. Compares one reading to a threshold, or abstains. calibration is
+ * 1 where a measurement backs the number and 0 where it does not. The only
+ * place in the engine where a score becomes a verdict. */
+uint32_t goss_reading_decide(float score, uint32_t calibration, float threshold);
+
 /* GOSS_TRANSFER_* : how a signal encodes light. Linear, the sRGB curve, the
  * BT.709 camera curve, BT.2100's perceptual quantiser, BT.2100's hybrid log
  * gamma. */

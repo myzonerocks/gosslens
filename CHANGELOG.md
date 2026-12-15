@@ -5,6 +5,10 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- A score becomes a verdict in one place. `goss_reading_decide` compares a reading to a threshold
+  only where a measurement backs it and abstains otherwise, and a presence built from raw readings
+  now reports no verdict however many readings agreed.
+
 - A scheduler decides which media stays open: what to open for a time and a read-ahead window,
   what to let go when the budget is full, and which media the budget could not hold. Decisions come
   from the timeline rather than from playback history, so a seek reopens nothing that is already

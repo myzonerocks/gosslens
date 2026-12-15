@@ -175,6 +175,26 @@
       "licensing": "ITU recommendation text is licensed by the ITU; the formulas carry no implementation restriction."
     },
     {
+      "id": "goss.calibration",
+      "domain": "perception",
+      "specification": "Goss calibration discipline",
+      "publisher": "gosslens",
+      "edition": "docs/VALIDATION.md",
+      "url": "docs/VALIDATION.md",
+      "class": "normative-profile",
+      "status": "qualified",
+      "scope": "A reading is compared to a threshold only where a measurement backs it; everything else abstains. One decision function, and a presence built from raw readings carries no verdict.",
+      "tests": [
+        "evidence.test.a raw score abstains rather than answering a threshold",
+        "evidence.test.a presence built from raw readings reports no verdict",
+        "calibration.test.a category is calibrated only where a row measured it"
+      ],
+      "deviations": [
+        "The calibration list holds one row, so almost every reading this build produces is raw and says so."
+      ],
+      "licensing": "Published in this repository under Apache-2.0."
+    },
+    {
       "id": "itu.bt2100",
       "domain": "color",
       "specification": "ITU-R BT.2100, Image parameter values for high dynamic range television",
