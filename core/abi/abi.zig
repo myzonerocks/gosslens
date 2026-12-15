@@ -18353,10 +18353,9 @@ pub export fn goss_engine_autocut_export_walk(engine: ?*Engine, autocut: u32, ra
 }
 
 /// Any-thread. The media a reel needs resident over a half-open time range,
-/// which is what a host binds textures for. A long reel needs no more at once
-/// than its overlapping cuts: the count follows the window, not the project.
-/// Reports the count it wrote; a range needing more than capacity fills it and
-/// says so by reporting capacity.
+/// which is what a host binds textures for: the count follows the window, not
+/// the project. A range needing more than capacity fills it and reports
+/// capacity.
 pub export fn goss_engine_autocut_live_sources(engine: ?*Engine, autocut: u32, from_value: i64, to_value: i64, time_rate: i64, out_items: ?[*]u32, capacity: u32, out_count: ?*u32) Status {
     const e = engine orelse return .invalid_argument;
     const items = out_items orelse return .invalid_argument;
@@ -18394,12 +18393,9 @@ const JoinContext = struct {
     }
 };
 
-/// Any-thread. Composes one frame of a join on the CPU: the outgoing frame,
-/// the incoming frame and the transition's own sampling, written as RGBA8.
-/// Either side may be null, which is what the ends of a join look like.
-///
-/// This is the reference a GPU path is compared against, and it is what a host
-/// without one renders with.
+/// Any-thread. Composes one frame of a join on the CPU as RGBA8, from the
+/// transition's own sampling. Either side may be null, which is what the ends
+/// of a join look like. The reference a GPU path is compared against.
 pub export fn goss_composite_join(transition: u32, progress: f32, width: u32, height: u32, from_rgba: ?[*]const u8, to_rgba: ?[*]const u8, out_rgba: ?[*]u8) Status {
     const out = out_rgba orelse return .invalid_argument;
     if (width == 0 or height == 0) return .invalid_argument;

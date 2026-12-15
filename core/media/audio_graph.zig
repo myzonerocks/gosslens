@@ -100,11 +100,9 @@ fn renderTrack(track: Track, project: Project, out: []f32) void {
     }
 }
 
-/// Renders the project to interleaved float samples the caller owns.
-///
-/// Mixing is a sum, so two tracks that each peak at full scale can exceed it;
-/// the caller is told by the measurement rather than having its audio quietly
-/// clipped here.
+/// Renders the project to interleaved float samples the caller owns. Mixing is
+/// a sum, so two full-scale tracks can exceed full scale: the measurement says
+/// so rather than the mix quietly clipping.
 pub fn render(gpa: std.mem.Allocator, project: Project) Error![]f32 {
     if (project.rate == 0) return error.BadRate;
     if (project.channels == 0 or project.channels > 8) return error.BadLayout;

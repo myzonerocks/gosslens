@@ -181,12 +181,9 @@ test "a float file and a 24-bit file both read back in range" {
     try t.expectApproxEqAbs(@as(f32, -1.0), d24.samples[0], 0.0001);
 }
 
-/// Writes interleaved float samples as a 16-bit PCM WAVE file. Sixteen bit is
-/// what every consumer reads; a float file doubles the bytes for headroom an
-/// export has already used.
-///
-/// Samples outside -1..1 are clamped rather than wrapped: a sum of tracks can
-/// exceed full scale, and wrapping turns that into noise instead of a ceiling.
+/// Writes interleaved float samples as 16-bit PCM WAVE, which every consumer
+/// reads. Samples outside -1..1 are clamped rather than wrapped: wrapping
+/// turns a loud mix into noise instead of a ceiling.
 pub fn encode(gpa: std.mem.Allocator, samples: []const f32, channels: u32, sample_rate: u32) Error![]u8 {
     if (channels == 0 or sample_rate == 0) return error.Unsupported;
     const frames = samples.len / channels;

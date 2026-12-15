@@ -41,10 +41,8 @@ pub fn cutsPerLens(bounds: Bounds) usize {
 }
 
 /// Whether a lens can draw this join. A lens ramps a sprite's opacity, which
-/// is a crossfade and nothing else: a wipe, a slide, a flash or a zoom drawn
-/// as a fade is a different transition wearing the name. One that a lens
-/// cannot draw is written as a cut, and a host that wants the real join reads
-/// the cut's transition and draws it itself.
+/// is a crossfade and nothing else, so a wipe, slide, flash or zoom is written
+/// as a cut instead of as a fade it is not.
 pub fn drawable(id: u32) bool {
     const name = transition_registry.nameOf(id);
     return std.mem.eql(u8, name, "cut") or std.mem.eql(u8, name, "crossfade");

@@ -119,14 +119,10 @@ pub fn at(plan: plan_mod.Plan, cuts: []const plan_mod.Cut, when: rational.Time) 
     };
 }
 
-/// The media a reel needs resident over a half-open time range, written into
-/// `out` in the order the cuts reach them and without repeats. The count is
-/// what a host must hold at once, which is bounded by how many cuts overlap a
-/// range rather than by how much media the project references.
-///
-/// Returns the number written. A range needing more than `out` holds fills it
-/// and reports `out.len`, so a caller sizing for its own layer ceiling learns
-/// it was not enough rather than reading past the end.
+/// The media a reel needs resident over a half-open time range, in the order
+/// the cuts reach it and without repeats: bounded by overlapping cuts rather
+/// than by the project's media. Returns the count written; a range needing
+/// more than `out` holds fills it and reports `out.len`.
 pub fn liveOver(plan: plan_mod.Plan, cuts: []const plan_mod.Cut, from: rational.Time, to: rational.Time, out: []u32) Error!usize {
     const count: usize = @min(@min(plan.cut_count, cuts.len), plan_mod.max_cuts);
     const from_us = try from.floorAt(clock_rate);

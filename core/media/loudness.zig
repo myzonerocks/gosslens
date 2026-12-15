@@ -105,11 +105,9 @@ pub const Measured = struct {
     sample_peak_dbfs: f64,
 };
 
-/// Measures interleaved float samples. `channels` is how many are interleaved;
-/// `frames` is how many samples each channel carries.
-///
-/// The caller owns no state: the measurement is a pure function of the buffer,
-/// so the same audio measured twice answers twice the same.
+/// Measures interleaved float samples, `channels` of them per frame. The
+/// caller owns no state: the measurement is a pure function of the buffer, so
+/// the same audio measured twice answers the same.
 pub fn measure(gpa: std.mem.Allocator, samples: []const f32, channels: usize, rate: u32) !Measured {
     if (channels == 0 or rate == 0) return error.BadInput;
     const frames = samples.len / channels;
