@@ -1589,6 +1589,12 @@ enum {
     GOSS_BLEND_EXCLUSION = 11
 };
 
+/* Any-thread. The media a reel needs resident over a half-open time range,
+ * which is what a host binds textures for. A long reel needs no more at once
+ * than its overlapping cuts. Reports the count written; a range needing more
+ * than capacity fills it and reports capacity. */
+goss_status goss_engine_autocut_live_sources(goss_engine *engine, uint32_t autocut, int64_t from_value, int64_t to_value, int64_t time_rate, uint32_t *out_items, uint32_t capacity, uint32_t *out_count);
+
 /* Any-thread. Whether a lens can draw this join. A lens ramps a sprite's
  * opacity, so it draws a cut and a crossfade; every other join is written into
  * a lens as a cut, and a host that wants the real one draws it from

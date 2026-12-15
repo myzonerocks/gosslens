@@ -5,6 +5,9 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- A host can ask which media a reel needs resident over a time range, so a thousand-clip project
+  binds textures for the cuts that overlap the window rather than for the whole project.
+
 - A lens no longer draws every join as a fade. A lens ramps a sprite's opacity, which is a
   crossfade; a wipe, slide, flash or zoom written that way was a different transition wearing the
   name. Those joins are written into a lens as cuts now, and `goss_edit_transition_lens_drawable`

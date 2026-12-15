@@ -119,6 +119,42 @@ pub fn at(plan: plan_mod.Plan, cuts: []const plan_mod.Cut, when: rational.Time) 
     };
 }
 
+/// The media a reel needs resident over a half-open time range, written into
+/// `out` in the order the cuts reach them and without repeats. The count is
+/// what a host must hold at once, which is bounded by how many cuts overlap a
+/// range rather than by how much media the project references.
+///
+/// Returns the number written. A range needing more than `out` holds fills it
+/// and reports `out.len`, so a caller sizing for its own layer ceiling learns
+/// it was not enough rather than reading past the end.
+pub fn liveOver(plan: plan_mod.Plan, cuts: []const plan_mod.Cut, from: rational.Time, to: rational.Time, out: []u32) Error!usize {
+    const count: usize = @min(@min(plan.cut_count, cuts.len), plan_mod.max_cuts);
+    const from_us = try from.floorAt(clock_rate);
+    const to_us = try to.floorAt(clock_rate);
+    if (count == 0 or out.len == 0 or to_us <= from_us) return 0;
+
+    var written: usize = 0;
+    for (cuts[0..count], 0..) |cut, index| {
+        // A join keeps the cut before it on screen, so a cut is live from the
+        // moment its own join opens.
+        const opens = cut.start_us;
+        const closes = if (index + 1 < count and cuts[index + 1].transition_us > 0)
+            cuts[index + 1].start_us + cuts[index + 1].transition_us
+        else
+            cut.end_us;
+        if (closes <= from_us or opens >= to_us) continue;
+        var seen = false;
+        for (out[0..written]) |held| {
+            if (held == cut.item) seen = true;
+        }
+        if (seen) continue;
+        out[written] = cut.item;
+        written += 1;
+        if (written == out.len) return written;
+    }
+    return written;
+}
+
 const t = std.testing;
 
 const two_cuts = [_]plan_mod.Cut{
@@ -189,4 +225,41 @@ test "a cut reads its source through its own speed ramp" {
     try t.expectEqual(@as(f32, 0.75), half.from.?.speed);
     // The rectangle walks from the cut's opening frame to its closing one.
     try t.expectApproxEqAbs(@as(f32, 0.05), half.from.?.rect[0], 0.0001);
+}
+
+test "a range names only the media it needs resident, however long the reel is" {
+    var cuts: [32]plan_mod.Cut = undefined;
+    for (&cuts, 0..) |*cut, k| {
+        const at_us: i64 = @intCast(k * 1_000_000);
+        cut.* = .{ .item = @intCast(k), .start_us = at_us, .end_us = at_us + 1_000_000 };
+    }
+    const plan: plan_mod.Plan = .{ .cut_count = cuts.len };
+
+    var live: [8]u32 = @splat(0);
+    const one = try liveOver(plan, &cuts, secondsAt(3_200_000), secondsAt(3_800_000), &live);
+    try t.expectEqual(@as(usize, 1), one);
+    try t.expectEqual(@as(u32, 3), live[0]);
+
+    // Four seconds of a thirty-two cut reel is four pieces of media, not
+    // thirty-two: what a host holds follows the window, not the project.
+    const few = try liveOver(plan, &cuts, secondsAt(2_000_000), secondsAt(6_000_000), &live);
+    try t.expectEqual(@as(usize, 4), few);
+
+    // A caller that sized for fewer layers than the range needs is told so by
+    // the count rather than by a write past its buffer.
+    var two: [2]u32 = @splat(0);
+    try t.expectEqual(@as(usize, 2), try liveOver(plan, &cuts, secondsAt(0), secondsAt(32_000_000), &two));
+
+    // An empty range and an empty reel both need nothing.
+    try t.expectEqual(@as(usize, 0), try liveOver(plan, &cuts, secondsAt(1_000_000), secondsAt(1_000_000), &live));
+    try t.expectEqual(@as(usize, 0), try liveOver(.{}, &.{}, secondsAt(0), secondsAt(1_000_000), &live));
+}
+
+test "a join keeps the outgoing media resident until it finishes" {
+    var cuts = two_cuts;
+    cuts[1].transition = transition_registry.byName("crossfade").?;
+    const plan: plan_mod.Plan = .{ .cut_count = 2 };
+    var live: [4]u32 = @splat(0);
+    const held = try liveOver(plan, &cuts, secondsAt(1_100_000), secondsAt(1_200_000), &live);
+    try t.expectEqual(@as(usize, 2), held);
 }

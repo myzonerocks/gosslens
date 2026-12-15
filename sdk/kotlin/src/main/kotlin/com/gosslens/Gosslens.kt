@@ -1190,6 +1190,16 @@ object Gosslens {
         frameBuffer: ByteBuffer,
     ): Int
 
+    internal external fun nativeAutoCutLiveSources(
+        engine: Long,
+        autocut: Int,
+        fromValue: Long,
+        toValue: Long,
+        timeRate: Long,
+        items: ByteBuffer,
+        capacity: Int,
+    ): Int
+
     internal external fun nativeEditTransitionLensDrawable(id: Int): Int
 
     internal external fun nativeCompositeBlend(
@@ -3481,6 +3491,26 @@ class GossEngine private constructor(
      * so two spellings of one template answer alike. Zero when there is
      * none. */
     fun templateDigest(index: Int): Long = Gosslens.nativeTemplateDigest(handle, index)
+
+    /** The media the reel needs resident over a half-open time range, which is
+     * what a host binds textures for. A range needing more than [capacity]
+     * fills it, so a full list is not proof there was no more. */
+    fun autoCutLiveSources(
+        autocut: Int,
+        fromValue: Long,
+        toValue: Long,
+        timeRate: Long,
+        capacity: Int = 16,
+    ): IntArray {
+        val held = maxOf(capacity, 1)
+        val items = ByteBuffer.allocateDirect(held * 4).order(ByteOrder.nativeOrder())
+        val count = Gosslens.nativeAutoCutLiveSources(handle, autocut, fromValue, toValue, timeRate, items, held)
+        if (count < 0) return IntArray(0)
+        val out = IntArray(count)
+        items.rewind()
+        for (i in 0 until count) out[i] = items.int
+        return out
+    }
 
     /** The reel at an explicit time, as a value over a rate so a frame at
      * 29.97 lands where it belongs. A seek answers the same whatever order the

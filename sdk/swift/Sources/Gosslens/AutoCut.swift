@@ -155,6 +155,18 @@ public extension GossEngine {
         return digest
     }
 
+    /// The media the reel needs resident over a half-open time range, which is
+    /// what a host binds textures for. A range needing more than `capacity`
+    /// fills it, so a short answer is not proof there was no more.
+    func autoCutLiveSources(_ autocut: UInt32, fromValue: Int64, toValue: Int64, timeRate: Int64, capacity: Int = 16) throws -> [UInt32] {
+        var items = [UInt32](repeating: 0, count: max(capacity, 1))
+        var count: UInt32 = 0
+        try items.withUnsafeMutableBufferPointer { buffer in
+            try checked(goss_engine_autocut_live_sources(handle, autocut, fromValue, toValue, timeRate, buffer.baseAddress, UInt32(buffer.count), &count))
+        }
+        return Array(items.prefix(Int(count)))
+    }
+
     /// The reel at an explicit time, as a value over a rate so a frame at
     /// 29.97 lands where it belongs. A seek answers the same whatever order
     /// the times are asked in.

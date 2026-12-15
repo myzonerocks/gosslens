@@ -2763,6 +2763,25 @@ export class GossEngine {
     return digest;
   }
 
+  /// The media the reel needs resident over a half-open time range, which is
+  /// what a host binds textures for. A range needing more than `capacity`
+  /// fills it, so a full array is not proof there was no more.
+  autoCutLiveSources(autocut: number, fromValue: bigint, toValue: bigint, timeRate: bigint, capacity = 16): number[] {
+    const itemsPtr = this.mod.ccall("goss_alloc", "number", ["number"], [capacity * 4]) as number;
+    const countPtr = this.mod.ccall("goss_alloc", "number", ["number"], [4]) as number;
+    const status = this.mod.ccall(
+      "goss_engine_autocut_live_sources",
+      "number",
+      ["number", "number", "bigint", "bigint", "bigint", "number", "number", "number"],
+      [this.handle, autocut, fromValue, toValue, timeRate, itemsPtr, capacity, countPtr],
+    );
+    const count = status === 0 ? new DataView(this.mod.HEAPU8.buffer, countPtr, 4).getUint32(0, true) : 0;
+    const items = Array.from(new Uint32Array(this.mod.HEAPU8.buffer, itemsPtr, count));
+    this.mod.ccall("goss_free", null, ["number", "number"], [itemsPtr, capacity * 4]);
+    this.mod.ccall("goss_free", null, ["number", "number"], [countPtr, 4]);
+    return items;
+  }
+
   /// The reel at an explicit time, as a value over a rate so a frame at 29.97
   /// lands where it belongs. A seek answers the same whatever order the times
   /// are asked in.
