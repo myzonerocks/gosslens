@@ -17,6 +17,60 @@
   ],
   "entries": [
     {
+      "id": "format.get",
+      "domain": "editorial",
+      "specification": "Goss Edit Template",
+      "publisher": "gosslens",
+      "edition": "get-1.0",
+      "url": "spec/get/1.0/get-1.0.md",
+      "class": "normative-profile",
+      "status": "qualified",
+      "scope": "The template document is defined by its published edition, not by the reader. Unknown members, repeated members, non-finite numbers, out-of-range values and over-long lists are refused rather than defaulted, clamped or shortened.",
+      "tests": [
+        "conformance.test.every vector the published edition carries reads as the edition says"
+      ],
+      "deviations": [
+        "None. The edition is the contract and the vectors are exhaustive for what it states."
+      ],
+      "licensing": "Published in this repository under Apache-2.0, with implementation and contribution unencumbered."
+    },
+    {
+      "id": "format.glf",
+      "domain": "lens",
+      "specification": "Goss Lens Format",
+      "publisher": "gosslens",
+      "edition": "glf-1.0",
+      "url": "spec/glf/1.0/glf-1.0.md",
+      "class": "normative-profile",
+      "status": "qualified",
+      "scope": "The lens document core: required members, the capability contract a lens cannot exceed, document limits, cross-reference integrity, and how a reader treats a node type the engine does not implement.",
+      "tests": [
+        "conformance.test.every vector the lens edition carries reads as the edition says"
+      ],
+      "deviations": [
+        "None. The edition is the contract and the vectors are exhaustive for what it states."
+      ],
+      "licensing": "Published in this repository under Apache-2.0, with implementation and contribution unencumbered."
+    },
+    {
+      "id": "format.gsp",
+      "domain": "perception",
+      "specification": "Goss Perception Record",
+      "publisher": "gosslens",
+      "edition": "gsp-1.0",
+      "url": "spec/gsp/1.0/gsp-1.0.md",
+      "class": "interchange",
+      "status": "qualified",
+      "scope": "The record header and section framing, little-endian throughout, bounded by the record's own stated total, with an undefined tag stepped over rather than refused.",
+      "tests": [
+        "conformance.test.every vector the perception edition carries reads as the edition says"
+      ],
+      "deviations": [
+        "None. The edition is the contract and the vectors are exhaustive for what it states."
+      ],
+      "licensing": "Published in this repository under Apache-2.0, with implementation and contribution unencumbered."
+    },
+    {
       "id": "abi.c99",
       "domain": "abi",
       "specification": "ISO/IEC 9899:1999 (C99)",

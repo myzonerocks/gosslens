@@ -1,0 +1,74 @@
+{
+  "edition": "gsp-1.0",
+  "cases": [
+    {
+      "name": "a record carrying one section",
+      "expect": "accept",
+      "record": "47535031010000004400000087d6120000000000010001002800000080070000380400000000000000000000000000000000000087d61200000000000700000000000000",
+      "head": {
+        "schema": 1,
+        "snapshot_us": 1234567
+      },
+      "tags": [
+        1
+      ]
+    },
+    {
+      "name": "a reader steps over a tag it does not define",
+      "expect": "accept",
+      "record": "47535031010000006400000087d6120000000000010001002800000080070000380400000000000000000000000000000000000087d612000000000007000000000000000010030004000000010203040a0001000c0000000000003f0100000001000000",
+      "head": {
+        "schema": 1,
+        "snapshot_us": 1234567
+      },
+      "tags": [
+        1,
+        4096,
+        10
+      ]
+    },
+    {
+      "name": "a section asked for and empty still appears",
+      "expect": "accept",
+      "record": "47535031010000002000000087d6120000000000020001000400000000000000",
+      "tags": [
+        2
+      ]
+    },
+    {
+      "name": "a buffer that is not a record",
+      "expect": "refuse",
+      "record": "4e4f504531323334"
+    },
+    {
+      "name": "a buffer shorter than the header",
+      "expect": "refuse",
+      "record": "475350310100"
+    },
+    {
+      "name": "a total below the header",
+      "expect": "refuse",
+      "record": "47535031010000000800000087d6120000000000010001002800000080070000380400000000000000000000000000000000000087d61200000000000700000000000000"
+    },
+    {
+      "name": "a total past the bytes it was given",
+      "expect": "refuse",
+      "record": "47535031010000000010000087d6120000000000010001002800000080070000380400000000000000000000000000000000000087d61200000000000700000000000000"
+    },
+    {
+      "name": "a section frame that does not fit",
+      "expect": "refuse",
+      "record": "47535031010000004400000087d612000000000001000100"
+    },
+    {
+      "name": "a record cut short of what its total promises",
+      "expect": "refuse",
+      "record": "47535031010000004400000087d6120000000000010001002800000080070000380400000000000000000000000000000000000087d6120000000000"
+    },
+    {
+      "name": "a section whose length runs past the record",
+      "expect": "refuse",
+      "record": "47535031010000002800000087d61200000000000a000100400000000000003f0100000001000000"
+    }
+  ]
+}

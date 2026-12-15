@@ -4,12 +4,15 @@ What the engine saw, as bytes a consumer can read without linking the engine.
 One versioned record per frame, an event stream beside it, and a scope that says
 what either will carry. No code ships in a record, only data.
 
-This file is the format's public contract. The reference writer and reader are
+The format is defined by its published edition,
+[spec/gsp/1.0/gsp-1.0.md](../spec/gsp/1.0/gsp-1.0.md), and the test vectors
+beside it. Where the edition and an implementation disagree, the implementation
+is the defect. The reference writer and reader are
 [core/perception/snapshot.zig](../core/perception/snapshot.zig) and the declared
-layout is [core/perception/schema.zig](../core/perception/schema.zig); where this
-document and those disagree, they are the format and this document is the bug.
-A baseline gate (`zig build schema-check`) holds the layout still, so a field
-cannot be reordered or dropped inside a major without a diff somebody reads.
+layout is [core/perception/schema.zig](../core/perception/schema.zig); the reader
+runs every vector the edition carries. A baseline gate
+(`zig build schema-check`) holds the layout still, so a field cannot be
+reordered or dropped inside a major without a diff somebody reads.
 
 ## The record
 

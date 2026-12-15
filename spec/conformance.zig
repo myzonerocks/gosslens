@@ -1,0 +1,185 @@
+//! The published editions check themselves. Every vector beside a
+//! specification's text runs against the implementation that claims to read
+//! it, so a normative sentence nothing exercises cannot ship.
+
+const std = @import("std");
+const t = std.testing;
+const template = @import("edit_template");
+const manifest = @import("lens_manifest");
+const snapshot = @import("perception").snapshot;
+
+const get_vectors = @embedFile("get/1.0/vectors.json");
+const glf_vectors = @embedFile("glf/1.0/vectors.json");
+const gsp_vectors = @embedFile("gsp/1.0/vectors.json");
+
+test "every vector the published edition carries reads as the edition says" {
+    const gpa = t.allocator;
+    var doc = try std.json.parseFromSlice(std.json.Value, gpa, get_vectors, .{});
+    defer doc.deinit();
+    try t.expectEqualStrings(template.edition, doc.value.object.get("edition").?.string);
+
+    const cases = doc.value.object.get("cases").?.array.items;
+    try t.expect(cases.len > 0);
+    for (cases) |case| {
+        const name = case.object.get("name").?.string;
+        const source = case.object.get("document").?.string;
+        const accept = std.mem.eql(u8, case.object.get("expect").?.string, "accept");
+        const read = try template.parse(gpa, source);
+        switch (read) {
+            .fail => |why| if (accept) {
+                std.debug.print("vector '{s}' must be accepted, refused as: {s}\n", .{ name, why });
+                return error.VectorRefused;
+            },
+            .ok => |value| {
+                if (!accept) {
+                    std.debug.print("vector '{s}' must be refused, was accepted\n", .{name});
+                    return error.VectorAccepted;
+                }
+                var tpl = value;
+                const fields = case.object.get("fields") orelse continue;
+                var it = fields.object.iterator();
+                while (it.next()) |field| {
+                    const key = field.key_ptr.*;
+                    const want = field.value_ptr.*;
+                    if (std.mem.eql(u8, key, "id")) {
+                        try t.expectEqualStrings(want.string, tpl.idSlice());
+                    } else if (std.mem.eql(u8, key, "display_name")) {
+                        try t.expectEqualStrings(want.string, tpl.nameSlice());
+                    } else if (std.mem.eql(u8, key, "version")) {
+                        try t.expectEqualStrings(want.string, tpl.versionSlice());
+                    } else {
+                        const counted: u32 = @intCast(want.integer);
+                        const held: u32 = if (std.mem.eql(u8, key, "cadence_len"))
+                            tpl.cadence_len
+                        else if (std.mem.eql(u8, key, "transition_len"))
+                            tpl.transition_len
+                        else if (std.mem.eql(u8, key, "palette_len"))
+                            tpl.palette_len
+                        else if (std.mem.eql(u8, key, "min_clips"))
+                            tpl.min_clips
+                        else if (std.mem.eql(u8, key, "max_clips"))
+                            tpl.max_clips
+                        else
+                            return error.VectorNamesNoSuchField;
+                        if (held != counted) {
+                            std.debug.print("vector '{s}' field {s}: want {d}, got {d}\n", .{ name, key, counted, held });
+                            return error.VectorFieldMismatch;
+                        }
+                    }
+                }
+            },
+        }
+    }
+}
+
+test "every vector the lens edition carries reads as the edition says" {
+    const gpa = t.allocator;
+    var doc = try std.json.parseFromSlice(std.json.Value, gpa, glf_vectors, .{});
+    defer doc.deinit();
+    try t.expectEqualStrings("glf-1.0", doc.value.object.get("edition").?.string);
+
+    for (doc.value.object.get("cases").?.array.items) |case| {
+        const name = case.object.get("name").?.string;
+        const source = case.object.get("document").?.string;
+        const accept = std.mem.eql(u8, case.object.get("expect").?.string, "accept");
+
+        var arena = std.heap.ArenaAllocator.init(gpa);
+        defer arena.deinit();
+        var diags: manifest.Diagnostics = .{ .arena = arena.allocator() };
+        const read = try manifest.parse(gpa, &diags, source);
+        if (read == null) {
+            if (accept) {
+                std.debug.print("vector '{s}' must be accepted, refused with:\n", .{name});
+                for (diags.list.items) |d| std.debug.print("  {s}: {s}\n", .{ d.path, d.message });
+                return error.VectorRefused;
+            }
+            try t.expect(diags.list.items.len > 0);
+            continue;
+        }
+        var held = read.?;
+        defer held.deinit();
+        if (!accept) {
+            std.debug.print("vector '{s}' must be refused, was accepted\n", .{name});
+            return error.VectorAccepted;
+        }
+        const fields = case.object.get("fields") orelse continue;
+        var it = fields.object.iterator();
+        while (it.next()) |field| {
+            const key = field.key_ptr.*;
+            const want = field.value_ptr.*;
+            if (std.mem.eql(u8, key, "id")) {
+                try t.expectEqualStrings(want.string, held.id);
+            } else if (std.mem.eql(u8, key, "version")) {
+                try t.expectEqualStrings(want.string, held.version);
+            } else if (std.mem.eql(u8, key, "display_name")) {
+                try t.expectEqualStrings(want.string, held.display_name);
+            } else {
+                const counted: usize = @intCast(want.integer);
+                const got: usize = if (std.mem.eql(u8, key, "capabilities"))
+                    held.capabilities.len
+                else if (std.mem.eql(u8, key, "parameters"))
+                    held.parameters.len
+                else if (std.mem.eql(u8, key, "nodes"))
+                    held.nodes.len
+                else if (std.mem.eql(u8, key, "triggers"))
+                    held.triggers.len
+                else
+                    return error.VectorNamesNoSuchField;
+                if (got != counted) {
+                    std.debug.print("vector '{s}' field {s}: want {d}, got {d}\n", .{ name, key, counted, got });
+                    return error.VectorFieldMismatch;
+                }
+            }
+        }
+    }
+}
+
+test "every vector the perception edition carries reads as the edition says" {
+    const gpa = t.allocator;
+    var doc = try std.json.parseFromSlice(std.json.Value, gpa, gsp_vectors, .{});
+    defer doc.deinit();
+    try t.expectEqualStrings("gsp-1.0", doc.value.object.get("edition").?.string);
+
+    for (doc.value.object.get("cases").?.array.items) |case| {
+        const name = case.object.get("name").?.string;
+        const hex = case.object.get("record").?.string;
+        const accept = std.mem.eql(u8, case.object.get("expect").?.string, "accept");
+
+        const record = try gpa.alloc(u8, hex.len / 2);
+        defer gpa.free(record);
+        _ = try std.fmt.hexToBytes(record, hex);
+
+        var reader = snapshot.Reader.init(record) catch {
+            if (accept) {
+                std.debug.print("vector '{s}' must be accepted, was refused\n", .{name});
+                return error.VectorRefused;
+            }
+            continue;
+        };
+        var tags: std.ArrayList(u16) = .empty;
+        defer tags.deinit(gpa);
+        var walked = true;
+        while (reader.next() catch null) |section| {
+            try tags.append(gpa, @intFromEnum(section.tag));
+        } else walked = reader.at >= reader.record.len;
+        if (!accept) {
+            if (walked) {
+                std.debug.print("vector '{s}' must be refused, walked whole\n", .{name});
+                return error.VectorAccepted;
+            }
+            continue;
+        }
+        if (!walked) {
+            std.debug.print("vector '{s}' must be accepted, refused mid-walk\n", .{name});
+            return error.VectorRefused;
+        }
+        if (case.object.get("head")) |want| {
+            const head = reader.head();
+            if (want.object.get("schema")) |v| try t.expectEqual(@as(u16, @intCast(v.integer)), head.schema);
+            if (want.object.get("snapshot_us")) |v| try t.expectEqual(@as(i64, v.integer), head.snapshot_us);
+        }
+        const want_tags = case.object.get("tags").?.array.items;
+        try t.expectEqual(want_tags.len, tags.items.len);
+        for (want_tags, tags.items) |want, got| try t.expectEqual(@as(u16, @intCast(want.integer)), got);
+    }
+}

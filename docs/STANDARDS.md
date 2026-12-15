@@ -31,6 +31,15 @@ runtime interface meets an existing ecosystem, a mathematical reference takes
 selected semantics rather than a whole platform, and prior art is studied rather
 than adopted.
 
+## The engine's own formats
+
+The edit template, the lens and the perception record are specified here, not
+described after the fact. Each edition lives under [../spec/](../spec/) with its
+normative text and its test vectors, and the implementation that claims to read
+it runs every vector in the build. Where an edition and an implementation
+disagree, the implementation is the defect. A published edition is immutable: a
+change to what conforms is a new edition.
+
 ## What this page is not
 
 A listed specification is not a conformance certificate. An entry at `intent`

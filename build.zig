@@ -595,6 +595,23 @@ pub fn build(b: *std.Build) void {
     const run_media_harness = b.addRunArtifact(media_harness);
     media_harness_step.dependOn(&run_media_harness.step);
     ci_step.dependOn(&run_media_harness.step);
+    // The published specifications check themselves: every vector beside an
+    // edition's text runs against the implementation that claims to read it.
+    const spec_tests = b.addTest(.{ .root_module = b.createModule(.{
+        .root_source_file = b.path("spec/conformance.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{
+            .{ .name = "edit_template", .module = b.createModule(.{
+                .root_source_file = b.path("core/edit/template.zig"),
+                .target = target,
+                .optimize = optimize,
+            }) },
+            .{ .name = "lens_manifest", .module = lens_manifest_module },
+            .{ .name = "perception", .module = perceptionModule(b, target, optimize) },
+        },
+    }) });
+
     const quiet_tests = b.addTest(.{ .root_module = quietModule(b, target, optimize) });
     const gate_tests = b.addTest(.{ .root_module = gate_module });
     const api_check_tests = b.addTest(.{ .root_module = api_check_module });
@@ -666,6 +683,7 @@ pub fn build(b: *std.Build) void {
     const lens_runtime_tests = b.addTest(.{ .root_module = lens_runtime_module });
     const test_step = b.step("test", "Run all tests");
     ci_step.dependOn(test_step);
+    test_step.dependOn(&b.addRunArtifact(spec_tests).step);
     test_step.dependOn(&b.addRunArtifact(media_core_tests).step);
     test_step.dependOn(&b.addRunArtifact(perception_tests).step);
     test_step.dependOn(&b.addRunArtifact(safety_tests).step);

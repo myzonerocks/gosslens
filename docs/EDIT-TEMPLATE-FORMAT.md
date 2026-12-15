@@ -7,9 +7,13 @@ and no code: a template plus a set of pictures plus a track is an edit, and the
 same three inputs always produce the same cut on every platform the engine
 targets.
 
-This file is the format's public contract. The reference parser is
-[core/edit/template.zig](../core/edit/template.zig); where this document and the
-parser disagree, the parser is the format and this document is the bug. The
+The format is defined by its published edition,
+[spec/get/1.0/get-1.0.md](../spec/get/1.0/get-1.0.md), and the test vectors
+beside it. Where the edition and an implementation disagree, the implementation
+is the defect. This document is the guide to writing one; the edition is what a
+reader must obey. The reference reader is
+[core/edit/template.zig](../core/edit/template.zig), and it runs every vector
+the edition carries. The
 templates the engine ships are in
 [core/edit/templates/](../core/edit/templates/) and are themselves the
 format's worked examples. Nothing here depends on a hosted service, and a
@@ -36,8 +40,11 @@ A template is one JSON object with these top-level fields.
 | `start` | no | Where in the track the first cut lands. |
 | `music` | no | The tempo and energy the template suits, which is how a track is chosen for it. |
 
-Anything the parser does not recognise is refused. A template that fails to
-parse is refused whole: no half-read template ever reaches the planner.
+A member the format does not define is refused, so a misspelling is a refusal
+rather than a silent default. A member repeated inside one object is refused. A
+list longer than the format carries is refused rather than shortened, and a
+number outside its range is refused rather than clamped. A template that fails
+to parse is refused whole: no half-read template ever reaches the planner.
 
 ## Cadence
 

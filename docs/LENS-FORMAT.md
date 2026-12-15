@@ -6,9 +6,13 @@ else: no code ships in a lens, only data the engine interprets. The same
 document runs byte-identically on every platform the engine targets, because the
 runtime that reads it is the same Zig core everywhere.
 
-This file is the format's public contract. The reference parser is
-[core/lens/manifest.zig](../core/lens/manifest.zig); where this document and the
-parser disagree, the parser is the format and this document is the bug. The
+The format is defined by its published edition,
+[spec/glf/1.0/glf-1.0.md](../spec/glf/1.0/glf-1.0.md), and the test vectors
+beside it. Where the edition and an implementation disagree, the implementation
+is the defect. This document is the guide to writing a lens; the edition is what
+a reader must obey. The reference reader is
+[core/lens/manifest.zig](../core/lens/manifest.zig), and it runs every vector
+the edition carries. The
 format is versioned so a lens authored today keeps working, and it is meant to be
 forked: nothing here depends on a hosted service.
 
@@ -83,8 +87,9 @@ activation answer `GOSS_LENS_NODE_FAILED`, with the node and the reason readable
 from the node reports. The lens decides which of its nodes it can live without;
 the engine no longer assumes all of them.
 
-The authoritative list of node types and their fields is the parser; this
-document names the families rather than pinning a count that grows.
+This document names the node families. A node whose type the engine does not
+implement never draws: activation names that node and the reason, and fails
+unless the node declared itself optional.
 
 ## Triggers
 

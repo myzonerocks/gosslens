@@ -250,19 +250,52 @@ fn whole(v: std.json.Value, low: u32, high: u32) ?u32 {
     return @intFromFloat(value);
 }
 
+/// A number inside a range, refused rather than clamped: clamping accepts a
+/// template nobody wrote and then cuts by it.
+fn bounded(v: std.json.Value, low: f32, high: f32) ?f32 {
+    const value = number(v) orelse return null;
+    if (!(value >= low and value <= high)) return null;
+    return value;
+}
+
+const template_members = [_][]const u8{
+    "get",         "id",           "version",        "display_name", "cadence", "transitions",
+    "palette",     "order",        "clips",          "photo_motion", "speed",   "start",
+    "motion_amount", "music",
+};
+const transition_members = [_][]const u8{ "kind", "beats" };
+const clips_members = [_][]const u8{ "min", "max" };
+const music_members = [_][]const u8{ "tempo_min", "tempo_max", "energy_min", "energy_max" };
+
+/// The first member this format does not define, so a misspelling is refused
+/// rather than read as an absence and filled with a default.
+fn unknownMember(object: std.json.ObjectMap, defined: []const []const u8) ?[]const u8 {
+    var it = object.iterator();
+    while (it.next()) |entry| {
+        for (defined) |name| {
+            if (std.mem.eql(u8, entry.key_ptr.*, name)) break;
+        } else return entry.key_ptr.*;
+    }
+    return null;
+}
+
 /// Reads a template from its JSON. Malformed input yields a reason, never a
 /// partly filled template and never a crash.
 pub fn parse(gpa: std.mem.Allocator, source: []const u8) error{OutOfMemory}!Parsed {
     if (source.len == 0) return .{ .fail = "a template is empty" };
     if (source.len > max_bytes) return .{ .fail = "a template is larger than the format allows" };
 
-    var parsed = std.json.parseFromSlice(std.json.Value, gpa, source, .{}) catch {
+    var parsed = std.json.parseFromSlice(std.json.Value, gpa, source, .{
+        .duplicate_field_behavior = .@"error",
+    }) catch {
         return .{ .fail = "a template is not valid json" };
     };
     defer parsed.deinit();
     if (jsonDepth(parsed.value) > max_depth) return .{ .fail = "a template nests deeper than the format allows" };
     if (parsed.value != .object) return .{ .fail = "a template's root is not an object" };
     const root = parsed.value.object;
+
+    if (unknownMember(root, &template_members)) |_| return .{ .fail = "a template carries a member this format does not define" };
 
     const marker = root.get("get") orelse return .{ .fail = "a template carries no get version" };
     if (marker != .string or !std.mem.startsWith(u8, marker.string, "1.")) {
@@ -293,6 +326,7 @@ pub fn parse(gpa: std.mem.Allocator, source: []const u8) error{OutOfMemory}!Pars
         for (tv.array.items) |item| {
             if (tpl.transition_len >= max_transitions) return .{ .fail = "a template has more transitions than this engine holds" };
             if (item != .object) return .{ .fail = "a template's transition is not an object" };
+            if (unknownMember(item.object, &transition_members)) |_| return .{ .fail = "a template's transition carries a member this format does not define" };
             const kind_v = item.object.get("kind") orelse return .{ .fail = "a template's transition names no kind" };
             if (kind_v != .string) return .{ .fail = "a template's transition kind is not a name" };
             const kind = transition.byName(kind_v.string) orelse return .{ .fail = "a template names a transition this engine does not draw" };
@@ -313,6 +347,7 @@ pub fn parse(gpa: std.mem.Allocator, source: []const u8) error{OutOfMemory}!Pars
 
     if (root.get("clips")) |c| {
         if (c != .object) return .{ .fail = "a template's clip range is not an object" };
+        if (unknownMember(c.object, &clips_members)) |_| return .{ .fail = "a template's clip range carries a member this format does not define" };
         if (c.object.get("min")) |v| tpl.min_clips = whole(v, 1, 4096) orelse return .{ .fail = "a template's least clip count is not a whole number in range" };
         if (c.object.get("max")) |v| tpl.max_clips = whole(v, 1, 4096) orelse return .{ .fail = "a template's most clip count is not a whole number in range" };
         if (tpl.max_clips < tpl.min_clips) return .{ .fail = "a template wants fewer clips at most than at least" };
@@ -366,10 +401,11 @@ pub fn parse(gpa: std.mem.Allocator, source: []const u8) error{OutOfMemory}!Pars
     }
     if (root.get("music")) |m| {
         if (m != .object) return .{ .fail = "a template's music preference is not an object" };
-        if (m.object.get("tempo_min")) |v| tpl.tempo_min = number(v) orelse 0;
-        if (m.object.get("tempo_max")) |v| tpl.tempo_max = number(v) orelse 0;
-        if (m.object.get("energy_min")) |v| tpl.energy_min = std.math.clamp(number(v) orelse 0, 0, 1);
-        if (m.object.get("energy_max")) |v| tpl.energy_max = std.math.clamp(number(v) orelse 1, 0, 1);
+        if (unknownMember(m.object, &music_members)) |_| return .{ .fail = "a template's music preference carries a member this format does not define" };
+        if (m.object.get("tempo_min")) |v| tpl.tempo_min = bounded(v, 0, 400) orelse return .{ .fail = "a template's least tempo is not a number from none to four hundred" };
+        if (m.object.get("tempo_max")) |v| tpl.tempo_max = bounded(v, 0, 400) orelse return .{ .fail = "a template's most tempo is not a number from none to four hundred" };
+        if (m.object.get("energy_min")) |v| tpl.energy_min = bounded(v, 0, 1) orelse return .{ .fail = "a template's least energy is not a number from none to one" };
+        if (m.object.get("energy_max")) |v| tpl.energy_max = bounded(v, 0, 1) orelse return .{ .fail = "a template's most energy is not a number from none to one" };
         if (tpl.tempo_max > 0 and tpl.tempo_max < tpl.tempo_min) return .{ .fail = "a template wants a slower top tempo than its floor" };
         if (tpl.energy_max < tpl.energy_min) return .{ .fail = "a template wants less energy at most than at least" };
     }
@@ -553,3 +589,7 @@ test "a number that is not finite or not whole never reaches a field" {
     const sound = "{\"get\":\"1.0\",\"id\":\"a.b\",\"cadence\":[1],\"clips\":{\"min\":2,\"max\":8}}";
     try t.expect((try parse(t.allocator, sound)) == .ok);
 }
+
+/// The published edition this parser answers to. Its vectors live beside the
+/// text in spec/ and run in spec/conformance.zig.
+pub const edition = "get-1.0";

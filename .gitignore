@@ -9,6 +9,7 @@
 !include/**
 !lenses/**
 !sdk/**
+!spec/**
 !third_party/**
 !tools/**
 !site/

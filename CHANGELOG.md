@@ -5,6 +5,13 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- The edit template, lens and perception formats are defined by published editions under `spec/`,
+  with normative text and test vectors beside it, rather than by whichever reader happened to be
+  compiled. The readers run every vector in the build, so a sentence nothing exercises cannot ship.
+  Two defects the vectors found: the perception reader trusted a buffer over the record's own stated
+  length, and a template member the format does not define was read as an absence and filled with a
+  default, so a misspelled member silently produced a cut nobody wrote.
+
 - A template is registered by id, version and digest. An id is the identity a template keeps while
   the index an engine hands back moves, and `goss_engine_template_by_id` answers it. Registering an
   id already held replaces it only at a later version; the same version with changed content is

@@ -1,0 +1,101 @@
+# Goss Lens Format, edition glf-1.0
+
+## Abstract
+
+A Goss Lens Format (GLF) document declares, as data, what a lens needs, what it
+draws and what makes it move. No code ships in a lens. The same document runs
+byte-identically on every platform the engine targets.
+
+## Status and scope
+
+This edition is normative for documents whose `glf` member names the `1` line.
+It defines the document syntax, the required members, the capability contract,
+the document limits, and what a conforming reader MUST accept and MUST refuse.
+Node and trigger semantics beyond their declared shape are the subject of the
+node registry; this edition defines how a reader treats a node it does not
+implement.
+
+The key words in this document are to be interpreted as described in
+[../../README.md](../../README.md).
+
+## Normative references
+
+- RFC 8259, The JavaScript Object Notation (JSON) Data Interchange Format.
+- BCP 14 (RFC 2119, RFC 8174), key words for requirement levels.
+- Semantic Versioning 2.0.0, for the form of `version` and `engine_compat`.
+
+## Document
+
+A lens MUST be a single JSON object. A reader MUST refuse any other top-level
+value, and MUST refuse a document that is not well-formed JSON.
+
+A document MUST NOT exceed 262144 bytes, and MUST NOT nest deeper than 32
+levels. A reader MUST refuse either, and the refusal MUST name the limit.
+
+A reader MUST refuse an incomplete or ill-typed document with one or more
+diagnostics, each carrying a JSON Pointer to the member at fault. A reader MUST
+NOT return a partially read manifest, MUST NOT read outside the document, and
+MUST NOT exhaust the stack on nesting. These hold for arbitrary input: a lens is
+untrusted.
+
+## Required members
+
+| Member | Required | Type | Value space |
+|---|---|---|---|
+| `glf` | yes | string | `1.` followed by a minor. A reader of this edition reads any `1` minor and MUST refuse another line. |
+| `id` | yes | string | Reverse-DNS by convention, non-empty. |
+| `version` | yes | string | The lens's own version. |
+| `display_name` | yes | string | Non-empty. |
+| `engine_compat` | yes | string | An engine version range, for example `">=0.5"`. A reader MUST refuse a lens whose range excludes the running engine, and MUST refuse a lens that states no range: a lens that names no engine has not been run against one. |
+| `capabilities` | no | array of string | Each MUST be a capability this edition defines. |
+| `parameters` | no | array of object | At most 256. |
+| `nodes` | no | array of object | At most 128. |
+| `triggers` | no | array of object | At most 256. |
+
+A member this edition does not define is informative: a reader MAY ignore it, so
+a lens authored against a later minor still runs. A capability, parameter type,
+trigger action or node type that is named but not defined is not informative,
+and the rules below say what happens to each.
+
+## Capabilities
+
+`capabilities` is a declared surface, not a hint. A lens MUST NOT observe an
+input it did not declare, and a reader MUST enforce that rather than trust the
+lens. A reader MUST refuse a capability name this edition does not define: an
+unknown capability is an input the lens believes it has.
+
+## Parameters
+
+A parameter MUST carry a `name`, a `type`, and a `default` of that type.
+Numeric types MUST carry `min` and `max`, and a reader MUST hold values within
+them. Parameters are the only mutable state a lens carries.
+
+## Nodes
+
+A node MUST carry an `id` unique within the document and a `type`. An `inputs`
+member naming a node id the document does not declare MUST be refused.
+
+A node whose `type` the engine does not implement MUST NOT draw. Activation
+reports that node and the reason, and fails unless the node declared
+`"optional": true`, in which case the rest of the lens draws and activation
+succeeds. A reader MUST NOT silently drop such a node.
+
+## Determinism
+
+Screen-space values are normalized `0` to `1` with the origin at the top left.
+Given the same document, the same inputs and the same frame timings, a
+conforming engine MUST produce the same bytes on every platform. A difference is
+a defect, not a tolerance.
+
+## Conformance
+
+A conforming reader accepts every vector in `vectors.json` marked `accept`,
+reads back the field values that vector states, and refuses every vector marked
+`refuse`. The reason text in a refusal vector is informative; the refusal is
+normative.
+
+## Errata
+
+None.
+
+SPDX-License-Identifier: Apache-2.0
