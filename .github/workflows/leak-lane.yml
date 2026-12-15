@@ -49,6 +49,11 @@ jobs:
 
   sanitizer:
     runs-on: macos-latest
+    # After the watcher above rather than beside it. Both jobs hold a macOS
+    # runner for twenty minutes, and asking for two at once leaves whichever
+    # loses the race queued until it is killed at fifteen minutes, which reads
+    # as a failed lane and reports nothing because no step ever ran.
+    needs: native-heap
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
