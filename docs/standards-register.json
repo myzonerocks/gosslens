@@ -53,14 +53,18 @@
       "domain": "edit",
       "specification": "OpenTimelineIO timeline structure",
       "publisher": "Academy Software Foundation",
-      "edition": "unpinned",
-      "url": "https://opentimelineio.readthedocs.io/en/latest/tutorials/otio-timeline-structure.html",
+      "edition": "v0.18.1",
+      "url": "https://opentimelineio.readthedocs.io/en/v0.18.1/tutorials/otio-timeline-structure.html",
       "class": "normative-profile",
-      "status": "intent",
-      "scope": "Editorial interchange for tracks, stacks, clips, gaps, transitions, markers and rational time. Rendering semantics are not supplied by OTIO.",
-      "tests": [],
+      "status": "partial",
+      "scope": "Timeline, Stack, Track, Clip, Gap, Transition, ExternalReference, MissingReference, TimeRange and RationalTime, read and written natively. Unknown metadata is carried through; an element outside the subset is reported rather than dropped.",
+      "tests": [
+        "otio.test.a document reads into the model and writes back to the same shape",
+        "otio.test.a document that is not a timeline, or is malformed, is refused"
+      ],
       "deviations": [
-        "No edition pinned; no reader or writer exists yet."
+        "Markers, effects, nested stacks and generator references are read as diagnostics, not model.",
+        "No round trip against upstream tooling yet, so the claim stays partial."
       ],
       "licensing": "Apache-2.0 upstream; a native implementation carries no dependency."
     },
@@ -117,7 +121,7 @@
       "domain": "edit",
       "specification": "Rational time, as OpenTimelineIO carries it in value and rate",
       "publisher": "Academy Software Foundation",
-      "edition": "unpinned",
+      "edition": "v0.18.1",
       "url": "https://opentimelineio.readthedocs.io/en/latest/tutorials/otio-timeline-structure.html",
       "class": "normative-profile",
       "status": "partial",
@@ -128,7 +132,7 @@
         "rational.test.ranges sit end to end without overlapping or losing the instant between"
       ],
       "deviations": [
-        "No edition pinned; conversion to and from OTIO documents is not implemented."
+        "Conversion to and from documents is covered by the otio entry."
       ],
       "licensing": "Apache-2.0 upstream; this is a native implementation and carries no dependency."
     }

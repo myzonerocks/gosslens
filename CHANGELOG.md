@@ -5,6 +5,11 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- Timelines are read and written as OpenTimelineIO rather than as a format of our own. Tracks,
+  clips, gaps, transitions, media references and time ranges come in and go back out at the exact
+  rational times they arrived with, metadata the engine does not own is carried through untouched,
+  and anything outside the supported subset is named in a loss report instead of disappearing.
+
 - Edit time is exact. A frame at 29.97 is 1001/30000 of a second and no binary float holds it, so
   times are an integer value over the clock they were counted against, conversions round to a
   named rule, and anything that would wrap is refused rather than silently landing elsewhere.
