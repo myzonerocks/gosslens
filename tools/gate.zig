@@ -226,6 +226,9 @@ const Gate = struct {
     arena: Allocator,
     io: Io,
     violations: std.ArrayList([]const u8) = .empty,
+    /// Files this run looked at. A clean gate that says nothing is
+    /// indistinguishable from one that examined nothing.
+    examined: usize = 0,
 
     fn flag(g: *Gate, comptime fmt: []const u8, args: anytype) !void {
         try g.violations.append(g.arena, try std.fmt.allocPrint(g.arena, fmt, args));
@@ -1718,6 +1721,7 @@ pub fn main(init: std.process.Init) !u8 {
 
     if (std.mem.eql(u8, mode, "--staged")) {
         const paths = try g.stagedPaths();
+        g.examined = paths.len;
         const prose_paths = try g.withAuthoredDocs(paths);
         try g.checkIgnoreIntegrity();
         try g.checkInbound(paths);
@@ -1744,6 +1748,7 @@ pub fn main(init: std.process.Init) !u8 {
         try g.checkAbiWirings();
     } else if (std.mem.eql(u8, mode, "--tree")) {
         const paths = try g.trackedPaths();
+        g.examined = paths.len;
         const prose_paths = try g.withAuthoredDocs(paths);
         try g.checkIgnoreIntegrity();
         try g.checkInbound(paths);
@@ -1817,6 +1822,7 @@ pub fn main(init: std.process.Init) !u8 {
         std.debug.print("gate: {d} violation(s)\n", .{g.violations.items.len});
         return 1;
     }
+    std.debug.print("gate: {s} clean over {d} file(s)\n", .{ mode, g.examined });
     return 0;
 }
 
