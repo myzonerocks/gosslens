@@ -496,6 +496,12 @@ public final class GossAutoCut: @unchecked Sendable {
         return (String(decoding: bytes, as: UTF8.self), losses)
     }
 
+    /// Whether a lens can draw this join. Every other join is written into a
+    /// lens as a cut, and a host draws the real one from the sample.
+    public static func transitionDrawableInLens(id: UInt32) -> Bool {
+        goss_edit_transition_lens_drawable(id) != 0
+    }
+
     /// One source colour over one backdrop colour, by the W3C compositing and
     /// blending formulas. Colours are non-premultiplied RGBA in 0..1.
     public static func compositeBlend(mode: UInt32, backdrop: [Float], source: [Float]) -> [Float]? {

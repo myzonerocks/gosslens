@@ -2091,6 +2091,12 @@ export class GossAutoCut {
     return result;
   }
 
+  /// Whether a lens can draw this join. Every other join is written into a
+  /// lens as a cut, and a host draws the real one from the sample.
+  transitionDrawableInLens(id: number): boolean {
+    return this.mod.ccall("goss_edit_transition_lens_drawable", "number", ["number"], [id]) !== 0;
+  }
+
   /// One source colour over one backdrop colour, by the W3C compositing and
   /// blending formulas. Colours are non-premultiplied RGBA in 0..1.
   compositeBlend(mode: number, backdrop: number[], source: number[]): number[] | null {

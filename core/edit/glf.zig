@@ -40,6 +40,16 @@ pub fn cutsPerLens(bounds: Bounds) usize {
     return @min(by_parameters, @min(by_nodes, by_triggers));
 }
 
+/// Whether a lens can draw this join. A lens ramps a sprite's opacity, which
+/// is a crossfade and nothing else: a wipe, a slide, a flash or a zoom drawn
+/// as a fade is a different transition wearing the name. One that a lens
+/// cannot draw is written as a cut, and a host that wants the real join reads
+/// the cut's transition and draws it itself.
+pub fn drawable(id: u32) bool {
+    const name = transition_registry.nameOf(id);
+    return std.mem.eql(u8, name, "cut") or std.mem.eql(u8, name, "crossfade");
+}
+
 fn seconds(us: i64) f64 {
     return @as(f64, @floatFromInt(us)) / 1_000_000.0;
 }
@@ -130,9 +140,10 @@ pub fn emit(gpa: std.mem.Allocator, plan: plan_mod.Plan, cuts: []const plan_mod.
         const at_s = seconds(cut.start_us - origin);
         const length_ms = millis(cut.end_us - cut.start_us);
         if (k > 0) {
-            // A hard cut is a ramp of no length; a transition is one as long as
-            // the template asked for.
-            const fade_ms = millis(cut.transition_us);
+            // A hard cut is a ramp of no length; a crossfade is one as long as
+            // the template asked for. A join a lens cannot draw is cut rather
+            // than faded, so it is not drawn as a transition it is not.
+            const fade_ms = if (drawable(cut.transition)) millis(cut.transition_us) else 0;
             if (wrote_any) try w.writeAll(",\n");
             wrote_any = true;
             try writeMove(w, at_s, "op", k, 1.0, fade_ms);
@@ -230,4 +241,19 @@ test "a reel longer than one manifest is written a window at a time" {
     const expected = try std.fmt.allocPrint(gpa, "\"source\": \"item{d}\"", .{per_lens});
     defer gpa.free(expected);
     try t.expect(std.mem.indexOf(u8, tail, expected) != null);
+}
+
+test "a join a lens cannot draw is cut rather than drawn as a fade" {
+    const gpa = t.allocator;
+    const cuts = [_]plan_mod.Cut{
+        .{ .item = 0, .start_us = 0, .end_us = 1_000_000 },
+        .{ .item = 1, .start_us = 1_000_000, .end_us = 2_000_000, .transition = transition_registry.byName("wipe").?, .transition_us = 400_000 },
+    };
+    const json = try emit(gpa, .{ .cut_count = 2 }, &cuts, "item", test_bounds, 0);
+    defer gpa.free(json);
+    try t.expect(std.mem.indexOf(u8, json, "\"duration_ms\": 400") == null);
+    try t.expect(std.mem.indexOf(u8, json, "\"kind\": \"param_set\", \"target\": \"op1\", \"to\": 1.0000}") != null);
+
+    try t.expect(drawable(transition_registry.byName("crossfade").?));
+    try t.expect(!drawable(transition_registry.byName("flash").?));
 }

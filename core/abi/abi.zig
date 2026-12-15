@@ -846,6 +846,7 @@ pub const abi_functions = [_][]const u8{
     "goss_status goss_engine_autocut_frame_at(goss_engine *engine, uint32_t autocut, int64_t time_value, int64_t time_rate, goss_autocut_frame *out_frame)",
     "goss_status goss_edit_transition_sample(uint32_t id, float u, float v, float progress, goss_transition_sample *out_sample)",
     "goss_status goss_composite_blend(uint32_t mode, const float *backdrop_rgba, const float *source_rgba, float *out_rgba)",
+    "uint32_t goss_edit_transition_lens_drawable(uint32_t id)",
     "goss_status goss_engine_autocut_to_lens(goss_engine *engine, uint32_t autocut, const uint8_t *source_prefix, size_t prefix_len, uint32_t first_cut, uint8_t *out, size_t capacity, size_t *out_len, uint32_t *out_cuts)",
     "goss_status goss_session_assurance_begin(goss_session *session, const goss_assurance_config *config)",
     "goss_status goss_session_assurance_attach_model(goss_session *session, uint32_t kind, const uint8_t *model_bytes, size_t model_len, const goss_assurance_model *binding)",
@@ -18310,6 +18311,15 @@ pub export fn goss_engine_autocut_frame_at(engine: ?*Engine, autocut: u32, time_
         out.to_speed = side.speed;
     }
     return .ok;
+}
+
+/// Any-thread. Whether a lens can draw this join. A lens ramps a sprite's
+/// opacity, so it draws a cut and a crossfade; every other join is written as
+/// a cut, and a host that wants the real one draws it from the transition
+/// sample itself.
+pub export fn goss_edit_transition_lens_drawable(id: u32) u32 {
+    if (edit.transition.at(id) == null) return 0;
+    return @intFromBool(edit.glf.drawable(id));
 }
 
 /// Any-thread. Composites one source colour over one backdrop colour with a

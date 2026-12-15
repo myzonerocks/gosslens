@@ -5,6 +5,11 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- A lens no longer draws every join as a fade. A lens ramps a sprite's opacity, which is a
+  crossfade; a wipe, slide, flash or zoom written that way was a different transition wearing the
+  name. Those joins are written into a lens as cuts now, and `goss_edit_transition_lens_drawable`
+  says which is which so a host can draw the real join from the transition sample.
+
 - Compositing and blending follow the W3C formulas rather than whatever a shader happened to do.
   The twelve separable blend modes and source-over are implemented on non-premultiplied colour and
   reachable through `goss_composite_blend`, so a host drawing its own overlay uses the engine's

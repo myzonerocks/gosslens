@@ -1190,6 +1190,8 @@ object Gosslens {
         frameBuffer: ByteBuffer,
     ): Int
 
+    internal external fun nativeEditTransitionLensDrawable(id: Int): Int
+
     internal external fun nativeCompositeBlend(
         mode: Int,
         backdrop: ByteBuffer,
@@ -8226,6 +8228,10 @@ class GossAutoCut internal constructor(
         out.get(bytes)
         return String(bytes, Charsets.UTF_8)
     }
+
+    /** Whether a lens can draw this join. Every other join is written into a
+     * lens as a cut, and a host draws the real one from the sample. */
+    fun transitionDrawableInLens(id: Int): Boolean = Gosslens.nativeEditTransitionLensDrawable(id) != 0
 
     /** One source colour over one backdrop colour, by the W3C compositing and
      * blending formulas. Colours are non-premultiplied RGBA in 0..1. */

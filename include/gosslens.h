@@ -1589,6 +1589,12 @@ enum {
     GOSS_BLEND_EXCLUSION = 11
 };
 
+/* Any-thread. Whether a lens can draw this join. A lens ramps a sprite's
+ * opacity, so it draws a cut and a crossfade; every other join is written into
+ * a lens as a cut, and a host that wants the real one draws it from
+ * goss_edit_transition_sample. Zero for an id this build does not carry. */
+uint32_t goss_edit_transition_lens_drawable(uint32_t id);
+
 /* Any-thread. Composites one source colour over one backdrop colour with a
  * blend mode. Colours are non-premultiplied RGBA in 0..1, four floats each. */
 goss_status goss_composite_blend(uint32_t mode, const float *backdrop_rgba, const float *source_rgba, float *out_rgba);
