@@ -193,6 +193,9 @@ pub const Renderer = struct {
     blend_program: c.bgfx_program_handle_t,
     join_program: c.bgfx_program_handle_t,
     join_params_uniform: c.bgfx_uniform_handle_t,
+    join_from_rect_uniform: c.bgfx_uniform_handle_t,
+    join_to_rect_uniform: c.bgfx_uniform_handle_t,
+    join_grade_uniform: c.bgfx_uniform_handle_t,
     join_color_uniform: c.bgfx_uniform_handle_t,
     blend_params_uniform: c.bgfx_uniform_handle_t,
     blur_program: c.bgfx_program_handle_t,
@@ -681,6 +684,9 @@ pub const Renderer = struct {
             .blend_program = blend_program,
             .join_program = join_program,
             .join_params_uniform = c.bgfx_create_uniform("u_joinParams", c.BGFX_UNIFORM_TYPE_VEC4, 1),
+            .join_from_rect_uniform = c.bgfx_create_uniform("u_joinFromRect", c.BGFX_UNIFORM_TYPE_VEC4, 1),
+            .join_to_rect_uniform = c.bgfx_create_uniform("u_joinToRect", c.BGFX_UNIFORM_TYPE_VEC4, 1),
+            .join_grade_uniform = c.bgfx_create_uniform("u_joinGrade", c.BGFX_UNIFORM_TYPE_VEC4, 1),
             .join_color_uniform = c.bgfx_create_uniform("u_joinColor", c.BGFX_UNIFORM_TYPE_VEC4, 1),
             .blend_params_uniform = c.bgfx_create_uniform("u_blendParams", c.BGFX_UNIFORM_TYPE_VEC4, 1),
             .blur_program = blur_program,
@@ -1726,6 +1732,9 @@ pub const Renderer = struct {
         c.bgfx_destroy_program(r.blend_program);
         c.bgfx_destroy_program(r.join_program);
         c.bgfx_destroy_uniform(r.join_params_uniform);
+        c.bgfx_destroy_uniform(r.join_from_rect_uniform);
+        c.bgfx_destroy_uniform(r.join_to_rect_uniform);
+        c.bgfx_destroy_uniform(r.join_grade_uniform);
         c.bgfx_destroy_uniform(r.join_color_uniform);
         c.bgfx_destroy_uniform(r.blend_params_uniform);
         c.bgfx_destroy_program(r.blur_program);
@@ -2596,7 +2605,7 @@ pub const Renderer = struct {
     /// Draws one frame of a join into view_id: the outgoing frame on unit 0,
     /// the incoming frame on unit 1, and the recipe as (behaviour, progress,
     /// angle, reach) with the flash colour beside it.
-    pub fn submitJoinPass(r: *Renderer, view_id: c.bgfx_view_id_t, from_texture: c.bgfx_texture_handle_t, to_texture: c.bgfx_texture_handle_t, recipe: [4]f32, flash_color: [3]f32) void {
+    pub fn submitJoinPass(r: *Renderer, view_id: c.bgfx_view_id_t, from_texture: c.bgfx_texture_handle_t, to_texture: c.bgfx_texture_handle_t, recipe: [4]f32, flash_color: [3]f32, from_rect: [4]f32, to_rect: [4]f32, grade: [4]f32) void {
         if (!r.setupFullScreenQuad(view_id, 0, false)) return;
         c.bgfx_set_texture(0, r.tex_color, from_texture, std.math.maxInt(u32));
         c.bgfx_set_texture(1, r.tex_background, to_texture, std.math.maxInt(u32));
@@ -2604,6 +2613,12 @@ pub const Renderer = struct {
         c.bgfx_set_uniform(r.join_params_uniform, &params, 1);
         var color = [4]f32{ flash_color[0], flash_color[1], flash_color[2], 1 };
         c.bgfx_set_uniform(r.join_color_uniform, &color, 1);
+        var from_box = from_rect;
+        var to_box = to_rect;
+        var stops = grade;
+        c.bgfx_set_uniform(r.join_from_rect_uniform, &from_box, 1);
+        c.bgfx_set_uniform(r.join_to_rect_uniform, &to_box, 1);
+        c.bgfx_set_uniform(r.join_grade_uniform, &stops, 1);
         c.bgfx_set_state(c.BGFX_STATE_WRITE_RGB | c.BGFX_STATE_WRITE_A, 0);
         c.bgfx_submit(view_id, r.join_program, 0, c.BGFX_DISCARD_ALL);
     }

@@ -1476,6 +1476,16 @@ object Gosslens {
         progress: Float,
     ): Int
 
+    internal external fun nativeSessionSetJoinLayers(
+        session: Long,
+        fromRect: ByteBuffer?,
+        toRect: ByteBuffer?,
+        fromExposure: Float,
+        fromWhiteBalance: Float,
+        toExposure: Float,
+        toWhiteBalance: Float,
+    ): Int
+
     internal external fun nativeSessionClearJoin(session: Long)
 
     internal external fun nativeCompositeJoin(
@@ -7669,6 +7679,29 @@ class GossSession private constructor(
         fromBuffer.put(fromBytes).rewind()
         toBuffer.put(toBytes).rewind()
         return Gosslens.nativeSessionSetJoin(handle, fromBuffer, fromBytes.size, toBuffer, toBytes.size, transition, progress) == 0
+    }
+
+    /** What each side of a join reads and wears: its own rectangle, exposure
+     * in stops and white balance. */
+    fun setJoinLayers(
+        fromRect: FloatArray?,
+        toRect: FloatArray?,
+        fromExposure: Float,
+        fromWhiteBalance: Float,
+        toExposure: Float,
+        toWhiteBalance: Float,
+    ): Boolean {
+        val from = fromRect?.let {
+            val buffer = ByteBuffer.allocateDirect(16).order(ByteOrder.nativeOrder())
+            buffer.asFloatBuffer().put(it.copyOf(4))
+            buffer
+        }
+        val to = toRect?.let {
+            val buffer = ByteBuffer.allocateDirect(16).order(ByteOrder.nativeOrder())
+            buffer.asFloatBuffer().put(it.copyOf(4))
+            buffer
+        }
+        return Gosslens.nativeSessionSetJoinLayers(handle, from, to, fromExposure, fromWhiteBalance, toExposure, toWhiteBalance) == 0
     }
 
     /** Ends the join, so the composite goes back to its layout. */

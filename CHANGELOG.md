@@ -5,6 +5,10 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- One graph serves preview and export: each side of a join is read through its cut's own rectangle
+  and wears its own stops on the renderer as well as on the CPU, and the proof draws the same reel
+  frame both ways and compares them.
+
 - A seek into a temporal effect has a declared policy rather than a guess: `goss_engine_autocut_checkpoint`
   says where to start rendering and how many frames to run before the one asked for, and the window
   never crosses a cut, because history from before one belongs to another shot.

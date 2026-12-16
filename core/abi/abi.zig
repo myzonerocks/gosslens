@@ -862,6 +862,7 @@ pub const abi_functions = [_][]const u8{
     "goss_status goss_composite_join(uint32_t transition, float progress, uint32_t width, uint32_t height, const uint8_t *from_rgba, const uint8_t *to_rgba, uint8_t *out_rgba)",
     "goss_status goss_session_set_join(goss_session *session, const uint8_t *from_source, size_t from_len, const uint8_t *to_source, size_t to_len, uint32_t transition, float progress)",
     "void goss_session_clear_join(goss_session *session)",
+    "goss_status goss_session_set_join_layers(goss_session *session, const float *from_rect, const float *to_rect, float from_exposure, float from_white_balance, float to_exposure, float to_white_balance)",
     "goss_status goss_engine_autocut_render_frame(goss_engine *engine, uint32_t autocut, int64_t time_value, int64_t time_rate, uint32_t width, uint32_t height, const uint8_t *from_rgba, const uint8_t *to_rgba, uint8_t *out_rgba)",
     "goss_status goss_engine_autocut_live_sources(goss_engine *engine, uint32_t autocut, int64_t from_value, int64_t to_value, int64_t time_rate, uint32_t *out_items, uint32_t capacity, uint32_t *out_count)",
     "goss_status goss_engine_autocut_export_walk(goss_engine *engine, uint32_t autocut, int64_t rate_numerator, int64_t rate_denominator, int64_t sample_rate, goss_export_walk *out_walk)",
@@ -2569,6 +2570,14 @@ pub const Session = struct {
     join_from: u8 = 0,
     join_to: u8 = 0,
     join_active: bool = false,
+    /// Each side's own rectangle of its source and its own stops, so the
+    /// renderer draws the frame the reference draws.
+    join_from_rect: [4]f32 = .{ 0, 0, 1, 1 },
+    join_to_rect: [4]f32 = .{ 0, 0, 1, 1 },
+    /// Exposure and white balance for each side, in the order the shader reads
+    /// them: outgoing exposure, outgoing balance, incoming exposure, incoming
+    /// balance.
+    join_grade: [4]f32 = .{ 0, 0, 0, 0 },
     /// The last submitted location fix and the session's active geofence. The
     /// engine computes geo.in_region on-device from these; the location itself
     /// never crosses back over the ABI.
@@ -4540,6 +4549,9 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
             s.source_tex[s.join_to].handle,
             recipe,
             descriptor.recipe.color,
+            s.join_from_rect,
+            s.join_to_rect,
+            s.join_grade,
         );
         joined = true;
     }
@@ -19445,6 +19457,30 @@ pub export fn goss_session_set_join(session: ?*Session, from_source: ?[*]const u
     s.join_transition = transition;
     s.join_progress = std.math.clamp(progress, 0, 1);
     s.join_active = true;
+    return .ok;
+}
+
+/// Render-thread. Sets what each side of a join reads and wears: the rectangle
+/// of its own source, its exposure in stops and its white balance. These are a
+/// cut's own fields, so the renderer draws what the reference draws.
+pub export fn goss_session_set_join_layers(session: ?*Session, from_rect: ?[*]const f32, to_rect: ?[*]const f32, from_exposure: f32, from_white_balance: f32, to_exposure: f32, to_white_balance: f32) Status {
+    const s = session orelse return .invalid_argument;
+    for ([_]f32{ from_exposure, from_white_balance, to_exposure, to_white_balance }) |value| {
+        if (!std.math.isFinite(value)) return .invalid_argument;
+    }
+    if (from_rect) |rect| {
+        for (0..4) |i| {
+            if (!std.math.isFinite(rect[i])) return .invalid_argument;
+        }
+        s.join_from_rect = rect[0..4].*;
+    }
+    if (to_rect) |rect| {
+        for (0..4) |i| {
+            if (!std.math.isFinite(rect[i])) return .invalid_argument;
+        }
+        s.join_to_rect = rect[0..4].*;
+    }
+    s.join_grade = .{ from_exposure, from_white_balance, to_exposure, to_white_balance };
     return .ok;
 }
 

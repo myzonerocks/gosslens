@@ -1885,6 +1885,11 @@ goss_status goss_engine_autocut_render_frame(goss_engine *engine, uint32_t autoc
  * recipe goss_composite_join uses. The camera is not a side of a join. */
 goss_status goss_session_set_join(goss_session *session, const uint8_t *from_source, size_t from_len, const uint8_t *to_source, size_t to_len, uint32_t transition, float progress);
 
+/* Render-thread. Sets what each side of a join reads and wears: the rectangle
+ * of its own source as x, y, w, h, its exposure in stops and its white
+ * balance. These are a cut's own fields. Either rect may be NULL to leave it. */
+goss_status goss_session_set_join_layers(goss_session *session, const float *from_rect, const float *to_rect, float from_exposure, float from_white_balance, float to_exposure, float to_white_balance);
+
 /* Render-thread. Ends the join, so the composite goes back to its layout. */
 void goss_session_clear_join(goss_session *session);
 

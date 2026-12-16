@@ -1965,6 +1965,22 @@ export fn Java_com_gosslens_Gosslens_nativeSessionSetJoin(env: *JniEnv, cls: job
     ));
 }
 
+export fn Java_com_gosslens_Gosslens_nativeSessionSetJoinLayers(env: *JniEnv, cls: jobject, session: i64, from_rect: jobject, to_rect: jobject, from_exposure: f32, from_white_balance: f32, to_exposure: f32, to_white_balance: f32) i32 {
+    _ = cls;
+    const s = sessionFromHandle(session) orelse return @backingInt(abi.Status.invalid_argument);
+    const from_bytes = getDirectBufferAddress(env, from_rect);
+    const to_bytes = getDirectBufferAddress(env, to_rect);
+    return @backingInt(abi.goss_session_set_join_layers(
+        s,
+        if (from_bytes) |p| @ptrCast(@alignCast(p)) else null,
+        if (to_bytes) |p| @ptrCast(@alignCast(p)) else null,
+        from_exposure,
+        from_white_balance,
+        to_exposure,
+        to_white_balance,
+    ));
+}
+
 export fn Java_com_gosslens_Gosslens_nativeSessionClearJoin(env: *JniEnv, cls: jobject, session: i64) void {
     _ = env;
     _ = cls;

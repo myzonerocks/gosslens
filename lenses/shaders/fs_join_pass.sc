@@ -7,6 +7,9 @@ SAMPLER2D(s_texBackground, 1);
 
 uniform vec4 u_joinParams;
 uniform vec4 u_joinColor;
+uniform vec4 u_joinFromRect;
+uniform vec4 u_joinToRect;
+uniform vec4 u_joinGrade;
 
 // One frame of a join, by the transition registry's recipe: s_texColor is the
 // outgoing frame and s_texBackground the incoming one, u_joinParams is
@@ -52,8 +55,19 @@ void main()
 		flash = 1.0 - abs(2.0 * progress - 1.0);
 	}
 
-	vec4 outgoing = texture2D(s_texColor, clamp(fromUv, 0.0, 1.0));
-	vec4 incoming = texture2D(s_texBackground, clamp(toUv, 0.0, 1.0));
+	// Each side is read through its cut's own rectangle and wears its own
+	// stops, so the gpu draws the frame the reference draws.
+	vec2 fromRead = u_joinFromRect.xy + clamp(fromUv, 0.0, 1.0) * u_joinFromRect.zw;
+	vec2 toRead = u_joinToRect.xy + clamp(toUv, 0.0, 1.0) * u_joinToRect.zw;
+	vec4 outgoing = texture2D(s_texColor, clamp(fromRead, 0.0, 1.0));
+	vec4 incoming = texture2D(s_texBackground, clamp(toRead, 0.0, 1.0));
+
+	outgoing.rgb = clamp(outgoing.rgb * pow(2.0, u_joinGrade.x), 0.0, 1.0);
+	outgoing.r = clamp(outgoing.r * (1.0 + u_joinGrade.y * 0.1), 0.0, 1.0);
+	outgoing.b = clamp(outgoing.b * (1.0 - u_joinGrade.y * 0.1), 0.0, 1.0);
+	incoming.rgb = clamp(incoming.rgb * pow(2.0, u_joinGrade.z), 0.0, 1.0);
+	incoming.r = clamp(incoming.r * (1.0 + u_joinGrade.w * 0.1), 0.0, 1.0);
+	incoming.b = clamp(incoming.b * (1.0 - u_joinGrade.w * 0.1), 0.0, 1.0);
 	vec4 joined = mix(outgoing, incoming, amount);
 	joined.rgb = mix(joined.rgb, u_joinColor.rgb, flash);
 	joined.a = mix(joined.a, 1.0, flash);

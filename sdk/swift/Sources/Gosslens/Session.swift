@@ -27,6 +27,26 @@ public final class GossSession: @unchecked Sendable {
         }
     }
 
+    /// What each side of a join reads and wears: its own rectangle, exposure
+    /// in stops and white balance.
+    public func setJoinLayers(fromRect: [Float]?, toRect: [Float]?, fromExposure: Float, fromWhiteBalance: Float, toExposure: Float, toWhiteBalance: Float) throws {
+        var from = fromRect ?? []
+        var to = toRect ?? []
+        try from.withUnsafeMutableBufferPointer { f in
+            try to.withUnsafeMutableBufferPointer { t in
+                try checked(goss_session_set_join_layers(
+                    self.handle,
+                    from.isEmpty ? nil : f.baseAddress,
+                    to.isEmpty ? nil : t.baseAddress,
+                    fromExposure,
+                    fromWhiteBalance,
+                    toExposure,
+                    toWhiteBalance
+                ))
+            }
+        }
+    }
+
     /// Ends the join, so the composite goes back to its layout.
     public func clearJoin() {
         goss_session_clear_join(handle)

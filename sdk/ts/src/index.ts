@@ -2209,6 +2209,24 @@ export class GossAutoCut {
     return status === 0;
   }
 
+  /// What each side of a join reads and wears: its own rectangle, exposure in
+  /// stops and white balance.
+  setJoinLayers(session: number, fromRect: number[] | null, toRect: number[] | null, fromExposure: number, fromWhiteBalance: number, toExposure: number, toWhiteBalance: number): boolean {
+    const fromPtr = fromRect ? this.alloc(16) : 0;
+    const toPtr = toRect ? this.alloc(16) : 0;
+    if (fromRect) new Float32Array(this.mod.HEAPU8.buffer, fromPtr, 4).set(fromRect.slice(0, 4));
+    if (toRect) new Float32Array(this.mod.HEAPU8.buffer, toPtr, 4).set(toRect.slice(0, 4));
+    const status = this.mod.ccall(
+      "goss_session_set_join_layers",
+      "number",
+      ["number", "number", "number", "number", "number", "number", "number"],
+      [session, fromPtr, toPtr, fromExposure, fromWhiteBalance, toExposure, toWhiteBalance],
+    );
+    if (fromRect) this.free(fromPtr, 16);
+    if (toRect) this.free(toPtr, 16);
+    return status === 0;
+  }
+
   /// Ends the join, so the composite goes back to its layout.
   clearJoin(session: number): void {
     this.mod.ccall("goss_session_clear_join", null, ["number"], [session]);

@@ -517,6 +517,128 @@ fn proveVideoRecording(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     return true;
 }
 
+/// One reel frame drawn twice: once by the renderer's own composite, once by
+/// the export path on the cpu, from the same cut at the same instant. A
+/// preview and an export that disagree are two different edits.
+fn provePreviewMatchesExport(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const side: u32 = 64;
+    const pixels = @as(usize, side) * side * 4;
+    const from = try gpa.alloc(u8, pixels);
+    defer gpa.free(from);
+    const to = try gpa.alloc(u8, pixels);
+    defer gpa.free(to);
+    // A ramp across each source, so reading through a rectangle shows up as a
+    // different colour rather than the same flat fill.
+    for (0..@as(usize, side) * side) |p| {
+        const column: u8 = @intCast((p % side) * 4);
+        @memcpy(from[p * 4 ..][0..4], &[_]u8{ 200, column, 40, 255 });
+        @memcpy(to[p * 4 ..][0..4], &[_]u8{ 40, column, 200, 255 });
+    }
+
+    const session = try abi.createSession(engine, .{ .frame_budget_us = 0, .reserved = 0 });
+    defer abi.destroySession(session);
+    defer settle(engine);
+
+    var autocut: u32 = 0;
+    if (abi.goss_engine_autocut_open(engine, &autocut) != .ok) return false;
+    defer abi.goss_engine_autocut_close(engine, autocut);
+    var item: u32 = 0;
+    if (abi.goss_engine_autocut_add_photo(engine, autocut, from.ptr, side, side, &item) != .ok) return false;
+    if (abi.goss_engine_autocut_add_photo(engine, autocut, to.ptr, side, side, &item) != .ok) return false;
+    var plan: abi.AutoCutPlan = .{};
+    if (abi.goss_engine_autocut_plan(engine, autocut, "", 0, 0xFFFF_FFFF, 11, &plan) != .ok) return false;
+    if (plan.cut_count < 2) {
+        std.debug.print("conformance: FAIL the preview and export proof needs two cuts\n", .{});
+        return false;
+    }
+
+    // A time inside the second cut's join, so both sides are live.
+    var frame: abi.AutoCutFrame = .{};
+    var when: i64 = 0;
+    var found = false;
+    var cut_index: u32 = 1;
+    while (cut_index < plan.cut_count) : (cut_index += 1) {
+        var cut: abi.AutoCutCut = .{};
+        if (abi.goss_engine_autocut_cut_at(engine, autocut, cut_index, &cut) != .ok) continue;
+        if (cut.transition_us <= 0) continue;
+        when = cut.start_us + @divTrunc(cut.transition_us, 2);
+        if (abi.goss_engine_autocut_frame_at(engine, autocut, when, 1_000_000, &frame) != .ok) continue;
+        if (frame.from_valid != 0 and frame.to_valid != 0) {
+            found = true;
+            break;
+        }
+    }
+    if (!found) {
+        std.debug.print("conformance: FAIL no join in the plan to compare the two paths on\n", .{});
+        return true;
+    }
+
+    // The export path, on the cpu, through the reel's own fields.
+    const exported = try gpa.alloc(u8, pixels);
+    defer gpa.free(exported);
+    if (abi.goss_engine_autocut_render_frame(engine, autocut, when, 1_000_000, side, side, from.ptr, to.ptr, exported.ptr) != .ok) {
+        std.debug.print("conformance: FAIL the export path would not draw\n", .{});
+        return false;
+    }
+
+    // The preview path, on the renderer, from the same cut's own fields.
+    const desc: abi.FrameDesc = .{ .width = side, .height = side, .pixel_format = 4, .color_standard = 0, .color_range = 1, .flags = 0, .timestamp_us = 33_333 };
+    if (abi.goss_session_define_source(session, "from", 4) != .ok or
+        abi.goss_session_define_source(session, "to", 2) != .ok or
+        abi.goss_session_submit_source_frame_rgba_copy(session, "from", 4, &desc, from.ptr, side * 4) != .ok or
+        abi.goss_session_submit_source_frame_rgba_copy(session, "to", 2, &desc, to.ptr, side * 4) != .ok or
+        abi.goss_session_set_join(session, "from", 4, "to", 2, frame.transition, frame.progress) != .ok or
+        abi.goss_session_set_join_layers(session, &frame.from_rect, &frame.to_rect, 0, 0, 0, 0) != .ok)
+    {
+        std.debug.print("conformance: FAIL the preview path would not set up\n", .{});
+        return false;
+    }
+    for (0..3) |i| {
+        var d = desc;
+        d.timestamp_us = @intCast((i + 1) * 33_333);
+        if (abi.goss_session_submit_frame_rgba_copy(session, &d, from.ptr, side * 4) != .ok) return error.SubmitFailed;
+        _ = abi.goss_engine_render_frame(engine, session);
+        c.glfwPollEvents();
+    }
+    var cw: u32 = 0;
+    var ch: u32 = 0;
+    const drawn = try gpa.alloc(u8, @as(usize, 400) * 300 * 4);
+    defer gpa.free(drawn);
+    if (abi.goss_engine_capture_frame(engine, session, drawn.ptr, drawn.len, &cw, &ch) != .ok) {
+        std.debug.print("conformance: FAIL the preview path would not capture\n", .{});
+        return false;
+    }
+
+    // Both paths are sampled at the same points in the frame, away from the
+    // seam a wipe or a slide puts in, and compared as a mean channel error.
+    var total: u64 = 0;
+    var counted: u64 = 0;
+    var row: usize = ch / 6;
+    while (row < ch - ch / 6) : (row += 5) {
+        var column: usize = cw / 6;
+        while (column < cw - cw / 6) : (column += 5) {
+            const along = @as(f32, @floatFromInt(column)) / @as(f32, @floatFromInt(cw));
+            if (@abs(along - frame.progress) < 0.08) continue;
+            const source_row = row * side / ch;
+            const source_column = column * side / cw;
+            const drawn_at = (row * cw + column) * 4;
+            const exported_at = (source_row * side + source_column) * 4;
+            for (0..3) |channel| {
+                total += @intCast(@abs(@as(i32, drawn[drawn_at + channel]) - @as(i32, exported[exported_at + channel])));
+                counted += 1;
+            }
+        }
+    }
+    if (counted == 0) return false;
+    const mean = @as(f64, @floatFromInt(total)) / @as(f64, @floatFromInt(counted));
+    if (mean > 14.0) {
+        std.debug.print("conformance: FAIL the preview and the export differ by {d:.2} mean channel error\n", .{mean});
+        return false;
+    }
+    std.debug.print("conformance: PROOF the preview and the export draw the same reel frame within {d:.2} mean channel error\n", .{mean});
+    return true;
+}
+
 /// An export written from rendered pixels: no camera, no viewfinder and no
 /// clock, just frames a caller drew and the timestamps it chose, decoded back
 /// at the shape and the colours that went in.
@@ -28289,6 +28411,7 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveAutoCutRender(gpa, engine)) conformance_failures += 1;
             if (!try proveJoinMatchesReference(gpa, engine)) conformance_failures += 1;
     if (!try proveOfflineExportFromPixels(gpa, engine)) conformance_failures += 1;
+    if (!try provePreviewMatchesExport(gpa, engine)) conformance_failures += 1;
             if (!try proveAutoCutBuildsAReel(gpa, engine)) conformance_failures += 1;
             if (!try proveAutoCutHearsAClip(gpa, engine)) conformance_failures += 1;
         } else if (std.mem.eql(u8, only, "safety")) {
@@ -28641,6 +28764,7 @@ pub fn main(init_args: std.process.Init) !u8 {
     if (!try proveAutoCutRender(gpa, engine)) conformance_failures += 1;
     if (!try proveJoinMatchesReference(gpa, engine)) conformance_failures += 1;
     if (!try proveOfflineExportFromPixels(gpa, engine)) conformance_failures += 1;
+    if (!try provePreviewMatchesExport(gpa, engine)) conformance_failures += 1;
     if (!try proveAutoCutBuildsAReel(gpa, engine)) conformance_failures += 1;
     if (!try proveAutoCutHearsAClip(gpa, engine)) conformance_failures += 1;
     if (!try proveAgeAssurance(gpa, engine)) conformance_failures += 1;

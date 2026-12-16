@@ -86,7 +86,8 @@
         "conformance.test.no two registered transitions draw the same join",
         "conformance.test.every registered transition resolves its endpoints",
         "transition.test.a transition a host adds draws by its own recipe",
-        "conformance: a join drawn on the gpu matches the cpu reference pixel for pixel (crossfade, wipe, zoom, flash)"
+        "conformance: a join drawn on the gpu matches the cpu reference pixel for pixel (crossfade, wipe, zoom, flash)",
+        "conformance: the preview and the export draw the same reel frame"
       ],
       "deviations": [
         "The sampling contract is adopted from GL Transitions; no upstream shader is imported, so no upstream file's licence is relied on.",
