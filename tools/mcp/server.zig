@@ -208,6 +208,34 @@ const tools = [_]Tool{
         ,
     },
     .{
+        .name = "export_timeline",
+        .description = "The open edit as an interchange document, which another tool reads: a clip per cut keeping the identity the planner gave it, the chosen track as its own, the captions as a text track, and whatever the subset cannot carry counted rather than dropped.",
+        .schema =
+        \\{"type":"object","properties":{"source_prefix":{"type":"string","description":"What each clip's media is named, with the item index after it."}}}
+        ,
+    },
+    .{
+        .name = "export_captions",
+        .description = "The open edit's captions as WebVTT, which a player reads with no knowledge of this engine.",
+        .schema =
+        \\{"type":"object","properties":{}}
+        ,
+    },
+    .{
+        .name = "frame_at",
+        .description = "What the reel shows at a time, given as a value over a rate so a frame at 29.97 lands where it belongs: the outgoing source, the incoming source, and how far through the join the frame is. A seek answers the same whatever order the times are asked in.",
+        .schema =
+        \\{"type":"object","properties":{"value":{"type":"integer"},"rate":{"type":"integer","description":"Units a second the value counts in; 1000000 for microseconds."}},"required":["value"]}
+        ,
+    },
+    .{
+        .name = "export_walk",
+        .description = "How many frames and audio samples an export of the open edit covers at an exact cadence, so a rate like 30000/1001 is itself rather than 29.97.",
+        .schema =
+        \\{"type":"object","properties":{"rate_numerator":{"type":"integer"},"rate_denominator":{"type":"integer"},"sample_rate":{"type":"integer"}},"required":["rate_numerator"]}
+        ,
+    },
+    .{
         .name = "close_edit",
         .description = "Free the open edit and everything it measured.",
         .schema =

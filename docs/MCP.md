@@ -90,3 +90,16 @@ client that only lists tools brings up no renderer. A tool whose precondition is
 missing says which one it is, rather than returning an empty answer a model would
 read as a fact: no surface has been granted, no frame has been submitted, the
 text rail is not enabled on this session.
+
+## Taking an edit out
+
+An agent that cut an edit takes it out through four tools, which are the same
+operations a host uses:
+
+- `export_timeline` writes the interchange document another tool reads, and
+  says how much the subset could not carry.
+- `export_captions` writes the captions as WebVTT.
+- `frame_at` says what the reel shows at a time, given as a value over a rate,
+  and answers the same however the time was reached.
+- `export_walk` says how many frames and audio samples an export covers at an
+  exact cadence, so a rate like 30000/1001 stays itself.

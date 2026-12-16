@@ -5,6 +5,10 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- An agent can take an edit out: the tool surface gained `export_timeline`, `export_captions`,
+  `frame_at` and `export_walk`, the same operations a host uses, each exercised by the server's own
+  proof.
+
 - A package can carry edit templates. A `templates/` folder is part of the bundle profile, each
   document read through the engine's own parser at validation, so a package cannot ship a template
   the engine would refuse at registration. The Paper Memories reference carries one beside the look
