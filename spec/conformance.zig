@@ -42,6 +42,7 @@ const transition_library = [_]struct { name: []const u8, source: []const u8, imp
     .{ .name = "noise-fade", .source = @embedFile("transition/1.0/library/noise-fade.glsl"), .importable = false, .refusal = .unsupported_function },
 };
 const glf_nodes = @embedFile("glf/1.0/nodes.json");
+const glf_node_fields = @embedFile("glf/1.0/node-fields.json");
 
 test "every vector the published edition carries reads as the edition says" {
     const gpa = t.allocator;
@@ -439,4 +440,36 @@ test "the transition library is qualified file by file, and every refusal names 
     try t.expectEqual(transition_library.len, tally.files);
     try t.expectEqual(@as(usize, 1), tally.unlicensed);
     try t.expect(tally.importable > 0 and tally.importable < tally.files);
+}
+
+test "the published field schema and the engine's own node structs agree" {
+    const gpa = t.allocator;
+    var doc = try std.json.parseFromSlice(std.json.Value, gpa, glf_node_fields, .{});
+    defer doc.deinit();
+    try t.expectEqualStrings("glf-1.0", doc.value.object.get("edition").?.string);
+    const listed = doc.value.object.get("settings").?.array.items;
+    try t.expectEqual(manifest.node_field_sets.len, listed.len);
+
+    inline for (manifest.node_field_sets, 0..) |set, index| {
+        const entry = listed[index].object;
+        try t.expectEqualStrings(set.type, entry.get("type").?.string);
+        try t.expectEqualStrings(set.key, entry.get("key").?.string);
+        // The type the settings hang on must be one the engine draws or one
+        // of the behaviour nodes it runs, or the schema names a node nothing
+        // reads at all.
+        try t.expect(lens_runtime.parseNodeType(set.type) != null or lens_runtime.isBehaviorNode(set.type));
+
+        const fields = entry.get("fields").?.array.items;
+        const info = @typeInfo(set.Schema).@"struct";
+        if (fields.len != info.field_names.len) {
+            std.debug.print("'{s}' publishes {d} field(s) and the struct has {d}\n", .{ set.type, fields.len, info.field_names.len });
+            return error.FieldCountDisagrees;
+        }
+        inline for (info.field_names, info.field_attrs, 0..) |field_name, attrs, at| {
+            const published = fields[at].object;
+            try t.expectEqualStrings(field_name, published.get("name").?.string);
+            const required = published.get("required").?.bool;
+            try t.expectEqual(attrs.default_value_ptr == null, required);
+        }
+    }
 }

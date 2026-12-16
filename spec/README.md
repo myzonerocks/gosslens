@@ -22,7 +22,7 @@ all capitals.
 | Edition | Format | Text | Vectors |
 |---|---|---|---|
 | `get-1.0` | Goss Edit Template | [get/1.0/get-1.0.md](get/1.0/get-1.0.md) | [get/1.0/vectors.json](get/1.0/vectors.json) |
-| `glf-1.0` | Goss Lens Format | [glf/1.0/glf-1.0.md](glf/1.0/glf-1.0.md) | [glf/1.0/vectors.json](glf/1.0/vectors.json) |
+| `glf-1.0` | Goss Lens Format | [glf/1.0/glf-1.0.md](glf/1.0/glf-1.0.md) | [glf/1.0/vectors.json](glf/1.0/vectors.json), [glf/1.0/nodes.json](glf/1.0/nodes.json), [glf/1.0/node-fields.json](glf/1.0/node-fields.json) |
 | `gsp-1.0` | Goss Perception Record | [gsp/1.0/gsp-1.0.md](gsp/1.0/gsp-1.0.md) | [gsp/1.0/vectors.json](gsp/1.0/vectors.json) |
 
 SPDX-License-Identifier: Apache-2.0

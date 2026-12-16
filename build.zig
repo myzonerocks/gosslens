@@ -136,6 +136,34 @@ pub fn build(b: *std.Build) void {
         oracle.addFileArg(document);
         b.step("otio-oracle", "Read a document this engine wrote with the upstream implementation").dependOn(&oracle.step);
 
+        // The per-type node field schema, written from the engine's own
+        // structs so the published edition cannot drift from the parser.
+        const node_fields = b.addExecutable(.{
+            .name = "gosslens-node-fields",
+            .root_module = b.createModule(.{
+                .root_source_file = b.path("tools/node_fields_dump.zig"),
+                .target = target,
+                .optimize = optimize,
+            }),
+        });
+        {
+            const schema_manifest = b.createModule(.{
+                .root_source_file = b.path("core/lens/manifest.zig"),
+                .target = target,
+                .optimize = optimize,
+            });
+            schema_manifest.addImport("material", b.createModule(.{
+                .root_source_file = b.path("core/material/graph.zig"),
+                .target = target,
+                .optimize = optimize,
+            }));
+            node_fields.root_module.addImport("manifest", schema_manifest);
+        }
+        const write_fields = b.addRunArtifact(node_fields);
+        write_fields.setCwd(b.path("."));
+        write_fields.addArg("spec/glf/1.0/node-fields.json");
+        b.step("node-fields", "Write the per-type node field schema the lens edition publishes").dependOn(&write_fields.step);
+
         // The transition library, qualified file by file. The library is the
         // caller's own checkout, so the lane skips loudly when it is absent.
         const qualify_exe = b.addExecutable(.{

@@ -5,6 +5,10 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- The lens edition publishes a field schema per node type: every field each type's settings object
+  carries, its kind, whether a document must carry it and the default it takes. It is written from
+  the engine's own structs, and the build fails if the two disagree.
+
 - A project is the canonical object the reel comes from: it answers a frame at an instant, the
   cadence walk of an export, and the media behind an item index, all from its own tracks, and the
   answers agree with the automatic edit it was built from.

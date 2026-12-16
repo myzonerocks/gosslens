@@ -88,9 +88,14 @@ from the node reports. The lens decides which of its nodes it can live without;
 the engine no longer assumes all of them.
 
 The node types are listed in
-[spec/glf/1.0/nodes.json](../spec/glf/1.0/nodes.json), which the engine's own
-registry is checked against in the build. This document names the families and
-what their fields mean. A node whose type is outside the catalogue never draws:
+[spec/glf/1.0/nodes.json](../spec/glf/1.0/nodes.json), and the fields each
+type's own settings object carries are in
+[spec/glf/1.0/node-fields.json](../spec/glf/1.0/node-fields.json): the name,
+the kind, whether a document must carry it and the default it takes otherwise.
+Both are checked against the engine's own registry and structs in the build,
+and the field schema is written from those structs by `zig build node-fields`
+rather than kept by hand. This document names the families and what their
+fields mean. A node whose type is outside the catalogue never draws:
 activation names that node and the reason, and fails unless the node declared
 itself optional.
 
