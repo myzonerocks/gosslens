@@ -787,6 +787,21 @@ export const GOSS_EDIT_TEMPLATE_BYTES = 328;
 export const GOSS_AUTOCUT_FRAME_BYTES = 88;
 export const GOSS_EXPORT_WALK_BYTES = 48;
 export const GOSS_PROJECT_CLIP_BYTES = 232;
+export const GOSS_TIMING_BYTES = 64;
+
+/** One animation's timing, by the W3C profile. */
+export interface GossTiming {
+  delayUs: bigint;
+  durationUs: bigint;
+  endDelayUs: bigint;
+  iterations: number;
+  direction: number;
+  fill: number;
+  easing: number;
+  cubic: [number, number, number, number];
+  steps: number;
+  stepPosition: number;
+}
 
 /** One child of a project's track: 0 a clip, 1 a gap, 2 a transition. */
 export interface GossProjectClip {
@@ -2216,6 +2231,45 @@ export class GossAutoCut {
     this.free(bPtr, 16);
     this.free(sPtr, 16);
     this.free(oPtr, 16);
+    return out;
+  }
+
+  /// A time resolved against a timing: whether the animation applies, the
+  /// eased progress to read a value at, and the iteration it fell in.
+  timingProgress(timing: GossTiming, localUs: bigint): { applies: boolean; progress: number; iteration: number } | null {
+    const timingPtr = this.alloc(GOSS_TIMING_BYTES);
+    const progressPtr = this.alloc(4);
+    const iterationPtr = this.alloc(4);
+    const appliesPtr = this.alloc(4);
+    const view = new DataView(this.mod.HEAPU8.buffer, timingPtr, GOSS_TIMING_BYTES);
+    view.setBigInt64(0, timing.delayUs, true);
+    view.setBigInt64(8, timing.durationUs, true);
+    view.setBigInt64(16, timing.endDelayUs, true);
+    view.setFloat32(24, timing.iterations, true);
+    view.setUint32(28, timing.direction, true);
+    view.setUint32(32, timing.fill, true);
+    view.setUint32(36, timing.easing, true);
+    for (let i = 0; i < 4; i += 1) view.setFloat32(40 + i * 4, timing.cubic[i], true);
+    view.setUint32(56, timing.steps, true);
+    view.setUint32(60, timing.stepPosition, true);
+    const status = this.mod.ccall(
+      "goss_timing_progress",
+      "number",
+      ["number", "bigint", "number", "number", "number"],
+      [timingPtr, localUs, progressPtr, iterationPtr, appliesPtr],
+    );
+    const held = new DataView(this.mod.HEAPU8.buffer);
+    const out = status === 0
+      ? {
+          applies: held.getUint32(appliesPtr, true) !== 0,
+          progress: held.getFloat32(progressPtr, true),
+          iteration: held.getUint32(iterationPtr, true),
+        }
+      : null;
+    this.free(timingPtr, GOSS_TIMING_BYTES);
+    this.free(progressPtr, 4);
+    this.free(iterationPtr, 4);
+    this.free(appliesPtr, 4);
     return out;
   }
 

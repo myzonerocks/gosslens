@@ -824,6 +824,17 @@ public final class GossAutoCut: @unchecked Sendable {
         return status == GOSS_OK ? out : nil
     }
 
+    /// A time resolved against a timing: whether the animation applies, the
+    /// eased progress to read a value at, and the iteration it fell in.
+    public static func timingProgress(_ timing: goss_timing, localUs: Int64) -> (applies: Bool, progress: Float, iteration: UInt32)? {
+        var held = timing
+        var progress: Float = 0
+        var iteration: UInt32 = 0
+        var applies: UInt32 = 0
+        guard goss_timing_progress(&held, localUs, &progress, &iteration, &applies) == GOSS_OK else { return nil }
+        return (applies != 0, progress, iteration)
+    }
+
     /// Adds a transition by name and recipe. A name already registered is
     /// refused rather than shadowed.
     public static func registerTransition(name: String, otioType: String = "Custom", overlaps: Bool = true, behaviour: UInt32, angle: Float = 0, reach: Float = 0.3, color: [Float] = [1, 1, 1]) -> UInt32? {

@@ -135,6 +135,49 @@
       "licensing": "Freely published by the EBU; no implementation restriction."
     },
     {
+      "id": "w3c.css-easing",
+      "domain": "animation",
+      "specification": "CSS Easing Functions Level 1",
+      "publisher": "W3C",
+      "edition": "Candidate Recommendation, 13 February 2025",
+      "url": "https://www.w3.org/TR/css-easing-1/",
+      "class": "mathematical-reference",
+      "status": "partial",
+      "scope": "The linear function, the cubic Bezier family including the named keywords, and the step family with all four jump positions.",
+      "tests": [
+        "timing.test.the named curves are the control points the specification fixes",
+        "timing.test.a staircase jumps where its position says"
+      ],
+      "deviations": [
+        "The linear() function with its own control points is not implemented; linear is the identity.",
+        "A cubic Bezier with control points outside 0..1 on the time axis is not rejected, and the solver is iterative rather than exact."
+      ],
+      "licensing": "W3C Document Licence covers the text; the functions carry no implementation restriction."
+    },
+    {
+      "id": "w3c.web-animations",
+      "domain": "animation",
+      "specification": "Web Animations Level 1",
+      "publisher": "W3C",
+      "edition": "Working Draft, 2 November 2023",
+      "url": "https://www.w3.org/TR/web-animations-1/",
+      "class": "mathematical-reference",
+      "status": "partial",
+      "scope": "Timing resolution: delay, duration, fractional iterations, direction (normal, reverse, alternate, alternate-reverse) and fill (none, forwards, backwards, both), turning a time into an iteration and a progress.",
+      "tests": [
+        "timing.test.a delay holds the animation off, and a fill decides what shows outside it",
+        "timing.test.iterations count, and alternate runs every other one backwards",
+        "timing.test.a fractional iteration count stops partway through its last run",
+        "timing.test.a timing that runs for no time still answers"
+      ],
+      "deviations": [
+        "End delay is carried on the timing and not yet read; the active interval ends at the last iteration.",
+        "Playback rate, timelines, groups and composite operations are not implemented.",
+        "The cited edition is a Working Draft, so this is draft alignment and not certification."
+      ],
+      "licensing": "W3C Document Licence covers the text; the timing model carries no implementation restriction."
+    },
+    {
       "id": "w3c.webvtt",
       "domain": "editorial",
       "specification": "WebVTT: The Web Video Text Tracks Format",

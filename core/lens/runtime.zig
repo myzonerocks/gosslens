@@ -22,7 +22,7 @@ const graph = @import("graph");
 const manifest = @import("manifest");
 const trigger = @import("trigger");
 const logic = @import("logic");
-const animation = @import("animation");
+pub const animation = @import("animation");
 
 /// The beauty engine's six settable effects, named independently of
 /// adapters/beauty.zig's own Effect enum - core/lens has no adapter

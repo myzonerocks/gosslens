@@ -1443,6 +1443,12 @@ object Gosslens {
         out: ByteBuffer,
     ): Int
 
+    internal external fun nativeTimingProgress(
+        timing: ByteBuffer,
+        localUs: Long,
+        out: ByteBuffer,
+    ): Int
+
     internal external fun nativeEditTransitionRegister(
         name: ByteBuffer,
         nameLen: Int,
@@ -3251,6 +3257,7 @@ object Gosslens {
     const val AUTOCUT_MUSIC_ITEM = -1
     const val EXPORT_WALK_BYTES = 48
     const val PROJECT_CLIP_BYTES = 232
+    const val TIMING_BYTES = 64
     const val TRANSITION_SAMPLE_BYTES = 24
     const val EDIT_ITEM_BYTES = 344
     const val SOUND_BYTES = 864
@@ -8916,6 +8923,21 @@ class GossAutoCut internal constructor(
         val out = FloatArray(4)
         o.asFloatBuffer().get(out)
         return out
+    }
+
+    /** A time resolved against a timing: whether the animation applies, the
+     * eased progress to read a value at, and the iteration it fell in. */
+    fun timingProgress(
+        timing: ByteBuffer,
+        localUs: Long,
+    ): Triple<Boolean, Float, Int>? {
+        val out = ByteBuffer.allocateDirect(12).order(ByteOrder.nativeOrder())
+        if (Gosslens.nativeTimingProgress(timing, localUs, out) != 0) return null
+        out.rewind()
+        val progress = out.float
+        val iteration = out.int
+        val applies = out.int
+        return Triple(applies != 0, progress, iteration)
     }
 
     /** Adds a transition by name and recipe. A name already registered is

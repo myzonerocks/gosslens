@@ -5,6 +5,12 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- Animation timing follows the W3C profile: a delay, a duration, fractional iterations, a
+  direction and a fill turn a time into an iteration and a progress, and the easing functions are
+  the linear, cubic Bezier and step families with all four jump positions. Outside the active
+  interval with no fill, a caller is told to leave the value alone rather than writing a default
+  over it.
+
 - A transition is a name and a recipe, and a host can add one at run time through
   `goss_edit_transition_register` with no change to the header or any SDK. A wipe sweeping down and
   the wipe sweeping across are the same behaviour with different parameters, which is what lets the

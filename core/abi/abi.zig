@@ -126,6 +126,9 @@ fn defaultIo() std.Io {
     return default_threaded_io.io();
 }
 const runtime = @import("runtime");
+/// Animation timing and easing by the W3C profile, reached through the lens
+/// runtime so one implementation serves a trigger and an edit alike.
+const lens_timing = runtime.animation.timing;
 
 pub const FaceResult = face.Result;
 pub const HandResult = hand.Result;
@@ -844,6 +847,7 @@ pub const abi_functions = [_][]const u8{
     "goss_status goss_edit_transition_name(uint32_t id, uint8_t *out, size_t capacity, size_t *out_len)",
     "goss_status goss_edit_transition_by_name(const uint8_t *name, size_t name_len, uint32_t *out_id)",
     "goss_status goss_edit_transition_register(const uint8_t *name, size_t name_len, const uint8_t *otio_type, size_t otio_type_len, uint32_t overlaps, uint32_t behaviour, float angle, float reach, const float *color_rgb, uint32_t *out_id)",
+    "goss_status goss_timing_progress(const goss_timing *timing, int64_t local_us, float *out_progress, uint32_t *out_iteration, uint32_t *out_applies)",
     "goss_status goss_engine_autocut_frame_at(goss_engine *engine, uint32_t autocut, int64_t time_value, int64_t time_rate, goss_autocut_frame *out_frame)",
     "goss_status goss_edit_transition_sample(uint32_t id, float u, float v, float progress, goss_transition_sample *out_sample)",
     "goss_status goss_composite_blend(uint32_t mode, const float *backdrop_rgba, const float *source_rgba, float *out_rgba)",
@@ -19289,6 +19293,62 @@ pub export fn goss_composite_blend(mode: u32, backdrop_rgba: ?[*]const f32, sour
     return .ok;
 }
 
+/// One animation's timing, as a caller hands it over. Easing is a keyword,
+/// a cubic Bezier's four control values, or a step count and position.
+/// Frozen layout.
+pub const Timing = extern struct {
+    delay_us: i64 = 0,
+    duration_us: i64 = 0,
+    end_delay_us: i64 = 0,
+    iterations: f32 = 1,
+    /// GOSS_DIRECTION_*.
+    direction: u32 = 0,
+    /// GOSS_FILL_*.
+    fill: u32 = 0,
+    /// GOSS_EASING_*.
+    easing: u32 = 0,
+    /// A cubic Bezier's interior control points, read for GOSS_EASING_CUBIC.
+    cubic: [4]f32 = .{ 0, 0, 1, 1 },
+    /// A staircase's step count and GOSS_STEP_* position.
+    steps: u32 = 1,
+    step_position: u32 = 1,
+};
+
+/// Any-thread. Resolves a time against a timing: whether the animation applies
+/// at all, the eased progress to read a value at, and which iteration the time
+/// fell in. A caller outside the active interval with no fill leaves the value
+/// alone rather than writing a default over it.
+pub export fn goss_timing_progress(timing: ?*const Timing, local_us: i64, out_progress: ?*f32, out_iteration: ?*u32, out_applies: ?*u32) Status {
+    const held = timing orelse return .invalid_argument;
+    if (held.direction > 3 or held.fill > 3 or held.step_position > 3) return .invalid_argument;
+
+    const easing: lens_timing.Easing = switch (held.easing) {
+        0 => .linear,
+        1 => lens_timing.Easing.ease,
+        2 => lens_timing.Easing.ease_in,
+        3 => lens_timing.Easing.ease_out,
+        4 => lens_timing.Easing.ease_in_out,
+        5 => .{ .cubic = .{ .x1 = held.cubic[0], .y1 = held.cubic[1], .x2 = held.cubic[2], .y2 = held.cubic[3] } },
+        6 => .{ .steps = .{ .count = @max(held.steps, 1), .position = @enumFromInt(@as(u8, @intCast(held.step_position))) } },
+        else => return .invalid_argument,
+    };
+
+    const resolved = lens_timing.at(.{
+        .delay_us = held.delay_us,
+        .duration_us = held.duration_us,
+        .end_delay_us = held.end_delay_us,
+        .iterations = held.iterations,
+        .direction = @enumFromInt(@as(u8, @intCast(held.direction))),
+        .fill = @enumFromInt(@as(u8, @intCast(held.fill))),
+        .easing = easing,
+    }, local_us);
+
+    if (out_applies) |p| p.* = @intFromBool(resolved.applies);
+    if (out_progress) |p| p.* = resolved.progress;
+    if (out_iteration) |p| p.* = resolved.iteration;
+    return .ok;
+}
+
 /// Any-thread. Adds a transition by name and recipe, so a host or a package
 /// brings one without this header or any SDK changing. A name already in the
 /// registry is refused rather than shadowed.
@@ -27460,4 +27520,24 @@ test "a project remembers the template it was drawn by, whatever happens to that
     var pinned: u64 = 0;
     try t.expectEqual(Status.ok, goss_project_template_pin(engine, project, null, 0, &needed, &pinned));
     try t.expectEqual(digest, pinned);
+}
+
+test "the timing struct holds the layout the header asserts" {
+    try std.testing.expectEqual(@as(usize, 64), @sizeOf(Timing));
+    var progress: f32 = 0;
+    var iteration: u32 = 0;
+    var applies: u32 = 9;
+    const timing: Timing = .{ .duration_us = 1_000, .iterations = 2, .direction = 2, .fill = 3, .easing = 0 };
+    try std.testing.expectEqual(Status.ok, goss_timing_progress(&timing, 1_250, &progress, &iteration, &applies));
+    try std.testing.expectEqual(@as(u32, 1), applies);
+    try std.testing.expectEqual(@as(u32, 1), iteration);
+    try std.testing.expectApproxEqAbs(@as(f32, 0.75), progress, 0.001);
+
+    const stepped: Timing = .{ .duration_us = 1_000, .easing = 6, .steps = 4, .step_position = 1 };
+    try std.testing.expectEqual(Status.ok, goss_timing_progress(&stepped, 300, &progress, &iteration, &applies));
+    try std.testing.expectApproxEqAbs(@as(f32, 0.25), progress, 0.001);
+
+    const wrong: Timing = .{ .easing = 99 };
+    try std.testing.expectEqual(Status.invalid_argument, goss_timing_progress(&wrong, 0, &progress, &iteration, &applies));
+    try std.testing.expectEqual(Status.invalid_argument, goss_timing_progress(null, 0, &progress, &iteration, &applies));
 }

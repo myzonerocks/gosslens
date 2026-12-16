@@ -1556,6 +1556,63 @@ goss_status goss_edit_transition_by_name(const uint8_t *name, size_t name_len, u
  * the times are asked in. */
 goss_status goss_engine_autocut_frame_at(goss_engine *engine, uint32_t autocut, int64_t time_value, int64_t time_rate, goss_autocut_frame *out_frame);
 
+/* GOSS_EASING_* : how a progress is eased, per CSS Easing Level 1. CUBIC reads
+ * the timing's four control values; STEPS reads its count and position. */
+enum {
+    GOSS_EASING_LINEAR = 0,
+    GOSS_EASING_EASE = 1,
+    GOSS_EASING_EASE_IN = 2,
+    GOSS_EASING_EASE_OUT = 3,
+    GOSS_EASING_EASE_IN_OUT = 4,
+    GOSS_EASING_CUBIC = 5,
+    GOSS_EASING_STEPS = 6
+};
+
+/* GOSS_STEP_* : where a staircase jumps. */
+enum {
+    GOSS_STEP_START = 0,
+    GOSS_STEP_END = 1,
+    GOSS_STEP_JUMP_BOTH = 2,
+    GOSS_STEP_JUMP_NONE = 3
+};
+
+/* GOSS_DIRECTION_* : which way an iteration runs. */
+enum {
+    GOSS_DIRECTION_NORMAL = 0,
+    GOSS_DIRECTION_REVERSE = 1,
+    GOSS_DIRECTION_ALTERNATE = 2,
+    GOSS_DIRECTION_ALTERNATE_REVERSE = 3
+};
+
+/* GOSS_FILL_* : what shows outside the active interval. */
+enum {
+    GOSS_FILL_NONE = 0,
+    GOSS_FILL_FORWARDS = 1,
+    GOSS_FILL_BACKWARDS = 2,
+    GOSS_FILL_BOTH = 3
+};
+
+/* One animation's timing. Durations are microseconds; iterations may be
+ * fractional, and zero means the animation never runs. */
+typedef struct goss_timing {
+    int64_t delay_us;
+    int64_t duration_us;
+    int64_t end_delay_us;
+    float iterations;
+    uint32_t direction;
+    uint32_t fill;
+    uint32_t easing;
+    float cubic[4];
+    uint32_t steps;
+    uint32_t step_position;
+} goss_timing;
+
+/* Any-thread. Resolves a time against a timing: whether the animation applies,
+ * the eased progress to read a value at, and which iteration the time fell in.
+ * Outside the active interval with no fill, out_applies is zero and a caller
+ * leaves the value alone rather than writing a default over it. */
+goss_status goss_timing_progress(const goss_timing *timing, int64_t local_us, float *out_progress, uint32_t *out_iteration, uint32_t *out_applies);
+
 /* GOSS_TRANSITION_* : how a registered transition draws. A cut swaps, a mix
  * blends, a wipe sweeps a hard edge, a slide moves both frames, a zoom scales
  * both about the centre, a flash throws a colour over the swap. */
@@ -3527,6 +3584,7 @@ _Static_assert(sizeof(goss_autocut_frame) == 88, "goss_autocut_frame layout is p
 _Static_assert(sizeof(goss_transition_sample) == 24, "goss_transition_sample layout is pinned to ABI compat 2");
 _Static_assert(sizeof(goss_export_walk) == 48, "goss_export_walk layout is pinned to ABI compat 2");
 _Static_assert(sizeof(goss_project_clip) == 232, "goss_project_clip layout is pinned to ABI compat 2");
+_Static_assert(sizeof(goss_timing) == 64, "goss_timing layout is pinned to ABI compat 3");
 _Static_assert(sizeof(goss_autocut_sound) == 864, "goss_autocut_sound layout is frozen");
 _Static_assert(sizeof(goss_autocut_cut) == 240, "goss_autocut_cut layout is frozen");
 _Static_assert(sizeof(goss_autocut_plan) == 48, "goss_autocut_plan layout is frozen");

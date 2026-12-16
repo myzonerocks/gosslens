@@ -1912,6 +1912,16 @@ export fn Java_com_gosslens_Gosslens_nativeCompositeBlend(env: *JniEnv, cls: job
     ));
 }
 
+export fn Java_com_gosslens_Gosslens_nativeTimingProgress(env: *JniEnv, cls: jobject, timing: jobject, local_us: i64, out: jobject) i32 {
+    _ = cls;
+    const timing_bytes = getDirectBufferAddress(env, timing) orelse return @backingInt(abi.Status.invalid_argument);
+    const out_bytes = getDirectBufferAddress(env, out) orelse return @backingInt(abi.Status.invalid_argument);
+    const held: *const abi.Timing = @ptrCast(@alignCast(timing_bytes));
+    const progress: *f32 = @ptrCast(@alignCast(out_bytes));
+    const fields: [*]u32 = @ptrCast(@alignCast(out_bytes));
+    return @backingInt(abi.goss_timing_progress(held, local_us, progress, &fields[1], &fields[2]));
+}
+
 export fn Java_com_gosslens_Gosslens_nativeEditTransitionRegister(env: *JniEnv, cls: jobject, name: jobject, name_len: i32, otio_type: jobject, otio_type_len: i32, overlaps: i32, behaviour: i32, angle: f32, reach: f32, color: jobject) i32 {
     _ = cls;
     const name_bytes = getDirectBufferAddress(env, name) orelse return -1;
