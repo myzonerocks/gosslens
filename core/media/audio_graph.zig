@@ -104,11 +104,9 @@ fn clipGainAt(clip: Clip, offset: usize) f32 {
     return gain;
 }
 
-/// Stretches audio in time without moving its pitch, by overlapping windows
-/// and sliding each to where it correlates best with what came before. A
-/// resample would change the length and the pitch together; this changes one.
-///
-/// `factor` above one plays the audio over more frames, below one over fewer.
+/// Stretches audio in time without moving its pitch: overlapping windows, each
+/// slid to where it correlates best with what came before. A factor above one
+/// plays the audio over more frames, below one over fewer.
 pub fn stretch(gpa: std.mem.Allocator, samples: []const f32, channels: usize, factor: f32, out_frames_hint: ?usize) Error![]f32 {
     if (channels == 0) return error.BadLayout;
     if (!std.math.isFinite(factor) or factor <= 0) return error.BadLayout;
