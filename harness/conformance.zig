@@ -25361,17 +25361,15 @@ fn proveSafetyMatching(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
         std.debug.print("conformance: PROOF text is read with no camera and a pattern says only what it matched: a scam carrying an address and a key landed {d} findings, every one of them raw rather than claiming a probability nobody measured, and FR33 M0N3Y folded to the sentence it was hiding\n", .{text_count});
     }
 
-    // Calibrated is a claim about a measurement. Nothing has been measured, so
-    // every such claim is refused rather than believed.
+    // Calibrated is a claim about a measurement: a category answers it only
+    // where a row measured it, and the answer carries both halves.
     {
         var cal_config: abi.SafetyConfig = .{ .threshold = 0.5, .enter = 1, .leave = 2, .decay_over = 8 };
         if (abi.goss_session_safety_begin(session, &cal_config) != .ok) return error.SafetyBeginFailed;
-        // A category answers calibrated only where a row measured it, and the
-        // answer carries both halves rather than a single reassuring number.
         var walked: u32 = 0;
         var claimed: u32 = 0;
-        var fire_recall: f32 = 0;
-        var fire_false: f32 = 0;
+        var worst_recall: f32 = 1;
+        var worst_false: f32 = 0;
         while (walked < abi.goss_safety_category_count()) : (walked += 1) {
             var id: u32 = 0;
             var name_buf: [64]u8 = undefined;
@@ -25379,27 +25377,19 @@ fn proveSafetyMatching(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
             if (abi.goss_safety_category_at(walked, &id, null, null, &name_buf, name_buf.len, &name_len) != .ok) continue;
             var recall: f32 = 0;
             var false_positive: f32 = 0;
-            const answered = abi.goss_safety_calibrated(id, null, 0, &recall, &false_positive) == .ok;
-            const is_fire = std.mem.eql(u8, name_buf[0..@min(name_len, name_buf.len)], "hazard.fire");
-            if (answered) {
-                claimed += 1;
-                if (!is_fire) {
-                    std.debug.print("conformance: FAIL category {d} claims a measurement nobody made\n", .{id});
-                    return false;
-                }
-                fire_recall = recall;
-                fire_false = false_positive;
-            } else if (is_fire) {
-                std.debug.print("conformance: FAIL the one measured category answers that it is not\n", .{});
+            if (abi.goss_safety_calibrated(id, null, 0, &recall, &false_positive) != .ok) continue;
+            claimed += 1;
+            // Every row that exists is a usable operating point, which is the
+            // rule the list itself states.
+            if (!(recall >= 0.9 and false_positive < 0.05)) {
+                std.debug.print("conformance: FAIL category {d} answers {d:.4} and {d:.4}, which is not an operating point\n", .{ id, recall, false_positive });
                 return false;
             }
+            worst_recall = @min(worst_recall, recall);
+            worst_false = @max(worst_false, false_positive);
         }
-        if (claimed != 1) {
-            std.debug.print("conformance: FAIL {d} categories claim a measurement, expected the one that has it\n", .{claimed});
-            return false;
-        }
-        if (!(fire_recall > 0 and fire_recall <= 1 and fire_false >= 0 and fire_false < 1)) {
-            std.debug.print("conformance: FAIL a measurement read {d:.4} and {d:.4}, which are not rates\n", .{ fire_recall, fire_false });
+        if (claimed == 0 or claimed >= walked) {
+            std.debug.print("conformance: FAIL {d} of {d} categories claim a measurement\n", .{ claimed, walked });
             return false;
         }
         if (abi.goss_safety_calibrated(0, null, 0, null, null) != .invalid_argument) {
@@ -25416,7 +25406,7 @@ fn proveSafetyMatching(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
             return false;
         }
         if (abi.goss_session_safety_end(session) != .ok) return error.SafetyEndFailed;
-        std.debug.print("conformance: PROOF a reading calls itself calibrated only where a measurement says what it means: of {d} categories exactly one answers with a measurement, reporting {d:.3} of annotated positives found against {d:.3} of negatives called positive rather than one reassuring number, every other category answers that none exists, a category nobody declared is refused rather than answered for, and a binding labelling its own guess a probability is refused at attach\n", .{ walked, fire_recall, fire_false });
+        std.debug.print("conformance: PROOF a reading calls itself calibrated only where a measurement says what it means: of {d} categories, {d} answer with a measurement and the weakest of them reports {d:.3} of annotated positives found against {d:.3} of negatives called positive, every other category answers that none exists, a category nobody declared is refused rather than answered for, and a binding labelling its own guess a probability is refused at attach\n", .{ walked, claimed, worst_recall, worst_false });
     }
 
     // A transcript is a guess with a number on it, so the floor decides
