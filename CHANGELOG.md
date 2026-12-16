@@ -5,6 +5,14 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- An inventory names every subsystem and every adapter, what each is for and the standards entries
+  that govern it, written by walking the tree so a part nobody described fails the step rather than
+  going unnoticed.
+
+- Three register entries that a pinned entry had already superseded are gone, one of them still
+  claiming no upstream shader was imported; package signatures are qualified against the tests that
+  now cover them.
+
 - A third party's own experience ships as an example: a lens and a template authored outside the
   engine, packed and signed by the published tool, and drawn by the engine as their look rather
   than its own.

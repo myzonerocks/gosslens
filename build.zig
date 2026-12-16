@@ -164,6 +164,21 @@ pub fn build(b: *std.Build) void {
         write_fields.addArg("spec/glf/1.0/node-fields.json");
         b.step("node-fields", "Write the per-type node field schema the lens edition publishes").dependOn(&write_fields.step);
 
+        // The inventory: every subsystem and adapter against the register that
+        // governs it, walked rather than listed by hand.
+        const inventory = b.addExecutable(.{
+            .name = "gosslens-inventory",
+            .root_module = b.createModule(.{
+                .root_source_file = b.path("tools/inventory_dump.zig"),
+                .target = target,
+                .optimize = optimize,
+            }),
+        });
+        const inventory_run = b.addRunArtifact(inventory);
+        inventory_run.setCwd(b.path("."));
+        inventory_run.addArg("docs/INVENTORY.md");
+        b.step("inventory", "Write the subsystem and adapter inventory against the standards register").dependOn(&inventory_run.step);
+
         // The reference packages' artwork, generated from a seed rather than
         // drawn by hand, so a package can say where its pictures came from.
         const artwork = b.addExecutable(.{

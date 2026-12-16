@@ -438,11 +438,14 @@
       "edition": "RFC 8032",
       "url": "https://www.rfc-editor.org/rfc/rfc8032",
       "class": "normative-profile",
-      "status": "partial",
-      "scope": "Package signatures over the canonical archive bytes.",
-      "tests": [],
+      "status": "qualified",
+      "scope": "Package signatures over the canonical archive bytes: the engine answers whether a package is the one its author signed, and refuses a malformed key or signature as an argument rather than answering about it.",
+      "tests": [
+        "signature.test.a package verifies against the key that signed it and nothing else",
+        "conformance.proof.the benchmark package is signed and the engine checks it"
+      ],
       "deviations": [
-        "Revocation and key rotation are not specified yet."
+        "None. The verification is the standard library's own Ed25519."
       ],
       "licensing": "IETF Trust, implementable without fee."
     },
@@ -468,57 +471,6 @@
         "The oracle lane needs upstream installed on the machine; it skips loudly otherwise, and a skipped run is not evidence."
       ],
       "licensing": "Apache-2.0 upstream; a native implementation carries no dependency."
-    },
-    {
-      "id": "effects.gl-transition-v1",
-      "domain": "edit",
-      "specification": "GL Transition v1 community contract",
-      "publisher": "gl-transitions",
-      "edition": "unpinned",
-      "url": "https://github.com/gl-transitions/gl-transitions",
-      "class": "normative-profile",
-      "status": "partial",
-      "scope": "Transitions are named rather than numbered, and a name maps to what a document calls it. The shader contract itself is not adopted yet: no upstream shader is imported.",
-      "tests": [
-        "transition.test.a transition is found by its own name and by what a document calls it"
-      ],
-      "deviations": [
-        "No edition pinned and no shader imported; per-file licensing is unreviewed.",
-        "Only the naming and document mapping exist, not the sampling, progress or uniform contract."
-      ],
-      "licensing": "Per-file and not uniform. An unreviewed file must not enter the tree."
-    },
-    {
-      "id": "animation.css-easing-1",
-      "domain": "animation",
-      "specification": "CSS Easing Functions Level 1",
-      "publisher": "W3C",
-      "edition": "unpinned",
-      "url": "https://www.w3.org/TR/css-easing-1/",
-      "class": "mathematical-reference",
-      "status": "intent",
-      "scope": "Linear, cubic Bezier and step timing functions for keyframed parameters.",
-      "tests": [],
-      "deviations": [
-        "CSS property semantics are out of scope."
-      ],
-      "licensing": "W3C Document Licence; implementable royalty-free."
-    },
-    {
-      "id": "composite.blending-1",
-      "domain": "composite",
-      "specification": "Compositing and Blending Level 1",
-      "publisher": "W3C",
-      "edition": "unpinned",
-      "url": "https://www.w3.org/TR/compositing-1/",
-      "class": "mathematical-reference",
-      "status": "intent",
-      "scope": "Porter-Duff operators, separable blend modes, group isolation and premultiplied alpha.",
-      "tests": [],
-      "deviations": [
-        "Current compositing is not audited against the equations."
-      ],
-      "licensing": "W3C Document Licence; implementable royalty-free."
     },
     {
       "id": "editorial.rational-time",

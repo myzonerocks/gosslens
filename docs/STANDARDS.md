@@ -5,6 +5,11 @@ What this engine implements, which edition of it, and what the claim rests on.
 The machine-readable companion is `standards-register.json`. It is the source
 the build checks; this page explains how to read it.
 
+The inventory, [INVENTORY.md](INVENTORY.md), is the other half of this page:
+every subsystem and every adapter the engine carries, what each is for, and the
+entries here that govern it. It is written by `zig build inventory`, which
+walks the tree, so a part nobody described fails that step.
+
 ## What a status means
 
 | Status | Meaning |
