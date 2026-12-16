@@ -5,6 +5,11 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- Lottie documents can be read: the clock, the layers, and each layer's transform tracks with the
+  Bezier handles every keyframe was authored with, so interpolation stays with whatever evaluates a
+  timing rather than being baked at read time. Shape contents, text and effects are named rather
+  than carried.
+
 - Vector drawings can be read: paths, rectangles, circles, ellipses, lines, polygons and polylines
   land in the unit square a shape node draws in, scaled by the view box, with fill, stroke and fill
   rule. An arc, a transform, a gradient or anything else the reader does not carry is named rather

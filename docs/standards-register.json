@@ -180,6 +180,29 @@
       "licensing": "W3C Document Licence covers the text; the format carries no implementation restriction."
     },
     {
+      "id": "lottie.animation",
+      "domain": "graphics",
+      "specification": "Lottie Animation Format",
+      "publisher": "Lottie Animation Community",
+      "edition": "Specification, 1.0 draft",
+      "url": "https://lottie.github.io/lottie-spec/",
+      "class": "interchange",
+      "status": "partial",
+      "scope": "The document's clock and dimensions, its layers with their in, out and start frames and layer type, and each layer's transform tracks (anchor, position, scale, rotation, opacity) with the Bezier handles each keyframe was authored with.",
+      "tests": [
+        "lottie.test.a document reads its clock, its layers and their tracks",
+        "lottie.test.a frame falls between the keyframes that hold it",
+        "lottie.test.a document with no clock or no layers is refused",
+        "lottie.test.a layer type this reader does not know is named rather than guessed"
+      ],
+      "deviations": [
+        "Shape contents, text, effects, masks, mattes and expressions are named rather than carried.",
+        "Interpolation is left to whoever evaluates a timing, so a keyframe arrives with its handles rather than flattened.",
+        "dotLottie archives are not read; this reads the JSON document."
+      ],
+      "licensing": "The specification is published under the Lottie Animation Community's open terms; the format carries no implementation restriction."
+    },
+    {
       "id": "w3c.web-animations",
       "domain": "animation",
       "specification": "Web Animations Level 1",
