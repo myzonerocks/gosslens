@@ -3181,6 +3181,25 @@ export class GossEngine {
     return held;
   }
 
+  /// One part of a sound kept: harmonic holds a pitch, percussive does not.
+  audioKeepPart(part: number, strength: number, channels: number, samples: Float32Array): Float32Array | null {
+    if (channels === 0 || samples.length === 0 || samples.length % channels !== 0) return null;
+    const bytes = samples.length * 4;
+    const inPtr = this.mod.ccall("goss_alloc", "number", ["number"], [bytes]) as number;
+    const outPtr = this.mod.ccall("goss_alloc", "number", ["number"], [bytes]) as number;
+    new Float32Array(this.mod.HEAPU8.buffer, inPtr, samples.length).set(samples);
+    const status = this.mod.ccall(
+      "goss_audio_keep_part",
+      "number",
+      ["number", "number", "number", "number", "number", "number"],
+      [part, strength, channels, inPtr, samples.length / channels, outPtr],
+    );
+    const out = status === 0 ? new Float32Array(this.mod.HEAPU8.buffer.slice(outPtr, outPtr + bytes)) : null;
+    this.mod.ccall("goss_free", null, ["number", "number"], [inPtr, bytes]);
+    this.mod.ccall("goss_free", null, ["number", "number"], [outPtr, bytes]);
+    return out;
+  }
+
   /// A reel's audio being assembled at a rate and a channel count.
   openAudioBed(autocut: number, sampleRate: number, channels: number): number | null {
     const outPtr = this.mod.ccall("goss_alloc", "number", ["number"], [4]) as number;

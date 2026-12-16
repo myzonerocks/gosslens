@@ -882,6 +882,7 @@ pub const abi_functions = [_][]const u8{
     "void goss_engine_autocut_audio_close(goss_engine *engine, uint32_t bed)",
     "goss_status goss_engine_autocut_audio_add(goss_engine *engine, uint32_t bed, uint32_t item, const float *samples, uint32_t frames)",
     "goss_status goss_engine_autocut_audio_mix(goss_engine *engine, uint32_t bed, float *out, size_t capacity_frames, size_t *out_frames, double *out_lufs)",
+    "goss_status goss_audio_keep_part(uint32_t part, float strength, uint32_t channels, const float *samples, uint32_t frames, float *out_samples)",
     "goss_status goss_muxer_open(goss_engine *engine, uint32_t *out_muxer)",
     "void goss_muxer_close(goss_engine *engine, uint32_t muxer)",
     "goss_status goss_muxer_add_track(goss_engine *engine, uint32_t muxer, uint32_t kind, uint32_t timescale, const uint8_t *codec, const uint8_t *config_kind, const uint8_t *config, size_t config_len, uint32_t width, uint32_t height, uint32_t channels, uint32_t sample_rate, uint32_t *out_track)",
@@ -18879,6 +18880,28 @@ fn copyInto(field: []u8, len: *u32, text: []const u8) void {
 fn bedAt(e: *Engine, handle: u32) ?*AudioBed {
     if (handle == 0 or handle > e.beds.items.len) return null;
     return e.beds.items[handle - 1];
+}
+
+/// Any-thread. Keeps one part of a sound: off leaves it alone, harmonic keeps
+/// what holds a pitch, percussive what does not, at a strength. A caller
+/// filters audio with this before placing it, so the bed holds no separator.
+pub export fn goss_audio_keep_part(part: u32, strength: f32, channels: u32, samples: ?[*]const f32, frames: u32, out_samples: ?[*]f32) Status {
+    const src = samples orelse return .invalid_argument;
+    const out = out_samples orelse return .invalid_argument;
+    if (channels == 0 or channels > 8 or frames == 0) return .invalid_argument;
+    if (!std.math.isFinite(strength)) return .invalid_argument;
+    if (part > @intFromEnum(separate.Part.percussive)) return .invalid_argument;
+    const held: separate.Part = @enumFromInt(@as(u8, @intCast(part)));
+
+    for (0..channels) |channel| {
+        var state: separate.Channel = .{};
+        state.reset();
+        for (0..frames) |frame| {
+            const at = frame * channels + channel;
+            out[at] = separate.processSample(&state, src[at], held, strength);
+        }
+    }
+    return .ok;
 }
 
 /// Any-thread. Opens an audio bed for a reel at a rate and a channel count.

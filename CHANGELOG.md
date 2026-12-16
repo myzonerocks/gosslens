@@ -5,6 +5,11 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- Audio gained the operations a mix needs: a clip stretches in time without moving its pitch, so a
+  speed ramp is enacted rather than resampled; a track carries a three-band equaliser and a
+  compressor; and one part of a sound can be kept through `goss_audio_keep_part`, harmonic for what
+  holds a pitch and percussive for what does not.
+
 - The container carries reordered frames: a composition offset per sample where a codec reports one,
   an edit list where the first sample is shown after it is decoded, and sixty-four bit chunk offsets
   once a file passes four gigabytes, decided before the header is written because that decision

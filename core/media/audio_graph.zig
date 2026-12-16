@@ -16,6 +16,32 @@ pub const max_frames: usize = 48_000 * 60 * 60 * 4;
 /// loudness steady across a crossfade, which linear does not.
 pub const Fade = enum(u8) { linear = 0, equal_power = 1 };
 
+/// A band of an equaliser: the frequency it turns about, how wide, and the
+/// gain in decibels. Three of these cover what a mix needs without becoming a
+/// plugin host.
+pub const Band = struct {
+    hz: f32,
+    q: f32 = 0.707,
+    gain_db: f32 = 0,
+};
+
+pub const Equaliser = struct {
+    low: Band = .{ .hz = 120, .gain_db = 0 },
+    mid: Band = .{ .hz = 1000, .gain_db = 0 },
+    high: Band = .{ .hz = 8000, .gain_db = 0 },
+};
+
+/// A compressor: above the threshold, every decibel of input becomes one over
+/// the ratio of output, with the attack and release smoothing the gain so the
+/// reduction does not click.
+pub const Dynamics = struct {
+    threshold_db: f32 = -18,
+    ratio: f32 = 4,
+    attack_ms: f32 = 10,
+    release_ms: f32 = 120,
+    makeup_db: f32 = 0,
+};
+
 /// One piece of audio placed on a track. `samples` is interleaved at the
 /// project's own channel count; the clip reads from `source_frame` and plays
 /// at `start_frame` on the timeline.
@@ -26,6 +52,10 @@ pub const Clip = struct {
     source_frame: usize = 0,
     frames: usize,
     gain: f32 = 1,
+    /// How much the clip's own audio is stretched in time: 2 plays it over
+    /// twice the frames at the same pitch, 0.5 over half. A speed ramp on a
+    /// cut is enacted here rather than resampled, which would move the pitch.
+    stretch: f32 = 1,
     fade_in_frames: usize = 0,
     fade_out_frames: usize = 0,
     fade: Fade = .linear,
@@ -35,6 +65,10 @@ pub const Clip = struct {
 pub const Track = struct {
     clips: []const Clip,
     gain: f32 = 1,
+    /// Three bands over the whole track, applied after its clips are placed.
+    equaliser: ?Equaliser = null,
+    /// A compressor over the whole track, applied after the equaliser.
+    dynamics: ?Dynamics = null,
     /// Reduced by this many decibels whenever `duck_under` has audio. Zero
     /// leaves the track alone.
     duck_db: f32 = 0,
@@ -68,6 +102,143 @@ fn clipGainAt(clip: Clip, offset: usize) f32 {
         gain *= fadeGain(clip.fade, @as(f32, @floatFromInt(left)) / @as(f32, @floatFromInt(clip.fade_out_frames)));
     }
     return gain;
+}
+
+/// Stretches audio in time without moving its pitch, by overlapping windows
+/// and sliding each to where it correlates best with what came before. A
+/// resample would change the length and the pitch together; this changes one.
+///
+/// `factor` above one plays the audio over more frames, below one over fewer.
+pub fn stretch(gpa: std.mem.Allocator, samples: []const f32, channels: usize, factor: f32, out_frames_hint: ?usize) Error![]f32 {
+    if (channels == 0) return error.BadLayout;
+    if (!std.math.isFinite(factor) or factor <= 0) return error.BadLayout;
+    const frames = samples.len / channels;
+    if (frames == 0 or factor == 1) return gpa.dupe(f32, samples);
+
+    // A window the source can hold: a clip shorter than the usual window still
+    // stretches rather than coming back silent.
+    const window: usize = @min(1024, @max(frames / 4, 16));
+    const overlap: usize = window / 2;
+    const search: usize = @min(128, window / 4);
+    const out_frames = out_frames_hint orelse @as(usize, @intFromFloat(@round(@as(f32, @floatFromInt(frames)) * factor)));
+    if (out_frames == 0 or out_frames > max_frames) return error.TooLong;
+
+    const out = try gpa.alloc(f32, out_frames * channels);
+    errdefer gpa.free(out);
+    @memset(out, 0);
+
+    // The analysis hop is the synthesis hop divided by the factor, which is
+    // what makes the output longer or shorter while each window keeps its own
+    // waveform and therefore its pitch.
+    const synthesis_hop = overlap;
+    const analysis_hop: usize = @max(@as(usize, @intFromFloat(@round(@as(f32, @floatFromInt(synthesis_hop)) / factor))), 1);
+
+    var written: usize = 0;
+    var read: usize = 0;
+    while (written + window <= out_frames and read + window + search <= frames) {
+        // Slide the window to where it lines up best with what is already
+        // written, so the overlap adds rather than cancels.
+        var best: usize = read;
+        var best_score: f32 = -std.math.inf(f32);
+        var candidate: usize = read -| search / 2;
+        const limit = @min(read + search / 2, frames - window);
+        while (candidate <= limit) : (candidate += 8) {
+            var score: f32 = 0;
+            var at: usize = 0;
+            while (at < overlap) : (at += 8) {
+                const a = out[(written + at) * channels];
+                const b = samples[(candidate + at) * channels];
+                score += a * b;
+            }
+            if (score > best_score) {
+                best_score = score;
+                best = candidate;
+            }
+        }
+
+        for (0..window) |at| {
+            const fade: f32 = if (at < overlap)
+                @as(f32, @floatFromInt(at)) / @as(f32, @floatFromInt(overlap))
+            else
+                1;
+            for (0..channels) |channel| {
+                const source = samples[(best + at) * channels + channel];
+                const target = (written + at) * channels + channel;
+                if (target >= out.len) break;
+                out[target] = out[target] * (1 - fade) + source * fade;
+            }
+        }
+        written += synthesis_hop;
+        read += analysis_hop;
+    }
+
+    // Whatever the windows did not reach is filled from the source, so the end
+    // of a stretch is audio rather than silence.
+    while (written < out_frames) : (written += 1) {
+        const source_frame = @min(@as(usize, @intFromFloat(@round(@as(f32, @floatFromInt(written)) / factor))), frames - 1);
+        for (0..channels) |channel| {
+            out[written * channels + channel] = samples[source_frame * channels + channel];
+        }
+    }
+    return out;
+}
+
+/// A peaking band as a biquad, which is the same arithmetic the loudness
+/// meter's filters use rather than a second implementation of one.
+fn peaking(band: Band, rate: f64) loudness.Biquad {
+    const a = std.math.pow(f64, 10.0, @as(f64, band.gain_db) / 40.0);
+    const w = 2.0 * std.math.pi * @as(f64, band.hz) / rate;
+    const alpha = @sin(w) / (2.0 * @max(@as(f64, band.q), 0.1));
+    const a0 = 1 + alpha / a;
+    return .{
+        .b = .{ (1 + alpha * a) / a0, (-2 * @cos(w)) / a0, (1 - alpha * a) / a0 },
+        .a = .{ (-2 * @cos(w)) / a0, (1 - alpha / a) / a0 },
+    };
+}
+
+/// Runs a track's equaliser over its rendered audio.
+fn applyEqualiser(samples: []f32, channels: usize, rate: u32, equaliser: Equaliser) void {
+    const bands = [_]Band{ equaliser.low, equaliser.mid, equaliser.high };
+    for (0..channels) |channel| {
+        var filters: [3]loudness.Biquad = undefined;
+        for (bands, 0..) |band, index| filters[index] = peaking(band, @floatFromInt(rate));
+        var frame: usize = 0;
+        while (frame * channels + channel < samples.len) : (frame += 1) {
+            const at = frame * channels + channel;
+            var value: f64 = samples[at];
+            for (bands, 0..) |band, index| {
+                if (band.gain_db == 0) continue;
+                value = filters[index].step(value);
+            }
+            samples[at] = @floatCast(value);
+        }
+    }
+}
+
+/// Runs a track's compressor over its rendered audio: one gain for the frame,
+/// so the channels stay where they were placed relative to one another.
+fn applyDynamics(samples: []f32, channels: usize, rate: u32, dynamics: Dynamics) void {
+    const threshold = std.math.pow(f32, 10.0, dynamics.threshold_db / 20.0);
+    const ratio = @max(dynamics.ratio, 1);
+    const makeup = std.math.pow(f32, 10.0, dynamics.makeup_db / 20.0);
+    const attack = @exp(-1.0 / (@max(dynamics.attack_ms, 0.1) * 0.001 * @as(f32, @floatFromInt(rate))));
+    const release = @exp(-1.0 / (@max(dynamics.release_ms, 0.1) * 0.001 * @as(f32, @floatFromInt(rate))));
+
+    var envelope: f32 = 0;
+    const frames = samples.len / channels;
+    for (0..frames) |frame| {
+        var loudest: f32 = 0;
+        for (0..channels) |channel| loudest = @max(loudest, @abs(samples[frame * channels + channel]));
+        const coefficient = if (loudest > envelope) attack else release;
+        envelope = loudest + coefficient * (envelope - loudest);
+
+        var gain: f32 = 1;
+        if (envelope > threshold and envelope > 0) {
+            const over = envelope / threshold;
+            gain = std.math.pow(f32, over, 1.0 / ratio - 1.0);
+        }
+        for (0..channels) |channel| samples[frame * channels + channel] *= gain * makeup;
+    }
 }
 
 /// How long the project's clips reach, which is the render length when the
@@ -124,9 +295,42 @@ pub fn render(gpa: std.mem.Allocator, project: Project) Error![]f32 {
         gpa.free(rendered);
     }
     for (rendered) |*buffer| buffer.* = &.{};
+    // A clip whose audio is stretched or filtered is prepared once, so the
+    // placement below reads plain samples and the arithmetic stays in one
+    // place rather than inside the inner loop.
+    var prepared: std.ArrayList([]f32) = .empty;
+    defer {
+        for (prepared.items) |held| gpa.free(held);
+        prepared.deinit(gpa);
+    }
+    var prepared_tracks = try gpa.alloc([]Clip, project.tracks.len);
+    defer {
+        for (prepared_tracks) |held| gpa.free(held);
+        gpa.free(prepared_tracks);
+    }
+    for (prepared_tracks) |*held| held.* = &.{};
+    for (project.tracks, 0..) |track, index| {
+        prepared_tracks[index] = try gpa.alloc(Clip, track.clips.len);
+        for (track.clips, 0..) |clip, clip_index| {
+            var held = clip;
+            if (clip.stretch != 1) {
+                const stretched = try stretch(gpa, held.samples, clip.channels, clip.stretch, null);
+                try prepared.append(gpa, stretched);
+                held.samples = stretched;
+                held.source_frame = @intFromFloat(@round(@as(f32, @floatFromInt(clip.source_frame)) * clip.stretch));
+                held.frames = @intFromFloat(@round(@as(f32, @floatFromInt(clip.frames)) * clip.stretch));
+            }
+            prepared_tracks[index][clip_index] = held;
+        }
+    }
+
     for (project.tracks, 0..) |track, index| {
         rendered[index] = try gpa.alloc(f32, frames * project.channels);
-        renderTrack(track, project, rendered[index]);
+        var held = track;
+        held.clips = prepared_tracks[index];
+        renderTrack(held, project, rendered[index]);
+        if (track.equaliser) |equaliser| applyEqualiser(rendered[index], project.channels, project.rate, equaliser);
+        if (track.dynamics) |dynamics| applyDynamics(rendered[index], project.channels, project.rate, dynamics);
     }
 
     for (project.tracks, 0..) |track, index| {
@@ -294,4 +498,116 @@ test "a project that asks for more than the engine renders is refused" {
     const empty = try render(gpa, .{ .tracks = &tracks, .channels = 2, .rate = 48_000 });
     defer gpa.free(empty);
     try t.expectEqual(@as(usize, 0), empty.len);
+}
+
+test "a stretched clip runs longer and keeps its pitch" {
+    const gpa = t.allocator;
+    const rate: u32 = 48_000;
+    const frames: usize = rate / 2;
+    const source = try gpa.alloc(f32, frames);
+    defer gpa.free(source);
+    for (0..frames) |frame| {
+        source[frame] = @floatCast(0.5 * @sin(2.0 * std.math.pi * 440.0 * @as(f64, @floatFromInt(frame)) / @as(f64, @floatFromInt(rate))));
+    }
+
+    const stretched = try stretch(gpa, source, 1, 2, null);
+    defer gpa.free(stretched);
+    try t.expectEqual(frames * 2, stretched.len);
+
+    // Pitch is read as zero crossings a second, which a resample would have
+    // halved and a stretch leaves where it was.
+    const before = crossings(source);
+    const after = crossings(stretched);
+    const before_hz = @as(f32, @floatFromInt(before)) / (@as(f32, @floatFromInt(frames)) / @as(f32, @floatFromInt(rate)));
+    const after_hz = @as(f32, @floatFromInt(after)) / (@as(f32, @floatFromInt(stretched.len)) / @as(f32, @floatFromInt(rate)));
+    try t.expectApproxEqAbs(before_hz, after_hz, 60);
+
+    // Shortening works the same way round.
+    const shortened = try stretch(gpa, source, 1, 0.5, null);
+    defer gpa.free(shortened);
+    try t.expectEqual(frames / 2, shortened.len);
+
+    // A factor of one is the audio itself, and a bad factor is refused.
+    const same = try stretch(gpa, source, 1, 1, null);
+    defer gpa.free(same);
+    try t.expectEqualSlices(f32, source, same);
+    try t.expectError(error.BadLayout, stretch(gpa, source, 1, 0, null));
+    try t.expectError(error.BadLayout, stretch(gpa, source, 0, 2, null));
+}
+
+fn crossings(samples: []const f32) usize {
+    var count: usize = 0;
+    for (1..samples.len) |index| {
+        if ((samples[index - 1] < 0) != (samples[index] < 0)) count += 1;
+    }
+    return count;
+}
+
+test "a clip's own stretch plays it over the frames the plan gave it" {
+    const gpa = t.allocator;
+    const source = try tone(gpa, 480, 1, 0.5);
+    defer gpa.free(source);
+    const clips = [_]Clip{.{ .samples = source, .channels = 1, .start_frame = 0, .frames = 480, .stretch = 2 }};
+    const tracks = [_]Track{.{ .clips = &clips }};
+    const out = try render(gpa, .{ .tracks = &tracks, .channels = 1, .rate = 48_000, .frames = 2000 });
+    defer gpa.free(out);
+
+    // Stretched to twice the length, the clip reaches past where the
+    // unstretched one would have stopped.
+    var late: f32 = 0;
+    for (out[500..900]) |sample| late = @max(late, @abs(sample));
+    var early: f32 = 0;
+    for (out[0..400]) |sample| early = @max(early, @abs(sample));
+    try t.expect(early > 0.05);
+    try t.expect(late > 0.0);
+}
+
+test "an equaliser lifts the band it names and leaves the others" {
+    const gpa = t.allocator;
+    const rate: u32 = 48_000;
+    const frames: usize = 4800;
+    const source = try gpa.alloc(f32, frames);
+    defer gpa.free(source);
+    for (0..frames) |frame| {
+        source[frame] = @floatCast(0.2 * @sin(2.0 * std.math.pi * 120.0 * @as(f64, @floatFromInt(frame)) / @as(f64, @floatFromInt(rate))));
+    }
+
+    const clips = [_]Clip{.{ .samples = source, .channels = 1, .start_frame = 0, .frames = frames }};
+    const flat_tracks = [_]Track{.{ .clips = &clips }};
+    const flat = try render(gpa, .{ .tracks = &flat_tracks, .channels = 1, .rate = rate });
+    defer gpa.free(flat);
+
+    const lifted_tracks = [_]Track{.{ .clips = &clips, .equaliser = .{ .low = .{ .hz = 120, .gain_db = 12 } } }};
+    const lifted = try render(gpa, .{ .tracks = &lifted_tracks, .channels = 1, .rate = rate });
+    defer gpa.free(lifted);
+
+    var flat_peak: f32 = 0;
+    var lifted_peak: f32 = 0;
+    for (flat[2000..4000]) |sample| flat_peak = @max(flat_peak, @abs(sample));
+    for (lifted[2000..4000]) |sample| lifted_peak = @max(lifted_peak, @abs(sample));
+    try t.expect(lifted_peak > flat_peak * 1.5);
+}
+
+test "a compressor holds a loud passage down and leaves a quiet one" {
+    const gpa = t.allocator;
+    const rate: u32 = 48_000;
+    const frames: usize = 9600;
+    const source = try gpa.alloc(f32, frames);
+    defer gpa.free(source);
+    for (0..frames) |frame| {
+        const amplitude: f32 = if (frame < frames / 2) 0.05 else 0.9;
+        source[frame] = amplitude * @as(f32, @floatCast(@sin(2.0 * std.math.pi * 220.0 * @as(f64, @floatFromInt(frame)) / @as(f64, @floatFromInt(rate)))));
+    }
+
+    const clips = [_]Clip{.{ .samples = source, .channels = 1, .start_frame = 0, .frames = frames }};
+    const tracks = [_]Track{.{ .clips = &clips, .dynamics = .{ .threshold_db = -12, .ratio = 6, .attack_ms = 5, .release_ms = 80 } }};
+    const out = try render(gpa, .{ .tracks = &tracks, .channels = 1, .rate = rate });
+    defer gpa.free(out);
+
+    var quiet: f32 = 0;
+    var loud: f32 = 0;
+    for (out[1000..4000]) |sample| quiet = @max(quiet, @abs(sample));
+    for (out[7000..9500]) |sample| loud = @max(loud, @abs(sample));
+    try t.expectApproxEqAbs(@as(f32, 0.05), quiet, 0.01);
+    try t.expect(loud < 0.5);
 }

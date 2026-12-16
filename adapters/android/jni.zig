@@ -1661,6 +1661,20 @@ export fn Java_com_gosslens_Gosslens_nativeProjectClipAt(env: *JniEnv, cls: jobj
     return @backingInt(abi.goss_project_clip_at(e, @intCast(@max(project, 0)), @intCast(@max(track, 0)), @intCast(@max(index, 0)), out));
 }
 
+export fn Java_com_gosslens_Gosslens_nativeAudioKeepPart(env: *JniEnv, cls: jobject, part: i32, strength: f32, channels: i32, samples: jobject, frames: i32, out: jobject) i32 {
+    _ = cls;
+    const src = getDirectBufferAddress(env, samples) orelse return @backingInt(abi.Status.invalid_argument);
+    const dst = getDirectBufferAddress(env, out) orelse return @backingInt(abi.Status.invalid_argument);
+    return @backingInt(abi.goss_audio_keep_part(
+        @intCast(@max(part, 0)),
+        strength,
+        @intCast(@max(channels, 0)),
+        @ptrCast(@alignCast(src)),
+        @intCast(@max(frames, 0)),
+        @ptrCast(@alignCast(dst)),
+    ));
+}
+
 export fn Java_com_gosslens_Gosslens_nativeAudioBedOpen(env: *JniEnv, cls: jobject, engine: i64, autocut: i32, sample_rate: i32, channels: i32) i32 {
     _ = env;
     _ = cls;

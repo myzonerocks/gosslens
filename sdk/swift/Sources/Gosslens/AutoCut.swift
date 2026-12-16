@@ -270,6 +270,19 @@ public extension GossEngine {
         return clip
     }
 
+    /// One part of a sound kept: harmonic holds a pitch, percussive does not.
+    public static func audioKeepPart(part: UInt32, strength: Float, channels: UInt32, samples: [Float]) -> [Float]? {
+        guard channels > 0, samples.count % Int(channels) == 0, !samples.isEmpty else { return nil }
+        let frames = UInt32(samples.count / Int(channels))
+        var out = [Float](repeating: 0, count: samples.count)
+        let status = samples.withUnsafeBufferPointer { input in
+            out.withUnsafeMutableBufferPointer { o in
+                goss_audio_keep_part(part, strength, channels, input.baseAddress, frames, o.baseAddress)
+            }
+        }
+        return status == GOSS_OK ? out : nil
+    }
+
     /// A reel's audio being assembled at a rate and a channel count.
     func openAudioBed(_ autocut: UInt32, sampleRate: UInt32, channels: UInt32) throws -> UInt32 {
         var bed: UInt32 = 0

@@ -1293,6 +1293,15 @@ object Gosslens {
         clip: ByteBuffer,
     ): Int
 
+    internal external fun nativeAudioKeepPart(
+        part: Int,
+        strength: Float,
+        channels: Int,
+        samples: ByteBuffer,
+        frames: Int,
+        out: ByteBuffer,
+    ): Int
+
     internal external fun nativeAudioBedOpen(
         engine: Long,
         autocut: Int,
@@ -3905,6 +3914,24 @@ class GossEngine private constructor(
         val raw = ByteBuffer.allocateDirect(Gosslens.PROJECT_CLIP_BYTES).order(ByteOrder.nativeOrder())
         if (Gosslens.nativeProjectClipAt(handle, project, track, index, raw) != 0) return null
         return GossEditLayout.projectClip(raw)
+    }
+
+    /** One part of a sound kept: harmonic holds a pitch, percussive does
+     * not. */
+    fun audioKeepPart(
+        part: Int,
+        strength: Float,
+        channels: Int,
+        samples: FloatArray,
+    ): FloatArray? {
+        if (channels <= 0 || samples.isEmpty() || samples.size % channels != 0) return null
+        val input = ByteBuffer.allocateDirect(samples.size * 4).order(ByteOrder.nativeOrder())
+        val out = ByteBuffer.allocateDirect(samples.size * 4).order(ByteOrder.nativeOrder())
+        input.asFloatBuffer().put(samples)
+        if (Gosslens.nativeAudioKeepPart(part, strength, channels, input, samples.size / channels, out) != 0) return null
+        val held = FloatArray(samples.size)
+        out.asFloatBuffer().get(held)
+        return held
     }
 
     /** A reel's audio being assembled at a rate and a channel count. */

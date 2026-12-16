@@ -1733,6 +1733,18 @@ goss_status goss_project_clip_at(goss_engine *engine, uint32_t project, uint32_t
 /* The item number that means the chosen music rather than a piece of media. */
 #define GOSS_AUTOCUT_MUSIC_ITEM 0xFFFFFFFFu
 
+/* GOSS_AUDIO_PART_* : which part of a sound to keep. Harmonic is what holds a
+ * pitch, percussive what does not. */
+enum {
+    GOSS_AUDIO_PART_OFF = 0,
+    GOSS_AUDIO_PART_HARMONIC = 1,
+    GOSS_AUDIO_PART_PERCUSSIVE = 2
+};
+
+/* Any-thread. Keeps one part of a sound at a strength, interleaved in and out.
+ * A caller filters audio with this before placing it in a bed. */
+goss_status goss_audio_keep_part(uint32_t part, float strength, uint32_t channels, const float *samples, uint32_t frames, float *out_samples);
+
 /* Any-thread. Opens an audio bed for a reel at a rate and a channel count. The
  * bed holds what is fed to it until it is mixed or closed. */
 goss_status goss_engine_autocut_audio_open(goss_engine *engine, uint32_t autocut, uint32_t sample_rate, uint32_t channels, uint32_t *out_bed);

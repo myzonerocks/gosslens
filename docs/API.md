@@ -590,6 +590,7 @@ switches between them with no further measurement. The template format is
 | `goss_project_clip_at` | `projectClipAt(project, track, index)`, one clip, gap or transition of a track | all SDKs |
 | `goss_engine_autocut_audio_open` / `goss_engine_autocut_audio_close` | `openAudioBed(handle, sampleRate, channels)` / `closeAudioBed(bed)`, a reel's audio being assembled | all SDKs |
 | `goss_engine_autocut_audio_add` | `audioBedAdd(bed, item, samples, frames)`, one item's audio, or the chosen track with `GOSS_AUTOCUT_MUSIC_ITEM` | all SDKs |
+| `goss_audio_keep_part` | `audioKeepPart(part, strength, channels, samples, frames)`, one part of a sound kept: harmonic holds a pitch, percussive does not | all SDKs |
 | `goss_engine_autocut_audio_mix` | `audioBedMix(bed)`, every cut's audio placed where the plan puts it and at the gain it gave, the music ducked under it, with the programme loudness of the result | all SDKs |
 | `goss_muxer_open` / `goss_muxer_close` | `openMuxer()` / `closeMuxer(handle)`, a file being written; closing without finishing cancels an export and leaves no partial file | all SDKs |
 | `goss_muxer_add_track` | `muxerAddTrack(handle, kind, timescale, codec, configKind, config, width, height, channels, sampleRate)`, declares a track and the decoder configuration its samples need | all SDKs |
