@@ -604,6 +604,76 @@ fn proveImportedTransitionDraws(gpa: std.mem.Allocator, engine: *abi.Engine) !bo
     return true;
 }
 
+/// A material document drawn end to end: the importer turns it into the JSON a
+/// lens carries, the packaged lens carries the shader compiled from it, and
+/// the frame it draws is the frame the document describes.
+fn proveImportedMaterialDraws(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const session = try abi.createSession(engine, .{ .frame_budget_us = 0, .reserved = 0 });
+    defer abi.destroySession(session);
+    defer settle(engine);
+
+    const package = ".lens-packages/material-imported";
+    if (abi.goss_session_activate_lens_from_directory(session, package, package.len) != .ok) {
+        std.debug.print("conformance: FAIL the imported material's lens would not activate; run zig build lens-package-reference\n", .{});
+        return false;
+    }
+
+    // A flat grey frame, so what the material did to it is arithmetic a reader
+    // can check rather than a picture somebody has to trust.
+    const side: u32 = 64;
+    const pixels = @as(usize, side) * side * 4;
+    const frame = try gpa.alloc(u8, pixels);
+    defer gpa.free(frame);
+    for (0..@as(usize, side) * side) |pixel| {
+        @memcpy(frame[pixel * 4 ..][0..4], &[_]u8{ 160, 160, 160, 255 });
+    }
+
+    const desc: abi.FrameDesc = .{ .width = side, .height = side, .pixel_format = 4, .color_standard = 0, .color_range = 1, .flags = 0, .timestamp_us = 33_333 };
+    for (0..4) |i| {
+        var held = desc;
+        held.timestamp_us = @intCast((i + 1) * 33_333);
+        if (abi.goss_session_submit_frame_rgba_copy(session, &held, frame.ptr, side * 4) != .ok) return error.SubmitFailed;
+        _ = abi.goss_engine_render_frame(engine, session);
+        c.glfwPollEvents();
+    }
+
+    const shot = try gpa.alloc(u8, @as(usize, 400) * 300 * 4);
+    defer gpa.free(shot);
+    var shot_width: u32 = 0;
+    var shot_height: u32 = 0;
+    if (abi.goss_engine_capture_frame(engine, session, shot.ptr, shot.len, &shot_width, &shot_height) != .ok) {
+        std.debug.print("conformance: FAIL the imported material drew nothing to capture\n", .{});
+        return false;
+    }
+
+    // The document multiplies the frame by a warm tint, so the red channel
+    // rises above the grey it came from and the blue falls below it. A pass
+    // that drew the frame through unchanged cannot pass this.
+    var red: u64 = 0;
+    var green: u64 = 0;
+    var blue: u64 = 0;
+    var counted: u64 = 0;
+    var at: usize = 0;
+    while (at + 4 <= shot.len) : (at += 4) {
+        if (shot[at + 3] == 0) continue;
+        red += shot[at];
+        green += shot[at + 1];
+        blue += shot[at + 2];
+        counted += 1;
+    }
+    if (counted == 0) return false;
+    const mean_red = @as(f64, @floatFromInt(red)) / @as(f64, @floatFromInt(counted));
+    const mean_green = @as(f64, @floatFromInt(green)) / @as(f64, @floatFromInt(counted));
+    const mean_blue = @as(f64, @floatFromInt(blue)) / @as(f64, @floatFromInt(counted));
+    if (!(mean_red > mean_green and mean_green > mean_blue)) {
+        std.debug.print("conformance: FAIL the imported material drew {d:.1}, {d:.1}, {d:.1}, which is not the tint the document states\n", .{ mean_red, mean_green, mean_blue });
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF a material document draws end to end: imported to the JSON a lens carries, compiled into the packaged lens's own shader, and drawn as {d:.1}, {d:.1}, {d:.1} from a flat grey frame, which is the warm tint the document states\n", .{ mean_red, mean_green, mean_blue });
+    return true;
+}
+
 /// Subsampled colour and a frame's own arrangement, through the real ABI: a
 /// chroma plane written at half resolution and read back lands where the
 /// standard says it should, and every one of the eight arrangements a camera
@@ -28871,6 +28941,7 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveEveryImportedTransitionIsItself(gpa, engine)) conformance_failures += 1;
             if (!try proveSchedulerDrivesDecoders(gpa, engine)) conformance_failures += 1;
             if (!try proveChromaAndOrientation(gpa)) conformance_failures += 1;
+            if (!try proveImportedMaterialDraws(gpa, engine)) conformance_failures += 1;
             if (!try proveAutoCutBuildsAReel(gpa, engine)) conformance_failures += 1;
             if (!try proveAutoCutHearsAClip(gpa, engine)) conformance_failures += 1;
         } else if (std.mem.eql(u8, only, "safety")) {
@@ -29228,6 +29299,7 @@ pub fn main(init_args: std.process.Init) !u8 {
     if (!try proveEveryImportedTransitionIsItself(gpa, engine)) conformance_failures += 1;
     if (!try proveSchedulerDrivesDecoders(gpa, engine)) conformance_failures += 1;
     if (!try proveChromaAndOrientation(gpa)) conformance_failures += 1;
+    if (!try proveImportedMaterialDraws(gpa, engine)) conformance_failures += 1;
     if (!try proveAutoCutBuildsAReel(gpa, engine)) conformance_failures += 1;
     if (!try proveAutoCutHearsAClip(gpa, engine)) conformance_failures += 1;
     if (!try proveAgeAssurance(gpa, engine)) conformance_failures += 1;

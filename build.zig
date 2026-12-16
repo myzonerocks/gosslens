@@ -485,6 +485,7 @@ pub fn build(b: *std.Build) void {
     abi_module.addImport("music", musicModule(b, target, optimize));
     abi_module.addImport("barcode", barcodeModule(b, target, optimize));
     abi_module.addImport("medialib", medialibModule(b, target, optimize));
+    abi_module.addImport("archive", b.createModule(.{ .root_source_file = b.path("core/tracking/bundle.zig"), .target = target, .optimize = optimize }));
     abi_module.addImport("edit", editModule(b, target, optimize, fft_abi_module));
     abi_module.addImport("qr", qrModule(b, target, optimize));
     abi_module.addImport("flash", flashModule(b, target, optimize));
@@ -1278,6 +1279,7 @@ pub fn build(b: *std.Build) void {
         abi_tracking_module.addImport("music", musicModule(b, target, optimize));
         abi_tracking_module.addImport("barcode", barcodeModule(b, target, optimize));
         abi_tracking_module.addImport("medialib", medialibModule(b, target, optimize));
+        abi_tracking_module.addImport("archive", b.createModule(.{ .root_source_file = b.path("core/tracking/bundle.zig"), .target = target, .optimize = optimize }));
         abi_tracking_module.addImport("edit", editModule(b, target, optimize, fft_abi_tracking_module));
         abi_tracking_module.addImport("qr", qrModule(b, target, optimize));
         abi_tracking_module.addImport("flash", flashModule(b, target, optimize));
@@ -1701,6 +1703,7 @@ pub fn build(b: *std.Build) void {
         abi_wasm.addImport("music", musicModule(b, wasm_target, .small));
         abi_wasm.addImport("barcode", barcodeModule(b, wasm_target, .small));
         abi_wasm.addImport("medialib", medialibModule(b, wasm_target, .small));
+        abi_wasm.addImport("archive", b.createModule(.{ .root_source_file = b.path("core/tracking/bundle.zig"), .target = wasm_target, .optimize = .small }));
         abi_wasm.addImport("edit", editModule(b, wasm_target, .small, fft_abi_wasm));
         abi_wasm.addImport("qr", qrModule(b, wasm_target, .small));
         abi_wasm.addImport("flash", flashModule(b, wasm_target, .small));
@@ -1943,6 +1946,7 @@ pub fn build(b: *std.Build) void {
         abi_conformance_module.addImport("music", musicModule(b, target, optimize));
         abi_conformance_module.addImport("barcode", conformance_barcode_module);
         abi_conformance_module.addImport("medialib", conformance_medialib_module);
+        abi_conformance_module.addImport("archive", b.createModule(.{ .root_source_file = b.path("core/tracking/bundle.zig"), .target = target, .optimize = optimize }));
         abi_conformance_module.addImport("edit", editModule(b, target, optimize, fft_abi_conformance_module));
         abi_conformance_module.addImport("qr", conformance_qr_module);
         abi_conformance_module.addImport("flash", flashModule(b, target, optimize));
@@ -2466,6 +2470,7 @@ fn addAndroidSlice(b: *std.Build, abi_target: AndroidAbi, sysroot: []const u8, o
     abi_android.addImport("music", musicModule(b, android_target, optimize));
     abi_android.addImport("barcode", barcodeModule(b, android_target, optimize));
     abi_android.addImport("medialib", medialibModule(b, android_target, optimize));
+    abi_android.addImport("archive", b.createModule(.{ .root_source_file = b.path("core/tracking/bundle.zig"), .target = android_target, .optimize = optimize }));
     abi_android.addImport("edit", editModule(b, android_target, optimize, fft_abi_android));
     abi_android.addImport("text", textModule(b, android_target, optimize));
     abi_android.addImport("memory", memoryModule(b, android_target, optimize));
@@ -5598,6 +5603,7 @@ fn addIosStepImpl(b: *std.Build, optimize: std.builtin.OptimizeMode, shaderc_exe
     abi_ios.addImport("music", musicModule(b, ios_target, optimize));
     abi_ios.addImport("barcode", barcodeModule(b, ios_target, optimize));
     abi_ios.addImport("medialib", medialibModule(b, ios_target, optimize));
+    abi_ios.addImport("archive", b.createModule(.{ .root_source_file = b.path("core/tracking/bundle.zig"), .target = ios_target, .optimize = optimize }));
     abi_ios.addImport("edit", editModule(b, ios_target, optimize, fft_abi_ios));
     abi_ios.addImport("qr", qrModule(b, ios_target, optimize));
     abi_ios.addImport("flash", flashModule(b, ios_target, optimize));
@@ -6258,6 +6264,7 @@ fn addWasmEmscriptenStep(b: *std.Build, step: *std.Build.Step, shaderc_exe: ?*st
     abi_em.addImport("music", musicModule(b, em_target, .small));
     abi_em.addImport("barcode", barcodeModule(b, em_target, .small));
     abi_em.addImport("medialib", medialibModule(b, em_target, .small));
+    abi_em.addImport("archive", b.createModule(.{ .root_source_file = b.path("core/tracking/bundle.zig"), .target = em_target, .optimize = .small }));
     abi_em.addImport("edit", editModule(b, em_target, .small, fft_abi_em));
     abi_em.addImport("qr", qrModule(b, em_target, .small));
     abi_em.addImport("flash", flashModule(b, em_target, .small));

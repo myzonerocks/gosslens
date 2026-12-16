@@ -20,16 +20,41 @@ pub const Command = struct {
 };
 
 /// One shape of a drawing: its path, and the paint the element asked for.
+/// One stop of a gradient: where it sits along the gradient's own axis, and
+/// the colour and opacity it holds there.
+pub const Stop = struct {
+    offset: f32 = 0,
+    color: [4]f32 = .{ 0, 0, 0, 1 },
+};
+
+/// A gradient a drawing paints with, by the name it is referenced under. A
+/// linear one runs between two points, a radial one out from a centre, both in
+/// the same unit square the shapes land in.
+pub const Gradient = struct {
+    id: []const u8,
+    kind: enum { linear, radial },
+    /// A linear gradient's two ends, or a radial one's centre in the first
+    /// pair with its radius in the first element of the second.
+    from: [2]f32 = .{ 0, 0 },
+    to: [2]f32 = .{ 1, 0 },
+    stops: []const Stop = &.{},
+};
+
 pub const Shape = struct {
     commands: []const Command,
     fill: [4]f32 = .{ 0, 0, 0, 1 },
     stroke: [4]f32 = .{ 0, 0, 0, 0 },
     stroke_width: f32 = 0,
     even_odd: bool = false,
+    /// The gradient this shape is painted with, by index into the read's own
+    /// list, where its fill named one.
+    fill_gradient: ?u32 = null,
 };
 
 pub const Read = struct {
     shapes: []const Shape,
+    /// The gradients the drawing declared, which a shape's fill may name.
+    gradients: []const Gradient = &.{},
     /// What the drawing held that this reader does not carry, by element or
     /// attribute name.
     diagnostics: []const []const u8,
@@ -135,12 +160,76 @@ fn color(text: []const u8) ?[4]f32 {
     return out;
 }
 
+/// A 2D affine transform in the order SVG writes it: a b c d e f, mapping
+/// (x, y) to (a x + c y + e, b x + d y + f).
+pub const Affine = [6]f32;
+
+pub const identity: Affine = .{ 1, 0, 0, 1, 0, 0 };
+
+fn compose(outer: Affine, inner: Affine) Affine {
+    return .{
+        outer[0] * inner[0] + outer[2] * inner[1],
+        outer[1] * inner[0] + outer[3] * inner[1],
+        outer[0] * inner[2] + outer[2] * inner[3],
+        outer[1] * inner[2] + outer[3] * inner[3],
+        outer[0] * inner[4] + outer[2] * inner[5] + outer[4],
+        outer[1] * inner[4] + outer[3] * inner[5] + outer[5],
+    };
+}
+
+/// A drawing's own transform attribute, as the list of operations it is: each
+/// one applied in the order written, which is how SVG composes them.
+pub fn readTransform(text: []const u8) Affine {
+    var held: Affine = identity;
+    var at: usize = 0;
+    while (at < text.len) {
+        const open = std.mem.indexOfScalarPos(u8, text, at, '(') orelse break;
+        const close = std.mem.indexOfScalarPos(u8, text, open, ')') orelse break;
+        const name = std.mem.trim(u8, text[at..open], " \t\r\n,");
+        var cursor: Cursor = .{ .text = text[open + 1 .. close] };
+        var numbers: [6]f32 = @splat(0);
+        var count: usize = 0;
+        while (count < numbers.len) : (count += 1) {
+            numbers[count] = cursor.number() orelse break;
+        }
+        at = close + 1;
+
+        const operation: ?Affine = if (std.mem.eql(u8, name, "translate"))
+            .{ 1, 0, 0, 1, numbers[0], if (count > 1) numbers[1] else 0 }
+        else if (std.mem.eql(u8, name, "scale"))
+            .{ numbers[0], 0, 0, if (count > 1) numbers[1] else numbers[0], 0, 0 }
+        else if (std.mem.eql(u8, name, "rotate")) blk: {
+            const radians = numbers[0] * std.math.pi / 180.0;
+            const turn: Affine = .{ @cos(radians), @sin(radians), -@sin(radians), @cos(radians), 0, 0 };
+            if (count < 3) break :blk turn;
+            // A rotation about a point is the point, the turn, and back.
+            const to_point: Affine = .{ 1, 0, 0, 1, numbers[1], numbers[2] };
+            const from_point: Affine = .{ 1, 0, 0, 1, -numbers[1], -numbers[2] };
+            break :blk compose(compose(to_point, turn), from_point);
+        } else if (std.mem.eql(u8, name, "matrix"))
+            .{ numbers[0], numbers[1], numbers[2], numbers[3], numbers[4], numbers[5] }
+        else if (std.mem.eql(u8, name, "skewX")) blk: {
+            break :blk .{ 1, 0, @tan(numbers[0] * std.math.pi / 180.0), 1, 0, 0 };
+        } else if (std.mem.eql(u8, name, "skewY")) blk: {
+            break :blk .{ 1, @tan(numbers[0] * std.math.pi / 180.0), 0, 1, 0, 0 };
+        } else null;
+
+        if (operation) |held_operation| held = compose(held, held_operation);
+    }
+    return held;
+}
+
 const Space = struct {
     origin: [2]f32,
     scale: [2]f32,
+    /// The element's own transform, applied in the drawing's coordinates
+    /// before the view box maps them into the unit square.
+    transform: Affine = identity,
 
     fn map(self: Space, x: f32, y: f32) [2]f32 {
-        return .{ (x - self.origin[0]) * self.scale[0], (y - self.origin[1]) * self.scale[1] };
+        const tx = self.transform[0] * x + self.transform[2] * y + self.transform[4];
+        const ty = self.transform[1] * x + self.transform[3] * y + self.transform[5];
+        return .{ (tx - self.origin[0]) * self.scale[0], (ty - self.origin[1]) * self.scale[1] };
     }
 };
 
@@ -313,8 +402,11 @@ fn pointsCommands(arena: std.mem.Allocator, space: Space, points: []const u8, cl
 fn paintOf(element: []const u8, name: []const u8, fallback: [4]f32, arena: std.mem.Allocator, diagnostics: *std.ArrayList([]const u8)) Error![4]f32 {
     const text = attribute(element, name) orelse return fallback;
     if (color(text)) |held| return held;
-    // A gradient or a pattern is a reference this reader does not resolve.
-    try diagnostics.append(arena, try std.fmt.allocPrint(arena, "{s} {s}", .{ name, text }));
+    // A gradient reference is resolved against the gradients the drawing
+    // declared; anything else named this way is a paint nothing here reads.
+    if (referenceOf(text) == null) {
+        try diagnostics.append(arena, try std.fmt.allocPrint(arena, "{s} {s}", .{ name, text }));
+    }
     return fallback;
 }
 
@@ -343,6 +435,10 @@ pub fn read(arena: std.mem.Allocator, source: []const u8) Error!Read {
         .scale = .{ 1.0 / view_box[2], 1.0 / view_box[3] },
     };
 
+    // The gradients first, so a shape naming one resolves it however the
+    // drawing ordered its own elements.
+    const gradients = try readGradients(arena, source, space);
+
     var at: usize = 0;
     while (std.mem.indexOfScalarPos(u8, source, at, '<')) |open| {
         const close = std.mem.indexOfScalarPos(u8, source, open, '>') orelse break;
@@ -354,13 +450,19 @@ pub fn read(arena: std.mem.Allocator, source: []const u8) Error!Read {
         while (name_end < element.len and !std.ascii.isWhitespace(element[name_end])) name_end += 1;
         const tag = element[1..name_end];
 
+        // An element's own transform acts in the drawing's coordinates, so it
+        // rides the space the geometry is read through rather than being
+        // reported as something the reader dropped.
+        var drawn_space = space;
+        if (attribute(element, "transform")) |text| drawn_space.transform = readTransform(text);
+
         const commands: ?[]const Command = if (std.mem.eql(u8, tag, "path")) blk: {
             const d = attribute(element, "d") orelse break :blk null;
-            break :blk try readPath(arena, d, space, &diagnostics);
+            break :blk try readPath(arena, d, drawn_space, &diagnostics);
         } else if (std.mem.eql(u8, tag, "rect")) blk: {
             break :blk try rectangleCommands(
                 arena,
-                space,
+                drawn_space,
                 attributeFloat(element, "x", 0),
                 attributeFloat(element, "y", 0),
                 attributeFloat(element, "width", 0),
@@ -368,11 +470,11 @@ pub fn read(arena: std.mem.Allocator, source: []const u8) Error!Read {
             );
         } else if (std.mem.eql(u8, tag, "circle")) blk: {
             const r = attributeFloat(element, "r", 0);
-            break :blk try ellipseCommands(arena, space, attributeFloat(element, "cx", 0), attributeFloat(element, "cy", 0), r, r);
+            break :blk try ellipseCommands(arena, drawn_space, attributeFloat(element, "cx", 0), attributeFloat(element, "cy", 0), r, r);
         } else if (std.mem.eql(u8, tag, "ellipse")) blk: {
             break :blk try ellipseCommands(
                 arena,
-                space,
+                drawn_space,
                 attributeFloat(element, "cx", 0),
                 attributeFloat(element, "cy", 0),
                 attributeFloat(element, "rx", 0),
@@ -387,10 +489,10 @@ pub fn read(arena: std.mem.Allocator, source: []const u8) Error!Read {
             break :blk try out.toOwnedSlice(arena);
         } else if (std.mem.eql(u8, tag, "polygon") or std.mem.eql(u8, tag, "polyline")) blk: {
             const points = attribute(element, "points") orelse break :blk null;
-            break :blk try pointsCommands(arena, space, points, std.mem.eql(u8, tag, "polygon"));
+            break :blk try pointsCommands(arena, drawn_space, points, std.mem.eql(u8, tag, "polygon"));
         } else blk: {
             // Anything with its own drawing semantics this does not read.
-            for ([_][]const u8{ "text", "image", "use", "clipPath", "mask", "filter", "linearGradient", "radialGradient" }) |held| {
+            for ([_][]const u8{ "text", "image", "use", "clipPath", "mask", "filter", "pattern" }) |held| {
                 if (std.mem.eql(u8, tag, held)) try diagnostics.append(arena, try arena.dupe(u8, held));
             }
             break :blk null;
@@ -398,22 +500,93 @@ pub fn read(arena: std.mem.Allocator, source: []const u8) Error!Read {
 
         if (commands) |held| {
             if (held.len == 0) continue;
-            if (attribute(element, "transform") != null) try diagnostics.append(arena, "transform");
+            // A fill naming a gradient resolves to the one declared under
+            // that name; a fill naming one nothing declared is reported.
+            var fill_gradient: ?u32 = null;
+            if (attribute(element, "fill")) |paint| {
+                if (referenceOf(paint)) |name| {
+                    for (gradients, 0..) |gradient, index| {
+                        if (std.mem.eql(u8, gradient.id, name)) fill_gradient = @intCast(index);
+                    }
+                    if (fill_gradient == null) {
+                        try diagnostics.append(arena, try std.fmt.allocPrint(arena, "a fill naming '{s}', which nothing declares", .{name}));
+                    }
+                }
+            }
             try shapes.append(arena, .{
                 .commands = held,
                 .fill = try paintOf(element, "fill", .{ 0, 0, 0, 1 }, arena, &diagnostics),
                 .stroke = try paintOf(element, "stroke", .{ 0, 0, 0, 0 }, arena, &diagnostics),
-                .stroke_width = attributeFloat(element, "stroke-width", 0) * space.scale[0],
+                .stroke_width = attributeFloat(element, "stroke-width", 0) * drawn_space.scale[0],
                 .even_odd = std.mem.eql(u8, attribute(element, "fill-rule") orelse "", "evenodd"),
+                .fill_gradient = fill_gradient,
             });
         }
     }
 
     return .{
         .shapes = try shapes.toOwnedSlice(arena),
+        .gradients = gradients,
         .diagnostics = try diagnostics.toOwnedSlice(arena),
         .view_box = view_box,
     };
+}
+
+/// The name inside a url(#name) paint, or null where the paint is a colour.
+fn referenceOf(paint: []const u8) ?[]const u8 {
+    const open = std.mem.indexOfScalar(u8, paint, '#') orelse return null;
+    if (!std.mem.startsWith(u8, std.mem.trimStart(u8, paint, " "), "url(")) return null;
+    const close = std.mem.indexOfScalarPos(u8, paint, open, ')') orelse return null;
+    return std.mem.trim(u8, paint[open + 1 .. close], " \"'");
+}
+
+/// Every gradient the drawing declares, with its stops. A gradient's own
+/// coordinates are mapped the way a shape's are, so the two agree.
+fn readGradients(arena: std.mem.Allocator, source: []const u8, space: Space) Error![]const Gradient {
+    var out: std.ArrayList(Gradient) = .empty;
+    var at: usize = 0;
+    while (std.mem.indexOfScalarPos(u8, source, at, '<')) |open| {
+        const close = std.mem.indexOfScalarPos(u8, source, open, '>') orelse break;
+        const element = source[open..close];
+        at = close + 1;
+        const linear = std.mem.startsWith(u8, element, "<linearGradient");
+        const radial = std.mem.startsWith(u8, element, "<radialGradient");
+        if (!linear and !radial) continue;
+
+        var gradient: Gradient = .{
+            .id = try arena.dupe(u8, attribute(element, "id") orelse ""),
+            .kind = if (linear) .linear else .radial,
+        };
+        if (linear) {
+            gradient.from = space.map(attributeFloat(element, "x1", 0), attributeFloat(element, "y1", 0));
+            gradient.to = space.map(attributeFloat(element, "x2", view_box_width(space)), attributeFloat(element, "y2", 0));
+        } else {
+            gradient.from = space.map(attributeFloat(element, "cx", 0), attributeFloat(element, "cy", 0));
+            gradient.to = .{ attributeFloat(element, "r", 0) * space.scale[0], 0 };
+        }
+
+        // The stops between this element and the matching close tag.
+        var stops: std.ArrayList(Stop) = .empty;
+        var stop_at = at;
+        while (std.mem.indexOfScalarPos(u8, source, stop_at, '<')) |stop_open| {
+            const stop_close = std.mem.indexOfScalarPos(u8, source, stop_open, '>') orelse break;
+            const stop_element = source[stop_open..stop_close];
+            stop_at = stop_close + 1;
+            if (std.mem.startsWith(u8, stop_element, "</linearGradient") or std.mem.startsWith(u8, stop_element, "</radialGradient")) break;
+            if (!std.mem.startsWith(u8, stop_element, "<stop")) continue;
+            var stop: Stop = .{ .offset = attributeFloat(stop_element, "offset", 0) };
+            if (attribute(stop_element, "stop-color")) |text| stop.color = color(text) orelse stop.color;
+            stop.color[3] = attributeFloat(stop_element, "stop-opacity", 1);
+            try stops.append(arena, stop);
+        }
+        gradient.stops = try stops.toOwnedSlice(arena);
+        try out.append(arena, gradient);
+    }
+    return out.toOwnedSlice(arena);
+}
+
+fn view_box_width(space: Space) f32 {
+    return if (space.scale[0] > 0) 1.0 / space.scale[0] else 1;
 }
 
 const t = std.testing;
@@ -489,16 +662,70 @@ test "what the reader does not carry is named, not dropped in silence" {
     var arena = std.heap.ArenaAllocator.init(t.allocator);
     defer arena.deinit();
     const read_back = try read(arena.allocator(),
-        \\<svg viewBox="0 0 10 10"><linearGradient id="g"/><rect width="10" height="10" fill="url(#g)" transform="rotate(45)"/><text x="1" y="1">hi</text></svg>
+        \\<svg viewBox="0 0 10 10"><rect width="10" height="10" fill="url(#missing)"/><text x="1" y="1">hi</text><pattern id="p"/></svg>
     );
     var named: usize = 0;
     for (read_back.diagnostics) |held| {
-        if (std.mem.eql(u8, held, "linearGradient")) named += 1;
         if (std.mem.eql(u8, held, "text")) named += 1;
-        if (std.mem.eql(u8, held, "transform")) named += 1;
-        if (std.mem.startsWith(u8, held, "fill url(")) named += 1;
+        if (std.mem.eql(u8, held, "pattern")) named += 1;
+        if (std.mem.indexOf(u8, held, "missing") != null) named += 1;
     }
-    try t.expectEqual(@as(usize, 4), named);
+    try t.expectEqual(@as(usize, 3), named);
+}
+
+test "a transform moves the geometry it is written on" {
+    var arena = std.heap.ArenaAllocator.init(t.allocator);
+    defer arena.deinit();
+    const read_back = try read(arena.allocator(),
+        \\<svg viewBox="0 0 100 100"><rect width="10" height="10" transform="translate(50 20) scale(2)"/></svg>
+    );
+    try t.expectEqual(@as(usize, 1), read_back.shapes.len);
+    const shape = read_back.shapes[0];
+    // The rectangle starts at the origin, is scaled to twice its size and
+    // moved, so its first point lands where the transform puts it.
+    try t.expectApproxEqAbs(@as(f32, 0.5), shape.commands[0].p[0], 0.0001);
+    try t.expectApproxEqAbs(@as(f32, 0.2), shape.commands[0].p[1], 0.0001);
+    try t.expectApproxEqAbs(@as(f32, 0.7), shape.commands[1].p[0], 0.0001);
+
+    // A rotation about a point turns the geometry around that point rather
+    // than around the drawing's origin.
+    const turned = try read(arena.allocator(),
+        \\<svg viewBox="0 0 100 100"><rect x="40" y="40" width="20" height="20" transform="rotate(90 50 50)"/></svg>
+    );
+    const box = turned.shapes[0];
+    try t.expectApproxEqAbs(@as(f32, 0.6), box.commands[0].p[0], 0.0001);
+    try t.expectApproxEqAbs(@as(f32, 0.4), box.commands[0].p[1], 0.0001);
+}
+
+test "a gradient is read with its stops, and a shape names the one it paints with" {
+    var arena = std.heap.ArenaAllocator.init(t.allocator);
+    defer arena.deinit();
+    const read_back = try read(arena.allocator(),
+        \\<svg viewBox="0 0 100 100">
+        \\<linearGradient id="sky" x1="0" y1="0" x2="100" y2="0">
+        \\<stop offset="0" stop-color="#ff0000"/>
+        \\<stop offset="1" stop-color="#0000ff" stop-opacity="0.5"/>
+        \\</linearGradient>
+        \\<radialGradient id="glow" cx="50" cy="50" r="25"/>
+        \\<rect width="100" height="100" fill="url(#sky)"/>
+        \\</svg>
+    );
+    try t.expectEqual(@as(usize, 2), read_back.gradients.len);
+    const sky = read_back.gradients[0];
+    try t.expectEqualStrings("sky", sky.id);
+    try t.expectEqual(@as(usize, 2), sky.stops.len);
+    try t.expectApproxEqAbs(@as(f32, 1), sky.stops[0].color[0], 0.0001);
+    try t.expectApproxEqAbs(@as(f32, 0.5), sky.stops[1].color[3], 0.0001);
+    try t.expectApproxEqAbs(@as(f32, 1), sky.to[0], 0.0001);
+
+    const glow = read_back.gradients[1];
+    try t.expectApproxEqAbs(@as(f32, 0.5), glow.from[0], 0.0001);
+    try t.expectApproxEqAbs(@as(f32, 0.25), glow.to[0], 0.0001);
+
+    // The shape says which gradient paints it rather than losing the
+    // reference, and nothing is reported as dropped.
+    try t.expectEqual(@as(?u32, 0), read_back.shapes[0].fill_gradient);
+    try t.expectEqual(@as(usize, 0), read_back.diagnostics.len);
 }
 
 test "a document that is not a drawing, or has no box, is refused" {

@@ -1646,6 +1646,28 @@ object Gosslens {
         timestampUs: Long,
     ): Int
 
+    internal external fun nativeLottieArchiveCount(
+        bytes: ByteBuffer,
+        len: Int,
+    ): Int
+
+    internal external fun nativeLottieArchiveAnimation(
+        engine: Long,
+        bytes: ByteBuffer,
+        len: Int,
+        index: Int,
+        out: ByteBuffer,
+        capacity: Int,
+    ): Int
+
+    internal external fun nativeMaterialXToGlf(
+        engine: Long,
+        document: ByteBuffer,
+        documentLen: Int,
+        out: ByteBuffer,
+        capacity: Int,
+    ): Int
+
     internal external fun nativeMaterialReadMaterialX(
         engine: Long,
         document: ByteBuffer,
@@ -9516,6 +9538,38 @@ class GossAutoCut internal constructor(
 
     /** How much of a material document this engine draws: nodes held, nodes
      * mapped onto a node this engine has, and nodes not. */
+    /** How many animations a dotLottie archive carries, and one of them as the
+     * document it is. */
+    fun lottieArchiveCount(bytes: ByteBuffer): Int = Gosslens.nativeLottieArchiveCount(bytes, bytes.capacity())
+
+    fun lottieArchiveAnimation(
+        bytes: ByteBuffer,
+        index: Int,
+    ): String? {
+        val out = ByteBuffer.allocateDirect(1 shl 20).order(ByteOrder.nativeOrder())
+        val written = Gosslens.nativeLottieArchiveAnimation(engine.handle, bytes, bytes.capacity(), index, out, out.capacity())
+        if (written <= 0) return null
+        val held = ByteArray(written)
+        out.rewind()
+        out.get(held)
+        return String(held, Charsets.UTF_8)
+    }
+
+    /** The imported material as the JSON a lens carries, so a document is
+     * packaged and drawn the way an authored material is. */
+    fun materialXToGlf(document: String): String? {
+        val bytes = document.toByteArray(Charsets.UTF_8)
+        val buffer = ByteBuffer.allocateDirect(maxOf(bytes.size, 1)).order(ByteOrder.nativeOrder())
+        buffer.put(bytes).rewind()
+        val out = ByteBuffer.allocateDirect(1 shl 16).order(ByteOrder.nativeOrder())
+        val written = Gosslens.nativeMaterialXToGlf(engine.handle, buffer, bytes.size, out, out.capacity())
+        if (written <= 0) return null
+        val held = ByteArray(written)
+        out.rewind()
+        out.get(held)
+        return String(held, Charsets.UTF_8)
+    }
+
     fun readMaterialX(document: String): IntArray? {
         val bytes = document.toByteArray(Charsets.UTF_8)
         val buffer = ByteBuffer.allocateDirect(maxOf(bytes.size, 1)).order(ByteOrder.nativeOrder())

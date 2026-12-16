@@ -2404,6 +2404,58 @@ export class GossAutoCut {
 
   /// How much of a material document this engine draws: nodes held, nodes
   /// mapped onto a node this engine has, and nodes not.
+  /// How many animations a dotLottie archive carries, and one of them as the
+  /// document it is.
+  lottieArchiveCount(bytes: Uint8Array): number | null {
+    const inPtr = this.mod.ccall("goss_alloc", "number", ["number"], [bytes.length || 4]) as number;
+    this.mod.HEAPU8.set(bytes, inPtr);
+    const outPtr = this.mod.ccall("goss_alloc", "number", ["number"], [4]) as number;
+    const status = this.mod.ccall("goss_lottie_archive_count", "number", ["number", "number", "number"], [inPtr, bytes.length, outPtr]);
+    const count = status === 0 ? new DataView(this.mod.HEAPU8.buffer, outPtr, 4).getUint32(0, true) : null;
+    this.mod.ccall("goss_free", null, ["number", "number"], [inPtr, bytes.length || 4]);
+    this.mod.ccall("goss_free", null, ["number", "number"], [outPtr, 4]);
+    return count;
+  }
+
+  lottieArchiveAnimation(bytes: Uint8Array, index: number): string | null {
+    const inPtr = this.mod.ccall("goss_alloc", "number", ["number"], [bytes.length || 4]) as number;
+    this.mod.HEAPU8.set(bytes, inPtr);
+    const lenPtr = this.mod.ccall("goss_alloc", "number", ["number"], [4]) as number;
+    let json: string | null = null;
+    if (this.mod.ccall("goss_lottie_archive_animation", "number", ["number", "number", "number", "number", "number", "number", "number"], [this.handle, inPtr, bytes.length, index, 0, 0, lenPtr]) === 0) {
+      const needed = new DataView(this.mod.HEAPU8.buffer, lenPtr, 4).getUint32(0, true);
+      const outPtr = this.mod.ccall("goss_alloc", "number", ["number"], [needed || 4]) as number;
+      if (this.mod.ccall("goss_lottie_archive_animation", "number", ["number", "number", "number", "number", "number", "number", "number"], [this.handle, inPtr, bytes.length, index, outPtr, needed, lenPtr]) === 0) {
+        json = new TextDecoder().decode(this.mod.HEAPU8.subarray(outPtr, outPtr + needed));
+      }
+      this.mod.ccall("goss_free", null, ["number", "number"], [outPtr, needed || 4]);
+    }
+    this.mod.ccall("goss_free", null, ["number", "number"], [inPtr, bytes.length || 4]);
+    this.mod.ccall("goss_free", null, ["number", "number"], [lenPtr, 4]);
+    return json;
+  }
+
+  /// The imported material as the JSON a lens carries, so a document is
+  /// packaged and drawn the way an authored material is.
+  materialXToGlf(document: string): string | null {
+    const bytes = new TextEncoder().encode(document);
+    const inPtr = this.mod.ccall("goss_alloc", "number", ["number"], [bytes.length || 4]) as number;
+    this.mod.HEAPU8.set(bytes, inPtr);
+    const lenPtr = this.mod.ccall("goss_alloc", "number", ["number"], [4]) as number;
+    let json: string | null = null;
+    if (this.mod.ccall("goss_material_materialx_to_glf", "number", ["number", "number", "number", "number", "number", "number"], [this.handle, inPtr, bytes.length, 0, 0, lenPtr]) === 0) {
+      const needed = new DataView(this.mod.HEAPU8.buffer, lenPtr, 4).getUint32(0, true);
+      const outPtr = this.mod.ccall("goss_alloc", "number", ["number"], [needed || 4]) as number;
+      if (this.mod.ccall("goss_material_materialx_to_glf", "number", ["number", "number", "number", "number", "number", "number"], [this.handle, inPtr, bytes.length, outPtr, needed, lenPtr]) === 0) {
+        json = new TextDecoder().decode(this.mod.HEAPU8.subarray(outPtr, outPtr + needed));
+      }
+      this.mod.ccall("goss_free", null, ["number", "number"], [outPtr, needed || 4]);
+    }
+    this.mod.ccall("goss_free", null, ["number", "number"], [inPtr, bytes.length || 4]);
+    this.mod.ccall("goss_free", null, ["number", "number"], [lenPtr, 4]);
+    return json;
+  }
+
   readMaterialX(document: string): { nodes: number; mapped: number; unmapped: number; imported: boolean } | null {
     const bytes = new TextEncoder().encode(document);
     const ptr = this.mod.ccall("goss_alloc", "number", ["number"], [bytes.length || 4]) as number;

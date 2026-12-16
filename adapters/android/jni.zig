@@ -2207,6 +2207,34 @@ export fn Java_com_gosslens_Gosslens_nativeRecordingSubmitRgba(env: *JniEnv, cls
     return @backingInt(abi.goss_engine_recording_submit_rgba(e, bytes, @intCast(@max(stride, 0)), timestamp_us));
 }
 
+export fn Java_com_gosslens_Gosslens_nativeLottieArchiveCount(env: *JniEnv, cls: jobject, bytes: jobject, len: i32) i32 {
+    _ = cls;
+    const src = getDirectBufferAddress(env, bytes) orelse return -1;
+    var count: u32 = 0;
+    if (abi.goss_lottie_archive_count(src, @intCast(@max(len, 0)), &count) != .ok) return -1;
+    return @intCast(@min(count, std.math.maxInt(i32)));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeLottieArchiveAnimation(env: *JniEnv, cls: jobject, engine: i64, bytes: jobject, len: i32, index: i32, out: jobject, capacity: i32) i32 {
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return -1;
+    const src = getDirectBufferAddress(env, bytes) orelse return -1;
+    const dst = getDirectBufferAddress(env, out) orelse return -1;
+    var needed: usize = 0;
+    if (abi.goss_lottie_archive_animation(e, src, @intCast(@max(len, 0)), @intCast(@max(index, 0)), dst, @intCast(@max(capacity, 0)), &needed) != .ok) return -1;
+    return @intCast(@min(needed, std.math.maxInt(i32)));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeMaterialXToGlf(env: *JniEnv, cls: jobject, engine: i64, document: jobject, document_len: i32, out: jobject, capacity: i32) i32 {
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return -1;
+    const src = getDirectBufferAddress(env, document) orelse return -1;
+    const dst = getDirectBufferAddress(env, out) orelse return -1;
+    var needed: usize = 0;
+    if (abi.goss_material_materialx_to_glf(e, src, @intCast(@max(document_len, 0)), dst, @intCast(@max(capacity, 0)), &needed) != .ok) return -1;
+    return @intCast(@min(needed, std.math.maxInt(i32)));
+}
+
 export fn Java_com_gosslens_Gosslens_nativeMaterialReadMaterialX(env: *JniEnv, cls: jobject, engine: i64, document: jobject, document_len: i32, out: jobject) i32 {
     _ = cls;
     const e = engineFromHandle(engine) orelse return @backingInt(abi.Status.invalid_argument);

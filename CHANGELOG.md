@@ -5,6 +5,22 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- A material document is drawn end to end: it becomes the JSON a lens carries, the packaged lens
+  carries the shader compiled from it, and a reference lens built from `lenses/materials` draws the
+  tint its document states.
+
+- A shape layer's own contents are read: paths with the tangents either side of each vertex,
+  rectangles and ellipses with their size, fills and strokes with their colour, and groups nested
+  under their own transform. A shape type outside the set is named rather than drawn as something
+  else.
+
+- A dotLottie archive hands over the animations it carries, so the reader that reads a bare
+  document reads an archived one too.
+
+- A drawing's own transforms are applied rather than reported as dropped: translate, scale, rotate
+  about a point, matrix and the skews. Its gradients are read with their stops, and a shape says
+  which gradient paints it.
+
 - Three categories are calibrated rather than one: the engine's own classifier was run over a
   held-back corpus through the engine's own runtime, and alcohol, weapons and fire each reach a
   point where at least nine of ten positives are found while fewer than one negative in twenty is

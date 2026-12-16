@@ -71,6 +71,7 @@ const audio_playback = @import("audio_playback");
 const particles = @import("particles");
 const sph = @import("sph");
 const video = @import("media_video");
+const archive = @import("archive");
 const hand = @import("hand");
 const pose = @import("pose");
 const pet = @import("pet");
@@ -856,6 +857,9 @@ pub const abi_functions = [_][]const u8{
     "goss_status goss_edit_transition_register(const uint8_t *name, size_t name_len, const uint8_t *otio_type, size_t otio_type_len, uint32_t overlaps, uint32_t behaviour, float angle, float reach, const float *color_rgb, uint32_t *out_id)",
     "goss_status goss_timing_progress(const goss_timing *timing, int64_t local_us, float *out_progress, uint32_t *out_iteration, uint32_t *out_applies)",
     "goss_status goss_material_read_materialx(goss_engine *engine, const uint8_t *document, size_t document_len, uint32_t *out_nodes, uint32_t *out_mapped, uint32_t *out_unmapped, uint32_t *out_imported)",
+    "goss_status goss_material_materialx_to_glf(goss_engine *engine, const uint8_t *document, size_t document_len, uint8_t *out, size_t capacity, size_t *out_len)",
+    "goss_status goss_lottie_archive_count(const uint8_t *bytes, size_t len, uint32_t *out_count)",
+    "goss_status goss_lottie_archive_animation(goss_engine *engine, const uint8_t *bytes, size_t len, uint32_t index, uint8_t *out, size_t capacity, size_t *out_len)",
     "goss_status goss_engine_autocut_frame_at(goss_engine *engine, uint32_t autocut, int64_t time_value, int64_t time_rate, goss_autocut_frame *out_frame)",
     "goss_status goss_engine_autocut_checkpoint(goss_engine *engine, uint32_t autocut, int64_t time_value, int64_t time_rate, int64_t warmup_us, int64_t frame_us, int64_t *out_start_us, uint32_t *out_warmup_frames)",
     "goss_status goss_edit_transition_sample(uint32_t id, float u, float v, float progress, goss_transition_sample *out_sample)",
@@ -20136,72 +20140,190 @@ pub export fn goss_material_read_materialx(engine: ?*Engine, document: ?[*]const
 /// Builds the mapped part of a document as a material graph and checks it, so
 /// a caller learns whether the document is one this engine can draw rather
 /// than only how much of it maps. Measuring is not importing.
-fn importMaterialX(arena: std.mem.Allocator, gpa: std.mem.Allocator, read: media.materialx.Document) bool {
-    if (read.nodes.len == 0 or read.nodes.len > material.max_nodes) return false;
+/// Any-thread. How many animations a dotLottie archive carries. The archive is
+/// a zip holding its animations as documents, so the count is what it holds
+/// rather than what a caller hoped for.
+pub export fn goss_lottie_archive_count(bytes: ?[*]const u8, len: usize, out_count: ?*u32) Status {
+    const src = bytes orelse return .invalid_argument;
+    const out = out_count orelse return .invalid_argument;
+    if (len == 0 or len > 64 << 20) return .invalid_argument;
+    const held = archive.Bundle.open(src[0..len]) catch return .invalid_argument;
+    var count: u32 = 0;
+    var entries = held.iterator();
+    while (entries.next() catch return .invalid_argument) |entry| {
+        if (isLottieAnimation(entry.name)) count += 1;
+    }
+    out.* = count;
+    return .ok;
+}
 
-    var nodes: std.ArrayList(material.Node) = .empty;
-    // Where each document node landed in the graph, by its own name.
+/// Whether an entry of an archive is one of its animations, by where a
+/// dotLottie archive puts them and what it calls them.
+fn isLottieAnimation(name: []const u8) bool {
+    if (!std.mem.endsWith(u8, name, ".json")) return false;
+    return std.mem.startsWith(u8, name, "animations/") or std.mem.indexOf(u8, name, "/animations/") != null;
+}
+
+/// Any-thread. One animation out of a dotLottie archive, as the document it
+/// is, so the reader that reads a bare document reads this one too.
+pub export fn goss_lottie_archive_animation(engine: ?*Engine, bytes: ?[*]const u8, len: usize, index: u32, out: ?[*]u8, capacity: usize, out_len: ?*usize) Status {
+    const e = engine orelse return .invalid_argument;
+    const src = bytes orelse return .invalid_argument;
+    if (len == 0 or len > 64 << 20) return .invalid_argument;
+    const held = archive.Bundle.open(src[0..len]) catch return .invalid_argument;
+
+    var at: u32 = 0;
+    var entries = held.iterator();
+    while (entries.next() catch return .invalid_argument) |entry| {
+        if (!isLottieAnimation(entry.name)) continue;
+        if (at != index) {
+            at += 1;
+            continue;
+        }
+        const payload = held.payload(e.gpa, entry) catch return .out_of_memory;
+        defer payload.deinit(e.gpa);
+        if (out_len) |p| p.* = payload.bytes.len;
+        if (out) |dst| {
+            if (capacity < payload.bytes.len) return .invalid_argument;
+            @memcpy(dst[0..payload.bytes.len], payload.bytes);
+        }
+        return .ok;
+    }
+    return .not_found;
+}
+
+/// A document's own type name as this engine spells it. A document type this
+/// engine has no value for reads as a colour, which is what a material node
+/// carries unless it says otherwise.
+fn glfTypeOf(value_type: []const u8) []const u8 {
+    if (std.mem.eql(u8, value_type, "float")) return "float";
+    if (std.mem.eql(u8, value_type, "vector2")) return "vec2";
+    if (std.mem.eql(u8, value_type, "vector3") or std.mem.eql(u8, value_type, "color3")) return "vec3";
+    return "vec4";
+}
+
+/// The imported graph as the JSON a lens carries, which is the one shape the
+/// engine's own material path reads: the document's nodes mapped to this
+/// engine's own kinds, in an order where a node's inputs come before it.
+/// Null where the document names something this engine does not draw.
+fn materialXToGlf(arena: std.mem.Allocator, read: media.materialx.Document) ?[]u8 {
+    if (read.nodes.len == 0 or read.nodes.len > material.max_nodes) return null;
+
+    var out: std.Io.Writer.Allocating = .init(arena);
+    const w = &out.writer;
+    w.writeAll("{\"nodes\":[") catch return null;
+
+    // Where each document node landed, by its own name, so an input naming a
+    // node resolves to the index the graph will hold it at.
     var placed = std.StringHashMap(u32).init(arena);
     defer placed.deinit();
+    var count: u32 = 0;
 
-    // The document's own order, with a node's inputs placed before it: a
-    // reference forward is a document this cannot import rather than a graph
-    // with a hole in it.
     for (read.nodes) |node| {
-        const kind = material.kindForCategory(node.category) orelse return false;
-        var inputs: std.ArrayList(u32) = .empty;
+        const kind = material.kindForCategory(node.category) orelse return null;
 
         // An image names its file as a value, and this engine reads a texture
-        // through a sampler, so the sampler is built from that name.
+        // through a sampler, so the sampler is written before the sample.
+        var sampler: ?u32 = null;
         if (kind == .sample) {
             var file: []const u8 = "";
             for (node.inputs) |input| {
                 if (std.mem.eql(u8, input.name, "file")) file = input.value;
             }
-            if (file.len == 0) return false;
-            nodes.append(arena, .{ .kind = .texture, .name = file, .value_type = .sampler }) catch return false;
-            inputs.append(arena, @intCast(nodes.items.len - 1)) catch return false;
+            if (file.len == 0) return null;
+            if (count > 0) w.writeAll(",") catch return null;
+            w.print("{{\"kind\":\"texture\",\"name\":{f}}}", .{std.json.fmt(file, .{})}) catch return null;
+            sampler = count;
+            count += 1;
         }
 
+        if (count > 0) w.writeAll(",") catch return null;
+        w.print("{{\"kind\":\"{s}\",\"type\":\"{s}\"", .{ @tagName(kind), glfTypeOf(node.value_type) }) catch return null;
+
+        w.writeAll(",\"inputs\":[") catch return null;
+        var written: usize = 0;
+        if (sampler) |at| {
+            w.print("{d}", .{at}) catch return null;
+            written += 1;
+        }
         for (node.inputs) |input| {
             if (input.nodename.len == 0) continue;
-            const at = placed.get(input.nodename) orelse return false;
-            inputs.append(arena, at) catch return false;
+            const at = placed.get(input.nodename) orelse return null;
+            if (written > 0) w.writeAll(",") catch return null;
+            w.print("{d}", .{at}) catch return null;
+            written += 1;
         }
+        w.writeAll("]") catch return null;
 
-        var built: material.Node = .{
-            .kind = kind,
-            .inputs = inputs.toOwnedSlice(arena) catch return false,
-            .value_type = if (std.mem.eql(u8, node.value_type, "float")) .float else .vec4,
-        };
         // A constant carries its literal in the document's own spelling, which
-        // is read here because the graph holds numbers rather than text.
+        // becomes the numbers the graph holds.
         if (kind == .constant) {
             for (node.inputs) |input| {
                 if (!std.mem.eql(u8, input.name, "value")) continue;
+                w.writeAll(",\"params\":[") catch return null;
                 var parts = std.mem.tokenizeAny(u8, input.value, ", ");
                 var at: usize = 0;
-                while (parts.next()) |part| {
-                    if (at >= built.params.len) break;
-                    built.params[at] = std.fmt.parseFloat(f32, part) catch 0;
-                    at += 1;
+                while (parts.next()) |part| : (at += 1) {
+                    if (at >= 4) break;
+                    if (at > 0) w.writeAll(",") catch return null;
+                    w.print("{d}", .{std.fmt.parseFloat(f32, part) catch 0}) catch return null;
                 }
+                while (at < 4) : (at += 1) {
+                    if (at > 0) w.writeAll(",") catch return null;
+                    w.writeAll("0") catch return null;
+                }
+                w.writeAll("]") catch return null;
             }
         }
-        nodes.append(arena, built) catch return false;
-        placed.put(node.name, @intCast(nodes.items.len - 1)) catch return false;
+        w.writeAll("}") catch return null;
+        placed.put(node.name, count) catch return null;
+        count += 1;
     }
 
-    // A document with no output of its own takes the last node as its root,
+    // A document with no output of its own takes its last node as the root,
     // which is what a node graph's final node is.
-    const root: u32 = @intCast(nodes.items.len - 1);
-    if (nodes.items[root].kind != .output) {
-        nodes.append(arena, .{ .kind = .output, .inputs = arena.dupe(u32, &.{root}) catch return false }) catch return false;
+    var root = count - 1;
+    if (material.kindForCategory(read.nodes[read.nodes.len - 1].category) != material.NodeKind.output) {
+        w.print(",{{\"kind\":\"output\",\"inputs\":[{d}]}}", .{root}) catch return null;
+        root = count;
+        count += 1;
     }
+    w.print("],\"output\":{d}}}", .{root}) catch return null;
+    return out.written();
+}
 
-    const types = arena.alloc(material.ValueType, nodes.items.len) catch return false;
-    material.validate(gpa, .{ .nodes = nodes.items, .root = @intCast(nodes.items.len - 1) }, types) catch return false;
+/// Whether the mapped part of a document builds and validates as a graph this
+/// engine can draw. The JSON it builds is the same text a lens carries, so one
+/// conversion answers both this and the op that hands it to a host.
+fn importMaterialX(arena: std.mem.Allocator, gpa: std.mem.Allocator, read: media.materialx.Document) bool {
+    const json = materialXToGlf(arena, read) orelse return false;
+    var parsed = std.json.parseFromSlice(std.json.Value, arena, json, .{}) catch return false;
+    defer parsed.deinit();
+    const built = material.parse(arena, parsed.value) catch return false;
+    const types = arena.alloc(material.ValueType, built.nodes.len) catch return false;
+    material.validate(gpa, built, types) catch return false;
     return true;
+}
+
+/// Any-thread. The imported graph as the JSON a lens carries, so a document
+/// becomes a material a host can package and draw through the same path an
+/// authored one takes. A document this engine cannot draw writes nothing.
+pub export fn goss_material_materialx_to_glf(engine: ?*Engine, document: ?[*]const u8, document_len: usize, out: ?[*]u8, capacity: usize, out_len: ?*usize) Status {
+    const e = engine orelse return .invalid_argument;
+    const src = document orelse return .invalid_argument;
+    if (document_len == 0 or document_len > 8 << 20) return .invalid_argument;
+
+    var arena_state = std.heap.ArenaAllocator.init(e.gpa);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const read = media.materialx.read(arena, src[0..document_len]) catch return .invalid_argument;
+    const json = materialXToGlf(arena, read) orelse return .not_found;
+    if (out_len) |p| p.* = json.len;
+    if (out) |dst| {
+        if (capacity < json.len) return .invalid_argument;
+        @memcpy(dst[0..json.len], json);
+    }
+    return .ok;
 }
 
 /// Any-thread. Resolves a time against a timing: whether the animation applies
@@ -28616,6 +28738,31 @@ test "a material document reports how much of it this engine draws" {
 
     try t.expectEqual(Status.invalid_argument, goss_material_read_materialx(engine, "<svg/>", 6, &nodes, &mapped, &unmapped, &imported));
     try t.expectEqual(Status.invalid_argument, goss_material_read_materialx(engine, null, 0, &nodes, &mapped, &unmapped, &imported));
+
+    // The drawable one comes back as the JSON a lens carries, which is the one
+    // shape this engine's own material path reads.
+    var written: usize = 0;
+    try t.expectEqual(Status.ok, goss_material_materialx_to_glf(engine, drawable, drawable.len, null, 0, &written));
+    const json = try t.allocator.alloc(u8, written);
+    defer t.allocator.free(json);
+    try t.expectEqual(Status.ok, goss_material_materialx_to_glf(engine, drawable, drawable.len, json.ptr, json.len, &written));
+    try t.expect(std.mem.indexOf(u8, json, "\"kind\":\"texture\",\"name\":\"base.png\"") != null);
+    try t.expect(std.mem.indexOf(u8, json, "\"kind\":\"sample\"") != null);
+    try t.expect(std.mem.indexOf(u8, json, "\"kind\":\"output\"") != null);
+
+    // And it parses and validates as a graph, which is what makes it drawable
+    // rather than merely well formed.
+    var arena = std.heap.ArenaAllocator.init(t.allocator);
+    defer arena.deinit();
+    var parsed = try std.json.parseFromSlice(std.json.Value, arena.allocator(), json, .{});
+    defer parsed.deinit();
+    const graph_built = try material.parse(arena.allocator(), parsed.value);
+    const types = try arena.allocator().alloc(material.ValueType, graph_built.nodes.len);
+    try material.validate(t.allocator, graph_built, types);
+
+    // A document this engine cannot draw writes nothing rather than a graph
+    // with a hole in it.
+    try t.expectEqual(Status.not_found, goss_material_materialx_to_glf(engine, document, document.len, null, 0, &written));
 }
 
 test "a project pins the packages and assets it resolved" {
@@ -28649,4 +28796,90 @@ test "a project pins the packages and assets it resolved" {
 
     try t.expectEqual(Status.invalid_argument, goss_project_pin_resource(engine, project, 9, "x", 1, 0));
     try t.expectEqual(Status.invalid_argument, goss_project_resource_at(engine, project, 2, &resource));
+}
+
+test "a material document becomes a lens the engine draws through its own path" {
+    const engine = try createEngine(t.allocator, .{ .texture_pool_capacity = 0, .staging_pool_capacity = 0 });
+    defer destroyEngine(engine);
+
+    var arena = std.heap.ArenaAllocator.init(t.allocator);
+    defer arena.deinit();
+    const io = std.Io.Threaded.global_single_threaded.io();
+    const document = try std.Io.Dir.cwd().readFileAlloc(io, "lenses/materials/paper_grain.mtlx", arena.allocator(), .limited(1 << 20));
+    const lens = try std.Io.Dir.cwd().readFileAlloc(io, "lenses/reference/material-imported/manifest.json", arena.allocator(), .limited(1 << 20));
+
+    var written: usize = 0;
+    try t.expectEqual(Status.ok, goss_material_materialx_to_glf(engine, document.ptr, document.len, null, 0, &written));
+    const json = try arena.allocator().alloc(u8, written);
+    try t.expectEqual(Status.ok, goss_material_materialx_to_glf(engine, document.ptr, document.len, json.ptr, json.len, &written));
+
+    // The reference lens carries exactly what the importer produces, so the
+    // document and the lens drawn from it cannot drift apart.
+    if (std.mem.indexOf(u8, lens, json) == null) {
+        std.debug.print("the importer produces {s}\n", .{json});
+        return error.LensDoesNotCarryTheImport;
+    }
+}
+
+test "a dotLottie archive hands over the animations it carries" {
+    const engine = try createEngine(t.allocator, .{ .texture_pool_capacity = 0, .staging_pool_capacity = 0 });
+    defer destroyEngine(engine);
+
+    // A zip with its animation stored rather than deflated, which is what a
+    // dotLottie writer produces for a small document.
+    const animation = "{\"v\":\"5.7.0\",\"fr\":30,\"w\":64,\"h\":64,\"ip\":0,\"op\":30,\"layers\":[]}";
+    const name = "animations/one.json";
+    var zip: std.ArrayList(u8) = .empty;
+    defer zip.deinit(t.allocator);
+    const crc = std.hash.Crc32.hash(animation);
+
+    // Local header, then the entry, then the central directory and the end of
+    // it, which is the whole of a stored-entry archive.
+    try zip.appendSlice(t.allocator, &[_]u8{ 'P', 'K', 3, 4, 20, 0, 0, 0, 0, 0, 0, 0, 0, 0 });
+    try zip.appendSlice(t.allocator, std.mem.asBytes(&std.mem.nativeToLittle(u32, crc)));
+    try zip.appendSlice(t.allocator, std.mem.asBytes(&std.mem.nativeToLittle(u32, @as(u32, @intCast(animation.len)))));
+    try zip.appendSlice(t.allocator, std.mem.asBytes(&std.mem.nativeToLittle(u32, @as(u32, @intCast(animation.len)))));
+    try zip.appendSlice(t.allocator, std.mem.asBytes(&std.mem.nativeToLittle(u16, @as(u16, @intCast(name.len)))));
+    try zip.appendSlice(t.allocator, &[_]u8{ 0, 0 });
+    try zip.appendSlice(t.allocator, name);
+    try zip.appendSlice(t.allocator, animation);
+
+    const central_at: u32 = @intCast(zip.items.len);
+    try zip.appendSlice(t.allocator, &[_]u8{ 'P', 'K', 1, 2, 20, 0, 20, 0, 0, 0, 0, 0, 0, 0, 0, 0 });
+    try zip.appendSlice(t.allocator, std.mem.asBytes(&std.mem.nativeToLittle(u32, crc)));
+    try zip.appendSlice(t.allocator, std.mem.asBytes(&std.mem.nativeToLittle(u32, @as(u32, @intCast(animation.len)))));
+    try zip.appendSlice(t.allocator, std.mem.asBytes(&std.mem.nativeToLittle(u32, @as(u32, @intCast(animation.len)))));
+    try zip.appendSlice(t.allocator, std.mem.asBytes(&std.mem.nativeToLittle(u16, @as(u16, @intCast(name.len)))));
+    // extra, comment, disk, internal and external attributes, then where the
+    // local header sits, which is the start of the archive here.
+    try zip.appendSlice(t.allocator, &[_]u8{ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 });
+    try zip.appendSlice(t.allocator, &[_]u8{ 0, 0, 0, 0 });
+    try zip.appendSlice(t.allocator, name);
+
+    const central_len: u32 = @as(u32, @intCast(zip.items.len)) - central_at;
+    try zip.appendSlice(t.allocator, &[_]u8{ 'P', 'K', 5, 6, 0, 0, 0, 0, 1, 0, 1, 0 });
+    try zip.appendSlice(t.allocator, std.mem.asBytes(&std.mem.nativeToLittle(u32, central_len)));
+    try zip.appendSlice(t.allocator, std.mem.asBytes(&std.mem.nativeToLittle(u32, central_at)));
+    try zip.appendSlice(t.allocator, &[_]u8{ 0, 0 });
+
+    var count: u32 = 0;
+    try t.expectEqual(Status.ok, goss_lottie_archive_count(zip.items.ptr, zip.items.len, &count));
+    try t.expectEqual(@as(u32, 1), count);
+
+    var needed: usize = 0;
+    try t.expectEqual(Status.ok, goss_lottie_archive_animation(engine, zip.items.ptr, zip.items.len, 0, null, 0, &needed));
+    const out = try t.allocator.alloc(u8, needed);
+    defer t.allocator.free(out);
+    try t.expectEqual(Status.ok, goss_lottie_archive_animation(engine, zip.items.ptr, zip.items.len, 0, out.ptr, out.len, &needed));
+    try t.expectEqualStrings(animation, out);
+
+    // And the document that comes out is one the reader reads.
+    var arena = std.heap.ArenaAllocator.init(t.allocator);
+    defer arena.deinit();
+    const document = try media.lottie.read(arena.allocator(), out);
+    try t.expectEqual(@as(u32, 64), document.width);
+    try t.expectApproxEqAbs(@as(f32, 30), document.frame_rate, 0.0001);
+
+    // An index past what the archive holds is refused rather than answered.
+    try t.expectEqual(Status.not_found, goss_lottie_archive_animation(engine, zip.items.ptr, zip.items.len, 4, null, 0, &needed));
 }

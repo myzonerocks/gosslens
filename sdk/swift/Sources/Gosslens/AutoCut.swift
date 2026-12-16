@@ -1034,6 +1034,47 @@ public final class GossAutoCut: @unchecked Sendable {
         return (nodes, mapped, unmapped, imported != 0)
     }
 
+    /// How many animations a dotLottie archive carries, and one of them as the
+    /// document it is.
+    public static func lottieArchiveCount(_ bytes: [UInt8]) -> UInt32? {
+        var count: UInt32 = 0
+        let status = bytes.withUnsafeBufferPointer { buffer in
+            goss_lottie_archive_count(buffer.baseAddress, buffer.count, &count)
+        }
+        return status == GOSS_OK ? count : nil
+    }
+
+    func lottieArchiveAnimation(_ bytes: [UInt8], index: UInt32) throws -> String {
+        var needed = 0
+        try bytes.withUnsafeBufferPointer { buffer in
+            try checked(goss_lottie_archive_animation(self.engine.handle, buffer.baseAddress, buffer.count, index, nil, 0, &needed))
+        }
+        var out = [UInt8](repeating: 0, count: needed)
+        try bytes.withUnsafeBufferPointer { buffer in
+            try out.withUnsafeMutableBufferPointer { o in
+                try checked(goss_lottie_archive_animation(self.engine.handle, buffer.baseAddress, buffer.count, index, o.baseAddress, o.count, &needed))
+            }
+        }
+        return String(decoding: out, as: UTF8.self)
+    }
+
+    /// The imported material as the JSON a lens carries, so a document is
+    /// packaged and drawn the way an authored material is.
+    func materialXToGlf(_ document: String) throws -> String {
+        var bytes = Array(document.utf8)
+        var needed = 0
+        try bytes.withUnsafeMutableBufferPointer { buffer in
+            try checked(goss_material_materialx_to_glf(self.engine.handle, buffer.baseAddress, buffer.count, nil, 0, &needed))
+        }
+        var out = [UInt8](repeating: 0, count: needed)
+        try bytes.withUnsafeMutableBufferPointer { buffer in
+            try out.withUnsafeMutableBufferPointer { o in
+                try checked(goss_material_materialx_to_glf(self.engine.handle, buffer.baseAddress, buffer.count, o.baseAddress, o.count, &needed))
+            }
+        }
+        return String(decoding: out, as: UTF8.self)
+    }
+
     /// A time resolved against a timing: whether the animation applies, the
     /// eased progress to read a value at, and the iteration it fell in.
     public static func timingProgress(_ timing: goss_timing, localUs: Int64) -> (applies: Bool, progress: Float, iteration: UInt32)? {

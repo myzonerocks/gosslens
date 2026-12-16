@@ -63,6 +63,56 @@ pub const Transform = struct {
     opacity: Track = .{ .value = .{ 100, 0, 0 } },
 };
 
+/// What one item of a shape layer's contents is. A document names these by a
+/// two letter type, and anything outside this set is reported rather than
+/// drawn as something else.
+pub const ShapeKind = enum(u8) {
+    path,
+    rectangle,
+    ellipse,
+    fill,
+    stroke,
+    group,
+
+    fn fromName(name: []const u8) ?ShapeKind {
+        if (std.mem.eql(u8, name, "sh")) return .path;
+        if (std.mem.eql(u8, name, "rc")) return .rectangle;
+        if (std.mem.eql(u8, name, "el")) return .ellipse;
+        if (std.mem.eql(u8, name, "fl")) return .fill;
+        if (std.mem.eql(u8, name, "st")) return .stroke;
+        if (std.mem.eql(u8, name, "gr")) return .group;
+        return null;
+    }
+};
+
+/// One vertex of a path, with the tangents either side of it, which is how a
+/// document states a bezier rather than as a run of commands.
+pub const Vertex = struct {
+    point: [2]f32 = .{ 0, 0 },
+    in_tangent: [2]f32 = .{ 0, 0 },
+    out_tangent: [2]f32 = .{ 0, 0 },
+};
+
+/// One item of a shape layer's contents: a path with its vertices, a primitive
+/// with its size, or the fill or stroke drawn over what came before it.
+pub const ShapeItem = struct {
+    kind: ShapeKind,
+    name: []const u8 = "",
+    /// A path's own vertices, and whether it closes.
+    vertices: []const Vertex = &.{},
+    closed: bool = false,
+    /// A rectangle's or an ellipse's position and size, in the layer's units.
+    position: [2]f32 = .{ 0, 0 },
+    size: [2]f32 = .{ 0, 0 },
+    corner_radius: f32 = 0,
+    /// A fill's or a stroke's colour and opacity, and a stroke's width.
+    color: [4]f32 = .{ 0, 0, 0, 1 },
+    width: f32 = 0,
+    /// A group's own items, which is how a document nests a shape under a
+    /// transform of its own.
+    items: []const ShapeItem = &.{},
+};
+
 pub const Layer = struct {
     name: []const u8 = "",
     kind: LayerKind = .null_layer,
@@ -71,6 +121,8 @@ pub const Layer = struct {
     /// Where the layer's own clock starts against the document's.
     start_frame: f32 = 0,
     transform: Transform = .{},
+    /// A shape layer's own contents, in the order the document draws them.
+    shapes: []const ShapeItem = &.{},
 };
 
 pub const Document = struct {
@@ -226,7 +278,10 @@ pub fn read(arena: std.mem.Allocator, source: []const u8) Error!Document {
                 .opacity = try readTrack(arena, fields.get("o"), .{ .value = .{ 100, 0, 0 } }),
             };
         }
-        for ([_][]const u8{ "ef", "masksProperties", "tt", "shapes", "t" }) |name| {
+        if (object.get("shapes")) |contents| {
+            layer.shapes = try readShapes(arena, &diagnostics, contents, 0);
+        }
+        for ([_][]const u8{ "ef", "masksProperties", "tt", "t" }) |name| {
             if (object.get(name) != null) {
                 try diagnostics.append(arena, try std.fmt.allocPrint(arena, "layer {s}", .{name}));
             }
@@ -237,6 +292,173 @@ pub fn read(arena: std.mem.Allocator, source: []const u8) Error!Document {
     document.layers = try layers.toOwnedSlice(arena);
     document.diagnostics = try diagnostics.toOwnedSlice(arena);
     return document;
+}
+
+/// A shape layer's contents, read item by item. Nesting is bounded because a
+/// document that nests groups forever is a document nothing can draw.
+fn readShapes(arena: std.mem.Allocator, diagnostics: *std.ArrayList([]const u8), value: std.json.Value, depth: u8) Error![]const ShapeItem {
+    if (depth > 8) {
+        try diagnostics.append(arena, try arena.dupe(u8, "shape groups nested past this reader's depth"));
+        return &.{};
+    }
+    const items = switch (value) {
+        .array => |a| a.items,
+        else => return &.{},
+    };
+    var out: std.ArrayList(ShapeItem) = .empty;
+    for (items) |item| {
+        const object = switch (item) {
+            .object => |o| o,
+            else => continue,
+        };
+        const type_name = switch (object.get("ty") orelse std.json.Value{ .string = "" }) {
+            .string => |text| text,
+            else => "",
+        };
+        const kind = ShapeKind.fromName(type_name) orelse {
+            try diagnostics.append(arena, try std.fmt.allocPrint(arena, "shape type {s}", .{type_name}));
+            continue;
+        };
+        var shape: ShapeItem = .{
+            .kind = kind,
+            .name = try arena.dupe(u8, switch (object.get("nm") orelse std.json.Value{ .string = "" }) {
+                .string => |text| text,
+                else => "",
+            }),
+        };
+        switch (kind) {
+            .path => if (object.get("ks")) |ks| try readVertices(arena, diagnostics, ks, &shape),
+            .rectangle, .ellipse => {
+                shape.position = readPair(arena, object.get("p"));
+                shape.size = readPair(arena, object.get("s"));
+                shape.corner_radius = readScalar(object.get("r"), 0);
+            },
+            .fill, .stroke => {
+                shape.color = readColor(object.get("c"));
+                shape.color[3] = std.math.clamp(readScalar(object.get("o"), 100) / 100, 0, 1);
+                shape.width = readScalar(object.get("w"), 0);
+            },
+            .group => {
+                if (object.get("it")) |nested| shape.items = try readShapes(arena, diagnostics, nested, depth + 1);
+            },
+        }
+        try out.append(arena, shape);
+    }
+    return out.toOwnedSlice(arena);
+}
+
+/// A path's vertices, as the document states them: a list of points with the
+/// tangents either side. An animated path reports its first state, and says so.
+fn readVertices(arena: std.mem.Allocator, diagnostics: *std.ArrayList([]const u8), value: std.json.Value, into: *ShapeItem) Error!void {
+    const fields = switch (value) {
+        .object => |o| o,
+        else => return,
+    };
+    var shape_value = fields.get("k") orelse return;
+    if (shape_value == .array) {
+        try diagnostics.append(arena, try arena.dupe(u8, "an animated path, read at its first state"));
+        const frames = shape_value.array.items;
+        if (frames.len == 0) return;
+        const first = switch (frames[0]) {
+            .object => |o| o,
+            else => return,
+        };
+        shape_value = first.get("s") orelse return;
+        if (shape_value == .array and shape_value.array.items.len > 0) shape_value = shape_value.array.items[0];
+    }
+    const path = switch (shape_value) {
+        .object => |o| o,
+        else => return,
+    };
+    const points = switch (path.get("v") orelse return) {
+        .array => |a| a.items,
+        else => return,
+    };
+    const in_tangents: []const std.json.Value = switch (path.get("i") orelse std.json.Value{ .null = {} }) {
+        .array => |a| a.items,
+        else => &.{},
+    };
+    const out_tangents: []const std.json.Value = switch (path.get("o") orelse std.json.Value{ .null = {} }) {
+        .array => |a| a.items,
+        else => &.{},
+    };
+    into.closed = switch (path.get("c") orelse std.json.Value{ .bool = false }) {
+        .bool => |held| held,
+        else => false,
+    };
+
+    var vertices: std.ArrayList(Vertex) = .empty;
+    for (points, 0..) |point, index| {
+        var vertex: Vertex = .{ .point = pairOf(point) };
+        if (index < in_tangents.len) vertex.in_tangent = pairOf(in_tangents[index]);
+        if (index < out_tangents.len) vertex.out_tangent = pairOf(out_tangents[index]);
+        try vertices.append(arena, vertex);
+    }
+    into.vertices = try vertices.toOwnedSlice(arena);
+}
+
+fn pairOf(value: std.json.Value) [2]f32 {
+    const items = switch (value) {
+        .array => |a| a.items,
+        else => return .{ 0, 0 },
+    };
+    return .{
+        if (items.len > 0) numberOf(items[0], 0) else 0,
+        if (items.len > 1) numberOf(items[1], 0) else 0,
+    };
+}
+
+/// A property that holds a pair, animated or not: the value, or the first
+/// keyframe's, which is what a reader that does not animate it can say.
+fn readPair(arena: std.mem.Allocator, value: ?std.json.Value) [2]f32 {
+    _ = arena;
+    const fields = switch (value orelse return .{ 0, 0 }) {
+        .object => |o| o,
+        else => return .{ 0, 0 },
+    };
+    const held = fields.get("k") orelse return .{ 0, 0 };
+    if (held == .array and held.array.items.len > 0 and held.array.items[0] == .object) {
+        const first = held.array.items[0].object;
+        return pairOf(first.get("s") orelse return .{ 0, 0 });
+    }
+    return pairOf(held);
+}
+
+fn readScalar(value: ?std.json.Value, fallback: f32) f32 {
+    const fields = switch (value orelse return fallback) {
+        .object => |o| o,
+        else => return fallback,
+    };
+    const held = fields.get("k") orelse return fallback;
+    if (held == .array and held.array.items.len > 0 and held.array.items[0] == .object) {
+        const first = held.array.items[0].object;
+        const at = first.get("s") orelse return fallback;
+        if (at == .array and at.array.items.len > 0) return numberOf(at.array.items[0], fallback);
+        return numberOf(at, fallback);
+    }
+    return numberOf(held, fallback);
+}
+
+fn readColor(value: ?std.json.Value) [4]f32 {
+    const fields = switch (value orelse return .{ 0, 0, 0, 1 }) {
+        .object => |o| o,
+        else => return .{ 0, 0, 0, 1 },
+    };
+    var held = fields.get("k") orelse return .{ 0, 0, 0, 1 };
+    if (held == .array and held.array.items.len > 0 and held.array.items[0] == .object) {
+        const first = held.array.items[0].object;
+        held = first.get("s") orelse return .{ 0, 0, 0, 1 };
+    }
+    const items = switch (held) {
+        .array => |a| a.items,
+        else => return .{ 0, 0, 0, 1 },
+    };
+    var color: [4]f32 = .{ 0, 0, 0, 1 };
+    for (items, 0..) |channel, index| {
+        if (index > 3) break;
+        color[index] = numberOf(channel, 0);
+    }
+    return color;
 }
 
 /// The keyframes a frame falls between, as indices into the track. A frame
@@ -270,8 +492,13 @@ const sample =
     \\     {"t":30,"s":[256,128]}]},
     \\   "s":{"a":0,"k":[100,100,100]},
     \\   "r":{"a":0,"k":45}},
-    \\  "shapes":[{"ty":"rc"}]},
-    \\ {"ty":5,"nm":"caption","ip":0,"op":60,"ks":{}}]}
+    \\  "shapes":[{"ty":"gr","nm":"group","it":[
+    \\     {"ty":"sh","nm":"edge","ks":{"a":0,"k":{"c":true,
+    \\       "v":[[0,0],[64,0],[64,64]],"i":[[0,0],[-8,0],[0,-8]],"o":[[8,0],[0,8],[0,0]]}}},
+    \\     {"ty":"rc","nm":"box","p":{"a":0,"k":[16,24]},"s":{"a":0,"k":[48,32]},"r":{"a":0,"k":4}},
+    \\     {"ty":"fl","nm":"paint","c":{"a":0,"k":[0.2,0.4,0.9]},"o":{"a":0,"k":80}},
+    \\     {"ty":"zz","nm":"unknown"}]}]},
+    \\ {"ty":5,"nm":"caption","ip":0,"op":60,"ks":{},"t":{"d":{}}}]}
 ;
 
 test "a document reads its clock, its layers and their tracks" {
@@ -298,8 +525,30 @@ test "a document reads its clock, its layers and their tracks" {
     try t.expectApproxEqAbs(@as(f32, 0.33), first.transform.position.keyframes[0].out_control[0], 0.0001);
     try t.expectApproxEqAbs(@as(f32, 256), first.transform.position.keyframes[1].value[0], 0.0001);
 
-    // Text layers and shape contents are named rather than carried.
-    try t.expect(document.diagnostics.len >= 1);
+    // A shape layer's contents arrive as the document draws them: a group
+    // holding a path with its own tangents, a rounded rectangle and a fill.
+    try t.expectEqual(@as(usize, 1), first.shapes.len);
+    const group = first.shapes[0];
+    try t.expectEqual(ShapeKind.group, group.kind);
+    try t.expectEqual(@as(usize, 3), group.items.len);
+    const path = group.items[0];
+    try t.expectEqual(ShapeKind.path, path.kind);
+    try t.expect(path.closed);
+    try t.expectEqual(@as(usize, 3), path.vertices.len);
+    try t.expectApproxEqAbs(@as(f32, 64), path.vertices[1].point[0], 0.0001);
+    try t.expectApproxEqAbs(@as(f32, -8), path.vertices[1].in_tangent[0], 0.0001);
+    const box = group.items[1];
+    try t.expectEqual(ShapeKind.rectangle, box.kind);
+    try t.expectApproxEqAbs(@as(f32, 48), box.size[0], 0.0001);
+    try t.expectApproxEqAbs(@as(f32, 4), box.corner_radius, 0.0001);
+    const paint = group.items[2];
+    try t.expectEqual(ShapeKind.fill, paint.kind);
+    try t.expectApproxEqAbs(@as(f32, 0.4), paint.color[1], 0.0001);
+    try t.expectApproxEqAbs(@as(f32, 0.8), paint.color[3], 0.0001);
+
+    // What it does not carry it names: a shape type outside the set and a text
+    // layer's own content.
+    try t.expect(document.diagnostics.len >= 2);
 }
 
 test "a frame falls between the keyframes that hold it" {

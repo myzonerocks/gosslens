@@ -33,7 +33,7 @@ extern "C" {
 #endif
 
 #define GOSS_ABI_MAJOR 0u
-#define GOSS_ABI_MINOR 703u
+#define GOSS_ABI_MINOR 706u
 /* Advances with every approved incompatible change, which the pre-1.0 migration
  * permits. The major alone cannot separate two incompatible surfaces in one
  * pre-1.0 line, so a caller built against another revision is refused. */
@@ -1572,6 +1572,17 @@ goss_status goss_engine_autocut_frame_at(goss_engine *engine, uint32_t autocut, 
  * how many do not, and whether the mapped part builds and validates as a
  * material graph. Measuring is not importing, so both are reported. */
 goss_status goss_material_read_materialx(goss_engine *engine, const uint8_t *document, size_t document_len, uint32_t *out_nodes, uint32_t *out_mapped, uint32_t *out_unmapped, uint32_t *out_imported);
+
+/* Any-thread. The imported graph as the JSON a lens carries, so a document
+ * becomes a material a host can package and draw through the same path an
+ * authored one takes. A document this engine cannot draw writes nothing. */
+goss_status goss_material_materialx_to_glf(goss_engine *engine, const uint8_t *document, size_t document_len, uint8_t *out, size_t capacity, size_t *out_len);
+
+/* Any-thread. How many animations a dotLottie archive carries, and one of them
+ * as the document it is, so the reader that reads a bare document reads this
+ * one too. The archive is a zip holding its animations as documents. */
+goss_status goss_lottie_archive_count(const uint8_t *bytes, size_t len, uint32_t *out_count);
+goss_status goss_lottie_archive_animation(goss_engine *engine, const uint8_t *bytes, size_t len, uint32_t index, uint8_t *out, size_t capacity, size_t *out_len);
 
 /* GOSS_EASING_* : how a progress is eased, per CSS Easing Level 1. CUBIC reads
  * the timing's four control values; STEPS reads its count and position. */
