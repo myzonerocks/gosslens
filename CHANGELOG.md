@@ -5,6 +5,18 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- An offline export on Android encodes the composite's own cpu pixels: the encoder moves off its
+  input surface for the first such frame and the pixels convert through the kit's one conversion
+  authority. Both encoders now wait for a buffer and drain what is ready rather than failing when a
+  whole file arrives faster than the codec takes it.
+
+- A written file's tracks can be read back for their own timing: each track's timescale, duration,
+  sample count and the range of steps between its samples, which is where drift shows.
+
+- A device probe measures an export where it will run: a reel of cpu frames and the matching audio
+  through the platform encoder, then the written file read back for frame count, frame spacing and
+  how far the audio runs past the video.
+
 - Paper, film and digital transitions are drawn from qualified shaders: a torn paper edge with
   its warm fibre, a burn through the frame with its hot ring, and slipped blocks with the channels
   pulled apart. Each is imported through the same reader and importer any upstream file takes, and

@@ -164,6 +164,28 @@ The lane skips loudly when upstream is not installed, and a skipped run is not
 evidence. Upstream is a desktop development dependency: nothing in the engine,
 on a device or in a client links it.
 
+## The export probe on a device
+
+`zig build android-export-sync` builds a probe that runs on an Android device
+rather than a host: it pushes a reel's worth of the composite's own cpu pixels
+through the platform encoder, feeds the matching audio through the same
+recording, and then reads the written file back with the engine's own reader.
+
+Run it with the binary pushed to the device:
+
+```
+adb push zig-out/android/probe/gosslens-export-sync /data/local/tmp/
+adb shell /data/local/tmp/gosslens-export-sync /data/local/tmp/goss-export-sync.mp4
+```
+
+It reports every frame that went in and came out, the spacing between them, and
+how far the audio track runs past the video. An encoder emits whole access units
+and primes itself, so the audio legitimately runs past the video by a few of its
+own units; the probe fails on anything wider, on a frame count that does not
+match, and on frames spaced unevenly. A device that cannot start its binder
+threads cannot reach the platform codecs at all, and the probe says so rather
+than reporting a measurement it did not take.
+
 ## The working space
 
 Every stage that touches colour works in one space, written down rather than

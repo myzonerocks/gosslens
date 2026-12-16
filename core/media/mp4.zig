@@ -75,6 +75,10 @@ fn u32At(bytes: []const u8, at: usize) u32 {
     return std.mem.readInt(u32, bytes[at..][0..4], .big);
 }
 
+fn u64At(bytes: []const u8, at: usize) u64 {
+    return std.mem.readInt(u64, bytes[at..][0..8], .big);
+}
+
 fn putU16(w: *std.Io.Writer, value: u16) Error!void {
     var field: [2]u8 = undefined;
     std.mem.writeInt(u16, &field, value, .big);
@@ -148,6 +152,81 @@ pub fn find(bytes: []const u8, kind: []const u8) Error!?Box {
         if (box.is(kind)) return box;
     }
     return null;
+}
+
+/// What one track in a file says about its own timing: the kind it carries,
+/// its media timescale and its duration in that timescale. Two tracks are in
+/// sync when the durations they state agree once converted to the same unit.
+pub const TrackTiming = struct {
+    kind: Kind,
+    timescale: u32,
+    duration: u64,
+    /// What the sample table says: how many samples the track carries and the
+    /// shortest and longest step between them, which is where drift shows.
+    samples: u32 = 0,
+    shortest_delta: u32 = 0,
+    longest_delta: u32 = 0,
+
+    pub fn durationUs(self: TrackTiming) i64 {
+        if (self.timescale == 0) return 0;
+        return @intCast(self.duration * 1_000_000 / self.timescale);
+    }
+};
+
+/// The sample table's own account of a track: how many samples, and the range
+/// of steps between them.
+fn readSampleSteps(mdia: []const u8, into: *TrackTiming) Error!void {
+    const minf = (try find(mdia, "minf")) orelse return;
+    const stbl = (try find(minf.payload, "stbl")) orelse return;
+    const stts = (try find(stbl.payload, "stts")) orelse return;
+    if (stts.payload.len < 8) return error.Malformed;
+    const entries = u32At(stts.payload, 4);
+    if (8 + @as(usize, entries) * 8 > stts.payload.len) return error.Malformed;
+    for (0..entries) |entry| {
+        const at = 8 + entry * 8;
+        const count = u32At(stts.payload, at);
+        const delta = u32At(stts.payload, at + 4);
+        into.samples += count;
+        if (into.longest_delta == 0 or delta > into.longest_delta) into.longest_delta = delta;
+        if (into.shortest_delta == 0 or delta < into.shortest_delta) into.shortest_delta = delta;
+    }
+}
+
+/// Reads every track's timing out of a file, in the order the file carries
+/// them. A track whose handler is neither video nor audio is skipped, because
+/// nothing here can say what it is worth.
+pub fn readTrackTimings(bytes: []const u8, out: []TrackTiming) Error!usize {
+    const moov = (try find(bytes, "moov")) orelse return error.Malformed;
+    var written: usize = 0;
+    var traks = walk(moov.payload);
+    while (try traks.next()) |box| {
+        if (!box.is("trak")) continue;
+        if (written == out.len) break;
+        const mdia = (try find(box.payload, "mdia")) orelse return error.Malformed;
+        const mdhd = (try find(mdia.payload, "mdhd")) orelse return error.Malformed;
+        const hdlr = (try find(mdia.payload, "hdlr")) orelse return error.Malformed;
+        if (hdlr.payload.len < 12) return error.Malformed;
+        const handler = hdlr.payload[8..12];
+        const kind: Kind = if (std.mem.eql(u8, handler, "vide"))
+            .video
+        else if (std.mem.eql(u8, handler, "soun"))
+            .audio
+        else
+            continue;
+
+        if (mdhd.payload.len < 4) return error.Malformed;
+        const version = mdhd.payload[0];
+        if (version == 1) {
+            if (mdhd.payload.len < 32) return error.Malformed;
+            out[written] = .{ .kind = kind, .timescale = u32At(mdhd.payload, 20), .duration = u64At(mdhd.payload, 24) };
+        } else {
+            if (mdhd.payload.len < 20) return error.Malformed;
+            out[written] = .{ .kind = kind, .timescale = u32At(mdhd.payload, 12), .duration = u32At(mdhd.payload, 16) };
+        }
+        try readSampleSteps(mdia.payload, &out[written]);
+        written += 1;
+    }
+    return written;
 }
 
 fn sampleEntry(gpa: std.mem.Allocator, spec: TrackSpec) Error![]u8 {
@@ -773,4 +852,28 @@ test "a file past four gigabytes is told apart before its header is written" {
     const stbl = (try find(minf.payload, "stbl")).?;
     try t.expect((try find(stbl.payload, "stco")) != null);
     try t.expect((try find(stbl.payload, "co64")) == null);
+}
+
+test "a written file states each track's own timing, and a reader finds it" {
+    const gpa = std.testing.allocator;
+    const video_samples = [_]Sample{ .{ .bytes = &[_]u8{ 1, 2, 3, 4 }, .duration = 1500, .sync = true }, .{ .bytes = &[_]u8{ 5, 6, 7, 8 }, .duration = 1500, .sync = false } };
+    const audio_samples = [_]Sample{.{ .bytes = &[_]u8{ 9, 9, 9, 9 }, .duration = 1024, .sync = true }};
+    const tracks = [_]TrackData{
+        .{ .spec = .{ .kind = .video, .timescale = 90_000, .width = 64, .height = 48, .codec = "avc1".*, .config_kind = "avcC".* }, .samples = &video_samples },
+        .{ .spec = .{ .kind = .audio, .timescale = 48_000, .channels = 2, .sample_rate = 48_000, .codec = "mp4a".*, .config_kind = "esds".* }, .samples = &audio_samples },
+    };
+    const bytes = try write(gpa, &tracks);
+    defer gpa.free(bytes);
+
+    var timings: [4]TrackTiming = undefined;
+    const found = try readTrackTimings(bytes, &timings);
+    try std.testing.expectEqual(@as(usize, 2), found);
+    try std.testing.expectEqual(Kind.video, timings[0].kind);
+    try std.testing.expectEqual(@as(u32, 90_000), timings[0].timescale);
+    try std.testing.expectEqual(@as(u64, 3000), timings[0].duration);
+    try std.testing.expectEqual(Kind.audio, timings[1].kind);
+    try std.testing.expectEqual(@as(i64, 21_333), timings[1].durationUs());
+    try std.testing.expectEqual(@as(u32, 2), timings[0].samples);
+    try std.testing.expectEqual(@as(u32, 1500), timings[0].longest_delta);
+    try std.testing.expectEqual(@as(u32, 1500), timings[0].shortest_delta);
 }

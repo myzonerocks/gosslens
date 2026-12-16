@@ -412,7 +412,7 @@ pub fn build(b: *std.Build) void {
     abi_module.addImport("gif", gifModule(b, target, optimize));
     abi_module.addImport("jpeg", jpegModule(b, target, optimize));
     abi_module.addImport("color", colorModule(b, target, optimize));
-    abi_module.addImport("media_recording", recordingModule(b, target, optimize, math_module));
+    abi_module.addImport("media_recording", recordingModule(b, target, optimize, math_module, null));
     abi_module.addImport("media", mediaCoreModule(b, target, optimize, math_module));
     abi_module.addImport("perception", perceptionModule(b, target, optimize));
     abi_module.addImport("safety", safetyModule(b, target, optimize));
@@ -1205,7 +1205,7 @@ pub fn build(b: *std.Build) void {
         abi_tracking_module.addImport("gif", gifModule(b, target, optimize));
         abi_tracking_module.addImport("jpeg", jpegModule(b, target, optimize));
         abi_tracking_module.addImport("color", colorModule(b, target, optimize));
-        abi_tracking_module.addImport("media_recording", recordingModule(b, target, optimize, math_module));
+        abi_tracking_module.addImport("media_recording", recordingModule(b, target, optimize, math_module, null));
         abi_tracking_module.addImport("media", mediaCoreModule(b, target, optimize, math_module));
         abi_tracking_module.addImport("perception", perceptionModule(b, target, optimize));
         abi_tracking_module.addImport("safety", safetyModule(b, target, optimize));
@@ -1628,7 +1628,7 @@ pub fn build(b: *std.Build) void {
         abi_wasm.addImport("gif", gifModule(b, wasm_target, .small));
         abi_wasm.addImport("jpeg", jpegModule(b, wasm_target, .small));
         abi_wasm.addImport("color", colorModule(b, wasm_target, .small));
-        abi_wasm.addImport("media_recording", recordingModule(b, wasm_target, .small, math_wasm));
+        abi_wasm.addImport("media_recording", recordingModule(b, wasm_target, .small, math_wasm, null));
         abi_wasm.addImport("media", mediaCoreModule(b, wasm_target, .small, math_wasm));
         abi_wasm.addImport("perception", perceptionModule(b, wasm_target, .small));
         abi_wasm.addImport("safety", safetyModule(b, wasm_target, .small));
@@ -1870,7 +1870,7 @@ pub fn build(b: *std.Build) void {
         abi_conformance_module.addImport("gif", gifModule(b, target, optimize));
         abi_conformance_module.addImport("jpeg", conformance_jpeg_module);
         abi_conformance_module.addImport("color", conformance_color_module);
-        abi_conformance_module.addImport("media_recording", recordingModule(b, target, optimize, math_module));
+        abi_conformance_module.addImport("media_recording", recordingModule(b, target, optimize, math_module, null));
         abi_conformance_module.addImport("media", mediaCoreModule(b, target, optimize, math_module));
         abi_conformance_module.addImport("perception", perceptionModule(b, target, optimize));
         abi_conformance_module.addImport("safety", safetyModule(b, target, optimize));
@@ -2267,6 +2267,35 @@ fn addAndroidStep(b: *std.Build, optimize: std.builtin.OptimizeMode, shaderc_exe
     // under its jniLibs directory.
     // One slice at a time: linking a slice holds the whole vendored tree at
     // once, and two of those together is more memory than a 16 GB runner has.
+    // The device probe for the offline export: the composite's own cpu pixels
+    // through the platform encoder, then the file read back to measure how far
+    // the two tracks ended up apart.
+    {
+        const triple = androidTriple(.aarch64);
+        const probe_target = b.resolveTargetQuery(.{ .cpu_arch = .aarch64, .os_tag = .linux, .abi = .android, .android_api_level = 29 });
+        // A probe is built safe rather than fast: it measures a device, and a
+        // measurement that trips an overflow silently measures nothing.
+        const probe_optimize: std.builtin.OptimizeMode = .ReleaseSafe;
+        const math_probe = b.createModule(.{ .root_source_file = b.path("core/math/math.zig"), .target = probe_target, .optimize = probe_optimize });
+        const image_probe = realAssetModules(b, probe_target, probe_optimize, null).image;
+        const probe_module = b.createModule(.{
+            .root_source_file = b.path("harness/export_sync.zig"),
+            .target = probe_target,
+            .optimize = probe_optimize,
+            .link_libc = true,
+            .imports = &.{
+                .{ .name = "media_recording", .module = recordingModule(b, probe_target, probe_optimize, math_probe, image_probe) },
+                .{ .name = "media", .module = mediaCoreModule(b, probe_target, probe_optimize, math_probe) },
+            },
+        });
+        addNdkPaths(b, probe_module, sysroot, triple);
+        for ([_][]const u8{ "mediandk", "android", "log" }) |lib| probe_module.linkSystemLibrary(lib, .{});
+        const probe_exe = b.addExecutable(.{ .name = "gosslens-export-sync", .root_module = probe_module });
+        probe_exe.setLibCFile(androidLibcFile(b, "android-libc-export-sync.txt", sysroot, triple));
+        const probe_install = b.addInstallArtifact(probe_exe, .{ .dest_dir = .{ .override = .{ .custom = "android/probe" } } });
+        b.step("android-export-sync", "Build the device probe that exports from cpu frames and measures track sync").dependOn(&probe_install.step);
+    }
+
     var earlier: ?*std.Build.Step = null;
     for ([_]AndroidAbi{
         .{ .cpu = .aarch64, .dir = "arm64-v8a" },
@@ -2349,7 +2378,7 @@ fn addAndroidSlice(b: *std.Build, abi_target: AndroidAbi, sysroot: []const u8, o
     abi_android.addImport("gif", gifModule(b, android_target, optimize));
     abi_android.addImport("jpeg", jpegModule(b, android_target, optimize));
     abi_android.addImport("color", colorModule(b, android_target, optimize));
-    abi_android.addImport("media_recording", recordingModule(b, android_target, optimize, math_android));
+
     abi_android.addImport("media", mediaCoreModule(b, android_target, optimize, math_android));
     abi_android.addImport("perception", perceptionModule(b, android_target, optimize));
     abi_android.addImport("safety", safetyModule(b, android_target, optimize));
@@ -2557,6 +2586,7 @@ fn addAndroidSlice(b: *std.Build, abi_target: AndroidAbi, sysroot: []const u8, o
     // Now that the android image adapter exists, wire the video decoder and
     // the HEIC photo encoder that convert through it.
     abi_android.addImport("media_video", mediaVideoModule(b, android_target, optimize, android_asset.image));
+    abi_android.addImport("media_recording", recordingModule(b, android_target, optimize, math_android, android_asset.image));
     abi_android.addImport("photo", photoModule(b, android_target, optimize, android_asset.image));
     render_android.addImport("image", android_asset.image);
     abi_android.addImport("asset", android_asset.asset);
@@ -3222,9 +3252,12 @@ fn mediaVideoModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: s
 // Video recording rides the platform's own encoder and muxer; targets
 // without a landed backend get the stub, which reports the capability
 // honestly absent rather than pretending.
-fn recordingModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, math: *std.Build.Module) *std.Build.Module {
+fn recordingModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, math: *std.Build.Module, image_module: ?*std.Build.Module) *std.Build.Module {
     const apple = target.result.os.tag == .macos or target.result.os.tag == .ios;
-    const android = target.result.abi.isAndroid();
+    // Android converts an export's cpu frames to NV12 through the image
+    // adapter, the kit's one conversion authority, so the backend needs that
+    // module; without it the stub stands in and reports the absence.
+    const android = target.result.abi.isAndroid() and image_module != null;
     const root = if (apple)
         "adapters/media/recording.zig"
     else if (android)
@@ -3242,6 +3275,7 @@ fn recordingModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: st
     module.addImport("perception", perceptionModule(b, target, optimize));
     module.addImport("safety", safetyModule(b, target, optimize));
     if (android) {
+        module.addImport("image", image_module.?);
         // Translation-only sysroot includes: link_libc here would mix
         // zig's bundled bionic headers with the sysroot's and conflict;
         // libc itself links at the shared-library level.
@@ -5470,7 +5504,7 @@ fn addIosStepImpl(b: *std.Build, optimize: std.builtin.OptimizeMode, shaderc_exe
     abi_ios.addImport("gif", gifModule(b, ios_target, optimize));
     abi_ios.addImport("jpeg", jpegModule(b, ios_target, optimize));
     abi_ios.addImport("color", colorModule(b, ios_target, optimize));
-    abi_ios.addImport("media_recording", recordingModule(b, ios_target, optimize, math_ios));
+    abi_ios.addImport("media_recording", recordingModule(b, ios_target, optimize, math_ios, null));
     abi_ios.addImport("media", mediaCoreModule(b, ios_target, optimize, math_ios));
     abi_ios.addImport("perception", perceptionModule(b, ios_target, optimize));
     abi_ios.addImport("safety", safetyModule(b, ios_target, optimize));
@@ -6130,7 +6164,7 @@ fn addWasmEmscriptenStep(b: *std.Build, step: *std.Build.Step, shaderc_exe: ?*st
     abi_em.addImport("gif", gifModule(b, em_target, .small));
     abi_em.addImport("jpeg", jpegModule(b, em_target, .small));
     abi_em.addImport("color", colorModule(b, em_target, .small));
-    abi_em.addImport("media_recording", recordingModule(b, em_target, .small, math_em));
+    abi_em.addImport("media_recording", recordingModule(b, em_target, .small, math_em, null));
     abi_em.addImport("media", mediaCoreModule(b, em_target, .small, math_em));
     abi_em.addImport("perception", perceptionModule(b, em_target, .small));
     abi_em.addImport("safety", safetyModule(b, em_target, .small));
