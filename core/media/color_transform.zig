@@ -317,6 +317,169 @@ pub fn convertFrame(
     }
 }
 
+/// How a subsampled chroma sample sits against the luma it belongs to. The
+/// standards disagree: BT.601 sites chroma on the left luma column, BT.709 and
+/// BT.2020 site it between the two, and reading one as the other shifts colour
+/// by half a sample at every edge.
+pub const Siting = enum(u32) {
+    /// Chroma sits on the first luma sample of its pair.
+    left = 0,
+    /// Chroma sits halfway between the two luma samples.
+    centre = 1,
+};
+
+/// How much a plane is subsampled against the luma plane.
+pub const Sampling = enum(u32) {
+    /// Every luma sample has its own chroma.
+    full = 0,
+    /// Half the columns, every row.
+    half_width = 1,
+    /// Half the columns and half the rows.
+    half_both = 2,
+
+    pub fn widthOf(self: Sampling, width: u32) u32 {
+        return switch (self) {
+            .full => width,
+            .half_width, .half_both => (width + 1) / 2,
+        };
+    }
+
+    pub fn heightOf(self: Sampling, height: u32) u32 {
+        return switch (self) {
+            .full, .half_width => height,
+            .half_both => (height + 1) / 2,
+        };
+    }
+};
+
+/// Reads one chroma plane back at full resolution, interpolating between the
+/// samples it has at the siting the standard states. The plane is one byte a
+/// sample; `out` holds width * height of them.
+pub fn upsampleChroma(out: []u8, plane: []const u8, width: u32, height: u32, sampling: Sampling, siting: Siting) void {
+    const plane_width = sampling.widthOf(width);
+    const plane_height = sampling.heightOf(height);
+    std.debug.assert(out.len >= @as(usize, width) * height);
+    std.debug.assert(plane.len >= @as(usize, plane_width) * plane_height);
+    if (plane_width == 0 or plane_height == 0) return;
+
+    // A left-sited sample names its own luma column, so the first of each pair
+    // reads straight through; a centre-sited one sits half a sample later, so
+    // every full-resolution sample is a weighted read of the two around it.
+    const shift: f32 = if (siting == .centre) 0.25 else 0.0;
+    for (0..height) |y| {
+        const source_y: f32 = if (plane_height == height)
+            @floatFromInt(y)
+        else
+            (@as(f32, @floatFromInt(y)) - 0.5 + 0.5) * 0.5;
+        for (0..width) |x| {
+            const source_x: f32 = if (plane_width == width)
+                @floatFromInt(x)
+            else
+                @as(f32, @floatFromInt(x)) * 0.5 - shift;
+            out[y * width + x] = sampleBilinear(plane, plane_width, plane_height, source_x, source_y);
+        }
+    }
+}
+
+/// Writes one chroma plane at its subsampled size by averaging the samples
+/// each one covers, which is the inverse of reading it back.
+pub fn downsampleChroma(out: []u8, full: []const u8, width: u32, height: u32, sampling: Sampling) void {
+    const plane_width = sampling.widthOf(width);
+    const plane_height = sampling.heightOf(height);
+    std.debug.assert(out.len >= @as(usize, plane_width) * plane_height);
+    const step_x: usize = if (plane_width == width) 1 else 2;
+    const step_y: usize = if (plane_height == height) 1 else 2;
+    for (0..plane_height) |y| {
+        for (0..plane_width) |x| {
+            var total: u32 = 0;
+            var counted: u32 = 0;
+            for (0..step_y) |dy| {
+                const sy = y * step_y + dy;
+                if (sy >= height) continue;
+                for (0..step_x) |dx| {
+                    const sx = x * step_x + dx;
+                    if (sx >= width) continue;
+                    total += full[sy * width + sx];
+                    counted += 1;
+                }
+            }
+            out[y * plane_width + x] = @intCast((total + counted / 2) / @max(counted, 1));
+        }
+    }
+}
+
+fn sampleBilinear(plane: []const u8, width: u32, height: u32, x: f32, y: f32) u8 {
+    const clamped_x = std.math.clamp(x, 0, @as(f32, @floatFromInt(width - 1)));
+    const clamped_y = std.math.clamp(y, 0, @as(f32, @floatFromInt(height - 1)));
+    const x0: usize = @intFromFloat(@floor(clamped_x));
+    const y0: usize = @intFromFloat(@floor(clamped_y));
+    const x1 = @min(x0 + 1, width - 1);
+    const y1 = @min(y0 + 1, height - 1);
+    const fx = clamped_x - @floor(clamped_x);
+    const fy = clamped_y - @floor(clamped_y);
+    const top = std.math.lerp(@as(f32, @floatFromInt(plane[y0 * width + x0])), @as(f32, @floatFromInt(plane[y0 * width + x1])), fx);
+    const bottom = std.math.lerp(@as(f32, @floatFromInt(plane[y1 * width + x0])), @as(f32, @floatFromInt(plane[y1 * width + x1])), fx);
+    return @intFromFloat(@round(std.math.clamp(std.math.lerp(top, bottom, fy), 0, 255)));
+}
+
+/// How a frame is stored against how it is meant to be seen, in the eight
+/// arrangements a camera records. The numbers are the EXIF ones, so a host
+/// passing what it read from a file needs no table of its own.
+pub const Orientation = enum(u32) {
+    up = 1,
+    up_mirrored = 2,
+    down = 3,
+    down_mirrored = 4,
+    left_mirrored = 5,
+    right = 6,
+    right_mirrored = 7,
+    left = 8,
+
+    pub fn fromInt(value: u32) ?Orientation {
+        return switch (value) {
+            1...8 => @enumFromInt(value),
+            else => null,
+        };
+    }
+
+    /// Whether applying this orientation swaps the frame's width and height.
+    pub fn swapsAxes(self: Orientation) bool {
+        return switch (self) {
+            .left_mirrored, .right, .right_mirrored, .left => true,
+            else => false,
+        };
+    }
+};
+
+/// Draws a frame the way it is meant to be seen. `out` holds the same pixels
+/// at the oriented size, which swaps width and height for the quarter turns.
+pub fn applyOrientation(out: []u8, in: []const u8, width: u32, height: u32, orientation: Orientation) void {
+    const out_width = if (orientation.swapsAxes()) height else width;
+    const out_height = if (orientation.swapsAxes()) width else height;
+    std.debug.assert(out.len >= @as(usize, out_width) * out_height * 4);
+    std.debug.assert(in.len >= @as(usize, width) * height * 4);
+
+    for (0..out_height) |y| {
+        for (0..out_width) |x| {
+            // Where this output pixel reads from, by the arrangement's own
+            // definition rather than by a rotation composed at run time.
+            const read: [2]usize = switch (orientation) {
+                .up => .{ x, y },
+                .up_mirrored => .{ out_width - 1 - x, y },
+                .down => .{ out_width - 1 - x, out_height - 1 - y },
+                .down_mirrored => .{ x, out_height - 1 - y },
+                .left_mirrored => .{ y, x },
+                .right => .{ y, out_width - 1 - x },
+                .right_mirrored => .{ out_height - 1 - y, out_width - 1 - x },
+                .left => .{ out_height - 1 - y, x },
+            };
+            const from = (read[1] * width + read[0]) * 4;
+            const to = (y * out_width + x) * 4;
+            @memcpy(out[to..][0..4], in[from..][0..4]);
+        }
+    }
+}
+
 const t = std.testing;
 
 fn near(want: f64, got: f64, tolerance: f64) !void {
@@ -505,4 +668,65 @@ test "coming back from a brighter peak costs the tone map, and keeps the order" 
     // nothing has to be brought in.
     const flat = convertProfiles(convertProfiles(held, srgb_display, p3_display), p3_display, srgb_display);
     for (held, flat) |want, got| try near(want, got, 0.002);
+}
+
+test "a subsampled chroma plane reads back at the siting its standard states" {
+    const width: u32 = 8;
+    const height: u32 = 4;
+    // A horizontal ramp, which is where a half-sample shift shows.
+    var full: [32]u8 = undefined;
+    for (0..height) |y| {
+        for (0..width) |x| full[y * width + x] = @intCast(x * 32);
+    }
+
+    var half: [8]u8 = undefined;
+    downsampleChroma(&half, &full, width, height, .half_both);
+    // Each written sample is the average of the four it covers.
+    try t.expectEqual(@as(u8, 16), half[0]);
+    try t.expectEqual(@as(u8, 208), half[3]);
+
+    var centre: [32]u8 = undefined;
+    var left: [32]u8 = undefined;
+    upsampleChroma(&centre, &half, width, height, .half_both, .centre);
+    upsampleChroma(&left, &half, width, height, .half_both, .left);
+    // The two sitings do not agree, which is the whole reason the field
+    // exists; and the centred read stays closer to the ramp it came from.
+    var centre_error: u32 = 0;
+    var left_error: u32 = 0;
+    var differ = false;
+    for (0..width * height) |at| {
+        centre_error += @abs(@as(i32, centre[at]) - @as(i32, full[at]));
+        left_error += @abs(@as(i32, left[at]) - @as(i32, full[at]));
+        if (centre[at] != left[at]) differ = true;
+    }
+    try t.expect(differ);
+    try t.expect(centre_error < left_error);
+}
+
+test "a frame drawn the way it is meant to be seen lands quadrant by quadrant" {
+    const width: u32 = 4;
+    const height: u32 = 2;
+    var in: [width * height * 4]u8 = @splat(0);
+    // A marker in the top-left pixel and another in the bottom-right, so the
+    // arrangement is read from where they end up rather than from an average.
+    @memcpy(in[0..4], &[_]u8{ 10, 20, 30, 255 });
+    @memcpy(in[(width * height - 1) * 4 ..][0..4], &[_]u8{ 40, 50, 60, 255 });
+
+    var upright: [width * height * 4]u8 = @splat(0);
+    applyOrientation(&upright, &in, width, height, .up);
+    try t.expectEqualSlices(u8, &in, &upright);
+
+    var mirrored: [width * height * 4]u8 = @splat(0);
+    applyOrientation(&mirrored, &in, width, height, .up_mirrored);
+    try t.expectEqual(@as(u8, 10), mirrored[(width - 1) * 4]);
+
+    // A quarter turn swaps the axes, so the marker lands in the other corner
+    // of a frame that is now taller than it is wide.
+    var turned: [width * height * 4]u8 = @splat(0);
+    applyOrientation(&turned, &in, width, height, .right);
+    try t.expectEqual(@as(u8, 10), turned[(height - 1) * 4]);
+    try t.expect(Orientation.right.swapsAxes());
+    try t.expect(!Orientation.down.swapsAxes());
+    try t.expectEqual(Orientation.left, Orientation.fromInt(8).?);
+    try t.expect(Orientation.fromInt(9) == null);
 }

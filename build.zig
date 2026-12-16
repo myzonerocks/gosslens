@@ -2334,6 +2334,7 @@ fn addAndroidStep(b: *std.Build, optimize: std.builtin.OptimizeMode, shaderc_exe
                 .{ .name = "media_recording", .module = recordingModule(b, probe_target, probe_optimize, math_probe, image_probe) },
                 .{ .name = "media_video", .module = mediaVideoModule(b, probe_target, probe_optimize, image_probe) },
                 .{ .name = "edit", .module = editModule(b, probe_target, probe_optimize, fftModule(b, probe_target, probe_optimize)) },
+                .{ .name = "media", .module = mediaCoreModule(b, probe_target, probe_optimize, math_probe) },
             },
         });
         addNdkPaths(b, decode_module, sysroot, triple);

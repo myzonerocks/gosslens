@@ -33,7 +33,7 @@ extern "C" {
 #endif
 
 #define GOSS_ABI_MAJOR 0u
-#define GOSS_ABI_MINOR 700u
+#define GOSS_ABI_MINOR 703u
 /* Advances with every approved incompatible change, which the pre-1.0 migration
  * permits. The major alone cannot separate two incompatible surfaces in one
  * pre-1.0 line, so a caller built against another revision is refused. */
@@ -1927,6 +1927,18 @@ enum {
  * functions. Alpha is carried untouched because alpha is coverage, not light.
  * A tone_map_peak above zero brings the highlights down on the way. */
 goss_status goss_color_convert_frame(uint32_t from_space, uint32_t from_transfer, uint32_t to_space, uint32_t to_transfer, double tone_map_peak, uint32_t width, uint32_t height, const uint8_t *in_rgba, uint8_t *out_rgba);
+
+/* Any-thread. Reads a subsampled chroma plane back at full resolution and
+ * writes one at its subsampled size. Sampling is 0 full, 1 half the columns,
+ * 2 half the columns and rows; siting is 0 on the first luma sample of a pair
+ * and 1 between the two, which is where the standards disagree. */
+goss_status goss_color_upsample_chroma(uint32_t width, uint32_t height, uint32_t sampling, uint32_t siting, const uint8_t *plane, uint8_t *out_plane);
+goss_status goss_color_downsample_chroma(uint32_t width, uint32_t height, uint32_t sampling, const uint8_t *plane, uint8_t *out_plane);
+
+/* Any-thread. Draws a frame the way it is meant to be seen, by the EXIF
+ * arrangement a file carries (1 to 8). A quarter turn swaps the axes, and the
+ * size it lands at is reported so a caller allocates for it. */
+goss_status goss_color_orient_frame(uint32_t width, uint32_t height, uint32_t orientation, const uint8_t *in_rgba, uint8_t *out_rgba, uint32_t *out_width, uint32_t *out_height);
 
 /* Any-thread. Converts one encoded RGB triple (three floats) between colour
  * spaces and transfer functions, through linear light and the primaries each

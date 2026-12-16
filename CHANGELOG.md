@@ -5,6 +5,13 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- Subsampled colour is handled where the standards disagree: a chroma plane is written at half
+  resolution and read back at the siting its standard states, on the first luma sample of a pair or
+  between the two, rather than assuming one of them.
+
+- A frame is drawn the way it is meant to be seen, by the EXIF arrangement a file carries. A
+  quarter turn swaps the frame's own axes and the size it lands at is reported.
+
 - The lens edition publishes a field schema per node type: every field each type's settings object
   carries, its kind, whether a document must carry it and the default it takes. It is written from
   the engine's own structs, and the build fails if the two disagree.

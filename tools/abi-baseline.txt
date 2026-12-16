@@ -1,4 +1,4 @@
-abi 0.700
+abi 0.703
 type abi.FrameDesc size=32 align=8
   field width offset=0 size=4
   field height offset=4 size=4
@@ -969,6 +969,9 @@ fn goss_status goss_edit_transition_sample(uint32_t id, float u, float v, float 
 fn goss_status goss_composite_blend(uint32_t mode, const float *backdrop_rgba, const float *source_rgba, float *out_rgba)
 fn goss_status goss_color_convert(uint32_t from_space, uint32_t from_transfer, uint32_t to_space, uint32_t to_transfer, const float *rgb, float *out_rgb)
 fn goss_status goss_color_convert_frame(uint32_t from_space, uint32_t from_transfer, uint32_t to_space, uint32_t to_transfer, double tone_map_peak, uint32_t width, uint32_t height, const uint8_t *in_rgba, uint8_t *out_rgba)
+fn goss_status goss_color_upsample_chroma(uint32_t width, uint32_t height, uint32_t sampling, uint32_t siting, const uint8_t *plane, uint8_t *out_plane)
+fn goss_status goss_color_downsample_chroma(uint32_t width, uint32_t height, uint32_t sampling, const uint8_t *plane, uint8_t *out_plane)
+fn goss_status goss_color_orient_frame(uint32_t width, uint32_t height, uint32_t orientation, const uint8_t *in_rgba, uint8_t *out_rgba, uint32_t *out_width, uint32_t *out_height)
 fn goss_status goss_composite_join(uint32_t transition, float progress, uint32_t width, uint32_t height, const uint8_t *from_rgba, const uint8_t *to_rgba, uint8_t *out_rgba)
 fn goss_status goss_session_set_join(goss_session *session, const uint8_t *from_source, size_t from_len, const uint8_t *to_source, size_t to_len, uint32_t transition, float progress)
 fn void goss_session_clear_join(goss_session *session)

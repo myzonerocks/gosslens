@@ -923,6 +923,46 @@ public final class GossAutoCut: @unchecked Sendable {
         return status == GOSS_OK ? out : nil
     }
 
+    /// A subsampled chroma plane read back at full resolution, at the siting
+    /// the standard states.
+    public static func colorUpsampleChroma(width: UInt32, height: UInt32, sampling: UInt32, siting: UInt32, plane: [UInt8]) -> [UInt8]? {
+        var out = [UInt8](repeating: 0, count: Int(width) * Int(height))
+        let status = plane.withUnsafeBufferPointer { input in
+            out.withUnsafeMutableBufferPointer { o in
+                goss_color_upsample_chroma(width, height, sampling, siting, input.baseAddress, o.baseAddress)
+            }
+        }
+        return status == GOSS_OK ? out : nil
+    }
+
+    /// A chroma plane written at its subsampled size.
+    public static func colorDownsampleChroma(width: UInt32, height: UInt32, sampling: UInt32, plane: [UInt8]) -> [UInt8]? {
+        let planeWidth = sampling == 0 ? Int(width) : (Int(width) + 1) / 2
+        let planeHeight = sampling == 2 ? (Int(height) + 1) / 2 : Int(height)
+        var out = [UInt8](repeating: 0, count: planeWidth * planeHeight)
+        let status = plane.withUnsafeBufferPointer { input in
+            out.withUnsafeMutableBufferPointer { o in
+                goss_color_downsample_chroma(width, height, sampling, input.baseAddress, o.baseAddress)
+            }
+        }
+        return status == GOSS_OK ? out : nil
+    }
+
+    /// A frame drawn the way it is meant to be seen, by the arrangement a file
+    /// carries. A quarter turn swaps the frame's own axes.
+    public static func colorOrientFrame(width: UInt32, height: UInt32, orientation: UInt32, rgba: [UInt8]) -> (pixels: [UInt8], width: UInt32, height: UInt32)? {
+        var outWidth: UInt32 = 0
+        var outHeight: UInt32 = 0
+        guard goss_color_orient_frame(width, height, orientation, nil, nil, &outWidth, &outHeight) == GOSS_OK else { return nil }
+        var out = [UInt8](repeating: 0, count: Int(outWidth) * Int(outHeight) * 4)
+        let status = rgba.withUnsafeBufferPointer { input in
+            out.withUnsafeMutableBufferPointer { o in
+                goss_color_orient_frame(width, height, orientation, input.baseAddress, o.baseAddress, &outWidth, &outHeight)
+            }
+        }
+        return status == GOSS_OK ? (out, outWidth, outHeight) : nil
+    }
+
     /// One RGB triple moved between colour spaces and transfer functions
     /// through linear light. Values are 0..1 and clamped to the destination.
     public static func colorConvert(fromSpace: UInt32, fromTransfer: UInt32, toSpace: UInt32, toTransfer: UInt32, rgb: [Float]) -> [Float]? {

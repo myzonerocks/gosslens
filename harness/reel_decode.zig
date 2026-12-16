@@ -7,6 +7,7 @@ const std = @import("std");
 const recording = @import("media_recording");
 const video = @import("media_video");
 const edit = @import("edit");
+const color = @import("media").color_transform;
 
 const width: u32 = 320;
 const height: u32 = 240;
@@ -31,8 +32,16 @@ fn writeClip(gpa: std.mem.Allocator, path: []const u8, shade: u8) !bool {
     defer gpa.free(frame);
     for (0..clip_frames) |index| {
         const moving: u8 = @intCast(@min(@as(usize, 255), shade + index * 4));
-        for (0..@as(usize, width) * height) |pixel| {
-            @memcpy(frame[pixel * 4 ..][0..4], &[_]u8{ moving, shade, 255 - moving, 255 });
+        // A ramp across and down rather than a flat colour, so a decoded frame
+        // carries detail for the colour work to be measured on.
+        for (0..height) |y| {
+            for (0..width) |x| {
+                const pixel = y * width + x;
+                frame[pixel * 4 + 0] = @intCast((x * 255) / width);
+                frame[pixel * 4 + 1] = @intCast((y * 255) / height);
+                frame[pixel * 4 + 2] = moving;
+                frame[pixel * 4 + 3] = 255;
+            }
         }
         record.submitRgba(frame, width * 4, @intCast(index * @as(usize, @intCast(frame_us)))) catch return false;
     }
@@ -166,13 +175,48 @@ pub fn main(init: std.process.Init) !u8 {
         slot.* = null;
     }
 
+    // The last frame this walk decoded is real device pixels, so the colour
+    // work is measured on them rather than on a pattern made for it: its
+    // chroma is written at half resolution and read back, and the frame is
+    // drawn at every arrangement a camera records.
+    const samples = @as(usize, width) * height;
+    const luma = try gpa.alloc(u8, samples);
+    for (0..samples) |sample| luma[sample] = pixels[sample * 4 + 1];
+    const half = try gpa.alloc(u8, ((width + 1) / 2) * ((height + 1) / 2));
+    color.downsampleChroma(half, luma, width, height, .half_both);
+    const centre = try gpa.alloc(u8, samples);
+    const left = try gpa.alloc(u8, samples);
+    color.upsampleChroma(centre, half, width, height, .half_both, .centre);
+    color.upsampleChroma(left, half, width, height, .half_both, .left);
+    var centre_error: u64 = 0;
+    var left_error: u64 = 0;
+    for (0..samples) |sample| {
+        centre_error += @abs(@as(i32, centre[sample]) - @as(i32, luma[sample]));
+        left_error += @abs(@as(i32, left[sample]) - @as(i32, luma[sample]));
+    }
+
+    const turned = try gpa.alloc(u8, samples * 4);
+    const back = try gpa.alloc(u8, samples * 4);
+    for ([_][2]u32{ .{ 2, 2 }, .{ 3, 3 }, .{ 6, 8 }, .{ 8, 6 } }) |pair| {
+        const first = color.Orientation.fromInt(pair[0]).?;
+        const second = color.Orientation.fromInt(pair[1]).?;
+        color.applyOrientation(turned, pixels, width, height, first);
+        const turned_width = if (first.swapsAxes()) height else width;
+        const turned_height = if (first.swapsAxes()) width else height;
+        color.applyOrientation(back, turned, turned_width, turned_height, second);
+        if (!std.mem.eql(u8, back, pixels)) {
+            std.debug.print("reel_decode: arrangement {d} does not come back on this device\n", .{pair[0]});
+            return 1;
+        }
+    }
+
     if (decoded == 0 or closed == 0) {
         std.debug.print("reel_decode: {d} frame(s) decoded and {d} close(s), so nothing was proven\n", .{ decoded, closed });
         return 1;
     }
     std.debug.print(
-        "reel_decode: {d} item reel on a budget of {d}: {d} open(s), {d} close(s), {d} starved, {d} frame(s) decoded; worst open {d}us, worst decode {d}us, mean decode {d}us\n",
-        .{ items, budget, opened, closed, starved, decoded, worst_open_us, worst_decode_us, @divTrunc(total_decode_us, decoded) },
+        "reel_decode: {d} item reel on a budget of {d}: {d} open(s), {d} close(s), {d} starved, {d} frame(s) decoded; worst open {d}us, worst decode {d}us, mean decode {d}us; on the decoded frame itself the two chroma sitings read back {d} against {d} of error and every arrangement undid itself\n",
+        .{ items, budget, opened, closed, starved, decoded, worst_open_us, worst_decode_us, @divTrunc(total_decode_us, decoded), centre_error, left_error },
     );
     return 0;
 }

@@ -2190,6 +2190,79 @@ export class GossAutoCut {
     return out;
   }
 
+  /// A subsampled chroma plane read back at full resolution, at the siting the
+  /// standard states.
+  colorUpsampleChroma(width: number, height: number, sampling: number, siting: number, plane: Uint8Array): Uint8Array | null {
+    const full = width * height;
+    const inPtr = this.mod.ccall("goss_alloc", "number", ["number"], [plane.length || 4]) as number;
+    const outPtr = this.mod.ccall("goss_alloc", "number", ["number"], [full]) as number;
+    this.mod.HEAPU8.set(plane, inPtr);
+    const status = this.mod.ccall(
+      "goss_color_upsample_chroma",
+      "number",
+      ["number", "number", "number", "number", "number", "number"],
+      [width, height, sampling, siting, inPtr, outPtr],
+    );
+    const out = status === 0 ? new Uint8Array(this.mod.HEAPU8.subarray(outPtr, outPtr + full)) : null;
+    this.mod.ccall("goss_free", null, ["number", "number"], [inPtr, plane.length || 4]);
+    this.mod.ccall("goss_free", null, ["number", "number"], [outPtr, full]);
+    return out;
+  }
+
+  /// A chroma plane written at its subsampled size.
+  colorDownsampleChroma(width: number, height: number, sampling: number, plane: Uint8Array): Uint8Array | null {
+    const planeWidth = sampling === 0 ? width : Math.ceil(width / 2);
+    const planeHeight = sampling === 2 ? Math.ceil(height / 2) : height;
+    const needed = planeWidth * planeHeight;
+    const inPtr = this.mod.ccall("goss_alloc", "number", ["number"], [plane.length || 4]) as number;
+    const outPtr = this.mod.ccall("goss_alloc", "number", ["number"], [needed]) as number;
+    this.mod.HEAPU8.set(plane, inPtr);
+    const status = this.mod.ccall(
+      "goss_color_downsample_chroma",
+      "number",
+      ["number", "number", "number", "number", "number"],
+      [width, height, sampling, inPtr, outPtr],
+    );
+    const out = status === 0 ? new Uint8Array(this.mod.HEAPU8.subarray(outPtr, outPtr + needed)) : null;
+    this.mod.ccall("goss_free", null, ["number", "number"], [inPtr, plane.length || 4]);
+    this.mod.ccall("goss_free", null, ["number", "number"], [outPtr, needed]);
+    return out;
+  }
+
+  /// A frame drawn the way it is meant to be seen, by the arrangement a file
+  /// carries. A quarter turn swaps the frame's own axes.
+  colorOrientFrame(width: number, height: number, orientation: number, rgba: Uint8Array): { pixels: Uint8Array; width: number; height: number } | null {
+    const sizePtr = this.mod.ccall("goss_alloc", "number", ["number"], [8]) as number;
+    const sized = this.mod.ccall(
+      "goss_color_orient_frame",
+      "number",
+      ["number", "number", "number", "number", "number", "number", "number"],
+      [width, height, orientation, 0, 0, sizePtr, sizePtr + 4],
+    );
+    const sizes = new DataView(this.mod.HEAPU8.buffer, sizePtr, 8);
+    const outWidth = sizes.getUint32(0, true);
+    const outHeight = sizes.getUint32(4, true);
+    if (sized !== 0 || outWidth === 0) {
+      this.mod.ccall("goss_free", null, ["number", "number"], [sizePtr, 8]);
+      return null;
+    }
+    const count = outWidth * outHeight * 4;
+    const inPtr = this.mod.ccall("goss_alloc", "number", ["number"], [count]) as number;
+    const outPtr = this.mod.ccall("goss_alloc", "number", ["number"], [count]) as number;
+    this.mod.HEAPU8.set(rgba, inPtr);
+    const status = this.mod.ccall(
+      "goss_color_orient_frame",
+      "number",
+      ["number", "number", "number", "number", "number", "number", "number"],
+      [width, height, orientation, inPtr, outPtr, sizePtr, sizePtr + 4],
+    );
+    const pixels = status === 0 ? new Uint8Array(this.mod.HEAPU8.subarray(outPtr, outPtr + count)) : null;
+    this.mod.ccall("goss_free", null, ["number", "number"], [inPtr, count]);
+    this.mod.ccall("goss_free", null, ["number", "number"], [outPtr, count]);
+    this.mod.ccall("goss_free", null, ["number", "number"], [sizePtr, 8]);
+    return pixels ? { pixels, width: outWidth, height: outHeight } : null;
+  }
+
   /// One RGB triple moved between colour spaces and transfer functions
   /// through linear light. Values are 0..1 and clamped to the destination.
   colorConvert(fromSpace: number, fromTransfer: number, toSpace: number, toTransfer: number, rgb: number[]): number[] | null {

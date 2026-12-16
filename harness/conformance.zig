@@ -604,6 +604,99 @@ fn proveImportedTransitionDraws(gpa: std.mem.Allocator, engine: *abi.Engine) !bo
     return true;
 }
 
+/// Subsampled colour and a frame's own arrangement, through the real ABI: a
+/// chroma plane written at half resolution and read back lands where the
+/// standard says it should, and every one of the eight arrangements a camera
+/// records draws the frame it means and undoes itself.
+fn proveChromaAndOrientation(gpa: std.mem.Allocator) !bool {
+    const frame_width: u32 = 64;
+    const frame_height: u32 = 48;
+    const samples = @as(usize, frame_width) * frame_height;
+
+    // A ramp across and a step down, so a half-sample shift and a turn both
+    // show rather than averaging away.
+    const plane = try gpa.alloc(u8, samples);
+    defer gpa.free(plane);
+    for (0..frame_height) |y| {
+        for (0..frame_width) |x| {
+            plane[y * frame_width + x] = @intCast(@min(255, x * 4 + @as(usize, if (y < frame_height / 2) 0 else 40)));
+        }
+    }
+
+    const half = try gpa.alloc(u8, ((frame_width + 1) / 2) * ((frame_height + 1) / 2));
+    defer gpa.free(half);
+    if (abi.goss_color_downsample_chroma(frame_width, frame_height, 2, plane.ptr, half.ptr) != .ok) {
+        std.debug.print("conformance: FAIL the chroma plane would not be written\n", .{});
+        return false;
+    }
+
+    const centre = try gpa.alloc(u8, samples);
+    defer gpa.free(centre);
+    const left = try gpa.alloc(u8, samples);
+    defer gpa.free(left);
+    if (abi.goss_color_upsample_chroma(frame_width, frame_height, 2, 1, half.ptr, centre.ptr) != .ok or
+        abi.goss_color_upsample_chroma(frame_width, frame_height, 2, 0, half.ptr, left.ptr) != .ok)
+    {
+        std.debug.print("conformance: FAIL the chroma plane would not be read back\n", .{});
+        return false;
+    }
+
+    var centre_error: u64 = 0;
+    var left_error: u64 = 0;
+    var differ = false;
+    for (0..samples) |at| {
+        centre_error += @abs(@as(i32, centre[at]) - @as(i32, plane[at]));
+        left_error += @abs(@as(i32, left[at]) - @as(i32, plane[at]));
+        if (centre[at] != left[at]) differ = true;
+    }
+    if (!differ or centre_error >= left_error) {
+        std.debug.print("conformance: FAIL the two sitings read the same plane the same way: {d} against {d}\n", .{ centre_error, left_error });
+        return false;
+    }
+
+    // Every arrangement, applied and then undone, is the frame it started as.
+    const frame = try gpa.alloc(u8, samples * 4);
+    defer gpa.free(frame);
+    for (0..samples) |pixel| {
+        @memcpy(frame[pixel * 4 ..][0..4], &[_]u8{ plane[pixel], @intCast(pixel % 251), 90, 255 });
+    }
+    const turned = try gpa.alloc(u8, samples * 4);
+    defer gpa.free(turned);
+    const back = try gpa.alloc(u8, samples * 4);
+    defer gpa.free(back);
+
+    // Each arrangement and the one that undoes it, which is itself for the
+    // mirrors and the half turn.
+    const pairs = [_][2]u32{ .{ 1, 1 }, .{ 2, 2 }, .{ 3, 3 }, .{ 4, 4 }, .{ 5, 5 }, .{ 6, 8 }, .{ 7, 7 }, .{ 8, 6 } };
+    for (pairs) |pair| {
+        var turned_width: u32 = 0;
+        var turned_height: u32 = 0;
+        if (abi.goss_color_orient_frame(frame_width, frame_height, pair[0], frame.ptr, turned.ptr, &turned_width, &turned_height) != .ok) {
+            std.debug.print("conformance: FAIL arrangement {d} would not draw\n", .{pair[0]});
+            return false;
+        }
+        var back_width: u32 = 0;
+        var back_height: u32 = 0;
+        if (abi.goss_color_orient_frame(turned_width, turned_height, pair[1], turned.ptr, back.ptr, &back_width, &back_height) != .ok) {
+            std.debug.print("conformance: FAIL arrangement {d} would not undo {d}\n", .{ pair[1], pair[0] });
+            return false;
+        }
+        if (back_width != frame_width or back_height != frame_height or !std.mem.eql(u8, back, frame)) {
+            std.debug.print("conformance: FAIL arrangement {d} does not come back to the frame it started as\n", .{pair[0]});
+            return false;
+        }
+        // And a quarter turn really did swap the axes rather than copying.
+        const quarter = pair[0] == 5 or pair[0] == 6 or pair[0] == 7 or pair[0] == 8;
+        if (quarter != (turned_width == frame_height and turned_height == frame_width)) {
+            std.debug.print("conformance: FAIL arrangement {d} landed at {d}x{d}\n", .{ pair[0], turned_width, turned_height });
+            return false;
+        }
+    }
+
+    std.debug.print("conformance: PROOF subsampled colour reads back at the siting its standard states, the two sitings differing by {d} against {d} of total error against the plane they came from, and all eight arrangements a camera records draw their frame and undo themselves\n", .{ centre_error, left_error });
+    return true;
+}
+
 /// Writes one short clip to a file through the engine's own encoder, so a
 /// decoder proof reads real media rather than a fixture nobody made.
 fn writeProofClip(gpa: std.mem.Allocator, engine: *abi.Engine, path: []const u8, shade: u8) !bool {
@@ -28777,6 +28870,7 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveImportedTransitionDraws(gpa, engine)) conformance_failures += 1;
             if (!try proveEveryImportedTransitionIsItself(gpa, engine)) conformance_failures += 1;
             if (!try proveSchedulerDrivesDecoders(gpa, engine)) conformance_failures += 1;
+            if (!try proveChromaAndOrientation(gpa)) conformance_failures += 1;
             if (!try proveAutoCutBuildsAReel(gpa, engine)) conformance_failures += 1;
             if (!try proveAutoCutHearsAClip(gpa, engine)) conformance_failures += 1;
         } else if (std.mem.eql(u8, only, "safety")) {
@@ -29133,6 +29227,7 @@ pub fn main(init_args: std.process.Init) !u8 {
     if (!try proveImportedTransitionDraws(gpa, engine)) conformance_failures += 1;
     if (!try proveEveryImportedTransitionIsItself(gpa, engine)) conformance_failures += 1;
     if (!try proveSchedulerDrivesDecoders(gpa, engine)) conformance_failures += 1;
+    if (!try proveChromaAndOrientation(gpa)) conformance_failures += 1;
     if (!try proveAutoCutBuildsAReel(gpa, engine)) conformance_failures += 1;
     if (!try proveAutoCutHearsAClip(gpa, engine)) conformance_failures += 1;
     if (!try proveAgeAssurance(gpa, engine)) conformance_failures += 1;

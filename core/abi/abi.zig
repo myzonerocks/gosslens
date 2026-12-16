@@ -862,6 +862,9 @@ pub const abi_functions = [_][]const u8{
     "goss_status goss_composite_blend(uint32_t mode, const float *backdrop_rgba, const float *source_rgba, float *out_rgba)",
     "goss_status goss_color_convert(uint32_t from_space, uint32_t from_transfer, uint32_t to_space, uint32_t to_transfer, const float *rgb, float *out_rgb)",
     "goss_status goss_color_convert_frame(uint32_t from_space, uint32_t from_transfer, uint32_t to_space, uint32_t to_transfer, double tone_map_peak, uint32_t width, uint32_t height, const uint8_t *in_rgba, uint8_t *out_rgba)",
+    "goss_status goss_color_upsample_chroma(uint32_t width, uint32_t height, uint32_t sampling, uint32_t siting, const uint8_t *plane, uint8_t *out_plane)",
+    "goss_status goss_color_downsample_chroma(uint32_t width, uint32_t height, uint32_t sampling, const uint8_t *plane, uint8_t *out_plane)",
+    "goss_status goss_color_orient_frame(uint32_t width, uint32_t height, uint32_t orientation, const uint8_t *in_rgba, uint8_t *out_rgba, uint32_t *out_width, uint32_t *out_height)",
     "goss_status goss_composite_join(uint32_t transition, float progress, uint32_t width, uint32_t height, const uint8_t *from_rgba, const uint8_t *to_rgba, uint8_t *out_rgba)",
     "goss_status goss_session_set_join(goss_session *session, const uint8_t *from_source, size_t from_len, const uint8_t *to_source, size_t to_len, uint32_t transition, float progress)",
     "void goss_session_clear_join(goss_session *session)",
@@ -19816,6 +19819,62 @@ pub export fn goss_color_convert_frame(from_space: u32, from_transfer: u32, to_s
     const to_curve = media.color_transform.Transfer.fromInt(to_transfer) orelse return .invalid_argument;
     const pixels = @as(usize, width) * height * 4;
     media.color_transform.convertFrame(dst[0..pixels], src[0..pixels], from, from_curve, to, to_curve, tone_map_peak);
+    return .ok;
+}
+
+/// Any-thread. Reads a subsampled chroma plane back at full resolution, at the
+/// siting the standard states: 0 sites chroma on its first luma sample, 1 sits
+/// it between the two, and reading one as the other shifts colour at an edge.
+pub export fn goss_color_upsample_chroma(width: u32, height: u32, sampling: u32, siting: u32, plane: ?[*]const u8, out_plane: ?[*]u8) Status {
+    const src = plane orelse return .invalid_argument;
+    const dst = out_plane orelse return .invalid_argument;
+    if (width == 0 or height == 0) return .invalid_argument;
+    if (sampling > @intFromEnum(media.color_transform.Sampling.half_both) or siting > @intFromEnum(media.color_transform.Siting.centre)) return .invalid_argument;
+    const held: media.color_transform.Sampling = @enumFromInt(sampling);
+    const plane_bytes = @as(usize, held.widthOf(width)) * held.heightOf(height);
+    media.color_transform.upsampleChroma(
+        dst[0 .. @as(usize, width) * height],
+        src[0..plane_bytes],
+        width,
+        height,
+        held,
+        @enumFromInt(siting),
+    );
+    return .ok;
+}
+
+/// Any-thread. Writes a chroma plane at its subsampled size by averaging the
+/// samples each one covers, which is the inverse of reading it back.
+pub export fn goss_color_downsample_chroma(width: u32, height: u32, sampling: u32, plane: ?[*]const u8, out_plane: ?[*]u8) Status {
+    const src = plane orelse return .invalid_argument;
+    const dst = out_plane orelse return .invalid_argument;
+    if (width == 0 or height == 0) return .invalid_argument;
+    if (sampling > @intFromEnum(media.color_transform.Sampling.half_both)) return .invalid_argument;
+    const held: media.color_transform.Sampling = @enumFromInt(sampling);
+    const plane_bytes = @as(usize, held.widthOf(width)) * held.heightOf(height);
+    media.color_transform.downsampleChroma(
+        dst[0..plane_bytes],
+        src[0 .. @as(usize, width) * height],
+        width,
+        height,
+        held,
+    );
+    return .ok;
+}
+
+/// Any-thread. Draws a frame the way it is meant to be seen, by the EXIF
+/// arrangement a file carries. A quarter turn swaps the frame's own axes, and
+/// the size it lands at is reported so a caller allocates for it.
+pub export fn goss_color_orient_frame(width: u32, height: u32, orientation: u32, in_rgba: ?[*]const u8, out_rgba: ?[*]u8, out_width: ?*u32, out_height: ?*u32) Status {
+    if (width == 0 or height == 0) return .invalid_argument;
+    const held = media.color_transform.Orientation.fromInt(orientation) orelse return .invalid_argument;
+    const turned = held.swapsAxes();
+    if (out_width) |p| p.* = if (turned) height else width;
+    if (out_height) |p| p.* = if (turned) width else height;
+    const dst = out_rgba orelse return .ok;
+    const src = in_rgba orelse return .invalid_argument;
+    const pixels = @as(usize, width) * height * 4;
+    media.color_transform.applyOrientation(dst[0..pixels], src[0..pixels], width, height, held);
     return .ok;
 }
 

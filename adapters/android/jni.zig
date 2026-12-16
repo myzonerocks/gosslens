@@ -2049,6 +2049,49 @@ export fn Java_com_gosslens_Gosslens_nativeReadingDecide(env: *JniEnv, cls: jobj
     return @intCast(abi.goss_reading_decide(score, @intCast(@max(calibration, 0)), threshold));
 }
 
+export fn Java_com_gosslens_Gosslens_nativeColorUpsampleChroma(env: *JniEnv, cls: jobject, width: i32, height: i32, sampling: i32, siting: i32, input: jobject, out: jobject) i32 {
+    _ = cls;
+    const src = getDirectBufferAddress(env, input) orelse return @backingInt(abi.Status.invalid_argument);
+    const dst = getDirectBufferAddress(env, out) orelse return @backingInt(abi.Status.invalid_argument);
+    return @backingInt(abi.goss_color_upsample_chroma(
+        @intCast(@max(width, 0)),
+        @intCast(@max(height, 0)),
+        @intCast(@max(sampling, 0)),
+        @intCast(@max(siting, 0)),
+        src,
+        dst,
+    ));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeColorDownsampleChroma(env: *JniEnv, cls: jobject, width: i32, height: i32, sampling: i32, input: jobject, out: jobject) i32 {
+    _ = cls;
+    const src = getDirectBufferAddress(env, input) orelse return @backingInt(abi.Status.invalid_argument);
+    const dst = getDirectBufferAddress(env, out) orelse return @backingInt(abi.Status.invalid_argument);
+    return @backingInt(abi.goss_color_downsample_chroma(
+        @intCast(@max(width, 0)),
+        @intCast(@max(height, 0)),
+        @intCast(@max(sampling, 0)),
+        src,
+        dst,
+    ));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeColorOrientFrame(env: *JniEnv, cls: jobject, width: i32, height: i32, orientation: i32, input: jobject, out: jobject, sizes: jobject) i32 {
+    _ = cls;
+    const size_bytes = getDirectBufferAddress(env, sizes) orelse return @backingInt(abi.Status.invalid_argument);
+    const out_width: *u32 = @ptrCast(@alignCast(size_bytes));
+    const out_height: *u32 = @ptrCast(@alignCast(size_bytes + 4));
+    return @backingInt(abi.goss_color_orient_frame(
+        @intCast(@max(width, 0)),
+        @intCast(@max(height, 0)),
+        @intCast(@max(orientation, 0)),
+        getDirectBufferAddress(env, input),
+        getDirectBufferAddress(env, out),
+        out_width,
+        out_height,
+    ));
+}
+
 export fn Java_com_gosslens_Gosslens_nativeColorConvertFrame(env: *JniEnv, cls: jobject, from_space: i32, from_transfer: i32, to_space: i32, to_transfer: i32, tone_map_peak: f64, width: i32, height: i32, input: jobject, out: jobject) i32 {
     _ = cls;
     const src = getDirectBufferAddress(env, input) orelse return @backingInt(abi.Status.invalid_argument);

@@ -186,6 +186,16 @@ match, and on frames spaced unevenly. A device that cannot start its binder
 threads cannot reach the platform codecs at all, and the probe says so rather
 than reporting a measurement it did not take.
 
+## Subsampled colour and a frame's arrangement
+
+A chroma plane written at half resolution and read back lands where the
+standard says it should: BT.601 sites chroma on the first luma sample of a
+pair, BT.709 and BT.2020 between the two, and the conformance suite checks that
+the two readings differ and that the centred one stays closer to the plane it
+came from. The eight arrangements a camera records each draw their frame and
+undo themselves, including the quarter turns that swap the frame's own axes.
+The device probe repeats both on pixels a device's own decoder produced.
+
 ## The decoder probe on a device
 
 `zig build android-reel-decode` builds the playback side of the same question:

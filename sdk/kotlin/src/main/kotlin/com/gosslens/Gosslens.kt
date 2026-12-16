@@ -1558,6 +1558,32 @@ object Gosslens {
         out: ByteBuffer,
     ): Int
 
+    internal external fun nativeColorUpsampleChroma(
+        width: Int,
+        height: Int,
+        sampling: Int,
+        siting: Int,
+        input: ByteBuffer,
+        out: ByteBuffer,
+    ): Int
+
+    internal external fun nativeColorDownsampleChroma(
+        width: Int,
+        height: Int,
+        sampling: Int,
+        input: ByteBuffer,
+        out: ByteBuffer,
+    ): Int
+
+    internal external fun nativeColorOrientFrame(
+        width: Int,
+        height: Int,
+        orientation: Int,
+        input: ByteBuffer?,
+        out: ByteBuffer?,
+        sizes: ByteBuffer,
+    ): Int
+
     internal external fun nativeColorConvert(
         fromSpace: Int,
         fromTransfer: Int,
@@ -9371,6 +9397,58 @@ class GossAutoCut internal constructor(
         val out = ByteBuffer.allocateDirect(count).order(ByteOrder.nativeOrder())
         if (Gosslens.nativeColorConvertFrame(fromSpace, fromTransfer, toSpace, toTransfer, toneMapPeak, width, height, rgba, out) != 0) return null
         return out
+    }
+
+    /** A subsampled chroma plane read back at full resolution, at the siting
+     * the standard states. */
+    fun colorUpsampleChroma(
+        width: Int,
+        height: Int,
+        sampling: Int,
+        siting: Int,
+        plane: ByteBuffer,
+    ): ByteBuffer? {
+        val full = width * height
+        if (full <= 0) return null
+        val out = ByteBuffer.allocateDirect(full).order(ByteOrder.nativeOrder())
+        if (Gosslens.nativeColorUpsampleChroma(width, height, sampling, siting, plane, out) != 0) return null
+        return out
+    }
+
+    /** A chroma plane written at its subsampled size. */
+    fun colorDownsampleChroma(
+        width: Int,
+        height: Int,
+        sampling: Int,
+        plane: ByteBuffer,
+    ): ByteBuffer? {
+        val planeWidth = if (sampling == 0) width else (width + 1) / 2
+        val planeHeight = if (sampling == 2) (height + 1) / 2 else height
+        val needed = planeWidth * planeHeight
+        if (needed <= 0) return null
+        val out = ByteBuffer.allocateDirect(needed).order(ByteOrder.nativeOrder())
+        if (Gosslens.nativeColorDownsampleChroma(width, height, sampling, plane, out) != 0) return null
+        return out
+    }
+
+    /** A frame drawn the way it is meant to be seen, by the arrangement a file
+     * carries. A quarter turn swaps the frame's own axes. */
+    fun colorOrientFrame(
+        width: Int,
+        height: Int,
+        orientation: Int,
+        rgba: ByteBuffer,
+    ): Triple<ByteBuffer, Int, Int>? {
+        val sizes = ByteBuffer.allocateDirect(8).order(ByteOrder.nativeOrder())
+        if (Gosslens.nativeColorOrientFrame(width, height, orientation, null, null, sizes) != 0) return null
+        sizes.rewind()
+        val outWidth = sizes.int
+        val outHeight = sizes.int
+        val count = outWidth * outHeight * 4
+        if (count <= 0) return null
+        val out = ByteBuffer.allocateDirect(count).order(ByteOrder.nativeOrder())
+        if (Gosslens.nativeColorOrientFrame(width, height, orientation, rgba, out, sizes) != 0) return null
+        return Triple(out, outWidth, outHeight)
     }
 
     /** One RGB triple moved between colour spaces and transfer functions
