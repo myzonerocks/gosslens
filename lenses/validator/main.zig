@@ -17,6 +17,7 @@ const compat = @import("compat");
 const std = @import("std");
 const manifest = @import("manifest");
 const trigger = @import("trigger");
+const edit = @import("edit");
 const material = @import("material");
 const image = @import("image");
 const gif = @import("gif");
@@ -29,7 +30,7 @@ const max_asset_bytes: u64 = 32 * 1024 * 1024;
 const max_sound_bytes: u64 = 16 * 1024 * 1024;
 const max_manifest_bytes: u64 = manifest.max_manifest_bytes;
 
-const permitted_top_level = [_][]const u8{ "shaders", "assets", "sounds", "components" };
+const permitted_top_level = [_][]const u8{ "shaders", "assets", "sounds", "components", "templates" };
 const shader_extensions = [_][]const u8{".glsl"};
 // A bring-your-own model rides assets/ like any other file the runtime reads from there, and
 // under the same 32MB per-file bound the loader itself enforces.
@@ -120,9 +121,34 @@ fn validateBundleAt(io: std.Io, gpa: std.mem.Allocator, diags: *manifest.Diagnos
         }
         if (!recognized or entry.kind != .directory) {
             const path = try std.fmt.allocPrint(diags.arena, "/{s}", .{entry.name});
-            try diags.add(path, "not a permitted bundle entry (only manifest.json, shaders/, assets/, sounds/, components/)", .{});
+            try diags.add(path, "not a permitted bundle entry (only manifest.json, shaders/, assets/, sounds/, components/, templates/)", .{});
         }
     }
+    if (bundle_dir.openDir(io, "templates", .{ .iterate = true })) |templates_dir_const| {
+        var templates_dir = templates_dir_const;
+        defer templates_dir.close(io);
+        var entries = templates_dir.iterate();
+        while (try entries.next(io)) |entry| {
+            if (entry.kind != .file) continue;
+            const path = try std.fmt.allocPrint(diags.arena, "/templates/{s}", .{entry.name});
+            if (!std.mem.endsWith(u8, entry.name, ".json")) {
+                try diags.add(path, "a template is a .json document", .{});
+                continue;
+            }
+            const source = templates_dir.readFileAlloc(io, entry.name, diags.arena, .limited(edit.template.max_bytes + 1)) catch |err| {
+                try diags.add(path, "unreadable: {t}", .{err});
+                continue;
+            };
+            total_bytes += source.len;
+            // The engine's own parser decides, so a package cannot carry a
+            // template the engine would refuse at registration.
+            switch (try edit.template.parse(gpa, source)) {
+                .fail => |why| try diags.add(path, "{s}", .{why}),
+                .ok => {},
+            }
+        }
+    } else |_| {}
+
     if (bundle_dir.openDir(io, "components", .{ .iterate = true })) |components_dir_const| {
         var components_dir = components_dir_const;
         defer components_dir.close(io);

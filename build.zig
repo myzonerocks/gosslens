@@ -494,6 +494,7 @@ pub fn build(b: *std.Build) void {
             .{ .name = "trigger", .module = lens_trigger_module },
             .{ .name = "material", .module = material_module },
             .{ .name = "compat", .module = zig_compat_module },
+            .{ .name = "edit", .module = editModule(b, target, optimize, fftModule(b, target, optimize)) },
         },
     });
     const lens_validator_exe = b.addExecutable(.{
@@ -971,6 +972,7 @@ pub fn build(b: *std.Build) void {
             .{ .name = "manifest", .module = lens_manifest_module },
             .{ .name = "trigger", .module = lens_trigger_module },
             .{ .name = "compat", .module = zig_compat_module },
+            .{ .name = "edit", .module = editModule(b, target, optimize, fftModule(b, target, optimize)) },
         },
     });
     const lens_test_options = b.addOptions();

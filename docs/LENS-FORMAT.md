@@ -143,6 +143,17 @@ inputs, and the same frame timings, the engine produces the same bytes out on
 every platform; the conformance harness pins this for the generative and tracking
 paths, and any drift is a conformance failure, not a tolerance.
 
+## What a package carries
+
+A bundle is `manifest.json` beside `shaders/`, `assets/`, `sounds/`,
+`components/` and `templates/`. A template under `templates/` is an edit
+template in the format
+[spec/get/1.0/get-1.0.md](../spec/get/1.0/get-1.0.md) describes, so one package
+can carry both the look a lens draws and the way an edit is paced.
+[lenses/reference/paper-memories](../lenses/reference/paper-memories) is the
+reference: a paper grade, grain and a vignette beside the template that paces
+the reel they grade.
+
 ## Trust boundary
 
 A lens is untrusted input. The parser fails closed: a malformed document yields a
