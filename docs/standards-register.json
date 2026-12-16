@@ -422,7 +422,7 @@
       "edition": "v0.18.1",
       "url": "https://opentimelineio.readthedocs.io/en/v0.18.1/tutorials/otio-timeline-structure.html",
       "class": "normative-profile",
-      "status": "qualified",
+      "status": "partial",
       "scope": "Timeline, stack, track, clip, gap, transition, nested compositions, effects, markers, external and missing references, time range and rational time, read and written natively, including the current clip schema's media reference map.",
       "tests": [
         "conformance.test.every fixture the upstream implementation wrote reads, and says what it could not carry",
