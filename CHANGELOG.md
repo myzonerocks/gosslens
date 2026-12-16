@@ -5,6 +5,16 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- Three categories are calibrated rather than one: the engine's own classifier was run over a
+  held-back corpus through the engine's own runtime, and alcohol, weapons and fire each reach a
+  point where at least nine of ten positives are found while fewer than one negative in twenty is
+  called positive. Every row now names the net it measured, and a category whose curve never
+  reaches a usable point stays raw with its curve published.
+
+- The perception record says what each of its numbers rests on: the frame's own geometry and counts
+  carry no claim, and a reading of the world is raw until a measurement backs it. The record cannot
+  declare a reading calibrated while nothing measures it.
+
 - Subsampled colour is handled where the standards disagree: a chroma plane is written at half
   resolution and read back at the siting its standard states, on the first luma sample of a pair or
   between the two, rather than assuming one of them.

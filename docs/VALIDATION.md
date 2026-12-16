@@ -1,10 +1,12 @@
 # Validation
 
-One capability is calibrated. Every other reading is raw, which means the
-number orders observations and says nothing about how often it is right. That
-is enforced rather than written down: a binding that labels its own output a
-probability is refused when it attaches, and the op that answers what a claim
-rests on answers that nothing does, for every category but the one.
+Three categories are calibrated: fire, alcohol and weapons, each measured on a
+held-back corpus with both halves of the result at every threshold. Every other
+reading is raw, which means the number orders observations and says nothing
+about how often it is right. That is enforced rather than written down: a
+binding that labels its own output a probability is refused when it attaches,
+and the op that answers what a claim rests on answers that nothing does for
+every category without a row.
 
 ## The measurement there is
 
@@ -22,8 +24,9 @@ Both halves at every threshold:
 | 0.85 | 0.930 | 0.039 |
 | 0.95 | 0.916 | 0.029 |
 
-The row in the engine records 0.55, and that is a default rather than an
-answer. Seventy-one positives is above the floor and is still a small number,
+The row in the engine records 0.70, the first point on this curve where at
+least nine of ten positives are found while fewer than one negative in twenty
+is called positive, and that is a default rather than an answer. Seventy-one positives is above the floor and is still a small number,
 so the interval around every rate here is wide: the row says what it measured,
 not what it proves.
 
@@ -33,6 +36,38 @@ positives while its fire output read 0.58 on those same pictures: it reports
 smoke as fire and never uses that output, so nothing maps it. And a candidate
 violence net answered about two thirds on one output whatever it was shown,
 which is why the engine recommends no binding for that category.
+
+## The engine's own head, measured
+
+The head was then run over the 1001 image validation split through the engine's
+own inference runtime, digest
+`880f4fe78dd39d91c76483ff02e0f1ff6b355ba9803ea6e0c069e263023cbf36`. Both halves
+at every threshold, for every category the split carries enough annotated
+positives to measure:
+
+| Category | Positives | Row | Positives found | Negatives called positive |
+|---|---|---|---|---|
+| regulated.alcohol | 310 | 0.40 | 0.977 | 0.032 |
+| weapon.knife | 79 | 0.45 | 0.962 | 0.035 |
+| hazard.fire | 71 | 0.30 | 0.958 | 0.030 |
+| weapon.rifle | 97 | none | 0.814 at 0.10 | 0.357 |
+| weapon.other | 178 | none | 0.669 at 0.15 | 0.249 |
+| danger.activity | 95 | none | 0.558 at 0.10 | 0.239 |
+
+The first three reach a point a consumer can use and carry rows. The last three
+do not: at every threshold either too few positives are found or too many
+negatives are called, so they stay raw and their curves are published anyway.
+
+That measurement also corrected something this document said. Four categories
+were reported as finding nothing, read at a threshold of a half. Two of them,
+weapon.rifle and weapon.other, order the data: their scores simply sit low, and
+at 0.10 the rifle output finds four in five of its positives. Finding nothing
+at one threshold is not finding nothing.
+
+The categories the split cannot measure are named rather than guessed at:
+context.medical with 49 positives, weapon.handgun with 20, weapon.ordnance with
+18, regulated.tobacco with 15, hazard.smoke with 14 and regulated.drugs with
+11. A rate over a handful is a number with no interval around it.
 
 ## The engine's own head, and what holding data back caught
 
@@ -127,6 +162,25 @@ Accuracy is the easiest of these and the least interesting.
 A reading may call itself calibrated only where a row exists for it. Until
 then it is raw, and raw is not a disclaimer: it is the accurate description of
 a number nobody has checked.
+
+## Measuring a category
+
+`zig build corpus-score` runs a labelled corpus through the engine's own
+classifier, in the engine's own inference runtime, and writes one score per
+category per image. Measuring a copy of the model somewhere else answers a
+question about that copy; this answers the question about what ships.
+
+```
+python3 tools/models/openimages_set.py --split validation --fetch .models/measure-validation
+zig build corpus-score -Dcorpus=.models/measure-validation
+python3 tools/models/measure_calibration.py --data .models/measure-validation --scores zig-out/corpus-scores.json
+```
+
+The recipe prints the whole curve for every category that clears the floor,
+names the corpus by digest, and says which categories it did not measure and
+why. The rows it prints are the only rows that may be pasted into the
+calibration list, and a category the scores do not carry stays unmeasured
+rather than being written as a row of zeroes.
 
 The recipes are in `tools/models/`: `openimages_set.py` builds a labelled set
 from permissively licensed sources with each image's own attribution beside

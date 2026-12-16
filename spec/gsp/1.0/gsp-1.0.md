@@ -85,11 +85,27 @@ something looked and saw nothing.
 | 13 | `embedding` |
 | 14 | `detections` |
 
+## What a number in a record rests on
+
+A record carries numbers of different standing, and conflating them is how a
+raw score becomes a claim nobody measured. The frame's own geometry, its counts
+and its identifiers measure the record itself and carry no claim about the
+world. A
+reading of the world, which this edition's `score` and `confidence` fields are,
+orders what a model saw and says nothing about how often that order is right.
+
+A reading MUST be reported as raw unless a measurement backs it: a category, a
+corpus digest, a threshold, and both halves of the result at that threshold. A
+reader MUST NOT treat a raw reading as a probability, and a writer MUST NOT
+mark one calibrated without that measurement. Every reading this edition
+defines is raw.
+
 ## Conformance
 
 A conforming reader accepts every vector in `vectors.json` marked `accept`,
 reads back the header fields and the section tags that vector states in the
-order it states them, and refuses every vector marked `refuse`. Vector records
+order it states them, refuses every vector marked `refuse`, and reports every
+reading as raw until a measurement backs it. Vector records
 are hexadecimal, two characters per byte.
 
 ## Errata

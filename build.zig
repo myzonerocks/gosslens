@@ -164,6 +164,32 @@ pub fn build(b: *std.Build) void {
         write_fields.addArg("spec/glf/1.0/node-fields.json");
         b.step("node-fields", "Write the per-type node field schema the lens edition publishes").dependOn(&write_fields.step);
 
+        // Scoring a labelled corpus with the engine's own classifier, through
+        // the engine's own runtime, which is what a measurement has to be of.
+        // Built fast: a thousand images through a classifier is a measurement
+        // run, and a debug build of one takes hours rather than minutes.
+        const corpus_score = b.addExecutable(.{
+            .name = "gosslens-corpus-score",
+            .root_module = b.createModule(.{
+                .root_source_file = b.path("tools/corpus_score.zig"),
+                .target = target,
+                .optimize = .ReleaseFast,
+            }),
+        });
+        const score_math = b.createModule(.{ .root_source_file = b.path("core/math/math.zig"), .target = target, .optimize = .ReleaseFast });
+        corpus_score.root_module.addImport("ml_infer", mlInferOnnxModule(b, target, .ReleaseFast, score_math, mlTensorModule(b, target, .ReleaseFast), trackingCoreModules(b, target, .ReleaseFast, score_math).sampler));
+        attachC(b, corpus_score.root_module, "stb", "harness/stb_c.h");
+        corpus_score.root_module.addCSourceFile(.{ .file = b.path("harness/stb_image_impl.c"), .flags = &.{ "-std=c99", "-fno-sanitize=undefined" } });
+        corpus_score.root_module.link_libc = true;
+        const score_run = b.addRunArtifact(corpus_score);
+        score_run.setCwd(b.path("."));
+        score_run.addArg(".models/content_classifier.onnx");
+        score_run.addArg(b.option([]const u8, "corpus", "A labelled corpus to score") orelse ".models/measure-validation");
+        score_run.addArg("zig-out/corpus-scores.json");
+        // The head's own output order, which is the order its binding carries.
+        score_run.addArg("context.medical,danger.activity,hazard.fire,hazard.smoke,regulated.alcohol,regulated.drugs,regulated.tobacco,weapon.handgun,weapon.knife,weapon.ordnance,weapon.other,weapon.rifle");
+        b.step("corpus-score", "Score a labelled corpus with the engine's own classifier").dependOn(&score_run.step);
+
         // The transition library, qualified file by file. The library is the
         // caller's own checkout, so the lane skips loudly when it is absent.
         const qualify_exe = b.addExecutable(.{
