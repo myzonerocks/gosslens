@@ -191,6 +191,9 @@ pub const Renderer = struct {
     nv12_program: c.bgfx_program_handle_t,
     lut_program: c.bgfx_program_handle_t,
     blend_program: c.bgfx_program_handle_t,
+    join_program: c.bgfx_program_handle_t,
+    join_params_uniform: c.bgfx_uniform_handle_t,
+    join_color_uniform: c.bgfx_uniform_handle_t,
     blend_params_uniform: c.bgfx_uniform_handle_t,
     blur_program: c.bgfx_program_handle_t,
     dof_program: c.bgfx_program_handle_t,
@@ -543,6 +546,7 @@ pub const Renderer = struct {
         };
         const lut_program = try loadLutProgram();
         const blend_program = try loadBlendProgram();
+        const join_program = try loadJoinProgram();
         const blur_program = try loadBlurProgram();
         const dof_program = try loadDofProgram();
         const fog_program = try loadFogProgram();
@@ -675,6 +679,9 @@ pub const Renderer = struct {
             .nv12_program = nv12_program,
             .lut_program = lut_program,
             .blend_program = blend_program,
+            .join_program = join_program,
+            .join_params_uniform = c.bgfx_create_uniform("u_joinParams", c.BGFX_UNIFORM_TYPE_VEC4, 1),
+            .join_color_uniform = c.bgfx_create_uniform("u_joinColor", c.BGFX_UNIFORM_TYPE_VEC4, 1),
             .blend_params_uniform = c.bgfx_create_uniform("u_blendParams", c.BGFX_UNIFORM_TYPE_VEC4, 1),
             .blur_program = blur_program,
             .dof_program = dof_program,
@@ -921,6 +928,18 @@ pub const Renderer = struct {
             c.BGFX_RENDERER_TYPE_VULKAN => loadProgram(blobs.vs_lens_pass_spirv, blobs.fs_blend_pass_spirv),
             c.BGFX_RENDERER_TYPE_OPENGLES => loadProgram(blobs.vs_lens_pass_essl, blobs.fs_blend_pass_essl),
             c.BGFX_RENDERER_TYPE_WEBGPU => loadProgram(blobs.vs_lens_pass_wgsl, blobs.fs_blend_pass_wgsl),
+            else => error.RendererUnsupported,
+        };
+    }
+
+    /// One frame of a join between two shots: the transition registry's recipe
+    /// drawn on the gpu, from the same arithmetic the cpu reference uses.
+    pub fn loadJoinProgram() !c.bgfx_program_handle_t {
+        return switch (c.bgfx_get_renderer_type()) {
+            c.BGFX_RENDERER_TYPE_METAL => loadProgram(blobs.vs_lens_pass_metal, blobs.fs_join_pass_metal),
+            c.BGFX_RENDERER_TYPE_VULKAN => loadProgram(blobs.vs_lens_pass_spirv, blobs.fs_join_pass_spirv),
+            c.BGFX_RENDERER_TYPE_OPENGLES => loadProgram(blobs.vs_lens_pass_essl, blobs.fs_join_pass_essl),
+            c.BGFX_RENDERER_TYPE_WEBGPU => loadProgram(blobs.vs_lens_pass_wgsl, blobs.fs_join_pass_wgsl),
             else => error.RendererUnsupported,
         };
     }
@@ -1705,6 +1724,9 @@ pub const Renderer = struct {
         c.bgfx_destroy_program(r.nv12_program);
         c.bgfx_destroy_program(r.lut_program);
         c.bgfx_destroy_program(r.blend_program);
+        c.bgfx_destroy_program(r.join_program);
+        c.bgfx_destroy_uniform(r.join_params_uniform);
+        c.bgfx_destroy_uniform(r.join_color_uniform);
         c.bgfx_destroy_uniform(r.blend_params_uniform);
         c.bgfx_destroy_program(r.blur_program);
         c.bgfx_destroy_program(r.dof_program);
@@ -2569,6 +2591,21 @@ pub const Renderer = struct {
         c.bgfx_set_uniform(r.blend_params_uniform, &params, 1);
         c.bgfx_set_state(c.BGFX_STATE_WRITE_RGB | c.BGFX_STATE_WRITE_A, 0);
         c.bgfx_submit(view_id, r.blend_program, 0, c.BGFX_DISCARD_ALL);
+    }
+
+    /// Draws one frame of a join into view_id: the outgoing frame on unit 0,
+    /// the incoming frame on unit 1, and the recipe as (behaviour, progress,
+    /// angle, reach) with the flash colour beside it.
+    pub fn submitJoinPass(r: *Renderer, view_id: c.bgfx_view_id_t, from_texture: c.bgfx_texture_handle_t, to_texture: c.bgfx_texture_handle_t, recipe: [4]f32, flash_color: [3]f32) void {
+        if (!r.setupFullScreenQuad(view_id, 0, false)) return;
+        c.bgfx_set_texture(0, r.tex_color, from_texture, std.math.maxInt(u32));
+        c.bgfx_set_texture(1, r.tex_background, to_texture, std.math.maxInt(u32));
+        var params = recipe;
+        c.bgfx_set_uniform(r.join_params_uniform, &params, 1);
+        var color = [4]f32{ flash_color[0], flash_color[1], flash_color[2], 1 };
+        c.bgfx_set_uniform(r.join_color_uniform, &color, 1);
+        c.bgfx_set_state(c.BGFX_STATE_WRITE_RGB | c.BGFX_STATE_WRITE_A, 0);
+        c.bgfx_submit(view_id, r.join_program, 0, c.BGFX_DISCARD_ALL);
     }
 
     /// Draws one pass of beauty.face's separable blur input into

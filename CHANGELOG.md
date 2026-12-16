@@ -5,6 +5,11 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- A join draws on the GPU from the same recipe the CPU reference uses: one shader, compiled for
+  every backend, taking the outgoing and incoming frames and the behaviour, progress, angle and
+  reach the registry carries. A preview and an export that disagree are two different edits, so
+  both sides run the same arithmetic.
+
 - An agent can take an edit out: the tool surface gained `export_timeline`, `export_captions`,
   `frame_at` and `export_walk`, the same operations a host uses, each exercised by the server's own
   proof.

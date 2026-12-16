@@ -393,6 +393,15 @@ pub const Renderer = struct {
         _ = strength;
     }
 
+    pub fn submitJoinPass(r: *Renderer, view_id: u16, from_texture: TextureHandle, to_texture: TextureHandle, recipe: [4]f32, flash_color: [3]f32) void {
+        _ = r;
+        _ = view_id;
+        _ = from_texture;
+        _ = to_texture;
+        _ = recipe;
+        _ = flash_color;
+    }
+
     pub fn submitBlurPass(r: *Renderer, view_id: u16, input_texture: TextureHandle, step: [2]f32) void {
         _ = r;
         _ = view_id;

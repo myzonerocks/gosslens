@@ -6475,6 +6475,10 @@ fn addShaderBlobs(b: *std.Build, shaderc_exe: *std.Build.Step.Compile, target: s
         // blend.pass's own fixed fragment shader, same reasoning as
         // fs_lut_pass above.
         .{ .name = "fs_blend_pass", .kind = "fragment", .source_dir = "lenses/shaders", .varyingdef = "lenses/shaders/varying.def.sc" },
+        // One frame of a join between two shots, by the transition registry's
+        // recipe. The same arithmetic as the CPU reference, so a preview and
+        // an export are the same edit.
+        .{ .name = "fs_join_pass", .kind = "fragment", .source_dir = "lenses/shaders", .varyingdef = "lenses/shaders/varying.def.sc" },
         // beauty.face's smooth effect blends toward this separable
         // blur, run twice (horizontal then vertical) by the two
         // different u_blurStep values the caller submits it with, same
