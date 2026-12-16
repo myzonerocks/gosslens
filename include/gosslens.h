@@ -33,7 +33,7 @@ extern "C" {
 #endif
 
 #define GOSS_ABI_MAJOR 0u
-#define GOSS_ABI_MINOR 626u
+#define GOSS_ABI_MINOR 674u
 /* Advances with every approved incompatible change, which the pre-1.0 migration
  * permits. The major alone cannot separate two incompatible surfaces in one
  * pre-1.0 line, so a caller built against another revision is refused. */
@@ -1893,6 +1893,11 @@ goss_status goss_session_set_join(goss_session *session, const uint8_t *from_sou
  * of its own source as x, y, w, h, its exposure in stops and its white
  * balance. These are a cut's own fields. Either rect may be NULL to leave it. */
 goss_status goss_session_set_join_layers(goss_session *session, const float *from_rect, const float *to_rect, float from_exposure, float from_white_balance, float to_exposure, float to_white_balance);
+
+/* Render-thread. Draws the join through the imported transition rather than a
+ * registry recipe, with the knob its author declared. Zero goes back to the
+ * registry's own drawing; knob may be NULL to leave it. */
+goss_status goss_session_set_join_import(goss_session *session, uint32_t imported, const float *knob);
 
 /* Render-thread. Ends the join, so the composite goes back to its layout. */
 void goss_session_clear_join(goss_session *session);

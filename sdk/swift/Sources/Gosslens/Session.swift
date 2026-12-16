@@ -47,6 +47,15 @@ public final class GossSession: @unchecked Sendable {
         }
     }
 
+    /// Draws the join through the imported transition, with the knob its
+    /// author declared. Passing false goes back to the registry's own drawing.
+    public func setJoinImport(_ imported: Bool, knob: [Float]? = nil) throws {
+        var held = knob ?? []
+        try held.withUnsafeMutableBufferPointer { k in
+            try checked(goss_session_set_join_import(self.handle, imported ? 1 : 0, held.isEmpty ? nil : k.baseAddress))
+        }
+    }
+
     /// Ends the join, so the composite goes back to its layout.
     public func clearJoin() {
         goss_session_clear_join(handle)

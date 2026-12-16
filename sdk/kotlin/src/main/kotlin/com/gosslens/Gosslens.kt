@@ -1476,6 +1476,12 @@ object Gosslens {
         progress: Float,
     ): Int
 
+    internal external fun nativeSessionSetJoinImport(
+        session: Long,
+        imported: Int,
+        knob: ByteBuffer?,
+    ): Int
+
     internal external fun nativeSessionSetJoinLayers(
         session: Long,
         fromRect: ByteBuffer?,
@@ -7702,6 +7708,20 @@ class GossSession private constructor(
             buffer
         }
         return Gosslens.nativeSessionSetJoinLayers(handle, from, to, fromExposure, fromWhiteBalance, toExposure, toWhiteBalance) == 0
+    }
+
+    /** Draws the join through the imported transition, with the knob its
+     * author declared. False goes back to the registry's own drawing. */
+    fun setJoinImport(
+        imported: Boolean,
+        knob: FloatArray? = null,
+    ): Boolean {
+        val buffer = knob?.let {
+            val held = ByteBuffer.allocateDirect(16).order(ByteOrder.nativeOrder())
+            held.asFloatBuffer().put(it.copyOf(4))
+            held
+        }
+        return Gosslens.nativeSessionSetJoinImport(handle, if (imported) 1 else 0, buffer) == 0
     }
 
     /** Ends the join, so the composite goes back to its layout. */

@@ -2227,6 +2227,21 @@ export class GossAutoCut {
     return status === 0;
   }
 
+  /// Draws the join through the imported transition, with the knob its author
+  /// declared. Passing false goes back to the registry's own drawing.
+  setJoinImport(session: number, imported: boolean, knob: number[] | null): boolean {
+    const knobPtr = knob ? this.alloc(16) : 0;
+    if (knob) new Float32Array(this.mod.HEAPU8.buffer, knobPtr, 4).set(knob.slice(0, 4));
+    const status = this.mod.ccall(
+      "goss_session_set_join_import",
+      "number",
+      ["number", "number", "number"],
+      [session, imported ? 1 : 0, knobPtr],
+    );
+    if (knob) this.free(knobPtr, 16);
+    return status === 0;
+  }
+
   /// Ends the join, so the composite goes back to its layout.
   clearJoin(session: number): void {
     this.mod.ccall("goss_session_clear_join", null, ["number"], [session]);

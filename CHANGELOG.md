@@ -5,6 +5,10 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- An imported transition draws the join itself, with its author's own knob bound at draw time,
+  and a session chooses between the imported pass and the registry's recipe. The imported
+  reference fade draws the same halfway frame as the crossfade it is a fade of.
+
 - An upstream-contract transition shader is imported in the build: read for its author, licence and
   uniforms, turned into a pass, and compiled for every backend alongside the engine's own shaders.
   The reference file is `lenses/transitions/fade.glsl`.

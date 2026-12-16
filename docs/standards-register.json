@@ -90,7 +90,7 @@
         "conformance: the preview and the export draw the same reel frame"
       ],
       "deviations": [
-        "The sampling contract is adopted from GL Transitions; no upstream shader is imported, so no upstream file's licence is relied on.",
+        "The sampling contract is adopted from GL Transitions, and a file written to that contract is imported and drawn, with its licence line required before import and its own uniforms bound at draw time.",
         "A recipe covers the behaviours this edition defines; a shader-defined transition is not yet expressible as a recipe.",
         "The gpu and reference agree on a desktop renderer; a device pass is still owed."
       ],

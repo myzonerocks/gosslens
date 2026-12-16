@@ -1,4 +1,4 @@
-abi 0.626
+abi 0.674
 type abi.FrameDesc size=32 align=8
   field width offset=0 size=4
   field height offset=4 size=4
@@ -328,7 +328,7 @@ type shot.Shot size=48 align=8
   field exposure offset=36 size=4
   field focus_x offset=40 size=4
   field focus_y offset=44 size=4
-type template.Template size=312 align=4
+type template.Template size=328 align=4
   field id offset=0 size=48
   field display_name offset=48 size=48
   field cadence offset=96 size=64
@@ -349,6 +349,7 @@ type template.Template size=312 align=4
   field order offset=272 size=4
   field palette offset=276 size=32
   field palette_len offset=308 size=4
+  field version offset=312 size=16
 type plan.Item size=344 align=8
   field source_start_us offset=0 size=8
   field source_end_us offset=8 size=8
@@ -678,6 +679,7 @@ fn goss_status goss_engine_recording_pause(goss_engine *engine)
 fn goss_status goss_engine_recording_resume(goss_engine *engine)
 fn goss_status goss_session_report_interruption(goss_session *session, goss_interruption kind)
 fn goss_status goss_engine_recording_read_report(goss_engine *engine, goss_recording_report *out_report)
+fn goss_status goss_engine_recording_submit_rgba(goss_engine *engine, const uint8_t *rgba, uint32_t stride, int64_t timestamp_us)
 fn goss_status goss_session_submit_audio(goss_session *session, const float *samples, uint32_t frame_count, uint32_t sample_rate, uint32_t channels, int64_t timestamp_us)
 fn goss_status goss_session_submit_world(goss_session *session, const goss_world_state *state, const goss_world_plane *planes, size_t plane_count, const goss_world_anchor *anchors, size_t anchor_count, const goss_world_light *light)
 fn goss_status goss_session_submit_world_mesh(goss_session *session, const float *vertices, size_t vertex_count, const uint32_t *indices, size_t index_count)
@@ -912,6 +914,8 @@ fn goss_status goss_engine_measure_photo(goss_engine *engine, const uint8_t *rgb
 fn uint32_t goss_engine_template_count(goss_engine *engine)
 fn goss_status goss_engine_template_at(goss_engine *engine, uint32_t index, goss_edit_template *out_template)
 fn goss_status goss_engine_template_register(goss_engine *engine, const uint8_t *json, size_t json_len, uint32_t *out_index)
+fn goss_status goss_engine_template_by_id(goss_engine *engine, const uint8_t *id, size_t id_len, uint32_t *out_index)
+fn goss_status goss_engine_template_digest(goss_engine *engine, uint32_t index, uint64_t *out_digest)
 fn goss_status goss_engine_autocut_open(goss_engine *engine, uint32_t *out_autocut)
 fn void goss_engine_autocut_close(goss_engine *engine, uint32_t autocut)
 fn goss_status goss_engine_autocut_add_photo(goss_engine *engine, uint32_t autocut, const uint8_t *rgba, uint32_t width, uint32_t height, uint32_t *out_item)
@@ -936,9 +940,54 @@ fn goss_status goss_engine_autocut_require_caption(goss_engine *engine, uint32_t
 fn goss_status goss_engine_autocut_add_caption(goss_engine *engine, uint32_t autocut, const goss_autocut_caption *caption)
 fn goss_status goss_engine_autocut_captions(goss_engine *engine, uint32_t autocut, goss_autocut_caption_span *out_spans, uint32_t capacity, uint32_t *out_count)
 fn goss_status goss_engine_autocut_to_otio(goss_engine *engine, uint32_t autocut, const uint8_t *source_prefix, size_t prefix_len, uint8_t *out, size_t capacity, size_t *out_len, uint32_t *out_losses)
+fn goss_status goss_engine_autocut_to_vtt(goss_engine *engine, uint32_t autocut, uint8_t *out, size_t capacity, size_t *out_len)
 fn uint32_t goss_edit_transition_count(void)
 fn goss_status goss_edit_transition_name(uint32_t id, uint8_t *out, size_t capacity, size_t *out_len)
 fn goss_status goss_edit_transition_by_name(const uint8_t *name, size_t name_len, uint32_t *out_id)
+fn goss_status goss_edit_transition_register(const uint8_t *name, size_t name_len, const uint8_t *otio_type, size_t otio_type_len, uint32_t overlaps, uint32_t behaviour, float angle, float reach, const float *color_rgb, uint32_t *out_id)
+fn goss_status goss_timing_progress(const goss_timing *timing, int64_t local_us, float *out_progress, uint32_t *out_iteration, uint32_t *out_applies)
+fn goss_status goss_material_read_materialx(goss_engine *engine, const uint8_t *document, size_t document_len, uint32_t *out_nodes, uint32_t *out_mapped, uint32_t *out_unmapped, uint32_t *out_imported)
+fn goss_status goss_engine_autocut_frame_at(goss_engine *engine, uint32_t autocut, int64_t time_value, int64_t time_rate, goss_autocut_frame *out_frame)
+fn goss_status goss_engine_autocut_checkpoint(goss_engine *engine, uint32_t autocut, int64_t time_value, int64_t time_rate, int64_t warmup_us, int64_t frame_us, int64_t *out_start_us, uint32_t *out_warmup_frames)
+fn goss_status goss_edit_transition_sample(uint32_t id, float u, float v, float progress, goss_transition_sample *out_sample)
+fn goss_status goss_composite_blend(uint32_t mode, const float *backdrop_rgba, const float *source_rgba, float *out_rgba)
+fn goss_status goss_color_convert(uint32_t from_space, uint32_t from_transfer, uint32_t to_space, uint32_t to_transfer, const float *rgb, float *out_rgb)
+fn goss_status goss_color_convert_frame(uint32_t from_space, uint32_t from_transfer, uint32_t to_space, uint32_t to_transfer, double tone_map_peak, uint32_t width, uint32_t height, const uint8_t *in_rgba, uint8_t *out_rgba)
+fn goss_status goss_composite_join(uint32_t transition, float progress, uint32_t width, uint32_t height, const uint8_t *from_rgba, const uint8_t *to_rgba, uint8_t *out_rgba)
+fn goss_status goss_session_set_join(goss_session *session, const uint8_t *from_source, size_t from_len, const uint8_t *to_source, size_t to_len, uint32_t transition, float progress)
+fn void goss_session_clear_join(goss_session *session)
+fn goss_status goss_session_set_join_layers(goss_session *session, const float *from_rect, const float *to_rect, float from_exposure, float from_white_balance, float to_exposure, float to_white_balance)
+fn goss_status goss_session_set_join_import(goss_session *session, uint32_t imported, const float *knob)
+fn goss_status goss_engine_autocut_render_frame(goss_engine *engine, uint32_t autocut, int64_t time_value, int64_t time_rate, uint32_t width, uint32_t height, const uint8_t *from_rgba, const uint8_t *to_rgba, uint8_t *out_rgba)
+fn goss_status goss_engine_autocut_live_sources(goss_engine *engine, uint32_t autocut, int64_t from_value, int64_t to_value, int64_t time_rate, uint32_t *out_items, uint32_t capacity, uint32_t *out_count)
+fn goss_status goss_engine_autocut_export_walk(goss_engine *engine, uint32_t autocut, int64_t rate_numerator, int64_t rate_denominator, int64_t sample_rate, goss_export_walk *out_walk)
+fn goss_status goss_project_open(goss_engine *engine, uint32_t *out_project)
+fn void goss_project_close(goss_engine *engine, uint32_t project)
+fn goss_status goss_project_from_autocut(goss_engine *engine, uint32_t autocut, const uint8_t *source_prefix, size_t prefix_len, uint32_t *out_project)
+fn goss_status goss_project_from_otio(goss_engine *engine, const uint8_t *json, size_t json_len, uint32_t *out_project, uint32_t *out_losses)
+fn goss_status goss_project_to_otio(goss_engine *engine, uint32_t project, uint8_t *out, size_t capacity, size_t *out_len, uint32_t *out_losses)
+fn goss_status goss_project_template_pin(goss_engine *engine, uint32_t project, uint8_t *out_id, size_t capacity, size_t *out_len, uint64_t *out_digest)
+fn goss_status goss_project_pin_resource(goss_engine *engine, uint32_t project, uint32_t kind, const uint8_t *name, size_t name_len, uint64_t digest)
+fn goss_status goss_project_resource_count(goss_engine *engine, uint32_t project, uint32_t *out_count)
+fn goss_status goss_project_resource_at(goss_engine *engine, uint32_t project, uint32_t index, goss_project_resource *out_resource)
+fn goss_status goss_project_add_track(goss_engine *engine, uint32_t project, uint32_t kind, const uint8_t *name, size_t name_len, uint32_t *out_track)
+fn goss_status goss_project_add_clip(goss_engine *engine, uint32_t project, uint32_t track, uint32_t index, const uint8_t *name, size_t name_len, const uint8_t *media, size_t media_len, int64_t source_start, int64_t source_end, int64_t source_rate)
+fn goss_status goss_project_set_transition(goss_engine *engine, uint32_t project, uint32_t track, uint32_t index, uint32_t transition, int64_t in_value, int64_t out_value, int64_t rate)
+fn goss_status goss_project_remove_child(goss_engine *engine, uint32_t project, uint32_t track, uint32_t index)
+fn goss_status goss_project_move_child(goss_engine *engine, uint32_t project, uint32_t track, uint32_t from_index, uint32_t to_index)
+fn goss_status goss_project_track_count(goss_engine *engine, uint32_t project, uint32_t *out_count)
+fn goss_status goss_project_track_at(goss_engine *engine, uint32_t project, uint32_t track, uint32_t *out_kind, uint32_t *out_children)
+fn goss_status goss_project_clip_at(goss_engine *engine, uint32_t project, uint32_t track, uint32_t index, goss_project_clip *out_clip)
+fn goss_status goss_engine_autocut_audio_open(goss_engine *engine, uint32_t autocut, uint32_t sample_rate, uint32_t channels, uint32_t *out_bed)
+fn void goss_engine_autocut_audio_close(goss_engine *engine, uint32_t bed)
+fn goss_status goss_engine_autocut_audio_add(goss_engine *engine, uint32_t bed, uint32_t item, const float *samples, uint32_t frames)
+fn goss_status goss_engine_autocut_audio_mix(goss_engine *engine, uint32_t bed, float *out, size_t capacity_frames, size_t *out_frames, double *out_lufs)
+fn goss_status goss_audio_keep_part(uint32_t part, float strength, uint32_t channels, const float *samples, uint32_t frames, float *out_samples)
+fn goss_status goss_muxer_open(goss_engine *engine, uint32_t *out_muxer)
+fn void goss_muxer_close(goss_engine *engine, uint32_t muxer)
+fn goss_status goss_muxer_add_track(goss_engine *engine, uint32_t muxer, uint32_t kind, uint32_t timescale, const uint8_t *codec, const uint8_t *config_kind, const uint8_t *config, size_t config_len, uint32_t width, uint32_t height, uint32_t channels, uint32_t sample_rate, uint32_t *out_track)
+fn goss_status goss_muxer_add_sample(goss_engine *engine, uint32_t muxer, uint32_t track, const uint8_t *bytes, size_t len, uint32_t duration, uint32_t sync, int32_t composition_offset)
+fn goss_status goss_muxer_finish(goss_engine *engine, uint32_t muxer, uint8_t *out, size_t capacity, size_t *out_len)
 fn goss_status goss_session_assurance_begin(goss_session *session, const goss_assurance_config *config)
 fn goss_status goss_session_assurance_attach_model(goss_session *session, uint32_t kind, const uint8_t *model_bytes, size_t model_len, const goss_assurance_model *binding)
 fn goss_status goss_session_assurance_state(goss_session *session, goss_assurance_state *out_state)
@@ -969,6 +1018,7 @@ fn uint32_t goss_safety_redact(goss_engine *engine, uint8_t *pixels, uint32_t wi
 fn goss_status goss_safety_hash_text(const uint8_t *text, size_t len, uint64_t *out_hash)
 fn goss_status goss_session_safety_submit_text(goss_session *session, const uint8_t *text, size_t len, int64_t timestamp_us)
 fn goss_status goss_safety_calibrated(uint32_t category, const uint8_t *language, size_t language_len, float *out_recall, float *out_false_positive)
+fn uint32_t goss_reading_decide(float score, uint32_t calibration, float threshold)
 fn goss_status goss_session_safety_require_transcript(goss_session *session, float floor, const uint8_t *languages, size_t languages_len)
 fn goss_status goss_session_safety_submit_transcript(goss_session *session, const uint8_t *said, size_t len, float confidence, const uint8_t *language, size_t language_len, int64_t timestamp_us)
 fn goss_status goss_session_safety_submit_translation(goss_session *session, const uint8_t *translated, size_t translated_len, float heard_confidence, float translation_confidence, const uint8_t *into_language, size_t into_language_len, int64_t timestamp_us)

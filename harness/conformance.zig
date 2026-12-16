@@ -517,6 +517,87 @@ fn proveVideoRecording(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     return true;
 }
 
+/// An imported transition draws what it says: the reference fade, taken from
+/// an upstream-contract file by the build's own importer, against the registry
+/// recipe it is a fade of. An import that compiles and draws something else is
+/// an import nobody can trust.
+fn proveImportedTransitionDraws(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const side: u32 = 64;
+    const pixels = @as(usize, side) * side * 4;
+    const from = try gpa.alloc(u8, pixels);
+    defer gpa.free(from);
+    const to = try gpa.alloc(u8, pixels);
+    defer gpa.free(to);
+    for (0..@as(usize, side) * side) |p| {
+        @memcpy(from[p * 4 ..][0..4], &[_]u8{ 230, 30, 30, 255 });
+        @memcpy(to[p * 4 ..][0..4], &[_]u8{ 30, 30, 230, 255 });
+    }
+    const desc: abi.FrameDesc = .{ .width = side, .height = side, .pixel_format = 4, .color_standard = 0, .color_range = 1, .flags = 0, .timestamp_us = 33_333 };
+
+    var crossfade: u32 = 0;
+    if (abi.goss_edit_transition_by_name("crossfade", 9, &crossfade) != .ok) return false;
+
+    var shots: [2][]u8 = undefined;
+    var taken: usize = 0;
+    defer for (shots[0..taken]) |shot| gpa.free(shot);
+    for (0..2) |pass| {
+        const session = try abi.createSession(engine, .{ .frame_budget_us = 0, .reserved = 0 });
+        defer abi.destroySession(session);
+        defer settle(engine);
+        if (abi.goss_session_define_source(session, "from", 4) != .ok or
+            abi.goss_session_define_source(session, "to", 2) != .ok or
+            abi.goss_session_submit_source_frame_rgba_copy(session, "from", 4, &desc, from.ptr, side * 4) != .ok or
+            abi.goss_session_submit_source_frame_rgba_copy(session, "to", 2, &desc, to.ptr, side * 4) != .ok or
+            abi.goss_session_set_join(session, "from", 4, "to", 2, crossfade, 0.5) != .ok)
+        {
+            std.debug.print("conformance: FAIL imported transition setup\n", .{});
+            return false;
+        }
+        // The second pass draws the same join through the imported shader,
+        // with its author's own knob left at zero.
+        const knob = [4]f32{ 0, 0, 0, 0 };
+        if (abi.goss_session_set_join_import(session, if (pass == 1) 1 else 0, &knob) != .ok) return false;
+
+        for (0..3) |i| {
+            var d = desc;
+            d.timestamp_us = @intCast((i + 1) * 33_333);
+            if (abi.goss_session_submit_frame_rgba_copy(session, &d, from.ptr, side * 4) != .ok) return error.SubmitFailed;
+            _ = abi.goss_engine_render_frame(engine, session);
+            c.glfwPollEvents();
+        }
+        var cw: u32 = 0;
+        var ch: u32 = 0;
+        const shot = try gpa.alloc(u8, @as(usize, 400) * 300 * 4);
+        errdefer gpa.free(shot);
+        if (abi.goss_engine_capture_frame(engine, session, shot.ptr, shot.len, &cw, &ch) != .ok) {
+            gpa.free(shot);
+            std.debug.print("conformance: FAIL imported transition capture\n", .{});
+            return false;
+        }
+        shots[taken] = shot;
+        taken += 1;
+    }
+
+    // A fade is a fade: the imported file and the registry recipe draw the
+    // same halfway frame, give or take what a smoothstep costs at the middle.
+    var total: u64 = 0;
+    var counted: u64 = 0;
+    var at: usize = 0;
+    while (at + 4 <= shots[0].len) : (at += 4 * 37) {
+        for (0..3) |channel| {
+            total += @intCast(@abs(@as(i32, shots[0][at + channel]) - @as(i32, shots[1][at + channel])));
+            counted += 1;
+        }
+    }
+    const mean = @as(f64, @floatFromInt(total)) / @as(f64, @floatFromInt(@max(counted, 1)));
+    if (mean > 10.0) {
+        std.debug.print("conformance: FAIL the imported fade and the registry crossfade differ by {d:.2} mean channel error\n", .{mean});
+        return false;
+    }
+    std.debug.print("conformance: PROOF the imported shader draws its own transition, matching the recipe it is a fade of within {d:.2} mean channel error\n", .{mean});
+    return true;
+}
+
 /// One reel frame drawn twice: once by the renderer's own composite, once by
 /// the export path on the cpu, from the same cut at the same instant. A
 /// preview and an export that disagree are two different edits.
@@ -28412,6 +28493,7 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveJoinMatchesReference(gpa, engine)) conformance_failures += 1;
     if (!try proveOfflineExportFromPixels(gpa, engine)) conformance_failures += 1;
     if (!try provePreviewMatchesExport(gpa, engine)) conformance_failures += 1;
+    if (!try proveImportedTransitionDraws(gpa, engine)) conformance_failures += 1;
             if (!try proveAutoCutBuildsAReel(gpa, engine)) conformance_failures += 1;
             if (!try proveAutoCutHearsAClip(gpa, engine)) conformance_failures += 1;
         } else if (std.mem.eql(u8, only, "safety")) {
@@ -28765,6 +28847,7 @@ pub fn main(init_args: std.process.Init) !u8 {
     if (!try proveJoinMatchesReference(gpa, engine)) conformance_failures += 1;
     if (!try proveOfflineExportFromPixels(gpa, engine)) conformance_failures += 1;
     if (!try provePreviewMatchesExport(gpa, engine)) conformance_failures += 1;
+    if (!try proveImportedTransitionDraws(gpa, engine)) conformance_failures += 1;
     if (!try proveAutoCutBuildsAReel(gpa, engine)) conformance_failures += 1;
     if (!try proveAutoCutHearsAClip(gpa, engine)) conformance_failures += 1;
     if (!try proveAgeAssurance(gpa, engine)) conformance_failures += 1;
