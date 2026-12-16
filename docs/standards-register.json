@@ -121,6 +121,29 @@
       "licensing": "W3C Document Licence covers the text; the formulas carry no implementation restriction."
     },
     {
+      "id": "gl-transitions",
+      "domain": "editorial",
+      "specification": "GL Transitions",
+      "publisher": "GL Transitions community",
+      "edition": "v1 community specification",
+      "url": "https://github.com/gl-transitions/gl-transitions",
+      "class": "interchange",
+      "status": "partial",
+      "scope": "The progress and sampling contract, adopted by the transition registry's own recipes, and a reader for upstream shader files: author, licence, declared uniforms with their defaults, and whether the body stays inside the subset this engine compiles.",
+      "tests": [
+        "gl_transition.test.a shader's author, licence and parameters are read before anything else",
+        "gl_transition.test.a shader with no licence is not importable however well it reads",
+        "gl_transition.test.a shader outside the subset says which part of it is",
+        "conformance.test.every vector the transition edition carries reads as the edition says"
+      ],
+      "deviations": [
+        "No upstream shader is imported yet: the reader classifies, and compiling a classified shader into a pass is the next step.",
+        "A shader with a sampler, a loop or a call outside the permitted set is refused rather than translated.",
+        "A file with no licence line is never importable, whatever else it says."
+      ],
+      "licensing": "Upstream files carry per-file licences; nothing is imported without one, and the reader is what enforces that."
+    },
+    {
       "id": "ebu.r128",
       "domain": "audio",
       "specification": "EBU R 128, Loudness normalisation and permitted maximum level",

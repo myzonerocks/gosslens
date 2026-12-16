@@ -5,6 +5,10 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- Upstream transition shaders can be read before any of them is imported: the author, the licence,
+  the uniforms with their defaults, and whether the body stays inside the subset this engine
+  compiles. A file with no licence line is never importable, whatever else it says.
+
 - Compositing gained the non-separable blend modes (hue, saturation, colour, luminosity), which read
   a whole colour rather than a channel, and group isolation and knock-out: an isolated group blends
   within itself, a knocked-out one replaces what is behind rather than blending with it.

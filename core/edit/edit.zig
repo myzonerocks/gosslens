@@ -18,6 +18,7 @@ pub const evaluate = @import("evaluate.zig");
 pub const timed_text = @import("timed_text.zig");
 pub const export_plan = @import("export_plan.zig");
 pub const schedule = @import("schedule.zig");
+pub const gl_transition = @import("gl_transition.zig");
 
 pub const Grid = beat.Grid;
 pub const Shot = shot.Shot;
@@ -49,5 +50,6 @@ test {
     _ = timed_text;
     _ = export_plan;
     _ = schedule;
+    _ = gl_transition;
     _ = plan;
 }
