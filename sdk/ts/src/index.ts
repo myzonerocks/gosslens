@@ -823,6 +823,14 @@ export interface GossExportWalk {
   rateNumerator: bigint;
   rateDenominator: bigint;
 }
+export const GOSS_REEL_STEP_BYTES = 16;
+/// What one step of the scheduler did with the reel's media.
+export interface GossReelStep {
+  opened: number;
+  closed: number;
+  starved: number;
+  resident: number;
+}
 export const GOSS_TRANSITION_SAMPLE_BYTES = 24;
 
 /** What a transition draws at one point and one instant. */
@@ -3519,6 +3527,86 @@ export class GossEngine {
       : null;
     this.mod.ccall("goss_free", null, ["number", "number"], [outPtr, GOSS_EXPORT_WALK_BYTES]);
     return walk;
+  }
+
+  /// Binds one item of the reel to the media it decodes from.
+  autoCutBindMedia(autocut: number, item: number, path: string): boolean {
+    const bytes = new TextEncoder().encode(path);
+    const ptr = this.mod.ccall("goss_alloc", "number", ["number"], [bytes.length]) as number;
+    this.mod.HEAPU8.set(bytes, ptr);
+    const status = this.mod.ccall(
+      "goss_engine_autocut_bind_media",
+      "number",
+      ["number", "number", "number", "number", "number"],
+      [this.handle, autocut, item, ptr, bytes.length],
+    );
+    this.mod.ccall("goss_free", null, ["number", "number"], [ptr, bytes.length]);
+    return status === 0;
+  }
+
+  /// How many media may stay open at once, and how far ahead of the playhead
+  /// the scheduler reads.
+  autoCutSetDecoderBudget(autocut: number, capacity: number, prefetchUs: bigint): boolean {
+    return this.mod.ccall(
+      "goss_engine_autocut_set_decoder_budget",
+      "number",
+      ["number", "number", "number", "bigint"],
+      [this.handle, autocut, capacity, prefetchUs],
+    ) === 0;
+  }
+
+  /// Runs the scheduler at an instant on the reel, opening what the window
+  /// needs and closing what it does not.
+  autoCutAdvance(autocut: number, whenUs: bigint): GossReelStep | null {
+    const outPtr = this.mod.ccall("goss_alloc", "number", ["number"], [GOSS_REEL_STEP_BYTES]) as number;
+    const status = this.mod.ccall(
+      "goss_engine_autocut_advance",
+      "number",
+      ["number", "number", "bigint", "number"],
+      [this.handle, autocut, whenUs, outPtr],
+    );
+    const view = new DataView(this.mod.HEAPU8.buffer, outPtr, GOSS_REEL_STEP_BYTES);
+    const step: GossReelStep | null = status === 0
+      ? {
+          opened: view.getUint32(0, true),
+          closed: view.getUint32(4, true),
+          starved: view.getUint32(8, true),
+          resident: view.getUint32(12, true),
+        }
+      : null;
+    this.mod.ccall("goss_free", null, ["number", "number"], [outPtr, GOSS_REEL_STEP_BYTES]);
+    return step;
+  }
+
+  /// One frame of an item's media at an instant, decoded from what the
+  /// scheduler holds open. The pixels are BGRA, as the decoder gives them.
+  autoCutFrame(autocut: number, item: number, whenUs: bigint): { pixels: Uint8Array; width: number; height: number } | null {
+    const sizePtr = this.mod.ccall("goss_alloc", "number", ["number"], [8]) as number;
+    const sized = this.mod.ccall(
+      "goss_engine_autocut_frame_bgra",
+      "number",
+      ["number", "number", "number", "bigint", "number", "number", "number", "number"],
+      [this.handle, autocut, item, whenUs, 0, 0, sizePtr, sizePtr + 4],
+    );
+    const sizes = new DataView(this.mod.HEAPU8.buffer, sizePtr, 8);
+    const width = sizes.getUint32(0, true);
+    const height = sizes.getUint32(4, true);
+    if (sized !== 0 || width === 0 || height === 0) {
+      this.mod.ccall("goss_free", null, ["number", "number"], [sizePtr, 8]);
+      return null;
+    }
+    const needed = width * height * 4;
+    const outPtr = this.mod.ccall("goss_alloc", "number", ["number"], [needed]) as number;
+    const status = this.mod.ccall(
+      "goss_engine_autocut_frame_bgra",
+      "number",
+      ["number", "number", "number", "bigint", "number", "number", "number", "number"],
+      [this.handle, autocut, item, whenUs, outPtr, needed, sizePtr, sizePtr + 4],
+    );
+    const pixels = status === 0 ? new Uint8Array(this.mod.HEAPU8.subarray(outPtr, outPtr + needed)) : null;
+    this.mod.ccall("goss_free", null, ["number", "number"], [outPtr, needed]);
+    this.mod.ccall("goss_free", null, ["number", "number"], [sizePtr, 8]);
+    return pixels ? { pixels, width, height } : null;
   }
 
   /// The reel's captions as WebVTT, which a player reads with no knowledge of

@@ -186,6 +186,24 @@ match, and on frames spaced unevenly. A device that cannot start its binder
 threads cannot reach the platform codecs at all, and the probe says so rather
 than reporting a measurement it did not take.
 
+## The decoder probe on a device
+
+`zig build android-reel-decode` builds the playback side of the same question:
+a reel of more media than the budget holds, walked end to end on the device,
+with the scheduler deciding what is open.
+
+```
+adb push zig-out/android/probe/gosslens-reel-decode /data/local/tmp/
+adb shell /data/local/tmp/gosslens-reel-decode /data/local/tmp
+```
+
+It writes its own clips through the platform encoder, then reports the opens,
+the closes, what the budget could not hold, every frame decoded, and the worst
+and mean cost of an open and of a seek and decode. It fails on a frame that
+does not arrive, on a budget that grows past what it was given, and on a walk
+that never had to let anything go, because a walk that evicts nothing has not
+tested the bound.
+
 ## The working space
 
 Every stage that touches colour works in one space, written down rather than

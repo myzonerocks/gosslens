@@ -33,7 +33,7 @@ extern "C" {
 #endif
 
 #define GOSS_ABI_MAJOR 0u
-#define GOSS_ABI_MINOR 676u
+#define GOSS_ABI_MINOR 684u
 /* Advances with every approved incompatible change, which the pre-1.0 migration
  * permits. The major alone cannot separate two incompatible surfaces in one
  * pre-1.0 line, so a caller built against another revision is refused. */
@@ -1836,6 +1836,24 @@ typedef struct goss_export_walk {
  * a denominator, so 30000/1001 is itself rather than 29.97 and a frame index
  * maps to an instant with no drift however long the reel runs. */
 goss_status goss_engine_autocut_export_walk(goss_engine *engine, uint32_t autocut, int64_t rate_numerator, int64_t rate_denominator, int64_t sample_rate, goss_export_walk *out_walk);
+
+/* What one step of the scheduler did: how many media it opened and closed, how
+ * many the budget could not hold, and how many it holds now. */
+typedef struct goss_reel_step {
+  uint32_t opened;
+  uint32_t closed;
+  uint32_t starved;
+  uint32_t resident;
+} goss_reel_step;
+
+/* Any-thread. Binds one item of a reel to the media it decodes from, says how
+ * many media may stay open and how far ahead to read, runs the scheduler at an
+ * instant, and decodes one frame from what the scheduler holds open. An item
+ * nothing holds open is refused rather than opened behind the budget's back. */
+goss_status goss_engine_autocut_bind_media(goss_engine *engine, uint32_t autocut, uint32_t item, const uint8_t *path, size_t path_len);
+goss_status goss_engine_autocut_set_decoder_budget(goss_engine *engine, uint32_t autocut, uint32_t capacity, int64_t prefetch_us);
+goss_status goss_engine_autocut_advance(goss_engine *engine, uint32_t autocut, int64_t when_us, goss_reel_step *out_step);
+goss_status goss_engine_autocut_frame_bgra(goss_engine *engine, uint32_t autocut, uint32_t item, int64_t when_us, uint8_t *out_bgra, size_t capacity, uint32_t *out_width, uint32_t *out_height);
 
 /* Any-thread. The media a reel needs resident over a half-open time range,
  * which is what a host binds textures for. A long reel needs no more at once

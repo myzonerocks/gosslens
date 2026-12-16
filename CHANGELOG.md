@@ -5,6 +5,22 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- An imported transition reads the frame's aspect ratio where the upstream dialect puts it, rather
+  than the recipe angle the engine's own pass carries in that slot.
+
+- A reel's media is opened, kept and let go by the scheduler rather than by a host guessing: an
+  item binds to the media it decodes from, a budget says how many may stay open and how far ahead
+  to read, a step reports what opened, closed, starved and stays, and a frame is decoded by seeking
+  inside media already open. An item nothing holds open is refused rather than opened behind the
+  budget's back.
+
+- Android decode no longer reads the media type from a format it has already deleted, which is why
+  no decoder would open there.
+
+- A second device probe drives the scheduler against real decoders: a reel of more media than the
+  budget holds, walked end to end, with every frame decoded from what is open and the cost of each
+  open and each decode reported.
+
 - An offline export on Android encodes the composite's own cpu pixels: the encoder moves off its
   input surface for the first such frame and the pixels convert through the kit's one conversion
   authority. Both encoders now wait for a buffer and drain what is ready rather than failing when a

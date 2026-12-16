@@ -425,6 +425,41 @@ public extension GossEngine {
         return walk
     }
 
+    /// Binds one item of the reel to the media it decodes from.
+    func autoCutBindMedia(_ autocut: UInt32, item: UInt32, path: String) throws {
+        var bytes = Array(path.utf8)
+        try bytes.withUnsafeMutableBufferPointer { b in
+            try checked(goss_engine_autocut_bind_media(handle, autocut, item, b.baseAddress, b.count))
+        }
+    }
+
+    /// How many media may stay open at once, and how far ahead of the playhead
+    /// the scheduler reads.
+    func autoCutSetDecoderBudget(_ autocut: UInt32, capacity: UInt32, prefetchUs: Int64) throws {
+        try checked(goss_engine_autocut_set_decoder_budget(handle, autocut, capacity, prefetchUs))
+    }
+
+    /// Runs the scheduler at an instant on the reel, opening what the window
+    /// needs and closing what it does not.
+    func autoCutAdvance(_ autocut: UInt32, whenUs: Int64) throws -> goss_reel_step {
+        var step = goss_reel_step()
+        try checked(goss_engine_autocut_advance(handle, autocut, whenUs, &step))
+        return step
+    }
+
+    /// One frame of an item's media at an instant, decoded from what the
+    /// scheduler holds open. The pixels are BGRA, as the decoder gives them.
+    func autoCutFrame(_ autocut: UInt32, item: UInt32, whenUs: Int64) throws -> (pixels: [UInt8], width: UInt32, height: UInt32) {
+        var width: UInt32 = 0
+        var height: UInt32 = 0
+        try checked(goss_engine_autocut_frame_bgra(handle, autocut, item, whenUs, nil, 0, &width, &height))
+        var pixels = [UInt8](repeating: 0, count: Int(width) * Int(height) * 4)
+        try pixels.withUnsafeMutableBufferPointer { b in
+            try checked(goss_engine_autocut_frame_bgra(handle, autocut, item, whenUs, b.baseAddress, b.count, &width, &height))
+        }
+        return (pixels, width, height)
+    }
+
     /// The reel's captions as WebVTT, which a player reads with no knowledge
     /// of this engine.
     func autoCutToVtt(_ autocut: UInt32) throws -> String {

@@ -604,6 +604,163 @@ fn proveImportedTransitionDraws(gpa: std.mem.Allocator, engine: *abi.Engine) !bo
     return true;
 }
 
+/// Writes one short clip to a file through the engine's own encoder, so a
+/// decoder proof reads real media rather than a fixture nobody made.
+fn writeProofClip(gpa: std.mem.Allocator, engine: *abi.Engine, path: []const u8, shade: u8) !bool {
+    const session = try abi.createSession(engine, .{ .frame_budget_us = 0, .reserved = 0 });
+    defer abi.destroySession(session);
+    defer settle(engine);
+
+    const clip_width: u32 = 160;
+    const clip_height: u32 = 120;
+    const frame = try gpa.alloc(u8, @as(usize, clip_width) * clip_height * 4);
+    defer gpa.free(frame);
+
+    _ = abi.goss_engine_recording_set_realtime(engine, false);
+    defer _ = abi.goss_engine_recording_set_realtime(engine, true);
+    const config: abi.RecordingConfig = .{ .width = clip_width, .height = clip_height, .bitrate_bps = 2_000_000, .codec = 0 };
+    if (abi.goss_engine_recording_start(engine, session, path.ptr, path.len, &config) != .ok) return false;
+    for (0..30) |index| {
+        const moving: u8 = @intCast(@min(@as(usize, 255), shade + index * 3));
+        for (0..@as(usize, clip_width) * clip_height) |pixel| {
+            @memcpy(frame[pixel * 4 ..][0..4], &[_]u8{ moving, shade, @intCast(255 - @as(u32, moving)), 255 });
+        }
+        if (abi.goss_engine_recording_submit_rgba(engine, frame.ptr, clip_width * 4, @intCast(index * 33_333)) != .ok) return false;
+    }
+    return abi.goss_engine_recording_stop(engine) == .ok;
+}
+
+/// A reel names more media than a machine holds decoders for, so the scheduler
+/// decides: a three clip reel on a budget of two, where an instant decodes from
+/// media already open and an item nothing holds is refused rather than opened
+/// behind the budget's back.
+fn proveSchedulerDrivesDecoders(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const paths = [_][]const u8{
+        "zig-out/conformance-reel-a.mp4",
+        "zig-out/conformance-reel-b.mp4",
+        "zig-out/conformance-reel-c.mp4",
+    };
+    for (paths, 0..) |path, index| {
+        if (!try writeProofClip(gpa, engine, path, @intCast(40 + index * 60))) {
+            std.debug.print("conformance: FAIL the proof clip {s} would not encode\n", .{path});
+            return false;
+        }
+    }
+
+    var handle: u32 = 0;
+    if (abi.goss_engine_autocut_open(engine, &handle) != .ok) return false;
+    defer abi.goss_engine_autocut_close(engine, handle);
+
+    const clip_width: u32 = 160;
+    const clip_height: u32 = 120;
+    const frame = try gpa.alloc(u8, @as(usize, clip_width) * clip_height * 4);
+    defer gpa.free(frame);
+    for (paths, 0..) |path, index| {
+        var item: u32 = 0;
+        if (abi.goss_engine_autocut_add_clip(engine, handle, &item) != .ok) return false;
+        var at: i64 = 0;
+        while (at < 1_000_000) : (at += 100_000) {
+            paintFrame(frame, clip_width, clip_height, @intCast(40 + index * 60), 90, 140, 24);
+            _ = abi.goss_engine_autocut_clip_frame(engine, handle, item, frame.ptr, clip_width, clip_height, at);
+        }
+        if (abi.goss_engine_autocut_bind_media(engine, handle, item, path.ptr, path.len) != .ok) {
+            std.debug.print("conformance: FAIL binding {s} to item {d}\n", .{ path, item });
+            return false;
+        }
+    }
+
+    var plan: abi.AutoCutPlan = .{};
+    if (abi.goss_engine_autocut_plan(engine, handle, "", 0, 0xFFFF_FFFF, 3, &plan) != .ok) return false;
+    if (plan.cut_count < 3) {
+        std.debug.print("conformance: FAIL the decoder proof needs three cuts, got {d}\n", .{plan.cut_count});
+        return false;
+    }
+
+    // Two decoders for three clips, reading a quarter second ahead.
+    if (abi.goss_engine_autocut_set_decoder_budget(engine, handle, 2, 250_000) != .ok) return false;
+
+    var first: abi.AutoCutCut = .{};
+    var last: abi.AutoCutCut = .{};
+    if (abi.goss_engine_autocut_cut_at(engine, handle, 0, &first) != .ok) return false;
+    if (abi.goss_engine_autocut_cut_at(engine, handle, plan.cut_count - 1, &last) != .ok) return false;
+
+    var step: abi.ReelStep = .{};
+    if (abi.goss_engine_autocut_advance(engine, handle, first.start_us, &step) != .ok) {
+        std.debug.print("conformance: FAIL the scheduler would not advance\n", .{});
+        return false;
+    }
+    if (step.opened == 0 or step.resident == 0) {
+        std.debug.print("conformance: FAIL the first step opened {d} and holds {d}\n", .{ step.opened, step.resident });
+        return false;
+    }
+    if (step.resident > 2) {
+        std.debug.print("conformance: FAIL the scheduler holds {d} past a budget of 2\n", .{step.resident});
+        return false;
+    }
+
+    // The item the first cut names decodes at an instant inside it, and again
+    // at an earlier instant, which is a seek inside media already open.
+    const held_item = first.item;
+    var decoded_width: u32 = 0;
+    var decoded_height: u32 = 0;
+    const decoded = try gpa.alloc(u8, @as(usize, clip_width) * clip_height * 4);
+    defer gpa.free(decoded);
+    const mid = @divTrunc(first.start_us + first.end_us, 2) - first.start_us;
+    if (abi.goss_engine_autocut_frame_bgra(engine, handle, held_item, mid, decoded.ptr, decoded.len, &decoded_width, &decoded_height) != .ok) {
+        std.debug.print("conformance: FAIL item {d} would not decode at {d}us\n", .{ held_item, mid });
+        return false;
+    }
+    if (decoded_width != clip_width or decoded_height != clip_height) {
+        std.debug.print("conformance: FAIL the decoded frame is {d}x{d}\n", .{ decoded_width, decoded_height });
+        return false;
+    }
+    var bright: u64 = 0;
+    for (0..@as(usize, decoded_width) * decoded_height) |pixel| bright += decoded[pixel * 4 + 1];
+    if (bright == 0) {
+        std.debug.print("conformance: FAIL the decoded frame is black\n", .{});
+        return false;
+    }
+    if (abi.goss_engine_autocut_frame_bgra(engine, handle, held_item, 0, decoded.ptr, decoded.len, &decoded_width, &decoded_height) != .ok) {
+        std.debug.print("conformance: FAIL a seek back inside open media\n", .{});
+        return false;
+    }
+
+    // Walking to the end of the reel evicts what the window has left behind,
+    // and the budget still holds no more than it was given.
+    var closed_total: u32 = 0;
+    var at: i64 = first.start_us;
+    while (at <= last.end_us) : (at += 250_000) {
+        if (abi.goss_engine_autocut_advance(engine, handle, at, &step) != .ok) {
+            std.debug.print("conformance: FAIL the scheduler stopped at {d}us\n", .{at});
+            return false;
+        }
+        closed_total += step.closed;
+        if (step.resident > 2) {
+            std.debug.print("conformance: FAIL the budget grew to {d} at {d}us\n", .{ step.resident, at });
+            return false;
+        }
+    }
+    if (closed_total == 0) {
+        std.debug.print("conformance: FAIL nothing was ever closed, so nothing was bounded\n", .{});
+        return false;
+    }
+
+    // And an item the scheduler is not holding is refused rather than opened.
+    var refused = false;
+    for (0..plan.cut_count) |index| {
+        var cut: abi.AutoCutCut = .{};
+        if (abi.goss_engine_autocut_cut_at(engine, handle, @intCast(index), &cut) != .ok) continue;
+        if (abi.goss_engine_autocut_frame_bgra(engine, handle, cut.item, 0, decoded.ptr, decoded.len, &decoded_width, &decoded_height) == .not_found) refused = true;
+    }
+    if (!refused) {
+        std.debug.print("conformance: FAIL every item decoded, so the budget held nothing back\n", .{});
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF the scheduler drives real decoders: a three clip reel on a budget of two opened and closed as the window moved, {d} close(s) over the walk, an instant decoded from media already open and a seek back inside it cost no reopen, and an item nothing holds was refused\n", .{closed_total});
+    return true;
+}
+
 /// Every transition this build imported is itself: it holds the shot it comes
 /// from at the start, lands on the shot it goes to at the end, and draws
 /// something no other import draws in between. A library of imports that all
@@ -28619,6 +28776,7 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try provePreviewMatchesExport(gpa, engine)) conformance_failures += 1;
             if (!try proveImportedTransitionDraws(gpa, engine)) conformance_failures += 1;
             if (!try proveEveryImportedTransitionIsItself(gpa, engine)) conformance_failures += 1;
+            if (!try proveSchedulerDrivesDecoders(gpa, engine)) conformance_failures += 1;
             if (!try proveAutoCutBuildsAReel(gpa, engine)) conformance_failures += 1;
             if (!try proveAutoCutHearsAClip(gpa, engine)) conformance_failures += 1;
         } else if (std.mem.eql(u8, only, "safety")) {
@@ -28974,6 +29132,7 @@ pub fn main(init_args: std.process.Init) !u8 {
     if (!try provePreviewMatchesExport(gpa, engine)) conformance_failures += 1;
     if (!try proveImportedTransitionDraws(gpa, engine)) conformance_failures += 1;
     if (!try proveEveryImportedTransitionIsItself(gpa, engine)) conformance_failures += 1;
+    if (!try proveSchedulerDrivesDecoders(gpa, engine)) conformance_failures += 1;
     if (!try proveAutoCutBuildsAReel(gpa, engine)) conformance_failures += 1;
     if (!try proveAutoCutHearsAClip(gpa, engine)) conformance_failures += 1;
     if (!try proveAgeAssurance(gpa, engine)) conformance_failures += 1;

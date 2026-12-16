@@ -527,7 +527,7 @@ pub const SiteChange = extern struct {
     worst_h: f32 = 0,
 };
 
-pub const abi_surface_types = .{ FrameDesc, Landmarks, EngineConfig, SessionConfig, RendererDesc, FramePlanes, FaceResult, HandResult, PoseResult, PetResult, PetFaceResult, ObjectResult, LensSignals, CameraControls, RecordingPolicy, CaptureUiIntent, CaptionSegment, CaptureGuidance, NodeReport, EngineReport, SessionReport, AnnotationDesc, CaptureConfig, ClipInfo, EgressConfig, EgressDecision, Event, Footprint, MediaCapabilities, Occupant, Placement, RecordingConfig, RecordingReport, ScreenSurface, SharedLandmark, TextEntry, WorldAnchor, WorldLight, WorldPlane, WorldState, TrackingFilter, BeatGrid, Vibe, EditShot, EditTemplate, AutoCutItem, AutoCutSound, AutoCutCut, AutoCutPlan, AutoCutModel, SafetyConfig, SafetyModel, SafetyAudioModel, SafetyActivityModel, SafetyAudioMapping, SafetyReference, SafetyRedaction, SafetyObservation, SafetyVerdict, AssuranceConfig, AssuranceModel, AssuranceState, AssuranceResult, MonoMapping, MonoReading, SitePlace, SiteChange, AutoCutShotHint, AutoCutCaption, AutoCutCaptionSpan, AutoCutRecognizer, AutoCutTranslator };
+pub const abi_surface_types = .{ FrameDesc, Landmarks, EngineConfig, SessionConfig, RendererDesc, FramePlanes, FaceResult, HandResult, PoseResult, PetResult, PetFaceResult, ObjectResult, LensSignals, CameraControls, RecordingPolicy, CaptureUiIntent, CaptionSegment, CaptureGuidance, NodeReport, EngineReport, SessionReport, AnnotationDesc, CaptureConfig, ClipInfo, EgressConfig, EgressDecision, Event, Footprint, MediaCapabilities, Occupant, Placement, RecordingConfig, RecordingReport, ScreenSurface, SharedLandmark, TextEntry, WorldAnchor, WorldLight, WorldPlane, WorldState, TrackingFilter, BeatGrid, Vibe, EditShot, EditTemplate, AutoCutItem, AutoCutSound, AutoCutCut, AutoCutPlan, AutoCutModel, SafetyConfig, SafetyModel, SafetyAudioModel, SafetyActivityModel, SafetyAudioMapping, SafetyReference, SafetyRedaction, SafetyObservation, SafetyVerdict, AssuranceConfig, AssuranceModel, AssuranceState, AssuranceResult, MonoMapping, MonoReading, SitePlace, SiteChange, AutoCutShotHint, AutoCutCaption, AutoCutCaptionSpan, AutoCutRecognizer, AutoCutTranslator, ReelStep };
 
 /// What each surface struct is called in the frozen header. An SDK compiles
 /// against that spelling, so the runtime layout op and the baseline dump read
@@ -557,6 +557,7 @@ pub const abi_surface_type_names = [abi_surface_types.len][]const u8{
     "goss_mono_mapping",         "goss_mono_reading",       "goss_site_place",
     "goss_site_change",          "goss_autocut_shot_hint",  "goss_autocut_caption",
     "goss_autocut_caption_span", "goss_autocut_recognizer", "goss_autocut_translator",
+    "goss_reel_step",
 };
 
 pub const abi_functions = [_][]const u8{
@@ -869,6 +870,10 @@ pub const abi_functions = [_][]const u8{
     "goss_status goss_engine_autocut_render_frame(goss_engine *engine, uint32_t autocut, int64_t time_value, int64_t time_rate, uint32_t width, uint32_t height, const uint8_t *from_rgba, const uint8_t *to_rgba, uint8_t *out_rgba)",
     "goss_status goss_engine_autocut_live_sources(goss_engine *engine, uint32_t autocut, int64_t from_value, int64_t to_value, int64_t time_rate, uint32_t *out_items, uint32_t capacity, uint32_t *out_count)",
     "goss_status goss_engine_autocut_export_walk(goss_engine *engine, uint32_t autocut, int64_t rate_numerator, int64_t rate_denominator, int64_t sample_rate, goss_export_walk *out_walk)",
+    "goss_status goss_engine_autocut_bind_media(goss_engine *engine, uint32_t autocut, uint32_t item, const uint8_t *path, size_t path_len)",
+    "goss_status goss_engine_autocut_set_decoder_budget(goss_engine *engine, uint32_t autocut, uint32_t capacity, int64_t prefetch_us)",
+    "goss_status goss_engine_autocut_advance(goss_engine *engine, uint32_t autocut, int64_t when_us, goss_reel_step *out_step)",
+    "goss_status goss_engine_autocut_frame_bgra(goss_engine *engine, uint32_t autocut, uint32_t item, int64_t when_us, uint8_t *out_bgra, size_t capacity, uint32_t *out_width, uint32_t *out_height)",
     "goss_status goss_project_open(goss_engine *engine, uint32_t *out_project)",
     "void goss_project_close(goss_engine *engine, uint32_t project)",
     "goss_status goss_project_from_autocut(goss_engine *engine, uint32_t autocut, const uint8_t *source_prefix, size_t prefix_len, uint32_t *out_project)",
@@ -1558,6 +1563,13 @@ const Mux = struct {
     }
 };
 
+/// One item's media held open by the scheduler, with the decoder that reads
+/// it and the last instant it was asked for.
+const ResidentMedia = struct {
+    item: u32,
+    decoder: video.Decoder,
+};
+
 const AutoCut = struct {
     gpa: std.mem.Allocator,
     items: std.ArrayList(edit.plan.Item) = .empty,
@@ -1571,6 +1583,14 @@ const AutoCut = struct {
     sounds: std.ArrayList(edit.plan.Sound) = .empty,
     cuts: [edit.plan.max_cuts]edit.plan.Cut = @splat(.{}),
     plan: edit.plan.Plan = .{},
+    /// The media each item decodes from, by item index, and the decoders the
+    /// scheduler is keeping open. A reel references more media than a machine
+    /// holds decoders for, which is the whole reason the scheduler decides.
+    media_paths: std.ArrayList([]u8) = .empty,
+    scheduler: edit.schedule.Scheduler = edit.schedule.Scheduler.init(4),
+    resident_media: [edit.schedule.max_resident]?ResidentMedia = @splat(null),
+    prefetch_us: i64 = 1_000_000,
+
     /// A model a host attached to measure what it knows better than the
     /// engine does. Its bytes are owned here because the runtime maps them
     /// in place rather than copying.
@@ -1650,6 +1670,14 @@ const AutoCut = struct {
         if (ac.token_text.len > 0) gpa.free(ac.token_text);
         if (ac.tokens.len > 0) gpa.free(ac.tokens);
         if (ac.onehot_scratch.len > 0) gpa.free(ac.onehot_scratch);
+        for (&ac.resident_media) |*slot| {
+            if (slot.*) |*held| held.decoder.close();
+            slot.* = null;
+        }
+        for (ac.media_paths.items) |path| {
+            if (path.len > 0) gpa.free(path);
+        }
+        ac.media_paths.deinit(gpa);
         ac.items.deinit(gpa);
         ac.clips.deinit(gpa);
         ac.hinted_score.deinit(gpa);
@@ -4557,6 +4585,7 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                 s.source_tex[s.join_from].handle,
                 s.source_tex[s.join_to].handle,
                 recipe,
+                if (height > 0) @as(f32, @floatFromInt(width)) / @as(f32, @floatFromInt(height)) else 1,
                 s.join_knob,
             );
         } else {
@@ -19292,6 +19321,149 @@ pub const ExportWalk = extern struct {
     rate_numerator: i64 = 0,
     rate_denominator: i64 = 1,
 };
+
+/// What one step of the scheduler did: how many media it opened and closed,
+/// how many the budget could not hold, and how many it is holding now.
+pub const ReelStep = extern struct {
+    opened: u32 = 0,
+    closed: u32 = 0,
+    starved: u32 = 0,
+    resident: u32 = 0,
+};
+
+/// Any-thread. Binds one item of a reel to the media it decodes from. A reel
+/// that names more media than a machine holds decoders for is the normal case,
+/// which is what the scheduler is for.
+pub export fn goss_engine_autocut_bind_media(engine: ?*Engine, autocut: u32, item: u32, path: ?[*]const u8, path_len: usize) Status {
+    const e = engine orelse return .invalid_argument;
+    const ac = autocutAt(e, autocut) orelse return .invalid_argument;
+    const src = path orelse return .invalid_argument;
+    if (path_len == 0 or path_len > 1024) return .invalid_argument;
+    if (item >= ac.items.items.len) return .invalid_argument;
+
+    while (ac.media_paths.items.len <= item) {
+        ac.media_paths.append(e.gpa, &.{}) catch return .out_of_memory;
+    }
+    const held = e.gpa.dupe(u8, src[0..path_len]) catch return .out_of_memory;
+    if (ac.media_paths.items[item].len > 0) e.gpa.free(ac.media_paths.items[item]);
+    ac.media_paths.items[item] = held;
+    return .ok;
+}
+
+/// Any-thread. How many media may stay open at once, and how far ahead of the
+/// playhead the scheduler reads. A host with fewer decoders says so here.
+pub export fn goss_engine_autocut_set_decoder_budget(engine: ?*Engine, autocut: u32, capacity: u32, prefetch_us: i64) Status {
+    const e = engine orelse return .invalid_argument;
+    const ac = autocutAt(e, autocut) orelse return .invalid_argument;
+    if (capacity == 0 or prefetch_us < 0) return .invalid_argument;
+    ac.scheduler = edit.schedule.Scheduler.init(capacity);
+    for (&ac.resident_media) |*slot| {
+        if (slot.*) |*held| held.decoder.close();
+        slot.* = null;
+    }
+    ac.prefetch_us = prefetch_us;
+    return .ok;
+}
+
+fn residentSlot(ac: *AutoCut, item: u32) ?*ResidentMedia {
+    for (&ac.resident_media) |*slot| {
+        if (slot.*) |*held| {
+            if (held.item == item) return held;
+        }
+    }
+    return null;
+}
+
+/// Any-thread. Runs the scheduler at an instant on the reel: the media the
+/// window needs is opened, what it no longer needs is closed, and what the
+/// budget cannot hold is reported rather than quietly dropped.
+pub export fn goss_engine_autocut_advance(engine: ?*Engine, autocut: u32, when_us: i64, out_step: ?*ReelStep) Status {
+    const e = engine orelse return .invalid_argument;
+    const ac = autocutAt(e, autocut) orelse return .invalid_argument;
+    const out = out_step orelse return .invalid_argument;
+    if (when_us < 0) return .invalid_argument;
+    if (ac.plan.cut_count == 0) return .not_found;
+
+    var closing: std.ArrayList(u32) = .empty;
+    defer closing.deinit(e.gpa);
+    const step = ac.scheduler.advance(
+        e.gpa,
+        ac.plan,
+        ac.cuts[0..ac.plan.cut_count],
+        .{ .value = when_us, .rate = 1_000_000 },
+        .{ .value = ac.prefetch_us, .rate = 1_000_000 },
+        &closing,
+    ) catch return .out_of_memory;
+    defer e.gpa.free(step.open);
+    defer e.gpa.free(step.starved);
+
+    // Closing first hands the decoder back before the next one is asked for,
+    // which is what makes a budget of one work at all.
+    for (step.close) |item| {
+        for (&ac.resident_media) |*slot| {
+            if (slot.*) |*held| {
+                if (held.item == item) {
+                    held.decoder.close();
+                    slot.* = null;
+                }
+            }
+        }
+    }
+
+    var opened: u32 = 0;
+    var failed: u32 = 0;
+    for (step.open) |item| {
+        const path = if (item < ac.media_paths.items.len) ac.media_paths.items[item] else &.{};
+        if (path.len == 0) {
+            failed += 1;
+            continue;
+        }
+        var placed = false;
+        for (&ac.resident_media) |*slot| {
+            if (slot.* != null) continue;
+            const decoder = video.Decoder.open(path) orelse break;
+            slot.* = .{ .item = item, .decoder = decoder };
+            opened += 1;
+            placed = true;
+            break;
+        }
+        if (!placed) failed += 1;
+    }
+
+    var resident: u32 = 0;
+    for (ac.resident_media) |slot| {
+        if (slot != null) resident += 1;
+    }
+    out.* = .{
+        .opened = opened,
+        .closed = @intCast(step.close.len),
+        .starved = @as(u32, @intCast(step.starved.len)) + failed,
+        .resident = resident,
+    };
+    return .ok;
+}
+
+/// Any-thread. One frame of an item's media at an instant on the reel, decoded
+/// from whatever the scheduler is holding open. Seeking inside open media is
+/// what makes an arbitrary instant cheap; an item nothing holds open is
+/// refused rather than opened behind the budget's back.
+pub export fn goss_engine_autocut_frame_bgra(engine: ?*Engine, autocut: u32, item: u32, when_us: i64, out_bgra: ?[*]u8, capacity: usize, out_width: ?*u32, out_height: ?*u32) Status {
+    const e = engine orelse return .invalid_argument;
+    const ac = autocutAt(e, autocut) orelse return .invalid_argument;
+    if (when_us < 0) return .invalid_argument;
+    const held = residentSlot(ac, item) orelse return .not_found;
+    const needed = @as(usize, held.decoder.width) * held.decoder.height * 4;
+    if (out_width) |p| p.* = held.decoder.width;
+    if (out_height) |p| p.* = held.decoder.height;
+    const dst = out_bgra orelse return .ok;
+    if (capacity < needed) return .invalid_argument;
+    if (!held.decoder.seek(when_us)) return .unsupported;
+    return switch (held.decoder.read(dst[0..needed])) {
+        .frame => .ok,
+        .end => .not_found,
+        .failed => .unsupported,
+    };
+}
 
 /// Any-thread. Plans an export at an exact cadence. A rate is a numerator over
 /// a denominator, so 30000/1001 is itself rather than 29.97, and a frame index

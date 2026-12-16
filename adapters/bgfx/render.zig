@@ -2655,11 +2655,14 @@ pub const Renderer = struct {
     /// Draws one frame of an imported transition: the same frame reads and
     /// progress the join pass carries, plus the knobs the shader's own author
     /// declared, bound by name.
-    pub fn submitImportedTransitionPass(r: *Renderer, view_id: c.bgfx_view_id_t, which: ImportedTransition, from_texture: c.bgfx_texture_handle_t, to_texture: c.bgfx_texture_handle_t, recipe: [4]f32, knob: [4]f32) void {
+    pub fn submitImportedTransitionPass(r: *Renderer, view_id: c.bgfx_view_id_t, which: ImportedTransition, from_texture: c.bgfx_texture_handle_t, to_texture: c.bgfx_texture_handle_t, recipe: [4]f32, ratio: f32, knob: [4]f32) void {
         if (!r.setupFullScreenQuad(view_id, 0, false)) return;
         c.bgfx_set_texture(0, r.tex_color, from_texture, std.math.maxInt(u32));
         c.bgfx_set_texture(1, r.tex_background, to_texture, std.math.maxInt(u32));
+        // The upstream dialect reads the frame's aspect ratio where the
+        // engine's own pass carries a recipe angle, so the slot is rebound.
         var params = recipe;
+        params[2] = ratio;
         c.bgfx_set_uniform(r.join_params_uniform, &params, 1);
         var whole = [4]f32{ 0, 0, 1, 1 };
         c.bgfx_set_uniform(r.join_from_rect_uniform, &whole, 1);

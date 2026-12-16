@@ -1413,6 +1413,38 @@ object Gosslens {
         capacity: Int,
     ): Int
 
+    internal external fun nativeAutoCutBindMedia(
+        engine: Long,
+        autocut: Int,
+        item: Int,
+        path: ByteBuffer,
+        pathLen: Int,
+    ): Int
+
+    internal external fun nativeAutoCutSetDecoderBudget(
+        engine: Long,
+        autocut: Int,
+        capacity: Int,
+        prefetchUs: Long,
+    ): Int
+
+    internal external fun nativeAutoCutAdvance(
+        engine: Long,
+        autocut: Int,
+        whenUs: Long,
+        step: ByteBuffer,
+    ): Int
+
+    internal external fun nativeAutoCutFrameBgra(
+        engine: Long,
+        autocut: Int,
+        item: Int,
+        whenUs: Long,
+        out: ByteBuffer?,
+        capacity: Int,
+        sizes: ByteBuffer,
+    ): Int
+
     internal external fun nativeAutoCutExportWalk(
         engine: Long,
         autocut: Int,
@@ -3347,6 +3379,7 @@ object Gosslens {
     /** The item number that means the chosen music rather than a piece of media. */
     const val AUTOCUT_MUSIC_ITEM = -1
     const val EXPORT_WALK_BYTES = 48
+    const val REEL_STEP_BYTES = 16
     const val PROJECT_CLIP_BYTES = 232
     const val TIMING_BYTES = 64
     const val TRANSITION_SAMPLE_BYTES = 24
@@ -4172,6 +4205,60 @@ class GossEngine private constructor(
         if (Gosslens.nativeAutoCutExportWalk(handle, autocut, rateNumerator, rateDenominator, sampleRate, raw) != 0) return null
         raw.rewind()
         return GossExportWalk(raw.long, raw.long, raw.long, raw.long, raw.long, raw.long)
+    }
+
+    /** Binds one item of the reel to the media it decodes from. */
+    fun autoCutBindMedia(
+        autocut: Int,
+        item: Int,
+        path: String,
+    ): Boolean {
+        val bytes = path.toByteArray(Charsets.UTF_8)
+        val buffer = ByteBuffer.allocateDirect(bytes.size).order(ByteOrder.nativeOrder())
+        buffer.put(bytes)
+        return Gosslens.nativeAutoCutBindMedia(handle, autocut, item, buffer, bytes.size) == 0
+    }
+
+    /** How many media may stay open at once, and how far ahead of the playhead
+     * the scheduler reads. */
+    fun autoCutSetDecoderBudget(
+        autocut: Int,
+        capacity: Int,
+        prefetchUs: Long,
+    ): Boolean = Gosslens.nativeAutoCutSetDecoderBudget(handle, autocut, capacity, prefetchUs) == 0
+
+    /** Runs the scheduler at an instant on the reel, opening what the window
+     * needs and closing what it does not. */
+    fun autoCutAdvance(
+        autocut: Int,
+        whenUs: Long,
+    ): GossReelStep? {
+        val raw = ByteBuffer.allocateDirect(Gosslens.REEL_STEP_BYTES).order(ByteOrder.nativeOrder())
+        if (Gosslens.nativeAutoCutAdvance(handle, autocut, whenUs, raw) != 0) return null
+        raw.rewind()
+        return GossReelStep(raw.int, raw.int, raw.int, raw.int)
+    }
+
+    /** One frame of an item's media at an instant, decoded from what the
+     * scheduler holds open. The pixels are BGRA, as the decoder gives them. */
+    fun autoCutFrame(
+        autocut: Int,
+        item: Int,
+        whenUs: Long,
+    ): Triple<ByteArray, Int, Int>? {
+        val sizes = ByteBuffer.allocateDirect(8).order(ByteOrder.nativeOrder())
+        if (Gosslens.nativeAutoCutFrameBgra(handle, autocut, item, whenUs, null, 0, sizes) != 0) return null
+        sizes.rewind()
+        val width = sizes.int
+        val height = sizes.int
+        if (width <= 0 || height <= 0) return null
+        val needed = width * height * 4
+        val out = ByteBuffer.allocateDirect(needed).order(ByteOrder.nativeOrder())
+        if (Gosslens.nativeAutoCutFrameBgra(handle, autocut, item, whenUs, out, needed, sizes) != 0) return null
+        val pixels = ByteArray(needed)
+        out.rewind()
+        out.get(pixels)
+        return Triple(pixels, width, height)
     }
 
     /** The reel's captions as WebVTT, which a player reads with no knowledge
@@ -8323,6 +8410,14 @@ data class GossProjectClip(
 )
 
 /** What an export covers at an exact cadence. */
+/** What one step of the scheduler did with the reel's media. */
+data class GossReelStep(
+    val opened: Int,
+    val closed: Int,
+    val starved: Int,
+    val resident: Int,
+)
+
 data class GossExportWalk(
     val frames: Long,
     val samples: Long,

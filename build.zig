@@ -2294,6 +2294,26 @@ fn addAndroidStep(b: *std.Build, optimize: std.builtin.OptimizeMode, shaderc_exe
         probe_exe.setLibCFile(androidLibcFile(b, "android-libc-export-sync.txt", sysroot, triple));
         const probe_install = b.addInstallArtifact(probe_exe, .{ .dest_dir = .{ .override = .{ .custom = "android/probe" } } });
         b.step("android-export-sync", "Build the device probe that exports from cpu frames and measures track sync").dependOn(&probe_install.step);
+
+        // The playback side of the same question: the scheduler against real
+        // decoders, with a reel of more media than the budget holds.
+        const decode_module = b.createModule(.{
+            .root_source_file = b.path("harness/reel_decode.zig"),
+            .target = probe_target,
+            .optimize = probe_optimize,
+            .link_libc = true,
+            .imports = &.{
+                .{ .name = "media_recording", .module = recordingModule(b, probe_target, probe_optimize, math_probe, image_probe) },
+                .{ .name = "media_video", .module = mediaVideoModule(b, probe_target, probe_optimize, image_probe) },
+                .{ .name = "edit", .module = editModule(b, probe_target, probe_optimize, fftModule(b, probe_target, probe_optimize)) },
+            },
+        });
+        addNdkPaths(b, decode_module, sysroot, triple);
+        for ([_][]const u8{ "mediandk", "android", "log" }) |lib| decode_module.linkSystemLibrary(lib, .{});
+        const decode_exe = b.addExecutable(.{ .name = "gosslens-reel-decode", .root_module = decode_module });
+        decode_exe.setLibCFile(androidLibcFile(b, "android-libc-reel-decode.txt", sysroot, triple));
+        const decode_install = b.addInstallArtifact(decode_exe, .{ .dest_dir = .{ .override = .{ .custom = "android/probe" } } });
+        b.step("android-reel-decode", "Build the device probe that drives the scheduler against real decoders").dependOn(&decode_install.step);
     }
 
     var earlier: ?*std.Build.Step = null;
