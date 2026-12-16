@@ -422,7 +422,7 @@
       "edition": "v0.18.1",
       "url": "https://opentimelineio.readthedocs.io/en/v0.18.1/tutorials/otio-timeline-structure.html",
       "class": "normative-profile",
-      "status": "partial",
+      "status": "qualified",
       "scope": "Timeline, stack, track, clip, gap, transition, nested compositions, effects, markers, external and missing references, time range and rational time, read and written natively, including the current clip schema's media reference map.",
       "tests": [
         "conformance.test.every fixture the upstream implementation wrote reads, and says what it could not carry",
@@ -431,7 +431,7 @@
         "conformance.test.a nested composition, an effect and a marker all survive the read"
       ],
       "deviations": [
-        "Documents are written at the older clip schema, which upstream reads; the current schema is read but not written.",
+        "An effect other than a linear time warp travels as its schema, name and metadata; this engine applies neither.",
         "An effect other than a linear time warp travels as its schema, name and metadata; this engine applies neither.",
         "The oracle lane needs upstream installed on the machine; it skips loudly otherwise, and a skipped run is not evidence."
       ],

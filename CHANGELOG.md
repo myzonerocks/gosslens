@@ -5,6 +5,10 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- Interchange documents are written at the current clip schema, with the media reference map and the
+  key that names the live one, rather than at the older single reference. Upstream reads what comes
+  out, and the reader still accepts both.
+
 - An export can be written from rendered pixels: `goss_engine_recording_submit_rgba` takes a frame
   a caller drew and the timestamp it belongs at, so a file comes out of a project with no camera, no
   viewfinder and no wall clock. Proven by decoding the result back at its own shape, frame count and

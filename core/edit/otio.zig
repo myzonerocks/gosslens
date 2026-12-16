@@ -451,11 +451,13 @@ fn writeTrack(w: *std.Io.Writer, track: Track) (std.Io.Writer.Error || Error)!vo
 fn writeChild(w: *std.Io.Writer, child: Child) (std.Io.Writer.Error || Error)!void {
     switch (child) {
         .clip => |clip| {
-            try w.writeAll("{\"OTIO_SCHEMA\": \"Clip.1\", \"name\": ");
+            // The current clip schema holds its references in a map and names
+            // the live one.
+            try w.writeAll("{\"OTIO_SCHEMA\": \"Clip.2\", \"name\": ");
             try std.json.Stringify.value(clip.name, .{}, w);
             try w.print(", \"metadata\": {s}, \"source_range\": ", .{clip.metadata});
             if (clip.source_range) |range| try writeRange(w, range) else try w.writeAll("null");
-            try w.writeAll(", \"media_reference\": ");
+            try w.writeAll(", \"active_media_reference_key\": \"DEFAULT_MEDIA\", \"media_references\": {\"DEFAULT_MEDIA\": ");
             if (clip.media.missing) {
                 try w.writeAll("{\"OTIO_SCHEMA\": \"MissingReference.1\"}");
             } else {
@@ -465,6 +467,7 @@ fn writeChild(w: *std.Io.Writer, child: Child) (std.Io.Writer.Error || Error)!vo
                 if (clip.media.available_range) |range| try writeRange(w, range) else try w.writeAll("null");
                 try w.writeAll("}");
             }
+            try w.writeAll("}");
             try w.writeAll(", \"effects\": [");
             for (clip.effects, 0..) |effect, index| {
                 if (index > 0) try w.writeAll(", ");
