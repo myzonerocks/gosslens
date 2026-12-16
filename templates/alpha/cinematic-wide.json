@@ -1,0 +1,37 @@
+{
+  "get": "1.0",
+  "id": "goss.alpha.cinematic-wide",
+  "version": "1.0.0",
+  "display_name": "Cinematic Wide",
+  "cadence": [
+    8,
+    4,
+    4,
+    8
+  ],
+  "transitions": [
+    {
+      "kind": "crossfade",
+      "beats": 1.5
+    }
+  ],
+  "palette": [
+    "crossfade",
+    "cut"
+  ],
+  "order": "build",
+  "clips": {
+    "min": 4,
+    "max": 24
+  },
+  "photo_motion": "pan_right",
+  "motion_amount": 0.12,
+  "speed": 0.9,
+  "start": "section",
+  "music": {
+    "tempo_min": 56,
+    "tempo_max": 92,
+    "energy_min": 0.1,
+    "energy_max": 0.5
+  }
+}

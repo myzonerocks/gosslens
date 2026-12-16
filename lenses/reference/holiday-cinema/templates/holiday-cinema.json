@@ -1,0 +1,46 @@
+{
+  "get": "1.0",
+  "id": "goss.reference.holiday-cinema",
+  "version": "1.0.0",
+  "display_name": "Holiday Cinema",
+  "cadence": [
+    2,
+    2,
+    4,
+    4
+  ],
+  "transitions": [
+    {
+      "kind": "crossfade",
+      "beats": 0.75
+    },
+    {
+      "kind": "wipe",
+      "beats": 0.5
+    },
+    {
+      "kind": "slide",
+      "beats": 0.5
+    }
+  ],
+  "palette": [
+    "crossfade",
+    "wipe",
+    "slide"
+  ],
+  "order": "build",
+  "clips": {
+    "min": 4,
+    "max": 32
+  },
+  "photo_motion": "pan_right",
+  "motion_amount": 0.09,
+  "speed": 1.0,
+  "start": "downbeat",
+  "music": {
+    "tempo_min": 72,
+    "tempo_max": 120,
+    "energy_min": 0.2,
+    "energy_max": 0.75
+  }
+}

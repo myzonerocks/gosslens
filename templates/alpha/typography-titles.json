@@ -1,0 +1,40 @@
+{
+  "get": "1.0",
+  "id": "goss.alpha.typography-titles",
+  "version": "1.0.0",
+  "display_name": "Typography Titles",
+  "cadence": [
+    4,
+    2,
+    2,
+    4
+  ],
+  "transitions": [
+    {
+      "kind": "wipe",
+      "beats": 0.4
+    },
+    {
+      "kind": "cut"
+    }
+  ],
+  "palette": [
+    "wipe",
+    "cut"
+  ],
+  "order": "given",
+  "clips": {
+    "min": 3,
+    "max": 20
+  },
+  "photo_motion": "none",
+  "motion_amount": 0.0,
+  "speed": 1.0,
+  "start": "downbeat",
+  "music": {
+    "tempo_min": 76,
+    "tempo_max": 120,
+    "energy_min": 0.2,
+    "energy_max": 0.7
+  }
+}

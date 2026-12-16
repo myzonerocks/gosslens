@@ -164,21 +164,24 @@ pub fn build(b: *std.Build) void {
         write_fields.addArg("spec/glf/1.0/node-fields.json");
         b.step("node-fields", "Write the per-type node field schema the lens edition publishes").dependOn(&write_fields.step);
 
-        // The Paper Memories artwork, generated from a seed rather than drawn
-        // by hand, so the package can say where its pictures came from.
+        // The reference packages' artwork, generated from a seed rather than
+        // drawn by hand, so a package can say where its pictures came from.
         const artwork = b.addExecutable(.{
-            .name = "gosslens-paper-artwork",
+            .name = "gosslens-package-artwork",
             .root_module = b.createModule(.{
-                .root_source_file = b.path("tools/paper_artwork.zig"),
+                .root_source_file = b.path("tools/package_artwork.zig"),
                 .target = target,
                 .optimize = optimize,
                 .imports = &.{.{ .name = "png", .module = b.createModule(.{ .root_source_file = b.path("core/media/png.zig"), .target = target, .optimize = optimize }) }},
             }),
         });
-        const artwork_run = b.addRunArtifact(artwork);
-        artwork_run.setCwd(b.path("."));
-        artwork_run.addArg("lenses/reference/paper-memories/assets");
-        b.step("paper-artwork", "Generate the Paper Memories artwork from its seed").dependOn(&artwork_run.step);
+        const artwork_step = b.step("package-artwork", "Generate the reference packages' artwork from their seeds");
+        for ([_][]const u8{ "paper-memories", "holiday-cinema" }) |package| {
+            const run = b.addRunArtifact(artwork);
+            run.setCwd(b.path("."));
+            run.addArg(b.fmt("lenses/reference/{s}/assets", .{package}));
+            artwork_step.dependOn(&run.step);
+        }
 
         // Scoring a labelled corpus with the engine's own classifier, through
         // the engine's own runtime, which is what a measurement has to be of.

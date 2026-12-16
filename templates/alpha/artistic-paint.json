@@ -1,0 +1,35 @@
+{
+  "get": "1.0",
+  "id": "goss.alpha.artistic-paint",
+  "version": "1.0.0",
+  "display_name": "Artistic Paint",
+  "cadence": [
+    4,
+    4,
+    2
+  ],
+  "transitions": [
+    {
+      "kind": "crossfade",
+      "beats": 1.25
+    }
+  ],
+  "palette": [
+    "crossfade"
+  ],
+  "order": "build",
+  "clips": {
+    "min": 3,
+    "max": 18
+  },
+  "photo_motion": "zoom_out",
+  "motion_amount": 0.11,
+  "speed": 0.9,
+  "start": "section",
+  "music": {
+    "tempo_min": 58,
+    "tempo_max": 96,
+    "energy_min": 0.05,
+    "energy_max": 0.45
+  }
+}

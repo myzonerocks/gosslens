@@ -10,6 +10,7 @@
 !lenses/**
 !sdk/**
 !spec/**
+!templates/**
 !third_party/**
 !tools/**
 !site/

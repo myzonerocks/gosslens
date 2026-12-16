@@ -671,6 +671,234 @@ fn provePackageSignature(gpa: std.mem.Allocator) !bool {
     return true;
 }
 
+/// The five benchmark families draw five different looks from the same frame.
+/// A catalogue of families that grade alike is one family with five names.
+fn proveBenchmarkFamilies(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const families = [_][]const u8{ "classic", "paper-memories", "golden-memories", "digital-rush", "holiday-cinema" };
+
+    const side: u32 = 64;
+    const frame = try gpa.alloc(u8, @as(usize, side) * side * 4);
+    defer gpa.free(frame);
+    for (0..@as(usize, side) * side) |pixel| {
+        @memcpy(frame[pixel * 4 ..][0..4], &[_]u8{ 128, 120, 112, 255 });
+    }
+    const desc: abi.FrameDesc = .{ .width = side, .height = side, .pixel_format = 4, .color_standard = 0, .color_range = 1, .flags = 0, .timestamp_us = 33_333 };
+
+    const shot_bytes = @as(usize, 400) * 300 * 4;
+    const held = try gpa.alloc(u8, shot_bytes * families.len);
+    defer gpa.free(held);
+    var taken: usize = 0;
+
+    for (families) |family| {
+        const package = try std.fmt.allocPrint(gpa, ".lens-packages/{s}", .{family});
+        defer gpa.free(package);
+        const session = try abi.createSession(engine, .{ .frame_budget_us = 0, .reserved = 0 });
+        defer abi.destroySession(session);
+        defer settle(engine);
+        if (abi.goss_session_activate_lens_from_directory(session, package.ptr, package.len) != .ok) {
+            std.debug.print("conformance: FAIL the family '{s}' would not activate; run zig build lens-package-reference\n", .{family});
+            return false;
+        }
+        for (0..20) |i| {
+            var step = desc;
+            step.timestamp_us = @intCast((i + 1) * 33_333);
+            if (abi.goss_session_submit_frame_rgba_copy(session, &step, frame.ptr, side * 4) != .ok) return error.SubmitFailed;
+            _ = abi.goss_engine_render_frame(engine, session);
+            c.glfwPollEvents();
+        }
+        var shot_width: u32 = 0;
+        var shot_height: u32 = 0;
+        const into = held[taken * shot_bytes ..][0..shot_bytes];
+        if (abi.goss_engine_capture_frame(engine, session, into.ptr, into.len, &shot_width, &shot_height) != .ok) {
+            std.debug.print("conformance: FAIL the family '{s}' drew nothing to capture\n", .{family});
+            return false;
+        }
+        taken += 1;
+    }
+
+    var closest: f64 = 1_000;
+    var closest_pair: [2]usize = .{ 0, 0 };
+    for (0..taken) |a| {
+        for (a + 1..taken) |b| {
+            const apart = meanChannelError(held[a * shot_bytes ..][0..shot_bytes], held[b * shot_bytes ..][0..shot_bytes]);
+            if (apart < closest) {
+                closest = apart;
+                closest_pair = .{ a, b };
+            }
+        }
+    }
+    if (closest < 2.0) {
+        std.debug.print("conformance: FAIL '{s}' and '{s}' draw the same look, {d:.2} apart\n", .{ families[closest_pair[0]], families[closest_pair[1]], closest });
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF the five benchmark families each draw their own look from one frame, the closest pair {d:.2} mean channel error apart\n", .{closest});
+    return true;
+}
+
+/// Every alpha template registers, plans a reel from the same stills, and
+/// paces it unlike the others: a catalogue of templates that all draw the same
+/// reel is one template with twenty-five names.
+fn proveAlphaTemplates(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    var dir = std.Io.Dir.cwd().openDir(harness_io, "templates/alpha", .{ .iterate = true }) catch {
+        std.debug.print("conformance: FAIL no alpha template catalogue at templates/alpha\n", .{});
+        return false;
+    };
+    defer dir.close(harness_io);
+
+    var names: std.ArrayList([]const u8) = .empty;
+    defer {
+        for (names.items) |name| gpa.free(name);
+        names.deinit(gpa);
+    }
+    var walker = dir.iterate();
+    while (try walker.next(harness_io)) |entry| {
+        if (entry.kind != .file or !std.mem.endsWith(u8, entry.name, ".json")) continue;
+        try names.append(gpa, try gpa.dupe(u8, entry.name));
+    }
+    std.mem.sort([]const u8, names.items, {}, struct {
+        fn less(_: void, a: []const u8, b: []const u8) bool {
+            return std.mem.lessThan(u8, a, b);
+        }
+    }.less);
+
+    // The same stills for every template, so a reel that differs differs
+    // because the template does.
+    const side: u32 = 32;
+    const still = try gpa.alloc(u8, @as(usize, side) * side * 4);
+    defer gpa.free(still);
+
+    // What each template paced: the shape of its reel, which is what a
+    // catalogue of distinct families must vary.
+    const Shape = struct { id: []const u8, cuts: u32, duration_us: i64, first_transition: u32, transitions: u64 };
+    var shapes: std.ArrayList(Shape) = .empty;
+    defer {
+        for (shapes.items) |shape| gpa.free(shape.id);
+        shapes.deinit(gpa);
+    }
+
+    for (names.items) |name| {
+        const document = try dir.readFileAlloc(harness_io, name, gpa, .limited(1 << 20));
+        defer gpa.free(document);
+        var registered: u32 = 0;
+        if (abi.goss_engine_template_register(engine, document.ptr, document.len, &registered) != .ok) {
+            std.debug.print("conformance: FAIL the template '{s}' would not register\n", .{name});
+            return false;
+        }
+
+        var held: abi.EditTemplate = .{};
+        if (abi.goss_engine_template_at(engine, registered, &held) != .ok) {
+            std.debug.print("conformance: FAIL the registered template '{s}' reads back as nothing\n", .{name});
+            return false;
+        }
+        const id_len = std.mem.indexOfScalar(u8, &held.id, 0) orelse held.id.len;
+        const id_buffer = held.id;
+
+        var autocut: u32 = 0;
+        if (abi.goss_engine_autocut_open(engine, &autocut) != .ok) return false;
+        defer abi.goss_engine_autocut_close(engine, autocut);
+        for (0..8) |index| {
+            for (0..@as(usize, side) * side) |pixel| {
+                still[pixel * 4 + 0] = @intCast(30 + index * 25);
+                still[pixel * 4 + 1] = @intCast(80 + (pixel % 100));
+                still[pixel * 4 + 2] = @intCast(210 - index * 20);
+                still[pixel * 4 + 3] = 255;
+            }
+            var item: u32 = 0;
+            if (abi.goss_engine_autocut_add_photo(engine, autocut, still.ptr, side, side, &item) != .ok) return false;
+        }
+
+        var plan: abi.AutoCutPlan = .{};
+        if (abi.goss_engine_autocut_plan(engine, autocut, &id_buffer, id_len, 0xFFFF_FFFF, 5, &plan) != .ok or plan.cut_count == 0) {
+            std.debug.print("conformance: FAIL the template '{s}' planned no reel\n", .{name});
+            return false;
+        }
+
+        // The reel itself, as one number: what joins it drew, how fast each
+        // cut runs and where in each still it reads, which is the whole of
+        // what a template decides.
+        var joins: u64 = 0;
+        var first_transition: u32 = 0;
+        for (0..@min(plan.cut_count, 16)) |index| {
+            var cut: abi.AutoCutCut = .{};
+            if (abi.goss_engine_autocut_cut_at(engine, autocut, @intCast(index), &cut) != .ok) continue;
+            if (index == 1) first_transition = cut.transition;
+            joins = joins *% 31 +% cut.transition;
+            joins = joins *% 31 +% @as(u64, @intFromFloat(@round(cut.speed * 1000)));
+            for (cut.from_rect) |edge| joins = joins *% 31 +% @as(u64, @intFromFloat(@round(@abs(edge) * 1000)));
+            for (cut.to_rect) |edge| joins = joins *% 31 +% @as(u64, @intFromFloat(@round(@abs(edge) * 1000)));
+        }
+        try shapes.append(gpa, .{
+            .id = try gpa.dupe(u8, id_buffer[0..id_len]),
+            .cuts = plan.cut_count,
+            .duration_us = plan.duration_us,
+            .first_transition = first_transition,
+            .transitions = joins,
+        });
+    }
+
+    // Every template in the catalogue is listed with its licence, and every
+    // listing is a template that exists: a catalogue and a directory that
+    // disagree is a licence claim over something nobody shipped.
+    const catalogue = try dir.readFileAlloc(harness_io, "CATALOGUE.md", gpa, .limited(1 << 20));
+    defer gpa.free(catalogue);
+    for (shapes.items) |shape| {
+        if (std.mem.indexOf(u8, catalogue, shape.id) == null) {
+            std.debug.print("conformance: FAIL '{s}' is not in the catalogue, so nothing says what it is licensed under\n", .{shape.id});
+            return false;
+        }
+    }
+    var listed: usize = 0;
+    var line_at: usize = 0;
+    while (std.mem.indexOfPos(u8, catalogue, line_at, "| `goss.alpha.")) |found| {
+        listed += 1;
+        line_at = found + 1;
+    }
+    if (listed != shapes.items.len) {
+        std.debug.print("conformance: FAIL the catalogue lists {d} template(s) and the directory holds {d}\n", .{ listed, shapes.items.len });
+        return false;
+    }
+
+    if (shapes.items.len < 25) {
+        std.debug.print("conformance: FAIL the catalogue carries {d} template(s)\n", .{shapes.items.len});
+        return false;
+    }
+
+    // No two of them pace the same reel the same way.
+    var identical: usize = 0;
+    for (shapes.items, 0..) |a, i| {
+        for (shapes.items[i + 1 ..]) |b| {
+            if (a.cuts == b.cuts and a.duration_us == b.duration_us and a.transitions == b.transitions) {
+                std.debug.print("conformance: FAIL '{s}' and '{s}' pace the same reel\n", .{ a.id, b.id });
+                identical += 1;
+            }
+        }
+    }
+    if (identical > 0) return false;
+
+    // And the edition's own replacement rule, over the catalogue rather than
+    // over a document written for the test: a later version replaces, the same
+    // version is accepted as the same template, an earlier one is refused.
+    const first = try dir.readFileAlloc(harness_io, names.items[0], gpa, .limited(1 << 20));
+    defer gpa.free(first);
+    var index: u32 = 0;
+    if (abi.goss_engine_template_register(engine, first.ptr, first.len, &index) != .ok) return false;
+
+    const later = try std.mem.replaceOwned(u8, gpa, first, "\"version\": \"1.0.0\"", "\"version\": \"1.10.0\"");
+    defer gpa.free(later);
+    if (abi.goss_engine_template_register(engine, later.ptr, later.len, &index) != .ok) {
+        std.debug.print("conformance: FAIL a later version of a catalogue template was refused\n", .{});
+        return false;
+    }
+    if (abi.goss_engine_template_register(engine, first.ptr, first.len, &index) == .ok) {
+        std.debug.print("conformance: FAIL an earlier version replaced a later one\n", .{});
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF every alpha template registers, plans a reel from the same stills and paces it unlike every other, {d} of them, each listed with its licence, and the registry takes a later version while refusing an earlier one\n", .{shapes.items.len});
+    return true;
+}
+
 /// The benchmark package draws its own artwork: the paper sheet and the torn
 /// edge it reveals through are generated from a seed, packaged with the lens,
 /// and drawn over the graded frame rather than described in a document.
@@ -29088,6 +29316,8 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveImportedMaterialDraws(gpa, engine)) conformance_failures += 1;
             if (!try provePaperMemoriesArtwork(gpa, engine)) conformance_failures += 1;
             if (!try provePackageSignature(gpa)) conformance_failures += 1;
+            if (!try proveAlphaTemplates(gpa, engine)) conformance_failures += 1;
+            if (!try proveBenchmarkFamilies(gpa, engine)) conformance_failures += 1;
             if (!try proveAutoCutBuildsAReel(gpa, engine)) conformance_failures += 1;
             if (!try proveAutoCutHearsAClip(gpa, engine)) conformance_failures += 1;
         } else if (std.mem.eql(u8, only, "safety")) {
@@ -29448,6 +29678,8 @@ pub fn main(init_args: std.process.Init) !u8 {
     if (!try proveImportedMaterialDraws(gpa, engine)) conformance_failures += 1;
     if (!try provePaperMemoriesArtwork(gpa, engine)) conformance_failures += 1;
     if (!try provePackageSignature(gpa)) conformance_failures += 1;
+    if (!try proveAlphaTemplates(gpa, engine)) conformance_failures += 1;
+    if (!try proveBenchmarkFamilies(gpa, engine)) conformance_failures += 1;
     if (!try proveAutoCutBuildsAReel(gpa, engine)) conformance_failures += 1;
     if (!try proveAutoCutHearsAClip(gpa, engine)) conformance_failures += 1;
     if (!try proveAgeAssurance(gpa, engine)) conformance_failures += 1;

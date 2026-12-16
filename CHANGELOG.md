@@ -5,6 +5,14 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- The five benchmark families are packages of their own: a clean montage, paper reveals, a
+  cinematic warmth, a glitch and a seasonal layered look, each with its own lens and template, and
+  each drawing a look no other family draws from the same frame.
+
+- An alpha catalogue of templates ships beside them, every one registering, planning a reel from
+  the same stills and pacing it unlike every other, listed with its licence, and the registry's own
+  replacement rule checked against the catalogue rather than a document written for the test.
+
 - A device probe runs the benchmark slice through the shipped library itself, resolving each op
   by the name the header carries rather than linking the engine's own sources.
 
