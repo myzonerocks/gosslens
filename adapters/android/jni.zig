@@ -1774,7 +1774,7 @@ export fn Java_com_gosslens_Gosslens_nativeMuxerAddTrack(env: *JniEnv, cls: jobj
     return if (status == .ok) @intCast(track) else -1;
 }
 
-export fn Java_com_gosslens_Gosslens_nativeMuxerAddSample(env: *JniEnv, cls: jobject, engine: i64, muxer: i32, track: i32, bytes: jobject, len: i32, duration: i32, sync: i32) i32 {
+export fn Java_com_gosslens_Gosslens_nativeMuxerAddSample(env: *JniEnv, cls: jobject, engine: i64, muxer: i32, track: i32, bytes: jobject, len: i32, duration: i32, sync: i32, composition_offset: i32) i32 {
     _ = cls;
     const e = engineFromHandle(engine) orelse return @backingInt(abi.Status.invalid_argument);
     const src = getDirectBufferAddress(env, bytes) orelse return @backingInt(abi.Status.invalid_argument);
@@ -1786,6 +1786,7 @@ export fn Java_com_gosslens_Gosslens_nativeMuxerAddSample(env: *JniEnv, cls: job
         @intCast(@max(len, 0)),
         @intCast(@max(duration, 0)),
         @intCast(@max(sync, 0)),
+        composition_offset,
     ));
 }
 

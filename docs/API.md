@@ -593,7 +593,7 @@ switches between them with no further measurement. The template format is
 | `goss_engine_autocut_audio_mix` | `audioBedMix(bed)`, every cut's audio placed where the plan puts it and at the gain it gave, the music ducked under it, with the programme loudness of the result | all SDKs |
 | `goss_muxer_open` / `goss_muxer_close` | `openMuxer()` / `closeMuxer(handle)`, a file being written; closing without finishing cancels an export and leaves no partial file | all SDKs |
 | `goss_muxer_add_track` | `muxerAddTrack(handle, kind, timescale, codec, configKind, config, width, height, channels, sampleRate)`, declares a track and the decoder configuration its samples need | all SDKs |
-| `goss_muxer_add_sample` | `muxerAddSample(handle, track, bytes, duration, sync)`, one encoded sample, copied so an encoder may reuse its buffer at once | all SDKs |
+| `goss_muxer_add_sample` | `muxerAddSample(handle, track, bytes, duration, sync, compositionOffset)`, one encoded sample with the composition offset a reordering codec reports, copied so an encoder may reuse its buffer at once | all SDKs |
 | `goss_muxer_finish` | `muxerFinish(handle)`, the finished container bytes, written from the samples fed so far | all SDKs |
 | `goss_engine_autocut_export_walk` | `autoCutExportWalk(handle, rateNumerator, rateDenominator, sampleRate)`, how many frames and samples an export covers at an exact cadence, so 30000/1001 is itself and a frame index never drifts | all SDKs |
 | `goss_engine_autocut_live_sources` | `autoCutLiveSources(handle, fromValue, toValue, timeRate, capacity)`, the media a reel needs resident over a time range, so a host binds textures for the overlapping cuts rather than for the whole project | all SDKs |

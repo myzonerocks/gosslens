@@ -5,6 +5,11 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- The container carries reordered frames: a composition offset per sample where a codec reports one,
+  an edit list where the first sample is shown after it is decoded, and sixty-four bit chunk offsets
+  once a file passes four gigabytes, decided before the header is written because that decision
+  changes the header's own length.
+
 - Interchange documents are written at the current clip schema, with the media reference map and the
   key that names the live one, rather than at the older single reference. Upstream reads what comes
   out, and the reader still accepts both.

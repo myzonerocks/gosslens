@@ -885,7 +885,7 @@ pub const abi_functions = [_][]const u8{
     "goss_status goss_muxer_open(goss_engine *engine, uint32_t *out_muxer)",
     "void goss_muxer_close(goss_engine *engine, uint32_t muxer)",
     "goss_status goss_muxer_add_track(goss_engine *engine, uint32_t muxer, uint32_t kind, uint32_t timescale, const uint8_t *codec, const uint8_t *config_kind, const uint8_t *config, size_t config_len, uint32_t width, uint32_t height, uint32_t channels, uint32_t sample_rate, uint32_t *out_track)",
-    "goss_status goss_muxer_add_sample(goss_engine *engine, uint32_t muxer, uint32_t track, const uint8_t *bytes, size_t len, uint32_t duration, uint32_t sync)",
+    "goss_status goss_muxer_add_sample(goss_engine *engine, uint32_t muxer, uint32_t track, const uint8_t *bytes, size_t len, uint32_t duration, uint32_t sync, int32_t composition_offset)",
     "goss_status goss_muxer_finish(goss_engine *engine, uint32_t muxer, uint8_t *out, size_t capacity, size_t *out_len)",
     "goss_status goss_session_assurance_begin(goss_session *session, const goss_assurance_config *config)",
     "goss_status goss_session_assurance_attach_model(goss_session *session, uint32_t kind, const uint8_t *model_bytes, size_t model_len, const goss_assurance_model *binding)",
@@ -19101,7 +19101,7 @@ pub export fn goss_muxer_add_track(
 
 /// Any-thread. Adds one encoded sample to a track. The bytes are copied, so
 /// the caller's encoder may reuse its buffer at once.
-pub export fn goss_muxer_add_sample(engine: ?*Engine, muxer: u32, track: u32, bytes: ?[*]const u8, len: usize, duration: u32, sync: u32) Status {
+pub export fn goss_muxer_add_sample(engine: ?*Engine, muxer: u32, track: u32, bytes: ?[*]const u8, len: usize, duration: u32, sync: u32, composition_offset: i32) Status {
     const e = engine orelse return .invalid_argument;
     const mux = muxAt(e, muxer) orelse return .invalid_argument;
     const src = bytes orelse return .invalid_argument;
@@ -19111,6 +19111,7 @@ pub export fn goss_muxer_add_sample(engine: ?*Engine, muxer: u32, track: u32, by
         .bytes = copy,
         .duration = duration,
         .sync = sync != 0,
+        .composition_offset = composition_offset,
     }) catch {
         e.gpa.free(copy);
         return .out_of_memory;
@@ -27431,7 +27432,7 @@ test "a muxer writes a file from the samples it was fed, and closing cancels it"
 
     var payload: [64]u8 = @splat(7);
     for (0..4) |_| {
-        try t.expectEqual(Status.ok, goss_muxer_add_sample(engine, muxer, track, &payload, payload.len, 1000, 1));
+        try t.expectEqual(Status.ok, goss_muxer_add_sample(engine, muxer, track, &payload, payload.len, 1000, 1, 0));
     }
 
     var needed: usize = 0;
@@ -27446,7 +27447,7 @@ test "a muxer writes a file from the samples it was fed, and closing cancels it"
     // Closing frees everything and the handle stops naming a file.
     goss_muxer_close(engine, muxer);
     try t.expectEqual(Status.invalid_argument, goss_muxer_finish(engine, muxer, null, 0, &needed));
-    try t.expectEqual(Status.invalid_argument, goss_muxer_add_sample(engine, muxer, track, &payload, payload.len, 1000, 1));
+    try t.expectEqual(Status.invalid_argument, goss_muxer_add_sample(engine, muxer, track, &payload, payload.len, 1000, 1, 0));
 }
 
 test "an audio bed places each cut's own sound at the gain the plan gave it" {

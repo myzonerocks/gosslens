@@ -356,10 +356,10 @@ public extension GossEngine {
 
     /// One encoded sample. The bytes are copied, so an encoder may reuse its
     /// buffer at once.
-    func muxerAddSample(_ muxer: UInt32, track: UInt32, bytes: [UInt8], duration: UInt32, sync: Bool) throws {
+    func muxerAddSample(_ muxer: UInt32, track: UInt32, bytes: [UInt8], duration: UInt32, sync: Bool, compositionOffset: Int32 = 0) throws {
         var held = bytes
         try held.withUnsafeMutableBufferPointer { b in
-            try checked(goss_muxer_add_sample(handle, muxer, track, b.baseAddress, b.count, duration, sync ? 1 : 0))
+            try checked(goss_muxer_add_sample(handle, muxer, track, b.baseAddress, b.count, duration, sync ? 1 : 0, compositionOffset))
         }
     }
 

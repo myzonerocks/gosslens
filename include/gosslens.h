@@ -1770,8 +1770,10 @@ void goss_muxer_close(goss_engine *engine, uint32_t muxer);
 goss_status goss_muxer_add_track(goss_engine *engine, uint32_t muxer, uint32_t kind, uint32_t timescale, const uint8_t *codec, const uint8_t *config_kind, const uint8_t *config, size_t config_len, uint32_t width, uint32_t height, uint32_t channels, uint32_t sample_rate, uint32_t *out_track);
 
 /* Any-thread. Adds one encoded sample. The bytes are copied, so an encoder may
- * reuse its buffer at once. duration is in the track's own timescale. */
-goss_status goss_muxer_add_sample(goss_engine *engine, uint32_t muxer, uint32_t track, const uint8_t *bytes, size_t len, uint32_t duration, uint32_t sync);
+ * reuse its buffer at once. duration and composition_offset are in the track's
+ * own timescale; the offset is composition time minus decode time, which a
+ * codec that reorders frames reports and which is zero otherwise. */
+goss_status goss_muxer_add_sample(goss_engine *engine, uint32_t muxer, uint32_t track, const uint8_t *bytes, size_t len, uint32_t duration, uint32_t sync, int32_t composition_offset);
 
 /* Any-thread. Writes the file. Always reports the full length, so a caller
  * sizes its buffer by asking with a NULL out first. */

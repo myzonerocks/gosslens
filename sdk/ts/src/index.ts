@@ -3324,15 +3324,15 @@ export class GossEngine {
   }
 
   /// One encoded sample, copied so an encoder may reuse its buffer at once.
-  muxerAddSample(muxer: number, track: number, bytes: Uint8Array, duration: number, sync: boolean): boolean {
+  muxerAddSample(muxer: number, track: number, bytes: Uint8Array, duration: number, sync: boolean, compositionOffset = 0): boolean {
     if (bytes.length === 0) return false;
     const ptr = this.mod.ccall("goss_alloc", "number", ["number"], [bytes.length]) as number;
     this.mod.HEAPU8.set(bytes, ptr);
     const status = this.mod.ccall(
       "goss_muxer_add_sample",
       "number",
-      ["number", "number", "number", "number", "number", "number", "number"],
-      [this.handle, muxer, track, ptr, bytes.length, duration, sync ? 1 : 0],
+      ["number", "number", "number", "number", "number", "number", "number", "number"],
+      [this.handle, muxer, track, ptr, bytes.length, duration, sync ? 1 : 0, compositionOffset],
     );
     this.mod.ccall("goss_free", null, ["number", "number"], [ptr, bytes.length]);
     return status === 0;

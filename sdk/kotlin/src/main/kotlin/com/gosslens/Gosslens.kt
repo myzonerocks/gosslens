@@ -1363,6 +1363,7 @@ object Gosslens {
         len: Int,
         duration: Int,
         sync: Int,
+        compositionOffset: Int,
     ): Int
 
     internal external fun nativeMuxerFinish(
@@ -4010,11 +4011,12 @@ class GossEngine private constructor(
         bytes: ByteArray,
         duration: Int,
         sync: Boolean,
+        compositionOffset: Int = 0,
     ): Boolean {
         if (bytes.isEmpty()) return false
         val buffer = ByteBuffer.allocateDirect(bytes.size).order(ByteOrder.nativeOrder())
         buffer.put(bytes).rewind()
-        return Gosslens.nativeMuxerAddSample(handle, muxer, track, buffer, bytes.size, duration, if (sync) 1 else 0) == 0
+        return Gosslens.nativeMuxerAddSample(handle, muxer, track, buffer, bytes.size, duration, if (sync) 1 else 0, compositionOffset) == 0
     }
 
     /** The finished container bytes, from the samples fed so far. */

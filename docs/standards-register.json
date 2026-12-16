@@ -322,7 +322,7 @@
       "url": "https://www.iso.org/standard/83102.html",
       "class": "interchange",
       "status": "partial",
-      "scope": "A progressive file written from encoded samples: ftyp, moov with mvhd, trak, tkhd, mdia, mdhd, hdlr, minf, dinf, stbl with stsd, stts, stss, stsc, stsz and stco, then mdat. Boxes are also walked, so a reader finds a track by checking sizes rather than trusting them.",
+      "scope": "A progressive file written from encoded samples: ftyp, moov with mvhd, trak, tkhd, edts with elst where a track is shifted, mdia, mdhd, hdlr, minf, dinf, stbl with stsd, stts, ctts where a codec reordered, stss, stsc, stsz and stco or co64 past four gigabytes, then mdat. Boxes are also walked, so a reader finds a track by checking sizes rather than trusting them.",
       "tests": [
         "mp4.test.a written file opens as the boxes the format requires",
         "mp4.test.every sample offset points at that sample's own bytes",
@@ -330,13 +330,14 @@
         "mp4.test.a variable frame rate writes runs rather than a row per sample",
         "mp4.test.a truncated file is refused rather than read past its end",
         "abi.test.a muxer writes a file from the samples it was fed, and closing cancels it",
-        "conformance: an export written from rendered pixels decodes at its own shape, frame count and colours, with no camera and no clock"
+        "conformance: an export written from rendered pixels decodes at its own shape, frame count and colours, with no camera and no clock",
+        "mp4.test.a reordered track writes its composition offsets and an edit list",
+        "mp4.test.a file past four gigabytes is told apart before its header is written"
       ],
       "deviations": [
         "Fragmented files (moof, mfra) are not written.",
-        "Edit lists, composition offsets (ctts) and 64-bit offsets (co64) are not written, so B-frame reordering and files past four gigabytes are not yet covered.",
         "One sample per chunk, which is correct but larger than a grouped table.",
-        "The platform writer (AVAssetWriter on Apple) writes the exported file today; the engine's own muxer writes the container for callers that bring their own encoder."
+        "The platform writer (AVAssetWriter on Apple) writes the exported file today; this muxer writes the container for callers that bring their own encoder."
       ],
       "licensing": "The specification text is sold by ISO; the format carries no implementation restriction."
     },

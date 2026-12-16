@@ -14,7 +14,40 @@ pub const Sample = struct {
     /// Whether a seek may land here. Every audio sample is one; a video sample
     /// is one only where the encoder said so.
     sync: bool = true,
+    /// Composition time minus decode time, in the track's own timescale. A
+    /// codec that reorders frames hands these over; zero means the sample is
+    /// shown when it is decoded.
+    composition_offset: i32 = 0,
 };
+
+/// Whether a track's samples are reordered, which is what decides whether the
+/// table of composition offsets is written at all.
+pub fn reordered(samples: []const Sample) bool {
+    for (samples) |sample| {
+        if (sample.composition_offset != 0) return true;
+    }
+    return false;
+}
+
+/// The byte a track's first sample starts at, counted the way `write` counts
+/// it: the header, then every earlier track's samples.
+fn mediaStart(tracks: []const TrackData, index: usize, header_len: u64) u64 {
+    var offset = header_len;
+    for (tracks[0..index]) |track| {
+        for (track.samples) |sample| offset += sample.bytes.len;
+    }
+    return offset;
+}
+
+/// Whether a file needs 64-bit chunk offsets, which is true once a sample sits
+/// past four gigabytes. A 32-bit table silently wraps there.
+pub fn needsLargeOffsets(tracks: []const TrackData, header_len: u64) bool {
+    var offset = header_len;
+    for (tracks) |track| {
+        for (track.samples) |sample| offset += sample.bytes.len;
+    }
+    return offset > std.math.maxInt(u32);
+}
 
 pub const Kind = enum { video, audio };
 
@@ -51,6 +84,12 @@ fn putU16(w: *std.Io.Writer, value: u16) Error!void {
 fn putU32(w: *std.Io.Writer, value: u32) Error!void {
     var field: [4]u8 = undefined;
     std.mem.writeInt(u32, &field, value, .big);
+    w.writeAll(&field) catch return error.OutOfMemory;
+}
+
+fn putU64(w: *std.Io.Writer, value: u64) Error!void {
+    var field: [8]u8 = undefined;
+    std.mem.writeInt(u64, &field, value, .big);
     w.writeAll(&field) catch return error.OutOfMemory;
 }
 
@@ -155,7 +194,7 @@ fn sampleEntry(gpa: std.mem.Allocator, spec: TrackSpec) Error![]u8 {
     return boxed(gpa, &spec.codec, payload);
 }
 
-fn sampleTable(gpa: std.mem.Allocator, spec: TrackSpec, samples: []const Sample, first_offset: u32) Error![]u8 {
+fn sampleTable(gpa: std.mem.Allocator, spec: TrackSpec, samples: []const Sample, first_offset: u64, large_offsets: bool) Error![]u8 {
     var out: Writer = .init(gpa);
     errdefer out.deinit();
     const w = &out.writer;
@@ -201,6 +240,24 @@ fn sampleTable(gpa: std.mem.Allocator, spec: TrackSpec, samples: []const Sample,
     defer gpa.free(stts_box);
     w.writeAll(stts_box) catch return error.OutOfMemory;
 
+    // Composition offsets, written only where a codec reordered: a table of
+    // zeroes says the same as no table and costs four bytes a sample.
+    if (reordered(samples)) {
+        var ctts: Writer = .init(gpa);
+        defer ctts.deinit();
+        // Version one, whose offsets are signed, because a reorder can put a
+        // frame before its decode time as well as after it.
+        try putU32(&ctts.writer, 0x0100_0000);
+        try putU32(&ctts.writer, @intCast(samples.len));
+        for (samples) |sample| {
+            try putU32(&ctts.writer, 1);
+            try putU32(&ctts.writer, @bitCast(sample.composition_offset));
+        }
+        const ctts_box = try boxed(gpa, "ctts", ctts.written());
+        defer gpa.free(ctts_box);
+        w.writeAll(ctts_box) catch return error.OutOfMemory;
+    }
+
     // A sync table only where some samples are not sync samples: all of them
     // being seekable is said by the table's absence.
     var sync_count: usize = 0;
@@ -243,18 +300,18 @@ fn sampleTable(gpa: std.mem.Allocator, spec: TrackSpec, samples: []const Sample,
     defer gpa.free(stsz_box);
     w.writeAll(stsz_box) catch return error.OutOfMemory;
 
-    var stco: Writer = .init(gpa);
-    defer stco.deinit();
-    try putU32(&stco.writer, 0);
-    try putU32(&stco.writer, @intCast(samples.len));
+    var offsets: Writer = .init(gpa);
+    defer offsets.deinit();
+    try putU32(&offsets.writer, 0);
+    try putU32(&offsets.writer, @intCast(samples.len));
     var offset = first_offset;
     for (samples) |sample| {
-        try putU32(&stco.writer, offset);
-        offset += @intCast(sample.bytes.len);
+        if (large_offsets) try putU64(&offsets.writer, offset) else try putU32(&offsets.writer, @intCast(offset));
+        offset += sample.bytes.len;
     }
-    const stco_box = try boxed(gpa, "stco", stco.written());
-    defer gpa.free(stco_box);
-    w.writeAll(stco_box) catch return error.OutOfMemory;
+    const offsets_box = try boxed(gpa, if (large_offsets) "co64" else "stco", offsets.written());
+    defer gpa.free(offsets_box);
+    w.writeAll(offsets_box) catch return error.OutOfMemory;
 
     const payload = out.toOwnedSlice() catch return error.OutOfMemory;
     defer gpa.free(payload);
@@ -267,7 +324,7 @@ fn durationOf(samples: []const Sample) u64 {
     return total;
 }
 
-fn trak(gpa: std.mem.Allocator, id: u32, spec: TrackSpec, samples: []const Sample, first_offset: u32, movie_rate: u32) Error![]u8 {
+fn trak(gpa: std.mem.Allocator, id: u32, spec: TrackSpec, samples: []const Sample, first_offset: u64, movie_rate: u32, large_offsets: bool) Error![]u8 {
     const track_duration = durationOf(samples);
     const in_movie: u32 = @intCast(track_duration * movie_rate / @max(spec.timescale, 1));
 
@@ -339,7 +396,7 @@ fn trak(gpa: std.mem.Allocator, id: u32, spec: TrackSpec, samples: []const Sampl
     const dinf_box = try boxed(gpa, "dinf", dref_box);
     defer gpa.free(dinf_box);
 
-    const stbl_box = try sampleTable(gpa, spec, samples, first_offset);
+    const stbl_box = try sampleTable(gpa, spec, samples, first_offset, large_offsets);
     defer gpa.free(stbl_box);
 
     var minf: Writer = .init(gpa);
@@ -361,6 +418,26 @@ fn trak(gpa: std.mem.Allocator, id: u32, spec: TrackSpec, samples: []const Sampl
     var out: Writer = .init(gpa);
     defer out.deinit();
     out.writer.writeAll(tkhd_box) catch return error.OutOfMemory;
+
+    // An edit list where the first sample is shown after it is decoded, which
+    // is what keeps a reordered track lined up with the others.
+    if (samples.len > 0 and samples[0].composition_offset > 0) {
+        const shift: u64 = @intCast(samples[0].composition_offset);
+        var elst: Writer = .init(gpa);
+        defer elst.deinit();
+        try putU32(&elst.writer, 0);
+        try putU32(&elst.writer, 1);
+        try putU32(&elst.writer, in_movie);
+        try putU32(&elst.writer, @intCast(shift));
+        try putU16(&elst.writer, 1);
+        try putU16(&elst.writer, 0);
+        const elst_box = try boxed(gpa, "elst", elst.written());
+        defer gpa.free(elst_box);
+        const edts_box = try boxed(gpa, "edts", elst_box);
+        defer gpa.free(edts_box);
+        out.writer.writeAll(edts_box) catch return error.OutOfMemory;
+    }
+
     out.writer.writeAll(mdia_box) catch return error.OutOfMemory;
     return boxed(gpa, "trak", out.written());
 }
@@ -396,7 +473,8 @@ pub fn write(gpa: std.mem.Allocator, tracks: []const TrackData) Error![]u8 {
     // The sample offsets depend on how long the header is, and the header's
     // length depends on nothing but the sample count, so it is built twice:
     // once to measure and once for real.
-    var media_start: u32 = 0;
+    var media_start: u64 = 0;
+    var large_offsets = false;
     var attempt: usize = 0;
     var file: []u8 = &.{};
     errdefer if (file.len > 0) gpa.free(file);
@@ -425,10 +503,10 @@ pub fn write(gpa: std.mem.Allocator, tracks: []const TrackData) Error![]u8 {
 
         var offset = media_start;
         for (tracks, 0..) |track, index| {
-            const trak_box = try trak(gpa, @intCast(index + 1), track.spec, track.samples, offset, movie_timescale);
+            const trak_box = try trak(gpa, @intCast(index + 1), track.spec, track.samples, offset, movie_timescale, large_offsets);
             defer gpa.free(trak_box);
             moov.writer.writeAll(trak_box) catch return error.OutOfMemory;
-            for (track.samples) |sample| offset += @intCast(sample.bytes.len);
+            for (track.samples) |sample| offset += sample.bytes.len;
         }
 
         const moov_box = try boxed(gpa, "moov", moov.written());
@@ -442,9 +520,13 @@ pub fn write(gpa: std.mem.Allocator, tracks: []const TrackData) Error![]u8 {
         const mdat = try boxed(gpa, "mdat", media.written());
         defer gpa.free(mdat);
 
-        const header_len: u32 = @intCast(ftyp.len + moov_box.len + 8);
+        const header_len: u64 = ftyp.len + moov_box.len + 8;
         if (attempt == 0) {
             media_start = header_len;
+            // A file whose samples reach past four gigabytes needs the wider
+            // offset table, and that decision changes the header's own length,
+            // which is why it is taken before the header is built for real.
+            large_offsets = needsLargeOffsets(tracks, header_len);
             continue;
         }
         std.debug.assert(media_start == header_len);
@@ -611,4 +693,84 @@ test "a truncated file is refused rather than read past its end" {
     var short = walk(file[0..6]);
     try t.expectError(error.Malformed, short.next());
     try t.expectError(error.BadInput, write(gpa, &.{}));
+}
+
+test "a reordered track writes its composition offsets and an edit list" {
+    const gpa = t.allocator;
+    const bytes = try gpa.alloc(u8, 24);
+    defer gpa.free(bytes);
+    @memset(bytes, 9);
+
+    // A display order of 0, 2, 1: the second sample is held back and the third
+    // shown early, which is what a codec with B-frames hands over.
+    const samples = [_]Sample{
+        .{ .bytes = bytes, .duration = 100, .sync = true, .composition_offset = 100 },
+        .{ .bytes = bytes, .duration = 100, .sync = false, .composition_offset = 200 },
+        .{ .bytes = bytes, .duration = 100, .sync = false, .composition_offset = 0 },
+    };
+    try t.expect(reordered(&samples));
+
+    const file = try write(gpa, &.{.{
+        .spec = .{ .kind = .video, .timescale = 600, .codec = "avc1".*, .config_kind = "avcC".*, .config = &.{1}, .width = 320, .height = 240 },
+        .samples = &samples,
+    }});
+    defer gpa.free(file);
+
+    const moov = (try find(file, "moov")).?;
+    const track = (try find(moov.payload, "trak")).?;
+    const mdia = (try find(track.payload, "mdia")).?;
+    const minf = (try find(mdia.payload, "minf")).?;
+    const stbl = (try find(minf.payload, "stbl")).?;
+
+    const ctts = (try find(stbl.payload, "ctts")).?;
+    try t.expectEqual(@as(u32, 3), u32At(ctts.payload, 4));
+    try t.expectEqual(@as(u32, 100), u32At(ctts.payload, 12));
+    try t.expectEqual(@as(u32, 200), u32At(ctts.payload, 20));
+
+    // The edit list shifts the track by the first sample's own offset, so a
+    // reordered track still lines up with the ones beside it.
+    const edts = (try find(track.payload, "edts")).?;
+    const elst = (try find(edts.payload, "elst")).?;
+    try t.expectEqual(@as(u32, 1), u32At(elst.payload, 4));
+    try t.expectEqual(@as(u32, 100), u32At(elst.payload, 12));
+
+    // A track nothing reordered carries neither table.
+    const plain = [_]Sample{.{ .bytes = bytes, .duration = 100, .sync = true }};
+    const flat = try write(gpa, &.{.{
+        .spec = .{ .kind = .video, .timescale = 600, .codec = "avc1".*, .config_kind = "avcC".*, .config = &.{1}, .width = 320, .height = 240 },
+        .samples = &plain,
+    }});
+    defer gpa.free(flat);
+    const flat_moov = (try find(flat, "moov")).?;
+    const flat_track = (try find(flat_moov.payload, "trak")).?;
+    try t.expect((try find(flat_track.payload, "edts")) == null);
+}
+
+test "a file past four gigabytes is told apart before its header is written" {
+    const gpa = t.allocator;
+    const bytes = try gpa.alloc(u8, 16);
+    defer gpa.free(bytes);
+    @memset(bytes, 3);
+
+    const small = [_]Sample{.{ .bytes = bytes, .duration = 100 }};
+    const tracks = [_]TrackData{.{
+        .spec = .{ .kind = .video, .timescale = 600, .codec = "avc1".*, .config_kind = "avcC".*, .config = &.{1}, .width = 320, .height = 240 },
+        .samples = &small,
+    }};
+    try t.expect(!needsLargeOffsets(&tracks, 1024));
+    // The same file written just under the boundary stays on the narrow table,
+    // and one byte past it does not.
+    try t.expect(!needsLargeOffsets(&tracks, std.math.maxInt(u32) - 16));
+    try t.expect(needsLargeOffsets(&tracks, std.math.maxInt(u32) - 15));
+
+    // And the narrow case still writes the narrow table.
+    const file = try write(gpa, &tracks);
+    defer gpa.free(file);
+    const moov = (try find(file, "moov")).?;
+    const track = (try find(moov.payload, "trak")).?;
+    const mdia = (try find(track.payload, "mdia")).?;
+    const minf = (try find(mdia.payload, "minf")).?;
+    const stbl = (try find(minf.payload, "stbl")).?;
+    try t.expect((try find(stbl.payload, "stco")) != null);
+    try t.expect((try find(stbl.payload, "co64")) == null);
 }
