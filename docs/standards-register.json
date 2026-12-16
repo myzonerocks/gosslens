@@ -128,19 +128,20 @@
       "edition": "v1 community specification",
       "url": "https://github.com/gl-transitions/gl-transitions",
       "class": "interchange",
-      "status": "partial",
-      "scope": "The progress and sampling contract, adopted by the transition registry's recipes; a reader for upstream shader files (author, licence, uniforms with defaults, and whether the body stays in the compiled subset); and an importer that turns a classified file into a pass, compiled for every backend in the build.",
+      "status": "qualified",
+      "scope": "The progress and sampling contract, adopted by the transition registry's recipes; a reader for upstream shader files (author, licence, uniforms with defaults, and whether the body stays in the compiled subset, which carries a file's own helper functions and loops counted to a literal bound); an importer that turns a classified file into a pass compiled for every backend; a library qualified file by file with its refusals named; and a session that draws a join through an imported pass with the author's own knob and the frame's aspect ratio bound.",
       "tests": [
         "gl_transition.test.a shader's author, licence and parameters are read before anything else",
         "gl_transition.test.a shader with no licence is not importable however well it reads",
         "gl_transition.test.a shader outside the subset says which part of it is",
         "conformance.test.every vector the transition edition carries reads as the edition says",
         "gl_transition.test.a classified shader becomes a pass this engine compiles",
-        "build: lenses/transitions/fade.glsl is imported and compiled for every backend as fs_transition_fade"
+        "build: lenses/transitions/fade.glsl is imported and compiled for every backend as fs_transition_fade",
+        "conformance.test.the transition library is qualified file by file, and every refusal names itself",
+        "conformance.proof.every one of this build's imported transitions holds its endpoints"
       ],
       "deviations": [
-        "One reference file is imported in the build; the upstream library is not yet enumerated or qualified file by file.",
-        "A shader with a sampler, a loop or a call outside the permitted set is refused rather than translated.",
+        "A shader with a sampler this engine binds no texture for, a loop with no literal bound, or a call to a function nothing defines is refused by name rather than translated.",
         "A file with no licence line is never importable, whatever else it says."
       ],
       "licensing": "Upstream files carry per-file licences; nothing is imported without one, and the reader is what enforces that."
@@ -192,17 +193,19 @@
       "url": "https://www.w3.org/TR/SVG11/",
       "class": "interchange",
       "status": "partial",
-      "scope": "Shape geometry read into the unit square a lens shape node draws in: path (move, line, horizontal, vertical, cubic, smooth cubic, quadratic, smooth quadratic, close, absolute and relative), rect, circle, ellipse, line, polygon, polyline, with fill, stroke, stroke width and fill rule, scaled by the view box.",
+      "scope": "Shape geometry read into the unit square a lens shape node draws in: path (move, line, horizontal, vertical, cubic, smooth cubic, quadratic, smooth quadratic, close, absolute and relative), rect, circle, ellipse, line, polygon, polyline, with fill, stroke, stroke width and fill rule, scaled by the view box; each element's own transform (translate, scale, rotate about a point, matrix and the skews) applied to its geometry; and linear and radial gradients read with their stops, with a shape naming the gradient that paints it.",
       "tests": [
         "svg.test.a rectangle lands in the unit square the view box describes",
         "svg.test.a path reads its own commands, relative ones included",
         "svg.test.an arc is reported rather than drawn as something else",
         "svg.test.a circle becomes four curves and a polygon closes itself",
-        "svg.test.what the reader does not carry is named, not dropped in silence"
+        "svg.test.what the reader does not carry is named, not dropped in silence",
+        "svg.test.a transform moves the geometry it is written on",
+        "svg.test.a gradient is read with its stops, and a shape names the one it paints with"
       ],
       "deviations": [
         "Elliptical arcs are reported, not flattened.",
-        "Transforms, gradients, patterns, clip paths, masks, filters, text and images are reported rather than applied.",
+        "Patterns, clip paths, masks, filters, text and images are reported rather than applied.",
         "Styling through CSS and presentation attributes beyond fill, stroke, stroke-width and fill-rule is not read.",
         "The document is scanned for shape elements rather than parsed as XML, so entities and namespaces are not resolved."
       ],
@@ -217,17 +220,18 @@
       "url": "https://lottie.github.io/lottie-spec/",
       "class": "interchange",
       "status": "partial",
-      "scope": "The document's clock and dimensions, its layers with their in, out and start frames and layer type, and each layer's transform tracks (anchor, position, scale, rotation, opacity) with the Bezier handles each keyframe was authored with.",
+      "scope": "The document's clock and dimensions, its layers with their in, out and start frames and layer type, each layer's transform tracks (anchor, position, scale, rotation, opacity) with the Bezier handles each keyframe was authored with, and a shape layer's own contents: paths with the tangents either side of each vertex, rectangles and ellipses with their size, fills and strokes with their colour, and groups. A dotLottie archive hands over the animations it carries.",
       "tests": [
         "lottie.test.a document reads its clock, its layers and their tracks",
         "lottie.test.a frame falls between the keyframes that hold it",
         "lottie.test.a document with no clock or no layers is refused",
-        "lottie.test.a layer type this reader does not know is named rather than guessed"
+        "lottie.test.a layer type this reader does not know is named rather than guessed",
+        "abi.test.a dotLottie archive hands over the animations it carries"
       ],
       "deviations": [
-        "Shape contents, text, effects, masks, mattes and expressions are named rather than carried.",
-        "Interpolation is left to whoever evaluates a timing, so a keyframe arrives with its handles rather than flattened.",
-        "dotLottie archives are not read; this reads the JSON document."
+        "Text, effects, masks, mattes and expressions are named rather than carried.",
+        "An animated path is read at its first state and says so.",
+        "Interpolation is left to whoever evaluates a timing, so a keyframe arrives with its handles rather than flattened."
       ],
       "licensing": "The specification is published under the Lottie Animation Community's open terms; the format carries no implementation restriction."
     },
@@ -240,13 +244,15 @@
       "url": "https://materialx.org/Specification.html",
       "class": "interchange",
       "status": "partial",
-      "scope": "A document's node graph read as elements, types and connections; the standard categories this engine has a node for mapped onto its own material graph; and the mapped part built and validated as a graph, with a sampler synthesised for an image's file and a constant's literal read.",
+      "scope": "A document's node graph read as elements, types and connections; the standard categories this engine has a node for mapped onto its own material graph; and the mapped part written as the JSON a lens carries, so a document is packaged and drawn through the path an authored material takes, with a sampler synthesised for an image's file and a constant's literal read.",
       "tests": [
         "materialx.test.a document reads its nodes, their types and their connections",
         "materialx.test.a self-closing node carries no inputs and still arrives",
         "graph.test.a MaterialX category maps to the node this engine draws for it",
         "abi.test.a material document reports how much of it this engine draws",
-        "abi.test.a material document reports how much of it this engine draws"
+        "abi.test.a material document reports how much of it this engine draws",
+        "abi.test.a material document becomes a lens the engine draws through its own path",
+        "conformance.proof.a material document draws end to end"
       ],
       "deviations": [
         "Only the categories in the mapping table are drawn; shading models, procedural noise, looks and variants are reported.",

@@ -5,6 +5,11 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- The register says what the engine does today: the transition contract is qualified now that a
+  library is read file by file and an import draws its own join; the drawing, animation and
+  material entries carry the transforms, gradients, shape contents, archives and the end to end
+  drawing that have since landed.
+
 - An inventory names every subsystem and every adapter, what each is for and the standards entries
   that govern it, written by walking the tree so a part nobody described fails the step rather than
   going unnoticed.
