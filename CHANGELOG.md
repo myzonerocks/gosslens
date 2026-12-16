@@ -5,6 +5,21 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- A project is the canonical object the reel comes from: it answers a frame at an instant, the
+  cadence walk of an export, and the media behind an item index, all from its own tracks, and the
+  answers agree with the automatic edit it was built from.
+
+- Text, graphics and effect tracks are edited through the project: a track says what it carries, a
+  text item carries the words to draw, and an effect hangs on a clip with the scalar a linear
+  retime reads. The roles ride a video track's metadata, which is where the interchange edition
+  leaves room for them.
+
+- A build answers what its project API can do, from its own limits: the track roles it edits, the
+  tracks and children it holds, the transitions it draws and imports, and the interchange edition.
+
+- A cut's speed ramp is enacted in the audio path: a cut at half speed reads half its source over
+  the span and plays it over twice as long, at pitch rather than resampled.
+
 - An imported transition reads the frame's aspect ratio where the upstream dialect puts it, rather
   than the recipe angle the engine's own pass carries in that slot.
 

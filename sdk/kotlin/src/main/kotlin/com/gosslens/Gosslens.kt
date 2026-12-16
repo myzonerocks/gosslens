@@ -1254,6 +1254,65 @@ object Gosslens {
         nameLen: Int,
     ): Int
 
+    internal external fun nativeProjectAddText(
+        engine: Long,
+        project: Int,
+        track: Int,
+        index: Int,
+        text: ByteBuffer,
+        textLen: Int,
+        start: Long,
+        end: Long,
+        rate: Long,
+    ): Int
+
+    internal external fun nativeProjectAddEffect(
+        engine: Long,
+        project: Int,
+        track: Int,
+        index: Int,
+        effect: ByteBuffer,
+        effectLen: Int,
+        timeScalar: Double,
+    ): Int
+
+    internal external fun nativeProjectFrameAt(
+        engine: Long,
+        project: Int,
+        timeValue: Long,
+        timeRate: Long,
+        frame: ByteBuffer,
+    ): Int
+
+    internal external fun nativeProjectExportWalk(
+        engine: Long,
+        project: Int,
+        rateNumerator: Long,
+        rateDenominator: Long,
+        sampleRate: Long,
+        walk: ByteBuffer,
+    ): Int
+
+    internal external fun nativeProjectMediaAt(
+        engine: Long,
+        project: Int,
+        item: Int,
+        out: ByteBuffer,
+        capacity: Int,
+    ): Int
+
+    internal external fun nativeProjectTrackRole(
+        engine: Long,
+        project: Int,
+        track: Int,
+        out: ByteBuffer,
+    ): Int
+
+    internal external fun nativeProjectCapabilities(
+        engine: Long,
+        out: ByteBuffer,
+    ): Int
+
     internal external fun nativeProjectAddClip(
         engine: Long,
         project: Int,
@@ -1440,6 +1499,16 @@ object Gosslens {
         autocut: Int,
         item: Int,
         whenUs: Long,
+        out: ByteBuffer?,
+        capacity: Int,
+        sizes: ByteBuffer,
+    ): Int
+
+    internal external fun nativeAutoCutReelFrameBgra(
+        engine: Long,
+        autocut: Int,
+        whenUs: Long,
+        side: Int,
         out: ByteBuffer?,
         capacity: Int,
         sizes: ByteBuffer,
@@ -3380,6 +3449,7 @@ object Gosslens {
     const val AUTOCUT_MUSIC_ITEM = -1
     const val EXPORT_WALK_BYTES = 48
     const val REEL_STEP_BYTES = 16
+    const val PROJECT_CAPABILITIES_BYTES = 32
     const val PROJECT_CLIP_BYTES = 232
     const val TIMING_BYTES = 64
     const val TRANSITION_SAMPLE_BYTES = 24
@@ -3986,6 +4056,94 @@ class GossEngine private constructor(
         ) == 0
     }
 
+    /** A text item on a text track, carrying the words to draw. */
+    fun projectAddText(
+        project: Int,
+        track: Int,
+        index: Int,
+        text: String,
+        start: Long,
+        end: Long,
+        rate: Long,
+    ): Boolean {
+        val bytes = text.toByteArray(Charsets.UTF_8)
+        val buffer = ByteBuffer.allocateDirect(maxOf(bytes.size, 1)).order(ByteOrder.nativeOrder())
+        buffer.put(bytes).rewind()
+        return Gosslens.nativeProjectAddText(handle, project, track, index, buffer, bytes.size, start, end, rate) == 0
+    }
+
+    /** An effect on the clip at index, with the scalar a linear retime reads. */
+    fun projectAddEffect(
+        project: Int,
+        track: Int,
+        index: Int,
+        effect: String,
+        timeScalar: Double,
+    ): Boolean {
+        val bytes = effect.toByteArray(Charsets.UTF_8)
+        val buffer = ByteBuffer.allocateDirect(maxOf(bytes.size, 1)).order(ByteOrder.nativeOrder())
+        buffer.put(bytes).rewind()
+        return Gosslens.nativeProjectAddEffect(handle, project, track, index, buffer, bytes.size, timeScalar) == 0
+    }
+
+    /** The reel the project describes at an instant, from its own tracks. */
+    fun projectFrameAt(
+        project: Int,
+        timeValue: Long,
+        timeRate: Long,
+    ): GossAutoCutFrame? {
+        val raw = ByteBuffer.allocateDirect(Gosslens.AUTOCUT_FRAME_BYTES).order(ByteOrder.nativeOrder())
+        if (Gosslens.nativeProjectFrameAt(handle, project, timeValue, timeRate, raw) != 0) return null
+        return GossEditLayout.autoCutFrame(raw)
+    }
+
+    /** How many frames and samples an export of the project covers. */
+    fun projectExportWalk(
+        project: Int,
+        rateNumerator: Long,
+        rateDenominator: Long,
+        sampleRate: Long,
+    ): GossExportWalk? {
+        val raw = ByteBuffer.allocateDirect(Gosslens.EXPORT_WALK_BYTES).order(ByteOrder.nativeOrder())
+        if (Gosslens.nativeProjectExportWalk(handle, project, rateNumerator, rateDenominator, sampleRate, raw) != 0) return null
+        raw.rewind()
+        return GossExportWalk(raw.long, raw.long, raw.long, raw.long, raw.long, raw.long)
+    }
+
+    /** The media one item of the project reads. */
+    fun projectMediaAt(
+        project: Int,
+        item: Int,
+    ): String? {
+        val out = ByteBuffer.allocateDirect(256).order(ByteOrder.nativeOrder())
+        val written = Gosslens.nativeProjectMediaAt(handle, project, item, out, out.capacity())
+        if (written <= 0) return null
+        val bytes = ByteArray(written)
+        out.rewind()
+        out.get(bytes)
+        return String(bytes, Charsets.UTF_8)
+    }
+
+    /** What a track carries: video, audio, text, graphics or effects. */
+    fun projectTrackRole(
+        project: Int,
+        track: Int,
+    ): Int? {
+        val raw = ByteBuffer.allocateDirect(4).order(ByteOrder.nativeOrder())
+        if (Gosslens.nativeProjectTrackRole(handle, project, track, raw) != 0) return null
+        raw.rewind()
+        return raw.int
+    }
+
+    /** What this build of the project API can do, so a host asks rather than
+     * assumes. */
+    fun projectCapabilities(): GossProjectCapabilities? {
+        val raw = ByteBuffer.allocateDirect(Gosslens.PROJECT_CAPABILITIES_BYTES).order(ByteOrder.nativeOrder())
+        if (Gosslens.nativeProjectCapabilities(handle, raw) != 0) return null
+        raw.rewind()
+        return GossProjectCapabilities(raw.int, raw.int, raw.int, raw.int, raw.int, raw.int, raw.int, raw.int)
+    }
+
     /** A join before the clip at index, by the id the registry carries. */
     fun projectSetTransition(
         project: Int,
@@ -4255,6 +4413,28 @@ class GossEngine private constructor(
         val needed = width * height * 4
         val out = ByteBuffer.allocateDirect(needed).order(ByteOrder.nativeOrder())
         if (Gosslens.nativeAutoCutFrameBgra(handle, autocut, item, whenUs, out, needed, sizes) != 0) return null
+        val pixels = ByteArray(needed)
+        out.rewind()
+        out.get(pixels)
+        return Triple(pixels, width, height)
+    }
+
+    /** One side of the reel at an instant, decoded from media the scheduler
+     * holds open and read where the cut's own speed ramp puts it. */
+    fun autoCutReelFrame(
+        autocut: Int,
+        whenUs: Long,
+        side: Int,
+    ): Triple<ByteArray, Int, Int>? {
+        val sizes = ByteBuffer.allocateDirect(8).order(ByteOrder.nativeOrder())
+        if (Gosslens.nativeAutoCutReelFrameBgra(handle, autocut, whenUs, side, null, 0, sizes) != 0) return null
+        sizes.rewind()
+        val width = sizes.int
+        val height = sizes.int
+        if (width <= 0 || height <= 0) return null
+        val needed = width * height * 4
+        val out = ByteBuffer.allocateDirect(needed).order(ByteOrder.nativeOrder())
+        if (Gosslens.nativeAutoCutReelFrameBgra(handle, autocut, whenUs, side, out, needed, sizes) != 0) return null
         val pixels = ByteArray(needed)
         out.rewind()
         out.get(pixels)
@@ -8410,6 +8590,18 @@ data class GossProjectClip(
 )
 
 /** What an export covers at an exact cadence. */
+/** What this build of the project API can do. */
+data class GossProjectCapabilities(
+    val trackRoles: Int,
+    val maxTracks: Int,
+    val maxChildrenPerTrack: Int,
+    val transitions: Int,
+    val importedTransitions: Int,
+    val interchangeMajor: Int,
+    val interchangeMinor: Int,
+    val interchangePatch: Int,
+)
+
 /** What one step of the scheduler did with the reel's media. */
 data class GossReelStep(
     val opened: Int,

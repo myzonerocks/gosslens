@@ -255,6 +255,62 @@ public extension GossEngine {
         }
     }
 
+    /// A text item on a text track, carrying the words to draw.
+    func projectAddText(_ project: UInt32, track: UInt32, index: UInt32, text: String, start: Int64, end: Int64, rate: Int64) throws {
+        var bytes = Array(text.utf8)
+        try bytes.withUnsafeMutableBufferPointer { b in
+            try checked(goss_project_add_text(self.handle, project, track, index, b.baseAddress, b.count, start, end, rate))
+        }
+    }
+
+    /// An effect on the clip at index, with the scalar a linear retime reads.
+    func projectAddEffect(_ project: UInt32, track: UInt32, index: UInt32, effect: String, timeScalar: Double) throws {
+        var bytes = Array(effect.utf8)
+        try bytes.withUnsafeMutableBufferPointer { b in
+            try checked(goss_project_add_effect(self.handle, project, track, index, b.baseAddress, b.count, timeScalar))
+        }
+    }
+
+    /// The reel the project describes at an instant, from its own tracks.
+    func projectFrameAt(_ project: UInt32, timeValue: Int64, timeRate: Int64) throws -> goss_autocut_frame {
+        var frame = goss_autocut_frame()
+        try checked(goss_project_frame_at(handle, project, timeValue, timeRate, &frame))
+        return frame
+    }
+
+    /// How many frames and samples an export of the project covers.
+    func projectExportWalk(_ project: UInt32, rateNumerator: Int64, rateDenominator: Int64, sampleRate: Int64) throws -> goss_export_walk {
+        var walk = goss_export_walk()
+        try checked(goss_project_export_walk(handle, project, rateNumerator, rateDenominator, sampleRate, &walk))
+        return walk
+    }
+
+    /// The media one item of the project reads.
+    func projectMediaAt(_ project: UInt32, item: UInt32) throws -> String {
+        var needed = 0
+        try checked(goss_project_media_at(handle, project, item, nil, 0, &needed))
+        var bytes = [UInt8](repeating: 0, count: needed)
+        try bytes.withUnsafeMutableBufferPointer { b in
+            try checked(goss_project_media_at(handle, project, item, b.baseAddress, b.count, &needed))
+        }
+        return String(decoding: bytes, as: UTF8.self)
+    }
+
+    /// What a track carries: video, audio, text, graphics or effects.
+    func projectTrackRole(_ project: UInt32, track: UInt32) throws -> UInt32 {
+        var role: UInt32 = 0
+        try checked(goss_project_track_role(handle, project, track, &role))
+        return role
+    }
+
+    /// What this build of the project API can do, so a host asks rather than
+    /// assumes.
+    func projectCapabilities() throws -> goss_project_capabilities {
+        var out = goss_project_capabilities()
+        try checked(goss_project_read_capabilities(handle, &out))
+        return out
+    }
+
     /// A join before the clip at index, by the id the registry carries.
     func projectSetTransition(_ project: UInt32, track: UInt32, index: UInt32, transition: UInt32, inValue: Int64, outValue: Int64, rate: Int64) throws {
         try checked(goss_project_set_transition(handle, project, track, index, transition, inValue, outValue, rate))
@@ -456,6 +512,19 @@ public extension GossEngine {
         var pixels = [UInt8](repeating: 0, count: Int(width) * Int(height) * 4)
         try pixels.withUnsafeMutableBufferPointer { b in
             try checked(goss_engine_autocut_frame_bgra(handle, autocut, item, whenUs, b.baseAddress, b.count, &width, &height))
+        }
+        return (pixels, width, height)
+    }
+
+    /// One side of the reel at an instant, decoded from media the scheduler
+    /// holds open and read where the cut's own speed ramp puts it.
+    func autoCutReelFrame(_ autocut: UInt32, whenUs: Int64, side: UInt32) throws -> (pixels: [UInt8], width: UInt32, height: UInt32) {
+        var width: UInt32 = 0
+        var height: UInt32 = 0
+        try checked(goss_engine_autocut_reel_frame_bgra(handle, autocut, whenUs, side, nil, 0, &width, &height))
+        var pixels = [UInt8](repeating: 0, count: Int(width) * Int(height) * 4)
+        try pixels.withUnsafeMutableBufferPointer { b in
+            try checked(goss_engine_autocut_reel_frame_bgra(handle, autocut, whenUs, side, b.baseAddress, b.count, &width, &height))
         }
         return (pixels, width, height)
     }

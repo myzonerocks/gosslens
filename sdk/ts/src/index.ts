@@ -824,6 +824,18 @@ export interface GossExportWalk {
   rateDenominator: bigint;
 }
 export const GOSS_REEL_STEP_BYTES = 16;
+export const GOSS_PROJECT_CAPABILITIES_BYTES = 32;
+/// What this build of the project API can do.
+export interface GossProjectCapabilities {
+  trackRoles: number;
+  maxTracks: number;
+  maxChildrenPerTrack: number;
+  transitions: number;
+  importedTransitions: number;
+  interchangeMajor: number;
+  interchangeMinor: number;
+  interchangePatch: number;
+}
 /// What one step of the scheduler did with the reel's media.
 export interface GossReelStep {
   opened: number;
@@ -3233,6 +3245,122 @@ export class GossEngine {
     return status === 0;
   }
 
+  /// A text item on a text track, carrying the words to draw.
+  projectAddText(project: number, track: number, index: number, text: string, start: bigint, end: bigint, rate: bigint): boolean {
+    const bytes = new TextEncoder().encode(text);
+    const ptr = this.mod.ccall("goss_alloc", "number", ["number"], [bytes.length || 4]) as number;
+    this.mod.HEAPU8.set(bytes, ptr);
+    const status = this.mod.ccall(
+      "goss_project_add_text",
+      "number",
+      ["number", "number", "number", "number", "number", "number", "bigint", "bigint", "bigint"],
+      [this.handle, project, track, index, ptr, bytes.length, start, end, rate],
+    );
+    this.mod.ccall("goss_free", null, ["number", "number"], [ptr, bytes.length || 4]);
+    return status === 0;
+  }
+
+  /// An effect on the clip at index, with the scalar a linear retime reads.
+  projectAddEffect(project: number, track: number, index: number, effect: string, timeScalar: number): boolean {
+    const bytes = new TextEncoder().encode(effect);
+    const ptr = this.mod.ccall("goss_alloc", "number", ["number"], [bytes.length || 4]) as number;
+    this.mod.HEAPU8.set(bytes, ptr);
+    const status = this.mod.ccall(
+      "goss_project_add_effect",
+      "number",
+      ["number", "number", "number", "number", "number", "number", "number"],
+      [this.handle, project, track, index, ptr, bytes.length, timeScalar],
+    );
+    this.mod.ccall("goss_free", null, ["number", "number"], [ptr, bytes.length || 4]);
+    return status === 0;
+  }
+
+  /// The reel the project describes at an instant, from its own tracks.
+  projectFrameAt(project: number, timeValue: bigint, timeRate: bigint): GossAutoCutFrame | null {
+    const outPtr = this.mod.ccall("goss_alloc", "number", ["number"], [GOSS_AUTOCUT_FRAME_BYTES]) as number;
+    const status = this.mod.ccall(
+      "goss_project_frame_at",
+      "number",
+      ["number", "number", "bigint", "bigint", "number"],
+      [this.handle, project, timeValue, timeRate, outPtr],
+    );
+    const frame = status === 0 ? parseAutoCutFrame(this.mod.HEAPU8.buffer, outPtr) : null;
+    this.mod.ccall("goss_free", null, ["number", "number"], [outPtr, GOSS_AUTOCUT_FRAME_BYTES]);
+    return frame;
+  }
+
+  /// How many frames and samples an export of the project covers.
+  projectExportWalk(project: number, rateNumerator: bigint, rateDenominator: bigint, sampleRate: bigint): GossExportWalk | null {
+    const outPtr = this.mod.ccall("goss_alloc", "number", ["number"], [GOSS_EXPORT_WALK_BYTES]) as number;
+    const status = this.mod.ccall(
+      "goss_project_export_walk",
+      "number",
+      ["number", "number", "bigint", "bigint", "bigint", "number"],
+      [this.handle, project, rateNumerator, rateDenominator, sampleRate, outPtr],
+    );
+    const view = new DataView(this.mod.HEAPU8.buffer, outPtr, GOSS_EXPORT_WALK_BYTES);
+    const walk: GossExportWalk | null = status === 0
+      ? {
+          frames: view.getBigInt64(0, true),
+          samples: view.getBigInt64(8, true),
+          durationValue: view.getBigInt64(16, true),
+          durationRate: view.getBigInt64(24, true),
+          rateNumerator: view.getBigInt64(32, true),
+          rateDenominator: view.getBigInt64(40, true),
+        }
+      : null;
+    this.mod.ccall("goss_free", null, ["number", "number"], [outPtr, GOSS_EXPORT_WALK_BYTES]);
+    return walk;
+  }
+
+  /// The media one item of the project reads.
+  projectMediaAt(project: number, item: number): string | null {
+    const lenPtr = this.mod.ccall("goss_alloc", "number", ["number"], [4]) as number;
+    const sized = this.mod.ccall("goss_project_media_at", "number", ["number", "number", "number", "number", "number", "number"], [this.handle, project, item, 0, 0, lenPtr]);
+    const needed = sized === 0 ? new DataView(this.mod.HEAPU8.buffer, lenPtr, 4).getUint32(0, true) : 0;
+    let name: string | null = null;
+    if (needed > 0) {
+      const outPtr = this.mod.ccall("goss_alloc", "number", ["number"], [needed]) as number;
+      if (this.mod.ccall("goss_project_media_at", "number", ["number", "number", "number", "number", "number", "number"], [this.handle, project, item, outPtr, needed, lenPtr]) === 0) {
+        name = new TextDecoder().decode(this.mod.HEAPU8.subarray(outPtr, outPtr + needed));
+      }
+      this.mod.ccall("goss_free", null, ["number", "number"], [outPtr, needed]);
+    }
+    this.mod.ccall("goss_free", null, ["number", "number"], [lenPtr, 4]);
+    return name;
+  }
+
+  /// What a track carries: video, audio, text, graphics or effects.
+  projectTrackRole(project: number, track: number): number | null {
+    const outPtr = this.mod.ccall("goss_alloc", "number", ["number"], [4]) as number;
+    const status = this.mod.ccall("goss_project_track_role", "number", ["number", "number", "number", "number"], [this.handle, project, track, outPtr]);
+    const role = status === 0 ? new DataView(this.mod.HEAPU8.buffer, outPtr, 4).getUint32(0, true) : null;
+    this.mod.ccall("goss_free", null, ["number", "number"], [outPtr, 4]);
+    return role;
+  }
+
+  /// What this build of the project API can do, so a host asks rather than
+  /// assumes.
+  projectCapabilities(): GossProjectCapabilities | null {
+    const outPtr = this.mod.ccall("goss_alloc", "number", ["number"], [GOSS_PROJECT_CAPABILITIES_BYTES]) as number;
+    const status = this.mod.ccall("goss_project_read_capabilities", "number", ["number", "number"], [this.handle, outPtr]);
+    const view = new DataView(this.mod.HEAPU8.buffer, outPtr, GOSS_PROJECT_CAPABILITIES_BYTES);
+    const out: GossProjectCapabilities | null = status === 0
+      ? {
+          trackRoles: view.getUint32(0, true),
+          maxTracks: view.getUint32(4, true),
+          maxChildrenPerTrack: view.getUint32(8, true),
+          transitions: view.getUint32(12, true),
+          importedTransitions: view.getUint32(16, true),
+          interchangeMajor: view.getUint32(20, true),
+          interchangeMinor: view.getUint32(24, true),
+          interchangePatch: view.getUint32(28, true),
+        }
+      : null;
+    this.mod.ccall("goss_free", null, ["number", "number"], [outPtr, GOSS_PROJECT_CAPABILITIES_BYTES]);
+    return out;
+  }
+
   /// A join before the clip at index, by the id the registry carries.
   projectSetTransition(project: number, track: number, index: number, transition: number, inValue: bigint, outValue: bigint, rate: bigint): boolean {
     return this.mod.ccall(
@@ -3602,6 +3730,37 @@ export class GossEngine {
       "number",
       ["number", "number", "number", "bigint", "number", "number", "number", "number"],
       [this.handle, autocut, item, whenUs, outPtr, needed, sizePtr, sizePtr + 4],
+    );
+    const pixels = status === 0 ? new Uint8Array(this.mod.HEAPU8.subarray(outPtr, outPtr + needed)) : null;
+    this.mod.ccall("goss_free", null, ["number", "number"], [outPtr, needed]);
+    this.mod.ccall("goss_free", null, ["number", "number"], [sizePtr, 8]);
+    return pixels ? { pixels, width, height } : null;
+  }
+
+  /// One side of the reel at an instant, decoded from media the scheduler
+  /// holds open and read where the cut's own speed ramp puts it.
+  autoCutReelFrame(autocut: number, whenUs: bigint, side: number): { pixels: Uint8Array; width: number; height: number } | null {
+    const sizePtr = this.mod.ccall("goss_alloc", "number", ["number"], [8]) as number;
+    const sized = this.mod.ccall(
+      "goss_engine_autocut_reel_frame_bgra",
+      "number",
+      ["number", "number", "bigint", "number", "number", "number", "number", "number"],
+      [this.handle, autocut, whenUs, side, 0, 0, sizePtr, sizePtr + 4],
+    );
+    const sizes = new DataView(this.mod.HEAPU8.buffer, sizePtr, 8);
+    const width = sizes.getUint32(0, true);
+    const height = sizes.getUint32(4, true);
+    if (sized !== 0 || width === 0 || height === 0) {
+      this.mod.ccall("goss_free", null, ["number", "number"], [sizePtr, 8]);
+      return null;
+    }
+    const needed = width * height * 4;
+    const outPtr = this.mod.ccall("goss_alloc", "number", ["number"], [needed]) as number;
+    const status = this.mod.ccall(
+      "goss_engine_autocut_reel_frame_bgra",
+      "number",
+      ["number", "number", "bigint", "number", "number", "number", "number", "number"],
+      [this.handle, autocut, whenUs, side, outPtr, needed, sizePtr, sizePtr + 4],
     );
     const pixels = status === 0 ? new Uint8Array(this.mod.HEAPU8.subarray(outPtr, outPtr + needed)) : null;
     this.mod.ccall("goss_free", null, ["number", "number"], [outPtr, needed]);

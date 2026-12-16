@@ -58,6 +58,109 @@ fn bindingOf(arena: std.mem.Allocator, cut: plan_mod.Cut) Error![]const u8 {
     return out.toOwnedSlice() catch return error.OutOfMemory;
 }
 
+/// The reel a project describes, read back from its own tracks: the rendering
+/// and export paths take the project as their source rather than a plan kept
+/// beside it. The media each item names is reported, because an index means
+/// nothing without the name behind it.
+pub const Derived = struct {
+    plan: plan_mod.Plan = .{},
+    cuts: [plan_mod.max_cuts]plan_mod.Cut = @splat(.{}),
+    /// One entry per item, in item order, naming the media that item reads.
+    media: []const []const u8 = &.{},
+};
+
+fn readNumber(binding: []const u8, key: []const u8, fallback: f32) f32 {
+    const at = std.mem.indexOf(u8, binding, key) orelse return fallback;
+    var rest = binding[at + key.len ..];
+    const colon = std.mem.indexOfScalar(u8, rest, ':') orelse return fallback;
+    rest = std.mem.trimStart(u8, rest[colon + 1 ..], " ");
+    var end: usize = 0;
+    while (end < rest.len and (std.ascii.isDigit(rest[end]) or rest[end] == '.' or rest[end] == '-' or rest[end] == '+' or rest[end] == 'e')) end += 1;
+    return std.fmt.parseFloat(f32, rest[0..end]) catch fallback;
+}
+
+fn readText(binding: []const u8, key: []const u8) ?[]const u8 {
+    const at = std.mem.indexOf(u8, binding, key) orelse return null;
+    var rest = binding[at + key.len ..];
+    const colon = std.mem.indexOfScalar(u8, rest, ':') orelse return null;
+    rest = rest[colon + 1 ..];
+    const open = std.mem.indexOfScalar(u8, rest, '"') orelse return null;
+    rest = rest[open + 1 ..];
+    const close = std.mem.indexOfScalar(u8, rest, '"') orelse return null;
+    return rest[0..close];
+}
+
+/// Reads one video track back into cuts. A transition between two clips
+/// becomes the incoming cut's own join, which is where the plan carries it.
+pub fn toPlan(arena: std.mem.Allocator, timeline: otio.Timeline) Error!Derived {
+    var out: Derived = .{};
+    var names: std.ArrayList([]const u8) = .empty;
+    var count: u32 = 0;
+    var at_us: i64 = 0;
+    var pending_transition: ?otio.Transition = null;
+
+    const track = for (timeline.tracks) |held| {
+        if (held.kind == .video) break held;
+    } else return out;
+
+    for (track.children) |child| {
+        switch (child) {
+            .transition => |held| pending_transition = held,
+            .gap => |held| {
+                if (held.source_range) |range| at_us += try (try range.duration()).floorAt(clock);
+            },
+            .clip => |held| {
+                if (count == plan_mod.max_cuts) break;
+                const range = held.source_range orelse continue;
+                const span = try (try range.duration()).floorAt(clock);
+                const source_in = try range.start.floorAt(clock);
+
+                var item: u32 = @intCast(names.items.len);
+                for (names.items, 0..) |named, index| {
+                    if (std.mem.eql(u8, named, held.media.target_url)) {
+                        item = @intCast(index);
+                        break;
+                    }
+                } else try names.append(arena, try arena.dupe(u8, held.media.target_url));
+
+                var cut: plan_mod.Cut = .{
+                    .item = item,
+                    .start_us = at_us,
+                    .end_us = at_us + span,
+                    .source_in_us = source_in,
+                    .source_out_us = source_in + span,
+                };
+                cut.speed = readNumber(held.metadata, "\"speed\"", 1);
+                cut.speed_in = readNumber(held.metadata, "\"speed_in\"", cut.speed);
+                cut.speed_out = readNumber(held.metadata, "\"speed_out\"", cut.speed);
+                cut.exposure = readNumber(held.metadata, "\"exposure\"", 0);
+                cut.white_balance = readNumber(held.metadata, "\"white_balance\"", 0);
+                cut.gain = readNumber(held.metadata, "\"gain\"", 1);
+                if (pending_transition) |join| {
+                    // The binding names the transition; the document's own type
+                    // covers several of them, so the name is what is read.
+                    const named = readText(join.metadata, "\"transition\"") orelse "";
+                    cut.transition = transition.byName(named) orelse transition.hard_cut;
+                    cut.transition_us = (try join.in_offset.floorAt(clock)) + (try join.out_offset.floorAt(clock));
+                    pending_transition = null;
+                }
+                out.cuts[count] = cut;
+                count += 1;
+                at_us += span;
+            },
+            .stack => {},
+        }
+    }
+
+    out.plan = .{
+        .cut_count = count,
+        .duration_us = at_us,
+        .sound = plan_mod.no_sound,
+    };
+    out.media = try names.toOwnedSlice(arena);
+    return out;
+}
+
 /// Builds the project. Each clip keeps the identity the planner gave it, so a
 /// reopened project still names the same media.
 pub fn fromPlan(
@@ -250,4 +353,43 @@ test "a hard cut takes no time from its neighbours" {
     // length it carries.
     try t.expectEqual(@as(usize, 2), built.timeline.tracks[0].children.len);
     try t.expectEqual(@as(usize, 1), built.timeline.tracks.len);
+}
+
+test "a project reads back as the reel it describes" {
+    var arena: std.heap.ArenaAllocator = .init(t.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+
+    var cuts: [3]plan_mod.Cut = @splat(.{});
+    for (&cuts, 0..) |*cut, index| {
+        const start: i64 = @intCast(index * 1_000_000);
+        cut.* = .{
+            .item = @intCast(index),
+            .start_us = start,
+            .end_us = start + 1_000_000,
+            .source_in_us = 0,
+            .source_out_us = 1_000_000,
+            .speed = 0.5,
+            .speed_in = 0.5,
+            .speed_out = 0.5,
+            .gain = 0.25,
+        };
+    }
+    cuts[1].transition = transition.byName("crossfade").?;
+    cuts[1].transition_us = 400_000;
+    const plan: plan_mod.Plan = .{ .cut_count = cuts.len, .duration_us = 3_000_000, .sound = plan_mod.no_sound };
+
+    const built = try fromPlan(a, plan, &cuts, "item", &.{});
+    const derived = try toPlan(a, built.timeline);
+
+    try t.expectEqual(@as(u32, 3), derived.plan.cut_count);
+    try t.expectEqual(@as(usize, 3), derived.media.len);
+    try t.expectEqualStrings("item1", derived.media[1]);
+    try t.expectEqual(transition.byName("crossfade").?, derived.cuts[1].transition);
+    try t.expectEqual(@as(i64, 400_000), derived.cuts[1].transition_us);
+    // The parts the document cannot carry portably come back from the binding
+    // beside it rather than being lost.
+    try t.expectApproxEqAbs(@as(f32, 0.5), derived.cuts[2].speed_in, 0.0001);
+    try t.expectApproxEqAbs(@as(f32, 0.25), derived.cuts[2].gain, 0.0001);
+    try t.expectEqual(@as(i64, 1_000_000), derived.cuts[1].start_us);
 }

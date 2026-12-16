@@ -10,6 +10,21 @@ const t = std.testing;
 
 pub const edition = "0.18.1";
 
+/// The pinned edition in parts, so a capability answer and the text it comes
+/// from are one thing rather than two that drift.
+fn editionPart(which: usize) u32 {
+    var parts = std.mem.splitScalar(u8, edition, '.');
+    var at: usize = 0;
+    while (parts.next()) |part| : (at += 1) {
+        if (at == which) return std.fmt.parseInt(u32, part, 10) catch 0;
+    }
+    return 0;
+}
+
+pub const edition_major: u32 = editionPart(0);
+pub const edition_minor: u32 = editionPart(1);
+pub const edition_patch: u32 = editionPart(2);
+
 pub const Error = error{ OutOfMemory, Malformed, Unsupported } || rational.Error;
 
 pub const Time = rational.Time;

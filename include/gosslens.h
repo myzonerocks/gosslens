@@ -33,7 +33,7 @@ extern "C" {
 #endif
 
 #define GOSS_ABI_MAJOR 0u
-#define GOSS_ABI_MINOR 684u
+#define GOSS_ABI_MINOR 700u
 /* Advances with every approved incompatible change, which the pre-1.0 migration
  * permits. The major alone cannot separate two incompatible surfaces in one
  * pre-1.0 line, so a caller built against another revision is refused. */
@@ -1757,6 +1757,32 @@ goss_status goss_project_track_count(goss_engine *engine, uint32_t project, uint
  * children it holds. */
 goss_status goss_project_track_at(goss_engine *engine, uint32_t project, uint32_t track, uint32_t *out_kind, uint32_t *out_children);
 
+/* Any-thread. What a track carries: 0 video, 1 audio, 2 text, 3 graphics, 4
+ * effects. The interchange edition has kinds only for video and audio, so the
+ * rest ride a video track with the role written in its metadata. */
+goss_status goss_project_track_role(goss_engine *engine, uint32_t project, uint32_t track, uint32_t *out_role);
+
+/* Any-thread. Adds a text item to a text track, carrying the words to draw,
+ * and hangs an effect on the clip at an index with the time scalar a linear
+ * retime reads. An effect on anything but a clip is refused. */
+goss_status goss_project_add_text(goss_engine *engine, uint32_t project, uint32_t track, uint32_t index, const uint8_t *text, size_t text_len, int64_t start, int64_t end, int64_t rate);
+goss_status goss_project_add_effect(goss_engine *engine, uint32_t project, uint32_t track, uint32_t index, const uint8_t *effect_name, size_t effect_len, double time_scalar);
+
+/* What this build of the project API can do, read from its own limits. */
+typedef struct goss_project_capabilities {
+  uint32_t track_roles;
+  uint32_t max_tracks;
+  uint32_t max_children_per_track;
+  uint32_t transitions;
+  uint32_t imported_transitions;
+  uint32_t interchange_major;
+  uint32_t interchange_minor;
+  uint32_t interchange_patch;
+} goss_project_capabilities;
+
+/* Any-thread. What this build can do, so a host asks rather than assumes. */
+goss_status goss_project_read_capabilities(goss_engine *engine, goss_project_capabilities *out_capabilities);
+
 /* Any-thread. One child of a track, by index. */
 goss_status goss_project_clip_at(goss_engine *engine, uint32_t project, uint32_t track, uint32_t index, goss_project_clip *out_clip);
 
@@ -1854,6 +1880,18 @@ goss_status goss_engine_autocut_bind_media(goss_engine *engine, uint32_t autocut
 goss_status goss_engine_autocut_set_decoder_budget(goss_engine *engine, uint32_t autocut, uint32_t capacity, int64_t prefetch_us);
 goss_status goss_engine_autocut_advance(goss_engine *engine, uint32_t autocut, int64_t when_us, goss_reel_step *out_step);
 goss_status goss_engine_autocut_frame_bgra(goss_engine *engine, uint32_t autocut, uint32_t item, int64_t when_us, uint8_t *out_bgra, size_t capacity, uint32_t *out_width, uint32_t *out_height);
+
+/* Any-thread. One side of the reel at an instant (0 outgoing, 1 incoming),
+ * decoded from media the scheduler holds open and read where the cut's own
+ * speed ramp puts it. The reel's frame, not a time a host worked out. */
+goss_status goss_engine_autocut_reel_frame_bgra(goss_engine *engine, uint32_t autocut, int64_t when_us, uint32_t side, uint8_t *out_bgra, size_t capacity, uint32_t *out_width, uint32_t *out_height);
+
+/* Any-thread. The reel the project describes: one frame at an instant, the
+ * cadence walk of an export, and the media one item reads. These answer from
+ * the project's own tracks rather than from a plan kept beside it. */
+goss_status goss_project_frame_at(goss_engine *engine, uint32_t project, int64_t time_value, int64_t time_rate, goss_autocut_frame *out_frame);
+goss_status goss_project_export_walk(goss_engine *engine, uint32_t project, int64_t rate_numerator, int64_t rate_denominator, int64_t sample_rate, goss_export_walk *out_walk);
+goss_status goss_project_media_at(goss_engine *engine, uint32_t project, uint32_t item, uint8_t *out, size_t capacity, size_t *out_len);
 
 /* Any-thread. The media a reel needs resident over a half-open time range,
  * which is what a host binds textures for. A long reel needs no more at once

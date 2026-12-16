@@ -527,7 +527,7 @@ pub const SiteChange = extern struct {
     worst_h: f32 = 0,
 };
 
-pub const abi_surface_types = .{ FrameDesc, Landmarks, EngineConfig, SessionConfig, RendererDesc, FramePlanes, FaceResult, HandResult, PoseResult, PetResult, PetFaceResult, ObjectResult, LensSignals, CameraControls, RecordingPolicy, CaptureUiIntent, CaptionSegment, CaptureGuidance, NodeReport, EngineReport, SessionReport, AnnotationDesc, CaptureConfig, ClipInfo, EgressConfig, EgressDecision, Event, Footprint, MediaCapabilities, Occupant, Placement, RecordingConfig, RecordingReport, ScreenSurface, SharedLandmark, TextEntry, WorldAnchor, WorldLight, WorldPlane, WorldState, TrackingFilter, BeatGrid, Vibe, EditShot, EditTemplate, AutoCutItem, AutoCutSound, AutoCutCut, AutoCutPlan, AutoCutModel, SafetyConfig, SafetyModel, SafetyAudioModel, SafetyActivityModel, SafetyAudioMapping, SafetyReference, SafetyRedaction, SafetyObservation, SafetyVerdict, AssuranceConfig, AssuranceModel, AssuranceState, AssuranceResult, MonoMapping, MonoReading, SitePlace, SiteChange, AutoCutShotHint, AutoCutCaption, AutoCutCaptionSpan, AutoCutRecognizer, AutoCutTranslator, ReelStep };
+pub const abi_surface_types = .{ FrameDesc, Landmarks, EngineConfig, SessionConfig, RendererDesc, FramePlanes, FaceResult, HandResult, PoseResult, PetResult, PetFaceResult, ObjectResult, LensSignals, CameraControls, RecordingPolicy, CaptureUiIntent, CaptionSegment, CaptureGuidance, NodeReport, EngineReport, SessionReport, AnnotationDesc, CaptureConfig, ClipInfo, EgressConfig, EgressDecision, Event, Footprint, MediaCapabilities, Occupant, Placement, RecordingConfig, RecordingReport, ScreenSurface, SharedLandmark, TextEntry, WorldAnchor, WorldLight, WorldPlane, WorldState, TrackingFilter, BeatGrid, Vibe, EditShot, EditTemplate, AutoCutItem, AutoCutSound, AutoCutCut, AutoCutPlan, AutoCutModel, SafetyConfig, SafetyModel, SafetyAudioModel, SafetyActivityModel, SafetyAudioMapping, SafetyReference, SafetyRedaction, SafetyObservation, SafetyVerdict, AssuranceConfig, AssuranceModel, AssuranceState, AssuranceResult, MonoMapping, MonoReading, SitePlace, SiteChange, AutoCutShotHint, AutoCutCaption, AutoCutCaptionSpan, AutoCutRecognizer, AutoCutTranslator, ReelStep, ProjectCapabilities };
 
 /// What each surface struct is called in the frozen header. An SDK compiles
 /// against that spelling, so the runtime layout op and the baseline dump read
@@ -557,7 +557,7 @@ pub const abi_surface_type_names = [abi_surface_types.len][]const u8{
     "goss_mono_mapping",         "goss_mono_reading",       "goss_site_place",
     "goss_site_change",          "goss_autocut_shot_hint",  "goss_autocut_caption",
     "goss_autocut_caption_span", "goss_autocut_recognizer", "goss_autocut_translator",
-    "goss_reel_step",
+    "goss_reel_step",              "goss_project_capabilities",
 };
 
 pub const abi_functions = [_][]const u8{
@@ -874,6 +874,7 @@ pub const abi_functions = [_][]const u8{
     "goss_status goss_engine_autocut_set_decoder_budget(goss_engine *engine, uint32_t autocut, uint32_t capacity, int64_t prefetch_us)",
     "goss_status goss_engine_autocut_advance(goss_engine *engine, uint32_t autocut, int64_t when_us, goss_reel_step *out_step)",
     "goss_status goss_engine_autocut_frame_bgra(goss_engine *engine, uint32_t autocut, uint32_t item, int64_t when_us, uint8_t *out_bgra, size_t capacity, uint32_t *out_width, uint32_t *out_height)",
+    "goss_status goss_engine_autocut_reel_frame_bgra(goss_engine *engine, uint32_t autocut, int64_t when_us, uint32_t side, uint8_t *out_bgra, size_t capacity, uint32_t *out_width, uint32_t *out_height)",
     "goss_status goss_project_open(goss_engine *engine, uint32_t *out_project)",
     "void goss_project_close(goss_engine *engine, uint32_t project)",
     "goss_status goss_project_from_autocut(goss_engine *engine, uint32_t autocut, const uint8_t *source_prefix, size_t prefix_len, uint32_t *out_project)",
@@ -890,6 +891,13 @@ pub const abi_functions = [_][]const u8{
     "goss_status goss_project_move_child(goss_engine *engine, uint32_t project, uint32_t track, uint32_t from_index, uint32_t to_index)",
     "goss_status goss_project_track_count(goss_engine *engine, uint32_t project, uint32_t *out_count)",
     "goss_status goss_project_track_at(goss_engine *engine, uint32_t project, uint32_t track, uint32_t *out_kind, uint32_t *out_children)",
+    "goss_status goss_project_track_role(goss_engine *engine, uint32_t project, uint32_t track, uint32_t *out_role)",
+    "goss_status goss_project_frame_at(goss_engine *engine, uint32_t project, int64_t time_value, int64_t time_rate, goss_autocut_frame *out_frame)",
+    "goss_status goss_project_export_walk(goss_engine *engine, uint32_t project, int64_t rate_numerator, int64_t rate_denominator, int64_t sample_rate, goss_export_walk *out_walk)",
+    "goss_status goss_project_media_at(goss_engine *engine, uint32_t project, uint32_t item, uint8_t *out, size_t capacity, size_t *out_len)",
+    "goss_status goss_project_add_text(goss_engine *engine, uint32_t project, uint32_t track, uint32_t index, const uint8_t *text, size_t text_len, int64_t start, int64_t end, int64_t rate)",
+    "goss_status goss_project_add_effect(goss_engine *engine, uint32_t project, uint32_t track, uint32_t index, const uint8_t *effect_name, size_t effect_len, double time_scalar)",
+    "goss_status goss_project_read_capabilities(goss_engine *engine, goss_project_capabilities *out_capabilities)",
     "goss_status goss_project_clip_at(goss_engine *engine, uint32_t project, uint32_t track, uint32_t index, goss_project_clip *out_clip)",
     "goss_status goss_engine_autocut_audio_open(goss_engine *engine, uint32_t autocut, uint32_t sample_rate, uint32_t channels, uint32_t *out_bed)",
     "void goss_engine_autocut_audio_close(goss_engine *engine, uint32_t bed)",
@@ -1478,6 +1486,11 @@ const Project = struct {
                 .name = track.name,
                 .kind = track.kind,
                 .children = track.children.items,
+                .metadata = try std.fmt.allocPrint(
+                    p.arena.allocator(),
+                    "{{\"goss.track/1\": {{\"role\": \"{s}\"}}}}",
+                    .{track.role.label()},
+                ),
             });
         }
         p.timeline.tracks = p.views.items;
@@ -1487,7 +1500,29 @@ const Project = struct {
 const TrackState = struct {
     name: []const u8,
     kind: edit.otio.TrackKind,
+    /// What the track carries, which the interchange edition has no kind for
+    /// past video and audio: text, graphics and effects all ride a video
+    /// track, and the role says which so a reader is not left guessing.
+    role: TrackRole = .video,
     children: std.ArrayList(edit.otio.Child) = .empty,
+};
+
+/// What a track carries. The first two are the interchange edition's own
+/// kinds; the rest ride a video track with the role written in its metadata.
+pub const TrackRole = enum(u32) {
+    video = 0,
+    audio = 1,
+    text = 2,
+    graphics = 3,
+    effect = 4,
+
+    fn kind(self: TrackRole) edit.otio.TrackKind {
+        return if (self == .audio) .audio else .video;
+    }
+
+    fn label(self: TrackRole) []const u8 {
+        return @tagName(self);
+    }
 };
 
 /// One resource a project resolved: what kind it is, what it was called, and
@@ -18617,6 +18652,13 @@ pub export fn goss_engine_autocut_frame_at(engine: ?*Engine, autocut: u32, time_
     if (time_rate <= 0) return .invalid_argument;
     const when = edit.rational.Time.init(time_value, time_rate) catch return .invalid_argument;
     const frame = edit.evaluate.at(ac.plan, ac.cuts[0..@min(ac.plan.cut_count, ac.cuts.len)], when) catch return .invalid_argument;
+    fillAutoCutFrame(out, frame);
+    return .ok;
+}
+
+/// One reel frame as the ABI reports it, so the autocut handle and the project
+/// answer the same question the same way.
+fn fillAutoCutFrame(out: *AutoCutFrame, frame: edit.evaluate.Frame) void {
     out.* = .{ .transition = frame.transition, .progress = frame.progress };
     if (frame.from) |side| {
         out.from_valid = 1;
@@ -18634,7 +18676,6 @@ pub export fn goss_engine_autocut_frame_at(engine: ?*Engine, autocut: u32, time_
         out.to_rect = side.rect;
         out.to_speed = side.speed;
     }
-    return .ok;
 }
 
 fn muxAt(e: *Engine, handle: u32) ?*Mux {
@@ -18831,12 +18872,15 @@ pub export fn goss_project_add_track(engine: ?*Engine, project: u32, kind: u32, 
     const e = engine orelse return .invalid_argument;
     const held = projectAt(e, project) orelse return .invalid_argument;
     const out = out_track orelse return .invalid_argument;
-    if (kind > 1 or name_len > 64) return .invalid_argument;
+    if (kind > @intFromEnum(TrackRole.effect) or name_len > 64) return .invalid_argument;
+    if (held.tracks.items.len >= max_project_tracks) return .pool_exhausted;
+    const role: TrackRole = @enumFromInt(kind);
     const text = if (name) |p| p[0..name_len] else "";
     const owned = held.arena.allocator().dupe(u8, text) catch return .out_of_memory;
     held.tracks.append(e.gpa, .{
         .name = owned,
-        .kind = if (kind == 0) .video else .audio,
+        .kind = role.kind(),
+        .role = role,
     }) catch return .out_of_memory;
     held.sync() catch return .out_of_memory;
     out.* = @intCast(held.tracks.items.len - 1);
@@ -18874,12 +18918,199 @@ pub export fn goss_project_add_clip(
 
     const children = &held.tracks.items[track].children;
     if (index > children.items.len) return .invalid_argument;
+    if (children.items.len >= max_project_children) return .pool_exhausted;
     children.insert(e.gpa, index, .{ .clip = .{
         .name = clip_name,
         .source_range = range,
         .media = .{ .target_url = clip_media },
     } }) catch return .out_of_memory;
     held.sync() catch return .out_of_memory;
+    return .ok;
+}
+
+/// Any-thread. Adds a text item to a track: a span of the reel carrying the
+/// words to draw. The interchange edition has no timed-text schema, so the
+/// words ride the item's own binding and the same spans write as WebVTT.
+pub export fn goss_project_add_text(
+    engine: ?*Engine,
+    project: u32,
+    track: u32,
+    index: u32,
+    text: ?[*]const u8,
+    text_len: usize,
+    start: i64,
+    end: i64,
+    rate: i64,
+) Status {
+    const e = engine orelse return .invalid_argument;
+    const held = projectAt(e, project) orelse return .invalid_argument;
+    if (track >= held.tracks.items.len) return .invalid_argument;
+    if (held.tracks.items[track].role != .text) return .invalid_argument;
+    const said = if (text) |p| p[0..text_len] else return .invalid_argument;
+    if (text_len == 0 or text_len > edit.caption.max_text or rate <= 0 or end < start) return .invalid_argument;
+
+    const arena = held.arena.allocator();
+    const range = edit.rational.Range.init(
+        edit.rational.Time.init(start, rate) catch return .invalid_argument,
+        edit.rational.Time.init(end, rate) catch return .invalid_argument,
+    ) catch return .invalid_argument;
+    const children = &held.tracks.items[track].children;
+    if (index > children.items.len) return .invalid_argument;
+    if (children.items.len >= max_project_children) return .pool_exhausted;
+    const binding = std.fmt.allocPrint(
+        arena,
+        "{{\"goss.text/1\": {{\"text\": {f}, \"confidence\": 1.0000, \"clipped\": 0}}}}",
+        .{std.json.fmt(said, .{})},
+    ) catch return .out_of_memory;
+    children.insert(e.gpa, index, .{ .clip = .{
+        .name = std.fmt.allocPrint(arena, "text.{d}", .{index}) catch return .out_of_memory,
+        .source_range = range,
+        .metadata = binding,
+    } }) catch return .out_of_memory;
+    held.sync() catch return .out_of_memory;
+    return .ok;
+}
+
+/// Any-thread. Hangs an effect on the clip at `index`, by the name the
+/// document carries and the time scalar a linear retime reads. An effect on
+/// anything but a clip is refused rather than written somewhere it is lost.
+pub export fn goss_project_add_effect(
+    engine: ?*Engine,
+    project: u32,
+    track: u32,
+    index: u32,
+    effect_name: ?[*]const u8,
+    effect_len: usize,
+    time_scalar: f64,
+) Status {
+    const e = engine orelse return .invalid_argument;
+    const held = projectAt(e, project) orelse return .invalid_argument;
+    if (track >= held.tracks.items.len) return .invalid_argument;
+    const named = if (effect_name) |p| p[0..effect_len] else return .invalid_argument;
+    if (effect_len == 0 or effect_len > 64) return .invalid_argument;
+    if (!std.math.isFinite(time_scalar)) return .invalid_argument;
+
+    const children = &held.tracks.items[track].children;
+    if (index >= children.items.len) return .invalid_argument;
+    if (children.items[index] != .clip) return .invalid_argument;
+
+    const arena = held.arena.allocator();
+    var clip = children.items[index].clip;
+    const grown = arena.alloc(edit.otio.Effect, clip.effects.len + 1) catch return .out_of_memory;
+    @memcpy(grown[0..clip.effects.len], clip.effects);
+    grown[clip.effects.len] = .{
+        .name = arena.dupe(u8, named) catch return .out_of_memory,
+        .effect_name = arena.dupe(u8, named) catch return .out_of_memory,
+        .schema = if (time_scalar == 1) "Effect.1" else "LinearTimeWarp.1",
+        .time_scalar = if (time_scalar == 1) null else time_scalar,
+    };
+    clip.effects = grown;
+    children.items[index] = .{ .clip = clip };
+    held.sync() catch return .out_of_memory;
+    return .ok;
+}
+
+/// Any-thread. The reel the project describes at an instant: the outgoing
+/// side, the incoming side and the join between them, read from the project's
+/// own tracks rather than from a plan kept beside it.
+pub export fn goss_project_frame_at(engine: ?*Engine, project: u32, time_value: i64, time_rate: i64, out_frame: ?*AutoCutFrame) Status {
+    const e = engine orelse return .invalid_argument;
+    const held = projectAt(e, project) orelse return .invalid_argument;
+    const out = out_frame orelse return .invalid_argument;
+    if (time_rate <= 0) return .invalid_argument;
+
+    var arena_state = std.heap.ArenaAllocator.init(e.gpa);
+    defer arena_state.deinit();
+    const derived = edit.project.toPlan(arena_state.allocator(), held.timeline) catch return .out_of_memory;
+    if (derived.plan.cut_count == 0) return .not_found;
+
+    const when = edit.rational.Time.init(time_value, time_rate) catch return .invalid_argument;
+    const frame = edit.evaluate.at(derived.plan, derived.cuts[0..derived.plan.cut_count], when) catch return .invalid_argument;
+    fillAutoCutFrame(out, frame);
+    return .ok;
+}
+
+/// Any-thread. How many frames and samples an export of the project covers at
+/// an exact cadence, from the project's own tracks.
+pub export fn goss_project_export_walk(engine: ?*Engine, project: u32, rate_numerator: i64, rate_denominator: i64, sample_rate: i64, out_walk: ?*ExportWalk) Status {
+    const e = engine orelse return .invalid_argument;
+    const held = projectAt(e, project) orelse return .invalid_argument;
+    const out = out_walk orelse return .invalid_argument;
+
+    var arena_state = std.heap.ArenaAllocator.init(e.gpa);
+    defer arena_state.deinit();
+    const derived = edit.project.toPlan(arena_state.allocator(), held.timeline) catch return .out_of_memory;
+    if (derived.plan.cut_count == 0) return .not_found;
+    return fillExportWalk(out, derived.plan, rate_numerator, rate_denominator, sample_rate);
+}
+
+/// Any-thread. The media one item of the project reads, by the name the
+/// document carries. An item index means nothing without the name behind it.
+pub export fn goss_project_media_at(engine: ?*Engine, project: u32, item: u32, out: ?[*]u8, capacity: usize, out_len: ?*usize) Status {
+    const e = engine orelse return .invalid_argument;
+    const held = projectAt(e, project) orelse return .invalid_argument;
+
+    var arena_state = std.heap.ArenaAllocator.init(e.gpa);
+    defer arena_state.deinit();
+    const derived = edit.project.toPlan(arena_state.allocator(), held.timeline) catch return .out_of_memory;
+    if (item >= derived.media.len) return .not_found;
+    const name = derived.media[item];
+    if (out_len) |p| p.* = name.len;
+    if (out) |dst| {
+        if (capacity < name.len) return .invalid_argument;
+        @memcpy(dst[0..name.len], name);
+    }
+    return .ok;
+}
+
+/// Any-thread. What a track carries: video, audio, text, graphics or effects.
+pub export fn goss_project_track_role(engine: ?*Engine, project: u32, track: u32, out_role: ?*u32) Status {
+    const e = engine orelse return .invalid_argument;
+    const held = projectAt(e, project) orelse return .invalid_argument;
+    const out = out_role orelse return .invalid_argument;
+    if (track >= held.tracks.items.len) return .invalid_argument;
+    out.* = @intFromEnum(held.tracks.items[track].role);
+    return .ok;
+}
+
+/// What one project holds at most. A project is a host's document, so the
+/// bound is generous; it exists so a runaway caller cannot grow one forever.
+pub const max_project_tracks: u32 = 64;
+pub const max_project_children: u32 = 4096;
+
+/// What this build of the project API can do, read from its own limits rather
+/// than written down twice. Frozen layout.
+pub const ProjectCapabilities = extern struct {
+    /// One bit per track role this build edits, by the role's own number.
+    track_roles: u32 = 0,
+    max_tracks: u32 = 0,
+    max_children_per_track: u32 = 0,
+    /// The transitions the registry draws, and the ones imported from
+    /// upstream-contract files at build time.
+    transitions: u32 = 0,
+    imported_transitions: u32 = 0,
+    /// The interchange edition this build reads and writes.
+    interchange_major: u32 = 0,
+    interchange_minor: u32 = 0,
+    interchange_patch: u32 = 0,
+};
+
+/// Any-thread. What this build can do, so a host asks rather than assumes.
+pub export fn goss_project_read_capabilities(engine: ?*Engine, out_capabilities: ?*ProjectCapabilities) Status {
+    _ = engine;
+    const out = out_capabilities orelse return .invalid_argument;
+    var roles: u32 = 0;
+    for (std.enums.values(TrackRole)) |role| roles |= @as(u32, 1) << @intCast(@intFromEnum(role));
+    out.* = .{
+        .track_roles = roles,
+        .max_tracks = max_project_tracks,
+        .max_children_per_track = max_project_children,
+        .transitions = goss_edit_transition_count(),
+        .imported_transitions = imported_transition_count,
+        .interchange_major = edit.otio.edition_major,
+        .interchange_minor = edit.otio.edition_minor,
+        .interchange_patch = edit.otio.edition_patch,
+    };
     return .ok;
 }
 
@@ -19128,13 +19359,18 @@ pub export fn goss_engine_autocut_audio_mix(engine: ?*Engine, bed: u32, out: ?[*
         const want = usFrames(cut.end_us - cut.start_us, held.sample_rate);
         const read_from = usFrames(cut.source_in_us, held.sample_rate);
         if (read_from >= available) continue;
+        // The cut's own speed ramp: a cut at half speed reads half the source
+        // over the same span and plays it over twice as long, at pitch.
+        const ramp = @max((cut.speed_in + cut.speed_out) / 2, 0.01);
+        const from_source: usize = @intFromFloat(@round(@as(f32, @floatFromInt(want)) * ramp));
         clips.append(arena, .{
             .samples = source,
             .channels = held.channels,
             .start_frame = start,
             .source_frame = read_from,
-            .frames = @min(want, available - read_from),
+            .frames = @min(from_source, available - read_from),
             .gain = cut.gain,
+            .stretch = 1 / ramp,
         }) catch return .out_of_memory;
     }
 
@@ -19465,6 +19701,29 @@ pub export fn goss_engine_autocut_frame_bgra(engine: ?*Engine, autocut: u32, ite
     };
 }
 
+/// Which side of a join a reel frame is asked for.
+const reel_side_from: u32 = 0;
+const reel_side_to: u32 = 1;
+
+/// Any-thread. One side of the reel at an instant, decoded from the media the
+/// scheduler holds open, read at the instant the cut's own speed ramp puts it
+/// at. This is the reel's own frame rather than a time a host worked out.
+pub export fn goss_engine_autocut_reel_frame_bgra(engine: ?*Engine, autocut: u32, when_us: i64, side: u32, out_bgra: ?[*]u8, capacity: usize, out_width: ?*u32, out_height: ?*u32) Status {
+    const e = engine orelse return .invalid_argument;
+    const ac = autocutAt(e, autocut) orelse return .invalid_argument;
+    if (side != reel_side_from and side != reel_side_to) return .invalid_argument;
+    if (when_us < 0) return .invalid_argument;
+    if (ac.plan.cut_count == 0) return .not_found;
+
+    const frame = edit.evaluate.at(
+        ac.plan,
+        ac.cuts[0..ac.plan.cut_count],
+        .{ .value = when_us, .rate = 1_000_000 },
+    ) catch return .invalid_argument;
+    const active = (if (side == reel_side_from) frame.from else frame.to) orelse return .not_found;
+    return goss_engine_autocut_frame_bgra(engine, autocut, active.item, active.source_us, out_bgra, capacity, out_width, out_height);
+}
+
 /// Any-thread. Plans an export at an exact cadence. A rate is a numerator over
 /// a denominator, so 30000/1001 is itself rather than 29.97, and a frame index
 /// maps to an instant with no drift however long the reel runs.
@@ -19472,8 +19731,14 @@ pub export fn goss_engine_autocut_export_walk(engine: ?*Engine, autocut: u32, ra
     const e = engine orelse return .invalid_argument;
     const out = out_walk orelse return .invalid_argument;
     const ac = autocutAt(e, autocut) orelse return .invalid_argument;
+    return fillExportWalk(out, ac.plan, rate_numerator, rate_denominator, sample_rate);
+}
+
+/// The cadence walk over one plan, so the autocut handle and the project give
+/// the same answer from the same arithmetic.
+fn fillExportWalk(out: *ExportWalk, plan: edit.plan.Plan, rate_numerator: i64, rate_denominator: i64, sample_rate: i64) Status {
     const held = edit.export_plan.forPlan(
-        ac.plan,
+        plan,
         .{ .numerator = rate_numerator, .denominator = rate_denominator },
         sample_rate,
     ) catch return .invalid_argument;
@@ -27938,6 +28203,152 @@ test "an audio bed places each cut's own sound at the gain the plan gave it" {
 
     goss_engine_autocut_audio_close(engine, bed);
     try t.expectEqual(Status.invalid_argument, goss_engine_autocut_audio_mix(engine, bed, null, 0, &mixed_frames, &lufs));
+}
+
+test "the project answers the reel it describes, so an edit renders as itself" {
+    const engine = try createEngine(t.allocator, .{ .texture_pool_capacity = 0, .staging_pool_capacity = 0 });
+    defer destroyEngine(engine);
+
+    var autocut: u32 = 0;
+    try t.expectEqual(Status.ok, goss_engine_autocut_open(engine, &autocut));
+    defer goss_engine_autocut_close(engine, autocut);
+    const ac = autocutAt(engine, autocut).?;
+    try ac.items.append(ac.gpa, .{});
+    try ac.items.append(ac.gpa, .{});
+    ac.plan = .{ .cut_count = 2, .duration_us = 2_000_000, .sound = edit.plan.no_sound };
+    ac.cuts[0] = .{ .item = 0, .start_us = 0, .end_us = 1_000_000, .source_out_us = 1_000_000 };
+    ac.cuts[1] = .{ .item = 1, .start_us = 1_000_000, .end_us = 2_000_000, .source_out_us = 1_000_000, .transition = edit.transition.byName("crossfade").?, .transition_us = 400_000 };
+
+    var project: u32 = 0;
+    try t.expectEqual(Status.ok, goss_project_from_autocut(engine, autocut, "item", 4, &project));
+    defer goss_project_close(engine, project);
+
+    // The same instant, asked of the autocut handle and of the project: the
+    // project is the canonical object, so the answers agree.
+    const when: i64 = 1_100_000;
+    var from_handle: AutoCutFrame = .{};
+    var from_project: AutoCutFrame = .{};
+    try t.expectEqual(Status.ok, goss_engine_autocut_frame_at(engine, autocut, when, 1_000_000, &from_handle));
+    try t.expectEqual(Status.ok, goss_project_frame_at(engine, project, when, 1_000_000, &from_project));
+    try t.expectEqual(from_handle.from_valid, from_project.from_valid);
+    try t.expectEqual(from_handle.to_valid, from_project.to_valid);
+    try t.expectEqual(from_handle.from_item, from_project.from_item);
+    try t.expectEqual(from_handle.to_item, from_project.to_item);
+    try t.expectEqual(from_handle.transition, from_project.transition);
+    try t.expectApproxEqAbs(from_handle.progress, from_project.progress, 0.0001);
+
+    var handle_walk: ExportWalk = .{};
+    var project_walk: ExportWalk = .{};
+    try t.expectEqual(Status.ok, goss_engine_autocut_export_walk(engine, autocut, 30_000, 1001, 48_000, &handle_walk));
+    try t.expectEqual(Status.ok, goss_project_export_walk(engine, project, 30_000, 1001, 48_000, &project_walk));
+    try t.expectEqual(handle_walk.frames, project_walk.frames);
+    try t.expectEqual(handle_walk.samples, project_walk.samples);
+
+    // And an item index resolves to the media the document names.
+    var needed: usize = 0;
+    try t.expectEqual(Status.ok, goss_project_media_at(engine, project, 1, null, 0, &needed));
+    const name = try t.allocator.alloc(u8, needed);
+    defer t.allocator.free(name);
+    try t.expectEqual(Status.ok, goss_project_media_at(engine, project, 1, name.ptr, name.len, &needed));
+    try t.expectEqualStrings("item1", name);
+    try t.expectEqual(Status.not_found, goss_project_media_at(engine, project, 9, null, 0, &needed));
+}
+
+test "text, graphics and effect tracks are edited through the project and survive a write" {
+    const engine = try createEngine(t.allocator, .{ .texture_pool_capacity = 0, .staging_pool_capacity = 0 });
+    defer destroyEngine(engine);
+
+    var project: u32 = 0;
+    try t.expectEqual(Status.ok, goss_project_open(engine, &project));
+    defer goss_project_close(engine, project);
+
+    var text_track: u32 = 0;
+    var graphics_track: u32 = 0;
+    var effect_track: u32 = 0;
+    try t.expectEqual(Status.ok, goss_project_add_track(engine, project, @intFromEnum(TrackRole.text), "T1", 2, &text_track));
+    try t.expectEqual(Status.ok, goss_project_add_track(engine, project, @intFromEnum(TrackRole.graphics), "G1", 2, &graphics_track));
+    try t.expectEqual(Status.ok, goss_project_add_track(engine, project, @intFromEnum(TrackRole.effect), "E1", 2, &effect_track));
+
+    var role: u32 = 0;
+    try t.expectEqual(Status.ok, goss_project_track_role(engine, project, text_track, &role));
+    try t.expectEqual(@intFromEnum(TrackRole.text), role);
+    try t.expectEqual(Status.ok, goss_project_track_role(engine, project, graphics_track, &role));
+    try t.expectEqual(@intFromEnum(TrackRole.graphics), role);
+
+    // Words on the text track, artwork on the graphics track, and an effect
+    // hung on a clip of the effect track.
+    try t.expectEqual(Status.ok, goss_project_add_text(engine, project, text_track, 0, "a title", 7, 0, 900_000, 1_000_000));
+    try t.expectEqual(Status.ok, goss_project_add_clip(engine, project, graphics_track, 0, "paper", 5, "paper.png", 9, 0, 1_000_000, 1_000_000));
+    try t.expectEqual(Status.ok, goss_project_add_clip(engine, project, effect_track, 0, "shot", 4, "media0", 6, 0, 1_000_000, 1_000_000));
+    try t.expectEqual(Status.ok, goss_project_add_effect(engine, project, effect_track, 0, "LinearTimeWarp", 14, 0.5));
+
+    // A text item on a track that is not a text track is refused rather than
+    // written where nothing would read it.
+    try t.expectEqual(Status.invalid_argument, goss_project_add_text(engine, project, graphics_track, 0, "no", 2, 0, 1, 1_000_000));
+    // And an effect only hangs on a clip.
+    try t.expectEqual(Status.invalid_argument, goss_project_add_effect(engine, project, effect_track, 9, "x", 1, 1));
+
+    var written: usize = 0;
+    var losses: u32 = 0;
+    try t.expectEqual(Status.ok, goss_project_to_otio(engine, project, null, 0, &written, &losses));
+    const document = try t.allocator.alloc(u8, written);
+    defer t.allocator.free(document);
+    try t.expectEqual(Status.ok, goss_project_to_otio(engine, project, document.ptr, document.len, &written, &losses));
+    try t.expectEqual(@as(u32, 0), losses);
+
+    // The roles, the words and the effect are all in the document a reader
+    // outside this engine gets.
+    try t.expect(std.mem.indexOf(u8, document, "\"role\": \"text\"") != null);
+    try t.expect(std.mem.indexOf(u8, document, "\"role\": \"graphics\"") != null);
+    try t.expect(std.mem.indexOf(u8, document, "a title") != null);
+    try t.expect(std.mem.indexOf(u8, document, "LinearTimeWarp") != null);
+    try t.expect(std.mem.indexOf(u8, document, "paper.png") != null);
+
+    var capabilities: ProjectCapabilities = .{};
+    try t.expectEqual(Status.ok, goss_project_read_capabilities(engine, &capabilities));
+    try t.expect(capabilities.track_roles & (@as(u32, 1) << @intFromEnum(TrackRole.text)) != 0);
+    try t.expectEqual(max_project_tracks, capabilities.max_tracks);
+    try t.expectEqual(edit.otio.edition_minor, capabilities.interchange_minor);
+    try t.expect(capabilities.transitions > 0 and capabilities.imported_transitions > 0);
+}
+
+test "a cut's speed ramp stretches its audio rather than resampling its pitch" {
+    const engine = try createEngine(t.allocator, .{ .texture_pool_capacity = 0, .staging_pool_capacity = 0 });
+    defer destroyEngine(engine);
+
+    var autocut: u32 = 0;
+    try t.expectEqual(Status.ok, goss_engine_autocut_open(engine, &autocut));
+    defer goss_engine_autocut_close(engine, autocut);
+
+    const ac = autocutAt(engine, autocut).?;
+    try ac.items.append(ac.gpa, .{});
+    ac.plan = .{ .cut_count = 1, .duration_us = 2_000_000, .sound = edit.plan.no_sound };
+    // One second of source played over two, which is half speed throughout.
+    ac.cuts[0] = .{ .item = 0, .start_us = 0, .end_us = 2_000_000, .source_out_us = 1_000_000, .gain = 1, .speed = 0.5, .speed_in = 0.5, .speed_out = 0.5 };
+
+    var bed: u32 = 0;
+    try t.expectEqual(Status.ok, goss_engine_autocut_audio_open(engine, autocut, 48_000, 1, &bed));
+    defer goss_engine_autocut_audio_close(engine, bed);
+
+    // A second of tone, then silence, so the stretch shows as where the tone
+    // ends rather than as a level.
+    const frames: u32 = 48_000;
+    const tone = try t.allocator.alloc(f32, frames);
+    defer t.allocator.free(tone);
+    for (tone, 0..) |*sample, index| sample.* = if (index < frames / 2) 0.4 else 0;
+    try t.expectEqual(Status.ok, goss_engine_autocut_audio_add(engine, bed, 0, tone.ptr, frames));
+
+    var mixed_frames: usize = 0;
+    var lufs: f64 = 0;
+    try t.expectEqual(Status.ok, goss_engine_autocut_audio_mix(engine, bed, null, 0, &mixed_frames, &lufs));
+    const out = try t.allocator.alloc(f32, mixed_frames);
+    defer t.allocator.free(out);
+    try t.expectEqual(Status.ok, goss_engine_autocut_audio_mix(engine, bed, out.ptr, mixed_frames, &mixed_frames, &lufs));
+
+    // The half second of tone now covers a whole second, so a sample past the
+    // source's own halfway point is still tone.
+    try t.expect(@abs(out[30_000]) > 0.05);
+    try t.expect(@abs(out[90_000]) < 0.05);
 }
 
 test "a project reads back the reel it was built from and writes it out again" {
