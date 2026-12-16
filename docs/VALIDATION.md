@@ -163,3 +163,18 @@ change the track.
 The lane skips loudly when upstream is not installed, and a skipped run is not
 evidence. Upstream is a desktop development dependency: nothing in the engine,
 on a device or in a client links it.
+
+## The working space
+
+Every stage that touches colour works in one space, written down rather than
+assumed: linear light on Rec.2020 primaries at D65, with diffuse white at 203
+candela per square metre where BT.2408 puts it, and a peak of 1000.
+
+A signal arriving is brought into that space and a signal leaving is taken from
+it. Two rules follow, and both are tested:
+
+- Coming down to a dimmer peak tone maps the highlights, so a round trip
+  through a brighter profile is not an identity. It keeps its order and stays
+  in range, which is what a tone map promises.
+- Moving between two high dynamic range profiles does not tone map, because the
+  highlights have somewhere to go.

@@ -224,6 +224,67 @@ pub fn fullToLimited8(value: u8) u8 {
     return @intFromFloat(@round(held * 219.0 / 255.0 + 16.0));
 }
 
+/// A colour profile: the space a signal is in, how it encodes light, the
+/// luminance its reference white sits at, and the peak it reaches. Written
+/// down because a pipeline that does not say its working space is one where
+/// every stage guesses.
+pub const Profile = struct {
+    space: Space,
+    transfer: Transfer,
+    /// Diffuse white in candela per square metre. BT.2408 puts it at 203 for
+    /// high dynamic range; a display-referred signal sits at 100.
+    reference_white_nits: f32 = 100,
+    /// The brightest the signal goes, in the same units.
+    peak_nits: f32 = 100,
+
+    pub fn isHdr(self: Profile) bool {
+        return self.transfer == .pq or self.transfer == .hlg or self.peak_nits > 400;
+    }
+};
+
+/// The space this engine composites in: linear light on Rec.2020 primaries,
+/// D65, with white where BT.2408 puts it. Everything arriving is brought here
+/// and everything leaving is taken from here, so no stage has to guess.
+pub const working: Profile = .{
+    .space = .rec2020,
+    .transfer = .linear,
+    .reference_white_nits = 203,
+    .peak_nits = 1000,
+};
+
+pub const srgb_display: Profile = .{ .space = .srgb, .transfer = .srgb, .reference_white_nits = 100, .peak_nits = 100 };
+pub const p3_display: Profile = .{ .space = .display_p3, .transfer = .srgb, .reference_white_nits = 100, .peak_nits = 100 };
+pub const pq_1000: Profile = .{ .space = .rec2020, .transfer = .pq, .reference_white_nits = 203, .peak_nits = 1000 };
+pub const hlg_1000: Profile = .{ .space = .rec2020, .transfer = .hlg, .reference_white_nits = 203, .peak_nits = 1000 };
+
+/// Converts one encoded triple from one profile to another, through the
+/// working space. A signal coming down from a brighter peak is tone mapped;
+/// one going between two high dynamic range profiles is not, because its
+/// highlights have somewhere to go.
+pub fn convertProfiles(rgb: [3]f64, from: Profile, to: Profile) [3]f64 {
+    var linear: [3]f64 = undefined;
+    for (0..3) |i| linear[i] = toLinear(from.transfer, rgb[i]);
+
+    // The perceptual quantiser is absolute, so its one is the peak it was
+    // defined against rather than the signal's own white.
+    const from_scale: f64 = if (from.transfer == .pq) pq_peak / @as(f64, from.reference_white_nits) else 1;
+    const to_scale: f64 = if (to.transfer == .pq) pq_peak / @as(f64, to.reference_white_nits) else 1;
+    for (0..3) |i| linear[i] *= from_scale;
+
+    if (from.space != to.space) linear = apply(between(from.space, to.space), linear);
+
+    // Coming down to a dimmer peak needs the highlights brought in; going
+    // between two high dynamic range profiles does not.
+    if (from.peak_nits > to.peak_nits and !(from.isHdr() and to.isHdr())) {
+        const headroom = @as(f64, from.peak_nits) / @as(f64, to.peak_nits);
+        for (0..3) |i| linear[i] = toneMapReinhard(linear[i], headroom);
+    }
+
+    var out: [3]f64 = undefined;
+    for (0..3) |i| out[i] = std.math.clamp(fromLinear(to.transfer, std.math.clamp(linear[i] / to_scale, 0, 1)), 0, 1);
+    return out;
+}
+
 /// Converts a whole RGBA8 frame in place of a caller's own loop: the same
 /// transforms as `convert`, applied per pixel, with alpha carried untouched
 /// because alpha is coverage and not light. A peak above zero tone maps the
@@ -395,4 +456,53 @@ test "a tone map brings a bright frame back inside range" {
     convertFrame(mapped, &bright, .rec2020, .pq, .srgb, .srgb, 1.0);
     try t.expect(mapped[0] <= out[0]);
     try t.expectEqual(bright[3], mapped[3]);
+}
+
+test "the working space is written down, and white stays white through it" {
+    try t.expectEqual(Space.rec2020, working.space);
+    try t.expectEqual(Transfer.linear, working.transfer);
+    try t.expectApproxEqAbs(@as(f32, 203), working.reference_white_nits, 0.001);
+    try t.expect(working.isHdr());
+    try t.expect(!srgb_display.isHdr());
+
+    // Display white into display white comes back as white.
+    const white = convertProfiles(.{ 1, 1, 1 }, srgb_display, srgb_display);
+    for (white) |channel| try near(1.0, channel, 0.001);
+
+    // And a mid grey survives a trip to another display space and back.
+    const grey: [3]f64 = .{ 0.5, 0.5, 0.5 };
+    const out = convertProfiles(convertProfiles(grey, srgb_display, p3_display), p3_display, srgb_display);
+    for (grey, out) |want, got| try near(want, got, 0.002);
+}
+
+test "a high dynamic range signal keeps its headroom moving to another one" {
+    // Reference white in the perceptual quantiser is 203 nits, which lands at
+    // the signal level BT.2408 states.
+    const white_pq = convertProfiles(.{ 1, 1, 1 }, srgb_display, pq_1000);
+    try t.expect(white_pq[0] > 0.55 and white_pq[0] < 0.62);
+
+    // Between two high dynamic range profiles, a highlight is not tone mapped
+    // away: the signal stays bright rather than being pulled to display white.
+    const highlight = convertProfiles(.{ 0.8, 0.8, 0.8 }, pq_1000, hlg_1000);
+    try t.expect(highlight[0] > 0.6);
+
+    // Coming down to a display, the same highlight is brought inside range.
+    const mapped = convertProfiles(.{ 0.8, 0.8, 0.8 }, pq_1000, srgb_display);
+    for (mapped) |channel| try t.expect(channel <= 1.0);
+}
+
+test "coming back from a brighter peak costs the tone map, and keeps the order" {
+    // A trip up to a brighter peak and back is not an identity: the way down
+    // tone maps, which is the point of it. What must hold is that nothing
+    // overtakes anything else and nothing leaves the range.
+    const held: [3]f64 = .{ 0.25, 0.5, 0.75 };
+    const up = convertProfiles(held, srgb_display, pq_1000);
+    const down = convertProfiles(up, pq_1000, srgb_display);
+    try t.expect(down[0] < down[1] and down[1] < down[2]);
+    for (down) |channel| try t.expect(channel >= 0 and channel <= 1);
+
+    // Between two profiles at the same peak the trip is an identity, because
+    // nothing has to be brought in.
+    const flat = convertProfiles(convertProfiles(held, srgb_display, p3_display), p3_display, srgb_display);
+    for (held, flat) |want, got| try near(want, got, 0.002);
 }

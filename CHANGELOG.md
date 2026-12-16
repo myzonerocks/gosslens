@@ -5,6 +5,10 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- The working space is written down: linear light on Rec.2020 primaries at D65, diffuse white at 203
+  candela per square metre, peak 1000. Conversions pass through it, a signal coming down to a dimmer
+  peak is tone mapped, and one moving between two high dynamic range profiles is not.
+
 - A material document is imported, not only measured: the mapped part is built as a material graph
   and validated, with a sampler synthesised for an image's file and a constant's literal read from
   the document's own spelling. A caller is told whether the document is one this engine can draw.

@@ -351,15 +351,18 @@
       "url": "https://www.itu.int/rec/R-REC-BT.2100/en",
       "class": "mathematical-reference",
       "status": "partial",
-      "scope": "The perceptual quantiser and hybrid log gamma transfer functions, forward and inverse, and the Rec.2020 primaries as a matrix built from the stated chromaticities.",
+      "scope": "The perceptual quantiser and hybrid log gamma transfer functions, forward and inverse, the Rec.2020 primaries as a matrix built from the stated chromaticities, and a written-down working space with its reference white and peak, through which every conversion passes.",
       "tests": [
         "color_transform.test.each transfer function decodes to the light its standard states",
         "color_transform.test.every transfer round trips through its own inverse",
-        "color_transform.test.the primaries matrix carries white to white and red where it belongs"
+        "color_transform.test.the primaries matrix carries white to white and red where it belongs",
+        "color_transform.test.the working space is written down, and white stays white through it",
+        "color_transform.test.a high dynamic range signal keeps its headroom moving to another one"
       ],
       "deviations": [
         "HLG's system gamma and the OOTF are not applied; the transfer is taken on its own.",
-        "Tone mapping is the Reinhard curve, which is a choice rather than a clause of this recommendation."
+        "Tone mapping is the Reinhard curve, which is a choice rather than a clause of this recommendation.",
+        "Reference white follows BT.2408 at 203 cd/m2, which is a different document from this one."
       ],
       "licensing": "ITU recommendation text is licensed by the ITU; the formulas carry no implementation restriction."
     },
