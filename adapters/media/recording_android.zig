@@ -170,6 +170,16 @@ pub const Recording = struct {
     /// up on the first call, so a session that never submits audio muxes
     /// video-only exactly as before; audio arriving after the muxer has
     /// already started without its track is refused, and counted upstream.
+    /// Writes one frame from cpu pixels, which is what an offline export has.
+    /// The encoder here takes a surface, so a cpu frame is not yet carried.
+    pub fn submitRgba(recording: *Recording, rgba: []const u8, stride: u32, timestamp_us: i64) Error!void {
+        _ = recording;
+        _ = rgba;
+        _ = stride;
+        _ = timestamp_us;
+        return error.FrameFailed;
+    }
+
     pub fn submitAudio(recording: *Recording, samples: []const f32, frame_count: u32, sample_rate: u32, channels: u32, timestamp_us: i64) Error!void {
         _ = timestamp_us;
         const state: *State = @ptrCast(@alignCast(recording.handle));

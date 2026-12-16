@@ -1935,6 +1935,13 @@ export fn Java_com_gosslens_Gosslens_nativeCompositeBlend(env: *JniEnv, cls: job
     ));
 }
 
+export fn Java_com_gosslens_Gosslens_nativeRecordingSubmitRgba(env: *JniEnv, cls: jobject, engine: i64, rgba: jobject, stride: i32, timestamp_us: i64) i32 {
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return @backingInt(abi.Status.invalid_argument);
+    const bytes = getDirectBufferAddress(env, rgba) orelse return @backingInt(abi.Status.invalid_argument);
+    return @backingInt(abi.goss_engine_recording_submit_rgba(e, bytes, @intCast(@max(stride, 0)), timestamp_us));
+}
+
 export fn Java_com_gosslens_Gosslens_nativeMaterialReadMaterialX(env: *JniEnv, cls: jobject, engine: i64, document: jobject, document_len: i32, out: jobject) i32 {
     _ = cls;
     const e = engineFromHandle(engine) orelse return @backingInt(abi.Status.invalid_argument);

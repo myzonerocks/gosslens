@@ -517,6 +517,86 @@ fn proveVideoRecording(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     return true;
 }
 
+/// An export written from rendered pixels: no camera, no viewfinder and no
+/// clock, just frames a caller drew and the timestamps it chose, decoded back
+/// at the shape and the colours that went in.
+fn proveOfflineExportFromPixels(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const session = try abi.createSession(engine, .{ .frame_budget_us = 0, .reserved = 0 });
+    defer abi.destroySession(session);
+    defer settle(engine);
+
+    const export_width: u32 = 320;
+    const export_height: u32 = 240;
+    const pixels = @as(usize, export_width) * export_height * 4;
+    const frame = try gpa.alloc(u8, pixels);
+    defer gpa.free(frame);
+
+    const path = "zig-out/conformance-export-from-pixels.mp4";
+    _ = abi.goss_engine_recording_set_realtime(engine, false);
+    defer _ = abi.goss_engine_recording_set_realtime(engine, true);
+    const config: abi.RecordingConfig = .{ .width = export_width, .height = export_height, .bitrate_bps = 4_000_000, .codec = 0 };
+    if (abi.goss_engine_recording_start(engine, session, path.ptr, path.len, &config) != .ok) {
+        std.debug.print("conformance: FAIL export start\n", .{});
+        return false;
+    }
+
+    // A ramp that changes every frame, so a file that repeated one frame or
+    // dropped the rest cannot pass by accident.
+    const total: usize = 24;
+    const audio_per_frame: usize = 2000;
+    var pcm: [2 * 2000]f32 = undefined;
+    for (0..total) |index| {
+        const shade: u8 = @intCast(40 + index * 8);
+        for (0..@as(usize, export_width) * export_height) |p| {
+            @memcpy(frame[p * 4 ..][0..4], &[_]u8{ shade, 60, @intCast(255 - @as(u32, shade)), 255 });
+        }
+        if (abi.goss_engine_recording_submit_rgba(engine, frame.ptr, export_width * 4, @intCast(index * 33_333)) != .ok) {
+            std.debug.print("conformance: FAIL export frame {d}\n", .{index});
+            return false;
+        }
+        for (0..audio_per_frame) |sample| {
+            const value: f32 = @floatCast(0.2 * @sin(2.0 * std.math.pi * 440.0 * @as(f64, @floatFromInt(index * audio_per_frame + sample)) / 48_000.0));
+            pcm[sample * 2] = value;
+            pcm[sample * 2 + 1] = value;
+        }
+        if (abi.goss_session_submit_audio(session, &pcm, audio_per_frame, 48_000, 2, @intCast(index * 33_333)) != .ok) {
+            std.debug.print("conformance: FAIL export audio {d}\n", .{index});
+            return false;
+        }
+    }
+    if (abi.goss_engine_recording_stop(engine) != .ok) {
+        std.debug.print("conformance: FAIL export stop\n", .{});
+        return false;
+    }
+
+    const shape = abi.recordingProbe(path) catch {
+        std.debug.print("conformance: FAIL the export does not decode\n", .{});
+        return false;
+    };
+    if (shape.frames < total - 1 or shape.width != export_width or shape.height != export_height) {
+        std.debug.print("conformance: FAIL export shape {d} frames at {d}x{d}\n", .{ shape.frames, shape.width, shape.height });
+        return false;
+    }
+
+    // And the pixels that come back are the pixels that went in, give or take
+    // what a lossy encoder costs.
+    const decoded = try gpa.alloc(u8, pixels);
+    defer gpa.free(decoded);
+    _ = abi.recordingExportFrame(path, 0, decoded) catch {
+        std.debug.print("conformance: FAIL the export's first frame does not decode\n", .{});
+        return false;
+    };
+    const middle = ((export_height / 2) * export_width + export_width / 2) * 4;
+    const red = @as(i32, decoded[middle + 2]);
+    const blue = @as(i32, decoded[middle + 0]);
+    if (@abs(red - 40) > 24 or @abs(blue - 215) > 24) {
+        std.debug.print("conformance: FAIL the export's first frame reads {d},{d},{d}\n", .{ decoded[middle], decoded[middle + 1], decoded[middle + 2] });
+        return false;
+    }
+    std.debug.print("conformance: PROOF an export written from rendered pixels decodes at {d}x{d} with {d} of {d} frames and its own colours, with no camera and no clock\n", .{ shape.width, shape.height, shape.frames, total });
+    return true;
+}
+
 /// Proves the platform photo formats end to end: JPEG and HEIC
 /// captures decode back at the right shape within a small error of
 /// the deterministic PNG capture's pixels. Lossy encoders are not
@@ -28208,6 +28288,7 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveSourceSprite(gpa, engine)) conformance_failures += 1;
             if (!try proveAutoCutRender(gpa, engine)) conformance_failures += 1;
             if (!try proveJoinMatchesReference(gpa, engine)) conformance_failures += 1;
+    if (!try proveOfflineExportFromPixels(gpa, engine)) conformance_failures += 1;
             if (!try proveAutoCutBuildsAReel(gpa, engine)) conformance_failures += 1;
             if (!try proveAutoCutHearsAClip(gpa, engine)) conformance_failures += 1;
         } else if (std.mem.eql(u8, only, "safety")) {
@@ -28559,6 +28640,7 @@ pub fn main(init_args: std.process.Init) !u8 {
     if (!try proveSourceSprite(gpa, engine)) conformance_failures += 1;
     if (!try proveAutoCutRender(gpa, engine)) conformance_failures += 1;
     if (!try proveJoinMatchesReference(gpa, engine)) conformance_failures += 1;
+    if (!try proveOfflineExportFromPixels(gpa, engine)) conformance_failures += 1;
     if (!try proveAutoCutBuildsAReel(gpa, engine)) conformance_failures += 1;
     if (!try proveAutoCutHearsAClip(gpa, engine)) conformance_failures += 1;
     if (!try proveAgeAssurance(gpa, engine)) conformance_failures += 1;

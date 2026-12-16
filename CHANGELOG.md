@@ -5,6 +5,11 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- An export can be written from rendered pixels: `goss_engine_recording_submit_rgba` takes a frame
+  a caller drew and the timestamp it belongs at, so a file comes out of a project with no camera, no
+  viewfinder and no wall clock. Proven by decoding the result back at its own shape, frame count and
+  colours.
+
 - Two defined sources can be joined at the head of the composite by a transition, and the frame the
   renderer draws matches the reference pixel for pixel for a crossfade, a wipe, a zoom and a flash.
   A preview and an export now run the same arithmetic rather than two that look alike.

@@ -2259,6 +2259,22 @@ export class GossAutoCut {
     return out;
   }
 
+  /// One frame of an offline export from rendered pixels and the timestamp it
+  /// belongs at. A stride of zero means tightly packed.
+  recordingSubmitRgba(rgba: Uint8Array, stride: number, timestampUs: bigint): boolean {
+    if (rgba.length === 0) return false;
+    const ptr = this.mod.ccall("goss_alloc", "number", ["number"], [rgba.length]) as number;
+    this.mod.HEAPU8.set(rgba, ptr);
+    const status = this.mod.ccall(
+      "goss_engine_recording_submit_rgba",
+      "number",
+      ["number", "number", "number", "bigint"],
+      [this.handle, ptr, stride, timestampUs],
+    );
+    this.mod.ccall("goss_free", null, ["number", "number"], [ptr, rgba.length]);
+    return status === 0;
+  }
+
   /// How much of a material document this engine draws: nodes held, nodes
   /// mapped onto a node this engine has, and nodes not.
   readMaterialX(document: string): { nodes: number; mapped: number; unmapped: number } | null {

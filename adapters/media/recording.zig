@@ -54,6 +54,7 @@ extern fn goss_recording_open(path: [*]const u8, path_len: usize, width: u32, he
 extern fn goss_recording_begin_frame(handle: *anyopaque, out_frame: *?*anyopaque, out_metal_texture: *?*anyopaque) i32;
 extern fn goss_recording_commit_frame(handle: *anyopaque, frame_token: *anyopaque, timestamp_us: i64) i32;
 extern fn goss_recording_abort_frame(handle: *anyopaque, frame_token: *anyopaque) void;
+extern fn goss_recording_submit_rgba(handle: *anyopaque, rgba: [*]const u8, stride: u32, timestamp_us: i64) i32;
 extern fn goss_recording_finish(handle: *anyopaque) i32;
 extern fn goss_recording_submit_audio(handle: *anyopaque, samples: [*]const f32, frame_count: u32, sample_rate: u32, channels: u32, timestamp_us: i64) i32;
 extern fn goss_recording_probe(path: [*]const u8, path_len: usize, out_frames: ?*u32, out_width: ?*u32, out_height: ?*u32, out_duration_us: ?*i64) i32;
@@ -96,6 +97,12 @@ pub const Recording = struct {
 
     /// Appends interleaved f32 PCM to the audio track at the same
     /// microsecond clock the video frames ride.
+    /// Writes one frame from cpu pixels, which is what an offline export has:
+    /// no metal texture, and a timestamp the caller chose rather than a clock.
+    pub fn submitRgba(recording: *Recording, rgba: []const u8, stride: u32, timestamp_us: i64) Error!void {
+        if (goss_recording_submit_rgba(recording.handle, rgba.ptr, stride, timestamp_us) != 0) return error.FrameFailed;
+    }
+
     pub fn submitAudio(recording: *Recording, samples: []const f32, frame_count: u32, sample_rate: u32, channels: u32, timestamp_us: i64) Error!void {
         if (samples.len < @as(usize, frame_count) * channels) return error.FrameFailed;
         if (goss_recording_submit_audio(recording.handle, samples.ptr, frame_count, sample_rate, channels, timestamp_us) != 0) return error.FrameFailed;

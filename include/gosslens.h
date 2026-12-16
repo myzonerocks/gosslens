@@ -458,6 +458,12 @@ goss_status goss_session_report_interruption(goss_session *session, goss_interru
 /* Any thread. What the recording has done so far. */
 goss_status goss_engine_recording_read_report(goss_engine *engine, goss_recording_report *out_report);
 
+/* Any-thread. Writes one frame of an offline export from cpu pixels: a
+ * rendered RGBA frame and the timestamp it belongs at, rather than a texture
+ * and a clock. stride 0 means tightly packed. An export is a file a caller
+ * drives, not a recording of time passing. */
+goss_status goss_engine_recording_submit_rgba(goss_engine *engine, const uint8_t *rgba, uint32_t stride, int64_t timestamp_us);
+
 /* Tells the next recording whether a viewfinder is watching it. True is the live camera and
  * the default; an offline lane rendering a clip faster than real time passes false, and the
  * composite then goes straight to the encoder rather than waiting on a display refresh.

@@ -1455,6 +1455,13 @@ object Gosslens {
         out: ByteBuffer,
     ): Int
 
+    internal external fun nativeRecordingSubmitRgba(
+        engine: Long,
+        rgba: ByteBuffer,
+        stride: Int,
+        timestampUs: Long,
+    ): Int
+
     internal external fun nativeMaterialReadMaterialX(
         engine: Long,
         document: ByteBuffer,
@@ -8964,6 +8971,14 @@ class GossAutoCut internal constructor(
         o.asFloatBuffer().get(out)
         return out
     }
+
+    /** One frame of an offline export from rendered pixels and the timestamp
+     * it belongs at. A stride of zero means tightly packed. */
+    fun recordingSubmitRgba(
+        rgba: ByteBuffer,
+        stride: Int,
+        timestampUs: Long,
+    ): Boolean = Gosslens.nativeRecordingSubmitRgba(engine.handle, rgba, stride, timestampUs) == 0
 
     /** How much of a material document this engine draws: nodes held, nodes
      * mapped onto a node this engine has, and nodes not. */

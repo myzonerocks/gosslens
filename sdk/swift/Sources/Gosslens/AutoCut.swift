@@ -824,6 +824,15 @@ public final class GossAutoCut: @unchecked Sendable {
         return status == GOSS_OK ? out : nil
     }
 
+    /// One frame of an offline export from rendered pixels and the timestamp
+    /// it belongs at. A stride of zero means tightly packed.
+    func recordingSubmitRgba(_ rgba: [UInt8], stride: UInt32 = 0, timestampUs: Int64) throws {
+        var held = rgba
+        try held.withUnsafeMutableBufferPointer { buffer in
+            try checked(goss_engine_recording_submit_rgba(self.engine.handle, buffer.baseAddress, stride, timestampUs))
+        }
+    }
+
     /// How much of a material document this engine draws: nodes held, nodes
     /// mapped onto a node this engine has, and nodes not.
     func readMaterialX(_ document: String) throws -> (nodes: UInt32, mapped: UInt32, unmapped: UInt32) {

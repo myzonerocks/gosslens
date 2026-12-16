@@ -585,6 +585,7 @@ pub const abi_functions = [_][]const u8{
     "goss_status goss_engine_recording_resume(goss_engine *engine)",
     "goss_status goss_session_report_interruption(goss_session *session, goss_interruption kind)",
     "goss_status goss_engine_recording_read_report(goss_engine *engine, goss_recording_report *out_report)",
+    "goss_status goss_engine_recording_submit_rgba(goss_engine *engine, const uint8_t *rgba, uint32_t stride, int64_t timestamp_us)",
     "goss_status goss_session_submit_audio(goss_session *session, const float *samples, uint32_t frame_count, uint32_t sample_rate, uint32_t channels, int64_t timestamp_us)",
     "goss_status goss_session_submit_world(goss_session *session, const goss_world_state *state, const goss_world_plane *planes, size_t plane_count, const goss_world_anchor *anchors, size_t anchor_count, const goss_world_light *light)",
     "goss_status goss_session_submit_world_mesh(goss_session *session, const float *vertices, size_t vertex_count, const uint32_t *indices, size_t index_count)",
@@ -8511,6 +8512,23 @@ pub export fn goss_session_report_interruption(session: ?*Session, kind: c_int) 
 
 /// What the recording has done: the duration with pauses removed, the clips,
 /// the declared breaks, the drift it actually carries, and the frame counts.
+/// Any-thread. Writes one frame of an offline export from cpu pixels: a
+/// rendered RGBA frame and the timestamp it belongs at, rather than a texture
+/// and a clock. An export is a file a caller drives, not a recording of time
+/// passing.
+pub export fn goss_engine_recording_submit_rgba(engine: ?*Engine, rgba: ?[*]const u8, stride: u32, timestamp_us: i64) Status {
+    const e = engine orelse return .invalid_argument;
+    const src = rgba orelse return .invalid_argument;
+    if (e.recording == null) return .invalid_argument;
+    const recording = &(e.recording.?);
+    const width = recording.config.width;
+    const height = recording.config.height;
+    if (width == 0 or height == 0) return .invalid_argument;
+    const row = if (stride == 0) width * 4 else stride;
+    recording.submitRgba(src[0 .. @as(usize, row) * height], row, timestamp_us) catch return .unsupported;
+    return .ok;
+}
+
 pub export fn goss_engine_recording_read_report(engine: ?*Engine, out_report: ?*RecordingReport) Status {
     const e = engine orelse return .invalid_argument;
     const out = out_report orelse return .invalid_argument;

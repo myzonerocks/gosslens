@@ -203,6 +203,45 @@ int32_t recording_begin_frame_impl(void* handle, void** out_frame, void** out_me
   }
 }
 
+void recording_abort_frame_impl(void* handle, void* frame_token);
+int32_t recording_commit_frame_impl(void* handle, void* frame_token, int64_t timestamp_us);
+
+// Writes one frame from cpu pixels: an offline export renders into memory and
+// has no metal texture to hand over. RGBA in, BGRA in the buffer, and the
+// timestamp is the caller's own rather than a clock's.
+int32_t recording_submit_rgba_impl(void* handle, const uint8_t* rgba, uint32_t stride,
+                                   int64_t timestamp_us) {
+  auto* r = static_cast<Recording*>(handle);
+  if (r == nullptr || rgba == nullptr || r->failed) return -1;
+
+  void* frame_token = nullptr;
+  void* unused_texture = nullptr;
+  if (recording_begin_frame_impl(handle, &frame_token, &unused_texture) != 0) return -1;
+  auto* frame = static_cast<RecordingFrame*>(frame_token);
+
+  @autoreleasepool {
+    if (CVPixelBufferLockBaseAddress(frame->pixel_buffer, 0) != kCVReturnSuccess) {
+      recording_abort_frame_impl(handle, frame_token);
+      return -1;
+    }
+    uint8_t* base = (uint8_t*)CVPixelBufferGetBaseAddress(frame->pixel_buffer);
+    const size_t dst_stride = CVPixelBufferGetBytesPerRow(frame->pixel_buffer);
+    const size_t src_stride = stride == 0 ? (size_t)r->width * 4 : stride;
+    for (uint32_t row = 0; row < r->height; ++row) {
+      const uint8_t* src = rgba + (size_t)row * src_stride;
+      uint8_t* dst = base + (size_t)row * dst_stride;
+      for (uint32_t column = 0; column < r->width; ++column) {
+        dst[column * 4 + 0] = src[column * 4 + 2];
+        dst[column * 4 + 1] = src[column * 4 + 1];
+        dst[column * 4 + 2] = src[column * 4 + 0];
+        dst[column * 4 + 3] = src[column * 4 + 3];
+      }
+    }
+    CVPixelBufferUnlockBaseAddress(frame->pixel_buffer, 0);
+  }
+  return recording_commit_frame_impl(handle, frame_token, timestamp_us);
+}
+
 int32_t recording_commit_frame_impl(void* handle, void* frame_token, int64_t timestamp_us) {
   auto* r = static_cast<Recording*>(handle);
   auto* frame = static_cast<RecordingFrame*>(frame_token);
@@ -514,6 +553,11 @@ extern "C" int32_t goss_recording_submit_audio(void* handle, const float* sample
                                                uint32_t frame_count, uint32_t sample_rate,
                                                uint32_t channels, int64_t timestamp_us) {
   GOSS_SHIM_GUARD(int32_t, -1, recording_submit_audio_impl(handle, samples, frame_count, sample_rate, channels, timestamp_us))
+}
+
+extern "C" int32_t goss_recording_submit_rgba(void* handle, const uint8_t* rgba,
+                                             uint32_t stride, int64_t timestamp_us) {
+  GOSS_SHIM_GUARD(int32_t, -1, recording_submit_rgba_impl(handle, rgba, stride, timestamp_us))
 }
 
 extern "C" int32_t goss_recording_finish(void* handle) {
