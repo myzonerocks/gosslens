@@ -1564,8 +1564,9 @@ goss_status goss_engine_autocut_frame_at(goss_engine *engine, uint32_t autocut, 
 
 /* Any-thread. Reads a MaterialX document and reports how much of it this
  * engine draws: the nodes it holds, how many map onto a node this engine has,
- * and how many do not, so a host learns what it would lose before importing. */
-goss_status goss_material_read_materialx(goss_engine *engine, const uint8_t *document, size_t document_len, uint32_t *out_nodes, uint32_t *out_mapped, uint32_t *out_unmapped);
+ * how many do not, and whether the mapped part builds and validates as a
+ * material graph. Measuring is not importing, so both are reported. */
+goss_status goss_material_read_materialx(goss_engine *engine, const uint8_t *document, size_t document_len, uint32_t *out_nodes, uint32_t *out_mapped, uint32_t *out_unmapped, uint32_t *out_imported);
 
 /* GOSS_EASING_* : how a progress is eased, per CSS Easing Level 1. CUBIC reads
  * the timing's four control values; STEPS reads its count and position. */

@@ -852,7 +852,7 @@ pub const abi_functions = [_][]const u8{
     "goss_status goss_edit_transition_by_name(const uint8_t *name, size_t name_len, uint32_t *out_id)",
     "goss_status goss_edit_transition_register(const uint8_t *name, size_t name_len, const uint8_t *otio_type, size_t otio_type_len, uint32_t overlaps, uint32_t behaviour, float angle, float reach, const float *color_rgb, uint32_t *out_id)",
     "goss_status goss_timing_progress(const goss_timing *timing, int64_t local_us, float *out_progress, uint32_t *out_iteration, uint32_t *out_applies)",
-    "goss_status goss_material_read_materialx(goss_engine *engine, const uint8_t *document, size_t document_len, uint32_t *out_nodes, uint32_t *out_mapped, uint32_t *out_unmapped)",
+    "goss_status goss_material_read_materialx(goss_engine *engine, const uint8_t *document, size_t document_len, uint32_t *out_nodes, uint32_t *out_mapped, uint32_t *out_unmapped, uint32_t *out_imported)",
     "goss_status goss_engine_autocut_frame_at(goss_engine *engine, uint32_t autocut, int64_t time_value, int64_t time_rate, goss_autocut_frame *out_frame)",
     "goss_status goss_edit_transition_sample(uint32_t id, float u, float v, float progress, goss_transition_sample *out_sample)",
     "goss_status goss_composite_blend(uint32_t mode, const float *backdrop_rgba, const float *source_rgba, float *out_rgba)",
@@ -19492,7 +19492,7 @@ pub const Timing = extern struct {
 /// engine draws: how many nodes it holds, how many map onto a node this engine
 /// has, and how many do not. A document is mapped before it is trusted, so a
 /// host learns what it would lose before it imports anything.
-pub export fn goss_material_read_materialx(engine: ?*Engine, document: ?[*]const u8, document_len: usize, out_nodes: ?*u32, out_mapped: ?*u32, out_unmapped: ?*u32) Status {
+pub export fn goss_material_read_materialx(engine: ?*Engine, document: ?[*]const u8, document_len: usize, out_nodes: ?*u32, out_mapped: ?*u32, out_unmapped: ?*u32, out_imported: ?*u32) Status {
     const e = engine orelse return .invalid_argument;
     const src = document orelse return .invalid_argument;
     if (document_len == 0) return .invalid_argument;
@@ -19516,7 +19516,81 @@ pub export fn goss_material_read_materialx(engine: ?*Engine, document: ?[*]const
     if (out_nodes) |p| p.* = @intCast(read.nodes.len);
     if (out_mapped) |p| p.* = mapped;
     if (out_unmapped) |p| p.* = unmapped;
+    if (out_imported) |p| {
+        p.* = @intFromBool(importMaterialX(arena_state.allocator(), e.gpa, read));
+    }
     return .ok;
+}
+
+/// Builds the mapped part of a document as a material graph and checks it, so
+/// a caller learns whether the document is one this engine can draw rather
+/// than only how much of it maps. Measuring is not importing.
+fn importMaterialX(arena: std.mem.Allocator, gpa: std.mem.Allocator, read: media.materialx.Document) bool {
+    if (read.nodes.len == 0 or read.nodes.len > material.max_nodes) return false;
+
+    var nodes: std.ArrayList(material.Node) = .empty;
+    // Where each document node landed in the graph, by its own name.
+    var placed = std.StringHashMap(u32).init(arena);
+    defer placed.deinit();
+
+    // The document's own order, with a node's inputs placed before it: a
+    // reference forward is a document this cannot import rather than a graph
+    // with a hole in it.
+    for (read.nodes) |node| {
+        const kind = material.kindForCategory(node.category) orelse return false;
+        var inputs: std.ArrayList(u32) = .empty;
+
+        // An image names its file as a value, and this engine reads a texture
+        // through a sampler, so the sampler is built from that name.
+        if (kind == .sample) {
+            var file: []const u8 = "";
+            for (node.inputs) |input| {
+                if (std.mem.eql(u8, input.name, "file")) file = input.value;
+            }
+            if (file.len == 0) return false;
+            nodes.append(arena, .{ .kind = .texture, .name = file, .value_type = .sampler }) catch return false;
+            inputs.append(arena, @intCast(nodes.items.len - 1)) catch return false;
+        }
+
+        for (node.inputs) |input| {
+            if (input.nodename.len == 0) continue;
+            const at = placed.get(input.nodename) orelse return false;
+            inputs.append(arena, at) catch return false;
+        }
+
+        var built: material.Node = .{
+            .kind = kind,
+            .inputs = inputs.toOwnedSlice(arena) catch return false,
+            .value_type = if (std.mem.eql(u8, node.value_type, "float")) .float else .vec4,
+        };
+        // A constant carries its literal in the document's own spelling, which
+        // is read here because the graph holds numbers rather than text.
+        if (kind == .constant) {
+            for (node.inputs) |input| {
+                if (!std.mem.eql(u8, input.name, "value")) continue;
+                var parts = std.mem.tokenizeAny(u8, input.value, ", ");
+                var at: usize = 0;
+                while (parts.next()) |part| {
+                    if (at >= built.params.len) break;
+                    built.params[at] = std.fmt.parseFloat(f32, part) catch 0;
+                    at += 1;
+                }
+            }
+        }
+        nodes.append(arena, built) catch return false;
+        placed.put(node.name, @intCast(nodes.items.len - 1)) catch return false;
+    }
+
+    // A document with no output of its own takes the last node as its root,
+    // which is what a node graph's final node is.
+    const root: u32 = @intCast(nodes.items.len - 1);
+    if (nodes.items[root].kind != .output) {
+        nodes.append(arena, .{ .kind = .output, .inputs = arena.dupe(u32, &.{root}) catch return false }) catch return false;
+    }
+
+    const types = arena.alloc(material.ValueType, nodes.items.len) catch return false;
+    material.validate(gpa, .{ .nodes = nodes.items, .root = @intCast(nodes.items.len - 1) }, types) catch return false;
+    return true;
 }
 
 /// Any-thread. Resolves a time against a timing: whether the animation applies
@@ -27761,13 +27835,30 @@ test "a material document reports how much of it this engine draws" {
     var nodes: u32 = 0;
     var mapped: u32 = 0;
     var unmapped: u32 = 0;
-    try t.expectEqual(Status.ok, goss_material_read_materialx(engine, document, document.len, &nodes, &mapped, &unmapped));
+    var imported: u32 = 9;
+    try t.expectEqual(Status.ok, goss_material_read_materialx(engine, document, document.len, &nodes, &mapped, &unmapped, &imported));
     try t.expectEqual(@as(u32, 3), nodes);
     try t.expectEqual(@as(u32, 2), mapped);
     try t.expectEqual(@as(u32, 1), unmapped);
 
-    try t.expectEqual(Status.invalid_argument, goss_material_read_materialx(engine, "<svg/>", 6, &nodes, &mapped, &unmapped));
-    try t.expectEqual(Status.invalid_argument, goss_material_read_materialx(engine, null, 0, &nodes, &mapped, &unmapped));
+    // A document holding a category this engine does not draw does not import,
+    // however much of the rest maps.
+    try t.expectEqual(@as(u32, 0), imported);
+
+    const drawable =
+        \\<materialx version="1.39"><nodegraph name="g">
+        \\<texcoord name="uv" type="vector2" />
+        \\<image name="base" type="color4"><input name="file" value="base.png" /><input name="texcoord" nodename="uv" /></image>
+        \\<constant name="tint" type="color4"><input name="value" value="1, 0.5, 0.2, 1" /></constant>
+        \\<multiply name="m" type="color4"><input name="in1" nodename="base" /><input name="in2" nodename="tint" /></multiply>
+        \\</nodegraph></materialx>
+    ;
+    try t.expectEqual(Status.ok, goss_material_read_materialx(engine, drawable, drawable.len, &nodes, &mapped, &unmapped, &imported));
+    try t.expectEqual(@as(u32, 0), unmapped);
+    try t.expectEqual(@as(u32, 1), imported);
+
+    try t.expectEqual(Status.invalid_argument, goss_material_read_materialx(engine, "<svg/>", 6, &nodes, &mapped, &unmapped, &imported));
+    try t.expectEqual(Status.invalid_argument, goss_material_read_materialx(engine, null, 0, &nodes, &mapped, &unmapped, &imported));
 }
 
 test "a project pins the packages and assets it resolved" {

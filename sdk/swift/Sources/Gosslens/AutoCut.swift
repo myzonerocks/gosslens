@@ -869,15 +869,16 @@ public final class GossAutoCut: @unchecked Sendable {
 
     /// How much of a material document this engine draws: nodes held, nodes
     /// mapped onto a node this engine has, and nodes not.
-    func readMaterialX(_ document: String) throws -> (nodes: UInt32, mapped: UInt32, unmapped: UInt32) {
+    func readMaterialX(_ document: String) throws -> (nodes: UInt32, mapped: UInt32, unmapped: UInt32, imported: Bool) {
         var nodes: UInt32 = 0
         var mapped: UInt32 = 0
         var unmapped: UInt32 = 0
+        var imported: UInt32 = 0
         var bytes = Array(document.utf8)
         try bytes.withUnsafeMutableBufferPointer { buffer in
-            try checked(goss_material_read_materialx(self.engine.handle, buffer.baseAddress, buffer.count, &nodes, &mapped, &unmapped))
+            try checked(goss_material_read_materialx(self.engine.handle, buffer.baseAddress, buffer.count, &nodes, &mapped, &unmapped, &imported))
         }
-        return (nodes, mapped, unmapped)
+        return (nodes, mapped, unmapped, imported != 0)
     }
 
     /// A time resolved against a timing: whether the animation applies, the

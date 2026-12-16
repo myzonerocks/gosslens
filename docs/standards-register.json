@@ -213,16 +213,17 @@
       "url": "https://materialx.org/Specification.html",
       "class": "interchange",
       "status": "partial",
-      "scope": "A document's node graph read as elements, types and connections, with the standard categories this engine has a node for mapped onto its own material graph and the rest reported.",
+      "scope": "A document's node graph read as elements, types and connections; the standard categories this engine has a node for mapped onto its own material graph; and the mapped part built and validated as a graph, with a sampler synthesised for an image's file and a constant's literal read.",
       "tests": [
         "materialx.test.a document reads its nodes, their types and their connections",
         "materialx.test.a self-closing node carries no inputs and still arrives",
         "graph.test.a MaterialX category maps to the node this engine draws for it",
+        "abi.test.a material document reports how much of it this engine draws",
         "abi.test.a material document reports how much of it this engine draws"
       ],
       "deviations": [
         "Only the categories in the mapping table are drawn; shading models, procedural noise, looks and variants are reported.",
-        "Inputs arrive as the document's own spelling; typed value parsing is the graph's to do when a document is imported.",
+        "A document whose last node is not a colour does not import, because the material root is a colour.",
         "Node definitions, inheritance and custom node graphs are not resolved."
       ],
       "licensing": "The specification is published by the Academy Software Foundation under Apache-2.0; the format carries no implementation restriction."

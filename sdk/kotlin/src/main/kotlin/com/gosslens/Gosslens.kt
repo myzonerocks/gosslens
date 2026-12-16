@@ -9064,14 +9064,14 @@ class GossAutoCut internal constructor(
 
     /** How much of a material document this engine draws: nodes held, nodes
      * mapped onto a node this engine has, and nodes not. */
-    fun readMaterialX(document: String): Triple<Int, Int, Int>? {
+    fun readMaterialX(document: String): IntArray? {
         val bytes = document.toByteArray(Charsets.UTF_8)
         val buffer = ByteBuffer.allocateDirect(maxOf(bytes.size, 1)).order(ByteOrder.nativeOrder())
         buffer.put(bytes).rewind()
-        val out = ByteBuffer.allocateDirect(12).order(ByteOrder.nativeOrder())
+        val out = ByteBuffer.allocateDirect(16).order(ByteOrder.nativeOrder())
         if (Gosslens.nativeMaterialReadMaterialX(engine.handle, buffer, bytes.size, out) != 0) return null
         out.rewind()
-        return Triple(out.int, out.int, out.int)
+        return intArrayOf(out.int, out.int, out.int, out.int)
     }
 
     /** A time resolved against a timing: whether the animation applies, the

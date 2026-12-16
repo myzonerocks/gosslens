@@ -5,6 +5,10 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- A material document is imported, not only measured: the mapped part is built as a material graph
+  and validated, with a sampler synthesised for an image's file and a constant's literal read from
+  the document's own spelling. A caller is told whether the document is one this engine can draw.
+
 - A project pins the packages and assets it resolved, each with the digest it had at the time, so a
   registry that moves under an open project is visible rather than silent. A name pinned twice
   updates rather than repeating, because a project resolves a name once.

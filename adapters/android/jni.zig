@@ -2001,6 +2001,7 @@ export fn Java_com_gosslens_Gosslens_nativeMaterialReadMaterialX(env: *JniEnv, c
         &fields[0],
         &fields[1],
         &fields[2],
+        &fields[3],
     ));
 }
 
