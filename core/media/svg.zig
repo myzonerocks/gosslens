@@ -85,7 +85,7 @@ const Cursor = struct {
 
 /// The value of one attribute of an element, or null. Quotes are either kind,
 /// as the format allows.
-fn attribute(element: []const u8, name: []const u8) ?[]const u8 {
+pub fn attribute(element: []const u8, name: []const u8) ?[]const u8 {
     var at: usize = 0;
     while (std.mem.indexOfPos(u8, element, at, name)) |found| {
         at = found + name.len;

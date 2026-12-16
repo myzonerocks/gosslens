@@ -2234,6 +2234,28 @@ export class GossAutoCut {
     return out;
   }
 
+  /// How much of a material document this engine draws: nodes held, nodes
+  /// mapped onto a node this engine has, and nodes not.
+  readMaterialX(document: string): { nodes: number; mapped: number; unmapped: number } | null {
+    const bytes = new TextEncoder().encode(document);
+    const ptr = this.mod.ccall("goss_alloc", "number", ["number"], [bytes.length || 4]) as number;
+    const nodesPtr = this.mod.ccall("goss_alloc", "number", ["number"], [12]) as number;
+    this.mod.HEAPU8.set(bytes, ptr);
+    const status = this.mod.ccall(
+      "goss_material_read_materialx",
+      "number",
+      ["number", "number", "number", "number", "number", "number"],
+      [this.handle, ptr, bytes.length, nodesPtr, nodesPtr + 4, nodesPtr + 8],
+    );
+    const view = new DataView(this.mod.HEAPU8.buffer);
+    const held = status === 0
+      ? { nodes: view.getUint32(nodesPtr, true), mapped: view.getUint32(nodesPtr + 4, true), unmapped: view.getUint32(nodesPtr + 8, true) }
+      : null;
+    this.mod.ccall("goss_free", null, ["number", "number"], [ptr, bytes.length || 4]);
+    this.mod.ccall("goss_free", null, ["number", "number"], [nodesPtr, 12]);
+    return held;
+  }
+
   /// A time resolved against a timing: whether the animation applies, the
   /// eased progress to read a value at, and the iteration it fell in.
   timingProgress(timing: GossTiming, localUs: bigint): { applies: boolean; progress: number; iteration: number } | null {

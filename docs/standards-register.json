@@ -203,6 +203,29 @@
       "licensing": "The specification is published under the Lottie Animation Community's open terms; the format carries no implementation restriction."
     },
     {
+      "id": "materialx",
+      "domain": "material",
+      "specification": "MaterialX",
+      "publisher": "Academy Software Foundation",
+      "edition": "1.39",
+      "url": "https://materialx.org/Specification.html",
+      "class": "interchange",
+      "status": "partial",
+      "scope": "A document's node graph read as elements, types and connections, with the standard categories this engine has a node for mapped onto its own material graph and the rest reported.",
+      "tests": [
+        "materialx.test.a document reads its nodes, their types and their connections",
+        "materialx.test.a self-closing node carries no inputs and still arrives",
+        "graph.test.a MaterialX category maps to the node this engine draws for it",
+        "abi.test.a material document reports how much of it this engine draws"
+      ],
+      "deviations": [
+        "Only the categories in the mapping table are drawn; shading models, procedural noise, looks and variants are reported.",
+        "Inputs arrive as the document's own spelling; typed value parsing is the graph's to do when a document is imported.",
+        "Node definitions, inheritance and custom node graphs are not resolved."
+      ],
+      "licensing": "The specification is published by the Academy Software Foundation under Apache-2.0; the format carries no implementation restriction."
+    },
+    {
       "id": "w3c.web-animations",
       "domain": "animation",
       "specification": "Web Animations Level 1",

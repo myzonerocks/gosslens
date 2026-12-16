@@ -78,6 +78,9 @@ const pet_face = @import("pet_face");
 const object = @import("object");
 const beauty = @import("beauty");
 const manifest = @import("manifest");
+/// The material node set, reached through the manifest module so one module
+/// owns the file.
+const material = manifest.material;
 const trigger = @import("trigger");
 const gesture = @import("gesture");
 const asset = @import("asset");
@@ -848,6 +851,7 @@ pub const abi_functions = [_][]const u8{
     "goss_status goss_edit_transition_by_name(const uint8_t *name, size_t name_len, uint32_t *out_id)",
     "goss_status goss_edit_transition_register(const uint8_t *name, size_t name_len, const uint8_t *otio_type, size_t otio_type_len, uint32_t overlaps, uint32_t behaviour, float angle, float reach, const float *color_rgb, uint32_t *out_id)",
     "goss_status goss_timing_progress(const goss_timing *timing, int64_t local_us, float *out_progress, uint32_t *out_iteration, uint32_t *out_applies)",
+    "goss_status goss_material_read_materialx(goss_engine *engine, const uint8_t *document, size_t document_len, uint32_t *out_nodes, uint32_t *out_mapped, uint32_t *out_unmapped)",
     "goss_status goss_engine_autocut_frame_at(goss_engine *engine, uint32_t autocut, int64_t time_value, int64_t time_rate, goss_autocut_frame *out_frame)",
     "goss_status goss_edit_transition_sample(uint32_t id, float u, float v, float progress, goss_transition_sample *out_sample)",
     "goss_status goss_composite_blend(uint32_t mode, const float *backdrop_rgba, const float *source_rgba, float *out_rgba)",
@@ -19314,6 +19318,37 @@ pub const Timing = extern struct {
     step_position: u32 = 1,
 };
 
+/// Any-thread. Reads a MaterialX document and reports how much of it this
+/// engine draws: how many nodes it holds, how many map onto a node this engine
+/// has, and how many do not. A document is mapped before it is trusted, so a
+/// host learns what it would lose before it imports anything.
+pub export fn goss_material_read_materialx(engine: ?*Engine, document: ?[*]const u8, document_len: usize, out_nodes: ?*u32, out_mapped: ?*u32, out_unmapped: ?*u32) Status {
+    const e = engine orelse return .invalid_argument;
+    const src = document orelse return .invalid_argument;
+    if (document_len == 0) return .invalid_argument;
+
+    var arena_state = std.heap.ArenaAllocator.init(e.gpa);
+    defer arena_state.deinit();
+    const read = media.materialx.read(arena_state.allocator(), src[0..document_len]) catch |err| switch (err) {
+        error.OutOfMemory => return .out_of_memory,
+        else => return .invalid_argument,
+    };
+
+    var mapped: u32 = 0;
+    var unmapped: u32 = 0;
+    for (read.nodes) |node| {
+        if (material.kindForCategory(node.category) != null) {
+            mapped += 1;
+        } else {
+            unmapped += 1;
+        }
+    }
+    if (out_nodes) |p| p.* = @intCast(read.nodes.len);
+    if (out_mapped) |p| p.* = mapped;
+    if (out_unmapped) |p| p.* = unmapped;
+    return .ok;
+}
+
 /// Any-thread. Resolves a time against a timing: whether the animation applies
 /// at all, the eased progress to read a value at, and which iteration the time
 /// fell in. A caller outside the active interval with no fill leaves the value
@@ -27540,4 +27575,27 @@ test "the timing struct holds the layout the header asserts" {
     const wrong: Timing = .{ .easing = 99 };
     try std.testing.expectEqual(Status.invalid_argument, goss_timing_progress(&wrong, 0, &progress, &iteration, &applies));
     try std.testing.expectEqual(Status.invalid_argument, goss_timing_progress(null, 0, &progress, &iteration, &applies));
+}
+
+test "a material document reports how much of it this engine draws" {
+    const engine = try createEngine(t.allocator, .{ .texture_pool_capacity = 0, .staging_pool_capacity = 0 });
+    defer destroyEngine(engine);
+
+    const document =
+        \\<materialx version="1.39"><nodegraph name="g">
+        \\<texcoord name="uv" type="vector2" />
+        \\<multiply name="m" type="color4"><input name="in1" nodename="uv" /></multiply>
+        \\<noise3d name="n" type="float" />
+        \\</nodegraph></materialx>
+    ;
+    var nodes: u32 = 0;
+    var mapped: u32 = 0;
+    var unmapped: u32 = 0;
+    try t.expectEqual(Status.ok, goss_material_read_materialx(engine, document, document.len, &nodes, &mapped, &unmapped));
+    try t.expectEqual(@as(u32, 3), nodes);
+    try t.expectEqual(@as(u32, 2), mapped);
+    try t.expectEqual(@as(u32, 1), unmapped);
+
+    try t.expectEqual(Status.invalid_argument, goss_material_read_materialx(engine, "<svg/>", 6, &nodes, &mapped, &unmapped));
+    try t.expectEqual(Status.invalid_argument, goss_material_read_materialx(engine, null, 0, &nodes, &mapped, &unmapped));
 }

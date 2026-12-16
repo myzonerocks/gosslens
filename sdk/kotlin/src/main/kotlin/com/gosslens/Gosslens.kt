@@ -1443,6 +1443,13 @@ object Gosslens {
         out: ByteBuffer,
     ): Int
 
+    internal external fun nativeMaterialReadMaterialX(
+        engine: Long,
+        document: ByteBuffer,
+        documentLen: Int,
+        out: ByteBuffer,
+    ): Int
+
     internal external fun nativeTimingProgress(
         timing: ByteBuffer,
         localUs: Long,
@@ -8923,6 +8930,18 @@ class GossAutoCut internal constructor(
         val out = FloatArray(4)
         o.asFloatBuffer().get(out)
         return out
+    }
+
+    /** How much of a material document this engine draws: nodes held, nodes
+     * mapped onto a node this engine has, and nodes not. */
+    fun readMaterialX(document: String): Triple<Int, Int, Int>? {
+        val bytes = document.toByteArray(Charsets.UTF_8)
+        val buffer = ByteBuffer.allocateDirect(maxOf(bytes.size, 1)).order(ByteOrder.nativeOrder())
+        buffer.put(bytes).rewind()
+        val out = ByteBuffer.allocateDirect(12).order(ByteOrder.nativeOrder())
+        if (Gosslens.nativeMaterialReadMaterialX(engine.handle, buffer, bytes.size, out) != 0) return null
+        out.rewind()
+        return Triple(out.int, out.int, out.int)
     }
 
     /** A time resolved against a timing: whether the animation applies, the

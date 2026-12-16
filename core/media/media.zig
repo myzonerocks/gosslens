@@ -15,6 +15,7 @@ pub const color_transform = @import("color_transform.zig");
 pub const mp4 = @import("mp4.zig");
 pub const svg = @import("svg.zig");
 pub const lottie = @import("lottie.zig");
+pub const materialx = @import("materialx.zig");
 
 pub const VideoCodec = types.VideoCodec;
 pub const AudioCodec = types.AudioCodec;

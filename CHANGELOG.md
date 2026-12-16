@@ -5,6 +5,10 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- Material documents can be read and measured: `goss_material_read_materialx` says how many nodes a
+  document holds, how many map onto a node this engine draws, and how many do not, so a host learns
+  what it would lose before it imports anything.
+
 - Lottie documents can be read: the clock, the layers, and each layer's transform tracks with the
   Bezier handles every keyframe was authored with, so interpolation stays with whatever evaluates a
   timing rather than being baked at read time. Shape contents, text and effects are named rather

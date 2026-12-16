@@ -9,7 +9,7 @@ const std = @import("std");
 
 /// Lens composition: components spliced into a parent before this parser reads it.
 pub const component = @import("component.zig");
-const material = @import("material");
+pub const material = @import("material");
 
 /// The highest tracked-face count a face_index binding may name, mirroring the
 /// tracker's own face cap; kept as a local constant so the lens-format parser
