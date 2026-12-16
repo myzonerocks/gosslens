@@ -1958,7 +1958,9 @@ goss_status goss_color_orient_frame(uint32_t width, uint32_t height, uint32_t or
 
 /* Any-thread. Converts one encoded RGB triple (three floats) between colour
  * spaces and transfer functions, through linear light and the primaries each
- * standard fixes. Spaces are 0 sRGB, 1 Display-P3, 2 Rec.2020. */
+ * standard fixes. Spaces are 0 sRGB, 1 Display-P3, 2 Rec.2020, 3 ACES2065-1
+ * and 4 ACEScg; a conversion between whites adapts rather than pretending the
+ * two are the same. Transfers add 5 for the Academy's own ACEScct. */
 goss_status goss_color_convert(uint32_t from_space, uint32_t from_transfer, uint32_t to_space, uint32_t to_transfer, const float *rgb, float *out_rgb);
 
 /* Any-thread. Where a renderer must start to draw a frame correctly when the

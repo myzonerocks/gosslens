@@ -5,6 +5,10 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- The Academy's colour spaces sit beside the display ones: ACES2065-1 and ACEScg built from their
+  own primaries, ACEScct for grading, and a white adapted in the Bradford cone response when a
+  conversion crosses between two different whites rather than pretending they are the same.
+
 - The register says what the engine does today: the transition contract is qualified now that a
   library is read file by file and an import draws its own join; the drawing, animation and
   material entries carry the transforms, gradients, shape contents, archives and the end to end

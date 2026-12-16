@@ -24,7 +24,7 @@ that step, so the inventory cannot quietly fall behind the engine.
 | `core/lens` | The lens format, its runtime, its triggers and its animation | `format.glf`, `w3c.css-easing`, `w3c.web-animations` | partial |
 | `core/material` | Material graphs, validated and lowered to a shader | `materialx` | partial |
 | `core/math` | The arithmetic every other subsystem shares | none: it implements no published specification | none |
-| `core/media` | Pictures, sound, containers, colour and the graphics formats read at the boundary | `ebu.r128`, `w3c.svg`, `lottie.animation`, `itu.bt709`, `iso.14496-12`, `itu.bt2100`, `itu.bs1770` | partial |
+| `core/media` | Pictures, sound, containers, colour and the graphics formats read at the boundary | `ebu.r128`, `w3c.svg`, `lottie.animation`, `itu.bt709`, `iso.14496-12`, `itu.bt2100`, `itu.bs1770`, `academy.aces` | partial |
 | `core/memory` | What an agent remembers across sessions | none: it implements no published specification | none |
 | `core/nav` | Routes over a scanned world | none: it implements no published specification | none |
 | `core/particles` | Particle systems and their fluid solver | none: it implements no published specification | none |
@@ -47,7 +47,7 @@ that step, so the inventory cannot quietly fall behind the engine.
 | `adapters/beauty` | The beauty and retouch pipeline | none: it implements no published specification | none |
 | `adapters/bgfx` | The renderer: passes, shaders and the composite chain | `w3c.compositing` | partial |
 | `adapters/gltf` | Models read at the boundary | `w3c.svg`, `lottie.animation` | partial |
-| `adapters/image` | The one CPU conversion authority between pixel formats | `itu.bt709`, `itu.bt2100` | partial |
+| `adapters/image` | The one CPU conversion authority between pixel formats | `itu.bt709`, `itu.bt2100`, `academy.aces` | partial |
 | `adapters/media` | Recording, decoding and muxing through each platform's own codecs | `iso.14496-12` | partial |
 | `adapters/physics` | Rigid bodies and cloth | none: it implements no published specification | none |
 | `adapters/screen` | Capturing another window or display | none: it implements no published specification | none |

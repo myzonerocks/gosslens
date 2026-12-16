@@ -268,6 +268,18 @@ adb shell /data/local/tmp/gosslens-slice-device /data/local/tmp/libgosslens.so
 It fails on a library that will not load, an op the library does not carry, a
 reel that comes out empty, and a package that does not verify on the device.
 
+## The professional colour profile
+
+The Academy's own spaces sit beside the display ones: ACES2065-1 on the AP0
+primaries for archival, ACEScg on AP1 for working, and ACEScct for grading,
+whose toe gives the shadows somewhere to go. Both Academy spaces are defined
+against a different white from the display spaces, so a conversion between them
+adapts the white in the Bradford cone response rather than pretending the two
+are the same; a test shows what an unadapted conversion would do instead.
+
+The published AP0 and AP1 matrices are checked against matrices built from the
+primaries, because a table is a number nobody can check.
+
 ## Subsampled colour and a frame's arrangement
 
 A chroma plane written at half resolution and read back lands where the

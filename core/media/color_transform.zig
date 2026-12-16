@@ -18,6 +18,9 @@ pub const Transfer = enum(u32) {
     pq = 3,
     /// ITU-R BT.2100 hybrid log gamma, scene referred.
     hlg = 4,
+    /// The Academy's own log encoding for grading, ACEScct, whose toe lifts
+    /// the shadows a pure log curve leaves against the black point.
+    acescct = 5,
 
     pub fn fromInt(value: u32) ?Transfer {
         return switch (value) {
@@ -26,23 +29,31 @@ pub const Transfer = enum(u32) {
             2 => .bt709,
             3 => .pq,
             4 => .hlg,
+            5 => .acescct,
             else => null,
         };
     }
 };
 
-/// The primaries a space is defined by. All three are D65, so moving between
-/// them needs no chromatic adaptation.
+/// The primaries a space is defined by. The display spaces are D65 and the
+/// Academy's are D60, so moving between them adapts the white rather than
+/// pretending the two are the same.
 pub const Space = enum(u32) {
     srgb = 0,
     display_p3 = 1,
     rec2020 = 2,
+    /// ACES2065-1, the Academy's archival space on the AP0 primaries.
+    aces2065_1 = 3,
+    /// ACEScg, the working space on the AP1 primaries.
+    acescg = 4,
 
     pub fn fromInt(value: u32) ?Space {
         return switch (value) {
             0 => .srgb,
             1 => .display_p3,
             2 => .rec2020,
+            3 => .aces2065_1,
+            4 => .acescg,
             else => null,
         };
     }
@@ -57,12 +68,17 @@ const Chromaticity = struct { rx: f64, ry: f64, gx: f64, gy: f64, bx: f64, by: f
 const srgb_xy = Chromaticity{ .rx = 0.64, .ry = 0.33, .gx = 0.30, .gy = 0.60, .bx = 0.15, .by = 0.06, .wx = 0.3127, .wy = 0.3290 };
 const p3_xy = Chromaticity{ .rx = 0.680, .ry = 0.320, .gx = 0.265, .gy = 0.690, .bx = 0.150, .by = 0.060, .wx = 0.3127, .wy = 0.3290 };
 const rec2020_xy = Chromaticity{ .rx = 0.708, .ry = 0.292, .gx = 0.170, .gy = 0.797, .bx = 0.131, .by = 0.046, .wx = 0.3127, .wy = 0.3290 };
+/// AP0 and AP1 as the Academy publishes them, both against the D60 white.
+const ap0_xy = Chromaticity{ .rx = 0.7347, .ry = 0.2653, .gx = 0.0, .gy = 1.0, .bx = 0.0001, .by = -0.0770, .wx = 0.32168, .wy = 0.33767 };
+const ap1_xy = Chromaticity{ .rx = 0.713, .ry = 0.293, .gx = 0.165, .gy = 0.830, .bx = 0.128, .by = 0.044, .wx = 0.32168, .wy = 0.33767 };
 
 fn chromaticityOf(space: Space) Chromaticity {
     return switch (space) {
         .srgb => srgb_xy,
         .display_p3 => p3_xy,
         .rec2020 => rec2020_xy,
+        .aces2065_1 => ap0_xy,
+        .acescg => ap1_xy,
     };
 }
 
@@ -120,10 +136,60 @@ pub fn fromXyz(space: Space) Matrix {
     return invert(toXyz(space));
 }
 
-/// The matrix that carries linear RGB from one space to another. Both are
-/// D65, so this is one multiply and no adaptation.
+/// The Bradford cone response, which is what a chromatic adaptation is stated
+/// in: a white is matched in this space rather than in XYZ, which is why the
+/// result looks like the same colour under the other light.
+const bradford: Matrix = .{
+    0.8951,  0.2664, -0.1614,
+    -0.7502, 1.7135, 0.0367,
+    0.0389,  -0.0685, 1.0296,
+};
+
+fn whiteOf(space: Space) [3]f64 {
+    const c = chromaticityOf(space);
+    return .{ c.wx / c.wy, 1.0, (1 - c.wx - c.wy) / c.wy };
+}
+
+/// The matrix that carries XYZ measured under one white to XYZ under another,
+/// by matching the two whites in the cone response.
+pub fn adaptation(from: Space, to: Space) Matrix {
+    const source = apply(bradford, whiteOf(from));
+    const destination = apply(bradford, whiteOf(to));
+    const scale: Matrix = .{
+        destination[0] / source[0], 0,                          0,
+        0,                          destination[1] / source[1], 0,
+        0,                          0,                          destination[2] / source[2],
+    };
+    return multiply(invert(bradford), multiply(scale, bradford));
+}
+
+/// The matrix that carries linear RGB from one space to another, adapting the
+/// white where the two are defined against different ones.
 pub fn between(from: Space, to: Space) Matrix {
-    return multiply(fromXyz(to), toXyz(from));
+    const source_white = whiteOf(from);
+    const destination_white = whiteOf(to);
+    const same = @abs(source_white[0] - destination_white[0]) < 1e-9 and @abs(source_white[2] - destination_white[2]) < 1e-9;
+    if (same) return multiply(fromXyz(to), toXyz(from));
+    return multiply(fromXyz(to), multiply(adaptation(from, to), toXyz(from)));
+}
+
+/// ACEScct, the Academy's log encoding for grading: a log curve above its
+/// break point and a straight toe below it, so the shadows have somewhere to
+/// go when a grade pulls on them.
+const acescct_break: f64 = 0.0078125;
+const acescct_toe_slope: f64 = 10.5402377416545;
+const acescct_toe_offset: f64 = 0.0729055341958355;
+const acescct_break_encoded: f64 = 0.155251141552511;
+
+fn acescctToLinear(value: f64) f64 {
+    if (value <= acescct_break_encoded) return (value - acescct_toe_offset) / acescct_toe_slope;
+    if (value < (@log2(65504.0) + 9.72) / 17.52) return std.math.pow(f64, 2.0, value * 17.52 - 9.72);
+    return 65504.0;
+}
+
+fn acescctFromLinear(value: f64) f64 {
+    if (value <= acescct_break) return acescct_toe_slope * value + acescct_toe_offset;
+    return (@log2(value) + 9.72) / 17.52;
 }
 
 fn pqToLinear(value: f64) f64 {
@@ -176,6 +242,7 @@ pub fn toLinear(transfer: Transfer, value: f64) f64 {
         .bt709 => if (value < 0.081) value / 4.5 else std.math.pow(f64, (value + 0.099) / 1.099, 1.0 / 0.45),
         .pq => pqToLinear(value),
         .hlg => hlgToLinear(value),
+        .acescct => acescctToLinear(value),
     };
 }
 
@@ -187,6 +254,7 @@ pub fn fromLinear(transfer: Transfer, value: f64) f64 {
         .bt709 => if (value < 0.018) value * 4.5 else 1.099 * std.math.pow(f64, value, 0.45) - 0.099,
         .pq => pqFromLinear(value),
         .hlg => hlgFromLinear(value),
+        .acescct => acescctFromLinear(value),
     };
 }
 
@@ -729,4 +797,68 @@ test "a frame drawn the way it is meant to be seen lands quadrant by quadrant" {
     try t.expect(!Orientation.down.swapsAxes());
     try t.expectEqual(Orientation.left, Orientation.fromInt(8).?);
     try t.expect(Orientation.fromInt(9) == null);
+}
+
+test "the academy's own spaces carry their published primaries and white" {
+    // AP0 to XYZ, as the Academy publishes it. A matrix built from the
+    // primaries must land on the published numbers, or the primaries are wrong.
+    const ap0 = toXyz(.aces2065_1);
+    try near(0.9525523959, ap0[0], 1e-6);
+    try near(0.0000000000, ap0[1], 1e-6);
+    try near(0.0000936786, ap0[2], 1e-6);
+    try near(0.3439664498, ap0[3], 1e-6);
+    try near(0.7281660966, ap0[4], 1e-6);
+    try near(-0.0721325464, ap0[5], 1e-6);
+    try near(0.0000000000, ap0[6], 1e-6);
+    try near(0.0000000000, ap0[7], 1e-6);
+    try near(1.0088251844, ap0[8], 1e-6);
+
+    // AP1 to XYZ, the working space's own matrix.
+    const ap1 = toXyz(.acescg);
+    try near(0.6624541811, ap1[0], 1e-6);
+    try near(0.1340042065, ap1[1], 1e-6);
+    try near(0.1561876870, ap1[2], 1e-6);
+    try near(0.2722287168, ap1[3], 1e-6);
+    try near(0.6740817658, ap1[4], 1e-6);
+    try near(0.0536895174, ap1[5], 1e-6);
+}
+
+test "a white is adapted between the display spaces and the academy's" {
+    // The two are defined against different whites, so a conversion that did
+    // not adapt would move the white point: a sRGB white must land on an ACES
+    // white, which is what the adaptation is for.
+    const white: [3]f64 = .{ 1, 1, 1 };
+    const into_aces = apply(between(.srgb, .acescg), white);
+    try near(1.0, into_aces[0], 0.002);
+    try near(1.0, into_aces[1], 0.002);
+    try near(1.0, into_aces[2], 0.002);
+
+    // And back again, which is the round trip a grade takes.
+    const back = apply(between(.acescg, .srgb), into_aces);
+    try near(1.0, back[0], 1e-9);
+    try near(1.0, back[1], 1e-9);
+    try near(1.0, back[2], 1e-9);
+
+    // Without adaptation the same white would land off by more than a
+    // thousandth, which is what this proves is being corrected.
+    const unadapted = apply(multiply(fromXyz(.acescg), toXyz(.srgb)), white);
+    try t.expect(@abs(unadapted[0] - unadapted[2]) > 0.01);
+}
+
+test "the academy's log encoding has a toe below its break and a log above it" {
+    // The break point and its encoded value are the Academy's own numbers.
+    try near(acescct_break_encoded, fromLinear(.acescct, acescct_break), 1e-9);
+    try near(acescct_break, toLinear(.acescct, acescct_break_encoded), 1e-9);
+
+    // Mid grey sits where the curve puts it, and a round trip returns.
+    const grey = 0.18;
+    const encoded = fromLinear(.acescct, grey);
+    try near(0.4135884, encoded, 1e-6);
+    try near(grey, toLinear(.acescct, encoded), 1e-9);
+
+    // Below the break the curve is a straight line, so two steps of equal
+    // size in light are equal steps in signal.
+    const low = fromLinear(.acescct, 0.001);
+    const lower = fromLinear(.acescct, 0.002);
+    try near(acescct_toe_slope * 0.001, lower - low, 1e-9);
 }

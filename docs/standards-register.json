@@ -497,6 +497,27 @@
         "No deviation recorded; the arithmetic is exact or it reports overflow."
       ],
       "licensing": "Apache-2.0 upstream; this is a native implementation and carries no dependency."
+    },
+    {
+      "id": "academy.aces",
+      "domain": "color",
+      "specification": "Academy Color Encoding System",
+      "publisher": "Academy of Motion Picture Arts and Sciences",
+      "edition": "ACES 1.3, S-2014-003 (ACEScg) and S-2016-001 (ACEScct)",
+      "url": "https://docs.acescentral.com/specifications/acescct/",
+      "class": "mathematical-reference",
+      "status": "qualified",
+      "scope": "The AP0 and AP1 primaries against the Academy's own white, with the matrices built from the primaries and checked against the published ones; ACEScct, the log encoding for grading, with its toe below the break point; and chromatic adaptation in the Bradford cone response, so a conversion between the Academy's white and a display white moves the colour rather than the white point.",
+      "tests": [
+        "color_transform.test.the academy's own spaces carry their published primaries and white",
+        "color_transform.test.a white is adapted between the display spaces and the academy's",
+        "color_transform.test.the academy's log encoding has a toe below its break and a log above it"
+      ],
+      "deviations": [
+        "The rendering and output transforms are not adopted: this is the encoding and the adaptation, not a look.",
+        "ACEScc is not read; ACEScct is the grading encoding this carries."
+      ],
+      "licensing": "The specifications are published by the Academy for implementation; no code is taken from them."
     }
   ]
 }
