@@ -5,6 +5,11 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- A classified upstream shader is rewritten into the dialect this engine compiles: the frame reads
+  and the progress become the uniforms the join pass already carries, an author's own knob stays a
+  knob, and the transition function becomes a fragment entry point. A refused shader is never
+  rewritten, because a classification that says no is the answer.
+
 - Upstream transition shaders can be read before any of them is imported: the author, the licence,
   the uniforms with their defaults, and whether the body stays inside the subset this engine
   compiles. A file with no licence line is never importable, whatever else it says.

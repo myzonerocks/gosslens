@@ -161,6 +161,76 @@ pub fn read(arena: std.mem.Allocator, name: []const u8, source: []const u8) Erro
     return out;
 }
 
+/// Rewrites one upstream shader into the dialect this engine compiles: the
+/// two frame reads become texture samples, progress and ratio become the
+/// uniforms the join pass already carries, and the transition function becomes
+/// a fragment entry point.
+///
+/// Refused shaders are not rewritten: a classification that says no is the
+/// answer, not a hint.
+pub fn toShaderSource(arena: std.mem.Allocator, held: Read, source: []const u8) Error![]u8 {
+    if (!held.importable()) return error.Malformed;
+
+    var out: std.Io.Writer.Allocating = .init(arena);
+    errdefer out.deinit();
+    const w = &out.writer;
+    w.writeAll(
+        \\$input v_texcoord0
+        \\
+        \\#include <bgfx_shader.sh>
+        \\
+        \\SAMPLER2D(s_texColor, 0);
+        \\SAMPLER2D(s_texBackground, 1);
+        \\
+        \\uniform vec4 u_joinParams;
+        \\uniform vec4 u_joinFromRect;
+        \\uniform vec4 u_joinToRect;
+        \\
+        \\#define progress u_joinParams.y
+        \\#define ratio u_joinParams.z
+        \\#define getFromColor(coord) texture2D(s_texColor, clamp(coord, 0.0, 1.0))
+        \\#define getToColor(coord) texture2D(s_texBackground, clamp(coord, 0.0, 1.0))
+        \\
+    ) catch return error.OutOfMemory;
+
+    // Each declared parameter becomes a uniform of its own, so an author's
+    // knob stays a knob rather than being baked at import.
+    for (held.parameters) |parameter| {
+        const kind = switch (parameter.kind) {
+            .float, .int, .bool_ => "vec4",
+            .vec2, .vec3, .vec4 => "vec4",
+        };
+        w.print("uniform {s} u_{s};\n", .{ kind, parameter.name }) catch return error.OutOfMemory;
+        switch (parameter.kind) {
+            .float, .int, .bool_ => w.print("#define {s} u_{s}.x\n", .{ parameter.name, parameter.name }) catch return error.OutOfMemory,
+            .vec2 => w.print("#define {s} u_{s}.xy\n", .{ parameter.name, parameter.name }) catch return error.OutOfMemory,
+            .vec3 => w.print("#define {s} u_{s}.xyz\n", .{ parameter.name, parameter.name }) catch return error.OutOfMemory,
+            .vec4 => w.print("#define {s} u_{s}\n", .{ parameter.name, parameter.name }) catch return error.OutOfMemory,
+        }
+    }
+
+    // The body, with the author's own entry point turned into a fragment one.
+    const start = std.mem.indexOf(u8, source, "transition(") orelse return error.Malformed;
+    const open = std.mem.indexOfScalarPos(u8, source, start, '{') orelse return error.Malformed;
+    const body = source[open + 1 ..];
+    const close = std.mem.lastIndexOfScalar(u8, body, '}') orelse return error.Malformed;
+
+    w.writeAll("\nvoid main()\n{\n\tvec2 uv = v_texcoord0;\n") catch return error.OutOfMemory;
+    var lines = std.mem.splitScalar(u8, body[0..close], '\n');
+    while (lines.next()) |raw| {
+        const line = std.mem.trim(u8, raw, " \t\r");
+        if (line.len == 0) continue;
+        if (std.mem.startsWith(u8, line, "return ")) {
+            const value = std.mem.trim(u8, line["return ".len..], " \t;");
+            w.print("\tgl_FragColor = {s};\n\treturn;\n", .{value}) catch return error.OutOfMemory;
+            continue;
+        }
+        w.print("\t{s}\n", .{line}) catch return error.OutOfMemory;
+    }
+    w.writeAll("}\n") catch return error.OutOfMemory;
+    return out.toOwnedSlice() catch error.OutOfMemory;
+}
+
 const t = std.testing;
 
 const simple =
@@ -235,4 +305,43 @@ test "a shader outside the subset says which part of it is" {
 
     const bodyless = try read(arena.allocator(), "Empty", "// License: MIT\n");
     try t.expectEqual(Refusal.no_transition_function, bodyless.refusals[0]);
+}
+
+test "a classified shader is rewritten into the dialect this engine compiles" {
+    var arena = std.heap.ArenaAllocator.init(t.allocator);
+    defer arena.deinit();
+    const held = try read(arena.allocator(), "SimpleFade", simple);
+    const rewritten = try toShaderSource(arena.allocator(), held, simple);
+
+    // The frame reads and the progress become what the join pass already
+    // carries, so one set of uniforms serves every imported transition.
+    try t.expect(std.mem.indexOf(u8, rewritten, "#define getFromColor(coord) texture2D(s_texColor") != null);
+    try t.expect(std.mem.indexOf(u8, rewritten, "#define progress u_joinParams.y") != null);
+
+    // An author's own knob stays a knob.
+    try t.expect(std.mem.indexOf(u8, rewritten, "uniform vec4 u_intensity;") != null);
+    try t.expect(std.mem.indexOf(u8, rewritten, "#define intensity u_intensity.x") != null);
+    try t.expect(std.mem.indexOf(u8, rewritten, "#define tint u_tint") != null);
+
+    // The entry point is a fragment one, and the author's return writes the
+    // fragment colour.
+    try t.expect(std.mem.indexOf(u8, rewritten, "void main()") != null);
+    try t.expect(std.mem.indexOf(u8, rewritten, "vec2 uv = v_texcoord0;") != null);
+    try t.expect(std.mem.indexOf(u8, rewritten, "gl_FragColor = mix(a, b, clamp(progress * intensity, 0.0, 1.0));") != null);
+    try t.expect(std.mem.indexOf(u8, rewritten, "transition(") == null);
+}
+
+test "a shader the reader refused is never rewritten" {
+    var arena = std.heap.ArenaAllocator.init(t.allocator);
+    defer arena.deinit();
+    const unattributed = try read(arena.allocator(), "Unattributed",
+        \\vec4 transition(vec2 uv) { return mix(getFromColor(uv), getToColor(uv), progress); }
+    );
+    try t.expectError(error.Malformed, toShaderSource(arena.allocator(), unattributed, "whatever"));
+
+    const looped = try read(arena.allocator(), "Looped",
+        \\// License: MIT
+        \\vec4 transition(vec2 uv) { for (int i = 0; i < 2; i++) { } return getFromColor(uv); }
+    );
+    try t.expectError(error.Malformed, toShaderSource(arena.allocator(), looped, "whatever"));
 }

@@ -129,15 +129,17 @@
       "url": "https://github.com/gl-transitions/gl-transitions",
       "class": "interchange",
       "status": "partial",
-      "scope": "The progress and sampling contract, adopted by the transition registry's own recipes, and a reader for upstream shader files: author, licence, declared uniforms with their defaults, and whether the body stays inside the subset this engine compiles.",
+      "scope": "The progress and sampling contract, adopted by the transition registry's own recipes; a reader for upstream shader files (author, licence, uniforms with defaults, and whether the body stays in the compiled subset); and a rewrite of a classified shader into the dialect this engine compiles.",
       "tests": [
         "gl_transition.test.a shader's author, licence and parameters are read before anything else",
         "gl_transition.test.a shader with no licence is not importable however well it reads",
         "gl_transition.test.a shader outside the subset says which part of it is",
-        "conformance.test.every vector the transition edition carries reads as the edition says"
+        "conformance.test.every vector the transition edition carries reads as the edition says",
+        "gl_transition.test.a classified shader is rewritten into the dialect this engine compiles",
+        "gl_transition.test.a shader the reader refused is never rewritten"
       ],
       "deviations": [
-        "No upstream shader is imported yet: the reader classifies, and compiling a classified shader into a pass is the next step.",
+        "A rewritten shader is not yet compiled into a pass in the build; the rewrite is text a shader compiler takes.",
         "A shader with a sampler, a loop or a call outside the permitted set is refused rather than translated.",
         "A file with no licence line is never importable, whatever else it says."
       ],
