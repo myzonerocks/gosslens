@@ -20138,9 +20138,6 @@ pub export fn goss_material_read_materialx(engine: ?*Engine, document: ?[*]const
     return .ok;
 }
 
-/// Builds the mapped part of a document as a material graph and checks it, so
-/// a caller learns whether the document is one this engine can draw rather
-/// than only how much of it maps. Measuring is not importing.
 /// Any-thread. Whether a package is the one its author signed, which is what a
 /// host asks before anything inside it runs. A malformed key or signature is
 /// refused as an argument; bytes that simply do not verify answer zero.
