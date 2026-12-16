@@ -118,12 +118,31 @@ differ: a wipe sweeping down is not the wipe sweeping across.
   pushes in as the incoming frame settles out of being too close, and `mix` is
   `progress`.
 
+## Importing a shader written to the upstream contract
+
+A file written to the GL Transition contract is read before it is imported,
+and the read decides. A file MUST carry a licence line to be importable. Its
+body MUST stay inside the subset an implementation compiles: the frame reads
+`getFromColor` and `getToColor`, `progress` and `ratio`, the listed built-in
+calls, functions the file itself defines, and loops counted to a literal
+bound. A sampler the implementation binds no texture for, a loop that waits on
+a value, and a call to a function nothing defines are each refused by name
+rather than translated and hoped about.
+
+A library is qualified file by file: every file is read, classified, and
+reported with its author, its licence, its declared parameters, and the first
+reason it cannot be imported where that is the answer. `library/` beside this
+text carries files written to the contract covering the shapes the upstream
+library takes, and the conformance suite qualifies each of them. An importable
+file MUST yield a pass source; a refused file MUST yield none.
+
 ## Conformance
 
 A conforming implementation yields, for every vector in `vectors.json`, the
 values that vector states, within the stated tolerance. Each registered
 transition MUST satisfy the endpoint rule, and MUST differ from every other
-registered transition at some point and instant.
+registered transition at some point and instant. Every file in `library/` MUST
+qualify as this text says, and a refusal MUST name which rule it broke.
 
 ## Errata
 

@@ -135,6 +135,23 @@ pub fn build(b: *std.Build) void {
         oracle.setCwd(b.path("."));
         oracle.addFileArg(document);
         b.step("otio-oracle", "Read a document this engine wrote with the upstream implementation").dependOn(&oracle.step);
+
+        // The transition library, qualified file by file. The library is the
+        // caller's own checkout, so the lane skips loudly when it is absent.
+        const qualify_exe = b.addExecutable(.{
+            .name = "gosslens-transition-qualify",
+            .root_module = b.createModule(.{
+                .root_source_file = b.path("tools/transition_qualify.zig"),
+                .target = target,
+                .optimize = optimize,
+                .imports = &.{.{ .name = "edit", .module = editModule(b, target, optimize, fftModule(b, target, optimize)) }},
+            }),
+        });
+        const qualify = b.addRunArtifact(qualify_exe);
+        qualify.setCwd(b.path("."));
+        qualify.addArg(b.option([]const u8, "transition-library", "Directory of upstream transition shaders to qualify") orelse "lenses/transitions");
+        qualify.addArg("zig-out/transition-qualification.json");
+        b.step("transition-qualify", "Qualify a library of upstream transition shaders file by file").dependOn(&qualify.step);
         ci_step.dependOn(&check.step);
 
         const update = b.addRunArtifact(schema_dump);
@@ -6469,6 +6486,13 @@ fn addShaderBlobs(b: *std.Build, shaderc_exe: *std.Build.Step.Compile, target: s
     import_run.addArg("lenses/transitions/fade.glsl");
     const imported_pass = import_run.addOutputFileArg("fs_transition_fade.sc");
 
+    // A second import, taken from the qualified library, carries an author's
+    // own helper function, so helper emission is compiled rather than assumed.
+    const helper_import = b.addRunArtifact(import_exe);
+    helper_import.setCwd(b.path("."));
+    helper_import.addArg("spec/transition/1.0/library/swirl.glsl");
+    const helper_pass = helper_import.addOutputFileArg("fs_transition_swirl.sc");
+
     const shaders = [_]struct {
         name: []const u8,
         kind: []const u8,
@@ -6477,6 +6501,7 @@ fn addShaderBlobs(b: *std.Build, shaderc_exe: *std.Build.Step.Compile, target: s
         generated: ?std.Build.LazyPath = null,
     }{
         .{ .name = "fs_transition_fade", .kind = "fragment", .source_dir = "lenses/shaders", .varyingdef = "lenses/shaders/varying.def.sc", .generated = imported_pass },
+        .{ .name = "fs_transition_swirl", .kind = "fragment", .source_dir = "lenses/shaders", .varyingdef = "lenses/shaders/varying.def.sc", .generated = helper_pass },
         .{ .name = "vs_preview", .kind = "vertex" },
         .{ .name = "fs_preview_rgba", .kind = "fragment" },
         .{ .name = "fs_preview_nv12", .kind = "fragment" },

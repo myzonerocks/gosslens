@@ -5,6 +5,11 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- A library of upstream transition shaders is qualified file by file: each file's author,
+  licence, parameters and refusal are reported, and a report is written for the library. A
+  shader may now define its own helper functions and count loops to a literal bound, both of
+  which are compiled rather than refused.
+
 - An imported transition draws the join itself, with its author's own knob bound at draw time,
   and a session chooses between the imported pass and the registry's recipe. The imported
   reference fade draws the same halfway frame as the crossfade it is a fade of.

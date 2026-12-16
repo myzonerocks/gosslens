@@ -47,6 +47,29 @@ pub const Read = struct {
     }
 };
 
+/// What a library of upstream shaders amounts to once every file has been
+/// read: how many can be imported, and the reason each of the rest cannot.
+pub const Tally = struct {
+    files: usize = 0,
+    importable: usize = 0,
+    unlicensed: usize = 0,
+    refused: [std.enums.values(Refusal).len]usize = @splat(0),
+
+    pub fn add(self: *Tally, held: Read) void {
+        self.files += 1;
+        if (held.importable()) {
+            self.importable += 1;
+            return;
+        }
+        if (held.license.len == 0) self.unlicensed += 1;
+        for (held.refusals) |reason| self.refused[@intFromEnum(reason)] += 1;
+    }
+
+    pub fn refusedFor(self: Tally, reason: Refusal) usize {
+        return self.refused[@intFromEnum(reason)];
+    }
+};
+
 fn headerValue(source: []const u8, key: []const u8) []const u8 {
     var lines = std.mem.splitScalar(u8, source, '\n');
     while (lines.next()) |raw| {
@@ -80,6 +103,53 @@ const permitted_calls = [_][]const u8{
     "atan",         "length",     "distance", "dot",  "normalize",  "vec2",
     "vec3",         "vec4",       "float",   "int",   "bool",
 };
+
+/// Every for loop in the file counts to a literal bound, so the compilers
+/// this engine ships to can unroll it.
+fn everyLoopBounded(source: []const u8) bool {
+    var at: usize = 0;
+    while (std.mem.indexOfPos(u8, source, at, "for")) |found| {
+        at = found + 3;
+        // "uniform" carries the same three letters and prose says "for" too,
+        // so the word is bounded and must open its header at once.
+        if (found > 0 and (std.ascii.isAlphanumeric(source[found - 1]) or source[found - 1] == '_')) continue;
+        var head = at;
+        while (head < source.len and (source[head] == ' ' or source[head] == '\t')) head += 1;
+        if (head >= source.len or source[head] != '(') continue;
+        const open = head;
+        const close = std.mem.indexOfScalarPos(u8, source, open, ')') orelse return false;
+        const header = source[open + 1 .. close];
+        const comparison = std.mem.indexOfAny(u8, header, "<>") orelse return false;
+        var digits = false;
+        for (header[comparison..]) |ch| {
+            if (std.ascii.isDigit(ch)) digits = true;
+            if (ch == ';') break;
+        }
+        if (!digits) return false;
+        at = close;
+    }
+    return true;
+}
+
+/// The functions the file defines for itself, so a call to one of them is not
+/// mistaken for a call to something this engine cannot compile.
+fn helperNames(arena: std.mem.Allocator, source: []const u8) Error![]const []const u8 {
+    var names: std.ArrayList([]const u8) = .empty;
+    var lines = std.mem.splitScalar(u8, source, '\n');
+    while (lines.next()) |raw| {
+        const line = std.mem.trim(u8, raw, " \t\r");
+        var words = std.mem.tokenizeAny(u8, line, " \t");
+        const type_word = words.next() orelse continue;
+        if (kindOf(type_word) == null) continue;
+        const rest = std.mem.trim(u8, line[type_word.len..], " \t");
+        const open = std.mem.indexOfScalar(u8, rest, '(') orelse continue;
+        const name = std.mem.trim(u8, rest[0..open], " \t");
+        if (name.len == 0 or std.mem.eql(u8, name, "transition")) continue;
+        if (std.mem.indexOfAny(u8, name, " \t=") != null) continue;
+        try names.append(arena, try arena.dupe(u8, name));
+    }
+    return names.toOwnedSlice(arena);
+}
 
 /// Reads one shader. The caller owns nothing: every slice points into the
 /// source or into the arena it passed.
@@ -125,11 +195,15 @@ pub fn read(arena: std.mem.Allocator, name: []const u8, source: []const u8) Erro
     if (std.mem.indexOf(u8, source, "sampler2D") != null) {
         try refusals.append(arena, .unsupported_sampler);
     }
-    if (std.mem.indexOf(u8, source, "for (") != null or std.mem.indexOf(u8, source, "for(") != null or
-        std.mem.indexOf(u8, source, "while (") != null or std.mem.indexOf(u8, source, "while(") != null)
+    // A loop counted to a literal bound compiles everywhere this engine ships.
+    // A loop with no such bound, and any while loop, does not.
+    if (std.mem.indexOf(u8, source, "while (") != null or std.mem.indexOf(u8, source, "while(") != null or
+        !everyLoopBounded(source))
     {
         try refusals.append(arena, .unsupported_loop);
     }
+
+    const helpers = try helperNames(arena, source);
 
     // Every call the body makes must be one this engine compiles.
     var at: usize = 0;
@@ -150,6 +224,11 @@ pub fn read(arena: std.mem.Allocator, name: []const u8, source: []const u8) Erro
         for (parameters.items) |parameter| {
             if (std.mem.eql(u8, call, parameter.name)) known = true;
         }
+        // A function the file defines itself travels with the body.
+        for (helpers) |helper| {
+            if (std.mem.eql(u8, call, helper)) known = true;
+        }
+        if (std.mem.eql(u8, call, "for") or std.mem.eql(u8, call, "while")) known = true;
         if (!known and !std.mem.eql(u8, call, "if") and !std.mem.eql(u8, call, "return")) {
             try refusals.append(arena, .unsupported_function);
             break;
@@ -206,8 +285,18 @@ pub fn toPassSource(arena: std.mem.Allocator, held: Read, source: []const u8) Er
         }
     }
 
-    // The body, with the author's own entry point turned into a fragment one.
+    // Whatever the file defines before its entry point travels with it, minus
+    // the uniform declarations that became this pass's own.
     const start = std.mem.indexOf(u8, source, "transition(") orelse return error.Malformed;
+    var declaration = std.mem.lastIndexOfScalar(u8, source[0..start], '\n') orelse 0;
+    if (declaration > 0) declaration += 1;
+    var before = std.mem.splitScalar(u8, source[0..declaration], '\n');
+    while (before.next()) |raw| {
+        const line = std.mem.trim(u8, raw, " \t\r");
+        if (line.len == 0 or std.mem.startsWith(u8, line, "uniform ") or std.mem.startsWith(u8, line, "//")) continue;
+        w.print("{s}\n", .{line}) catch return error.OutOfMemory;
+    }
+
     const open = std.mem.indexOfScalarPos(u8, source, start, '{') orelse return error.Malformed;
     const body = source[open + 1 ..];
     const close = std.mem.lastIndexOfScalar(u8, body, '}') orelse return error.Malformed;
@@ -286,12 +375,24 @@ test "a shader outside the subset says which part of it is" {
     }
     try t.expect(found_sampler);
 
-    const looped = try read(arena.allocator(), "Looped",
+    // A loop counted to a literal bound is compiled; one that waits on a
+    // value is not, and says so.
+    const counted = try read(arena.allocator(), "Counted",
         \\// License: MIT
         \\vec4 transition(vec2 uv) {
         \\  vec4 sum = vec4(0.0);
-        \\  for (int i = 0; i < 4; i++) { sum += getFromColor(uv); }
+        \\  for (int i = 0; i < 4; i++) { sum = sum + getFromColor(uv); }
         \\  return sum;
+        \\}
+    );
+    try t.expect(counted.importable());
+
+    const looped = try read(arena.allocator(), "Looped",
+        \\// License: MIT
+        \\vec4 transition(vec2 uv) {
+        \\  float d = 0.0;
+        \\  while (d < progress) { d = d + 0.1; }
+        \\  return mix(getFromColor(uv), getToColor(uv), d);
         \\}
     );
     var found_loop = false;
@@ -338,7 +439,24 @@ test "a shader the reader refused has no pass source" {
 
     const looped = try read(arena.allocator(), "Looped",
         \\// License: MIT
-        \\vec4 transition(vec2 uv) { for (int i = 0; i < 2; i++) { } return getFromColor(uv); }
+        \\vec4 transition(vec2 uv) { while (progress > 0.0) { } return getFromColor(uv); }
     );
     try t.expectError(error.Malformed, toPassSource(arena.allocator(), looped, "whatever"));
+}
+
+test "a library is qualified file by file, and the refusals are kept apart" {
+    var arena: std.heap.ArenaAllocator = .init(t.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+
+    var tally: Tally = .{};
+    tally.add(try read(a, "fade", "// Author: upstream\n// License: MIT\nvec4 transition(vec2 uv) { return mix(getFromColor(uv), getToColor(uv), progress); }\n"));
+    tally.add(try read(a, "nolicence", "// Author: upstream\nvec4 transition(vec2 uv) { return getFromColor(uv); }\n"));
+    tally.add(try read(a, "nofunction", "// License: MIT\nvec4 other(vec2 uv) { return getFromColor(uv); }\n"));
+
+    try t.expectEqual(@as(usize, 3), tally.files);
+    try t.expectEqual(@as(usize, 1), tally.importable);
+    try t.expectEqual(@as(usize, 1), tally.unlicensed);
+    try t.expectEqual(@as(usize, 1), tally.refusedFor(.no_transition_function));
+    try t.expectEqual(@as(usize, 0), tally.refusedFor(.unsupported_loop));
 }

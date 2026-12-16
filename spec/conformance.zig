@@ -27,6 +27,20 @@ const otio_fixtures = [_]struct { name: []const u8, source: []const u8 }{
     .{ .name = "effects-and-markers", .source = @embedFile("otio/0.18.1/fixtures/effects-and-markers.otio") },
 };
 const transition_vectors = @embedFile("transition/1.0/vectors.json");
+
+/// A library written to the upstream transition contract, covering the shapes
+/// that library really takes, so qualification is measured over a library
+/// rather than claimed from one file.
+const transition_library = [_]struct { name: []const u8, source: []const u8, importable: bool, refusal: ?edit.gl_transition.Refusal }{
+    .{ .name = "directional-wipe", .source = @embedFile("transition/1.0/library/directional-wipe.glsl"), .importable = true, .refusal = null },
+    .{ .name = "dissolve", .source = @embedFile("transition/1.0/library/dissolve.glsl"), .importable = true, .refusal = null },
+    .{ .name = "unlicensed-slide", .source = @embedFile("transition/1.0/library/unlicensed-slide.glsl"), .importable = false, .refusal = null },
+    .{ .name = "pixelize", .source = @embedFile("transition/1.0/library/pixelize.glsl"), .importable = true, .refusal = null },
+    .{ .name = "swirl", .source = @embedFile("transition/1.0/library/swirl.glsl"), .importable = true, .refusal = null },
+    .{ .name = "ripple", .source = @embedFile("transition/1.0/library/ripple.glsl"), .importable = false, .refusal = .unsupported_loop },
+    .{ .name = "luma-wipe", .source = @embedFile("transition/1.0/library/luma-wipe.glsl"), .importable = false, .refusal = .unsupported_sampler },
+    .{ .name = "noise-fade", .source = @embedFile("transition/1.0/library/noise-fade.glsl"), .importable = false, .refusal = .unsupported_function },
+};
 const glf_nodes = @embedFile("glf/1.0/nodes.json");
 
 test "every vector the published edition carries reads as the edition says" {
@@ -389,4 +403,40 @@ test "the node catalogue and the engine's own registry name the same types" {
     // And a type outside the catalogue resolves to nothing, which is what lets
     // activation report it rather than draw something arbitrary.
     try t.expect(lens_runtime.parseNodeType("sorcery.pass") == null);
+}
+
+test "the transition library is qualified file by file, and every refusal names itself" {
+    var tally: edit.gl_transition.Tally = .{};
+    for (transition_library) |file| {
+        var arena = std.heap.ArenaAllocator.init(t.allocator);
+        defer arena.deinit();
+        const held = try edit.gl_transition.read(arena.allocator(), file.name, file.source);
+        tally.add(held);
+
+        if (held.importable() != file.importable) {
+            std.debug.print("'{s}' qualified as {} where the edition says {}\n", .{ file.name, held.importable(), file.importable });
+            return error.QualificationDisagrees;
+        }
+        if (file.refusal) |expected| {
+            if (held.refusals.len == 0 or held.refusals[0] != expected) {
+                std.debug.print("'{s}' refused for {s}, not {s}\n", .{
+                    file.name,
+                    if (held.refusals.len > 0) @tagName(held.refusals[0]) else "nothing",
+                    @tagName(expected),
+                });
+                return error.RefusalDisagrees;
+            }
+        }
+        // Every importable file in the library turns into a pass, and every
+        // refused one has no pass at all.
+        if (held.importable()) {
+            const pass = try edit.gl_transition.toPassSource(arena.allocator(), held, file.source);
+            try t.expect(std.mem.indexOf(u8, pass, "gl_FragColor") != null);
+        } else {
+            try t.expectError(error.Malformed, edit.gl_transition.toPassSource(arena.allocator(), held, file.source));
+        }
+    }
+    try t.expectEqual(transition_library.len, tally.files);
+    try t.expectEqual(@as(usize, 1), tally.unlicensed);
+    try t.expect(tally.importable > 0 and tally.importable < tally.files);
 }
