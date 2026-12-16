@@ -824,6 +824,23 @@ public final class GossAutoCut: @unchecked Sendable {
         return status == GOSS_OK ? out : nil
     }
 
+    /// Adds a transition by name and recipe. A name already registered is
+    /// refused rather than shadowed.
+    public static func registerTransition(name: String, otioType: String = "Custom", overlaps: Bool = true, behaviour: UInt32, angle: Float = 0, reach: Float = 0.3, color: [Float] = [1, 1, 1]) -> UInt32? {
+        var id: UInt32 = 0
+        var nameBytes = Array(name.utf8)
+        var typeBytes = Array(otioType.utf8)
+        var colorBytes = color
+        let status = nameBytes.withUnsafeMutableBufferPointer { n in
+            typeBytes.withUnsafeMutableBufferPointer { ty in
+                colorBytes.withUnsafeMutableBufferPointer { c in
+                    goss_edit_transition_register(n.baseAddress, n.count, ty.baseAddress, ty.count, overlaps ? 1 : 0, behaviour, angle, reach, c.baseAddress, &id)
+                }
+            }
+        }
+        return status == GOSS_OK ? id : nil
+    }
+
     /// What a transition draws at one point and one instant: where each frame
     /// is read, how much of the incoming frame shows, and how much white is
     /// thrown over the result.

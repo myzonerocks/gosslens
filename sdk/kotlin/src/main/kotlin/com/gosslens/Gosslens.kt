@@ -1443,6 +1443,18 @@ object Gosslens {
         out: ByteBuffer,
     ): Int
 
+    internal external fun nativeEditTransitionRegister(
+        name: ByteBuffer,
+        nameLen: Int,
+        otioType: ByteBuffer,
+        otioTypeLen: Int,
+        overlaps: Int,
+        behaviour: Int,
+        angle: Float,
+        reach: Float,
+        color: ByteBuffer,
+    ): Int
+
     internal external fun nativeEditTransitionSample(
         id: Int,
         u: Float,
@@ -8904,6 +8916,32 @@ class GossAutoCut internal constructor(
         val out = FloatArray(4)
         o.asFloatBuffer().get(out)
         return out
+    }
+
+    /** Adds a transition by name and recipe. A name already registered is
+     * refused rather than shadowed. */
+    fun registerTransition(
+        name: String,
+        otioType: String = "Custom",
+        overlaps: Boolean = true,
+        behaviour: Int = 1,
+        angle: Float = 0f,
+        reach: Float = 0.3f,
+        color: FloatArray = floatArrayOf(1f, 1f, 1f),
+    ): Int? {
+        val nameBytes = name.toByteArray(Charsets.UTF_8)
+        val typeBytes = otioType.toByteArray(Charsets.UTF_8)
+        val nameBuffer = ByteBuffer.allocateDirect(maxOf(nameBytes.size, 1)).order(ByteOrder.nativeOrder())
+        val typeBuffer = ByteBuffer.allocateDirect(maxOf(typeBytes.size, 1)).order(ByteOrder.nativeOrder())
+        val colorBuffer = ByteBuffer.allocateDirect(12).order(ByteOrder.nativeOrder())
+        nameBuffer.put(nameBytes).rewind()
+        typeBuffer.put(typeBytes).rewind()
+        colorBuffer.asFloatBuffer().put(color.copyOf(3))
+        val id = Gosslens.nativeEditTransitionRegister(
+            nameBuffer, nameBytes.size, typeBuffer, typeBytes.size,
+            if (overlaps) 1 else 0, behaviour, angle, reach, colorBuffer,
+        )
+        return if (id < 0) null else id
     }
 
     /** What the transition draws at one point and one instant, or null when

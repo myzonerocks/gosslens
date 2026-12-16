@@ -1030,16 +1030,6 @@ enum {
     GOSS_EDIT_ORDER_BUILD = 1
 };
 
-/* How one cut gives way to the next. */
-typedef enum goss_transition {
-    GOSS_TRANSITION_CUT = 0,
-    GOSS_TRANSITION_CROSSFADE = 1,
-    GOSS_TRANSITION_WIPE = 2,
-    GOSS_TRANSITION_SLIDE = 3,
-    GOSS_TRANSITION_FLASH = 4,
-    GOSS_TRANSITION_ZOOM = 5
-} goss_transition;
-
 /* How a still moves while it is on screen. */
 typedef enum goss_photo_motion {
     GOSS_PHOTO_MOTION_NONE = 0,
@@ -1565,6 +1555,24 @@ goss_status goss_edit_transition_by_name(const uint8_t *name, size_t name_len, u
  * frame at 29.97 lands where it belongs. A seek answers the same whatever order
  * the times are asked in. */
 goss_status goss_engine_autocut_frame_at(goss_engine *engine, uint32_t autocut, int64_t time_value, int64_t time_rate, goss_autocut_frame *out_frame);
+
+/* GOSS_TRANSITION_* : how a registered transition draws. A cut swaps, a mix
+ * blends, a wipe sweeps a hard edge, a slide moves both frames, a zoom scales
+ * both about the centre, a flash throws a colour over the swap. */
+enum {
+    GOSS_TRANSITION_DRAWS_CUT = 0,
+    GOSS_TRANSITION_DRAWS_MIX = 1,
+    GOSS_TRANSITION_DRAWS_WIPE = 2,
+    GOSS_TRANSITION_DRAWS_SLIDE = 3,
+    GOSS_TRANSITION_DRAWS_ZOOM = 4,
+    GOSS_TRANSITION_DRAWS_FLASH = 5
+};
+
+/* Any-thread. Adds a transition by name and recipe, so a host or a package
+ * brings one without this header or any SDK changing. angle is turns of a full
+ * circle, reach is how far a zoom pushes, color_rgb is what a flash throws and
+ * may be NULL for white. A name already registered is refused. */
+goss_status goss_edit_transition_register(const uint8_t *name, size_t name_len, const uint8_t *otio_type, size_t otio_type_len, uint32_t overlaps, uint32_t behaviour, float angle, float reach, const float *color_rgb, uint32_t *out_id);
 
 /* Any-thread. What a transition draws at one point and one instant, so a host
  * drawing its own frames joins two shots the way the engine would. */

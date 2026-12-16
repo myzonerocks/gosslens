@@ -2219,6 +2219,32 @@ export class GossAutoCut {
     return out;
   }
 
+  /// Adds a transition by name and recipe. A name already registered is
+  /// refused rather than shadowed.
+  registerTransition(name: string, otioType = "Custom", overlaps = true, behaviour = 1, angle = 0, reach = 0.3, color: number[] = [1, 1, 1]): number | null {
+    const nameBytes = new TextEncoder().encode(name);
+    const typeBytes = new TextEncoder().encode(otioType);
+    const namePtr = this.alloc(nameBytes.length || 4);
+    const typePtr = this.alloc(typeBytes.length || 4);
+    const colorPtr = this.alloc(12);
+    const outPtr = this.alloc(4);
+    this.mod.HEAPU8.set(nameBytes, namePtr);
+    this.mod.HEAPU8.set(typeBytes, typePtr);
+    new Float32Array(this.mod.HEAPU8.buffer, colorPtr, 3).set(color.slice(0, 3));
+    const status = this.mod.ccall(
+      "goss_edit_transition_register",
+      "number",
+      ["number", "number", "number", "number", "number", "number", "number", "number", "number", "number"],
+      [namePtr, nameBytes.length, typePtr, typeBytes.length, overlaps ? 1 : 0, behaviour, angle, reach, colorPtr, outPtr],
+    );
+    const id = status === 0 ? new DataView(this.mod.HEAPU8.buffer, outPtr, 4).getUint32(0, true) : -1;
+    this.free(namePtr, nameBytes.length || 4);
+    this.free(typePtr, typeBytes.length || 4);
+    this.free(colorPtr, 12);
+    this.free(outPtr, 4);
+    return id < 0 ? null : id;
+  }
+
   /// What the transition draws at one point and one instant: where each frame
   /// is read, how much of the incoming frame shows, and how much white is
   /// thrown over the result. Null when this build draws no such transition.

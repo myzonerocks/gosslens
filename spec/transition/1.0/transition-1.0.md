@@ -34,6 +34,27 @@ interchange document.
 
 A document that names a transition the registry does not carry MUST be refused.
 
+## How a transition is described
+
+A transition is a name and a recipe. The recipe names the behaviour the
+transition draws and the parameters that behaviour reads: the angle a wipe or a
+slide sweeps along, as turns of a full circle; the reach a zoom pushes, as a
+fraction of the frame; the colour a flash throws.
+
+| Behaviour | What it draws |
+|---|---|
+| `cut` | The frame either has changed or has not; no point is ever a blend. |
+| `mix` | Both frames in place, blended by progress. |
+| `wipe` | A hard edge sweeping along the angle; a point belongs wholly to one frame. |
+| `slide` | Both frames moving along the angle, the incoming one pushing the outgoing one off. |
+| `zoom` | Both frames scaling about the centre by the reach. |
+| `flash` | The colour thrown over the swap, peaking halfway. |
+
+An implementation MUST allow a transition to be registered by name and recipe
+at run time, and a registration MUST NOT require a change to its binary
+interface or to any of its bindings. A name already registered MUST be refused
+rather than shadowed.
+
 ## Registered transitions
 
 | Name | Overlaps | OTIO type |
@@ -78,7 +99,8 @@ The frame that is not shown at an endpoint MAY be sampled anywhere, since
 
 Each registered transition MUST be distinguishable from every other by its
 evaluation. A transition drawn as an opacity ramp regardless of its name does
-not conform.
+not conform. Two transitions MAY share a behaviour when their parameters
+differ: a wipe sweeping down is not the wipe sweeping across.
 
 - `cut`: neither frame moves and no pixel is ever a blend of both. `mix` is `0`
   or `1`.

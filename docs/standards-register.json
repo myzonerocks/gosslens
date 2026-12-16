@@ -80,14 +80,16 @@
       "url": "spec/transition/1.0/transition-1.0.md",
       "class": "normative-profile",
       "status": "qualified",
-      "scope": "Transition identity by name, the endpoint rule that progress 0 resolves the outgoing frame and 1 the incoming, and the per-pixel sampling contract that distinguishes each registered transition from every other.",
+      "scope": "Transition identity by name, the endpoint rule that progress 0 resolves the outgoing frame and 1 the incoming, the per-pixel sampling contract, and registration by name and recipe at run time with no change to the binary interface.",
       "tests": [
         "conformance.test.every vector the transition edition carries reads as the edition says",
         "conformance.test.no two registered transitions draw the same join",
-        "conformance.test.every registered transition resolves its endpoints"
+        "conformance.test.every registered transition resolves its endpoints",
+        "transition.test.a transition a host adds draws by its own recipe"
       ],
       "deviations": [
-        "The sampling contract is adopted from GL Transitions; no upstream shader is imported, so no upstream file's licence is relied on."
+        "The sampling contract is adopted from GL Transitions; no upstream shader is imported, so no upstream file's licence is relied on.",
+        "A recipe covers the six behaviours this edition defines; a shader-defined transition is not yet expressible as a recipe."
       ],
       "licensing": "Published in this repository under Apache-2.0, with implementation and contribution unencumbered."
     },

@@ -5,6 +5,11 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- A transition is a name and a recipe, and a host can add one at run time through
+  `goss_edit_transition_register` with no change to the header or any SDK. A wipe sweeping down and
+  the wipe sweeping across are the same behaviour with different parameters, which is what lets the
+  registry grow. The retired closed transition enum is gone from the header.
+
 - The lens edition carries a node catalogue, and the engine's own registry is checked against it in
   the build: a type in one and not the other fails rather than surprising somebody later.
 

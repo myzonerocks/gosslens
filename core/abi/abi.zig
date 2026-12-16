@@ -843,6 +843,7 @@ pub const abi_functions = [_][]const u8{
     "uint32_t goss_edit_transition_count(void)",
     "goss_status goss_edit_transition_name(uint32_t id, uint8_t *out, size_t capacity, size_t *out_len)",
     "goss_status goss_edit_transition_by_name(const uint8_t *name, size_t name_len, uint32_t *out_id)",
+    "goss_status goss_edit_transition_register(const uint8_t *name, size_t name_len, const uint8_t *otio_type, size_t otio_type_len, uint32_t overlaps, uint32_t behaviour, float angle, float reach, const float *color_rgb, uint32_t *out_id)",
     "goss_status goss_engine_autocut_frame_at(goss_engine *engine, uint32_t autocut, int64_t time_value, int64_t time_rate, goss_autocut_frame *out_frame)",
     "goss_status goss_edit_transition_sample(uint32_t id, float u, float v, float progress, goss_transition_sample *out_sample)",
     "goss_status goss_composite_blend(uint32_t mode, const float *backdrop_rgba, const float *source_rgba, float *out_rgba)",
@@ -19285,6 +19286,36 @@ pub export fn goss_composite_blend(mode: u32, backdrop_rgba: ?[*]const f32, sour
     if (mode > @intFromEnum(comp.blend.Mode.exclusion)) return .invalid_argument;
     const held = comp.blend.over(backdrop[0..4].*, source[0..4].*, @enumFromInt(@as(u8, @intCast(mode))));
     @memcpy(out[0..4], &held);
+    return .ok;
+}
+
+/// Any-thread. Adds a transition by name and recipe, so a host or a package
+/// brings one without this header or any SDK changing. A name already in the
+/// registry is refused rather than shadowed.
+pub export fn goss_edit_transition_register(name: ?[*]const u8, name_len: usize, otio_type: ?[*]const u8, otio_type_len: usize, overlaps: u32, behaviour: u32, angle: f32, reach: f32, color_rgb: ?[*]const f32, out_id: ?*u32) Status {
+    const text = name orelse return .invalid_argument;
+    const out = out_id orelse return .invalid_argument;
+    if (behaviour > @intFromEnum(edit.transition.Behaviour.flash)) return .invalid_argument;
+    if (!std.math.isFinite(angle) or !std.math.isFinite(reach)) return .invalid_argument;
+
+    var recipe: edit.transition.Recipe = .{
+        .behaviour = @enumFromInt(@as(u8, @intCast(behaviour))),
+        .angle = angle,
+        .reach = reach,
+    };
+    if (color_rgb) |rgb| {
+        for (0..3) |i| {
+            if (!std.math.isFinite(rgb[i])) return .invalid_argument;
+            recipe.color[i] = std.math.clamp(rgb[i], 0, 1);
+        }
+    }
+    const held_type = if (otio_type) |p| p[0..otio_type_len] else "";
+    const id = edit.transition.register(text[0..name_len], held_type, overlaps != 0, recipe) catch |err| switch (err) {
+        error.NameTaken => return .invalid_argument,
+        error.NameTooLong => return .invalid_argument,
+        error.Full => return .pool_exhausted,
+    };
+    out.* = id;
     return .ok;
 }
 
