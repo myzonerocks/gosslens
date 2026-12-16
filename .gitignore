@@ -5,6 +5,7 @@
 # file says. The source gate keeps this list in step with the tree.
 !adapters/**
 !core/**
+!examples/**
 !harness/**
 !include/**
 !lenses/**

@@ -671,6 +671,67 @@ fn provePackageSignature(gpa: std.mem.Allocator) !bool {
     return true;
 }
 
+/// A third party's own experience, authored outside this engine and packaged
+/// by the published tool: it activates and draws its own look, with nothing in
+/// the engine changed for it.
+fn proveThirdPartyExperience(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const package = "zig-out/packages/aurora-nights";
+    const session = try abi.createSession(engine, .{ .frame_budget_us = 0, .reserved = 0 });
+    defer abi.destroySession(session);
+    defer settle(engine);
+    if (abi.goss_session_activate_lens_from_directory(session, package, package.len) != .ok) {
+        std.debug.print("conformance: FAIL the third party's package would not activate; pack it with the cli first\n", .{});
+        return false;
+    }
+
+    const side: u32 = 64;
+    const frame = try gpa.alloc(u8, @as(usize, side) * side * 4);
+    defer gpa.free(frame);
+    for (0..@as(usize, side) * side) |pixel| {
+        @memcpy(frame[pixel * 4 ..][0..4], &[_]u8{ 128, 128, 128, 255 });
+    }
+    const desc: abi.FrameDesc = .{ .width = side, .height = side, .pixel_format = 4, .color_standard = 0, .color_range = 1, .flags = 0, .timestamp_us = 33_333 };
+    for (0..20) |i| {
+        var step = desc;
+        step.timestamp_us = @intCast((i + 1) * 33_333);
+        if (abi.goss_session_submit_frame_rgba_copy(session, &step, frame.ptr, side * 4) != .ok) return error.SubmitFailed;
+        _ = abi.goss_engine_render_frame(engine, session);
+        c.glfwPollEvents();
+    }
+
+    const shot = try gpa.alloc(u8, @as(usize, 400) * 300 * 4);
+    defer gpa.free(shot);
+    var shot_width: u32 = 0;
+    var shot_height: u32 = 0;
+    if (abi.goss_engine_capture_frame(engine, session, shot.ptr, shot.len, &shot_width, &shot_height) != .ok) {
+        std.debug.print("conformance: FAIL the third party's package drew nothing to capture\n", .{});
+        return false;
+    }
+
+    // Their own look: a cool grade, so the blue leaves the grey behind and the
+    // red falls. The engine's own families all warm it.
+    var warm: f64 = 0;
+    var cool: f64 = 0;
+    var counted: f64 = 0;
+    var at: usize = 0;
+    while (at + 4 <= shot.len) : (at += 4) {
+        if (shot[at + 3] == 0) continue;
+        warm += @floatFromInt(shot[at]);
+        cool += @floatFromInt(shot[at + 2]);
+        counted += 1;
+    }
+    if (counted == 0) return false;
+    const mean_warm = warm / counted;
+    const mean_cool = cool / counted;
+    if (!(mean_cool > mean_warm + 4)) {
+        std.debug.print("conformance: FAIL the third party's experience reads {d:.1} warm against {d:.1} cool, which is not their look\n", .{ mean_warm, mean_cool });
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF a third party's own experience, authored outside this engine and packaged by the published tool, activates and draws their look: {d:.1} cool against {d:.1} warm from a flat grey\n", .{ mean_cool, mean_warm });
+    return true;
+}
+
 /// The five benchmark families draw five different looks from the same frame.
 /// A catalogue of families that grade alike is one family with five names.
 fn proveBenchmarkFamilies(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
@@ -29318,6 +29379,7 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try provePackageSignature(gpa)) conformance_failures += 1;
             if (!try proveAlphaTemplates(gpa, engine)) conformance_failures += 1;
             if (!try proveBenchmarkFamilies(gpa, engine)) conformance_failures += 1;
+            if (!try proveThirdPartyExperience(gpa, engine)) conformance_failures += 1;
             if (!try proveAutoCutBuildsAReel(gpa, engine)) conformance_failures += 1;
             if (!try proveAutoCutHearsAClip(gpa, engine)) conformance_failures += 1;
         } else if (std.mem.eql(u8, only, "safety")) {
@@ -29680,6 +29742,7 @@ pub fn main(init_args: std.process.Init) !u8 {
     if (!try provePackageSignature(gpa)) conformance_failures += 1;
     if (!try proveAlphaTemplates(gpa, engine)) conformance_failures += 1;
     if (!try proveBenchmarkFamilies(gpa, engine)) conformance_failures += 1;
+    if (!try proveThirdPartyExperience(gpa, engine)) conformance_failures += 1;
     if (!try proveAutoCutBuildsAReel(gpa, engine)) conformance_failures += 1;
     if (!try proveAutoCutHearsAClip(gpa, engine)) conformance_failures += 1;
     if (!try proveAgeAssurance(gpa, engine)) conformance_failures += 1;

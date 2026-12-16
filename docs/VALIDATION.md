@@ -240,6 +240,17 @@ match, and on frames spaced unevenly. A device that cannot start its binder
 threads cannot reach the platform codecs at all, and the probe says so rather
 than reporting a measurement it did not take.
 
+## A package an independent consumer can read
+
+`zig build package-interop` opens a packed package with the standard library's
+own zip reader and JSON parser and nothing of this project's: the entries, the
+manifest's required members and every template's edition line. A package only
+this engine can open is not interoperable, however well it is specified.
+
+The conformance suite goes further and activates a package authored outside
+this engine, in `examples/third-party`, drawing its own look from a flat frame.
+Nothing in the engine was changed for it.
+
 ## The benchmark slice on a device
 
 `zig build android-slice` builds a probe that runs the benchmark slice through

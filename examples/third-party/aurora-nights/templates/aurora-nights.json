@@ -1,0 +1,41 @@
+{
+  "get": "1.0",
+  "id": "studio.northlight.aurora-nights",
+  "version": "1.0.0",
+  "display_name": "Aurora Nights",
+  "cadence": [
+    4,
+    2,
+    2,
+    8
+  ],
+  "transitions": [
+    {
+      "kind": "crossfade",
+      "beats": 1.0
+    },
+    {
+      "kind": "slide",
+      "beats": 0.5
+    }
+  ],
+  "palette": [
+    "crossfade",
+    "slide"
+  ],
+  "order": "build",
+  "clips": {
+    "min": 4,
+    "max": 26
+  },
+  "photo_motion": "pan_left",
+  "motion_amount": 0.13,
+  "speed": 0.92,
+  "start": "section",
+  "music": {
+    "tempo_min": 58,
+    "tempo_max": 98,
+    "energy_min": 0.1,
+    "energy_max": 0.5
+  }
+}

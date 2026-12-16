@@ -5,6 +5,13 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- A third party's own experience ships as an example: a lens and a template authored outside the
+  engine, packed and signed by the published tool, and drawn by the engine as their look rather
+  than its own.
+
+- A packed package is read by an independent consumer's own tools, the standard library's zip
+  reader and JSON parser, so interoperability is measured rather than asserted.
+
 - The five benchmark families are packages of their own: a clean montage, paper reveals, a
   cinematic warmth, a glitch and a seasonal layered look, each with its own lens and template, and
   each drawing a look no other family draws from the same frame.

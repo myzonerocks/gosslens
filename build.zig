@@ -632,6 +632,13 @@ pub fn build(b: *std.Build) void {
     paper_verify.step.dependOn(&paper_sign.step);
     b.step("paper-package", "Pack, sign and verify the benchmark package").dependOn(&paper_verify.step);
 
+    // The same package read by an independent consumer: the standard library's
+    // own zip reader and JSON parser, nothing of this project's.
+    const interop = b.addSystemCommand(&.{ "python3", "tools/package_interop.py", "zig-out/packages/paper-memories.glens" });
+    interop.setCwd(b.path("."));
+    interop.step.dependOn(&paper_verify.step);
+    b.step("package-interop", "Read a package with an independent consumer's own tools").dependOn(&interop.step);
+
     const cli_proof_step = b.step("cli-proof", "Drive the gosslens cli end to end on a scratch bundle");
     cli_proof_step.dependOn(&cli_selftest.step);
     ci_step.dependOn(&cli_selftest.step);
