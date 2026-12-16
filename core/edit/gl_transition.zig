@@ -161,11 +161,11 @@ pub fn read(arena: std.mem.Allocator, name: []const u8, source: []const u8) Erro
     return out;
 }
 
-/// Rewrites one upstream shader into this engine's dialect: the frame reads
-/// become texture samples, progress and ratio become the join pass's own
-/// uniforms, and the transition function becomes a fragment entry point. A
-/// refused shader is not rewritten.
-pub fn toShaderSource(arena: std.mem.Allocator, held: Read, source: []const u8) Error![]u8 {
+/// The pass source for one upstream shader: the frame reads become texture
+/// samples, progress and ratio become the join pass's own uniforms, and the
+/// transition function becomes a fragment entry point. A refused shader has no
+/// pass source.
+pub fn toPassSource(arena: std.mem.Allocator, held: Read, source: []const u8) Error![]u8 {
     if (!held.importable()) return error.Malformed;
 
     var out: std.Io.Writer.Allocating = .init(arena);
@@ -304,41 +304,41 @@ test "a shader outside the subset says which part of it is" {
     try t.expectEqual(Refusal.no_transition_function, bodyless.refusals[0]);
 }
 
-test "a classified shader is rewritten into the dialect this engine compiles" {
+test "a classified shader becomes a pass this engine compiles" {
     var arena = std.heap.ArenaAllocator.init(t.allocator);
     defer arena.deinit();
     const held = try read(arena.allocator(), "SimpleFade", simple);
-    const rewritten = try toShaderSource(arena.allocator(), held, simple);
+    const pass = try toPassSource(arena.allocator(), held, simple);
 
     // The frame reads and the progress become what the join pass already
     // carries, so one set of uniforms serves every imported transition.
-    try t.expect(std.mem.indexOf(u8, rewritten, "#define getFromColor(coord) texture2D(s_texColor") != null);
-    try t.expect(std.mem.indexOf(u8, rewritten, "#define progress u_joinParams.y") != null);
+    try t.expect(std.mem.indexOf(u8, pass, "#define getFromColor(coord) texture2D(s_texColor") != null);
+    try t.expect(std.mem.indexOf(u8, pass, "#define progress u_joinParams.y") != null);
 
     // An author's own knob stays a knob.
-    try t.expect(std.mem.indexOf(u8, rewritten, "uniform vec4 u_intensity;") != null);
-    try t.expect(std.mem.indexOf(u8, rewritten, "#define intensity u_intensity.x") != null);
-    try t.expect(std.mem.indexOf(u8, rewritten, "#define tint u_tint") != null);
+    try t.expect(std.mem.indexOf(u8, pass, "uniform vec4 u_intensity;") != null);
+    try t.expect(std.mem.indexOf(u8, pass, "#define intensity u_intensity.x") != null);
+    try t.expect(std.mem.indexOf(u8, pass, "#define tint u_tint") != null);
 
     // The entry point is a fragment one, and the author's return writes the
     // fragment colour.
-    try t.expect(std.mem.indexOf(u8, rewritten, "void main()") != null);
-    try t.expect(std.mem.indexOf(u8, rewritten, "vec2 uv = v_texcoord0;") != null);
-    try t.expect(std.mem.indexOf(u8, rewritten, "gl_FragColor = mix(a, b, clamp(progress * intensity, 0.0, 1.0));") != null);
-    try t.expect(std.mem.indexOf(u8, rewritten, "transition(") == null);
+    try t.expect(std.mem.indexOf(u8, pass, "void main()") != null);
+    try t.expect(std.mem.indexOf(u8, pass, "vec2 uv = v_texcoord0;") != null);
+    try t.expect(std.mem.indexOf(u8, pass, "gl_FragColor = mix(a, b, clamp(progress * intensity, 0.0, 1.0));") != null);
+    try t.expect(std.mem.indexOf(u8, pass, "transition(") == null);
 }
 
-test "a shader the reader refused is never rewritten" {
+test "a shader the reader refused has no pass source" {
     var arena = std.heap.ArenaAllocator.init(t.allocator);
     defer arena.deinit();
     const unattributed = try read(arena.allocator(), "Unattributed",
         \\vec4 transition(vec2 uv) { return mix(getFromColor(uv), getToColor(uv), progress); }
     );
-    try t.expectError(error.Malformed, toShaderSource(arena.allocator(), unattributed, "whatever"));
+    try t.expectError(error.Malformed, toPassSource(arena.allocator(), unattributed, "whatever"));
 
     const looped = try read(arena.allocator(), "Looped",
         \\// License: MIT
         \\vec4 transition(vec2 uv) { for (int i = 0; i < 2; i++) { } return getFromColor(uv); }
     );
-    try t.expectError(error.Malformed, toShaderSource(arena.allocator(), looped, "whatever"));
+    try t.expectError(error.Malformed, toPassSource(arena.allocator(), looped, "whatever"));
 }

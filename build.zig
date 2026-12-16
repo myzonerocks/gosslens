@@ -6451,12 +6451,32 @@ fn addWasmEmscriptenCoreSmokeStep(b: *std.Build, step: *std.Build.Step, shaderc_
 fn addShaderBlobs(b: *std.Build, shaderc_exe: *std.Build.Step.Compile, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) *std.Build.Module {
     const wf = b.addWriteFiles();
     var source: std.ArrayList(u8) = .empty;
+
+    // The reference import: an upstream-contract shader taken through the same
+    // importer a package's own import uses, then compiled for every backend
+    // like any other shader here.
+    const import_exe = b.addExecutable(.{
+        .name = "gosslens-transition-import",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("tools/transition_import.zig"),
+            .target = b.graph.host,
+            .optimize = .Debug,
+            .imports = &.{.{ .name = "edit", .module = editModule(b, b.graph.host, .Debug, fftModule(b, b.graph.host, .Debug)) }},
+        }),
+    });
+    const import_run = b.addRunArtifact(import_exe);
+    import_run.setCwd(b.path("."));
+    import_run.addArg("lenses/transitions/fade.glsl");
+    const imported_pass = import_run.addOutputFileArg("fs_transition_fade.sc");
+
     const shaders = [_]struct {
         name: []const u8,
         kind: []const u8,
         source_dir: []const u8 = "adapters/bgfx/shaders",
         varyingdef: []const u8 = "adapters/bgfx/shaders/varying.def.sc",
+        generated: ?std.Build.LazyPath = null,
     }{
+        .{ .name = "fs_transition_fade", .kind = "fragment", .source_dir = "lenses/shaders", .varyingdef = "lenses/shaders/varying.def.sc", .generated = imported_pass },
         .{ .name = "vs_preview", .kind = "vertex" },
         .{ .name = "fs_preview_rgba", .kind = "fragment" },
         .{ .name = "fs_preview_nv12", .kind = "fragment" },
@@ -6654,7 +6674,11 @@ fn addShaderBlobs(b: *std.Build, shaderc_exe: *std.Build.Step.Compile, target: s
         for (profiles) |profile| {
             const run = b.addRunArtifact(shaderc_exe);
             run.addArg("-f");
-            run.addFileArg(b.path(b.fmt("{s}/{s}.sc", .{ shader.source_dir, shader.name })));
+            if (shader.generated) |path| {
+                run.addFileArg(path);
+            } else {
+                run.addFileArg(b.path(b.fmt("{s}/{s}.sc", .{ shader.source_dir, shader.name })));
+            }
             run.addArg("-o");
             const out_name = b.fmt("{s}.{s}.bin", .{ shader.name, profile.tag });
             const out = run.addOutputFileArg(out_name);

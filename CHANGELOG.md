@@ -5,6 +5,10 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- An upstream-contract transition shader is imported in the build: read for its author, licence and
+  uniforms, turned into a pass, and compiled for every backend alongside the engine's own shaders.
+  The reference file is `lenses/transitions/fade.glsl`.
+
 - A classified upstream shader is rewritten into the dialect this engine compiles: the frame reads
   and the progress become the uniforms the join pass already carries, an author's own knob stays a
   knob, and the transition function becomes a fragment entry point. A refused shader is never
