@@ -161,13 +161,10 @@ pub fn read(arena: std.mem.Allocator, name: []const u8, source: []const u8) Erro
     return out;
 }
 
-/// Rewrites one upstream shader into the dialect this engine compiles: the
-/// two frame reads become texture samples, progress and ratio become the
-/// uniforms the join pass already carries, and the transition function becomes
-/// a fragment entry point.
-///
-/// Refused shaders are not rewritten: a classification that says no is the
-/// answer, not a hint.
+/// Rewrites one upstream shader into this engine's dialect: the frame reads
+/// become texture samples, progress and ratio become the join pass's own
+/// uniforms, and the transition function becomes a fragment entry point. A
+/// refused shader is not rewritten.
 pub fn toShaderSource(arena: std.mem.Allocator, held: Read, source: []const u8) Error![]u8 {
     if (!held.importable()) return error.Malformed;
 
