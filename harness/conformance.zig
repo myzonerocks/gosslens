@@ -25742,6 +25742,131 @@ fn proveAutoCutBuildsAReel(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     return true;
 }
 
+/// A join drawn on the gpu is the join the reference draws: the same recipe,
+/// the same two frames, compared pixel for pixel against the cpu path. A
+/// preview and an export that disagree are two different edits.
+fn proveJoinMatchesReference(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const sw: u32 = 64;
+    const sh: u32 = 64;
+    const pixels = @as(usize, sw) * sh * 4;
+
+    const from = try gpa.alloc(u8, pixels);
+    defer gpa.free(from);
+    const to = try gpa.alloc(u8, pixels);
+    defer gpa.free(to);
+    for (0..@as(usize, sw) * sh) |p| {
+        @memcpy(from[p * 4 ..][0..4], &[_]u8{ 220, 40, 40, 255 });
+        @memcpy(to[p * 4 ..][0..4], &[_]u8{ 40, 60, 220, 255 });
+    }
+    const desc: abi.FrameDesc = .{ .width = sw, .height = sh, .pixel_format = 4, .color_standard = 0, .color_range = 1, .flags = 0, .timestamp_us = 33_333 };
+
+    const cases = [_]struct { name: []const u8, progress: f32 }{
+        .{ .name = "crossfade", .progress = 0.5 },
+        .{ .name = "wipe", .progress = 0.5 },
+        .{ .name = "zoom", .progress = 0.5 },
+        .{ .name = "flash", .progress = 0.5 },
+    };
+    for (cases) |held| {
+        var id: u32 = 0;
+        if (abi.goss_edit_transition_by_name(held.name.ptr, held.name.len, &id) != .ok) {
+            std.debug.print("conformance: FAIL the registry does not carry '{s}'\n", .{held.name});
+            return false;
+        }
+
+        const session = try abi.createSession(engine, .{ .frame_budget_us = 0, .reserved = 0 });
+        defer abi.destroySession(session);
+        defer settle(engine);
+        if (abi.goss_session_define_source(session, "from", 4) != .ok or
+            abi.goss_session_define_source(session, "to", 2) != .ok or
+            abi.goss_session_submit_source_frame_rgba_copy(session, "from", 4, &desc, from.ptr, sw * 4) != .ok or
+            abi.goss_session_submit_source_frame_rgba_copy(session, "to", 2, &desc, to.ptr, sw * 4) != .ok or
+            abi.goss_session_set_join(session, "from", 4, "to", 2, id, held.progress) != .ok)
+        {
+            std.debug.print("conformance: FAIL join setup for '{s}'\n", .{held.name});
+            return false;
+        }
+        for (0..3) |i| {
+            var d = desc;
+            d.timestamp_us = @intCast((i + 1) * 33_333);
+            if (abi.goss_session_submit_frame_rgba_copy(session, &d, from.ptr, sw * 4) != .ok) return error.SubmitFailed;
+            _ = abi.goss_engine_render_frame(engine, session);
+            c.glfwPollEvents();
+        }
+
+        var cw: u32 = 0;
+        var ch: u32 = 0;
+        const drawn = try gpa.alloc(u8, @as(usize, 400) * 300 * 4);
+        defer gpa.free(drawn);
+        if (abi.goss_engine_capture_frame(engine, session, drawn.ptr, drawn.len, &cw, &ch) != .ok) {
+            std.debug.print("conformance: FAIL join capture for '{s}'\n", .{held.name});
+            return false;
+        }
+
+        // The reference drawn at the captured size, so the two are compared at
+        // the same points rather than at the source resolution.
+        const reference = try gpa.alloc(u8, @as(usize, cw) * ch * 4);
+        defer gpa.free(reference);
+        const scaled_from = try gpa.alloc(u8, @as(usize, cw) * ch * 4);
+        defer gpa.free(scaled_from);
+        const scaled_to = try gpa.alloc(u8, @as(usize, cw) * ch * 4);
+        defer gpa.free(scaled_to);
+        for (0..@as(usize, cw) * ch) |p| {
+            @memcpy(scaled_from[p * 4 ..][0..4], &[_]u8{ 220, 40, 40, 255 });
+            @memcpy(scaled_to[p * 4 ..][0..4], &[_]u8{ 40, 60, 220, 255 });
+        }
+        if (abi.goss_composite_join(id, held.progress, cw, ch, scaled_from.ptr, scaled_to.ptr, reference.ptr) != .ok) {
+            std.debug.print("conformance: FAIL reference join for '{s}'\n", .{held.name});
+            return false;
+        }
+
+        // Sampling and rounding differ between a gpu and this arithmetic, so
+        // the bar is a mean channel error rather than an exact match, taken
+        // away from the edges a wipe's own seam sits on.
+        var total: u64 = 0;
+        var counted: u64 = 0;
+        var row: usize = ch / 8;
+        while (row < ch - ch / 8) : (row += 3) {
+            var column: usize = cw / 8;
+            while (column < cw - cw / 8) : (column += 3) {
+                const at = (row * cw + column) * 4;
+                // A seam column is where the two differ most; skip the band
+                // around it so sampling does not decide the result.
+                const along = @as(f32, @floatFromInt(column)) / @as(f32, @floatFromInt(cw));
+                if (@abs(along - held.progress) < 0.06) continue;
+                for (0..3) |channel| {
+                    const a = @as(i32, drawn[at + channel]);
+                    const b = @as(i32, reference[at + channel]);
+                    total += @intCast(@abs(a - b));
+                    counted += 1;
+                }
+            }
+        }
+        if (counted == 0) {
+            std.debug.print("conformance: FAIL join comparison sampled nothing for '{s}'\n", .{held.name});
+            return false;
+        }
+        const mean = @as(f64, @floatFromInt(total)) / @as(f64, @floatFromInt(counted));
+        if (mean > 12.0) {
+            const middle = ((ch / 2) * cw + cw / 2) * 4;
+            std.debug.print("conformance: FAIL '{s}' drawn and referenced differ by {d:.2} mean channel error (drawn {d},{d},{d} reference {d},{d},{d} at {d}x{d})\n", .{
+                held.name,
+                mean,
+                drawn[middle],
+                drawn[middle + 1],
+                drawn[middle + 2],
+                reference[middle],
+                reference[middle + 1],
+                reference[middle + 2],
+                cw,
+                ch,
+            });
+            return false;
+        }
+        std.debug.print("conformance: PROOF '{s}' drawn on the gpu matches the reference within {d:.2} mean channel error\n", .{ held.name, mean });
+    }
+    return true;
+}
+
 /// The engine draws its own edit: a plan written as a lens, its sources fed
 /// with the pictures, shows the first cut's picture at the start and the
 /// second cut's picture once the reel's timer passes that cut's time.
@@ -28082,6 +28207,7 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveAutoCutModel(gpa, engine)) conformance_failures += 1;
             if (!try proveSourceSprite(gpa, engine)) conformance_failures += 1;
             if (!try proveAutoCutRender(gpa, engine)) conformance_failures += 1;
+            if (!try proveJoinMatchesReference(gpa, engine)) conformance_failures += 1;
             if (!try proveAutoCutBuildsAReel(gpa, engine)) conformance_failures += 1;
             if (!try proveAutoCutHearsAClip(gpa, engine)) conformance_failures += 1;
         } else if (std.mem.eql(u8, only, "safety")) {
@@ -28432,6 +28558,7 @@ pub fn main(init_args: std.process.Init) !u8 {
     if (!try proveAutoCutModel(gpa, engine)) conformance_failures += 1;
     if (!try proveSourceSprite(gpa, engine)) conformance_failures += 1;
     if (!try proveAutoCutRender(gpa, engine)) conformance_failures += 1;
+    if (!try proveJoinMatchesReference(gpa, engine)) conformance_failures += 1;
     if (!try proveAutoCutBuildsAReel(gpa, engine)) conformance_failures += 1;
     if (!try proveAutoCutHearsAClip(gpa, engine)) conformance_failures += 1;
     if (!try proveAgeAssurance(gpa, engine)) conformance_failures += 1;

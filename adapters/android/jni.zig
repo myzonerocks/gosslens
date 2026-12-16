@@ -1885,6 +1885,29 @@ export fn Java_com_gosslens_Gosslens_nativeColorConvert(env: *JniEnv, cls: jobje
     ));
 }
 
+export fn Java_com_gosslens_Gosslens_nativeSessionSetJoin(env: *JniEnv, cls: jobject, session: i64, from: jobject, from_len: i32, to: jobject, to_len: i32, transition: i32, progress: f32) i32 {
+    _ = cls;
+    const s = sessionFromHandle(session) orelse return @backingInt(abi.Status.invalid_argument);
+    const from_bytes = getDirectBufferAddress(env, from) orelse return @backingInt(abi.Status.invalid_argument);
+    const to_bytes = getDirectBufferAddress(env, to) orelse return @backingInt(abi.Status.invalid_argument);
+    return @backingInt(abi.goss_session_set_join(
+        s,
+        from_bytes,
+        @intCast(@max(from_len, 0)),
+        to_bytes,
+        @intCast(@max(to_len, 0)),
+        @intCast(@max(transition, 0)),
+        progress,
+    ));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeSessionClearJoin(env: *JniEnv, cls: jobject, session: i64) void {
+    _ = env;
+    _ = cls;
+    const s = sessionFromHandle(session) orelse return;
+    abi.goss_session_clear_join(s);
+}
+
 export fn Java_com_gosslens_Gosslens_nativeCompositeJoin(env: *JniEnv, cls: jobject, transition: i32, progress: f32, width: i32, height: i32, from: jobject, to: jobject, out: jobject) i32 {
     _ = cls;
     const dst = getDirectBufferAddress(env, out) orelse return @backingInt(abi.Status.invalid_argument);

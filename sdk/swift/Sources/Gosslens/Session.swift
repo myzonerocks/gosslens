@@ -15,6 +15,23 @@ public struct GossSessionConfig {
 /// same reason (see GossEngine's own note).
 public final class GossSession: @unchecked Sendable {
     let handle: OpaquePointer
+    /// Joins two defined sources at the head of the composite: the frame draws
+    /// as the transition says instead of as a layout.
+    public func setJoin(from: String, to: String, transition: UInt32, progress: Float) throws {
+        var fromBytes = Array(from.utf8)
+        var toBytes = Array(to.utf8)
+        try fromBytes.withUnsafeMutableBufferPointer { f in
+            try toBytes.withUnsafeMutableBufferPointer { t in
+                try checked(goss_session_set_join(self.handle, f.baseAddress, f.count, t.baseAddress, t.count, transition, progress))
+            }
+        }
+    }
+
+    /// Ends the join, so the composite goes back to its layout.
+    public func clearJoin() {
+        goss_session_clear_join(handle)
+    }
+
     /// A live session dereferences engine state (gpa, renderer, recording)
     /// on every call and at destroy, so it holds the engine strongly: ARC
     /// cannot deinit the engine while any session is still alive, which

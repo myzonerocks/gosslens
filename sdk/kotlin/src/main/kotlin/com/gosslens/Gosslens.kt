@@ -1425,6 +1425,18 @@ object Gosslens {
         out: ByteBuffer,
     ): Int
 
+    internal external fun nativeSessionSetJoin(
+        session: Long,
+        from: ByteBuffer,
+        fromLen: Int,
+        to: ByteBuffer,
+        toLen: Int,
+        transition: Int,
+        progress: Float,
+    ): Int
+
+    internal external fun nativeSessionClearJoin(session: Long)
+
     internal external fun nativeCompositeJoin(
         transition: Int,
         progress: Float,
@@ -7527,6 +7539,27 @@ class GossSession private constructor(
     /** Arranges the camera and named sources: 0 custom, 1 side-by-side, 2 top-bottom, 3 pip,
      * 4 grid, 5 overlay, where every source covers the whole frame and stacks by opacity. */
     fun setLayout(arrangement: Int): Boolean = Gosslens.nativeSetLayout(handle, arrangement) == 0
+
+    /** Joins two defined sources at the head of the composite: the frame draws
+     * as the transition says instead of as a layout. */
+    fun setJoin(
+        from: String,
+        to: String,
+        transition: Int,
+        progress: Float,
+    ): Boolean {
+        val fromBytes = from.toByteArray(Charsets.UTF_8)
+        val toBytes = to.toByteArray(Charsets.UTF_8)
+        val fromBuffer = ByteBuffer.allocateDirect(maxOf(fromBytes.size, 1)).order(ByteOrder.nativeOrder())
+        val toBuffer = ByteBuffer.allocateDirect(maxOf(toBytes.size, 1)).order(ByteOrder.nativeOrder())
+        fromBuffer.put(fromBytes).rewind()
+        toBuffer.put(toBytes).rewind()
+        return Gosslens.nativeSessionSetJoin(handle, fromBuffer, fromBytes.size, toBuffer, toBytes.size, transition, progress) == 0
+    }
+
+    /** Ends the join, so the composite goes back to its layout. */
+    fun clearJoin() = Gosslens.nativeSessionClearJoin(handle)
+
 
     fun clearLayout(): Boolean = Gosslens.nativeClearLayout(handle) == 0
 

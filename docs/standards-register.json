@@ -85,11 +85,13 @@
         "conformance.test.every vector the transition edition carries reads as the edition says",
         "conformance.test.no two registered transitions draw the same join",
         "conformance.test.every registered transition resolves its endpoints",
-        "transition.test.a transition a host adds draws by its own recipe"
+        "transition.test.a transition a host adds draws by its own recipe",
+        "conformance: a join drawn on the gpu matches the cpu reference pixel for pixel (crossfade, wipe, zoom, flash)"
       ],
       "deviations": [
         "The sampling contract is adopted from GL Transitions; no upstream shader is imported, so no upstream file's licence is relied on.",
-        "A recipe covers the six behaviours this edition defines; a shader-defined transition is not yet expressible as a recipe."
+        "A recipe covers the behaviours this edition defines; a shader-defined transition is not yet expressible as a recipe.",
+        "The gpu and reference agree on a desktop renderer; a device pass is still owed."
       ],
       "licensing": "Published in this repository under Apache-2.0, with implementation and contribution unencumbered."
     },

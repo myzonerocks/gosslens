@@ -2189,6 +2189,31 @@ export class GossAutoCut {
     return out;
   }
 
+  /// Joins two defined sources at the head of the composite: the frame draws
+  /// as the transition says instead of as a layout.
+  setJoin(session: number, from: string, to: string, transition: number, progress: number): boolean {
+    const fromBytes = new TextEncoder().encode(from);
+    const toBytes = new TextEncoder().encode(to);
+    const fromPtr = this.alloc(fromBytes.length || 4);
+    const toPtr = this.alloc(toBytes.length || 4);
+    this.mod.HEAPU8.set(fromBytes, fromPtr);
+    this.mod.HEAPU8.set(toBytes, toPtr);
+    const status = this.mod.ccall(
+      "goss_session_set_join",
+      "number",
+      ["number", "number", "number", "number", "number", "number", "number"],
+      [session, fromPtr, fromBytes.length, toPtr, toBytes.length, transition, progress],
+    );
+    this.free(fromPtr, fromBytes.length || 4);
+    this.free(toPtr, toBytes.length || 4);
+    return status === 0;
+  }
+
+  /// Ends the join, so the composite goes back to its layout.
+  clearJoin(session: number): void {
+    this.mod.ccall("goss_session_clear_join", null, ["number"], [session]);
+  }
+
   /// One frame of a join composed on the CPU, as RGBA8. Either side may be
   /// null, which is what the ends of a join look like.
   compositeJoin(transition: number, progress: number, width: number, height: number, from: Uint8Array | null, to: Uint8Array | null): Uint8Array | null {

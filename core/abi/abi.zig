@@ -858,6 +858,8 @@ pub const abi_functions = [_][]const u8{
     "goss_status goss_color_convert(uint32_t from_space, uint32_t from_transfer, uint32_t to_space, uint32_t to_transfer, const float *rgb, float *out_rgb)",
     "goss_status goss_color_convert_frame(uint32_t from_space, uint32_t from_transfer, uint32_t to_space, uint32_t to_transfer, double tone_map_peak, uint32_t width, uint32_t height, const uint8_t *in_rgba, uint8_t *out_rgba)",
     "goss_status goss_composite_join(uint32_t transition, float progress, uint32_t width, uint32_t height, const uint8_t *from_rgba, const uint8_t *to_rgba, uint8_t *out_rgba)",
+    "goss_status goss_session_set_join(goss_session *session, const uint8_t *from_source, size_t from_len, const uint8_t *to_source, size_t to_len, uint32_t transition, float progress)",
+    "void goss_session_clear_join(goss_session *session)",
     "goss_status goss_engine_autocut_render_frame(goss_engine *engine, uint32_t autocut, int64_t time_value, int64_t time_rate, uint32_t width, uint32_t height, const uint8_t *from_rgba, const uint8_t *to_rgba, uint8_t *out_rgba)",
     "goss_status goss_engine_autocut_live_sources(goss_engine *engine, uint32_t autocut, int64_t from_value, int64_t to_value, int64_t time_rate, uint32_t *out_items, uint32_t capacity, uint32_t *out_count)",
     "goss_status goss_engine_autocut_export_walk(goss_engine *engine, uint32_t autocut, int64_t rate_numerator, int64_t rate_denominator, int64_t sample_rate, goss_export_walk *out_walk)",
@@ -2539,6 +2541,13 @@ pub const Session = struct {
     /// deactivating the lens clears it rather than leaving a host arrangement.
     layout_from_lens: bool = false,
     layout_active: ?comp.Layout = null,
+    /// A join between two defined sources, drawn in place of the layout while
+    /// it is set: which transition, how far through, and which two sources.
+    join_transition: u32 = 0,
+    join_progress: f32 = 0,
+    join_from: u8 = 0,
+    join_to: u8 = 0,
+    join_active: bool = false,
     /// The last submitted location fix and the session's active geofence. The
     /// engine computes geo.in_region on-device from these; the location itself
     /// never crosses back over the ABI.
@@ -4443,7 +4452,7 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
     const capture_out_width: u16 = if (s.capture_requested and s.capture_res_width != 0) s.capture_res_width else @intCast(r.width);
     const capture_out_height: u16 = if (s.capture_requested and s.capture_res_height != 0) s.capture_res_height else @intCast(r.height);
     if (s.capture_requested) try ensureCaptureTarget(e, capture_out_width, capture_out_height);
-    if (ready_count == 0 and !beauty_active and s.layout_active == null) {
+    if (ready_count == 0 and !beauty_active and s.layout_active == null and !s.join_active) {
         // view 0 may still be bound to an offscreen chain/beauty target
         // from an earlier frame that took the other branch below -
         // bgfx_set_view_frame_buffer is stateful across frames, nothing
@@ -4490,7 +4499,33 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
     const targets = [2]render.Renderer.OffscreenTarget{ e.chain_targets[0].?, e.chain_targets[1].? };
 
     var next_view_id: u8 = 1;
-    if (s.layout_active) |lay| {
+    var joined = false;
+    if (s.join_active and
+        s.join_from < s.source_count and s.join_to < s.source_count and
+        s.source_has_frame[s.join_from] and s.source_has_frame[s.join_to])
+    {
+        const descriptor = edit.transition.at(s.join_transition) orelse edit.transition.at(edit.transition.hard_cut).?;
+        const recipe = [4]f32{
+            @floatFromInt(@intFromEnum(descriptor.recipe.behaviour)),
+            std.math.clamp(s.join_progress, 0, 1),
+            descriptor.recipe.angle,
+            descriptor.recipe.reach,
+        };
+        render.Renderer.setViewTarget(0, targets[0], width, height);
+        render.Renderer.clearComposite(0, targets[0], width, height);
+        r.submitJoinPass(
+            0,
+            s.source_tex[s.join_from].handle,
+            s.source_tex[s.join_to].handle,
+            recipe,
+            descriptor.recipe.color,
+        );
+        joined = true;
+    }
+    if (joined) {
+        // The join wrote the head of the chain, so the layout and the camera
+        // preview both stand aside for it.
+    } else if (s.layout_active) |lay| {
         next_view_id = composeLayout(r, s, current, targets[0], targets[1], width, height, rotation, mirror, lay);
     } else {
         render.Renderer.setViewTarget(0, targets[0], width, height);
@@ -19260,6 +19295,36 @@ fn layerFor(ac: *AutoCut, side: edit.evaluate.Active, media_image: comp.frame.Im
         .exposure = cut.exposure,
         .white_balance = cut.white_balance,
     };
+}
+
+/// Render-thread. Joins two defined sources at the head of the composite: the
+/// frame draws as the transition says instead of as a layout, from the same
+/// recipe the reference uses, so what a preview shows is what an export writes.
+/// The camera is the live path's business and is not a side of a join.
+pub export fn goss_session_set_join(session: ?*Session, from_source: ?[*]const u8, from_len: usize, to_source: ?[*]const u8, to_len: usize, transition: u32, progress: f32) Status {
+    const s = session orelse return .invalid_argument;
+    const from_name = from_source orelse return .invalid_argument;
+    const to_name = to_source orelse return .invalid_argument;
+    if (from_len == 0 or to_len == 0) return .invalid_argument;
+    if (!std.math.isFinite(progress)) return .invalid_argument;
+    if (edit.transition.at(transition) == null) return .not_found;
+
+    const from = findSource(s, from_name[0..from_len]) orelse return .invalid_argument;
+    const to = findSource(s, to_name[0..to_len]) orelse return .invalid_argument;
+    if (from == to) return .invalid_argument;
+
+    s.join_from = from;
+    s.join_to = to;
+    s.join_transition = transition;
+    s.join_progress = std.math.clamp(progress, 0, 1);
+    s.join_active = true;
+    return .ok;
+}
+
+/// Render-thread. Ends the join, so the composite goes back to its layout.
+pub export fn goss_session_clear_join(session: ?*Session) void {
+    const s = session orelse return;
+    s.join_active = false;
 }
 
 /// Any-thread. Composes one frame of a join on the CPU as RGBA8, from the

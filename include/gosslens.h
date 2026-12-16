@@ -1833,6 +1833,14 @@ goss_status goss_color_convert(uint32_t from_space, uint32_t from_transfer, uint
  * goss_engine_autocut_frame_at named, at the same frame size, as RGBA8. */
 goss_status goss_engine_autocut_render_frame(goss_engine *engine, uint32_t autocut, int64_t time_value, int64_t time_rate, uint32_t width, uint32_t height, const uint8_t *from_rgba, const uint8_t *to_rgba, uint8_t *out_rgba);
 
+/* Render-thread. Joins two defined sources at the head of the composite: the
+ * frame draws as the transition says instead of as a layout, from the same
+ * recipe goss_composite_join uses. The camera is not a side of a join. */
+goss_status goss_session_set_join(goss_session *session, const uint8_t *from_source, size_t from_len, const uint8_t *to_source, size_t to_len, uint32_t transition, float progress);
+
+/* Render-thread. Ends the join, so the composite goes back to its layout. */
+void goss_session_clear_join(goss_session *session);
+
 /* Any-thread. Composes one frame of a join on the CPU: the outgoing frame, the
  * incoming frame and the transition's own sampling, written as RGBA8 of
  * width * height * 4 bytes. Either source may be NULL, which is what the ends

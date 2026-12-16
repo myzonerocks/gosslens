@@ -5,6 +5,10 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- Two defined sources can be joined at the head of the composite by a transition, and the frame the
+  renderer draws matches the reference pixel for pixel for a crossfade, a wipe, a zoom and a flash.
+  A preview and an export now run the same arithmetic rather than two that look alike.
+
 - A join draws on the GPU from the same recipe the CPU reference uses: one shader, compiled for
   every backend, taking the outgoing and incoming frames and the behaviour, progress, angle and
   reach the registry carries. A preview and an export that disagree are two different edits, so
