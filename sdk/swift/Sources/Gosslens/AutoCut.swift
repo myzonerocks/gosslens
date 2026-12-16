@@ -212,6 +212,27 @@ public extension GossEngine {
         return (String(decoding: bytes, as: UTF8.self), digest)
     }
 
+    /// A package or an asset a project resolved, with the digest it had then.
+    func projectPinResource(_ project: UInt32, kind: UInt32, name: String, digest: UInt64) throws {
+        var bytes = Array(name.utf8)
+        try bytes.withUnsafeMutableBufferPointer { buffer in
+            try checked(goss_project_pin_resource(self.handle, project, kind, buffer.baseAddress, buffer.count, digest))
+        }
+    }
+
+    /// What a project was built from, so drift in a registry is visible.
+    func projectResourceCount(_ project: UInt32) throws -> UInt32 {
+        var count: UInt32 = 0
+        try checked(goss_project_resource_count(handle, project, &count))
+        return count
+    }
+
+    func projectResourceAt(_ project: UInt32, index: UInt32) throws -> goss_project_resource {
+        var resource = goss_project_resource()
+        try checked(goss_project_resource_at(handle, project, index, &resource))
+        return resource
+    }
+
     /// A track of pictures or sound.
     @discardableResult
     func projectAddTrack(_ project: UInt32, kind: UInt32, name: String) throws -> UInt32 {

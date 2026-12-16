@@ -1703,6 +1703,26 @@ goss_status goss_project_to_otio(goss_engine *engine, uint32_t project, uint8_t 
  * project that is open. GOSS_NOT_FOUND when no template drew it. */
 goss_status goss_project_template_pin(goss_engine *engine, uint32_t project, uint8_t *out_id, size_t capacity, size_t *out_len, uint64_t *out_digest);
 
+/* One resource a project resolved: what kind, what it was called, and the
+ * digest it had at the time. kind is 0 a template, 1 a package, 2 an asset. */
+typedef struct goss_project_resource {
+    uint32_t kind;
+    uint32_t name_len;
+    uint64_t digest;
+    uint8_t name[128];
+} goss_project_resource;
+
+/* Any-thread. Pins a resource a project resolved, with the digest it had then.
+ * Pinning the same name twice updates it rather than recording it twice. */
+goss_status goss_project_pin_resource(goss_engine *engine, uint32_t project, uint32_t kind, const uint8_t *name, size_t name_len, uint64_t digest);
+
+/* Any-thread. How many resources the project pinned. */
+goss_status goss_project_resource_count(goss_engine *engine, uint32_t project, uint32_t *out_count);
+
+/* Any-thread. One pinned resource, so a caller compares what a project was
+ * built from with what a registry holds now. */
+goss_status goss_project_resource_at(goss_engine *engine, uint32_t project, uint32_t index, goss_project_resource *out_resource);
+
 /* Any-thread. Adds a track: 0 for pictures, 1 for sound. */
 goss_status goss_project_add_track(goss_engine *engine, uint32_t project, uint32_t kind, const uint8_t *name, size_t name_len, uint32_t *out_track);
 

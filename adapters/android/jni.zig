@@ -1577,6 +1577,37 @@ export fn Java_com_gosslens_Gosslens_nativeProjectTemplatePin(env: *JniEnv, cls:
     return if (status == .ok) @intCast(needed) else -1;
 }
 
+export fn Java_com_gosslens_Gosslens_nativeProjectPinResource(env: *JniEnv, cls: jobject, engine: i64, project: i32, kind: i32, name: jobject, name_len: i32, digest: i64) i32 {
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return @backingInt(abi.Status.invalid_argument);
+    const bytes = getDirectBufferAddress(env, name) orelse return @backingInt(abi.Status.invalid_argument);
+    return @backingInt(abi.goss_project_pin_resource(
+        e,
+        @intCast(@max(project, 0)),
+        @intCast(@max(kind, 0)),
+        bytes,
+        @intCast(@max(name_len, 0)),
+        @bitCast(digest),
+    ));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeProjectResourceCount(env: *JniEnv, cls: jobject, engine: i64, project: i32) i32 {
+    _ = env;
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return -1;
+    var count: u32 = 0;
+    if (abi.goss_project_resource_count(e, @intCast(@max(project, 0)), &count) != .ok) return -1;
+    return @intCast(count);
+}
+
+export fn Java_com_gosslens_Gosslens_nativeProjectResourceAt(env: *JniEnv, cls: jobject, engine: i64, project: i32, index: i32, out: jobject) i32 {
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return @backingInt(abi.Status.invalid_argument);
+    const bytes = getDirectBufferAddress(env, out) orelse return @backingInt(abi.Status.invalid_argument);
+    const resource: *abi.ProjectResource = @ptrCast(@alignCast(bytes));
+    return @backingInt(abi.goss_project_resource_at(e, @intCast(@max(project, 0)), @intCast(@max(index, 0)), resource));
+}
+
 export fn Java_com_gosslens_Gosslens_nativeProjectAddTrack(env: *JniEnv, cls: jobject, engine: i64, project: i32, kind: i32, name: jobject, name_len: i32) i32 {
     _ = cls;
     const e = engineFromHandle(engine) orelse return -1;

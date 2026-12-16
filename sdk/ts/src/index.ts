@@ -3085,6 +3085,50 @@ export class GossEngine {
     return held;
   }
 
+  /// A package or an asset a project resolved, with the digest it had then.
+  projectPinResource(project: number, kind: number, name: string, digest: bigint): boolean {
+    const bytes = new TextEncoder().encode(name);
+    const ptr = this.mod.ccall("goss_alloc", "number", ["number"], [bytes.length || 4]) as number;
+    this.mod.HEAPU8.set(bytes, ptr);
+    const status = this.mod.ccall(
+      "goss_project_pin_resource",
+      "number",
+      ["number", "number", "number", "number", "number", "bigint"],
+      [this.handle, project, kind, ptr, bytes.length, digest],
+    );
+    this.mod.ccall("goss_free", null, ["number", "number"], [ptr, bytes.length || 4]);
+    return status === 0;
+  }
+
+  /// What a project was built from, so drift in a registry is visible.
+  projectResourceCount(project: number): number {
+    const outPtr = this.mod.ccall("goss_alloc", "number", ["number"], [4]) as number;
+    const status = this.mod.ccall("goss_project_resource_count", "number", ["number", "number", "number"], [this.handle, project, outPtr]);
+    const count = status === 0 ? new DataView(this.mod.HEAPU8.buffer, outPtr, 4).getUint32(0, true) : 0;
+    this.mod.ccall("goss_free", null, ["number", "number"], [outPtr, 4]);
+    return count;
+  }
+
+  projectResourceAt(project: number, index: number): { kind: number; name: string; digest: bigint } | null {
+    const outPtr = this.mod.ccall("goss_alloc", "number", ["number"], [144]) as number;
+    const status = this.mod.ccall(
+      "goss_project_resource_at",
+      "number",
+      ["number", "number", "number", "number"],
+      [this.handle, project, index, outPtr],
+    );
+    const view = new DataView(this.mod.HEAPU8.buffer, outPtr, 144);
+    const held = status === 0
+      ? {
+          kind: view.getUint32(0, true),
+          name: new TextDecoder().decode(new Uint8Array(this.mod.HEAPU8.buffer, outPtr + 16, view.getUint32(4, true))),
+          digest: view.getBigUint64(8, true),
+        }
+      : null;
+    this.mod.ccall("goss_free", null, ["number", "number"], [outPtr, 144]);
+    return held;
+  }
+
   /// A track of pictures or sound.
   projectAddTrack(project: number, kind: number, name: string): number | null {
     const bytes = new TextEncoder().encode(name);

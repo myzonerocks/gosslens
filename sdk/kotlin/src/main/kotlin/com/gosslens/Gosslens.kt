@@ -1225,6 +1225,27 @@ object Gosslens {
         digest: ByteBuffer,
     ): Int
 
+    internal external fun nativeProjectPinResource(
+        engine: Long,
+        project: Int,
+        kind: Int,
+        name: ByteBuffer,
+        nameLen: Int,
+        digest: Long,
+    ): Int
+
+    internal external fun nativeProjectResourceCount(
+        engine: Long,
+        project: Int,
+    ): Int
+
+    internal external fun nativeProjectResourceAt(
+        engine: Long,
+        project: Int,
+        index: Int,
+        out: ByteBuffer,
+    ): Int
+
     internal external fun nativeProjectAddTrack(
         engine: Long,
         project: Int,
@@ -3828,6 +3849,38 @@ class GossEngine private constructor(
         out.rewind()
         out.get(bytes)
         return Pair(String(bytes, Charsets.UTF_8), digest.asLongBuffer().get(0))
+    }
+
+    /** A package or an asset a project resolved, with the digest it had
+     * then. */
+    fun projectPinResource(
+        project: Int,
+        kind: Int,
+        name: String,
+        digest: Long,
+    ): Boolean {
+        val bytes = name.toByteArray(Charsets.UTF_8)
+        val buffer = ByteBuffer.allocateDirect(maxOf(bytes.size, 1)).order(ByteOrder.nativeOrder())
+        buffer.put(bytes).rewind()
+        return Gosslens.nativeProjectPinResource(handle, project, kind, buffer, bytes.size, digest) == 0
+    }
+
+    /** What a project was built from, so drift in a registry is visible. */
+    fun projectResourceCount(project: Int): Int = maxOf(Gosslens.nativeProjectResourceCount(handle, project), 0)
+
+    fun projectResourceAt(
+        project: Int,
+        index: Int,
+    ): Triple<Int, String, Long>? {
+        val out = ByteBuffer.allocateDirect(144).order(ByteOrder.nativeOrder())
+        if (Gosslens.nativeProjectResourceAt(handle, project, index, out) != 0) return null
+        out.rewind()
+        val kind = out.int
+        val nameLen = out.int
+        val digest = out.long
+        val bytes = ByteArray(128)
+        out.get(bytes)
+        return Triple(kind, String(bytes, 0, minOf(nameLen, 128), Charsets.UTF_8), digest)
     }
 
     /** A track of pictures or sound. */

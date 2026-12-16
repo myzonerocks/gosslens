@@ -5,6 +5,10 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- A project pins the packages and assets it resolved, each with the digest it had at the time, so a
+  registry that moves under an open project is visible rather than silent. A name pinned twice
+  updates rather than repeating, because a project resolves a name once.
+
 - Audio gained the operations a mix needs: a clip stretches in time without moving its pitch, so a
   speed ramp is enacted rather than resampled; a track carries a three-band equaliser and a
   compressor; and one part of a sound can be kept through `goss_audio_keep_part`, harmonic for what

@@ -870,6 +870,9 @@ pub const abi_functions = [_][]const u8{
     "goss_status goss_project_from_otio(goss_engine *engine, const uint8_t *json, size_t json_len, uint32_t *out_project, uint32_t *out_losses)",
     "goss_status goss_project_to_otio(goss_engine *engine, uint32_t project, uint8_t *out, size_t capacity, size_t *out_len, uint32_t *out_losses)",
     "goss_status goss_project_template_pin(goss_engine *engine, uint32_t project, uint8_t *out_id, size_t capacity, size_t *out_len, uint64_t *out_digest)",
+    "goss_status goss_project_pin_resource(goss_engine *engine, uint32_t project, uint32_t kind, const uint8_t *name, size_t name_len, uint64_t digest)",
+    "goss_status goss_project_resource_count(goss_engine *engine, uint32_t project, uint32_t *out_count)",
+    "goss_status goss_project_resource_at(goss_engine *engine, uint32_t project, uint32_t index, goss_project_resource *out_resource)",
     "goss_status goss_project_add_track(goss_engine *engine, uint32_t project, uint32_t kind, const uint8_t *name, size_t name_len, uint32_t *out_track)",
     "goss_status goss_project_add_clip(goss_engine *engine, uint32_t project, uint32_t track, uint32_t index, const uint8_t *name, size_t name_len, const uint8_t *media, size_t media_len, int64_t source_start, int64_t source_end, int64_t source_rate)",
     "goss_status goss_project_set_transition(goss_engine *engine, uint32_t project, uint32_t track, uint32_t index, uint32_t transition, int64_t in_value, int64_t out_value, int64_t rate)",
@@ -1425,12 +1428,17 @@ const Project = struct {
     template_id: [edit.template.max_name]u8 = @splat(0),
     template_id_len: u32 = 0,
     template_digest: u64 = 0,
+    /// Every other resource the project resolved, each with the digest it had
+    /// at the time. A package or an asset replaced afterwards does not change
+    /// what this project was built from.
+    resources: std.ArrayList(ProjectResource) = .empty,
     /// The editable tracks. `timeline` points into these, so a read and an
     /// edit are the same project rather than two copies of one.
     tracks: std.ArrayList(TrackState) = .empty,
     views: std.ArrayList(edit.otio.Track) = .empty,
 
     fn destroy(p: *Project) void {
+        p.resources.deinit(p.gpa);
         for (p.tracks.items) |*track| track.children.deinit(p.gpa);
         p.tracks.deinit(p.gpa);
         p.views.deinit(p.gpa);
@@ -1470,6 +1478,16 @@ const TrackState = struct {
     name: []const u8,
     kind: edit.otio.TrackKind,
     children: std.ArrayList(edit.otio.Child) = .empty,
+};
+
+/// One resource a project resolved: what kind it is, what it was called, and
+/// the digest it had when the project resolved it. Frozen layout.
+pub const ProjectResource = extern struct {
+    /// 0 a template, 1 a package, 2 an asset.
+    kind: u32 = 0,
+    name_len: u32 = 0,
+    digest: u64 = 0,
+    name: [128]u8 = @splat(0),
 };
 
 /// One clip of a project, as a caller reads it back. Frozen layout.
@@ -18685,6 +18703,51 @@ pub export fn goss_project_template_pin(engine: ?*Engine, project: u32, out_id: 
     return .ok;
 }
 
+/// Any-thread. Pins a resource a project resolved: a package or an asset by
+/// name, with the digest it had at the time. Pinning the same name twice
+/// updates the digest rather than recording it twice, because a project
+/// resolves a name once.
+pub export fn goss_project_pin_resource(engine: ?*Engine, project: u32, kind: u32, name: ?[*]const u8, name_len: usize, digest: u64) Status {
+    const e = engine orelse return .invalid_argument;
+    const held = projectAt(e, project) orelse return .invalid_argument;
+    const text = name orelse return .invalid_argument;
+    if (kind > 2 or name_len == 0 or name_len > 128) return .invalid_argument;
+
+    const key = text[0..name_len];
+    for (held.resources.items) |*resource| {
+        if (resource.kind != kind) continue;
+        if (!std.mem.eql(u8, resource.name[0..resource.name_len], key)) continue;
+        resource.digest = digest;
+        return .ok;
+    }
+
+    var resource: ProjectResource = .{ .kind = kind, .digest = digest };
+    @memcpy(resource.name[0..name_len], key);
+    resource.name_len = @intCast(name_len);
+    held.resources.append(e.gpa, resource) catch return .out_of_memory;
+    return .ok;
+}
+
+/// Any-thread. How many resources the project pinned.
+pub export fn goss_project_resource_count(engine: ?*Engine, project: u32, out_count: ?*u32) Status {
+    const e = engine orelse return .invalid_argument;
+    const held = projectAt(e, project) orelse return .invalid_argument;
+    const out = out_count orelse return .invalid_argument;
+    out.* = @intCast(held.resources.items.len);
+    return .ok;
+}
+
+/// Any-thread. One pinned resource, so a caller compares what a project was
+/// built from with what a registry holds now.
+pub export fn goss_project_resource_at(engine: ?*Engine, project: u32, index: u32, out_resource: ?*ProjectResource) Status {
+    const e = engine orelse return .invalid_argument;
+    const held = projectAt(e, project) orelse return .invalid_argument;
+    const out = out_resource orelse return .invalid_argument;
+    if (index >= held.resources.items.len) return .invalid_argument;
+    out.* = held.resources.items[index];
+    return .ok;
+}
+
 /// Any-thread. Adds a track to a project: 0 for pictures, 1 for sound.
 pub export fn goss_project_add_track(engine: ?*Engine, project: u32, kind: u32, name: ?[*]const u8, name_len: usize, out_track: ?*u32) Status {
     const e = engine orelse return .invalid_argument;
@@ -27705,4 +27768,37 @@ test "a material document reports how much of it this engine draws" {
 
     try t.expectEqual(Status.invalid_argument, goss_material_read_materialx(engine, "<svg/>", 6, &nodes, &mapped, &unmapped));
     try t.expectEqual(Status.invalid_argument, goss_material_read_materialx(engine, null, 0, &nodes, &mapped, &unmapped));
+}
+
+test "a project pins the packages and assets it resolved" {
+    const engine = try createEngine(t.allocator, .{ .texture_pool_capacity = 0, .staging_pool_capacity = 0 });
+    defer destroyEngine(engine);
+
+    var project: u32 = 0;
+    try t.expectEqual(Status.ok, goss_project_open(engine, &project));
+    defer goss_project_close(engine, project);
+
+    try t.expectEqual(Status.ok, goss_project_pin_resource(engine, project, 1, "org.goss.pack", 13, 0xABCD));
+    try t.expectEqual(Status.ok, goss_project_pin_resource(engine, project, 2, "paper.png", 9, 0x1234));
+
+    var count: u32 = 0;
+    try t.expectEqual(Status.ok, goss_project_resource_count(engine, project, &count));
+    try t.expectEqual(@as(u32, 2), count);
+
+    var resource: ProjectResource = .{};
+    try t.expectEqual(Status.ok, goss_project_resource_at(engine, project, 0, &resource));
+    try t.expectEqual(@as(u32, 1), resource.kind);
+    try t.expectEqualStrings("org.goss.pack", resource.name[0..resource.name_len]);
+    try t.expectEqual(@as(u64, 0xABCD), resource.digest);
+
+    // A name pinned twice updates rather than repeating, because a project
+    // resolves a name once.
+    try t.expectEqual(Status.ok, goss_project_pin_resource(engine, project, 1, "org.goss.pack", 13, 0xFFFF));
+    try t.expectEqual(Status.ok, goss_project_resource_count(engine, project, &count));
+    try t.expectEqual(@as(u32, 2), count);
+    try t.expectEqual(Status.ok, goss_project_resource_at(engine, project, 0, &resource));
+    try t.expectEqual(@as(u64, 0xFFFF), resource.digest);
+
+    try t.expectEqual(Status.invalid_argument, goss_project_pin_resource(engine, project, 9, "x", 1, 0));
+    try t.expectEqual(Status.invalid_argument, goss_project_resource_at(engine, project, 2, &resource));
 }
