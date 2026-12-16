@@ -5,6 +5,9 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- A device probe runs the benchmark slice through the shipped library itself, resolving each op
+  by the name the header carries rather than linking the engine's own sources.
+
 - The benchmark template carries its own artwork: a paper sheet and the torn edge it reveals
   through, generated from a seed with the generator's version recorded beside them, packaged with
   the lens and drawn over the graded frame.

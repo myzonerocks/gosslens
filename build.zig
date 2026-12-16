@@ -2408,6 +2408,21 @@ fn addAndroidStep(b: *std.Build, optimize: std.builtin.OptimizeMode, shaderc_exe
         decode_exe.setLibCFile(androidLibcFile(b, "android-libc-reel-decode.txt", sysroot, triple));
         const decode_install = b.addInstallArtifact(decode_exe, .{ .dest_dir = .{ .override = .{ .custom = "android/probe" } } });
         b.step("android-reel-decode", "Build the device probe that drives the scheduler against real decoders").dependOn(&decode_install.step);
+
+        // The benchmark slice on a device, through the library a host links
+        // rather than through the engine's own sources.
+        const slice_module = b.createModule(.{
+            .root_source_file = b.path("harness/slice_device.zig"),
+            .target = probe_target,
+            .optimize = probe_optimize,
+            .link_libc = true,
+        });
+        addNdkPaths(b, slice_module, sysroot, triple);
+        for ([_][]const u8{ "log", "dl" }) |lib| slice_module.linkSystemLibrary(lib, .{});
+        const slice_exe = b.addExecutable(.{ .name = "gosslens-slice-device", .root_module = slice_module });
+        slice_exe.setLibCFile(androidLibcFile(b, "android-libc-slice-device.txt", sysroot, triple));
+        const slice_install = b.addInstallArtifact(slice_exe, .{ .dest_dir = .{ .override = .{ .custom = "android/probe" } } });
+        b.step("android-slice", "Build the device probe that runs the benchmark slice through the shipped library").dependOn(&slice_install.step);
     }
 
     var earlier: ?*std.Build.Step = null;

@@ -240,6 +240,23 @@ match, and on frames spaced unevenly. A device that cannot start its binder
 threads cannot reach the platform codecs at all, and the probe says so rather
 than reporting a measurement it did not take.
 
+## The benchmark slice on a device
+
+`zig build android-slice` builds a probe that runs the benchmark slice through
+the library a host links rather than through the engine's sources: it opens
+libgosslens.so by name, resolves the ops it needs, builds the reel from stills,
+reads it back as a project, paces an export and verifies the signed package
+where one has been pushed beside it.
+
+```
+adb push zig-out/android/arm64-v8a/libgosslens.so zig-out/android/probe/gosslens-slice-device /data/local/tmp/
+adb push zig-out/packages/paper-memories.glens zig-out/packages/paper-memories.key.pub zig-out/packages/paper-memories.glens.sig /data/local/tmp/
+adb shell /data/local/tmp/gosslens-slice-device /data/local/tmp/libgosslens.so
+```
+
+It fails on a library that will not load, an op the library does not carry, a
+reel that comes out empty, and a package that does not verify on the device.
+
 ## Subsampled colour and a frame's arrangement
 
 A chroma plane written at half resolution and read back lands where the
