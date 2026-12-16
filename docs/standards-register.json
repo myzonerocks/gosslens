@@ -155,6 +155,31 @@
       "licensing": "W3C Document Licence covers the text; the functions carry no implementation restriction."
     },
     {
+      "id": "w3c.svg",
+      "domain": "graphics",
+      "specification": "Scalable Vector Graphics (SVG) 1.1",
+      "publisher": "W3C",
+      "edition": "Second Edition, 16 August 2011",
+      "url": "https://www.w3.org/TR/SVG11/",
+      "class": "interchange",
+      "status": "partial",
+      "scope": "Shape geometry read into the unit square a lens shape node draws in: path (move, line, horizontal, vertical, cubic, smooth cubic, quadratic, smooth quadratic, close, absolute and relative), rect, circle, ellipse, line, polygon, polyline, with fill, stroke, stroke width and fill rule, scaled by the view box.",
+      "tests": [
+        "svg.test.a rectangle lands in the unit square the view box describes",
+        "svg.test.a path reads its own commands, relative ones included",
+        "svg.test.an arc is reported rather than drawn as something else",
+        "svg.test.a circle becomes four curves and a polygon closes itself",
+        "svg.test.what the reader does not carry is named, not dropped in silence"
+      ],
+      "deviations": [
+        "Elliptical arcs are reported, not flattened.",
+        "Transforms, gradients, patterns, clip paths, masks, filters, text and images are reported rather than applied.",
+        "Styling through CSS and presentation attributes beyond fill, stroke, stroke-width and fill-rule is not read.",
+        "The document is scanned for shape elements rather than parsed as XML, so entities and namespaces are not resolved."
+      ],
+      "licensing": "W3C Document Licence covers the text; the format carries no implementation restriction."
+    },
+    {
       "id": "w3c.web-animations",
       "domain": "animation",
       "specification": "Web Animations Level 1",

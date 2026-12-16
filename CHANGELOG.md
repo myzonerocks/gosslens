@@ -5,6 +5,11 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- Vector drawings can be read: paths, rectangles, circles, ellipses, lines, polygons and polylines
+  land in the unit square a shape node draws in, scaled by the view box, with fill, stroke and fill
+  rule. An arc, a transform, a gradient or anything else the reader does not carry is named rather
+  than dropped, and one arc does not lose the rest of a path.
+
 - Animation timing follows the W3C profile: a delay, a duration, fractional iterations, a
   direction and a fill turn a time into an iteration and a progress, and the easing functions are
   the linear, cubic Bezier and step families with all four jump positions. Outside the active
