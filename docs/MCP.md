@@ -93,8 +93,8 @@ text rail is not enabled on this session.
 
 ## Taking an edit out
 
-An agent that cut an edit takes it out through four tools, which are the same
-operations a host uses:
+An agent that cut an edit takes it out through the same operations a host
+uses:
 
 - `export_timeline` writes the interchange document another tool reads, and
   says how much the subset could not carry.
