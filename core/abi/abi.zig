@@ -858,6 +858,7 @@ pub const abi_functions = [_][]const u8{
     "goss_status goss_timing_progress(const goss_timing *timing, int64_t local_us, float *out_progress, uint32_t *out_iteration, uint32_t *out_applies)",
     "goss_status goss_material_read_materialx(goss_engine *engine, const uint8_t *document, size_t document_len, uint32_t *out_nodes, uint32_t *out_mapped, uint32_t *out_unmapped, uint32_t *out_imported)",
     "goss_status goss_material_materialx_to_glf(goss_engine *engine, const uint8_t *document, size_t document_len, uint8_t *out, size_t capacity, size_t *out_len)",
+    "goss_status goss_lens_verify_package(const uint8_t *bytes, size_t len, const uint8_t *public_key, size_t key_len, const uint8_t *signature, size_t signature_len, uint32_t *out_verified)",
     "goss_status goss_lottie_archive_count(const uint8_t *bytes, size_t len, uint32_t *out_count)",
     "goss_status goss_lottie_archive_animation(goss_engine *engine, const uint8_t *bytes, size_t len, uint32_t index, uint8_t *out, size_t capacity, size_t *out_len)",
     "goss_status goss_engine_autocut_frame_at(goss_engine *engine, uint32_t autocut, int64_t time_value, int64_t time_rate, goss_autocut_frame *out_frame)",
@@ -20140,6 +20141,21 @@ pub export fn goss_material_read_materialx(engine: ?*Engine, document: ?[*]const
 /// Builds the mapped part of a document as a material graph and checks it, so
 /// a caller learns whether the document is one this engine can draw rather
 /// than only how much of it maps. Measuring is not importing.
+/// Any-thread. Whether a package is the one its author signed, which is what a
+/// host asks before anything inside it runs. A malformed key or signature is
+/// refused as an argument; bytes that simply do not verify answer zero.
+pub export fn goss_lens_verify_package(bytes: ?[*]const u8, len: usize, public_key: ?[*]const u8, key_len: usize, signature: ?[*]const u8, signature_len: usize, out_verified: ?*u32) Status {
+    const src = bytes orelse return .invalid_argument;
+    const key = public_key orelse return .invalid_argument;
+    const held = signature orelse return .invalid_argument;
+    const out = out_verified orelse return .invalid_argument;
+    if (len == 0 or len > 256 << 20) return .invalid_argument;
+    if (key_len != manifest.signature.public_key_bytes) return .invalid_argument;
+    if (signature_len != manifest.signature.signature_bytes) return .invalid_argument;
+    out.* = @intFromBool(manifest.signature.verify(src[0..len], key[0..key_len], held[0..signature_len]));
+    return .ok;
+}
+
 /// Any-thread. How many animations a dotLottie archive carries. The archive is
 /// a zip holding its animations as documents, so the count is what it holds
 /// rather than what a caller hoped for.

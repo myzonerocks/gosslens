@@ -1,0 +1,7 @@
+{
+  "generator": "paper_artwork",
+  "version": 1,
+  "seed": 1,
+  "side": 512,
+  "files": { "sheet.png": "25f6167881db3f33", "tear.png": "ad308efce431e1d2" }
+}

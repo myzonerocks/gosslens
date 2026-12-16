@@ -391,15 +391,10 @@ fn cmdVerify(io: std.Io, arena: std.mem.Allocator, rest: []const []const u8) !u8
         std.debug.print("gosslens: {s}: malformed signature or key\n", .{file});
         return 1;
     }
-    const sig = Ed25519.Signature.fromBytes(sig_bytes[0..Ed25519.Signature.encoded_length].*);
-    const public = Ed25519.PublicKey.fromBytes(pub_bytes[0..Ed25519.PublicKey.encoded_length].*) catch {
-        std.debug.print("gosslens: {s}: malformed public key\n", .{pub_file});
-        return 1;
-    };
-    sig.verify(data, public) catch {
+    if (!manifest.signature.verify(data, pub_bytes, sig_bytes)) {
         std.debug.print("gosslens: {s}: signature does not verify\n", .{file});
         return 1;
-    };
+    }
     std.debug.print("gosslens: {s}: signature verifies\n", .{file});
     return 0;
 }

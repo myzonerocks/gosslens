@@ -10,6 +10,9 @@ const std = @import("std");
 /// Lens composition: components spliced into a parent before this parser reads it.
 pub const component = @import("component.zig");
 pub const material = @import("material");
+/// Whether a package is the one its author signed, reached through this
+/// module so one verifier serves the engine and the authoring tools.
+pub const signature = @import("signature.zig");
 
 /// The highest tracked-face count a face_index binding may name, mirroring the
 /// tracker's own face cap; kept as a local constant so the lens-format parser

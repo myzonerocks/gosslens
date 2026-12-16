@@ -1034,6 +1034,20 @@ public final class GossAutoCut: @unchecked Sendable {
         return (nodes, mapped, unmapped, imported != 0)
     }
 
+    /// Whether a package is the one its author signed, which is what a host
+    /// asks before anything inside it runs.
+    public static func verifyPackage(_ bytes: [UInt8], publicKey: [UInt8], signature: [UInt8]) -> Bool {
+        var verified: UInt32 = 0
+        let status = bytes.withUnsafeBufferPointer { data in
+            publicKey.withUnsafeBufferPointer { key in
+                signature.withUnsafeBufferPointer { sig in
+                    goss_lens_verify_package(data.baseAddress, data.count, key.baseAddress, key.count, sig.baseAddress, sig.count, &verified)
+                }
+            }
+        }
+        return status == GOSS_OK && verified != 0
+    }
+
     /// How many animations a dotLottie archive carries, and one of them as the
     /// document it is.
     public static func lottieArchiveCount(_ bytes: [UInt8]) -> UInt32? {

@@ -164,6 +164,22 @@ pub fn build(b: *std.Build) void {
         write_fields.addArg("spec/glf/1.0/node-fields.json");
         b.step("node-fields", "Write the per-type node field schema the lens edition publishes").dependOn(&write_fields.step);
 
+        // The Paper Memories artwork, generated from a seed rather than drawn
+        // by hand, so the package can say where its pictures came from.
+        const artwork = b.addExecutable(.{
+            .name = "gosslens-paper-artwork",
+            .root_module = b.createModule(.{
+                .root_source_file = b.path("tools/paper_artwork.zig"),
+                .target = target,
+                .optimize = optimize,
+                .imports = &.{.{ .name = "png", .module = b.createModule(.{ .root_source_file = b.path("core/media/png.zig"), .target = target, .optimize = optimize }) }},
+            }),
+        });
+        const artwork_run = b.addRunArtifact(artwork);
+        artwork_run.setCwd(b.path("."));
+        artwork_run.addArg("lenses/reference/paper-memories/assets");
+        b.step("paper-artwork", "Generate the Paper Memories artwork from its seed").dependOn(&artwork_run.step);
+
         // Scoring a labelled corpus with the engine's own classifier, through
         // the engine's own runtime, which is what a measurement has to be of.
         // Built fast: a thousand images through a classifier is a measurement
@@ -485,7 +501,7 @@ pub fn build(b: *std.Build) void {
     abi_module.addImport("music", musicModule(b, target, optimize));
     abi_module.addImport("barcode", barcodeModule(b, target, optimize));
     abi_module.addImport("medialib", medialibModule(b, target, optimize));
-    abi_module.addImport("archive", b.createModule(.{ .root_source_file = b.path("core/tracking/bundle.zig"), .target = target, .optimize = optimize }));
+    abi_module.addImport("archive", bundle_module);
     abi_module.addImport("edit", editModule(b, target, optimize, fft_abi_module));
     abi_module.addImport("qr", qrModule(b, target, optimize));
     abi_module.addImport("flash", flashModule(b, target, optimize));
@@ -594,6 +610,25 @@ pub fn build(b: *std.Build) void {
     const cli_selftest = b.addRunArtifact(cli_exe);
     cli_selftest.setCwd(b.path("."));
     cli_selftest.addArgs(&.{ "selftest", "zig-out/cli-selftest" });
+    // The benchmark package itself, packed and signed: the artwork, the lens
+    // and the template travel as one archive a host can check before it runs.
+    const paper_pack = b.addRunArtifact(cli_exe);
+    paper_pack.setCwd(b.path("."));
+    paper_pack.addArgs(&.{ "pack", "lenses/reference/paper-memories", "zig-out/packages" });
+    const paper_keygen = b.addRunArtifact(cli_exe);
+    paper_keygen.setCwd(b.path("."));
+    paper_keygen.addArgs(&.{ "keygen", "zig-out/packages/paper-memories.key" });
+    paper_keygen.step.dependOn(&paper_pack.step);
+    const paper_sign = b.addRunArtifact(cli_exe);
+    paper_sign.setCwd(b.path("."));
+    paper_sign.addArgs(&.{ "sign", "zig-out/packages/paper-memories.glens", "zig-out/packages/paper-memories.key" });
+    paper_sign.step.dependOn(&paper_keygen.step);
+    const paper_verify = b.addRunArtifact(cli_exe);
+    paper_verify.setCwd(b.path("."));
+    paper_verify.addArgs(&.{ "verify", "zig-out/packages/paper-memories.glens", "zig-out/packages/paper-memories.key.pub" });
+    paper_verify.step.dependOn(&paper_sign.step);
+    b.step("paper-package", "Pack, sign and verify the benchmark package").dependOn(&paper_verify.step);
+
     const cli_proof_step = b.step("cli-proof", "Drive the gosslens cli end to end on a scratch bundle");
     cli_proof_step.dependOn(&cli_selftest.step);
     ci_step.dependOn(&cli_selftest.step);
@@ -1279,7 +1314,7 @@ pub fn build(b: *std.Build) void {
         abi_tracking_module.addImport("music", musicModule(b, target, optimize));
         abi_tracking_module.addImport("barcode", barcodeModule(b, target, optimize));
         abi_tracking_module.addImport("medialib", medialibModule(b, target, optimize));
-        abi_tracking_module.addImport("archive", b.createModule(.{ .root_source_file = b.path("core/tracking/bundle.zig"), .target = target, .optimize = optimize }));
+        abi_tracking_module.addImport("archive", bundle_module);
         abi_tracking_module.addImport("edit", editModule(b, target, optimize, fft_abi_tracking_module));
         abi_tracking_module.addImport("qr", qrModule(b, target, optimize));
         abi_tracking_module.addImport("flash", flashModule(b, target, optimize));
@@ -1946,7 +1981,7 @@ pub fn build(b: *std.Build) void {
         abi_conformance_module.addImport("music", musicModule(b, target, optimize));
         abi_conformance_module.addImport("barcode", conformance_barcode_module);
         abi_conformance_module.addImport("medialib", conformance_medialib_module);
-        abi_conformance_module.addImport("archive", b.createModule(.{ .root_source_file = b.path("core/tracking/bundle.zig"), .target = target, .optimize = optimize }));
+        abi_conformance_module.addImport("archive", bundle_module);
         abi_conformance_module.addImport("edit", editModule(b, target, optimize, fft_abi_conformance_module));
         abi_conformance_module.addImport("qr", conformance_qr_module);
         abi_conformance_module.addImport("flash", flashModule(b, target, optimize));
@@ -2470,7 +2505,7 @@ fn addAndroidSlice(b: *std.Build, abi_target: AndroidAbi, sysroot: []const u8, o
     abi_android.addImport("music", musicModule(b, android_target, optimize));
     abi_android.addImport("barcode", barcodeModule(b, android_target, optimize));
     abi_android.addImport("medialib", medialibModule(b, android_target, optimize));
-    abi_android.addImport("archive", b.createModule(.{ .root_source_file = b.path("core/tracking/bundle.zig"), .target = android_target, .optimize = optimize }));
+    abi_android.addImport("archive", tracking_cores_android.bundle);
     abi_android.addImport("edit", editModule(b, android_target, optimize, fft_abi_android));
     abi_android.addImport("text", textModule(b, android_target, optimize));
     abi_android.addImport("memory", memoryModule(b, android_target, optimize));
@@ -5091,7 +5126,7 @@ fn swiftTypecheckCommand(b: *std.Build) ?*std.Build.Step.Run {
     if (swift_code != 0) return null;
     const cmd = b.addSystemCommand(&.{
         "/bin/sh",                                                                                                                                                                          "-c",
-        b.fmt("xcrun swiftc -typecheck -swift-version 6 -sdk {s} -target arm64-apple-ios17.0-simulator -I sdk/swift/Sources/CGosslens/include sdk/swift/Sources/Gosslens/*.swift", .{sdk}),
+        b.fmt("xcrun swiftc -typecheck -swift-version 6 -sdk {s} -target arm64-apple-ios17.0-simulator -I sdk/swift/Sources/CGosslens/include sdk/swift/Sources/Gosslens/*.swift sdk/swift/Examples/*.swift", .{sdk}),
     });
     cmd.setCwd(b.path("."));
     cmd.setName("swiftc -typecheck (sdk/swift)");
@@ -5603,7 +5638,7 @@ fn addIosStepImpl(b: *std.Build, optimize: std.builtin.OptimizeMode, shaderc_exe
     abi_ios.addImport("music", musicModule(b, ios_target, optimize));
     abi_ios.addImport("barcode", barcodeModule(b, ios_target, optimize));
     abi_ios.addImport("medialib", medialibModule(b, ios_target, optimize));
-    abi_ios.addImport("archive", b.createModule(.{ .root_source_file = b.path("core/tracking/bundle.zig"), .target = ios_target, .optimize = optimize }));
+    abi_ios.addImport("archive", tracking_cores_ios.bundle);
     abi_ios.addImport("edit", editModule(b, ios_target, optimize, fft_abi_ios));
     abi_ios.addImport("qr", qrModule(b, ios_target, optimize));
     abi_ios.addImport("flash", flashModule(b, ios_target, optimize));

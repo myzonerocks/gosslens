@@ -5,6 +5,18 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- The benchmark template carries its own artwork: a paper sheet and the torn edge it reveals
+  through, generated from a seed with the generator's version recorded beside them, packaged with
+  the lens and drawn over the graded frame.
+
+- A package can be checked by the engine rather than by the tool that signed it: a host asks
+  whether what it was handed is what the author signed before anything inside it runs, and one
+  flipped byte is not.
+
+- The benchmark slice is written against the published surface in C, Swift, Kotlin and the web, the
+  same calls in each: check the package, build the reel from stills, read it back as a project and
+  pace the export. The C one runs in the suite.
+
 - A material document is drawn end to end: it becomes the JSON a lens carries, the packaged lens
   carries the shader compiled from it, and a reference lens built from `lenses/materials` draws the
   tint its document states.

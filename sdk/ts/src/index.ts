@@ -2404,6 +2404,30 @@ export class GossAutoCut {
 
   /// How much of a material document this engine draws: nodes held, nodes
   /// mapped onto a node this engine has, and nodes not.
+  /// Whether a package is the one its author signed, which is what a host asks
+  /// before anything inside it runs.
+  verifyPackage(bytes: Uint8Array, publicKey: Uint8Array, signature: Uint8Array): boolean {
+    const dataPtr = this.mod.ccall("goss_alloc", "number", ["number"], [bytes.length || 4]) as number;
+    const keyPtr = this.mod.ccall("goss_alloc", "number", ["number"], [publicKey.length || 4]) as number;
+    const sigPtr = this.mod.ccall("goss_alloc", "number", ["number"], [signature.length || 4]) as number;
+    const outPtr = this.mod.ccall("goss_alloc", "number", ["number"], [4]) as number;
+    this.mod.HEAPU8.set(bytes, dataPtr);
+    this.mod.HEAPU8.set(publicKey, keyPtr);
+    this.mod.HEAPU8.set(signature, sigPtr);
+    const status = this.mod.ccall(
+      "goss_lens_verify_package",
+      "number",
+      ["number", "number", "number", "number", "number", "number", "number"],
+      [dataPtr, bytes.length, keyPtr, publicKey.length, sigPtr, signature.length, outPtr],
+    );
+    const verified = status === 0 && new DataView(this.mod.HEAPU8.buffer, outPtr, 4).getUint32(0, true) !== 0;
+    this.mod.ccall("goss_free", null, ["number", "number"], [dataPtr, bytes.length || 4]);
+    this.mod.ccall("goss_free", null, ["number", "number"], [keyPtr, publicKey.length || 4]);
+    this.mod.ccall("goss_free", null, ["number", "number"], [sigPtr, signature.length || 4]);
+    this.mod.ccall("goss_free", null, ["number", "number"], [outPtr, 4]);
+    return verified;
+  }
+
   /// How many animations a dotLottie archive carries, and one of them as the
   /// document it is.
   lottieArchiveCount(bytes: Uint8Array): number | null {

@@ -2207,6 +2207,24 @@ export fn Java_com_gosslens_Gosslens_nativeRecordingSubmitRgba(env: *JniEnv, cls
     return @backingInt(abi.goss_engine_recording_submit_rgba(e, bytes, @intCast(@max(stride, 0)), timestamp_us));
 }
 
+export fn Java_com_gosslens_Gosslens_nativeLensVerifyPackage(env: *JniEnv, cls: jobject, bytes: jobject, len: i32, public_key: jobject, key_len: i32, signature: jobject, signature_len: i32) i32 {
+    _ = cls;
+    const data = getDirectBufferAddress(env, bytes) orelse return -1;
+    const key = getDirectBufferAddress(env, public_key) orelse return -1;
+    const sig = getDirectBufferAddress(env, signature) orelse return -1;
+    var verified: u32 = 0;
+    if (abi.goss_lens_verify_package(
+        data,
+        @intCast(@max(len, 0)),
+        key,
+        @intCast(@max(key_len, 0)),
+        sig,
+        @intCast(@max(signature_len, 0)),
+        &verified,
+    ) != .ok) return -1;
+    return @intCast(verified);
+}
+
 export fn Java_com_gosslens_Gosslens_nativeLottieArchiveCount(env: *JniEnv, cls: jobject, bytes: jobject, len: i32) i32 {
     _ = cls;
     const src = getDirectBufferAddress(env, bytes) orelse return -1;

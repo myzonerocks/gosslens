@@ -1646,6 +1646,15 @@ object Gosslens {
         timestampUs: Long,
     ): Int
 
+    internal external fun nativeLensVerifyPackage(
+        bytes: ByteBuffer,
+        len: Int,
+        publicKey: ByteBuffer,
+        keyLen: Int,
+        signature: ByteBuffer,
+        signatureLen: Int,
+    ): Int
+
     internal external fun nativeLottieArchiveCount(
         bytes: ByteBuffer,
         len: Int,
@@ -9538,6 +9547,14 @@ class GossAutoCut internal constructor(
 
     /** How much of a material document this engine draws: nodes held, nodes
      * mapped onto a node this engine has, and nodes not. */
+    /** Whether a package is the one its author signed, which is what a host
+     * asks before anything inside it runs. */
+    fun verifyPackage(
+        bytes: ByteBuffer,
+        publicKey: ByteBuffer,
+        signature: ByteBuffer,
+    ): Boolean = Gosslens.nativeLensVerifyPackage(bytes, bytes.capacity(), publicKey, publicKey.capacity(), signature, signature.capacity()) == 1
+
     /** How many animations a dotLottie archive carries, and one of them as the
      * document it is. */
     fun lottieArchiveCount(bytes: ByteBuffer): Int = Gosslens.nativeLottieArchiveCount(bytes, bytes.capacity())

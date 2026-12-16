@@ -33,7 +33,7 @@ extern "C" {
 #endif
 
 #define GOSS_ABI_MAJOR 0u
-#define GOSS_ABI_MINOR 706u
+#define GOSS_ABI_MINOR 707u
 /* Advances with every approved incompatible change, which the pre-1.0 migration
  * permits. The major alone cannot separate two incompatible surfaces in one
  * pre-1.0 line, so a caller built against another revision is refused. */
@@ -1581,6 +1581,11 @@ goss_status goss_material_materialx_to_glf(goss_engine *engine, const uint8_t *d
 /* Any-thread. How many animations a dotLottie archive carries, and one of them
  * as the document it is, so the reader that reads a bare document reads this
  * one too. The archive is a zip holding its animations as documents. */
+/* Any-thread. Whether a package is the one its author signed, which is what a
+ * host asks before anything inside it runs. A malformed key or signature is
+ * refused as an argument; bytes that simply do not verify answer zero. */
+goss_status goss_lens_verify_package(const uint8_t *bytes, size_t len, const uint8_t *public_key, size_t key_len, const uint8_t *signature, size_t signature_len, uint32_t *out_verified);
+
 goss_status goss_lottie_archive_count(const uint8_t *bytes, size_t len, uint32_t *out_count);
 goss_status goss_lottie_archive_animation(goss_engine *engine, const uint8_t *bytes, size_t len, uint32_t index, uint8_t *out, size_t capacity, size_t *out_len);
 

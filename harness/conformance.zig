@@ -604,6 +604,150 @@ fn proveImportedTransitionDraws(gpa: std.mem.Allocator, engine: *abi.Engine) !bo
     return true;
 }
 
+/// Decodes a hex line into the bytes it spells, which is how the authoring
+/// tool writes a key and a signature beside a package.
+fn fromHex(gpa: std.mem.Allocator, text: []const u8) ![]u8 {
+    const trimmed = std.mem.trim(u8, text, " \n\r\t");
+    const out = try gpa.alloc(u8, trimmed.len / 2);
+    errdefer gpa.free(out);
+    for (out, 0..) |*byte, at| {
+        byte.* = try std.fmt.parseInt(u8, trimmed[at * 2 ..][0..2], 16);
+    }
+    return out;
+}
+
+/// The signed package, checked by the engine rather than by the tool that
+/// signed it: a host asks the engine whether what it was handed is what the
+/// author signed, and a single flipped byte is not.
+fn provePackageSignature(gpa: std.mem.Allocator) !bool {
+    const archive = std.Io.Dir.cwd().readFileAlloc(harness_io, "zig-out/packages/paper-memories.glens", gpa, .limited(64 << 20)) catch {
+        std.debug.print("conformance: FAIL no signed package; run zig build paper-package\n", .{});
+        return false;
+    };
+    defer gpa.free(archive);
+    const key_text = try std.Io.Dir.cwd().readFileAlloc(harness_io, "zig-out/packages/paper-memories.key.pub", gpa, .limited(1 << 12));
+    defer gpa.free(key_text);
+    const signature_text = try std.Io.Dir.cwd().readFileAlloc(harness_io, "zig-out/packages/paper-memories.glens.sig", gpa, .limited(1 << 12));
+    defer gpa.free(signature_text);
+
+    const key = try fromHex(gpa, key_text);
+    defer gpa.free(key);
+    const signature = try fromHex(gpa, signature_text);
+    defer gpa.free(signature);
+
+    var verified: u32 = 0;
+    if (abi.goss_lens_verify_package(archive.ptr, archive.len, key.ptr, key.len, signature.ptr, signature.len, &verified) != .ok or verified == 0) {
+        std.debug.print("conformance: FAIL the engine does not verify the package its own tool signed\n", .{});
+        return false;
+    }
+
+    // One byte different is a different package, and the engine says so.
+    const tampered = try gpa.dupe(u8, archive);
+    defer gpa.free(tampered);
+    tampered[tampered.len / 2] ^= 0x01;
+    if (abi.goss_lens_verify_package(tampered.ptr, tampered.len, key.ptr, key.len, signature.ptr, signature.len, &verified) != .ok or verified != 0) {
+        std.debug.print("conformance: FAIL a tampered package verified\n", .{});
+        return false;
+    }
+
+    // A key that signed nothing here verifies nothing here either.
+    const other = try gpa.dupe(u8, key);
+    defer gpa.free(other);
+    other[0] ^= 0x01;
+    _ = abi.goss_lens_verify_package(archive.ptr, archive.len, other.ptr, other.len, signature.ptr, signature.len, &verified);
+    if (verified != 0) {
+        std.debug.print("conformance: FAIL another key verified this package\n", .{});
+        return false;
+    }
+
+    // And a signature of the wrong length is refused as an argument rather
+    // than answered.
+    if (abi.goss_lens_verify_package(archive.ptr, archive.len, key.ptr, key.len, signature.ptr, 8, &verified) != .invalid_argument) {
+        std.debug.print("conformance: FAIL a malformed signature was answered rather than refused\n", .{});
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF the benchmark package is signed and the engine checks it: {d} bytes verified against the author's key, a flipped byte refused, another key refused, and a malformed signature refused as an argument\n", .{archive.len});
+    return true;
+}
+
+/// The benchmark package draws its own artwork: the paper sheet and the torn
+/// edge it reveals through are generated from a seed, packaged with the lens,
+/// and drawn over the graded frame rather than described in a document.
+fn provePaperMemoriesArtwork(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const session = try abi.createSession(engine, .{ .frame_budget_us = 0, .reserved = 0 });
+    defer abi.destroySession(session);
+    defer settle(engine);
+
+    const package = ".lens-packages/paper-memories";
+    if (abi.goss_session_activate_lens_from_directory(session, package, package.len) != .ok) {
+        std.debug.print("conformance: FAIL the paper memories package would not activate; run zig build lens-package-reference\n", .{});
+        return false;
+    }
+
+    // A flat mid grey, so the warm sheet over it is a measurable change rather
+    // than something lost in a picture.
+    const side: u32 = 64;
+    const frame = try gpa.alloc(u8, @as(usize, side) * side * 4);
+    defer gpa.free(frame);
+    for (0..@as(usize, side) * side) |pixel| {
+        @memcpy(frame[pixel * 4 ..][0..4], &[_]u8{ 128, 128, 128, 255 });
+    }
+
+    const desc: abi.FrameDesc = .{ .width = side, .height = side, .pixel_format = 4, .color_standard = 0, .color_range = 1, .flags = 0, .timestamp_us = 33_333 };
+    const shot = try gpa.alloc(u8, @as(usize, 400) * 300 * 4);
+    defer gpa.free(shot);
+    var shot_width: u32 = 0;
+    var shot_height: u32 = 0;
+
+    var warm: f64 = 0;
+    var cool: f64 = 0;
+    var counted: f64 = 0;
+    for (0..40) |i| {
+        var held = desc;
+        held.timestamp_us = @intCast((i + 1) * 33_333);
+        if (abi.goss_session_submit_frame_rgba_copy(session, &held, frame.ptr, side * 4) != .ok) return error.SubmitFailed;
+        _ = abi.goss_engine_render_frame(engine, session);
+        c.glfwPollEvents();
+    }
+    if (abi.goss_engine_capture_frame(engine, session, shot.ptr, shot.len, &shot_width, &shot_height) != .ok) {
+        std.debug.print("conformance: FAIL the paper memories package drew nothing to capture\n", .{});
+        return false;
+    }
+
+    var at: usize = 0;
+    while (at + 4 <= shot.len) : (at += 4) {
+        if (shot[at + 3] == 0) continue;
+        warm += @floatFromInt(shot[at]);
+        cool += @floatFromInt(shot[at + 2]);
+        counted += 1;
+    }
+    if (counted == 0) return false;
+    const mean_warm = warm / counted;
+    const mean_cool = cool / counted;
+    if (!(mean_warm > mean_cool + 4)) {
+        std.debug.print("conformance: FAIL the paper memories frame reads {d:.1} warm against {d:.1} cool, which is not paper\n", .{ mean_warm, mean_cool });
+        return false;
+    }
+
+    // And the artwork in the package is the artwork its own note names, so a
+    // reader can regenerate it rather than taking the pictures on trust.
+    const note = try std.Io.Dir.cwd().readFileAlloc(harness_io, "lenses/reference/paper-memories.artwork.json", gpa, .limited(1 << 16));
+    defer gpa.free(note);
+    const sheet = try std.Io.Dir.cwd().readFileAlloc(harness_io, ".lens-packages/paper-memories/assets/sheet.png", gpa, .limited(8 << 20));
+    defer gpa.free(sheet);
+    const sheet_digest = std.hash.Fnv1a_64.hash(sheet);
+    var spelled: [32]u8 = undefined;
+    const spelling = try std.fmt.bufPrint(&spelled, "{x}", .{sheet_digest});
+    if (std.mem.indexOf(u8, note, spelling) == null) {
+        std.debug.print("conformance: FAIL the packaged sheet is not the one the artwork note names\n", .{});
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF the benchmark package draws its own artwork: a generated paper sheet and its torn edge over the graded frame, reading {d:.1} warm against {d:.1} cool from a flat grey, and the packaged picture is the one its note names\n", .{ mean_warm, mean_cool });
+    return true;
+}
+
 /// A material document drawn end to end: the importer turns it into the JSON a
 /// lens carries, the packaged lens carries the shader compiled from it, and
 /// the frame it draws is the frame the document describes.
@@ -28942,6 +29086,8 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveSchedulerDrivesDecoders(gpa, engine)) conformance_failures += 1;
             if (!try proveChromaAndOrientation(gpa)) conformance_failures += 1;
             if (!try proveImportedMaterialDraws(gpa, engine)) conformance_failures += 1;
+            if (!try provePaperMemoriesArtwork(gpa, engine)) conformance_failures += 1;
+            if (!try provePackageSignature(gpa)) conformance_failures += 1;
             if (!try proveAutoCutBuildsAReel(gpa, engine)) conformance_failures += 1;
             if (!try proveAutoCutHearsAClip(gpa, engine)) conformance_failures += 1;
         } else if (std.mem.eql(u8, only, "safety")) {
@@ -29300,6 +29446,8 @@ pub fn main(init_args: std.process.Init) !u8 {
     if (!try proveSchedulerDrivesDecoders(gpa, engine)) conformance_failures += 1;
     if (!try proveChromaAndOrientation(gpa)) conformance_failures += 1;
     if (!try proveImportedMaterialDraws(gpa, engine)) conformance_failures += 1;
+    if (!try provePaperMemoriesArtwork(gpa, engine)) conformance_failures += 1;
+    if (!try provePackageSignature(gpa)) conformance_failures += 1;
     if (!try proveAutoCutBuildsAReel(gpa, engine)) conformance_failures += 1;
     if (!try proveAutoCutHearsAClip(gpa, engine)) conformance_failures += 1;
     if (!try proveAgeAssurance(gpa, engine)) conformance_failures += 1;
