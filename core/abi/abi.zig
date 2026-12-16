@@ -849,6 +849,8 @@ pub const abi_functions = [_][]const u8{
     "goss_status goss_engine_autocut_to_vtt(goss_engine *engine, uint32_t autocut, uint8_t *out, size_t capacity, size_t *out_len)",
     "uint32_t goss_edit_transition_count(void)",
     "goss_status goss_edit_transition_name(uint32_t id, uint8_t *out, size_t capacity, size_t *out_len)",
+    "uint32_t goss_edit_imported_transition_count(void)",
+    "goss_status goss_edit_imported_transition_name(uint32_t import_id, uint8_t *out, size_t capacity, size_t *out_len)",
     "goss_status goss_edit_transition_by_name(const uint8_t *name, size_t name_len, uint32_t *out_id)",
     "goss_status goss_edit_transition_register(const uint8_t *name, size_t name_len, const uint8_t *otio_type, size_t otio_type_len, uint32_t overlaps, uint32_t behaviour, float angle, float reach, const float *color_rgb, uint32_t *out_id)",
     "goss_status goss_timing_progress(const goss_timing *timing, int64_t local_us, float *out_progress, uint32_t *out_iteration, uint32_t *out_applies)",
@@ -863,7 +865,7 @@ pub const abi_functions = [_][]const u8{
     "goss_status goss_session_set_join(goss_session *session, const uint8_t *from_source, size_t from_len, const uint8_t *to_source, size_t to_len, uint32_t transition, float progress)",
     "void goss_session_clear_join(goss_session *session)",
     "goss_status goss_session_set_join_layers(goss_session *session, const float *from_rect, const float *to_rect, float from_exposure, float from_white_balance, float to_exposure, float to_white_balance)",
-    "goss_status goss_session_set_join_import(goss_session *session, uint32_t imported, const float *knob)",
+    "goss_status goss_session_set_join_import(goss_session *session, uint32_t import_id, const float *knob)",
     "goss_status goss_engine_autocut_render_frame(goss_engine *engine, uint32_t autocut, int64_t time_value, int64_t time_rate, uint32_t width, uint32_t height, const uint8_t *from_rgba, const uint8_t *to_rgba, uint8_t *out_rgba)",
     "goss_status goss_engine_autocut_live_sources(goss_engine *engine, uint32_t autocut, int64_t from_value, int64_t to_value, int64_t time_rate, uint32_t *out_items, uint32_t capacity, uint32_t *out_count)",
     "goss_status goss_engine_autocut_export_walk(goss_engine *engine, uint32_t autocut, int64_t rate_numerator, int64_t rate_denominator, int64_t sample_rate, goss_export_walk *out_walk)",
@@ -2573,7 +2575,7 @@ pub const Session = struct {
     join_active: bool = false,
     /// Whether the join draws through the imported transition rather than a
     /// registry recipe, and the knob its author declared.
-    join_imported: bool = false,
+    join_import: u32 = 0,
     join_knob: [4]f32 = .{ 0, 0, 0, 0 },
     /// Each side's own rectangle of its source and its own stops, so the
     /// renderer draws the frame the reference draws.
@@ -4548,9 +4550,10 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
         };
         render.Renderer.setViewTarget(0, targets[0], width, height);
         render.Renderer.clearComposite(0, targets[0], width, height);
-        if (s.join_imported) {
+        if (s.join_import > 0) {
             r.submitImportedTransitionPass(
                 0,
+                @enumFromInt(@as(u8, @intCast(s.join_import - 1))),
                 s.source_tex[s.join_from].handle,
                 s.source_tex[s.join_to].handle,
                 recipe,
@@ -18515,6 +18518,24 @@ pub export fn goss_edit_transition_name(id: u32, out: ?[*]u8, capacity: usize, o
     return .ok;
 }
 
+/// How many transitions this build imported from upstream-contract files.
+pub export fn goss_edit_imported_transition_count() u32 {
+    return imported_transition_count;
+}
+
+/// The name of one imported transition, so a host picks an import by its own
+/// name rather than by an index it wrote down.
+pub export fn goss_edit_imported_transition_name(import_id: u32, out: ?[*]u8, capacity: usize, out_len: ?*usize) Status {
+    if (import_id == 0 or import_id > imported_transition_count) return .invalid_argument;
+    const name = imported_transition_names[import_id - 1];
+    if (out_len) |p| p.* = name.len;
+    if (out) |dst| {
+        if (capacity < name.len) return .invalid_argument;
+        @memcpy(dst[0..name.len], name);
+    }
+    return .ok;
+}
+
 /// The id a name resolves to, so a host never writes an index down.
 pub export fn goss_edit_transition_by_name(name: ?[*]const u8, name_len: usize, out_id: ?*u32) Status {
     const src = name orelse return .invalid_argument;
@@ -19499,12 +19520,18 @@ pub export fn goss_session_set_join_layers(session: ?*Session, from_rect: ?[*]co
     return .ok;
 }
 
-/// Render-thread. Draws the join through the imported transition rather than a
-/// registry recipe, with the knob its author declared. A host that imported a
-/// shader binds its parameters here; zero goes back to the registry's own.
-pub export fn goss_session_set_join_import(session: ?*Session, imported: u32, knob: ?[*]const f32) Status {
+/// The transitions imported from upstream-contract files at build time, named
+/// in the order their ids follow.
+pub const imported_transition_names = [_][]const u8{ "fade", "paper_tear", "film_burn", "digital_glitch", "swirl" };
+const imported_transition_count: u32 = imported_transition_names.len;
+
+/// Render-thread. Draws the join through one of the imported transitions
+/// rather than a registry recipe, with the knob its author declared. The id is
+/// one-based in import order; zero goes back to the registry's own drawing.
+pub export fn goss_session_set_join_import(session: ?*Session, import_id: u32, knob: ?[*]const f32) Status {
     const s = session orelse return .invalid_argument;
-    s.join_imported = imported != 0;
+    if (import_id > imported_transition_count) return .invalid_argument;
+    s.join_import = import_id;
     if (knob) |values| {
         for (0..4) |i| {
             if (!std.math.isFinite(values[i])) return .invalid_argument;

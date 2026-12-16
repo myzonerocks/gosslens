@@ -2227,16 +2227,17 @@ export class GossAutoCut {
     return status === 0;
   }
 
-  /// Draws the join through the imported transition, with the knob its author
-  /// declared. Passing false goes back to the registry's own drawing.
-  setJoinImport(session: number, imported: boolean, knob: number[] | null): boolean {
+  /// Draws the join through one of the imported transitions, with the knob its
+  /// author declared. The id is one-based in import order, and zero goes back
+  /// to the registry's own drawing.
+  setJoinImport(session: number, importId: number, knob: number[] | null): boolean {
     const knobPtr = knob ? this.alloc(16) : 0;
     if (knob) new Float32Array(this.mod.HEAPU8.buffer, knobPtr, 4).set(knob.slice(0, 4));
     const status = this.mod.ccall(
       "goss_session_set_join_import",
       "number",
       ["number", "number", "number"],
-      [session, imported ? 1 : 0, knobPtr],
+      [session, importId >>> 0, knobPtr],
     );
     if (knob) this.free(knobPtr, 16);
     return status === 0;
@@ -2436,6 +2437,26 @@ export class GossAutoCut {
       if (needed === 0) continue;
       const outPtr = this.alloc(needed);
       if (this.mod.ccall("goss_edit_transition_name", "number", ["number", "number", "number", "number"], [id, outPtr, needed, lenPtr]) === 0) {
+        names.push(new TextDecoder().decode(this.mod.HEAPU8.subarray(outPtr, outPtr + needed)));
+      }
+      this.free(outPtr, needed);
+    }
+    this.free(lenPtr, 4);
+    return names;
+  }
+
+  /// Every transition this build imported from an upstream-contract file, in
+  /// the order the ids a session takes follow.
+  importedTransitionNames(): string[] {
+    const names: string[] = [];
+    const total = this.mod.ccall("goss_edit_imported_transition_count", "number", [], []) >>> 0;
+    const lenPtr = this.alloc(4);
+    for (let id = 1; id <= total; id += 1) {
+      const sized = this.mod.ccall("goss_edit_imported_transition_name", "number", ["number", "number", "number", "number"], [id, 0, 0, lenPtr]);
+      const needed = sized === 0 ? new DataView(this.mod.HEAPU8.buffer, lenPtr, 4).getUint32(0, true) : 0;
+      if (needed === 0) continue;
+      const outPtr = this.alloc(needed);
+      if (this.mod.ccall("goss_edit_imported_transition_name", "number", ["number", "number", "number", "number"], [id, outPtr, needed, lenPtr]) === 0) {
         names.push(new TextDecoder().decode(this.mod.HEAPU8.subarray(outPtr, outPtr + needed)));
       }
       this.free(outPtr, needed);

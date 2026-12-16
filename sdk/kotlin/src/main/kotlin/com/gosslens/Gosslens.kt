@@ -1747,6 +1747,14 @@ object Gosslens {
         capacity: Int,
     ): Int
 
+    internal external fun nativeEditImportedTransitionCount(): Int
+
+    internal external fun nativeEditImportedTransitionName(
+        importId: Int,
+        out: ByteBuffer,
+        capacity: Int,
+    ): Int
+
     internal external fun nativeEditTransitionByName(
         name: ByteBuffer,
         nameLen: Int,
@@ -7710,10 +7718,11 @@ class GossSession private constructor(
         return Gosslens.nativeSessionSetJoinLayers(handle, from, to, fromExposure, fromWhiteBalance, toExposure, toWhiteBalance) == 0
     }
 
-    /** Draws the join through the imported transition, with the knob its
-     * author declared. False goes back to the registry's own drawing. */
+    /** Draws the join through one of the imported transitions, with the knob
+     * its author declared. The id is one-based in import order, and zero goes
+     * back to the registry's own drawing. */
     fun setJoinImport(
-        imported: Boolean,
+        importId: Int,
         knob: FloatArray? = null,
     ): Boolean {
         val buffer = knob?.let {
@@ -7721,7 +7730,7 @@ class GossSession private constructor(
             held.asFloatBuffer().put(it.copyOf(4))
             held
         }
-        return Gosslens.nativeSessionSetJoinImport(handle, if (imported) 1 else 0, buffer) == 0
+        return Gosslens.nativeSessionSetJoinImport(handle, importId, buffer) == 0
     }
 
     /** Ends the join, so the composite goes back to its layout. */
@@ -9220,6 +9229,23 @@ class GossAutoCut internal constructor(
         for (id in 0 until Gosslens.nativeEditTransitionCount()) {
             out.rewind()
             val written = Gosslens.nativeEditTransitionName(id, out, out.capacity())
+            if (written <= 0) continue
+            val bytes = ByteArray(written)
+            out.rewind()
+            out.get(bytes)
+            names.add(String(bytes, Charsets.UTF_8))
+        }
+        return names
+    }
+
+    /** Every transition this build imported from an upstream-contract file,
+     * in the order the ids a session takes follow. */
+    fun importedTransitionNames(): List<String> {
+        val names = mutableListOf<String>()
+        val out = ByteBuffer.allocateDirect(64).order(ByteOrder.nativeOrder())
+        for (id in 1..Gosslens.nativeEditImportedTransitionCount()) {
+            out.rewind()
+            val written = Gosslens.nativeEditImportedTransitionName(id, out, out.capacity())
             if (written <= 0) continue
             val bytes = ByteArray(written)
             out.rewind()

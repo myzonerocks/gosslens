@@ -957,6 +957,22 @@ public final class GossAutoCut: @unchecked Sendable {
         return names
     }
 
+    /// Every transition this build imported from an upstream-contract file,
+    /// in the order the ids a session takes follow.
+    public static func importedTransitionNames() -> [String] {
+        var names: [String] = []
+        for id in 1...max(goss_edit_imported_transition_count(), 1) where goss_edit_imported_transition_count() > 0 {
+            var needed = 0
+            guard goss_edit_imported_transition_name(id, nil, 0, &needed) == GOSS_OK, needed > 0 else { continue }
+            var bytes = [UInt8](repeating: 0, count: needed)
+            let ok = bytes.withUnsafeMutableBufferPointer { b in
+                goss_edit_imported_transition_name(id, b.baseAddress, b.count, &needed) == GOSS_OK
+            }
+            if ok { names.append(String(decoding: bytes, as: UTF8.self)) }
+        }
+        return names
+    }
+
     /// The id a name resolves to in this build.
     public static func transitionID(named name: String) -> UInt32? {
         var id: UInt32 = 0

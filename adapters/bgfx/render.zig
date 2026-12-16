@@ -196,7 +196,7 @@ pub const Renderer = struct {
     join_from_rect_uniform: c.bgfx_uniform_handle_t,
     join_to_rect_uniform: c.bgfx_uniform_handle_t,
     join_grade_uniform: c.bgfx_uniform_handle_t,
-    imported_transition_program: c.bgfx_program_handle_t,
+    imported_transition_programs: [std.enums.values(ImportedTransition).len]c.bgfx_program_handle_t,
     imported_knob_uniform: c.bgfx_uniform_handle_t,
     join_color_uniform: c.bgfx_uniform_handle_t,
     blend_params_uniform: c.bgfx_uniform_handle_t,
@@ -552,7 +552,10 @@ pub const Renderer = struct {
         const lut_program = try loadLutProgram();
         const blend_program = try loadBlendProgram();
         const join_program = try loadJoinProgram();
-        const imported_transition_program = try loadImportedTransitionProgram();
+        var imported_transition_programs: [std.enums.values(ImportedTransition).len]c.bgfx_program_handle_t = undefined;
+        for (std.enums.values(ImportedTransition), 0..) |which, at| {
+            imported_transition_programs[at] = try loadImportedTransitionProgram(which);
+        }
         const blur_program = try loadBlurProgram();
         const dof_program = try loadDofProgram();
         const fog_program = try loadFogProgram();
@@ -690,7 +693,7 @@ pub const Renderer = struct {
             .join_from_rect_uniform = c.bgfx_create_uniform("u_joinFromRect", c.BGFX_UNIFORM_TYPE_VEC4, 1),
             .join_to_rect_uniform = c.bgfx_create_uniform("u_joinToRect", c.BGFX_UNIFORM_TYPE_VEC4, 1),
             .join_grade_uniform = c.bgfx_create_uniform("u_joinGrade", c.BGFX_UNIFORM_TYPE_VEC4, 1),
-            .imported_transition_program = imported_transition_program,
+            .imported_transition_programs = imported_transition_programs,
             .imported_knob_uniform = c.bgfx_create_uniform("u_softness", c.BGFX_UNIFORM_TYPE_VEC4, 1),
             .join_color_uniform = c.bgfx_create_uniform("u_joinColor", c.BGFX_UNIFORM_TYPE_VEC4, 1),
             .blend_params_uniform = c.bgfx_create_uniform("u_blendParams", c.BGFX_UNIFORM_TYPE_VEC4, 1),
@@ -955,16 +958,23 @@ pub const Renderer = struct {
         };
     }
 
-    /// The imported reference transition, compiled from an upstream-contract
-    /// file by the build's own importer.
-    pub fn loadImportedTransitionProgram() !c.bgfx_program_handle_t {
-        return switch (c.bgfx_get_renderer_type()) {
-            c.BGFX_RENDERER_TYPE_METAL => loadProgram(blobs.vs_lens_pass_metal, blobs.fs_transition_fade_metal),
-            c.BGFX_RENDERER_TYPE_VULKAN => loadProgram(blobs.vs_lens_pass_spirv, blobs.fs_transition_fade_spirv),
-            c.BGFX_RENDERER_TYPE_OPENGLES => loadProgram(blobs.vs_lens_pass_essl, blobs.fs_transition_fade_essl),
-            c.BGFX_RENDERER_TYPE_WEBGPU => loadProgram(blobs.vs_lens_pass_wgsl, blobs.fs_transition_fade_wgsl),
-            else => error.RendererUnsupported,
-        };
+    /// The transitions compiled from upstream-contract files by the build's
+    /// own importer. Each tag names the file it came from.
+    pub const ImportedTransition = enum(u8) { fade, paper_tear, film_burn, digital_glitch, swirl };
+
+    pub fn loadImportedTransitionProgram(which: ImportedTransition) !c.bgfx_program_handle_t {
+        switch (which) {
+            inline else => |named| {
+                const stem = "fs_transition_" ++ @tagName(named);
+                return switch (c.bgfx_get_renderer_type()) {
+                    c.BGFX_RENDERER_TYPE_METAL => loadProgram(blobs.vs_lens_pass_metal, @field(blobs, stem ++ "_metal")),
+                    c.BGFX_RENDERER_TYPE_VULKAN => loadProgram(blobs.vs_lens_pass_spirv, @field(blobs, stem ++ "_spirv")),
+                    c.BGFX_RENDERER_TYPE_OPENGLES => loadProgram(blobs.vs_lens_pass_essl, @field(blobs, stem ++ "_essl")),
+                    c.BGFX_RENDERER_TYPE_WEBGPU => loadProgram(blobs.vs_lens_pass_wgsl, @field(blobs, stem ++ "_wgsl")),
+                    else => error.RendererUnsupported,
+                };
+            },
+        }
     }
 
     /// beauty.face's smooth effect blur input - one program, run twice
@@ -1748,7 +1758,7 @@ pub const Renderer = struct {
         c.bgfx_destroy_program(r.lut_program);
         c.bgfx_destroy_program(r.blend_program);
         c.bgfx_destroy_program(r.join_program);
-        c.bgfx_destroy_program(r.imported_transition_program);
+        for (r.imported_transition_programs) |program| c.bgfx_destroy_program(program);
         c.bgfx_destroy_uniform(r.imported_knob_uniform);
         c.bgfx_destroy_uniform(r.join_params_uniform);
         c.bgfx_destroy_uniform(r.join_from_rect_uniform);
@@ -2645,7 +2655,7 @@ pub const Renderer = struct {
     /// Draws one frame of an imported transition: the same frame reads and
     /// progress the join pass carries, plus the knobs the shader's own author
     /// declared, bound by name.
-    pub fn submitImportedTransitionPass(r: *Renderer, view_id: c.bgfx_view_id_t, from_texture: c.bgfx_texture_handle_t, to_texture: c.bgfx_texture_handle_t, recipe: [4]f32, knob: [4]f32) void {
+    pub fn submitImportedTransitionPass(r: *Renderer, view_id: c.bgfx_view_id_t, which: ImportedTransition, from_texture: c.bgfx_texture_handle_t, to_texture: c.bgfx_texture_handle_t, recipe: [4]f32, knob: [4]f32) void {
         if (!r.setupFullScreenQuad(view_id, 0, false)) return;
         c.bgfx_set_texture(0, r.tex_color, from_texture, std.math.maxInt(u32));
         c.bgfx_set_texture(1, r.tex_background, to_texture, std.math.maxInt(u32));
@@ -2657,7 +2667,7 @@ pub const Renderer = struct {
         var knobs = knob;
         c.bgfx_set_uniform(r.imported_knob_uniform, &knobs, 1);
         c.bgfx_set_state(c.BGFX_STATE_WRITE_RGB | c.BGFX_STATE_WRITE_A, 0);
-        c.bgfx_submit(view_id, r.imported_transition_program, 0, c.BGFX_DISCARD_ALL);
+        c.bgfx_submit(view_id, r.imported_transition_programs[@intFromEnum(which)], 0, c.BGFX_DISCARD_ALL);
     }
 
     /// Draws one pass of beauty.face's separable blur input into

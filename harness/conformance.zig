@@ -517,6 +517,21 @@ fn proveVideoRecording(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     return true;
 }
 
+/// How far two captures of the same frame are apart, averaged over the colour
+/// channels of a sample of the pixels.
+fn meanChannelError(a: []const u8, b: []const u8) f64 {
+    var total: u64 = 0;
+    var counted: u64 = 0;
+    var at: usize = 0;
+    while (at + 4 <= @min(a.len, b.len)) : (at += 4 * 37) {
+        for (0..3) |channel| {
+            total += @intCast(@abs(@as(i32, a[at + channel]) - @as(i32, b[at + channel])));
+            counted += 1;
+        }
+    }
+    return @as(f64, @floatFromInt(total)) / @as(f64, @floatFromInt(@max(counted, 1)));
+}
+
 /// An imported transition draws what it says: the reference fade, taken from
 /// an upstream-contract file by the build's own importer, against the registry
 /// recipe it is a fade of. An import that compiles and draws something else is
@@ -580,21 +595,130 @@ fn proveImportedTransitionDraws(gpa: std.mem.Allocator, engine: *abi.Engine) !bo
 
     // A fade is a fade: the imported file and the registry recipe draw the
     // same halfway frame, give or take what a smoothstep costs at the middle.
-    var total: u64 = 0;
-    var counted: u64 = 0;
-    var at: usize = 0;
-    while (at + 4 <= shots[0].len) : (at += 4 * 37) {
-        for (0..3) |channel| {
-            total += @intCast(@abs(@as(i32, shots[0][at + channel]) - @as(i32, shots[1][at + channel])));
-            counted += 1;
-        }
-    }
-    const mean = @as(f64, @floatFromInt(total)) / @as(f64, @floatFromInt(@max(counted, 1)));
+    const mean = meanChannelError(shots[0], shots[1]);
     if (mean > 10.0) {
         std.debug.print("conformance: FAIL the imported fade and the registry crossfade differ by {d:.2} mean channel error\n", .{mean});
         return false;
     }
     std.debug.print("conformance: PROOF the imported shader draws its own transition, matching the recipe it is a fade of within {d:.2} mean channel error\n", .{mean});
+    return true;
+}
+
+/// Every transition this build imported is itself: it holds the shot it comes
+/// from at the start, lands on the shot it goes to at the end, and draws
+/// something no other import draws in between. A library of imports that all
+/// draw the same thing is a catalogue, not a capability.
+fn proveEveryImportedTransitionIsItself(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const side: u32 = 64;
+    const pixels = @as(usize, side) * side * 4;
+    const from = try gpa.alloc(u8, pixels);
+    defer gpa.free(from);
+    const to = try gpa.alloc(u8, pixels);
+    defer gpa.free(to);
+    for (0..@as(usize, side) * side) |p| {
+        @memcpy(from[p * 4 ..][0..4], &[_]u8{ 230, 30, 30, 255 });
+        @memcpy(to[p * 4 ..][0..4], &[_]u8{ 30, 30, 230, 255 });
+    }
+    const desc: abi.FrameDesc = .{ .width = side, .height = side, .pixel_format = 4, .color_standard = 0, .color_range = 1, .flags = 0, .timestamp_us = 33_333 };
+
+    var crossfade: u32 = 0;
+    if (abi.goss_edit_transition_by_name("crossfade", 9, &crossfade) != .ok) return false;
+
+    const total = abi.goss_edit_imported_transition_count();
+    if (total == 0) {
+        std.debug.print("conformance: FAIL this build imported no transitions at all\n", .{});
+        return false;
+    }
+
+    const shot_bytes = @as(usize, 400) * 300 * 4;
+    // Three captures per import, plus the two the registry's own drawing gives
+    // for the endpoints every import must agree with.
+    const held = try gpa.alloc(u8, shot_bytes * (@as(usize, total) * 3 + 2));
+    defer gpa.free(held);
+
+    var taken: usize = 0;
+    var schedule: std.ArrayList(struct { import_id: u32, progress: f32 }) = .empty;
+    defer schedule.deinit(gpa);
+    try schedule.append(gpa, .{ .import_id = 0, .progress = 0 });
+    try schedule.append(gpa, .{ .import_id = 0, .progress = 1 });
+    for (1..total + 1) |id| {
+        for ([_]f32{ 0, 1, 0.25 }) |progress| {
+            try schedule.append(gpa, .{ .import_id = @intCast(id), .progress = progress });
+        }
+    }
+
+    for (schedule.items) |step| {
+        const session = try abi.createSession(engine, .{ .frame_budget_us = 0, .reserved = 0 });
+        defer abi.destroySession(session);
+        defer settle(engine);
+        if (abi.goss_session_define_source(session, "from", 4) != .ok or
+            abi.goss_session_define_source(session, "to", 2) != .ok or
+            abi.goss_session_submit_source_frame_rgba_copy(session, "from", 4, &desc, from.ptr, side * 4) != .ok or
+            abi.goss_session_submit_source_frame_rgba_copy(session, "to", 2, &desc, to.ptr, side * 4) != .ok or
+            abi.goss_session_set_join(session, "from", 4, "to", 2, crossfade, step.progress) != .ok)
+        {
+            std.debug.print("conformance: FAIL imported transition walk setup\n", .{});
+            return false;
+        }
+        const knob = [4]f32{ 0, 0, 0, 0 };
+        if (abi.goss_session_set_join_import(session, step.import_id, &knob) != .ok) return false;
+
+        for (0..3) |i| {
+            var d = desc;
+            d.timestamp_us = @intCast((i + 1) * 33_333);
+            if (abi.goss_session_submit_frame_rgba_copy(session, &d, from.ptr, side * 4) != .ok) return error.SubmitFailed;
+            _ = abi.goss_engine_render_frame(engine, session);
+            c.glfwPollEvents();
+        }
+        var cw: u32 = 0;
+        var ch: u32 = 0;
+        const into = held[taken * shot_bytes ..][0..shot_bytes];
+        if (abi.goss_engine_capture_frame(engine, session, into.ptr, into.len, &cw, &ch) != .ok) {
+            std.debug.print("conformance: FAIL imported transition walk capture\n", .{});
+            return false;
+        }
+        taken += 1;
+    }
+
+    const start_reference = held[0..shot_bytes];
+    const end_reference = held[shot_bytes..][0..shot_bytes];
+    var widest: f64 = 0;
+    for (1..total + 1) |id| {
+        const base = 2 + (id - 1) * 3;
+        const at_start = held[base * shot_bytes ..][0..shot_bytes];
+        const at_end = held[(base + 1) * shot_bytes ..][0..shot_bytes];
+        var name_bytes: [64]u8 = undefined;
+        var name_len: usize = 0;
+        _ = abi.goss_edit_imported_transition_name(@intCast(id), &name_bytes, name_bytes.len, &name_len);
+        const name = name_bytes[0..name_len];
+
+        const start_error = meanChannelError(at_start, start_reference);
+        const end_error = meanChannelError(at_end, end_reference);
+        if (start_error > 8.0 or end_error > 8.0) {
+            std.debug.print("conformance: FAIL import '{s}' misses its endpoints: {d:.2} at the start, {d:.2} at the end\n", .{ name, start_error, end_error });
+            return false;
+        }
+        widest = @max(widest, @max(start_error, end_error));
+    }
+
+    var closest: f64 = 1_000;
+    var closest_pair: [2]usize = .{ 0, 0 };
+    for (1..total + 1) |a| {
+        for (a + 1..total + 1) |b| {
+            const mid_a = held[(2 + (a - 1) * 3 + 2) * shot_bytes ..][0..shot_bytes];
+            const mid_b = held[(2 + (b - 1) * 3 + 2) * shot_bytes ..][0..shot_bytes];
+            const apart = meanChannelError(mid_a, mid_b);
+            if (apart < closest) {
+                closest = apart;
+                closest_pair = .{ a, b };
+            }
+        }
+    }
+    if (closest < 2.0) {
+        std.debug.print("conformance: FAIL imports {d} and {d} draw the same frame, {d:.2} apart\n", .{ closest_pair[0], closest_pair[1], closest });
+        return false;
+    }
+    std.debug.print("conformance: PROOF every one of this build's imported transitions holds its endpoints within {d:.2} mean channel error and draws a frame no other import draws, the closest pair {d:.2} apart\n", .{ widest, closest });
     return true;
 }
 
@@ -28491,9 +28615,10 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveSourceSprite(gpa, engine)) conformance_failures += 1;
             if (!try proveAutoCutRender(gpa, engine)) conformance_failures += 1;
             if (!try proveJoinMatchesReference(gpa, engine)) conformance_failures += 1;
-    if (!try proveOfflineExportFromPixels(gpa, engine)) conformance_failures += 1;
-    if (!try provePreviewMatchesExport(gpa, engine)) conformance_failures += 1;
-    if (!try proveImportedTransitionDraws(gpa, engine)) conformance_failures += 1;
+            if (!try proveOfflineExportFromPixels(gpa, engine)) conformance_failures += 1;
+            if (!try provePreviewMatchesExport(gpa, engine)) conformance_failures += 1;
+            if (!try proveImportedTransitionDraws(gpa, engine)) conformance_failures += 1;
+            if (!try proveEveryImportedTransitionIsItself(gpa, engine)) conformance_failures += 1;
             if (!try proveAutoCutBuildsAReel(gpa, engine)) conformance_failures += 1;
             if (!try proveAutoCutHearsAClip(gpa, engine)) conformance_failures += 1;
         } else if (std.mem.eql(u8, only, "safety")) {
@@ -28848,6 +28973,7 @@ pub fn main(init_args: std.process.Init) !u8 {
     if (!try proveOfflineExportFromPixels(gpa, engine)) conformance_failures += 1;
     if (!try provePreviewMatchesExport(gpa, engine)) conformance_failures += 1;
     if (!try proveImportedTransitionDraws(gpa, engine)) conformance_failures += 1;
+    if (!try proveEveryImportedTransitionIsItself(gpa, engine)) conformance_failures += 1;
     if (!try proveAutoCutBuildsAReel(gpa, engine)) conformance_failures += 1;
     if (!try proveAutoCutHearsAClip(gpa, engine)) conformance_failures += 1;
     if (!try proveAgeAssurance(gpa, engine)) conformance_failures += 1;

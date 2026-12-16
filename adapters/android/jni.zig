@@ -2322,6 +2322,20 @@ export fn Java_com_gosslens_Gosslens_nativeEditTransitionName(env: *JniEnv, cls:
     return @intCast(@min(needed, std.math.maxInt(i32)));
 }
 
+export fn Java_com_gosslens_Gosslens_nativeEditImportedTransitionCount(env: *JniEnv, cls: jobject) i32 {
+    _ = env;
+    _ = cls;
+    return @intCast(abi.goss_edit_imported_transition_count());
+}
+
+export fn Java_com_gosslens_Gosslens_nativeEditImportedTransitionName(env: *JniEnv, cls: jobject, import_id: i32, out: jobject, capacity: i32) i32 {
+    _ = cls;
+    const bytes = getDirectBufferAddress(env, out) orelse return -1;
+    var needed: usize = 0;
+    if (abi.goss_edit_imported_transition_name(@intCast(@max(import_id, 0)), bytes, @intCast(@max(capacity, 0)), &needed) != .ok) return -1;
+    return @intCast(@min(needed, std.math.maxInt(i32)));
+}
+
 export fn Java_com_gosslens_Gosslens_nativeEditTransitionByName(env: *JniEnv, cls: jobject, name: jobject, name_len: i32) i32 {
     _ = cls;
     const bytes = getDirectBufferAddress(env, name) orelse return -1;

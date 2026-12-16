@@ -6483,25 +6483,35 @@ fn addShaderBlobs(b: *std.Build, shaderc_exe: *std.Build.Step.Compile, target: s
     });
     const import_run = b.addRunArtifact(import_exe);
     import_run.setCwd(b.path("."));
-    import_run.addArg("lenses/transitions/fade.glsl");
+    import_run.addFileArg(b.path("lenses/transitions/fade.glsl"));
     const imported_pass = import_run.addOutputFileArg("fs_transition_fade.sc");
 
-    // A second import, taken from the qualified library, carries an author's
-    // own helper function, so helper emission is compiled rather than assumed.
-    const helper_import = b.addRunArtifact(import_exe);
-    helper_import.setCwd(b.path("."));
-    helper_import.addArg("spec/transition/1.0/library/swirl.glsl");
-    const helper_pass = helper_import.addOutputFileArg("fs_transition_swirl.sc");
+    // The qualified look shaders, each taken through the same importer, plus
+    // one from the library whose author's own helper function must compile.
+    const look_imports = [_]struct { stem: []const u8, path: []const u8 }{
+        .{ .stem = "paper_tear", .path = "lenses/transitions/paper_tear.glsl" },
+        .{ .stem = "film_burn", .path = "lenses/transitions/film_burn.glsl" },
+        .{ .stem = "digital_glitch", .path = "lenses/transitions/digital_glitch.glsl" },
+        .{ .stem = "swirl", .path = "spec/transition/1.0/library/swirl.glsl" },
+    };
+    var look_passes: [look_imports.len]std.Build.LazyPath = undefined;
+    for (look_imports, 0..) |look, at| {
+        const run = b.addRunArtifact(import_exe);
+        run.setCwd(b.path("."));
+        run.addFileArg(b.path(look.path));
+        look_passes[at] = run.addOutputFileArg(b.fmt("fs_transition_{s}.sc", .{look.stem}));
+    }
 
-    const shaders = [_]struct {
+    const Shader = struct {
         name: []const u8,
         kind: []const u8,
         source_dir: []const u8 = "adapters/bgfx/shaders",
         varyingdef: []const u8 = "adapters/bgfx/shaders/varying.def.sc",
         generated: ?std.Build.LazyPath = null,
-    }{
+    };
+    const fixed_shaders = [_]Shader{
         .{ .name = "fs_transition_fade", .kind = "fragment", .source_dir = "lenses/shaders", .varyingdef = "lenses/shaders/varying.def.sc", .generated = imported_pass },
-        .{ .name = "fs_transition_swirl", .kind = "fragment", .source_dir = "lenses/shaders", .varyingdef = "lenses/shaders/varying.def.sc", .generated = helper_pass },
+
         .{ .name = "vs_preview", .kind = "vertex" },
         .{ .name = "fs_preview_rgba", .kind = "fragment" },
         .{ .name = "fs_preview_nv12", .kind = "fragment" },
@@ -6695,7 +6705,19 @@ fn addShaderBlobs(b: *std.Build, shaderc_exe: *std.Build.Step.Compile, target: s
             source.appendSlice(b.allocator, b.fmt("pub const {s}_{s} = @embedFile(\"{s}\");\n", .{ compute.name, be.tag, out_name })) catch @panic("oom");
         }
     }
-    for (shaders) |shader| {
+    var shaders: std.ArrayList(Shader) = .empty;
+    shaders.appendSlice(b.allocator, &fixed_shaders) catch @panic("oom");
+    for (look_imports, look_passes) |look, pass| {
+        shaders.append(b.allocator, .{
+            .name = b.fmt("fs_transition_{s}", .{look.stem}),
+            .kind = "fragment",
+            .source_dir = "lenses/shaders",
+            .varyingdef = "lenses/shaders/varying.def.sc",
+            .generated = pass,
+        }) catch @panic("oom");
+    }
+
+    for (shaders.items) |shader| {
         for (profiles) |profile| {
             const run = b.addRunArtifact(shaderc_exe);
             run.addArg("-f");

@@ -405,9 +405,12 @@ pub const Renderer = struct {
         _ = grade;
     }
 
-    pub fn submitImportedTransitionPass(r: *Renderer, view_id: u16, from_texture: TextureHandle, to_texture: TextureHandle, recipe: [4]f32, knob: [4]f32) void {
+    pub const ImportedTransition = enum(u8) { fade, paper_tear, film_burn, digital_glitch, swirl };
+
+    pub fn submitImportedTransitionPass(r: *Renderer, view_id: u16, which: ImportedTransition, from_texture: TextureHandle, to_texture: TextureHandle, recipe: [4]f32, knob: [4]f32) void {
         _ = r;
         _ = view_id;
+        _ = which;
         _ = from_texture;
         _ = to_texture;
         _ = recipe;

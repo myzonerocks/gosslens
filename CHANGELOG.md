@@ -5,6 +5,11 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- Paper, film and digital transitions are drawn from qualified shaders: a torn paper edge with
+  its warm fibre, a burn through the frame with its hot ring, and slipped blocks with the channels
+  pulled apart. Each is imported through the same reader and importer any upstream file takes, and
+  a session picks one by the name this build reports for it.
+
 - A library of upstream transition shaders is qualified file by file: each file's author,
   licence, parameters and refusal are reported, and a report is written for the library. A
   shader may now define its own helper functions and count loops to a literal bound, both of

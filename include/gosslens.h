@@ -33,7 +33,7 @@ extern "C" {
 #endif
 
 #define GOSS_ABI_MAJOR 0u
-#define GOSS_ABI_MINOR 674u
+#define GOSS_ABI_MINOR 676u
 /* Advances with every approved incompatible change, which the pre-1.0 migration
  * permits. The major alone cannot separate two incompatible surfaces in one
  * pre-1.0 line, so a caller built against another revision is refused. */
@@ -1556,6 +1556,11 @@ uint32_t goss_edit_transition_count(void);
 goss_status goss_edit_transition_name(uint32_t id, uint8_t *out, size_t capacity, size_t *out_len);
 goss_status goss_edit_transition_by_name(const uint8_t *name, size_t name_len, uint32_t *out_id);
 
+/* How many transitions this build imported from upstream-contract files, and
+ * the name of each. The id a session takes is one-based in this order. */
+uint32_t goss_edit_imported_transition_count(void);
+goss_status goss_edit_imported_transition_name(uint32_t import_id, uint8_t *out, size_t capacity, size_t *out_len);
+
 
 /* Any-thread. The reel at an explicit time, given as a value over a rate so a
  * frame at 29.97 lands where it belongs. A seek answers the same whatever order
@@ -1894,10 +1899,10 @@ goss_status goss_session_set_join(goss_session *session, const uint8_t *from_sou
  * balance. These are a cut's own fields. Either rect may be NULL to leave it. */
 goss_status goss_session_set_join_layers(goss_session *session, const float *from_rect, const float *to_rect, float from_exposure, float from_white_balance, float to_exposure, float to_white_balance);
 
-/* Render-thread. Draws the join through the imported transition rather than a
- * registry recipe, with the knob its author declared. Zero goes back to the
- * registry's own drawing; knob may be NULL to leave it. */
-goss_status goss_session_set_join_import(goss_session *session, uint32_t imported, const float *knob);
+/* Render-thread. Draws the join through one of the imported transitions, with
+ * the knob its author declared. The id is one-based in import order; zero goes
+ * back to the registry's own drawing, and knob may be NULL to leave it. */
+goss_status goss_session_set_join_import(goss_session *session, uint32_t import_id, const float *knob);
 
 /* Render-thread. Ends the join, so the composite goes back to its layout. */
 void goss_session_clear_join(goss_session *session);

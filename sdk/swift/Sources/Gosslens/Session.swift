@@ -47,12 +47,13 @@ public final class GossSession: @unchecked Sendable {
         }
     }
 
-    /// Draws the join through the imported transition, with the knob its
-    /// author declared. Passing false goes back to the registry's own drawing.
-    public func setJoinImport(_ imported: Bool, knob: [Float]? = nil) throws {
+    /// Draws the join through one of the imported transitions, with the knob
+    /// its author declared. The id is one-based in import order, and zero goes
+    /// back to the registry's own drawing.
+    public func setJoinImport(_ importID: UInt32, knob: [Float]? = nil) throws {
         var held = knob ?? []
         try held.withUnsafeMutableBufferPointer { k in
-            try checked(goss_session_set_join_import(self.handle, imported ? 1 : 0, held.isEmpty ? nil : k.baseAddress))
+            try checked(goss_session_set_join_import(self.handle, importID, held.isEmpty ? nil : k.baseAddress))
         }
     }
 
