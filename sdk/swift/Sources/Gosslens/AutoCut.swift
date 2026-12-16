@@ -336,6 +336,15 @@ public extension GossEngine {
         return (samples, lufs)
     }
 
+    /// Where to start rendering, and how many frames to run first, when an
+    /// effect depends on what came before.
+    func autoCutCheckpoint(_ autocut: UInt32, timeValue: Int64, timeRate: Int64, warmupUs: Int64, frameUs: Int64) throws -> (startUs: Int64, warmupFrames: UInt32) {
+        var start: Int64 = 0
+        var frames: UInt32 = 0
+        try checked(goss_engine_autocut_checkpoint(handle, autocut, timeValue, timeRate, warmupUs, frameUs, &start, &frames))
+        return (start, frames)
+    }
+
     /// The reel's own frame at a time, as RGBA8: each side read through its
     /// cut's rectangle and wearing its cut's colour stops.
     func autoCutRenderFrame(_ autocut: UInt32, timeValue: Int64, timeRate: Int64, width: UInt32, height: UInt32, from: [UInt8]?, to: [UInt8]?) throws -> [UInt8] {

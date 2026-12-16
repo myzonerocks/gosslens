@@ -1762,6 +1762,24 @@ export fn Java_com_gosslens_Gosslens_nativeAudioBedMix(env: *JniEnv, cls: jobjec
     return if (status == .ok) @intCast(frames) else -1;
 }
 
+export fn Java_com_gosslens_Gosslens_nativeAutoCutCheckpoint(env: *JniEnv, cls: jobject, engine: i64, autocut: i32, time_value: i64, time_rate: i64, warmup_us: i64, frame_us: i64, out: jobject) i32 {
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return @backingInt(abi.Status.invalid_argument);
+    const bytes = getDirectBufferAddress(env, out) orelse return @backingInt(abi.Status.invalid_argument);
+    const start: *i64 = @ptrCast(@alignCast(bytes));
+    const frames: *u32 = @ptrCast(@alignCast(bytes + 8));
+    return @backingInt(abi.goss_engine_autocut_checkpoint(
+        e,
+        @intCast(@max(autocut, 0)),
+        time_value,
+        time_rate,
+        warmup_us,
+        frame_us,
+        start,
+        frames,
+    ));
+}
+
 export fn Java_com_gosslens_Gosslens_nativeAutoCutRenderFrame(env: *JniEnv, cls: jobject, engine: i64, autocut: i32, time_value: i64, time_rate: i64, width: i32, height: i32, from: jobject, to: jobject, out: jobject) i32 {
     _ = cls;
     const e = engineFromHandle(engine) orelse return @backingInt(abi.Status.invalid_argument);

@@ -3318,6 +3318,26 @@ export class GossEngine {
     return held;
   }
 
+  /// Where to start rendering, and how many frames to run first, when an
+  /// effect depends on what came before.
+  autoCutCheckpoint(autocut: number, timeValue: bigint, timeRate: bigint, warmupUs: bigint, frameUs: bigint): { startUs: bigint; warmupFrames: number } | null {
+    const startPtr = this.mod.ccall("goss_alloc", "number", ["number"], [8]) as number;
+    const framesPtr = this.mod.ccall("goss_alloc", "number", ["number"], [4]) as number;
+    const status = this.mod.ccall(
+      "goss_engine_autocut_checkpoint",
+      "number",
+      ["number", "number", "bigint", "bigint", "bigint", "bigint", "number", "number"],
+      [this.handle, autocut, timeValue, timeRate, warmupUs, frameUs, startPtr, framesPtr],
+    );
+    const view = new DataView(this.mod.HEAPU8.buffer);
+    const held = status === 0
+      ? { startUs: view.getBigInt64(startPtr, true), warmupFrames: view.getUint32(framesPtr, true) }
+      : null;
+    this.mod.ccall("goss_free", null, ["number", "number"], [startPtr, 8]);
+    this.mod.ccall("goss_free", null, ["number", "number"], [framesPtr, 4]);
+    return held;
+  }
+
   /// The reel's own frame at a time, as RGBA8: each side read through its
   /// cut's rectangle and wearing its cut's colour stops.
   autoCutRenderFrame(autocut: number, timeValue: bigint, timeRate: bigint, width: number, height: number, from: Uint8Array | null, to: Uint8Array | null): Uint8Array | null {

@@ -1868,6 +1868,12 @@ goss_status goss_color_convert_frame(uint32_t from_space, uint32_t from_transfer
  * standard fixes. Spaces are 0 sRGB, 1 Display-P3, 2 Rec.2020. */
 goss_status goss_color_convert(uint32_t from_space, uint32_t from_transfer, uint32_t to_space, uint32_t to_transfer, const float *rgb, float *out_rgb);
 
+/* Any-thread. Where a renderer must start to draw a frame correctly when the
+ * effects in play depend on what came before: a time to start at and how many
+ * frames to run before the one asked for. warmup_us is how far back the
+ * longest temporal effect reaches; the window never crosses a cut. */
+goss_status goss_engine_autocut_checkpoint(goss_engine *engine, uint32_t autocut, int64_t time_value, int64_t time_rate, int64_t warmup_us, int64_t frame_us, int64_t *out_start_us, uint32_t *out_warmup_frames);
+
 /* Any-thread. Renders the reel's own frame at a time: each side read through
  * its cut's rectangle, wearing its cut's exposure and white balance, joined by
  * its transition. The caller passes the decoded media for the items

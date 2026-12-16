@@ -151,6 +151,58 @@ pub fn liveOver(plan: plan_mod.Plan, cuts: []const plan_mod.Cut, from: rational.
     return written;
 }
 
+/// Where a renderer must start to draw a frame correctly when the effects in
+/// play depend on what came before. A seek into the middle of a trail, a
+/// temporal blend or a stabiliser cannot simply jump: it starts early and runs
+/// forward, and this says how early and for how many frames.
+pub const Checkpoint = struct {
+    /// Where to start rendering, never earlier than the cut's own start: a
+    /// temporal effect does not reach across a cut, because the picture it
+    /// would be blending is a different shot.
+    start: rational.Time,
+    /// How many frames to run before the one asked for, at the cadence given.
+    warmup_frames: u32,
+    /// Whether the frame can be drawn at all without a warm-up, which is true
+    /// when nothing in play depends on history.
+    immediate: bool,
+};
+
+/// The checkpoint for a time, given how far back the longest temporal effect
+/// reaches and the cadence the frames are walked at. A warm-up window is
+/// declared rather than guessed, and it never crosses a cut.
+pub fn checkpointAt(
+    plan: plan_mod.Plan,
+    cuts: []const plan_mod.Cut,
+    when: rational.Time,
+    warmup_us: i64,
+    frame_us: i64,
+) Error!Checkpoint {
+    const at_us = try when.floorAt(clock_rate);
+    if (warmup_us <= 0 or frame_us <= 0) {
+        return .{ .start = when, .warmup_frames = 0, .immediate = true };
+    }
+
+    // The cut holding this time bounds the warm-up: history from before a cut
+    // belongs to another shot.
+    var floor_us: i64 = 0;
+    const count: usize = @min(@min(plan.cut_count, cuts.len), plan_mod.max_cuts);
+    for (cuts[0..count]) |cut| {
+        if (at_us >= cut.start_us and at_us < cut.end_us) {
+            floor_us = cut.start_us;
+            break;
+        }
+    }
+
+    const wanted_us = @max(at_us - warmup_us, floor_us);
+    const span_us = at_us - wanted_us;
+    const frames: u32 = @intCast(@divFloor(span_us, frame_us));
+    return .{
+        .start = try rational.Time.init(wanted_us, clock_rate),
+        .warmup_frames = frames,
+        .immediate = frames == 0,
+    };
+}
+
 const t = std.testing;
 
 const two_cuts = [_]plan_mod.Cut{
@@ -258,4 +310,32 @@ test "a join keeps the outgoing media resident until it finishes" {
     var live: [4]u32 = @splat(0);
     const held = try liveOver(plan, &cuts, secondsAt(1_100_000), secondsAt(1_200_000), &live);
     try t.expectEqual(@as(usize, 2), held);
+}
+
+test "a seek into a temporal effect starts early, and never before the cut" {
+    const plan: plan_mod.Plan = .{ .cut_count = 2, .duration_us = 2_000_000 };
+    const frame_us: i64 = 33_333;
+
+    // Nothing temporal in play: the frame is drawn where it is asked for.
+    const plain = try checkpointAt(plan, &two_cuts, secondsAt(1_500_000), 0, frame_us);
+    try t.expect(plain.immediate);
+    try t.expectEqual(@as(u32, 0), plain.warmup_frames);
+
+    // Half a second of history, asked for well inside a cut: the renderer
+    // starts half a second early and runs the frames between.
+    const inside = try checkpointAt(plan, &two_cuts, secondsAt(1_800_000), 500_000, frame_us);
+    try t.expect(!inside.immediate);
+    try t.expectEqual(@as(i64, 1_300_000), inside.start.value);
+    try t.expectEqual(@as(u32, 15), inside.warmup_frames);
+
+    // Asked for just after a cut, the warm-up stops at the cut: the picture
+    // before it is a different shot.
+    const after_cut = try checkpointAt(plan, &two_cuts, secondsAt(1_100_000), 500_000, frame_us);
+    try t.expectEqual(@as(i64, 1_000_000), after_cut.start.value);
+    try t.expectEqual(@as(u32, 3), after_cut.warmup_frames);
+
+    // And a time outside the reel keeps its own position rather than inventing
+    // a cut to hang off.
+    const outside = try checkpointAt(plan, &two_cuts, secondsAt(9_000_000), 500_000, frame_us);
+    try t.expect(outside.start.value <= 9_000_000);
 }

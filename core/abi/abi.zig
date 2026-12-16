@@ -854,6 +854,7 @@ pub const abi_functions = [_][]const u8{
     "goss_status goss_timing_progress(const goss_timing *timing, int64_t local_us, float *out_progress, uint32_t *out_iteration, uint32_t *out_applies)",
     "goss_status goss_material_read_materialx(goss_engine *engine, const uint8_t *document, size_t document_len, uint32_t *out_nodes, uint32_t *out_mapped, uint32_t *out_unmapped, uint32_t *out_imported)",
     "goss_status goss_engine_autocut_frame_at(goss_engine *engine, uint32_t autocut, int64_t time_value, int64_t time_rate, goss_autocut_frame *out_frame)",
+    "goss_status goss_engine_autocut_checkpoint(goss_engine *engine, uint32_t autocut, int64_t time_value, int64_t time_rate, int64_t warmup_us, int64_t frame_us, int64_t *out_start_us, uint32_t *out_warmup_frames)",
     "goss_status goss_edit_transition_sample(uint32_t id, float u, float v, float progress, goss_transition_sample *out_sample)",
     "goss_status goss_composite_blend(uint32_t mode, const float *backdrop_rgba, const float *source_rgba, float *out_rgba)",
     "goss_status goss_color_convert(uint32_t from_space, uint32_t from_transfer, uint32_t to_space, uint32_t to_transfer, const float *rgb, float *out_rgb)",
@@ -19387,6 +19388,27 @@ pub export fn goss_engine_autocut_render_frame(
         if (to_rgba) |p| to_layer = layerFor(ac, side, .{ .pixels = p[0..pixels], .width = width, .height = height });
     }
     comp.frame.renderCut(out[0..pixels], width, height, from_layer, to_layer, &context, JoinContext.at);
+    return .ok;
+}
+
+/// Any-thread. Where a renderer must start to draw a frame correctly when the
+/// effects in play depend on what came before: a time to start at and how many
+/// frames to run before the one asked for. The window never crosses a cut,
+/// because history from before one belongs to another shot.
+pub export fn goss_engine_autocut_checkpoint(engine: ?*Engine, autocut: u32, time_value: i64, time_rate: i64, warmup_us: i64, frame_us: i64, out_start_us: ?*i64, out_warmup_frames: ?*u32) Status {
+    const e = engine orelse return .invalid_argument;
+    const ac = autocutAt(e, autocut) orelse return .invalid_argument;
+    if (time_rate <= 0) return .invalid_argument;
+    const when = edit.rational.Time.init(time_value, time_rate) catch return .invalid_argument;
+    const held = edit.evaluate.checkpointAt(
+        ac.plan,
+        ac.cuts[0..@min(ac.plan.cut_count, ac.cuts.len)],
+        when,
+        warmup_us,
+        frame_us,
+    ) catch return .invalid_argument;
+    if (out_start_us) |p| p.* = held.start.value;
+    if (out_warmup_frames) |p| p.* = held.warmup_frames;
     return .ok;
 }
 

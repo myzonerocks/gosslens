@@ -1351,6 +1351,16 @@ object Gosslens {
         lufs: ByteBuffer,
     ): Int
 
+    internal external fun nativeAutoCutCheckpoint(
+        engine: Long,
+        autocut: Int,
+        timeValue: Long,
+        timeRate: Long,
+        warmupUs: Long,
+        frameUs: Long,
+        out: ByteBuffer,
+    ): Int
+
     internal external fun nativeAutoCutRenderFrame(
         engine: Long,
         autocut: Int,
@@ -4026,6 +4036,21 @@ class GossEngine private constructor(
         val samples = FloatArray(frames * channels)
         out.asFloatBuffer().get(samples)
         return Pair(samples, lufs.asDoubleBuffer().get(0))
+    }
+
+    /** Where to start rendering, and how many frames to run first, when an
+     * effect depends on what came before. */
+    fun autoCutCheckpoint(
+        autocut: Int,
+        timeValue: Long,
+        timeRate: Long,
+        warmupUs: Long,
+        frameUs: Long,
+    ): Pair<Long, Int>? {
+        val out = ByteBuffer.allocateDirect(16).order(ByteOrder.nativeOrder())
+        if (Gosslens.nativeAutoCutCheckpoint(handle, autocut, timeValue, timeRate, warmupUs, frameUs, out) != 0) return null
+        out.rewind()
+        return Pair(out.long, out.int)
     }
 
     /** The reel's own frame at a time, as RGBA8: each side read through its

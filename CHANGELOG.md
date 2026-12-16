@@ -5,6 +5,10 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- A seek into a temporal effect has a declared policy rather than a guess: `goss_engine_autocut_checkpoint`
+  says where to start rendering and how many frames to run before the one asked for, and the window
+  never crosses a cut, because history from before one belongs to another shot.
+
 - The working space is written down: linear light on Rec.2020 primaries at D65, diffuse white at 203
   candela per square metre, peak 1000. Conversions pass through it, a signal coming down to a dimmer
   peak is tone mapped, and one moving between two high dynamic range profiles is not.
