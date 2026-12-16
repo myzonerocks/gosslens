@@ -105,16 +105,17 @@
       "url": "https://www.w3.org/TR/compositing-1/",
       "class": "mathematical-reference",
       "status": "partial",
-      "scope": "The twelve separable blend modes and source-over compositing, taken as arithmetic on non-premultiplied RGBA and reachable through goss_composite_blend.",
+      "scope": "The separable and non-separable blend modes and source-over compositing, taken as arithmetic on non-premultiplied RGBA, with group isolation and knock-out.",
       "tests": [
         "layout.test.each mode folds two colours the way the profile says",
         "layout.test.the modes that divide hold their edges",
         "layout.test.soft light takes each of its three branches",
-        "layout.test.a transparent source leaves the backdrop and a transparent backdrop leaves the source"
+        "layout.test.a transparent source leaves the backdrop and a transparent backdrop leaves the source",
+        "blend.test.a non-separable mode reads the whole colour",
+        "blend.test.isolation keeps a blend inside its group, and knockout replaces"
       ],
       "deviations": [
-        "The non-separable modes (hue, saturation, color, luminosity) are not implemented.",
-        "Group isolation and knock-out are not modelled; a composite here is one source over one backdrop.",
+        "A composite here is one source over one backdrop or over a group; a whole layer stack is the caller's to walk.",
         "The cited edition is a Candidate Recommendation Draft, so this is draft alignment and not certification."
       ],
       "licensing": "W3C Document Licence covers the text; the formulas carry no implementation restriction."

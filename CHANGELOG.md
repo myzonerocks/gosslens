@@ -5,6 +5,10 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- Compositing gained the non-separable blend modes (hue, saturation, colour, luminosity), which read
+  a whole colour rather than a channel, and group isolation and knock-out: an isolated group blends
+  within itself, a knocked-out one replaces what is behind rather than blending with it.
+
 - One graph serves preview and export: each side of a join is read through its cut's own rectangle
   and wears its own stops on the renderer as well as on the CPU, and the proof draws the same reel
   frame both ways and compares them.

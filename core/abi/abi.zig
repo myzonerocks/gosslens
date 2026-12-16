@@ -19519,7 +19519,7 @@ pub export fn goss_composite_blend(mode: u32, backdrop_rgba: ?[*]const f32, sour
     const backdrop = backdrop_rgba orelse return .invalid_argument;
     const source = source_rgba orelse return .invalid_argument;
     const out = out_rgba orelse return .invalid_argument;
-    if (mode > @intFromEnum(comp.blend.Mode.exclusion)) return .invalid_argument;
+    if (mode > @intFromEnum(comp.blend.Mode.luminosity)) return .invalid_argument;
     const held = comp.blend.over(backdrop[0..4].*, source[0..4].*, @enumFromInt(@as(u8, @intCast(mode))));
     @memcpy(out[0..4], &held);
     return .ok;

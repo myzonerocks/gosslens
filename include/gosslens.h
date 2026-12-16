@@ -1661,7 +1661,11 @@ enum {
     GOSS_BLEND_HARD_LIGHT = 8,
     GOSS_BLEND_SOFT_LIGHT = 9,
     GOSS_BLEND_DIFFERENCE = 10,
-    GOSS_BLEND_EXCLUSION = 11
+    GOSS_BLEND_EXCLUSION = 11,
+    GOSS_BLEND_HUE = 12,
+    GOSS_BLEND_SATURATION = 13,
+    GOSS_BLEND_COLOR = 14,
+    GOSS_BLEND_LUMINOSITY = 15
 };
 
 /* One child of a project's track, as a caller reads it back. kind is 0 for a
