@@ -8,13 +8,10 @@ SAMPLER2D(s_texBackground, 1);
 uniform vec4 u_joinParams;
 uniform vec4 u_joinColor;
 
-// One frame of a join between two shots, by the transition registry's own
-// recipe: s_texColor is the outgoing frame and s_texBackground the incoming
-// one. u_joinParams is (behaviour, progress, angle in turns, reach), and
-// u_joinColor.rgb is what a flash throws over the result.
-//
-// The arithmetic matches core/edit/transition.zig exactly, because a preview
-// and an export that disagree are two different edits.
+// One frame of a join, by the transition registry's recipe: s_texColor is the
+// outgoing frame and s_texBackground the incoming one, u_joinParams is
+// (behaviour, progress, angle in turns, reach). The arithmetic matches the cpu
+// reference, because a preview and an export that disagree are two edits.
 void main()
 {
 	float behaviour = u_joinParams.x;
