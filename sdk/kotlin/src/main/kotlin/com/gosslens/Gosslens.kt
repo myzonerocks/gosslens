@@ -1685,6 +1685,15 @@ object Gosslens {
         signatureLen: Int,
     ): Int
 
+    internal external fun nativeSvgRender(
+        engine: Long,
+        document: ByteBuffer,
+        documentLen: Int,
+        width: Int,
+        height: Int,
+        out: ByteBuffer,
+    ): Int
+
     internal external fun nativeLottieRenderFrame(
         engine: Long,
         document: ByteBuffer,
@@ -9655,6 +9664,23 @@ class GossAutoCut internal constructor(
         publicKey: ByteBuffer,
         signature: ByteBuffer,
     ): Boolean = Gosslens.nativeLensVerifyPackage(bytes, bytes.capacity(), publicKey, publicKey.capacity(), signature, signature.capacity()) == 1
+
+    /** A drawing drawn: every shape it carries, placed by the view box into
+     * the pixels asked for, in its own colour or the gradient it names. */
+    fun renderDrawing(
+        document: String,
+        width: Int,
+        height: Int,
+    ): ByteBuffer? {
+        val bytes = document.toByteArray(Charsets.UTF_8)
+        val buffer = ByteBuffer.allocateDirect(maxOf(bytes.size, 1)).order(ByteOrder.nativeOrder())
+        buffer.put(bytes).rewind()
+        val count = width * height * 4
+        if (count <= 0) return null
+        val out = ByteBuffer.allocateDirect(count).order(ByteOrder.nativeOrder())
+        if (Gosslens.nativeSvgRender(engine.handle, buffer, bytes.size, width, height, out) != 0) return null
+        return out
+    }
 
     /** One frame of an animation document, drawn: every shape layer live at
      * that frame, through its own transform, in the colour its author gave. */

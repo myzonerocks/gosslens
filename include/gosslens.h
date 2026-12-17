@@ -33,7 +33,7 @@ extern "C" {
 #endif
 
 #define GOSS_ABI_MAJOR 0u
-#define GOSS_ABI_MINOR 721u
+#define GOSS_ABI_MINOR 722u
 /* Advances with every approved incompatible change, which the pre-1.0 migration
  * permits. The major alone cannot separate two incompatible surfaces in one
  * pre-1.0 line, so a caller built against another revision is refused. */
@@ -1606,6 +1606,11 @@ goss_status goss_lens_verify_package(const uint8_t *bytes, size_t len, const uin
 /* Any-thread. Draws one frame of an animation document: every shape layer live
  * at that frame, through its own transform, filled with the colour its author
  * gave. Reading an animation is not drawing it; this is the drawing. */
+/* Any-thread. Draws a drawing: every shape it carries, placed by the view box
+ * into the pixels asked for, filled with its own colour or the gradient it
+ * names. Reading a drawing is not drawing it; this is the drawing. */
+goss_status goss_svg_render(goss_engine *engine, const uint8_t *document, size_t document_len, uint32_t width, uint32_t height, uint8_t *out_rgba);
+
 goss_status goss_lottie_render_frame(goss_engine *engine, const uint8_t *document, size_t document_len, float frame, uint32_t width, uint32_t height, uint8_t *out_rgba);
 
 goss_status goss_lottie_archive_count(const uint8_t *bytes, size_t len, uint32_t *out_count);

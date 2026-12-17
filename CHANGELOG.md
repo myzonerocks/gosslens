@@ -29,6 +29,10 @@ A release moves that section under its tag with the date, and the release notes 
 - A packed package is read by an independent consumer's own tools, the standard library's zip
   reader and JSON parser, so interoperability is measured rather than asserted.
 
+- A drawing is drawn, not only read: its shapes are rasterised into the pixels a caller asks for,
+  filled with their own colour or the gradient they name, which the rasteriser now paints across a
+  shape rather than flat.
+
 - An animation document is drawn, not only read: every shape layer live at a frame is placed by
   its own transform and filled with the colour its author gave, so a motion graphic authored
   elsewhere plays here.

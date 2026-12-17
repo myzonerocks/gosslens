@@ -1070,6 +1070,19 @@ public final class GossAutoCut: @unchecked Sendable {
         return status == GOSS_OK && verified != 0
     }
 
+    /// A drawing drawn: every shape it carries, placed by the view box into
+    /// the pixels asked for, in its own colour or the gradient it names.
+    func renderDrawing(_ document: String, width: UInt32, height: UInt32) throws -> [UInt8] {
+        var out = [UInt8](repeating: 0, count: Int(width) * Int(height) * 4)
+        var bytes = Array(document.utf8)
+        try bytes.withUnsafeMutableBufferPointer { input in
+            try out.withUnsafeMutableBufferPointer { o in
+                try checked(goss_svg_render(self.engine.handle, input.baseAddress, input.count, width, height, o.baseAddress))
+            }
+        }
+        return out
+    }
+
     /// One frame of an animation document, drawn: every shape layer live at
     /// that frame, through its own transform, in the colour its author gave.
     func renderAnimationFrame(_ document: String, frame: Float, width: UInt32, height: UInt32) throws -> [UInt8] {

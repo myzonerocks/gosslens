@@ -1,4 +1,4 @@
-abi 0.721
+abi 0.722
 type abi.FrameDesc size=32 align=8
   field width offset=0 size=4
   field height offset=4 size=4
@@ -975,6 +975,7 @@ fn goss_status goss_material_read_materialx(goss_engine *engine, const uint8_t *
 fn goss_status goss_scene_read_usd(goss_engine *engine, const uint8_t *document, size_t document_len, goss_scene_read *out_read)
 fn goss_status goss_material_materialx_to_glf(goss_engine *engine, const uint8_t *document, size_t document_len, uint8_t *out, size_t capacity, size_t *out_len)
 fn goss_status goss_lens_verify_package(const uint8_t *bytes, size_t len, const uint8_t *public_key, size_t key_len, const uint8_t *signature, size_t signature_len, uint32_t *out_verified)
+fn goss_status goss_svg_render(goss_engine *engine, const uint8_t *document, size_t document_len, uint32_t width, uint32_t height, uint8_t *out_rgba)
 fn goss_status goss_lottie_render_frame(goss_engine *engine, const uint8_t *document, size_t document_len, float frame, uint32_t width, uint32_t height, uint8_t *out_rgba)
 fn goss_status goss_lottie_archive_count(const uint8_t *bytes, size_t len, uint32_t *out_count)
 fn goss_status goss_lottie_archive_animation(goss_engine *engine, const uint8_t *bytes, size_t len, uint32_t index, uint8_t *out, size_t capacity, size_t *out_len)

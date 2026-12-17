@@ -194,7 +194,7 @@
       "url": "https://www.w3.org/TR/SVG11/",
       "class": "interchange",
       "status": "partial",
-      "scope": "Shape geometry read into the unit square a lens shape node draws in: path (move, line, horizontal, vertical, cubic, smooth cubic, quadratic, smooth quadratic, close, absolute and relative), rect, circle, ellipse, line, polygon, polyline, with fill, stroke, stroke width and fill rule, scaled by the view box; each element's own transform (translate, scale, rotate about a point, matrix and the skews) applied to its geometry; and linear and radial gradients read with their stops, with a shape naming the gradient that paints it.",
+      "scope": "Shape geometry read into the unit square a lens shape node draws in: path (move, line, horizontal, vertical, cubic, smooth cubic, quadratic, smooth quadratic, close, absolute and relative), rect, circle, ellipse, line, polygon, polyline, with fill, stroke, stroke width and fill rule, scaled by the view box; each element's own transform (translate, scale, rotate about a point, matrix and the skews) applied to its geometry; and linear and radial gradients read with their stops, with a shape naming the gradient that paints it. A drawing is drawn as well as read: its shapes are rasterised into the pixels a caller asks for, filled with their own colour or the gradient they name.",
       "tests": [
         "svg.test.a rectangle lands in the unit square the view box describes",
         "svg.test.a path reads its own commands, relative ones included",
@@ -202,7 +202,8 @@
         "svg.test.a circle becomes four curves and a polygon closes itself",
         "svg.test.what the reader does not carry is named, not dropped in silence",
         "svg.test.a transform moves the geometry it is written on",
-        "svg.test.a gradient is read with its stops, and a shape names the one it paints with"
+        "svg.test.a gradient is read with its stops, and a shape names the one it paints with",
+        "abi.test.a drawing is drawn, with its own gradient across it"
       ],
       "deviations": [
         "Elliptical arcs are reported, not flattened.",

@@ -860,6 +860,7 @@ pub const abi_functions = [_][]const u8{
     "goss_status goss_scene_read_usd(goss_engine *engine, const uint8_t *document, size_t document_len, goss_scene_read *out_read)",
     "goss_status goss_material_materialx_to_glf(goss_engine *engine, const uint8_t *document, size_t document_len, uint8_t *out, size_t capacity, size_t *out_len)",
     "goss_status goss_lens_verify_package(const uint8_t *bytes, size_t len, const uint8_t *public_key, size_t key_len, const uint8_t *signature, size_t signature_len, uint32_t *out_verified)",
+    "goss_status goss_svg_render(goss_engine *engine, const uint8_t *document, size_t document_len, uint32_t width, uint32_t height, uint8_t *out_rgba)",
     "goss_status goss_lottie_render_frame(goss_engine *engine, const uint8_t *document, size_t document_len, float frame, uint32_t width, uint32_t height, uint8_t *out_rgba)",
     "goss_status goss_lottie_archive_count(const uint8_t *bytes, size_t len, uint32_t *out_count)",
     "goss_status goss_lottie_archive_animation(goss_engine *engine, const uint8_t *bytes, size_t len, uint32_t index, uint8_t *out, size_t capacity, size_t *out_len)",
@@ -22282,6 +22283,98 @@ fn rasterizeShape(gpa: std.mem.Allocator, f: manifest.ShapeField, side: u32) ![]
     return rgba;
 }
 
+/// Draws a drawing: every shape it carries, placed by the view box into the
+/// pixels asked for, filled with its own colour or the gradient it names.
+/// Reading a drawing is not drawing it; this is the drawing.
+pub export fn goss_svg_render(engine: ?*Engine, document: ?[*]const u8, document_len: usize, width: u32, height: u32, out_rgba: ?[*]u8) Status {
+    const e = engine orelse return .invalid_argument;
+    const src = document orelse return .invalid_argument;
+    const dst = out_rgba orelse return .invalid_argument;
+    if (document_len == 0 or document_len > 16 << 20) return .invalid_argument;
+    if (width == 0 or height == 0 or width > 4096 or height > 4096) return .invalid_argument;
+
+    var arena_state = std.heap.ArenaAllocator.init(e.gpa);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const drawing = media.svg.read(arena, src[0..document_len]) catch return .invalid_argument;
+
+    const pixels = @as(usize, width) * height * 4;
+    @memset(dst[0..pixels], 0);
+
+    const vr = font.raster;
+    for (drawing.shapes) |shape| {
+        var contours: std.ArrayList([]vr.Point) = .empty;
+        var current: std.ArrayList(vr.Point) = .empty;
+        const scale_x: f32 = @floatFromInt(width);
+        const scale_y: f32 = @floatFromInt(height);
+        var pen: vr.Point = .{ .x = 0, .y = 0 };
+        for (shape.commands) |command| {
+            switch (command.op) {
+                .move => {
+                    if (current.items.len >= 3) {
+                        contours.append(arena, current.toOwnedSlice(arena) catch return .out_of_memory) catch return .out_of_memory;
+                    } else current.clearRetainingCapacity();
+                    pen = .{ .x = command.p[0] * scale_x, .y = command.p[1] * scale_y };
+                    current.append(arena, pen) catch return .out_of_memory;
+                },
+                .line => {
+                    pen = .{ .x = command.p[0] * scale_x, .y = command.p[1] * scale_y };
+                    current.append(arena, pen) catch return .out_of_memory;
+                },
+                .quad => {
+                    const end: vr.Point = .{ .x = command.p[2] * scale_x, .y = command.p[3] * scale_y };
+                    vr.flattenQuad(&current, arena, pen, .{ .x = command.p[0] * scale_x, .y = command.p[1] * scale_y }, end) catch return .out_of_memory;
+                    pen = end;
+                },
+                .cubic => {
+                    const end: vr.Point = .{ .x = command.p[4] * scale_x, .y = command.p[5] * scale_y };
+                    vr.flattenCubic(
+                        &current,
+                        arena,
+                        pen,
+                        .{ .x = command.p[0] * scale_x, .y = command.p[1] * scale_y },
+                        .{ .x = command.p[2] * scale_x, .y = command.p[3] * scale_y },
+                        end,
+                    ) catch return .out_of_memory;
+                    pen = end;
+                },
+                .close => {
+                    if (current.items.len >= 3) {
+                        contours.append(arena, current.toOwnedSlice(arena) catch return .out_of_memory) catch return .out_of_memory;
+                    } else current.clearRetainingCapacity();
+                },
+            }
+        }
+        if (current.items.len >= 3) contours.append(arena, current.toOwnedSlice(arena) catch return .out_of_memory) catch return .out_of_memory;
+        if (contours.items.len == 0) continue;
+
+        const views = arena.alloc(vr.Contour, contours.items.len) catch return .out_of_memory;
+        for (contours.items, 0..) |held, index| views[index] = held;
+        const coverage = (vr.fill(arena, views, width, height, if (shape.even_odd) .even_odd else .non_zero) catch return .out_of_memory) orelse continue;
+        var held_coverage = coverage;
+        defer held_coverage.deinit(arena);
+
+        if (shape.fill_gradient) |which| {
+            if (which < drawing.gradients.len) {
+                const gradient = drawing.gradients[which];
+                var stops = arena.alloc(vr.Ramp.Stop, gradient.stops.len) catch return .out_of_memory;
+                for (gradient.stops, 0..) |stop, index| {
+                    stops[index] = .{ .offset = stop.offset, .color = colorBytes(stop.color) };
+                }
+                vr.paintRamp(held_coverage, dst[0..pixels], .{
+                    .radial = gradient.kind == .radial,
+                    .from = .{ gradient.from[0] * scale_x, gradient.from[1] * scale_y },
+                    .to = if (gradient.kind == .radial) .{ gradient.to[0] * scale_x, 0 } else .{ gradient.to[0] * scale_x, gradient.to[1] * scale_y },
+                    .stops = stops,
+                });
+                continue;
+            }
+        }
+        if (shape.fill[3] > 0) vr.paint(held_coverage, dst[0..pixels], colorBytes(shape.fill));
+    }
+    return .ok;
+}
+
 /// Draws one frame of an animation document: every shape layer live at that
 /// frame, through its own transform, filled with the colour its author gave.
 /// Reading an animation is not drawing it; this is the drawing.
@@ -29395,4 +29488,42 @@ test "an animation document is drawn, and what it draws moves with its own clock
     // A size nobody can draw into, and a document that is not one, are refused.
     try t.expectEqual(Status.invalid_argument, goss_lottie_render_frame(engine, document.ptr, document.len, 0, 0, side, first.ptr));
     try t.expectEqual(Status.invalid_argument, goss_lottie_render_frame(engine, "{}", 2, 0, side, side, first.ptr));
+}
+
+test "a drawing is drawn, with its own gradient across it" {
+    const engine = try createEngine(t.allocator, .{ .texture_pool_capacity = 0, .staging_pool_capacity = 0 });
+    defer destroyEngine(engine);
+
+    const document =
+        \\<svg viewBox="0 0 100 100">
+        \\<linearGradient id="sky" x1="0" y1="0" x2="100" y2="0">
+        \\<stop offset="0" stop-color="#ff0000"/>
+        \\<stop offset="1" stop-color="#0000ff"/>
+        \\</linearGradient>
+        \\<rect x="0" y="0" width="100" height="50" fill="url(#sky)"/>
+        \\<rect x="0" y="60" width="100" height="40" fill="#00ff00"/>
+        \\</svg>
+    ;
+    const side: u32 = 64;
+    const pixels = @as(usize, side) * side * 4;
+    const out = try t.allocator.alloc(u8, pixels);
+    defer t.allocator.free(out);
+    try t.expectEqual(Status.ok, goss_svg_render(engine, document.ptr, document.len, side, side, out.ptr));
+
+    // The gradient band runs red to blue across the top.
+    const left = ((side / 8) * side + 2) * 4;
+    const right = ((side / 8) * side + (side - 3)) * 4;
+    try t.expect(out[left] > 180 and out[left + 2] < 80);
+    try t.expect(out[right + 2] > 180 and out[right] < 80);
+
+    // The flat band below it is the colour it was given.
+    const lower = ((side * 4 / 5) * side + side / 2) * 4;
+    try t.expect(out[lower + 1] > 180 and out[lower] < 80);
+
+    // The gap between the two bands is untouched, so nothing was painted over
+    // the whole frame.
+    const gap = ((side * 55 / 100) * side + side / 2) * 4;
+    try t.expectEqual(@as(u8, 0), out[gap + 3]);
+
+    try t.expectEqual(Status.invalid_argument, goss_svg_render(engine, "<html/>", 7, side, side, out.ptr));
 }
