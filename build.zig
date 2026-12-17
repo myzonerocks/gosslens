@@ -285,10 +285,6 @@ pub fn build(b: *std.Build) void {
             artwork_step.dependOn(&run.step);
         }
 
-        // Scoring a labelled corpus with the engine's own classifier, through
-        // the engine's own runtime, which is what a measurement has to be of.
-        // Built fast: a thousand images through a classifier is a measurement
-        // run, and a debug build of one takes hours rather than minutes.
         // One corpus photograph as raw rows, which is the frame a device probe
         // submits: the decode happens here, the bytes travel.
         const frame_dump = b.addExecutable(.{
@@ -306,6 +302,9 @@ pub fn build(b: *std.Build) void {
         frame_dump_run.setCwd(b.path("."));
         b.step("frame-dump", "Write a corpus photograph out as the raw frame a device probe submits").dependOn(&frame_dump_run.step);
 
+        // Scoring a labelled corpus with the engine's own classifier, through
+        // the engine's own runtime, built fast because a thousand images
+        // through a classifier is a measurement run.
         const corpus_score = b.addExecutable(.{
             .name = "gosslens-corpus-score",
             .root_module = b.createModule(.{
