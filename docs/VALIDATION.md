@@ -268,6 +268,19 @@ adb shell /data/local/tmp/gosslens-slice-device /data/local/tmp/libgosslens.so
 It fails on a library that will not load, an op the library does not carry, a
 reel that comes out empty, and a package that does not verify on the device.
 
+## The editing benchmark
+
+`zig build edit-bench` measures the four things an editor does, over the
+templates this build ships rather than one written for the measurement:
+importing stills, planning and editing, seeking, and walking an export's
+cadence, plus writing the project as a document and reading it back. Each stage
+carries a budget per operation and the run fails when one is over it.
+
+The benchmark earned its place on its first run: an export walk cost most of
+two milliseconds because every call derived the reel from the project's tracks
+again. The project now works that out once and forgets it when an edit changes
+the tracks, and the same walk costs a few microseconds.
+
 ## What a join does to colour and coverage
 
 A join mixes in the encoding the frames carry rather than converting them

@@ -29,6 +29,13 @@ A release moves that section under its tag with the date, and the release notes 
 - A packed package is read by an independent consumer's own tools, the standard library's zip
   reader and JSON parser, so interoperability is measured rather than asserted.
 
+- A project works out the reel its tracks describe once and keeps it until an edit changes them,
+  so a host scrubbing or walking an export is not paying for the same derivation many times a
+  second.
+
+- An editing benchmark measures importing, editing, seeking and exporting over the templates the
+  build ships, each stage against a budget per operation.
+
 - An imported transition may name one texture of its own and read it: the host binds a defined
   source as that texture, the shader wipes along it, and a file naming more textures than the
   engine has slots for is refused by name rather than drawn with one it did not ask for.

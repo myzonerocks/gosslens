@@ -1462,12 +1462,18 @@ const Project = struct {
     /// at the time. A package or an asset replaced afterwards does not change
     /// what this project was built from.
     resources: std.ArrayList(ProjectResource) = .empty,
+    /// The reel these tracks describe, worked out once and kept until an edit
+    /// changes them: a host scrubbing a project asks for this many times a
+    /// second, and deriving it each time is work nobody asked for.
+    derived: ?edit.project.Derived = null,
+    derived_arena: ?std.heap.ArenaAllocator = null,
     /// The editable tracks. `timeline` points into these, so a read and an
     /// edit are the same project rather than two copies of one.
     tracks: std.ArrayList(TrackState) = .empty,
     views: std.ArrayList(edit.otio.Track) = .empty,
 
     fn destroy(p: *Project) void {
+        p.forget();
         p.resources.deinit(p.gpa);
         for (p.tracks.items) |*track| track.children.deinit(p.gpa);
         p.tracks.deinit(p.gpa);
@@ -1491,7 +1497,26 @@ const Project = struct {
 
     /// Points the timeline at the editable lists. Called after every change,
     /// because a slice taken before one is a slice of what used to be there.
+    /// The reel the project describes, derived once. An edit drops it, so the
+    /// next ask works it out again from what the project now holds.
+    fn reel(p: *Project) !edit.project.Derived {
+        if (p.derived) |held| return held;
+        var arena = std.heap.ArenaAllocator.init(p.gpa);
+        errdefer arena.deinit();
+        const held = try edit.project.toPlan(arena.allocator(), p.timeline);
+        p.derived_arena = arena;
+        p.derived = held;
+        return held;
+    }
+
+    fn forget(p: *Project) void {
+        if (p.derived_arena) |*arena| arena.deinit();
+        p.derived_arena = null;
+        p.derived = null;
+    }
+
     fn sync(p: *Project) !void {
+        p.forget();
         p.views.clearRetainingCapacity();
         for (p.tracks.items) |track| {
             try p.views.append(p.gpa, .{
@@ -19062,9 +19087,7 @@ pub export fn goss_project_frame_at(engine: ?*Engine, project: u32, time_value: 
     const out = out_frame orelse return .invalid_argument;
     if (time_rate <= 0) return .invalid_argument;
 
-    var arena_state = std.heap.ArenaAllocator.init(e.gpa);
-    defer arena_state.deinit();
-    const derived = edit.project.toPlan(arena_state.allocator(), held.timeline) catch return .out_of_memory;
+    const derived = held.reel() catch return .out_of_memory;
     if (derived.plan.cut_count == 0) return .not_found;
 
     const when = edit.rational.Time.init(time_value, time_rate) catch return .invalid_argument;
@@ -19080,9 +19103,7 @@ pub export fn goss_project_export_walk(engine: ?*Engine, project: u32, rate_nume
     const held = projectAt(e, project) orelse return .invalid_argument;
     const out = out_walk orelse return .invalid_argument;
 
-    var arena_state = std.heap.ArenaAllocator.init(e.gpa);
-    defer arena_state.deinit();
-    const derived = edit.project.toPlan(arena_state.allocator(), held.timeline) catch return .out_of_memory;
+    const derived = held.reel() catch return .out_of_memory;
     if (derived.plan.cut_count == 0) return .not_found;
     return fillExportWalk(out, derived.plan, rate_numerator, rate_denominator, sample_rate);
 }
@@ -19093,9 +19114,7 @@ pub export fn goss_project_media_at(engine: ?*Engine, project: u32, item: u32, o
     const e = engine orelse return .invalid_argument;
     const held = projectAt(e, project) orelse return .invalid_argument;
 
-    var arena_state = std.heap.ArenaAllocator.init(e.gpa);
-    defer arena_state.deinit();
-    const derived = edit.project.toPlan(arena_state.allocator(), held.timeline) catch return .out_of_memory;
+    const derived = held.reel() catch return .out_of_memory;
     if (item >= derived.media.len) return .not_found;
     const name = derived.media[item];
     if (out_len) |p| p.* = name.len;

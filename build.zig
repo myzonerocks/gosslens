@@ -1174,6 +1174,21 @@ pub fn build(b: *std.Build) void {
     // The tracking harness stands the face pipeline up on the host: model
     // bundle in, engines interrogated, decode exercised end to end.
     const tracking_step = b.step("tracking-harness", "Build and run the tracking harness (face pipeline on host)");
+    // The editing benchmark: import, edit, seek and export, each measured
+    // over the templates this build ships and held to a budget.
+    const edit_bench_exe = b.addExecutable(.{
+        .name = "gosslens-edit-bench",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("harness/edit_bench.zig"),
+            .target = target,
+            .optimize = optimize,
+            .imports = &.{.{ .name = "abi", .module = abi_module }},
+        }),
+    });
+    const edit_bench_run = b.addRunArtifact(edit_bench_exe);
+    edit_bench_run.setCwd(b.path("."));
+    b.step("edit-bench", "Measure import, edit, seek and export over the templates this build ships").dependOn(&edit_bench_run.step);
+
     const bench_step = b.step("bench", "Run every built-in tracker over the pinned dataset subsets and hold accuracy and latency to floors");
     if (have_inference_stack and flatc_exe != null) {
         const runtime_module = b.createModule(.{
