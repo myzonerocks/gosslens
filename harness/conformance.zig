@@ -27034,9 +27034,16 @@ fn proveJoinMatchesReference(gpa: std.mem.Allocator, engine: *abi.Engine) !bool 
     defer gpa.free(from);
     const to = try gpa.alloc(u8, pixels);
     defer gpa.free(to);
-    for (0..@as(usize, sw) * sh) |p| {
-        @memcpy(from[p * 4 ..][0..4], &[_]u8{ 220, 40, 40, 255 });
-        @memcpy(to[p * 4 ..][0..4], &[_]u8{ 40, 60, 220, 255 });
+    // Both sides carry alpha of their own, half the frame opaque and half of
+    // it partly clear, so the join is proven to carry coverage straight
+    // through rather than multiplying it into the colour.
+    for (0..sh) |y| {
+        for (0..sw) |x| {
+            const at = (y * sw + x) * 4;
+            const clear: u8 = if (x < sw / 2) 255 else 96;
+            @memcpy(from[at..][0..4], &[_]u8{ 220, 40, 40, clear });
+            @memcpy(to[at..][0..4], &[_]u8{ 40, 60, 220, if (y < sh / 2) 255 else 160 });
+        }
     }
     const desc: abi.FrameDesc = .{ .width = sw, .height = sh, .pixel_format = 4, .color_standard = 0, .color_range = 1, .flags = 0, .timestamp_us = 33_333 };
 
@@ -27142,7 +27149,7 @@ fn proveJoinMatchesReference(gpa: std.mem.Allocator, engine: *abi.Engine) !bool 
             });
             return false;
         }
-        std.debug.print("conformance: PROOF '{s}' drawn on the gpu matches the reference within {d:.2} mean channel error\n", .{ held.name, mean });
+        std.debug.print("conformance: PROOF '{s}' drawn on the gpu matches the reference within {d:.2} mean channel error, with each side's own alpha carried straight rather than multiplied into its colour\n", .{ held.name, mean });
     }
     return true;
 }

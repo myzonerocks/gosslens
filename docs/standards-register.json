@@ -105,14 +105,15 @@
       "url": "https://www.w3.org/TR/compositing-1/",
       "class": "mathematical-reference",
       "status": "partial",
-      "scope": "The separable and non-separable blend modes and source-over compositing, taken as arithmetic on non-premultiplied RGBA, with group isolation and knock-out.",
+      "scope": "The separable and non-separable blend modes and source-over compositing, taken as arithmetic on non-premultiplied RGBA, with group isolation and knock-out. A join mixes in the encoding its frames carry and keeps each side's alpha straight, which the renderer and the engine's own reference are checked against each other on.",
       "tests": [
         "layout.test.each mode folds two colours the way the profile says",
         "layout.test.the modes that divide hold their edges",
         "layout.test.soft light takes each of its three branches",
         "layout.test.a transparent source leaves the backdrop and a transparent backdrop leaves the source",
         "blend.test.a non-separable mode reads the whole colour",
-        "blend.test.isolation keeps a blend inside its group, and knockout replaces"
+        "blend.test.isolation keeps a blend inside its group, and knockout replaces",
+        "conformance.proof.a join drawn on the gpu matches the reference with both sides carrying alpha"
       ],
       "deviations": [
         "A composite here is one source over one backdrop or over a group; a whole layer stack is the caller's to walk.",

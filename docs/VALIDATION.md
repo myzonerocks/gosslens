@@ -268,6 +268,19 @@ adb shell /data/local/tmp/gosslens-slice-device /data/local/tmp/libgosslens.so
 It fails on a library that will not load, an op the library does not carry, a
 reel that comes out empty, and a package that does not verify on the device.
 
+## What a join does to colour and coverage
+
+A join mixes in the encoding the frames carry rather than converting them
+first: an upstream transition's contract is written against the samples a
+texture gives, and converting underneath it would draw something its author did
+not write. Moving between encodings is what the colour ops are for, and a host
+that wants a join in another space converts its sources before the join.
+
+Coverage is carried straight: each side's alpha is mixed as its own channel,
+never multiplied into the colour. The renderer's drawing is checked against the
+engine's own reference pixel for pixel with both sides carrying alpha, so the
+two paths agree about coverage as well as colour.
+
 ## The professional colour profile
 
 The Academy's own spaces sit beside the display ones: ACES2065-1 on the AP0
