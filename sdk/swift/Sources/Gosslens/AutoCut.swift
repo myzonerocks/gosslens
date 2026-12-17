@@ -1070,6 +1070,19 @@ public final class GossAutoCut: @unchecked Sendable {
         return status == GOSS_OK && verified != 0
     }
 
+    /// One frame of an animation document, drawn: every shape layer live at
+    /// that frame, through its own transform, in the colour its author gave.
+    func renderAnimationFrame(_ document: String, frame: Float, width: UInt32, height: UInt32) throws -> [UInt8] {
+        var out = [UInt8](repeating: 0, count: Int(width) * Int(height) * 4)
+        var bytes = Array(document.utf8)
+        try bytes.withUnsafeMutableBufferPointer { input in
+            try out.withUnsafeMutableBufferPointer { o in
+                try checked(goss_lottie_render_frame(self.engine.handle, input.baseAddress, input.count, frame, width, height, o.baseAddress))
+            }
+        }
+        return out
+    }
+
     /// How many animations a dotLottie archive carries, and one of them as the
     /// document it is.
     public static func lottieArchiveCount(_ bytes: [UInt8]) -> UInt32? {

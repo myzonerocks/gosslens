@@ -221,16 +221,18 @@
       "url": "https://lottie.github.io/lottie-spec/",
       "class": "interchange",
       "status": "partial",
-      "scope": "The document's clock and dimensions, its layers with their in, out and start frames and layer type, each layer's transform tracks (anchor, position, scale, rotation, opacity) with the Bezier handles each keyframe was authored with, and a shape layer's own contents: paths with the tangents either side of each vertex, rectangles and ellipses with their size, fills and strokes with their colour, and groups. A dotLottie archive hands over the animations it carries.",
+      "scope": "The document's clock and dimensions, its layers with their in, out and start frames and layer type, each layer's transform tracks (anchor, position, scale, rotation, opacity) with the Bezier handles each keyframe was authored with, and a shape layer's own contents: paths with the tangents either side of each vertex, rectangles and ellipses with their size, fills and strokes with their colour, and groups. A dotLottie archive hands over the animations it carries. A shape layer is drawn as well as read: its outlines are placed by the layer's own transform at a frame and filled with the colour its author gave.",
       "tests": [
         "lottie.test.a document reads its clock, its layers and their tracks",
         "lottie.test.a frame falls between the keyframes that hold it",
         "lottie.test.a document with no clock or no layers is refused",
         "lottie.test.a layer type this reader does not know is named rather than guessed",
-        "abi.test.a dotLottie archive hands over the animations it carries"
+        "abi.test.a dotLottie archive hands over the animations it carries",
+        "lottie.test.a shape draws as the outline it is, in the document's own coordinates",
+        "abi.test.an animation document is drawn, and what it draws moves with its own clock"
       ],
       "deviations": [
-        "Text, effects, masks, mattes and expressions are named rather than carried.",
+        "Text, effects, masks, mattes and expressions are named rather than carried, and a stroke is read but not drawn.",
         "An animated path is read at its first state and says so.",
         "Interpolation is left to whoever evaluates a timing, so a keyframe arrives with its handles rather than flattened."
       ],

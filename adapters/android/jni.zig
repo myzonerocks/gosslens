@@ -2254,6 +2254,22 @@ export fn Java_com_gosslens_Gosslens_nativeLensVerifyPackage(env: *JniEnv, cls: 
     return @intCast(verified);
 }
 
+export fn Java_com_gosslens_Gosslens_nativeLottieRenderFrame(env: *JniEnv, cls: jobject, engine: i64, document: jobject, document_len: i32, frame: f32, width: i32, height: i32, out: jobject) i32 {
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return @backingInt(abi.Status.invalid_argument);
+    const src = getDirectBufferAddress(env, document) orelse return @backingInt(abi.Status.invalid_argument);
+    const dst = getDirectBufferAddress(env, out) orelse return @backingInt(abi.Status.invalid_argument);
+    return @backingInt(abi.goss_lottie_render_frame(
+        e,
+        src,
+        @intCast(@max(document_len, 0)),
+        frame,
+        @intCast(@max(width, 0)),
+        @intCast(@max(height, 0)),
+        dst,
+    ));
+}
+
 export fn Java_com_gosslens_Gosslens_nativeLottieArchiveCount(env: *JniEnv, cls: jobject, bytes: jobject, len: i32) i32 {
     _ = cls;
     const src = getDirectBufferAddress(env, bytes) orelse return -1;

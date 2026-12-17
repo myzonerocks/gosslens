@@ -461,6 +461,85 @@ fn readColor(value: ?std.json.Value) [4]f32 {
     return color;
 }
 
+/// One step of a drawn outline, in the document's own coordinates. A reader
+/// that only names its shapes cannot draw them; this is what a rasteriser
+/// takes.
+pub const Command = struct {
+    pub const Op = enum { move, line, cubic, close };
+    op: Op,
+    /// A cubic carries its two controls then its end; a move or a line
+    /// carries its point in the first pair.
+    p: [6]f32 = @splat(0),
+};
+
+/// A track's value at a frame, interpolated between the keyframes it falls
+/// between. A track with no keyframes holds its own value.
+pub fn valueAt(track: Track, frame: f32) [3]f32 {
+    const held = span(track, frame) orelse return track.value;
+    const from = track.keyframes[held.from].value;
+    const to = track.keyframes[held.to].value;
+    var out: [3]f32 = undefined;
+    for (0..3) |index| out[index] = from[index] + (to[index] - from[index]) * held.fraction;
+    return out;
+}
+
+/// One shape item as the outline it draws, in the document's own coordinates.
+/// A fill or a stroke draws nothing by itself and yields none.
+pub fn outlineOf(arena: std.mem.Allocator, item: ShapeItem) Error![]const Command {
+    var out: std.ArrayList(Command) = .empty;
+    switch (item.kind) {
+        .path => {
+            if (item.vertices.len == 0) return &.{};
+            try out.append(arena, .{ .op = .move, .p = .{ item.vertices[0].point[0], item.vertices[0].point[1], 0, 0, 0, 0 } });
+            for (1..item.vertices.len) |index| {
+                const from = item.vertices[index - 1];
+                const to = item.vertices[index];
+                try out.append(arena, cubicBetween(from, to));
+            }
+            if (item.closed and item.vertices.len > 1) {
+                try out.append(arena, cubicBetween(item.vertices[item.vertices.len - 1], item.vertices[0]));
+                try out.append(arena, .{ .op = .close });
+            }
+        },
+        .rectangle => {
+            const half: [2]f32 = .{ item.size[0] / 2, item.size[1] / 2 };
+            const left = item.position[0] - half[0];
+            const right = item.position[0] + half[0];
+            const top = item.position[1] - half[1];
+            const bottom = item.position[1] + half[1];
+            try out.append(arena, .{ .op = .move, .p = .{ left, top, 0, 0, 0, 0 } });
+            try out.append(arena, .{ .op = .line, .p = .{ right, top, 0, 0, 0, 0 } });
+            try out.append(arena, .{ .op = .line, .p = .{ right, bottom, 0, 0, 0, 0 } });
+            try out.append(arena, .{ .op = .line, .p = .{ left, bottom, 0, 0, 0, 0 } });
+            try out.append(arena, .{ .op = .close });
+        },
+        .ellipse => {
+            // Four cubics, which is how a circle is drawn with beziers.
+            const rx = item.size[0] / 2;
+            const ry = item.size[1] / 2;
+            const k = 0.5522847498;
+            const cx = item.position[0];
+            const cy = item.position[1];
+            try out.append(arena, .{ .op = .move, .p = .{ cx, cy - ry, 0, 0, 0, 0 } });
+            try out.append(arena, .{ .op = .cubic, .p = .{ cx + rx * k, cy - ry, cx + rx, cy - ry * k, cx + rx, cy } });
+            try out.append(arena, .{ .op = .cubic, .p = .{ cx + rx, cy + ry * k, cx + rx * k, cy + ry, cx, cy + ry } });
+            try out.append(arena, .{ .op = .cubic, .p = .{ cx - rx * k, cy + ry, cx - rx, cy + ry * k, cx - rx, cy } });
+            try out.append(arena, .{ .op = .cubic, .p = .{ cx - rx, cy - ry * k, cx - rx * k, cy - ry, cx, cy - ry } });
+            try out.append(arena, .{ .op = .close });
+        },
+        .fill, .stroke, .group => return &.{},
+    }
+    return out.toOwnedSlice(arena);
+}
+
+fn cubicBetween(from: Vertex, to: Vertex) Command {
+    return .{ .op = .cubic, .p = .{
+        from.point[0] + from.out_tangent[0], from.point[1] + from.out_tangent[1],
+        to.point[0] + to.in_tangent[0],      to.point[1] + to.in_tangent[1],
+        to.point[0],                         to.point[1],
+    } };
+}
+
 /// The keyframes a frame falls between, as indices into the track. A frame
 /// before the first or after the last holds that end.
 pub fn span(track: Track, frame: f32) ?struct { from: usize, to: usize, fraction: f32 } {
@@ -586,4 +665,52 @@ test "a layer type this reader does not know is named rather than guessed" {
     try t.expectEqual(@as(usize, 1), document.layers.len);
     try t.expectEqual(LayerKind.null_layer, document.layers[0].kind);
     try t.expectEqualStrings("layer type 13", document.diagnostics[0]);
+}
+
+test "a shape draws as the outline it is, in the document's own coordinates" {
+    var arena = std.heap.ArenaAllocator.init(t.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+
+    const rect: ShapeItem = .{ .kind = .rectangle, .position = .{ 10, 20 }, .size = .{ 40, 20 } };
+    const outline = try outlineOf(a, rect);
+    try t.expectEqual(@as(usize, 5), outline.len);
+    try t.expectEqual(Command.Op.move, outline[0].op);
+    try t.expectApproxEqAbs(@as(f32, -10), outline[0].p[0], 0.0001);
+    try t.expectApproxEqAbs(@as(f32, 10), outline[0].p[1], 0.0001);
+    try t.expectEqual(Command.Op.close, outline[4].op);
+
+    // A path keeps the tangents its author drew, as the controls of a cubic.
+    const vertices = [_]Vertex{
+        .{ .point = .{ 0, 0 }, .out_tangent = .{ 4, 0 } },
+        .{ .point = .{ 10, 0 }, .in_tangent = .{ -4, 0 } },
+    };
+    const curved: ShapeItem = .{ .kind = .path, .vertices = &vertices };
+    const drawn = try outlineOf(a, curved);
+    try t.expectEqual(@as(usize, 2), drawn.len);
+    try t.expectEqual(Command.Op.cubic, drawn[1].op);
+    try t.expectApproxEqAbs(@as(f32, 4), drawn[1].p[0], 0.0001);
+    try t.expectApproxEqAbs(@as(f32, 6), drawn[1].p[2], 0.0001);
+
+    // A fill draws nothing by itself: it colours what came before it.
+    try t.expectEqual(@as(usize, 0), (try outlineOf(a, .{ .kind = .fill })).len);
+
+    // An ellipse closes with four cubics, which is a circle drawn in beziers.
+    const round: ShapeItem = .{ .kind = .ellipse, .position = .{ 0, 0 }, .size = .{ 20, 20 } };
+    const circle = try outlineOf(a, round);
+    try t.expectEqual(@as(usize, 6), circle.len);
+    try t.expectEqual(Command.Op.cubic, circle[1].op);
+}
+
+test "a track reads its value at a frame between keyframes" {
+    var arena = std.heap.ArenaAllocator.init(t.allocator);
+    defer arena.deinit();
+    const document = try read(arena.allocator(), sample);
+    const position = document.layers[0].transform.position;
+    const half = valueAt(position, 15);
+    try t.expect(half[0] > 0 and half[0] < 256);
+    const start = valueAt(position, 0);
+    try t.expectApproxEqAbs(@as(f32, 0), start[0], 0.0001);
+    const end = valueAt(position, 30);
+    try t.expectApproxEqAbs(@as(f32, 256), end[0], 0.0001);
 }

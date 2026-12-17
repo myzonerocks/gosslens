@@ -29,6 +29,10 @@ A release moves that section under its tag with the date, and the release notes 
 - A packed package is read by an independent consumer's own tools, the standard library's zip
   reader and JSON parser, so interoperability is measured rather than asserted.
 
+- An animation document is drawn, not only read: every shape layer live at a frame is placed by
+  its own transform and filled with the colour its author gave, so a motion graphic authored
+  elsewhere plays here.
+
 - A scene document in its text form is read for what it holds: the stage's units and default prim,
   the prims this engine has a kind for at their own paths with their transforms composed, a mesh's
   stated geometry, and the layers a prim points at. What it does not carry it names.

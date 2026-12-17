@@ -860,6 +860,7 @@ pub const abi_functions = [_][]const u8{
     "goss_status goss_scene_read_usd(goss_engine *engine, const uint8_t *document, size_t document_len, goss_scene_read *out_read)",
     "goss_status goss_material_materialx_to_glf(goss_engine *engine, const uint8_t *document, size_t document_len, uint8_t *out, size_t capacity, size_t *out_len)",
     "goss_status goss_lens_verify_package(const uint8_t *bytes, size_t len, const uint8_t *public_key, size_t key_len, const uint8_t *signature, size_t signature_len, uint32_t *out_verified)",
+    "goss_status goss_lottie_render_frame(goss_engine *engine, const uint8_t *document, size_t document_len, float frame, uint32_t width, uint32_t height, uint8_t *out_rgba)",
     "goss_status goss_lottie_archive_count(const uint8_t *bytes, size_t len, uint32_t *out_count)",
     "goss_status goss_lottie_archive_animation(goss_engine *engine, const uint8_t *bytes, size_t len, uint32_t index, uint8_t *out, size_t capacity, size_t *out_len)",
     "goss_status goss_engine_autocut_frame_at(goss_engine *engine, uint32_t autocut, int64_t time_value, int64_t time_rate, goss_autocut_frame *out_frame)",
@@ -22281,6 +22282,157 @@ fn rasterizeShape(gpa: std.mem.Allocator, f: manifest.ShapeField, side: u32) ![]
     return rgba;
 }
 
+/// Draws one frame of an animation document: every shape layer live at that
+/// frame, through its own transform, filled with the colour its author gave.
+/// Reading an animation is not drawing it; this is the drawing.
+pub export fn goss_lottie_render_frame(engine: ?*Engine, document: ?[*]const u8, document_len: usize, frame: f32, width: u32, height: u32, out_rgba: ?[*]u8) Status {
+    const e = engine orelse return .invalid_argument;
+    const src = document orelse return .invalid_argument;
+    const dst = out_rgba orelse return .invalid_argument;
+    if (document_len == 0 or document_len > 16 << 20) return .invalid_argument;
+    if (width == 0 or height == 0 or width > 4096 or height > 4096) return .invalid_argument;
+    if (!std.math.isFinite(frame)) return .invalid_argument;
+
+    var arena_state = std.heap.ArenaAllocator.init(e.gpa);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const held = media.lottie.read(arena, src[0..document_len]) catch return .invalid_argument;
+    if (held.width == 0 or held.height == 0) return .invalid_argument;
+
+    const pixels = @as(usize, width) * height * 4;
+    @memset(dst[0..pixels], 0);
+
+    for (held.layers) |layer| {
+        if (layer.kind != .shape or layer.shapes.len == 0) continue;
+        if (frame < layer.in_frame or frame >= layer.out_frame) continue;
+        const local = frame - layer.start_frame;
+
+        // The layer's own transform at this frame, in the document's units.
+        const anchor_at = media.lottie.valueAt(layer.transform.anchor, local);
+        const position = media.lottie.valueAt(layer.transform.position, local);
+        const scale = media.lottie.valueAt(layer.transform.scale, local);
+        const rotation = media.lottie.valueAt(layer.transform.rotation, local)[0] * std.math.pi / 180.0;
+        const opacity = std.math.clamp(media.lottie.valueAt(layer.transform.opacity, local)[0] / 100, 0, 1);
+        if (opacity <= 0) continue;
+
+        if (!drawShapeItems(arena, e.gpa, held, layer.shapes, .{
+            .anchor = .{ anchor_at[0], anchor_at[1] },
+            .position = .{ position[0], position[1] },
+            .scale = .{ scale[0] / 100, scale[1] / 100 },
+            .rotation = rotation,
+            .opacity = opacity,
+        }, dst[0..pixels], width, height)) return .out_of_memory;
+    }
+    return .ok;
+}
+
+/// A layer's own placement at one frame, which every shape under it is drawn
+/// through.
+const LayerPlacement = struct {
+    anchor: [2]f32,
+    position: [2]f32,
+    scale: [2]f32,
+    rotation: f32,
+    opacity: f32,
+};
+
+/// Draws a run of shape items: a fill colours whatever outlines came before
+/// it, which is the order a document draws them in.
+fn drawShapeItems(arena: std.mem.Allocator, gpa: std.mem.Allocator, document: media.lottie.Document, items: []const media.lottie.ShapeItem, placement: LayerPlacement, out: []u8, width: u32, height: u32) bool {
+    var outlines: std.ArrayList([]const media.lottie.Command) = .empty;
+    for (items) |item| {
+        switch (item.kind) {
+            .group => {
+                if (!drawShapeItems(arena, gpa, document, item.items, placement, out, width, height)) return false;
+            },
+            .fill => {
+                for (outlines.items) |outline| {
+                    paintOutline(gpa, document, outline, placement, item.color, out, width, height);
+                }
+                outlines.clearRetainingCapacity();
+            },
+            .stroke => {},
+            else => {
+                const outline = media.lottie.outlineOf(arena, item) catch return false;
+                if (outline.len > 0) outlines.append(arena, outline) catch return false;
+            },
+        }
+    }
+    return true;
+}
+
+/// One outline painted into the frame: the document's own coordinates are
+/// placed by the layer's transform, then scaled into the pixels asked for.
+fn paintOutline(gpa: std.mem.Allocator, document: media.lottie.Document, outline: []const media.lottie.Command, placement: LayerPlacement, paint_color: [4]f32, out: []u8, width: u32, height: u32) void {
+    const vr = font.raster;
+    var contours: std.ArrayList([]vr.Point) = .empty;
+    defer {
+        for (contours.items) |held| gpa.free(held);
+        contours.deinit(gpa);
+    }
+    var current: std.ArrayList(vr.Point) = .empty;
+    defer current.deinit(gpa);
+
+    const sx = @as(f32, @floatFromInt(width)) / @as(f32, @floatFromInt(document.width));
+    const sy = @as(f32, @floatFromInt(height)) / @as(f32, @floatFromInt(document.height));
+    const place = struct {
+        fn at(p: [2]f32, held: LayerPlacement, scale_x: f32, scale_y: f32) vr.Point {
+            const ax = (p[0] - held.anchor[0]) * held.scale[0];
+            const ay = (p[1] - held.anchor[1]) * held.scale[1];
+            const rx = ax * @cos(held.rotation) - ay * @sin(held.rotation);
+            const ry = ax * @sin(held.rotation) + ay * @cos(held.rotation);
+            return .{ .x = (rx + held.position[0]) * scale_x, .y = (ry + held.position[1]) * scale_y };
+        }
+    }.at;
+
+    var pen: [2]f32 = .{ 0, 0 };
+    for (outline) |command| {
+        switch (command.op) {
+            .move => {
+                if (current.items.len >= 3) {
+                    contours.append(gpa, current.toOwnedSlice(gpa) catch return) catch return;
+                } else current.clearRetainingCapacity();
+                pen = .{ command.p[0], command.p[1] };
+                current.append(gpa, place(pen, placement, sx, sy)) catch return;
+            },
+            .line => {
+                pen = .{ command.p[0], command.p[1] };
+                current.append(gpa, place(pen, placement, sx, sy)) catch return;
+            },
+            .cubic => {
+                const end: [2]f32 = .{ command.p[4], command.p[5] };
+                vr.flattenCubic(
+                    &current,
+                    gpa,
+                    place(pen, placement, sx, sy),
+                    place(.{ command.p[0], command.p[1] }, placement, sx, sy),
+                    place(.{ command.p[2], command.p[3] }, placement, sx, sy),
+                    place(end, placement, sx, sy),
+                ) catch return;
+                pen = end;
+            },
+            .close => {
+                if (current.items.len >= 3) {
+                    contours.append(gpa, current.toOwnedSlice(gpa) catch return) catch return;
+                } else current.clearRetainingCapacity();
+            },
+        }
+    }
+    if (current.items.len >= 3) contours.append(gpa, current.toOwnedSlice(gpa) catch return) catch return;
+    if (contours.items.len == 0) return;
+
+    const views = gpa.alloc(vr.Contour, contours.items.len) catch return;
+    defer gpa.free(views);
+    for (contours.items, 0..) |held, index| views[index] = held;
+    if (vr.fill(gpa, views, width, height, .non_zero) catch null) |cov| {
+        var coverage = cov;
+        defer coverage.deinit(gpa);
+        var painted = paint_color;
+        painted[3] *= placement.opacity;
+        vr.paint(coverage, out, colorBytes(painted));
+    }
+}
+
 /// A meter.2d node's live display: a dynamic texture and the BGRA staging it
 /// is painted into each frame from the session's audio analysis.
 const MeterSprite = struct {
@@ -29183,4 +29335,64 @@ test "a scene document reports what it holds and what it does not carry" {
     // one, and so is a caller passing nothing.
     try t.expectEqual(Status.invalid_argument, goss_scene_read_usd(engine, "{}", 2, &read));
     try t.expectEqual(Status.invalid_argument, goss_scene_read_usd(engine, null, 0, &read));
+}
+
+test "an animation document is drawn, and what it draws moves with its own clock" {
+    const engine = try createEngine(t.allocator, .{ .texture_pool_capacity = 0, .staging_pool_capacity = 0 });
+    defer destroyEngine(engine);
+
+    // A red square on the left at the start, keyframed to the right by frame
+    // thirty: drawing it at either end must put pixels in different places.
+    const document =
+        \\{"v":"5.7.0","fr":30,"w":100,"h":100,"ip":0,"op":60,"layers":[
+        \\ {"ty":4,"nm":"square","ip":0,"op":60,"st":0,"ks":{
+        \\   "o":{"a":0,"k":100},
+        \\   "p":{"a":1,"k":[{"t":0,"s":[20,50]},{"t":30,"s":[80,50]}]},
+        \\   "a":{"a":0,"k":[0,0]},
+        \\   "s":{"a":0,"k":[100,100]}},
+        \\  "shapes":[{"ty":"gr","it":[
+        \\    {"ty":"rc","p":{"a":0,"k":[0,0]},"s":{"a":0,"k":[20,20]}},
+        \\    {"ty":"fl","c":{"a":0,"k":[1,0,0]},"o":{"a":0,"k":100}}]}]}]}
+    ;
+
+    const side: u32 = 100;
+    const pixels = @as(usize, side) * side * 4;
+    const first = try t.allocator.alloc(u8, pixels);
+    defer t.allocator.free(first);
+    const later = try t.allocator.alloc(u8, pixels);
+    defer t.allocator.free(later);
+
+    try t.expectEqual(Status.ok, goss_lottie_render_frame(engine, document.ptr, document.len, 0, side, side, first.ptr));
+    try t.expectEqual(Status.ok, goss_lottie_render_frame(engine, document.ptr, document.len, 30, side, side, later.ptr));
+
+    // Where the ink is, as the mean column weighted by coverage.
+    const centreOf = struct {
+        fn of(frame: []const u8, width: u32) f64 {
+            var weight: f64 = 0;
+            var total: f64 = 0;
+            for (0..frame.len / 4) |pixel| {
+                const alpha: f64 = @floatFromInt(frame[pixel * 4 + 3]);
+                if (alpha <= 0) continue;
+                weight += alpha * @as(f64, @floatFromInt(pixel % width));
+                total += alpha;
+            }
+            return if (total > 0) weight / total else -1;
+        }
+    }.of;
+
+    const at_start = centreOf(first, side);
+    const at_end = centreOf(later, side);
+    try t.expect(at_start > 0);
+    try t.expect(at_end > at_start + 30);
+
+    // It is drawn in the colour the document gave it.
+    var found_red = false;
+    for (0..pixels / 4) |pixel| {
+        if (first[pixel * 4 + 3] > 200 and first[pixel * 4] > 200 and first[pixel * 4 + 2] < 60) found_red = true;
+    }
+    try t.expect(found_red);
+
+    // A size nobody can draw into, and a document that is not one, are refused.
+    try t.expectEqual(Status.invalid_argument, goss_lottie_render_frame(engine, document.ptr, document.len, 0, 0, side, first.ptr));
+    try t.expectEqual(Status.invalid_argument, goss_lottie_render_frame(engine, "{}", 2, 0, side, side, first.ptr));
 }

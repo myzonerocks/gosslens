@@ -2456,6 +2456,26 @@ export class GossAutoCut {
     return verified;
   }
 
+  /// One frame of an animation document, drawn: every shape layer live at that
+  /// frame, through its own transform, in the colour its author gave.
+  renderAnimationFrame(document: string, frame: number, width: number, height: number): Uint8Array | null {
+    const bytes = new TextEncoder().encode(document);
+    const inPtr = this.mod.ccall("goss_alloc", "number", ["number"], [bytes.length || 4]) as number;
+    this.mod.HEAPU8.set(bytes, inPtr);
+    const count = width * height * 4;
+    const outPtr = this.mod.ccall("goss_alloc", "number", ["number"], [count || 4]) as number;
+    const status = this.mod.ccall(
+      "goss_lottie_render_frame",
+      "number",
+      ["number", "number", "number", "number", "number", "number", "number"],
+      [this.handle, inPtr, bytes.length, frame, width, height, outPtr],
+    );
+    const out = status === 0 ? new Uint8Array(this.mod.HEAPU8.subarray(outPtr, outPtr + count)) : null;
+    this.mod.ccall("goss_free", null, ["number", "number"], [inPtr, bytes.length || 4]);
+    this.mod.ccall("goss_free", null, ["number", "number"], [outPtr, count || 4]);
+    return out;
+  }
+
   /// How many animations a dotLottie archive carries, and one of them as the
   /// document it is.
   lottieArchiveCount(bytes: Uint8Array): number | null {
