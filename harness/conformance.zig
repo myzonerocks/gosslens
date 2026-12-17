@@ -733,6 +733,70 @@ fn proveThirdPartyExperience(gpa: std.mem.Allocator, engine: *abi.Engine) !bool 
     return true;
 }
 
+/// The edge a composite leaves when a subject is placed on another backdrop.
+/// A halo is the whole problem with background replacement, so this measures
+/// it: the frame behind the subject is a colour the backdrop does not carry,
+/// and any of it surviving the composite is a trace a viewer would see.
+fn proveSubjectEdge(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const side: u32 = 256;
+    const frame = try gpa.alloc(u8, @as(usize, side) * side * 4);
+    defer gpa.free(frame);
+    // A red subject on a green frame: the backdrop is magenta, so green in the
+    // result came from behind the subject and nowhere else.
+    for (0..side) |row| {
+        for (0..side) |column| {
+            const inside = row >= side / 4 and row < side * 3 / 4 and column >= side / 4 and column < side * 3 / 4;
+            const at = (row * side + column) * 4;
+            @memcpy(frame[at..][0..4], if (inside)
+                &[_]u8{ 230, 30, 30, 255 }
+            else
+                &[_]u8{ 30, 200, 30, 255 });
+        }
+    }
+    const built: sampler.Frame = .{ .pixels = .{ .rgba8 = frame }, .width = side, .height = side };
+    const planes = try rgbaToNv12(gpa, built);
+    defer planes.deinit(gpa);
+
+    // The matte the subject is cut by, at the same rect as the drawn subject.
+    var mask: [abi.segmentation_mask_len]f32 = @splat(0);
+    const mask_side: usize = 256;
+    for (0..mask_side) |row| {
+        for (0..mask_side) |column| {
+            const inside = row >= mask_side / 4 and row < mask_side * 3 / 4 and
+                column >= mask_side / 4 and column < mask_side * 3 / 4;
+            mask[row * mask_side + column] = if (inside) 1 else 0;
+        }
+    }
+
+    const shot = try captureMaskChannelLens(gpa, engine, ".lens-packages/backdrop-flat", planes, 0, &mask);
+    defer gpa.free(shot);
+
+    // Green surviving anywhere is the old frame showing through the join.
+    var leaked: usize = 0;
+    var subject: usize = 0;
+    var backdrop: usize = 0;
+    var at: usize = 0;
+    while (at + 4 <= @as(usize, width) * height * 4) : (at += 4) {
+        const r: i32 = shot[at];
+        const g: i32 = shot[at + 1];
+        const b: i32 = shot[at + 2];
+        if (g > r + 20 and g > b + 20) leaked += 1;
+        if (r > g + 40 and r > b + 40) subject += 1;
+        if (r > g + 40 and b > g + 40) backdrop += 1;
+    }
+    if (subject == 0 or backdrop == 0) {
+        std.debug.print("conformance: FAIL the composite drew {d} subject pixel(s) and {d} backdrop pixel(s)\n", .{ subject, backdrop });
+        return false;
+    }
+    if (leaked > 0) {
+        std.debug.print("conformance: FAIL {d} pixel(s) of the frame behind the subject survive the composite as a halo\n", .{leaked});
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF a subject composited onto another backdrop leaves no trace of the frame behind it: {d} subject and {d} backdrop pixel(s), nothing of the old frame\n", .{ subject, backdrop });
+    return true;
+}
+
 /// Every character in the catalogue draws, and no two draw the same face. A
 /// catalogue of a hundred and sixty names that paints one face is one lens.
 fn proveCharacterCatalogue(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
@@ -10947,6 +11011,12 @@ fn writeMaskStrengthLens(dir: []const u8, png_bytes: []const u8, strength: f32) 
 /// Activates a mask-strength lens, injects the half face_skin matte, and
 /// captures the composited frame; caller owns the returned RGBA.
 fn captureMaskLens(gpa: std.mem.Allocator, engine: *abi.Engine, dir: []const u8, planes: Nv12Copy, mask: *const [abi.segmentation_mask_len]f32) ![]u8 {
+    return captureMaskChannelLens(gpa, engine, dir, planes, 4, mask);
+}
+
+/// The same capture against any mask channel: the subject matte a composite
+/// cuts by is channel zero, a face part is its own channel.
+fn captureMaskChannelLens(gpa: std.mem.Allocator, engine: *abi.Engine, dir: []const u8, planes: Nv12Copy, channel: usize, mask: *const [abi.segmentation_mask_len]f32) ![]u8 {
     const session = try abi.createSession(engine, .{ .frame_budget_us = 0, .reserved = 0 });
     defer abi.destroySession(session);
     defer settle(engine);
@@ -10960,7 +11030,7 @@ fn captureMaskLens(gpa: std.mem.Allocator, engine: *abi.Engine, dir: []const u8,
         c.glfwPollEvents();
     }
     for (0..5) |_| {
-        abi.injectMaskChannel(session, 4, mask);
+        abi.injectMaskChannel(session, channel, mask);
         _ = abi.goss_session_submit_frame_copy(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2);
         _ = abi.goss_engine_render_frame(engine, session);
         c.glfwPollEvents();
@@ -29631,6 +29701,7 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveAlphaTemplates(gpa, engine)) conformance_failures += 1;
             if (!try proveBenchmarkFamilies(gpa, engine)) conformance_failures += 1;
             if (!try proveCharacterCatalogue(gpa, engine)) conformance_failures += 1;
+            if (!try proveSubjectEdge(gpa, engine)) conformance_failures += 1;
             if (!try proveThirdPartyExperience(gpa, engine)) conformance_failures += 1;
             if (!try proveAutoCutBuildsAReel(gpa, engine)) conformance_failures += 1;
             if (!try proveAutoCutHearsAClip(gpa, engine)) conformance_failures += 1;
@@ -29996,6 +30067,7 @@ pub fn main(init_args: std.process.Init) !u8 {
     if (!try proveAlphaTemplates(gpa, engine)) conformance_failures += 1;
     if (!try proveBenchmarkFamilies(gpa, engine)) conformance_failures += 1;
     if (!try proveCharacterCatalogue(gpa, engine)) conformance_failures += 1;
+    if (!try proveSubjectEdge(gpa, engine)) conformance_failures += 1;
     if (!try proveThirdPartyExperience(gpa, engine)) conformance_failures += 1;
     if (!try proveAutoCutBuildsAReel(gpa, engine)) conformance_failures += 1;
     if (!try proveAutoCutHearsAClip(gpa, engine)) conformance_failures += 1;
