@@ -438,6 +438,13 @@ pub const Renderer = struct {
         return c.BGFX_RENDERER_TYPE_COUNT;
     }
 
+/// Which backend a device run asks for, where a surface handed to a process
+/// with no screen is one the platform's Vulkan swapchain refuses.
+fn glesNamed() bool {
+    const named = std.c.getenv("GOSS_RENDER_BACKEND") orelse return false;
+    return std.mem.eql(u8, std.mem.sliceTo(named, 0), "gles");
+}
+
     pub fn init(gpa: std.mem.Allocator, options: InitOptions) !Renderer {
         var bgfx_init: c.bgfx_init_t = undefined;
         c.bgfx_init_ctor(&bgfx_init);
@@ -447,7 +454,7 @@ pub const Renderer = struct {
         // when either is missing.
         var vk_context: if (is_android) ?android_vk.Context else void = if (is_android) null else {};
         if (is_android) {
-            if (@import("vulkan_probe.zig").vulkanReady()) {
+            if (!glesNamed() and @import("vulkan_probe.zig").vulkanReady()) {
                 vk_context = android_vk.Context.init() catch null;
             }
         }
@@ -495,6 +502,18 @@ pub const Renderer = struct {
             } else {
                 return error.RendererInit;
             }
+        }
+        // A backend that reports itself as something else never came up: the
+        // surface refused it. Android falls back to the declared GL path
+        // rather than drawing through a renderer that is not there.
+        if (is_android and bgfx_init.type == c.BGFX_RENDERER_TYPE_VULKAN and c.bgfx_get_renderer_type() != c.BGFX_RENDERER_TYPE_VULKAN) {
+            c.bgfx_shutdown();
+            if (vk_context) |*ctx| ctx.deinit();
+            vk_context = null;
+            bgfx_init.type = c.BGFX_RENDERER_TYPE_OPENGLES;
+            bgfx_init.platformData.context = null;
+            _ = c.bgfx_render_frame(-1);
+            if (!c.bgfx_init(&bgfx_init)) return error.RendererInit;
         }
         errdefer c.bgfx_shutdown();
 

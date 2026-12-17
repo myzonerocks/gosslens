@@ -2466,6 +2466,21 @@ fn addAndroidStep(b: *std.Build, optimize: std.builtin.OptimizeMode, shaderc_exe
         slice_exe.setLibCFile(androidLibcFile(b, "android-libc-slice-device.txt", sysroot, triple));
         const slice_install = b.addInstallArtifact(slice_exe, .{ .dest_dir = .{ .override = .{ .custom = "android/probe" } } });
         b.step("android-slice", "Build the device probe that runs the benchmark slice through the shipped library").dependOn(&slice_install.step);
+
+        // The drawing passes on a device, through a window a reader consumes
+        // rather than a screen the process does not have.
+        const render_module = b.createModule(.{
+            .root_source_file = b.path("harness/render_device.zig"),
+            .target = probe_target,
+            .optimize = probe_optimize,
+            .link_libc = true,
+        });
+        addNdkPaths(b, render_module, sysroot, triple);
+        for ([_][]const u8{ "log", "dl" }) |lib| render_module.linkSystemLibrary(lib, .{});
+        const render_exe = b.addExecutable(.{ .name = "gosslens-render-device", .root_module = render_module });
+        render_exe.setLibCFile(androidLibcFile(b, "android-libc-render-device.txt", sysroot, triple));
+        const render_install = b.addInstallArtifact(render_exe, .{ .dest_dir = .{ .override = .{ .custom = "android/probe" } } });
+        b.step("android-render", "Build the device probe that draws a join and every benchmark family on a device").dependOn(&render_install.step);
     }
 
     var earlier: ?*std.Build.Step = null;
@@ -4935,6 +4950,21 @@ fn buildTfliteLib(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std
         .ios => "minimal_logging_ios.cc",
         else => if (target.result.abi.isAndroid()) "minimal_logging_android.cc" else "minimal_logging_default.cc",
     };
+    // Android asks for the neural networks delegate by name, so it is built
+    // there; every other target keeps the delegate-free tflite, whose stubs
+    // answer the same calls with "no delegate here".
+    const android_nnapi = target.result.abi.isAndroid();
+    if (android_nnapi) {
+        for ([_][]const u8{
+            "delegates/nnapi/nnapi_delegate.cc",
+            "delegates/nnapi/nnapi_delegate_c_api.cc",
+            "delegates/nnapi/quant_lstm_sup.cc",
+            "nnapi/nnapi_implementation.cc",
+            "nnapi/nnapi_util.cc",
+        }) |file| {
+            sources.append(b.allocator, b.fmt(".vendor/litert/tflite/{s}", .{file})) catch @panic("oom");
+        }
+    }
     for ([_][]const u8{
         "delegates/nnapi/nnapi_delegate_disabled.cc",
         "nnapi/nnapi_implementation_disabled.cc",
@@ -4945,6 +4975,7 @@ fn buildTfliteLib(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std
         "profiling/telemetry/c/telemetry_setting_internal.cc",
         "kernels/internal/utils/sparsity_format_converter.cc",
     }) |file| {
+        if (android_nnapi and (std.mem.indexOf(u8, file, "nnapi") != null)) continue;
         sources.append(b.allocator, b.fmt(".vendor/litert/tflite/{s}", .{file})) catch @panic("oom");
     }
     sources.append(b.allocator, b.fmt(".vendor/litert/tflite/{s}", .{logging_source})) catch @panic("oom");

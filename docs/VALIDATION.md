@@ -334,6 +334,42 @@ does not arrive, on a budget that grows past what it was given, and on a walk
 that never had to let anything go, because a walk that evicts nothing has not
 tested the bound.
 
+## The editing slice on a device
+
+`zig build android-slice` builds the benchmark slice as a host would run it:
+the library is opened by name, the stills are imported, the reel is planned,
+read back as a project and paced for export, and a signed package beside it is
+verified by the device itself.
+
+```
+adb push zig-out/android/arm64-v8a/libgosslens.so /data/local/tmp/
+adb push zig-out/android/probe/gosslens-slice-device /data/local/tmp/
+adb shell /data/local/tmp/gosslens-slice-device /data/local/tmp/libgosslens.so
+```
+
+It reports each stage in microseconds and the most the process ever held, read
+from the kernel rather than from an allocator, and it fails when a still, a
+plan or a project open costs more than a frame, when an export walk costs more
+than a millisecond, or when the reel comes out empty.
+
+## The drawing on a device
+
+`zig build android-render` draws on the device. A process with no screen is
+given a window a reader consumes, the renderer is brought up on it, a join is
+drawn at both endpoints and halfway, and every benchmark family draws from one
+flat frame.
+
+```
+adb push zig-out/android/probe/gosslens-render-device /data/local/tmp/
+adb shell /data/local/tmp/gosslens-render-device /data/local/tmp/libgosslens.so /data/local/tmp/lens-packages
+```
+
+It fails when the endpoints of a join read alike, when two families grade
+alike, when a drawn frame costs more than its budget, or when the drawing holds
+more than the memory a camera is given. A platform whose Vulkan swapchain
+refuses the surface a screenless process can offer is named by
+`GOSS_RENDER_BACKEND=gles`, which takes the declared GL path instead.
+
 ## The working space
 
 Every stage that touches colour works in one space, written down rather than
