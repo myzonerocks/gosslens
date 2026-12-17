@@ -5794,6 +5794,9 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
             .blend => {
                 const background_texture = s.blend_textures.get(entry.graph_index) orelse continue;
                 const mask_texture = s.segmentation_texture orelse r.default_mask_texture;
+                // Flyaway hair lives in the strand matte, not in the subject
+                // matte: a composite that ignores it cuts the hair off.
+                const strand_texture = s.segmentation_class_textures[manifest.hair_matte_channel];
                 drawn += 1;
                 const view_id = next_view_id;
                 next_view_id += 1;
@@ -5801,7 +5804,7 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                 const output = if (is_final) finalTarget(e, s) else targets[next_slot % 2];
                 r.tile = if (is_final) s.capture_tile else null;
                 if (output) |target| render.Renderer.setViewTarget(view_id, target, if (is_final) output_width else width, if (is_final) output_height else height) else render.Renderer.setViewTarget(view_id, null, output_width, output_height);
-                r.submitBlendPass(view_id, input_texture, background_texture, mask_texture, 1.0);
+                r.submitBlendPass(view_id, input_texture, background_texture, mask_texture, strand_texture, true, 1.0);
                 if (output) |target| {
                     input_texture = target.texture;
                     if (!is_final) next_slot += 1;
@@ -5934,7 +5937,7 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                             next_view_id += 1;
                             if (output) |target| render.Renderer.setViewTarget(blend_view, target, rect_w, rect_h) else render.Renderer.setViewTarget(blend_view, null, output_width, output_height);
                             const mask_tex = s.segmentation_texture orelse r.default_mask_texture;
-                            r.submitBlendPass(blend_view, input_texture, scene_target.texture, mask_tex, 1.0);
+                            r.submitBlendPass(blend_view, input_texture, scene_target.texture, mask_tex, null, false, 1.0);
                         },
                     }
                 } else if (mesh_draw) {
@@ -6179,9 +6182,9 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                                 if (lens.paramValue(pname)) |v| strength = std.math.clamp(v, 0, 1);
                             }
                         }
-                        r.submitBlendPass(view_id, sprite_texture, input_texture, mask_texture, strength);
+                        r.submitBlendPass(view_id, sprite_texture, input_texture, mask_texture, null, false, strength);
                     } else {
-                        r.submitBlendPass(view_id, input_texture, sprite_texture, mask_texture, 1.0);
+                        r.submitBlendPass(view_id, input_texture, sprite_texture, mask_texture, null, false, 1.0);
                     }
                     if (output) |target| {
                         input_texture = target.texture;

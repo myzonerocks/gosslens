@@ -754,6 +754,34 @@ fn drawnCentre(shot: []const u8, plain: []const u8) ?[2]f64 {
     return .{ x / counted, y / counted };
 }
 
+/// A body that stands where this proof puts it, so a garment worn on the
+/// figure is measured against a known pose rather than whatever a tracker
+/// found in a photograph.
+fn bodyAt(centre_x: f32, centre_y: f32) abi.PoseResult {
+    var held: abi.PoseResult = std.mem.zeroes(abi.PoseResult);
+    held.landmark_count = 33;
+    held.timestamp_us = 1000;
+    held.presence = 1;
+    // A standing figure: head at the top, shoulders and hips around the
+    // centre, feet below, which is all a torso anchor reads.
+    for (0..33) |joint| {
+        const down: f32 = switch (joint) {
+            0...10 => -1.0,
+            11, 12 => -0.4,
+            23, 24 => 0.3,
+            25, 26 => 0.8,
+            else => 0.0,
+        };
+        const across: f32 = if (joint % 2 == 0) 0.12 else -0.12;
+        held.landmarks[joint * 3] = centre_x + across * 320;
+        held.landmarks[joint * 3 + 1] = centre_y + down * 220;
+        held.landmarks[joint * 3 + 2] = 0;
+        held.visibilities[joint] = 1;
+        held.presences[joint] = 1;
+    }
+    return held;
+}
+
 /// A hand that holds its joints where this proof puts them, so a worn piece is
 /// measured against a known hand rather than whatever a tracker found.
 fn handAt(centre_x: f32, centre_y: f32) abi.HandResult {
@@ -776,6 +804,233 @@ fn handAt(centre_x: f32, centre_y: f32) abi.HandResult {
     h.landmarks[1] = centre_y;
     h.landmarks[2] = 0;
     return held;
+}
+
+/// Hair at the edge of a subject is finer than the subject matte, so a
+/// composite that only reads that matte cuts it off. This puts strands outside
+/// the coarse matte, gives the session the strand matte the hair pass
+/// publishes, and measures that the strands survive the join.
+fn proveStrandsSurvive(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const side: u32 = 256;
+    const frame = try gpa.alloc(u8, @as(usize, side) * side * 4);
+    defer gpa.free(frame);
+    // A red subject on a green frame, with strands of the subject's own colour
+    // reaching out past where the coarse matte ends.
+    for (0..side) |row| {
+        for (0..side) |column| {
+            const at = (row * side + column) * 4;
+            const inside = row >= side / 4 and row < side * 3 / 4 and column >= side / 4 and column < side * 3 / 4;
+            const strand = row >= side / 4 and row < side * 3 / 4 and
+                column >= side * 3 / 4 and column < side * 3 / 4 + 12 and (row % 6) < 2;
+            @memcpy(frame[at..][0..4], if (inside or strand)
+                &[_]u8{ 230, 30, 30, 255 }
+            else
+                &[_]u8{ 30, 200, 30, 255 });
+        }
+    }
+    const built: sampler.Frame = .{ .pixels = .{ .rgba8 = frame }, .width = side, .height = side };
+    const planes = try rgbaToNv12(gpa, built);
+    defer planes.deinit(gpa);
+
+    var subject: [abi.segmentation_mask_len]f32 = @splat(0);
+    var strands: [abi.segmentation_mask_len]f32 = @splat(0);
+    for (0..256) |row| {
+        for (0..256) |column| {
+            const inside = row >= 64 and row < 192 and column >= 64 and column < 192;
+            subject[row * 256 + column] = if (inside) 1 else 0;
+            const reaching = row >= 64 and row < 192 and column >= 192 and column < 204 and (row % 6) < 2;
+            strands[row * 256 + column] = if (reaching) 1 else 0;
+        }
+    }
+
+    const session = try abi.createSession(engine, .{ .frame_budget_us = 1_000_000, .reserved = 0 });
+    defer abi.destroySession(session);
+    defer settle(engine);
+    if (abi.goss_session_activate_lens_from_directory(session, ".lens-packages/backdrop-flat", ".lens-packages/backdrop-flat".len) != .ok) return false;
+    const half_w = (planes.width + 1) / 2;
+    const desc: abi.FrameDesc = .{ .width = planes.width, .height = planes.height, .pixel_format = 0, .color_standard = 0, .color_range = 1, .flags = 0, .timestamp_us = 1000 };
+    const shot = try gpa.alloc(u8, @as(usize, width) * height * 4);
+    defer gpa.free(shot);
+    var kept_strands: usize = 0;
+    var waited: usize = 0;
+    while (waited < 240) : (waited += 1) {
+        abi.injectMaskChannel(session, 0, &subject);
+        abi.injectMaskChannel(session, 21, &strands);
+        if (abi.goss_session_submit_frame_copy(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.SubmitFailed;
+        _ = abi.goss_engine_render_frame(engine, session);
+        c.glfwPollEvents();
+        if (waited < 8) continue;
+        var shot_width: u32 = 0;
+        var shot_height: u32 = 0;
+        if (abi.goss_engine_capture_frame(engine, session, shot.ptr, shot.len, &shot_width, &shot_height) != .ok) return error.CaptureFailed;
+        // The band the strands reach into, past the coarse matte's own edge.
+        kept_strands = 0;
+        for (height / 4..height * 3 / 4) |row| {
+            for (width * 3 / 4..@min(width * 3 / 4 + 20, width)) |column| {
+                const at = (row * width + column) * 4;
+                const r: i32 = shot[at];
+                const g: i32 = shot[at + 1];
+                const b: i32 = shot[at + 2];
+                if (r > g + 40 and r > b + 40) kept_strands += 1;
+            }
+        }
+        if (kept_strands > 0) break;
+    }
+    if (kept_strands == 0) {
+        std.debug.print("conformance: FAIL the composite cut every strand off at the subject matte's own edge\n", .{});
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF a composite keeps the hair the subject matte is too coarse to hold: {d} strand pixel(s) survive past its edge\n", .{kept_strands});
+    return true;
+}
+
+/// A subject dropped onto a backdrop with nothing under it floats. This
+/// measures the contact shadow: the backdrop just below the subject has to be
+/// darker than the same backdrop far from it, and the subject itself untouched.
+fn proveSubjectGrounded(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    var subject = try SubjectFrame.init(gpa);
+    defer subject.deinit(gpa);
+    const shot = try gpa.alloc(u8, @as(usize, width) * height * 4);
+    defer gpa.free(shot);
+    if (!try compositeOnto(engine, ".lens-packages/backdrop-flat", &subject, shot)) return false;
+
+    // The band just under the subject, and a band of the same backdrop well
+    // away from it, both outside the subject's own rect.
+    var under: f64 = 0;
+    var under_counted: f64 = 0;
+    var away: f64 = 0;
+    var away_counted: f64 = 0;
+    for (0..height) |row| {
+        for (0..width) |column| {
+            const at = (row * width + column) * 4;
+            const r: i32 = shot[at];
+            const g: i32 = shot[at + 1];
+            const b: i32 = shot[at + 2];
+            // Backdrop pixels only: the magenta the flat scene carries.
+            if (!(r > g + 30 and b > g + 30)) continue;
+            const luma = @as(f64, @floatFromInt(r)) + @as(f64, @floatFromInt(g)) + @as(f64, @floatFromInt(b));
+            if (row > height * 3 / 4 and row < height * 3 / 4 + height / 12 and column > width / 4 and column < width * 3 / 4) {
+                under += luma;
+                under_counted += 1;
+            } else if (row < height / 6) {
+                away += luma;
+                away_counted += 1;
+            }
+        }
+    }
+    if (under_counted == 0 or away_counted == 0) {
+        std.debug.print("conformance: FAIL the composite left no backdrop to measure a shadow on\n", .{});
+        return false;
+    }
+    const under_mean = under / under_counted;
+    const away_mean = away / away_counted;
+    if (!(under_mean < away_mean * 0.92)) {
+        std.debug.print("conformance: FAIL the backdrop under the subject reads {d:.0} against {d:.0} away from it, so the subject casts nothing and floats\n", .{ under_mean, away_mean });
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF a composited subject is grounded: the backdrop under it reads {d:.0} against {d:.0} away from it\n", .{ under_mean, away_mean });
+    return true;
+}
+
+/// How much a region still carries its own pattern: the mean step between
+/// neighbouring pixels across a row. A garment that was replaced has lost its
+/// stripes; one that was only recoloured still has them.
+fn patternStrength(shot: []const u8, from_row: usize, to_row: usize) f64 {
+    var total: f64 = 0;
+    var counted: f64 = 0;
+    var row = from_row;
+    while (row < @min(to_row, height)) : (row += 1) {
+        var column: usize = 1;
+        while (column < width) : (column += 1) {
+            const at = (row * width + column) * 4;
+            const before = (row * width + column - 1) * 4;
+            total += @abs(@as(f64, @floatFromInt(shot[at])) - @as(f64, @floatFromInt(shot[before])));
+            counted += 1;
+        }
+    }
+    if (counted == 0) return 0;
+    return total / counted;
+}
+
+/// Replacing a garment is not recolouring one: the old pattern has to leave
+/// the region first. This replaces a striped garment and measures that the
+/// stripes are gone, the region carries the new colour, and a recolour of the
+/// same frame keeps what the replacement loses.
+fn proveGarmentReplacement(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const side: u32 = 256;
+    const frame = try gpa.alloc(u8, @as(usize, side) * side * 4);
+    defer gpa.free(frame);
+    for (0..side) |row| {
+        for (0..side) |column| {
+            const at = (row * side + column) * 4;
+            // A skin-toned subject above, a hard-striped garment below.
+            if (row < side / 2) {
+                @memcpy(frame[at..][0..4], &[_]u8{ 196, 150, 126, 255 });
+            } else {
+                const stripe: u8 = if ((column / 8) % 2 == 0) 230 else 40;
+                @memcpy(frame[at..][0..4], &[_]u8{ stripe, stripe, stripe, 255 });
+            }
+        }
+    }
+    const built: sampler.Frame = .{ .pixels = .{ .rgba8 = frame }, .width = side, .height = side };
+    const planes = try rgbaToNv12(gpa, built);
+    defer planes.deinit(gpa);
+
+    // The mask that names what is worn: the lower half, where the stripes are.
+    var clothes: [abi.segmentation_mask_len]f32 = @splat(0);
+    for (0..256) |row| {
+        for (0..256) |column| {
+            clothes[row * 256 + column] = if (row >= 128) 1 else 0;
+        }
+    }
+
+    const replaced = try captureMaskChannelLens(gpa, engine, ".lens-packages/replace-slate-shirt", planes, 5, &clothes);
+    defer gpa.free(replaced);
+    const recoloured = try captureMaskChannelLens(gpa, engine, ".lens-packages/garment-indigo", planes, 5, &clothes);
+    defer gpa.free(recoloured);
+
+    // The garment half of the drawn frame, where the stripes were.
+    const from_row: usize = height / 2 + height / 8;
+    const to_row: usize = height - height / 8;
+    const replaced_pattern = patternStrength(replaced, from_row, to_row);
+    const recoloured_pattern = patternStrength(recoloured, from_row, to_row);
+    if (!(replaced_pattern < recoloured_pattern * 0.5)) {
+        std.debug.print("conformance: FAIL the replacement keeps {d:.1} of the garment's own pattern against the recolour's {d:.1}, so it recoloured rather than replaced\n", .{ replaced_pattern, recoloured_pattern });
+        return false;
+    }
+
+    // The new garment's own colour, and the subject above it left alone.
+    var mean: [3]f64 = .{ 0, 0, 0 };
+    var counted: f64 = 0;
+    var row = from_row;
+    while (row < to_row) : (row += 1) {
+        for (0..width) |column| {
+            const at = (row * width + column) * 4;
+            for (0..3) |channel| mean[channel] += @floatFromInt(replaced[at + channel]);
+            counted += 1;
+        }
+    }
+    for (&mean) |*channel| channel.* /= @max(counted, 1);
+    if (!(mean[2] > mean[0] and mean[2] < 140)) {
+        std.debug.print("conformance: FAIL the replaced garment reads {d:.0}, {d:.0}, {d:.0}, which is not the slate it names\n", .{ mean[0], mean[1], mean[2] });
+        return false;
+    }
+    var skin_moved: usize = 0;
+    for (0..height / 3) |skin_row| {
+        for (0..width) |column| {
+            const at = (skin_row * width + column) * 4;
+            if (@abs(@as(i32, replaced[at]) - @as(i32, recoloured[at])) > 24) skin_moved += 1;
+        }
+    }
+    if (skin_moved > (width * height / 3) / 20) {
+        std.debug.print("conformance: FAIL the replacement changed {d} pixel(s) above the garment, where it has no business\n", .{skin_moved});
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF replacing a garment takes its own pattern with it: {d:.1} left against the recolour's {d:.1}, the region reads the new garment's colour, and the subject above it is untouched\n", .{ replaced_pattern, recoloured_pattern });
+    return true;
 }
 
 /// Every worn piece draws, and a piece that rides a hand joint rides it: moving
@@ -866,8 +1121,10 @@ fn proveWardrobeCatalogue(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
             }
         }
         const hand_held = handAt(@as(f32, @floatFromInt(planes.width)) * 0.35, @as(f32, @floatFromInt(planes.height)) * 0.6);
+        const body_held = bodyAt(@as(f32, @floatFromInt(planes.width)) * 0.5, @as(f32, @floatFromInt(planes.height)) * 0.55);
         for (0..12) |_| {
             _ = abi.goss_session_submit_hands(session, &hand_held);
+            _ = abi.goss_session_submit_bodies(session, @ptrCast(&body_held), 1);
             abi.injectMaskChannel(session, 5, &mask);
             abi.injectMaskChannel(session, 33, &mask);
             if (abi.goss_session_submit_frame_copy(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.SubmitFailed;
@@ -889,14 +1146,18 @@ fn proveWardrobeCatalogue(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
             return false;
         }
 
-        // A hand piece is only an anchor if it moves with the hand.
-        if (std.mem.startsWith(u8, id, "ring") or std.mem.startsWith(u8, id, "watch") or
+        // A worn piece is only an anchor if it moves with what it rides: a
+        // hand piece with the hand, a garment with the figure.
+        const rides_body = std.mem.startsWith(u8, id, "overlay");
+        if (rides_body or std.mem.startsWith(u8, id, "ring") or std.mem.startsWith(u8, id, "watch") or
             std.mem.startsWith(u8, id, "band") or std.mem.startsWith(u8, id, "bracelet") or
             std.mem.startsWith(u8, id, "nail"))
         {
             const elsewhere = handAt(@as(f32, @floatFromInt(planes.width)) * 0.7, @as(f32, @floatFromInt(planes.height)) * 0.35);
             for (0..12) |_| {
                 _ = abi.goss_session_submit_hands(session, &elsewhere);
+                const body_elsewhere = bodyAt(@as(f32, @floatFromInt(planes.width)) * 0.78, @as(f32, @floatFromInt(planes.height)) * 0.45);
+                _ = abi.goss_session_submit_bodies(session, @ptrCast(if (rides_body) &body_elsewhere else &body_held), 1);
                 if (abi.goss_session_submit_frame_copy(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.SubmitFailed;
                 _ = abi.goss_engine_render_frame(engine, session);
                 c.glfwPollEvents();
@@ -922,7 +1183,7 @@ fn proveWardrobeCatalogue(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
         }
     }
 
-    std.debug.print("conformance: PROOF every worn piece draws over a tracked subject, and each of the {d} that ride a hand joint moves with the hand\n", .{hand_pieces});
+    std.debug.print("conformance: PROOF every worn piece draws over a tracked subject, and each of the {d} that ride a hand joint or the figure moves with what it rides\n", .{hand_pieces});
     return true;
 }
 
@@ -970,13 +1231,10 @@ fn proveLongSession(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     return true;
 }
 
-/// The edge a composite leaves when a subject is placed on another backdrop.
-/// A halo is the whole problem with background replacement, so this measures
-/// it: the frame behind the subject is a colour the backdrop does not carry,
-/// and any of it surviving the composite is a trace a viewer would see.
-/// A red subject on a green frame, with the matte that cuts it out: the frame
-/// behind the subject is a colour no backdrop in this catalogue carries, so any
-/// of it left in a composite came from behind the subject.
+/// A red subject on a green frame, with the matte that cuts it out. The frame
+/// behind the subject is a colour no backdrop here carries, so any of it left
+/// in a composite is a halo, which is the whole problem with replacing a
+/// background.
 const SubjectFrame = struct {
     pixels: []u8,
     planes: Nv12Copy,
@@ -30226,6 +30484,8 @@ pub fn main(init_args: std.process.Init) !u8 {
             // The composite's own edge, alone, which is the loop a matting
             // change is iterated on.
             if (!try proveSubjectEdge(gpa, engine)) conformance_failures += 1;
+            if (!try proveStrandsSurvive(gpa, engine)) conformance_failures += 1;
+            if (!try proveSubjectGrounded(gpa, engine)) conformance_failures += 1;
             if (!try proveEnvironmentCatalogue(gpa, engine)) conformance_failures += 1;
     if (!try proveEnsembleCatalogue(gpa, engine)) conformance_failures += 1;
             if (!try proveLongSession(gpa, engine)) conformance_failures += 1;
@@ -30237,6 +30497,7 @@ pub fn main(init_args: std.process.Init) !u8 {
             // The worn pieces alone, which is the loop a fit or an anchor is
             // iterated on.
             if (!try proveWardrobeCatalogue(gpa, engine)) conformance_failures += 1;
+            if (!try proveGarmentReplacement(gpa, engine)) conformance_failures += 1;
         } else if (std.mem.eql(u8, only, "clothing-debug")) {
             // What the clothing segmenter does over forty seconds on the
             // standing-person frame: the events it emits and whether the
@@ -30681,8 +30942,11 @@ pub fn main(init_args: std.process.Init) !u8 {
     if (!try proveBenchmarkFamilies(gpa, engine)) conformance_failures += 1;
     if (!try proveCharacterCatalogue(gpa, engine)) conformance_failures += 1;
     if (!try proveSubjectEdge(gpa, engine)) conformance_failures += 1;
+    if (!try proveStrandsSurvive(gpa, engine)) conformance_failures += 1;
+    if (!try proveSubjectGrounded(gpa, engine)) conformance_failures += 1;
     if (!try proveEnvironmentCatalogue(gpa, engine)) conformance_failures += 1;
     if (!try proveWardrobeCatalogue(gpa, engine)) conformance_failures += 1;
+    if (!try proveGarmentReplacement(gpa, engine)) conformance_failures += 1;
     if (!try proveThirdPartyExperience(gpa, engine)) conformance_failures += 1;
     if (!try proveAutoCutBuildsAReel(gpa, engine)) conformance_failures += 1;
     if (!try proveAutoCutHearsAClip(gpa, engine)) conformance_failures += 1;

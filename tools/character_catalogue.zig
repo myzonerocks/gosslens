@@ -53,6 +53,7 @@ const Family = struct {
     body: []const Knob = &.{},
     voice: ?Voice = null,
     worn: []const Worn = &.{},
+    age: Age = .{},
 };
 
 const Grade = struct {
@@ -61,6 +62,16 @@ const Grade = struct {
     saturation: f32 = 1,
     temperature: f32 = 0,
     hue: f32 = 0,
+};
+
+/// How much a face shows its age in its own texture: the folds at the nose and
+/// mouth, the lines at the eyes and across the brow, and how slack the skin
+/// reads. Zero is a face that creases nowhere.
+const Age = struct {
+    folds: f32 = 0,
+    crows: f32 = 0,
+    brow: f32 = 0,
+    slack: f32 = 0,
 };
 
 const Tints = struct {
@@ -126,25 +137,25 @@ const families = [_]Family{
     .{ .name = "robot", .sculpt = &.{ .{ "face_symmetry", 1.0 }, .{ "jaw_width", 0.2 }, .{ "chin_width", 0.3 }, .{ "cheekbone_width", 0.25 }, .{ "brow_tilt", -0.1 } }, .grade = .{ .saturation = 0.7, .contrast = 1.2 }, .tints = .{ .iris = true }, .stylize = .{ .mode = "emboss", .strength = 0.6 }, .voice = .{ .pitch = 1.0, .formant = 1.0, .robot = 0.85 } },
     .{ .name = "fairy", .sculpt = &.{ .{ "eye_size_l", 0.4 }, .{ "eye_size_r", 0.4 }, .{ "face_scale", -0.2 }, .{ "chin_point", 0.3 }, .{ "nose_scale", -0.3 }, .{ "lip_size", 0.15 } }, .grade = .{ .exposure = 0.08, .saturation = 1.15 }, .tints = .{ .hair = true, .lips = true }, .voice = .{ .pitch = 1.45, .formant = 1.3 }, .worn = &.{worn_ears} },
     .{ .name = "demon", .sculpt = &.{ .{ "brow_peak", 0.5 }, .{ "brow_tilt", 0.45 }, .{ "eye_tilt", 0.35 }, .{ "jaw_angle", 0.3 }, .{ "chin_point", 0.25 }, .{ "cheekbone_height", 0.3 } }, .grade = .{ .contrast = 1.18, .saturation = 1.05, .temperature = 0.1 }, .tints = .{ .iris = true, .teeth = true }, .voice = .{ .pitch = 0.65, .formant = 0.78, .robot = 0.15 }, .worn = &.{worn_horns} },
-    .{ .name = "zombie", .sculpt = &.{ .{ "cheek_slim_l", 0.5 }, .{ "cheek_slim_r", 0.5 }, .{ "eye_lower", 0.3 }, .{ "lip_size", -0.25 }, .{ "jaw_height", -0.2 }, .{ "chin_length", 0.15 } }, .grade = .{ .exposure = -0.1, .saturation = 0.55, .temperature = -0.05, .contrast = 1.1 }, .tints = .{ .iris = true, .teeth = true }, .voice = .{ .pitch = 0.85, .formant = 0.9, .robot = 0.2 } },
+    .{ .name = "zombie", .sculpt = &.{ .{ "cheek_slim_l", 0.5 }, .{ "cheek_slim_r", 0.5 }, .{ "eye_lower", 0.3 }, .{ "lip_size", -0.25 }, .{ "jaw_height", -0.2 }, .{ "chin_length", 0.15 } }, .grade = .{ .exposure = -0.1, .saturation = 0.55, .temperature = -0.05, .contrast = 1.1 }, .tints = .{ .iris = true, .teeth = true }, .voice = .{ .pitch = 0.85, .formant = 0.9, .robot = 0.2 }, .age = .{ .folds = 0.5, .crows = 0.45, .brow = 0.4, .slack = 0.55 } },
     .{ .name = "merfolk", .sculpt = &.{ .{ "eye_distance", 0.25 }, .{ "eye_size_l", 0.2 }, .{ "eye_size_r", 0.2 }, .{ "cheekbone_width", 0.3 }, .{ "nose_width", -0.2 }, .{ "lip_width", 0.2 } }, .grade = .{ .saturation = 1.1, .temperature = -0.18 }, .tints = .{ .hair = true, .lips = true }, .voice = .{ .pitch = 1.18, .formant = 1.12 }, .worn = &.{worn_fins} },
     .{ .name = "dragonkin", .sculpt = &.{ .{ "brow_peak", 0.4 }, .{ "nose_bridge_height", 0.35 }, .{ "jaw_angle", 0.25 }, .{ "forehead_round", -0.2 }, .{ "eye_tilt", 0.3 } }, .grade = .{ .contrast = 1.15, .saturation = 1.08 }, .tints = .{ .iris = true }, .voice = .{ .pitch = 0.8, .formant = 0.88 }, .worn = &.{worn_horns} },
     .{ .name = "angel", .sculpt = &.{ .{ "face_symmetry", 0.8 }, .{ "brow_height_l", 0.25 }, .{ "brow_height_r", 0.25 }, .{ "cheekbone_height", 0.2 }, .{ "lip_size", 0.1 } }, .grade = .{ .exposure = 0.12, .saturation = 0.95, .temperature = 0.04 }, .tints = .{ .hair = true, .lips = true }, .voice = .{ .pitch = 1.22, .formant = 1.15 } },
-    .{ .name = "troll", .sculpt = &.{ .{ "forehead_width", 0.4 }, .{ "nose_scale", 0.45 }, .{ "jaw_width", 0.4 }, .{ "brow_thickness", 0.35 }, .{ "mouth_corner", -0.2 } }, .grade = .{ .saturation = 0.95, .contrast = 1.1, .temperature = -0.06 }, .tints = .{ .teeth = true }, .body = &.{ .{ "shoulder_width", 0.3 }, .{ "height", 0.2 } }, .voice = .{ .pitch = 0.7, .formant = 0.8 }, .worn = &.{ worn_ears, worn_tusks } },
+    .{ .name = "troll", .sculpt = &.{ .{ "forehead_width", 0.4 }, .{ "nose_scale", 0.45 }, .{ "jaw_width", 0.4 }, .{ "brow_thickness", 0.35 }, .{ "mouth_corner", -0.2 } }, .grade = .{ .saturation = 0.95, .contrast = 1.1, .temperature = -0.06 }, .tints = .{ .teeth = true }, .body = &.{ .{ "shoulder_width", 0.3 }, .{ "height", 0.2 } }, .voice = .{ .pitch = 0.7, .formant = 0.8 }, .worn = &.{ worn_ears, worn_tusks }, .age = .{ .folds = 0.4, .crows = 0.3, .brow = 0.45, .slack = 0.3 } },
     .{ .name = "yeti", .sculpt = &.{ .{ "face_width", 0.4 }, .{ "forehead_height", 0.25 }, .{ "nose_width", 0.3 }, .{ "brow_thickness", 0.4 }, .{ "jaw_width", 0.3 } }, .grade = .{ .exposure = 0.06, .saturation = 0.8, .temperature = -0.2 }, .tints = .{ .hair = true }, .voice = .{ .pitch = 0.75, .formant = 0.84 }, .worn = &.{worn_ears} },
     .{ .name = "spirit", .sculpt = &.{ .{ "face_slim", 0.35 }, .{ "eye_scale", 0.3 }, .{ "cheek_slim_l", 0.3 }, .{ "cheek_slim_r", 0.3 }, .{ "lip_size", -0.15 } }, .grade = .{ .exposure = 0.1, .saturation = 0.6, .contrast = 0.92 }, .tints = .{ .iris = true }, .stylize = .{ .mode = "toon", .strength = 0.35 }, .voice = .{ .pitch = 1.3, .formant = 1.2, .robot = 0.25 } },
     .{ .name = "cyborg", .sculpt = &.{ .{ "face_symmetry", 0.9 }, .{ "cheekbone_width", 0.3 }, .{ "jaw_slim", 0.2 }, .{ "brow_thickness", 0.2 } }, .grade = .{ .saturation = 0.85, .contrast = 1.15, .temperature = -0.1 }, .tints = .{ .iris = true }, .voice = .{ .pitch = 0.95, .formant = 1.0, .robot = 0.6 } },
-    .{ .name = "mummy", .sculpt = &.{ .{ "cheek_slim_l", 0.55 }, .{ "cheek_slim_r", 0.55 }, .{ "eye_lower", 0.25 }, .{ "temple_width", -0.2 }, .{ "lip_size", -0.3 } }, .grade = .{ .saturation = 0.6, .temperature = 0.12, .contrast = 1.05 }, .tints = .{ .iris = true, .teeth = true }, .voice = .{ .pitch = 0.88, .formant = 0.92, .robot = 0.1 } },
-    .{ .name = "witch", .sculpt = &.{ .{ "nose_length", 0.35 }, .{ "nose_tip_height", -0.35 }, .{ "chin_point", 0.4 }, .{ "chin_length", 0.25 }, .{ "brow_tilt", 0.3 } }, .grade = .{ .saturation = 0.95, .temperature = -0.08, .contrast = 1.1 }, .tints = .{ .hair = true, .lips = true }, .voice = .{ .pitch = 1.15, .formant = 1.05 } },
+    .{ .name = "mummy", .sculpt = &.{ .{ "cheek_slim_l", 0.55 }, .{ "cheek_slim_r", 0.55 }, .{ "eye_lower", 0.25 }, .{ "temple_width", -0.2 }, .{ "lip_size", -0.3 } }, .grade = .{ .saturation = 0.6, .temperature = 0.12, .contrast = 1.05 }, .tints = .{ .iris = true, .teeth = true }, .voice = .{ .pitch = 0.88, .formant = 0.92, .robot = 0.1 }, .age = .{ .folds = 0.6, .crows = 0.5, .brow = 0.55, .slack = 0.5 } },
+    .{ .name = "witch", .sculpt = &.{ .{ "nose_length", 0.35 }, .{ "nose_tip_height", -0.35 }, .{ "chin_point", 0.4 }, .{ "chin_length", 0.25 }, .{ "brow_tilt", 0.3 } }, .grade = .{ .saturation = 0.95, .temperature = -0.08, .contrast = 1.1 }, .tints = .{ .hair = true, .lips = true }, .voice = .{ .pitch = 1.15, .formant = 1.05 }, .age = .{ .folds = 0.45, .crows = 0.4, .brow = 0.35, .slack = 0.3 } },
     .{ .name = "glamour", .sculpt = &.{ .{ "cheek_slim_l", 0.3 }, .{ "cheek_slim_r", 0.3 }, .{ "jaw_v_line", 0.35 }, .{ "lip_size", 0.3 }, .{ "eye_size_l", 0.2 }, .{ "eye_size_r", 0.2 }, .{ "brow_peak", 0.2 } }, .grade = .{ .exposure = 0.06, .saturation = 1.06, .temperature = 0.03 }, .tints = .{ .hair = true, .lips = true, .teeth = true }, .voice = .{ .pitch = 1.04, .formant = 1.02 } },
     .{ .name = "human-feminine", .sculpt = &.{ .{ "jaw_slim", 0.25 }, .{ "jaw_v_line", 0.25 }, .{ "lip_size", 0.2 }, .{ "brow_height_l", 0.15 }, .{ "brow_height_r", 0.15 }, .{ "cheekbone_height", 0.2 }, .{ "nose_width", -0.15 } }, .grade = .{ .exposure = 0.03, .saturation = 1.02 }, .tints = .{ .hair = true, .lips = true }, .voice = .{ .pitch = 1.18, .formant = 1.12 } },
     .{ .name = "human-masculine", .sculpt = &.{ .{ "jaw_width", 0.3 }, .{ "jaw_angle", 0.25 }, .{ "brow_thickness", 0.3 }, .{ "brow_height_l", -0.15 }, .{ "brow_height_r", -0.15 }, .{ "chin_width", 0.2 }, .{ "lip_size", -0.1 } }, .grade = .{ .contrast = 1.04 }, .tints = .{ .hair = true }, .voice = .{ .pitch = 0.82, .formant = 0.88 } },
     .{ .name = "human-androgynous", .sculpt = &.{ .{ "jaw_slim", 0.12 }, .{ "cheekbone_width", 0.15 }, .{ "brow_tilt", 0.08 }, .{ "lip_size", 0.05 } }, .grade = .{ .saturation = 1.0 }, .tints = .{ .hair = true }, .voice = .{ .pitch = 1.0, .formant = 1.0 } },
     .{ .name = "human-natural", .sculpt = &.{ .{ "face_symmetry", 0.3 }, .{ "cheek_slim_l", 0.1 }, .{ "cheek_slim_r", 0.1 } }, .grade = .{ .exposure = 0.04, .saturation = 1.03, .temperature = 0.02 }, .tints = .{ .lips = true }, .voice = null },
     .{ .name = "age-child", .sculpt = &.{ .{ "eye_scale", 0.35 }, .{ "forehead_round", 0.3 }, .{ "forehead_height", 0.2 }, .{ "nose_scale", -0.35 }, .{ "chin_size", -0.3 }, .{ "cheek_fullness_l", 0.3 }, .{ "cheek_fullness_r", 0.3 } }, .grade = .{ .exposure = 0.05, .saturation = 1.05 }, .tints = .{ .iris = true }, .voice = .{ .pitch = 1.3, .formant = 1.25 } },
-    .{ .name = "age-young", .sculpt = &.{ .{ "cheek_fullness_l", 0.2 }, .{ "cheek_fullness_r", 0.2 }, .{ "jaw_v_line", 0.2 }, .{ "brow_peak", 0.1 } }, .grade = .{ .exposure = 0.04, .saturation = 1.04 }, .tints = .{ .hair = true }, .voice = .{ .pitch = 1.08, .formant = 1.05 } },
-    .{ .name = "age-mature", .sculpt = &.{ .{ "cheek_lower_slim", 0.25 }, .{ "jaw_angle", 0.15 }, .{ "brow_height_l", -0.1 }, .{ "brow_height_r", -0.1 } }, .grade = .{ .saturation = 0.98, .contrast = 1.04 }, .tints = .{ .hair = true }, .voice = .{ .pitch = 0.95, .formant = 0.97 } },
-    .{ .name = "age-elder", .sculpt = &.{ .{ "cheek_slim_l", 0.35 }, .{ "cheek_slim_r", 0.35 }, .{ "eye_lower", 0.2 }, .{ "lip_size", -0.2 }, .{ "brow_height_l", -0.2 }, .{ "brow_height_r", -0.2 }, .{ "face_length", 0.1 } }, .grade = .{ .saturation = 0.82, .contrast = 1.02 }, .tints = .{ .hair = true }, .voice = .{ .pitch = 0.88, .formant = 0.93 } },
+    .{ .name = "age-young", .sculpt = &.{ .{ "cheek_fullness_l", 0.2 }, .{ "cheek_fullness_r", 0.2 }, .{ "jaw_v_line", 0.2 }, .{ "brow_peak", 0.1 } }, .grade = .{ .exposure = 0.04, .saturation = 1.04 }, .tints = .{ .hair = true }, .voice = .{ .pitch = 1.08, .formant = 1.05 }, .age = .{ .folds = 0.08, .crows = 0.05 } },
+    .{ .name = "age-mature", .sculpt = &.{ .{ "cheek_lower_slim", 0.25 }, .{ "jaw_angle", 0.15 }, .{ "brow_height_l", -0.1 }, .{ "brow_height_r", -0.1 } }, .grade = .{ .saturation = 0.98, .contrast = 1.04 }, .tints = .{ .hair = true }, .voice = .{ .pitch = 0.95, .formant = 0.97 }, .age = .{ .folds = 0.45, .crows = 0.35, .brow = 0.3, .slack = 0.25 } },
+    .{ .name = "age-elder", .sculpt = &.{ .{ "cheek_slim_l", 0.35 }, .{ "cheek_slim_r", 0.35 }, .{ "eye_lower", 0.2 }, .{ "lip_size", -0.2 }, .{ "brow_height_l", -0.2 }, .{ "brow_height_r", -0.2 }, .{ "face_length", 0.1 } }, .grade = .{ .saturation = 0.82, .contrast = 1.02 }, .tints = .{ .hair = true }, .voice = .{ .pitch = 0.88, .formant = 0.93 }, .age = .{ .folds = 0.8, .crows = 0.75, .brow = 0.7, .slack = 0.6 } },
     .{ .name = "toon-cinema", .sculpt = &.{ .{ "eye_scale", 0.4 }, .{ "head_size", 0 }, .{ "nose_scale", -0.25 }, .{ "chin_point", 0.2 } }, .grade = .{ .saturation = 1.2, .contrast = 1.1 }, .tints = .{ .hair = true, .lips = true }, .stylize = .{ .mode = "toon", .strength = 0.9 }, .voice = .{ .pitch = 1.15, .formant = 1.18 } },
     .{ .name = "toon-anime", .sculpt = &.{ .{ "eye_scale", 0.6 }, .{ "eye_tilt", 0.2 }, .{ "nose_scale", -0.45 }, .{ "chin_point", 0.35 }, .{ "jaw_slim", 0.35 } }, .grade = .{ .saturation = 1.25, .exposure = 0.05 }, .tints = .{ .hair = true, .lips = true }, .stylize = .{ .mode = "toon", .strength = 1.0 }, .voice = .{ .pitch = 1.22, .formant = 1.2 } },
     .{ .name = "toon-clay", .sculpt = &.{ .{ "nose_tip_size", 0.3 }, .{ "cheek_fullness_l", 0.35 }, .{ "cheek_fullness_r", 0.35 }, .{ "eye_scale", 0.2 } }, .grade = .{ .saturation = 1.08, .contrast = 1.06 }, .tints = .{ .iris = true }, .stylize = .{ .mode = "emboss", .strength = 0.7 }, .voice = .{ .pitch = 1.1, .formant = 1.3 } },
@@ -704,7 +715,7 @@ fn byteOf(value: f32) u8 {
 /// Paints one character's face texture: its skin, the pattern its family
 /// carries, the iris colour at the tracked iris, and the lip colour inside the
 /// tracked lip ring.
-fn paintFace(pixels: []u8, character: Character, seed: u32) void {
+fn paintFace(pixels: []u8, character: Character, age: Age, seed: u32) void {
     const left_iris = landmarkUv(474) orelse [2]f32{ 0.62, 0.42 };
     const right_iris = landmarkUv(469) orelse [2]f32{ 0.38, 0.42 };
     const lip_centre = landmarkUv(13) orelse [2]f32{ 0.5, 0.72 };
@@ -738,6 +749,34 @@ fn paintFace(pixels: []u8, character: Character, seed: u32) void {
                 if (away >= 0.028) continue;
                 const held = 1 - away / 0.028;
                 for (0..3) |channel| colour[channel] = std.math.lerp(colour[channel], character.iris[channel], held);
+            }
+
+            // What age does to a face's own texture: folds from the nose to
+            // the mouth, lines at the eye corners and across the brow, and a
+            // general loss of evenness where the skin has gone slack.
+            if (age.folds > 0 or age.crows > 0 or age.brow > 0 or age.slack > 0) {
+                var crease: f32 = 0;
+                for ([_]struct { [2]f32, f32 }{
+                    .{ .{ lip_corner[0], lip_corner[1] - 0.06 }, age.folds },
+                    .{ .{ 1 - lip_corner[0], lip_corner[1] - 0.06 }, age.folds },
+                    .{ .{ left_iris[0] + 0.05, left_iris[1] + 0.01 }, age.crows },
+                    .{ .{ right_iris[0] - 0.05, right_iris[1] + 0.01 }, age.crows },
+                }) |place| {
+                    if (place[1] <= 0) continue;
+                    const away = @sqrt((u - place[0][0]) * (u - place[0][0]) + (v - place[0][1]) * (v - place[0][1]) * 0.6);
+                    if (away > 0.12) continue;
+                    const line = @abs(@sin((away + octaves(seed, u * 30, v * 30, 2) * 0.02) * 90));
+                    crease = @max(crease, (1 - away / 0.12) * place[1] * line);
+                }
+                if (age.brow > 0 and v < 0.3) {
+                    const band = @abs(@sin(v * 140 + octaves(seed, u * 12, v * 12, 2) * 2));
+                    crease = @max(crease, band * age.brow * (1 - v / 0.3) * 0.8);
+                }
+                if (age.slack > 0) {
+                    const sag = (octaves(seed, u * 7, v * 11, 3) - 0.5) * age.slack * 0.3;
+                    for (0..3) |channel| colour[channel] = std.math.clamp(colour[channel] + sag, 0, 1);
+                }
+                for (0..3) |channel| colour[channel] = std.math.clamp(colour[channel] * (1 - crease * 0.35), 0, 1);
             }
 
             const at = (row * side + column) * 4;
@@ -893,7 +932,7 @@ pub fn main(init: std.process.Init) !u8 {
 
         // The seed is the character's place in the table, so the same row
         // paints the same face every time it is generated.
-        paintFace(pixels, character, @intCast(index + 1));
+        paintFace(pixels, character, family.age, @intCast(index + 1));
         var encoded: std.ArrayList(u8) = .empty;
         try png.encodeRgba(gpa, &encoded, pixels, side, side);
         const texture_path = try std.fmt.allocPrint(gpa, "{s}/assets/skin.png", .{directory});

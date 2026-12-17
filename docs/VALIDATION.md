@@ -453,6 +453,28 @@ the suite switches every character package on one session and then asks the
 composite to draw. A resource that leaks once per activation shows up here
 first, as a draw that silently stops working.
 
+## The whole pipeline on a device
+
+`zig build android-pipeline` builds the probe that measures what a live session
+really costs: a photograph decoded on a host (`zig build frame-dump`) and
+carried over as rows, fed at camera cadence through face tracking,
+segmentation, the active look's own draw and the audio mix, frame by frame.
+
+```
+adb push zig-out/device-frame.rgba .models/face_landmarker.task \
+        .models/selfie_multiclass.tflite /data/local/tmp/
+adb push zig-out/android/probe/gosslens-pipeline-device /data/local/tmp/
+adb shell GOSS_RENDER_BACKEND=gles /data/local/tmp/gosslens-pipeline-device \
+        /data/local/tmp/libgosslens.so /data/local/tmp/lens-packages/<a look> 150
+```
+
+It reports each stage at the middle and at both tails, the most the process ever
+held, and whether a face was tracked, and it fails when the whole pipeline costs
+more than a thirtieth of a second at the ninety-fifth frame or more than a frame
+and a half at the ninety-ninth. A frame count past a few hundred is how a
+session's own endurance is measured: the run must end clean and its tails must
+not drift.
+
 ## The working space
 
 Every stage that touches colour works in one space, written down rather than

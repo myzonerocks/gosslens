@@ -289,6 +289,23 @@ pub fn build(b: *std.Build) void {
         // the engine's own runtime, which is what a measurement has to be of.
         // Built fast: a thousand images through a classifier is a measurement
         // run, and a debug build of one takes hours rather than minutes.
+        // One corpus photograph as raw rows, which is the frame a device probe
+        // submits: the decode happens here, the bytes travel.
+        const frame_dump = b.addExecutable(.{
+            .name = "gosslens-frame-dump",
+            .root_module = b.createModule(.{
+                .root_source_file = b.path("tools/frame_dump.zig"),
+                .target = target,
+                .optimize = optimize,
+            }),
+        });
+        attachC(b, frame_dump.root_module, "stb", "harness/stb_c.h");
+        frame_dump.root_module.addCSourceFile(.{ .file = b.path("harness/stb_image_impl.c"), .flags = &.{ "-std=c99", "-fno-sanitize=undefined" } });
+        frame_dump.root_module.link_libc = true;
+        const frame_dump_run = b.addRunArtifact(frame_dump);
+        frame_dump_run.setCwd(b.path("."));
+        b.step("frame-dump", "Write a corpus photograph out as the raw frame a device probe submits").dependOn(&frame_dump_run.step);
+
         const corpus_score = b.addExecutable(.{
             .name = "gosslens-corpus-score",
             .root_module = b.createModule(.{
@@ -2595,6 +2612,21 @@ fn addAndroidStep(b: *std.Build, optimize: std.builtin.OptimizeMode, shaderc_exe
         slice_exe.setLibCFile(androidLibcFile(b, "android-libc-slice-device.txt", sysroot, triple));
         const slice_install = b.addInstallArtifact(slice_exe, .{ .dest_dir = .{ .override = .{ .custom = "android/probe" } } });
         b.step("android-slice", "Build the device probe that runs the benchmark slice through the shipped library").dependOn(&slice_install.step);
+
+        // The whole pipeline on a device: tracking, segmentation, the draw and
+        // the handoff, measured frame by frame at camera cadence.
+        const pipeline_module = b.createModule(.{
+            .root_source_file = b.path("harness/pipeline_device.zig"),
+            .target = probe_target,
+            .optimize = probe_optimize,
+            .link_libc = true,
+        });
+        addNdkPaths(b, pipeline_module, sysroot, triple);
+        for ([_][]const u8{ "log", "dl" }) |lib| pipeline_module.linkSystemLibrary(lib, .{});
+        const pipeline_exe = b.addExecutable(.{ .name = "gosslens-pipeline-device", .root_module = pipeline_module });
+        pipeline_exe.setLibCFile(androidLibcFile(b, "android-libc-pipeline-device.txt", sysroot, triple));
+        const pipeline_install = b.addInstallArtifact(pipeline_exe, .{ .dest_dir = .{ .override = .{ .custom = "android/probe" } } });
+        b.step("android-pipeline", "Build the device probe that measures the whole pipeline frame by frame").dependOn(&pipeline_install.step);
 
         // The drawing passes on a device, through a window a reader consumes
         // rather than a screen the process does not have.

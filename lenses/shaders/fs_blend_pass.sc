@@ -5,6 +5,7 @@ $input v_texcoord0
 SAMPLER2D(s_texColor, 0);
 SAMPLER2D(s_texBackground, 1);
 SAMPLER2D(s_texMask, 2);
+SAMPLER2D(s_texStrands, 3);
 
 uniform vec4 u_blendParams;
 
@@ -17,6 +18,14 @@ void main()
 	vec4 frame = texture2D(s_texColor, v_texcoord0);
 	vec4 background = texture2D(s_texBackground, v_texcoord0);
 	float mask = texture2D(s_texMask, v_texcoord0).r * u_blendParams.x;
+	// .w says what this composite carries: 1 a strand matte, 2 a ground to
+	// cast onto, 3 both. Hair the subject matte is too coarse to hold belongs
+	// to the subject, so the two mattes are taken at whichever is more certain.
+	bool has_strands = u_blendParams.w == 1.0 || u_blendParams.w == 3.0;
+	bool grounds = u_blendParams.w >= 2.0;
+	if (has_strands) {
+		mask = max(mask, texture2D(s_texStrands, v_texcoord0).r * u_blendParams.x);
+	}
 
 	vec3 subject = frame.rgb;
 	if (mask > 0.02 && mask < 0.98) {
@@ -40,6 +49,19 @@ void main()
 		}
 	}
 
-	vec3 blended = mix(background.rgb, subject, mask);
+	// A subject dropped onto a backdrop with nothing under it floats. The
+	// shadow is the matte again, pushed down and softened, darkening the
+	// background it falls on and nothing else.
+	float grounded = 0.0;
+	if (grounds) {
+		vec2 texel = u_blendParams.yz;
+		for (int step = 1; step <= 6; ++step) {
+			vec2 at = v_texcoord0 - vec2(0.0, texel.y * float(step) * 6.0);
+			grounded += texture2D(s_texMask, at).r;
+		}
+		grounded = clamp(grounded / 6.0 - mask, 0.0, 1.0);
+	}
+	vec3 under = background.rgb * (1.0 - grounded * 0.45);
+	vec3 blended = mix(under, subject, mask);
 	gl_FragColor = vec4(blended, frame.a);
 }

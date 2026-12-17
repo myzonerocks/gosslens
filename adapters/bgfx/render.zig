@@ -336,6 +336,8 @@ pub const Renderer = struct {
     /// one texture beyond the two frames such a shader may name.
     tex_imported: c.bgfx_uniform_handle_t,
     tex_mask: c.bgfx_uniform_handle_t,
+    /// The strand matte a composite refines its subject edge with.
+    tex_strands: c.bgfx_uniform_handle_t,
     tex_generated: c.bgfx_uniform_handle_t,
     tex_mean: c.bgfx_uniform_handle_t,
     tex_lookup_gray: c.bgfx_uniform_handle_t,
@@ -834,6 +836,7 @@ fn glesNamed() bool {
             .tex_background = c.bgfx_create_uniform("s_texBackground", c.BGFX_UNIFORM_TYPE_SAMPLER, 1),
             .tex_imported = c.bgfx_create_uniform("s_texImported", c.BGFX_UNIFORM_TYPE_SAMPLER, 1),
             .tex_mask = c.bgfx_create_uniform("s_texMask", c.BGFX_UNIFORM_TYPE_SAMPLER, 1),
+            .tex_strands = c.bgfx_create_uniform("s_texStrands", c.BGFX_UNIFORM_TYPE_SAMPLER, 1),
             .tex_generated = c.bgfx_create_uniform("s_generated", c.BGFX_UNIFORM_TYPE_SAMPLER, 1),
             .tex_mean = c.bgfx_create_uniform("s_texMean", c.BGFX_UNIFORM_TYPE_SAMPLER, 1),
             .tex_lookup_gray = c.bgfx_create_uniform("s_texLookupGray", c.BGFX_UNIFORM_TYPE_SAMPLER, 1),
@@ -1709,6 +1712,7 @@ fn glesNamed() bool {
         c.bgfx_destroy_uniform(r.tex_sprite);
         c.bgfx_destroy_uniform(r.tex_background);
         c.bgfx_destroy_uniform(r.tex_mask);
+        c.bgfx_destroy_uniform(r.tex_strands);
         c.bgfx_destroy_uniform(r.tex_generated);
         c.bgfx_destroy_uniform(r.tex_mean);
         c.bgfx_destroy_uniform(r.tex_lookup_gray);
@@ -2644,18 +2648,21 @@ fn glesNamed() bool {
     /// view_id: the frame on unit 0, the lens's own background image on
     /// unit 1, the session's current segmentation mask on unit 2, the
     /// one fixed blend_program every blend.pass node shares.
-    pub fn submitBlendPass(r: *Renderer, view_id: c.bgfx_view_id_t, input_texture: c.bgfx_texture_handle_t, background_texture: c.bgfx_texture_handle_t, mask_texture: c.bgfx_texture_handle_t, strength: f32) void {
+    /// Composites a subject onto a background. A strand matte refines the
+    /// subject's own edge; grounding casts its shape onto what it stands on.
+    pub fn submitBlendPass(r: *Renderer, view_id: c.bgfx_view_id_t, input_texture: c.bgfx_texture_handle_t, background_texture: c.bgfx_texture_handle_t, mask_texture: c.bgfx_texture_handle_t, strand_texture: ?c.bgfx_texture_handle_t, ground: bool, strength: f32) void {
         if (!r.setupFullScreenQuad(view_id, 0, false)) return;
         c.bgfx_set_texture(0, r.tex_color, input_texture, std.math.maxInt(u32));
         c.bgfx_set_texture(1, r.tex_background, background_texture, std.math.maxInt(u32));
         c.bgfx_set_texture(2, r.tex_mask, mask_texture, std.math.maxInt(u32));
+        c.bgfx_set_texture(3, r.tex_strands, strand_texture orelse mask_texture, std.math.maxInt(u32));
         // The texel the pass steps by when it looks outside the subject for
         // the frame behind it: without it the fringe keeps the old background.
         var params = [4]f32{
             strength,
             if (r.width > 0) 1.0 / @as(f32, @floatFromInt(r.width)) else 0,
             if (r.height > 0) 1.0 / @as(f32, @floatFromInt(r.height)) else 0,
-            0,
+            @as(f32, if (strand_texture != null) 1 else 0) + @as(f32, if (ground) 2 else 0),
         };
         c.bgfx_set_uniform(r.blend_params_uniform, &params, 1);
         c.bgfx_set_state(c.BGFX_STATE_WRITE_RGB | c.BGFX_STATE_WRITE_A, 0);

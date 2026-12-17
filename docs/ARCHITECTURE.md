@@ -147,10 +147,10 @@ other dependency and stay behind their adapters; engine-owned ones live in
   read by an animal keypoint model), segmentation, and gesture models run on
   the tracking module's inference rail, the same one the face pipeline uses. Creator
   models load through that rail's model-loading contract. The rail schedules
-  its own delegate: it tries the platform accelerator first, CoreML on Apple
-  and NNAPI on Android, and falls back to the XNNPACK CPU delegate wherever a
-  device has no accelerator, so the same model loads everywhere and runs on
-  the fastest path the target offers.
+  its own delegate: the XNNPACK CPU delegate by default on every target, and a
+  platform accelerator (CoreML on Apple, NNAPI on Android) when a host asks for
+  one by name. Both accelerators are opt-in because each crashes inside its own
+  vendor code on a device, which no caller can catch and fall back from.
 - Every landmark stream, the face, hand and pose workers and the results a
   host submits, runs through one engine-owned temporal filter in
   `core/tracking/smoothing.zig`: a one-euro low-pass per coordinate, a

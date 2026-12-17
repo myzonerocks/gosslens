@@ -14,6 +14,8 @@ const positions = geometry.canonical_positions;
 const Mount = union(enum) {
     face,
     hand: u32,
+    /// Worn on the tracked figure rather than on its face or hands.
+    body,
 };
 
 /// How a piece is built: the shape, the colour, and the size it holds.
@@ -26,7 +28,14 @@ const Piece = struct {
     scale: f32 = 1,
 };
 
+/// How a garment reaches the frame: a recolour works inside the mask, an
+/// overlay is geometry over what is worn, and a replacement takes the old
+/// garment's own appearance out before it draws the new one.
+const Garment = enum { recolour, overlay, replacement };
+
 const Kind = enum {
+    /// A shell over the torso: a shirt, a jacket, a dress.
+    garment,
     /// Two lenses and the arms between them, across the eyes.
     eyewear,
     /// A drop at each ear.
@@ -80,6 +89,23 @@ fn build(gpa: std.mem.Allocator, piece: Piece) ![]u8 {
             try mesh.appendTorus(&out_positions, &out_indices, gpa, seat, .{ 0, 1, 0 }, 6.4 * piece.scale, 0.8 * piece.scale, 24, 8);
             try mesh.appendBall(&out_positions, &out_indices, gpa, .{ seat[0], seat[1] + 1.6 * piece.scale, seat[2] }, 5.6 * piece.scale, 9, 16);
         },
+        .garment => {
+            // A shell around the torso: rings from the shoulders down to the
+            // hem, wider at the chest and drawn in at the waist, with a sleeve
+            // off each shoulder.
+            const rings = 7;
+            for (0..rings - 1) |ring| {
+                const along = @as(f32, @floatFromInt(ring)) / @as(f32, @floatFromInt(rings - 1));
+                const next = @as(f32, @floatFromInt(ring + 1)) / @as(f32, @floatFromInt(rings - 1));
+                const width_at = (0.52 - 0.14 * @sin(along * std.math.pi)) * piece.scale;
+                const next_width = (0.52 - 0.14 * @sin(next * std.math.pi)) * piece.scale;
+                _ = next_width;
+                try mesh.appendTorus(&out_positions, &out_indices, gpa, .{ 0, 0.45 - along * 0.95, 0 }, .{ 0, 1, 0 }, width_at, 0.06 * piece.scale, 18, 7);
+            }
+            for ([_]f32{ -1, 1 }) |side| {
+                try mesh.appendHorn(&out_positions, &out_indices, gpa, .{ side * 0.5 * piece.scale, 0.42, 0 }, .{ side * 0.6, -0.8, 0 }, 0.7 * piece.scale, 0.12 * piece.scale, .{ 0, -0.1, 0 }, 6, 10);
+            }
+        },
         // A hand piece is built around the origin, because the joint it rides
         // is where the engine puts it.
         .band => try mesh.appendTorus(&out_positions, &out_indices, gpa, .{ 0, 0, 0 }, .{ 0, 1, 0 }, 1.9 * piece.scale, 0.55 * piece.scale, 20, 8),
@@ -114,11 +140,25 @@ const pieces = [_]Piece{
     .{ .id = "nail-gloss", .name = "Glossy Nails", .kind = .nail, .mount = .{ .hand = 8 }, .colour = .{ 0.86, 0.3, 0.4 } },
     .{ .id = "nail-matte", .name = "Matte Nails", .kind = .nail, .mount = .{ .hand = 8 }, .colour = .{ 0.2, 0.2, 0.24 } },
     .{ .id = "nail-pearl", .name = "Pearl Nails", .kind = .nail, .mount = .{ .hand = 8 }, .colour = .{ 0.9, 0.86, 0.84 } },
+    // Overlays: geometry worn over what somebody already has on, which is what
+    // a garment is until it is fitted to a measured body.
+    .{ .id = "overlay-denim-jacket", .name = "Denim Jacket", .kind = .garment, .mount = .body, .colour = .{ 0.24, 0.32, 0.46 } },
+    .{ .id = "overlay-knit-jumper", .name = "Knit Jumper", .kind = .garment, .mount = .body, .colour = .{ 0.62, 0.3, 0.28 } },
+    .{ .id = "overlay-field-coat", .name = "Field Coat", .kind = .garment, .mount = .body, .colour = .{ 0.3, 0.34, 0.22 }, .scale = 1.1 },
+    .{ .id = "overlay-silk-blouse", .name = "Silk Blouse", .kind = .garment, .mount = .body, .colour = .{ 0.86, 0.8, 0.74 }, .scale = 0.95 },
+    .{ .id = "overlay-track-top", .name = "Track Top", .kind = .garment, .mount = .body, .colour = .{ 0.12, 0.16, 0.2 } },
+    .{ .id = "overlay-summer-dress", .name = "Summer Dress", .kind = .garment, .mount = .body, .colour = .{ 0.8, 0.6, 0.68 }, .scale = 1.05 },
 };
 
 /// What a garment recolour does: the clothes a person already wears, in another
 /// colour, inside the mask that names them.
-const Recolour = struct { id: []const u8, name: []const u8, colour: [3]f32, channel: []const u8 };
+const Recolour = struct {
+    id: []const u8,
+    name: []const u8,
+    colour: [3]f32,
+    channel: []const u8,
+    how: Garment = .recolour,
+};
 
 const recolours = [_]Recolour{
     .{ .id = "garment-indigo", .name = "Indigo Garment", .colour = .{ 0.18, 0.24, 0.52 }, .channel = "clothes" },
@@ -129,6 +169,14 @@ const recolours = [_]Recolour{
     .{ .id = "garment-ivory", .name = "Ivory Garment", .colour = .{ 0.88, 0.86, 0.8 }, .channel = "clothes" },
     .{ .id = "dress-rose", .name = "Rose Dress", .colour = .{ 0.78, 0.44, 0.52 }, .channel = "dress" },
     .{ .id = "dress-midnight", .name = "Midnight Dress", .colour = .{ 0.12, 0.14, 0.26 }, .channel = "dress" },
+    // Replacements: the old garment's own pattern leaves the region first, so
+    // what is drawn is the new garment rather than the old one tinted.
+    .{ .id = "replace-slate-shirt", .name = "Slate Shirt", .colour = .{ 0.28, 0.32, 0.38 }, .channel = "clothes", .how = .replacement },
+    .{ .id = "replace-oxblood-jacket", .name = "Oxblood Jacket", .colour = .{ 0.34, 0.12, 0.14 }, .channel = "clothes", .how = .replacement },
+    .{ .id = "replace-linen-shirt", .name = "Linen Shirt", .colour = .{ 0.84, 0.8, 0.7 }, .channel = "clothes", .how = .replacement },
+    .{ .id = "replace-olive-coat", .name = "Olive Coat", .colour = .{ 0.3, 0.34, 0.2 }, .channel = "clothes", .how = .replacement },
+    .{ .id = "replace-ink-dress", .name = "Ink Dress", .colour = .{ 0.14, 0.14, 0.2 }, .channel = "dress", .how = .replacement },
+    .{ .id = "replace-sand-dress", .name = "Sand Dress", .colour = .{ 0.8, 0.72, 0.56 }, .channel = "dress", .how = .replacement },
 };
 
 fn settle(io: std.Io, gpa: std.mem.Allocator, path: []const u8, data: []const u8, checking: bool) !bool {
@@ -179,10 +227,12 @@ pub fn main(init: std.process.Init) !u8 {
         const anchor = switch (piece.mount) {
             .face => "\"anchor\": \"face\"",
             .hand => |joint| try std.fmt.allocPrint(gpa, "\"anchor\": \"hand\", \"hand_joint\": {d}", .{joint}),
+            .body => "\"anchor\": \"body\"",
         };
         const capability = switch (piece.mount) {
             .face => "\"face\"",
             .hand => "\"hands\"",
+            .body => "\"segmentation\"",
         };
         try document.writer.print(
             \\{{
@@ -212,6 +262,7 @@ pub fn main(init: std.process.Init) !u8 {
             switch (piece.mount) {
                 .face => "the tracked face",
                 .hand => |joint| try std.fmt.allocPrint(gpa, "hand joint {d}", .{joint}),
+                .body => "the tracked figure",
             },
             @tagName(piece.kind),
         });
@@ -231,15 +282,29 @@ pub fn main(init: std.process.Init) !u8 {
             \\  "capabilities": ["segmentation"],
             \\  "parameters": [],
             \\  "nodes": [
-            \\    {{"id": "recolour", "type": "tint.pass", "inputs": {{"frame": "camera"}}, "params": {{}}, "tint": {{"color": [{d}, {d}, {d}], "opacity": 0.75, "mask": "{s}", "blend": "normal", "finish": "matte"}}}}
+            \\
+        , .{ recolour.id, recolour.name });
+        // A replacement takes the garment that is there out of the frame
+        // first: what is drawn after that is the new garment, not the old one
+        // under a colour.
+        var over: []const u8 = "camera";
+        if (recolour.how == .replacement) {
+            try document.writer.print("    {{\"id\": \"clear\", \"type\": \"inpaint.pass\", \"inputs\": {{\"frame\": \"camera\"}}, \"params\": {{}}, \"inpaint\": {{\"mask\": \"{s}\", \"radius\": 0.16, \"coherence\": 1.0}}}},\n", .{recolour.channel});
+            over = "clear";
+        }
+        try document.writer.print(
+            "    {{\"id\": \"recolour\", \"type\": \"tint.pass\", \"inputs\": {{\"frame\": \"{s}\"}}, \"params\": {{}}, \"tint\": {{\"color\": [{d}, {d}, {d}], \"opacity\": {d}, \"mask\": \"{s}\", \"blend\": \"normal\", \"finish\": \"matte\"}}}}\n",
+            .{ over, recolour.colour[0], recolour.colour[1], recolour.colour[2], @as(f32, if (recolour.how == .replacement) 0.95 else 0.75), recolour.channel },
+        );
+        try document.writer.writeAll(
             \\  ],
             \\  "triggers": []
-            \\}}
+            \\}
             \\
-        , .{ recolour.id, recolour.name, recolour.colour[0], recolour.colour[1], recolour.colour[2], recolour.channel });
+        );
         const manifest_path = try std.fmt.allocPrint(gpa, "{s}/manifest.json", .{directory});
         if (!try settle(init.io, gpa, manifest_path, document.writer.buffered(), checking)) drifted += 1;
-        try catalogue.writer.print("| `{s}` | what is already worn | recolour |\n", .{recolour.id});
+        try catalogue.writer.print("| `{s}` | what is already worn | {s} |\n", .{ recolour.id, @tagName(recolour.how) });
     }
 
     const catalogue_path = try std.fmt.allocPrint(gpa, "{s}/CATALOGUE.md", .{root});
@@ -249,7 +314,7 @@ pub fn main(init: std.process.Init) !u8 {
         std.debug.print("wardrobe_catalogue: {d} file(s) differ from the table; run zig build wardrobe-catalogue\n", .{drifted});
         return 1;
     }
-    std.debug.print("wardrobe_catalogue: {s} {d} worn piece(s) and {d} recolour(s)\n", .{
+    std.debug.print("wardrobe_catalogue: {s} {d} worn piece(s) and {d} garment change(s)\n", .{
         if (checking) "checked" else "wrote",
         pieces.len,
         recolours.len,

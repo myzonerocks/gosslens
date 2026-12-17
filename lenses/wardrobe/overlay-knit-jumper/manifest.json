@@ -1,0 +1,13 @@
+{
+  "glf": "1.0",
+  "id": "goss.wardrobe.overlay-knit-jumper",
+  "version": "1.0.0",
+  "display_name": "Knit Jumper",
+  "engine_compat": ">=0.5",
+  "capabilities": ["segmentation"],
+  "parameters": [],
+  "nodes": [
+    {"id": "worn", "type": "model.gltf", "inputs": {"frame": "camera"}, "params": {}, "anchor": "body"}
+  ],
+  "triggers": []
+}

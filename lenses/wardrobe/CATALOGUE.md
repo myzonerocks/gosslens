@@ -34,6 +34,12 @@ single camera is not a size.
 | `nail-gloss` | hand joint 8 | nail |
 | `nail-matte` | hand joint 8 | nail |
 | `nail-pearl` | hand joint 8 | nail |
+| `overlay-denim-jacket` | the tracked figure | garment |
+| `overlay-knit-jumper` | the tracked figure | garment |
+| `overlay-field-coat` | the tracked figure | garment |
+| `overlay-silk-blouse` | the tracked figure | garment |
+| `overlay-track-top` | the tracked figure | garment |
+| `overlay-summer-dress` | the tracked figure | garment |
 | `garment-indigo` | what is already worn | recolour |
 | `garment-crimson` | what is already worn | recolour |
 | `garment-forest` | what is already worn | recolour |
@@ -42,3 +48,9 @@ single camera is not a size.
 | `garment-ivory` | what is already worn | recolour |
 | `dress-rose` | what is already worn | recolour |
 | `dress-midnight` | what is already worn | recolour |
+| `replace-slate-shirt` | what is already worn | replacement |
+| `replace-oxblood-jacket` | what is already worn | replacement |
+| `replace-linen-shirt` | what is already worn | replacement |
+| `replace-olive-coat` | what is already worn | replacement |
+| `replace-ink-dress` | what is already worn | replacement |
+| `replace-sand-dress` | what is already worn | replacement |
