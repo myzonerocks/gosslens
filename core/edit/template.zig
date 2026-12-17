@@ -412,17 +412,48 @@ pub fn parse(gpa: std.mem.Allocator, source: []const u8) error{OutOfMemory}!Pars
     return .{ .ok = tpl };
 }
 
-/// The templates every build carries, so an engine with no authored content
-/// still cuts. These files are the format's own reference.
+/// The templates every build carries: the qualified catalogue beside this
+/// file, so an engine with no authored content still cuts, and what it cuts
+/// with is what the catalogue page lists and the suite proves.
 pub const builtin_json = [_][]const u8{
-    @embedFile("templates/punch.json"),
-    @embedFile("templates/drift.json"),
-    @embedFile("templates/flip.json"),
-    @embedFile("templates/story.json"),
-    @embedFile("templates/pulse.json"),
+    @embedFile("templates/analog-film.json"),
+    @embedFile("templates/analog-super8.json"),
+    @embedFile("templates/artistic-paint.json"),
+    @embedFile("templates/audio-reactive-pulse.json"),
+    @embedFile("templates/beat-sync-pop.json"),
+    @embedFile("templates/celebration-party.json"),
+    @embedFile("templates/cinematic-slow.json"),
+    @embedFile("templates/cinematic-wide.json"),
+    @embedFile("templates/collage-grid.json"),
+    @embedFile("templates/depth-parallax.json"),
+    @embedFile("templates/digital-glitch.json"),
+    @embedFile("templates/digital-scan.json"),
+    @embedFile("templates/editorial-feature.json"),
+    @embedFile("templates/essentials-montage.json"),
+    @embedFile("templates/essentials-soft.json"),
+    @embedFile("templates/memories-year.json"),
+    @embedFile("templates/optical-prism.json"),
+    @embedFile("templates/paper-letters.json"),
+    @embedFile("templates/paper-scrapbook.json"),
+    @embedFile("templates/photobooth-strip.json"),
+    @embedFile("templates/seasonal-winter.json"),
+    @embedFile("templates/speed-ramp.json"),
+    @embedFile("templates/storytelling-chapter.json"),
+    @embedFile("templates/travel-recap.json"),
+    @embedFile("templates/typography-titles.json"),
 };
 
 pub const builtin_count = builtin_json.len;
+
+/// The built-in with this id, which is how a caller names the template it
+/// means rather than an index into a catalogue that grows.
+pub fn builtinByIdentity(gpa: std.mem.Allocator, id: []const u8) error{OutOfMemory}!?Template {
+    for (0..builtin_count) |index| {
+        const held = (try builtinAt(gpa, index)) orelse continue;
+        if (std.mem.eql(u8, held.idSlice(), id)) return held;
+    }
+    return null;
+}
 
 /// The built-in at `index`, or null if there is none there or its file is
 /// malformed, which a test catches before a build ships.
@@ -453,7 +484,7 @@ const t = std.testing;
 
 test "every built-in template parses and reads back what its file says" {
     const gpa = t.allocator;
-    var seen_punch = false;
+    var seen_beat_sync = false;
     for (0..builtin_count) |i| {
         const tpl = (try builtinAt(gpa, i)) orelse return error.BuiltinRefused;
         try t.expect(tpl.idSlice().len > 0);
@@ -461,29 +492,43 @@ test "every built-in template parses and reads back what its file says" {
         try t.expect(tpl.cadence_len > 0);
         try t.expect(tpl.transition_len > 0);
         try t.expect(tpl.max_clips >= tpl.min_clips);
-        if (std.mem.eql(u8, tpl.idSlice(), "goss.template.punch")) {
-            seen_punch = true;
-            try t.expectEqualStrings("Punch", tpl.nameSlice());
-            try t.expectEqual(@as(u32, 3), tpl.cadence_len);
+        // Every one of them states the music it suits and the clips it wants,
+        // which is what makes a catalogue a set of choices rather than a list.
+        try t.expect(tpl.tempo_max >= tpl.tempo_min);
+        try t.expect(tpl.energy_max >= tpl.energy_min);
+        if (std.mem.eql(u8, tpl.idSlice(), "goss.alpha.beat-sync-pop")) {
+            seen_beat_sync = true;
+            try t.expectEqualStrings("Beat Sync Pop", tpl.nameSlice());
+            try t.expectEqual(@as(u32, 4), tpl.cadence_len);
             try t.expectEqual(@as(f32, 1), tpl.beatsAt(0));
-            try t.expectEqual(@as(f32, 2), tpl.beatsAt(2));
             try t.expectEqual(@as(f32, 1), tpl.beatsAt(3));
-            try t.expectEqual(transition.byName("flash").?, tpl.transitionAt(2).kind);
+            try t.expectEqual(transition.byName("flash").?, tpl.transitionAt(1).kind);
             try t.expectEqual(PhotoMotion.zoom_in, @as(PhotoMotion, @fromBackingInt(@intCast(tpl.photo_motion))));
-            try t.expect(tpl.suitsMusic(140, 0.7));
-            try t.expect(!tpl.suitsMusic(80, 0.7));
-            try t.expect(!tpl.suitsMusic(140, 0.1));
+            try t.expect(tpl.suitsMusic(130, 0.8));
+            try t.expect(!tpl.suitsMusic(60, 0.8));
+            try t.expect(!tpl.suitsMusic(130, 0.1));
             // Graded: in range is one, and the further out the lower.
-            try t.expectEqual(@as(f32, 1.0), tpl.tempoFitness(140));
-            try t.expect(tpl.tempoFitness(95) > tpl.tempoFitness(70));
-            try t.expect(tpl.tempoFitness(70) > 0);
+            try t.expectEqual(@as(f32, 1.0), tpl.tempoFitness(130));
+            try t.expect(tpl.tempoFitness(90) > tpl.tempoFitness(60));
+            try t.expect(tpl.tempoFitness(60) > 0);
             try t.expectEqual(@as(f32, 0.0), tpl.tempoFitness(0));
             try t.expectEqual(@as(f32, 1.0), tpl.energyFitness(0.8));
             try t.expect(tpl.energyFitness(0.2) < 1.0);
         }
     }
-    try t.expect(seen_punch);
+    try t.expect(seen_beat_sync);
     try t.expectEqual(@as(?Template, null), try builtinAt(gpa, builtin_count));
+}
+
+test "no two built-in templates are the same template twice" {
+    const gpa = t.allocator;
+    for (0..builtin_count) |i| {
+        const left = (try builtinAt(gpa, i)) orelse return error.BuiltinRefused;
+        for (i + 1..builtin_count) |j| {
+            const right = (try builtinAt(gpa, j)) orelse return error.BuiltinRefused;
+            try t.expect(!std.mem.eql(u8, left.idSlice(), right.idSlice()));
+        }
+    }
 }
 
 test "a malformed template is refused with a reason and never half read" {

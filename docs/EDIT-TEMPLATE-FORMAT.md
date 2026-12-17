@@ -214,7 +214,7 @@ licensing. Those belong to whoever ships the music.
 ```jsonc
 {
   "get": "1.0",
-  "id": "goss.template.punch",
+  "id": "goss.alpha.beat-sync-pop",
   "version": "1.0.0",
   "display_name": "Punch",
   "cadence": [1, 1, 2],

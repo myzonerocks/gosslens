@@ -504,7 +504,7 @@ seed always plan the same edit. The template format is
 val edit = engine.openAutoCut() ?: return
 for (photo in photos) edit.addPhoto(photo.rgba, photo.width, photo.height)
 val track = edit.addSound(1, samples, 44_100, 1)
-val plan = edit.plan(templateId = "goss.template.punch", soundIndex = track)
+val plan = edit.plan(templateId = "goss.alpha.beat-sync-pop", soundIndex = track)
 for (cut in edit.cuts(plan)) println("${cut.item} ${cut.startUs} ${cut.endUs}")
 
 // A model of your own sharpens what the engine measured, or the plan is

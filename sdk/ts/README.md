@@ -578,7 +578,7 @@ const edit = engine.openAutoCut();
 if (edit) {
   for (const photo of photos) edit.addPhoto(photo.rgba, photo.width, photo.height);
   const track = edit.addSound(1, samples, 44_100, 1);
-  const plan = edit.plan("goss.template.punch", track);
+  const plan = edit.plan("goss.alpha.beat-sync-pop", track);
   if (plan) for (const cut of edit.cuts(plan.cutCount)) console.log(cut.item, cut.startUs, cut.endUs);
 
   // A model of your own sharpens what the engine measured, or the plan is

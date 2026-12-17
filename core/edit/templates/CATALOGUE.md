@@ -1,8 +1,10 @@
-# The alpha template catalogue
+# The template catalogue
 
 Every template here is this project's own work, under the licence the
-repository carries, and is registered and planned in the conformance suite:
-each one paces a reel no other template in this catalogue paces.
+repository carries, and ships inside the engine: these are the built-ins every
+build carries, so an engine with no authored content still cuts. The
+conformance suite plans a reel with each one and checks that no two of them
+pace it the same way.
 
 | Id | Name | Family | Version | Licence |
 |---|---|---|---|---|

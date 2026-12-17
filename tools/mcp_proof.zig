@@ -264,7 +264,7 @@ pub fn main(init: std.process.Init) !u8 {
     // The edit, end to end through the server: templates listed, pictures
     // measured, a track composed and read for its tempo, a plan built on the
     // beat, its cuts read back, and the edit closed.
-    check(std.mem.indexOf(u8, text, "goss.template.punch") != null, "list_templates names a template this engine ships");
+    check(std.mem.indexOf(u8, text, "goss.alpha.beat-sync-pop") != null, "list_templates names a template this engine ships");
     check(std.mem.indexOf(u8, text, "edit open as") != null, "open_edit opens an edit on a real engine");
     check(std.mem.indexOf(u8, text, "item 2: score") != null, "add_photo measures a third picture into the open edit");
     check(std.mem.indexOf(u8, text, "bpm at confidence") != null, "generate_sound composes a track and reads its tempo back");

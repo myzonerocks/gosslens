@@ -67,7 +67,7 @@ test("parseVibe and parseShot read their frozen layouts", () => {
 test("parseEditTemplate reads the name, the cadence and the transitions", () => {
   const buffer = new ArrayBuffer(GOSS_EDIT_TEMPLATE_BYTES);
   const bytes = new Uint8Array(buffer);
-  bytes.set(new TextEncoder().encode("goss.template.punch"), 0);
+  bytes.set(new TextEncoder().encode("goss.alpha.beat-sync-pop"), 0);
   bytes.set(new TextEncoder().encode("Punch"), 48);
   const v = new DataView(buffer);
   v.setFloat32(96, 1, true);
@@ -85,7 +85,7 @@ test("parseEditTemplate reads the name, the cadence and the transitions", () => 
   v.setFloat32(256, 105, true);
 
   const t = parseEditTemplate(buffer, 0);
-  expect(t.id).toBe("goss.template.punch");
+  expect(t.id).toBe("goss.alpha.beat-sync-pop");
   expect(t.displayName).toBe("Punch");
   expect(t.cadence).toEqual([1, 1, 2]);
   expect(t.transitions).toEqual([0, 4]);

@@ -587,7 +587,7 @@ let edit = try engine.openAutoCut()
 defer { edit.close() }
 for photo in photos { _ = try edit.addPhoto(rgba: photo.rgba, width: photo.width, height: photo.height) }
 let track = try edit.addSound(id: 1, samples: samples, sampleRate: 44_100, channels: 1)
-let plan = try edit.plan(templateId: "goss.template.punch", soundIndex: track)
+let plan = try edit.plan(templateId: "goss.alpha.beat-sync-pop", soundIndex: track)
 for cut in try edit.cuts(of: plan) { print(cut.item, cut.start_us, cut.end_us) }
 
 // A model of your own sharpens what the engine measured: the score, the focus

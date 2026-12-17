@@ -29,6 +29,10 @@ A release moves that section under its tag with the date, and the release notes 
 - A packed package is read by an independent consumer's own tools, the standard library's zip
   reader and JSON parser, so interoperability is measured rather than asserted.
 
+- The templates every build carries are the qualified catalogue: the five thin ones written before
+  this work are gone, and the twenty-five that ship are the ones the suite plans with, each pacing
+  a reel no other paces and each listed with its licence beside them.
+
 - The five benchmark families are packages of their own: a clean montage, paper reveals, a
   cinematic warmth, a glitch and a seasonal layered look, each with its own lens and template, and
   each drawing a look no other family draws from the same frame.

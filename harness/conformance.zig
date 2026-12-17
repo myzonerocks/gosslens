@@ -800,69 +800,42 @@ fn proveBenchmarkFamilies(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
 /// Every alpha template registers, plans a reel from the same stills, and
 /// paces it unlike the others: a catalogue of templates that all draw the same
 /// reel is one template with twenty-five names.
+/// How many bytes a template's id takes in the frozen struct.
+const edit_template_name_bytes = @typeInfo(@FieldType(abi.EditTemplate, "id")).array.len;
+
 fn proveAlphaTemplates(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
-    var dir = std.Io.Dir.cwd().openDir(harness_io, "templates/alpha", .{ .iterate = true }) catch {
-        std.debug.print("conformance: FAIL no alpha template catalogue at templates/alpha\n", .{});
+    // The built-ins are what ships, so the catalogue is read through the ABI
+    // rather than from a directory beside it.
+    const total = abi.goss_engine_template_count(engine);
+    if (total < 25) {
+        std.debug.print("conformance: FAIL this build carries {d} template(s)\n", .{total});
         return false;
-    };
-    defer dir.close(harness_io);
-
-    var names: std.ArrayList([]const u8) = .empty;
-    defer {
-        for (names.items) |name| gpa.free(name);
-        names.deinit(gpa);
     }
-    var walker = dir.iterate();
-    while (try walker.next(harness_io)) |entry| {
-        if (entry.kind != .file or !std.mem.endsWith(u8, entry.name, ".json")) continue;
-        try names.append(gpa, try gpa.dupe(u8, entry.name));
-    }
-    std.mem.sort([]const u8, names.items, {}, struct {
-        fn less(_: void, a: []const u8, b: []const u8) bool {
-            return std.mem.lessThan(u8, a, b);
-        }
-    }.less);
 
-    // The same stills for every template, so a reel that differs differs
-    // because the template does.
     const side: u32 = 32;
     const still = try gpa.alloc(u8, @as(usize, side) * side * 4);
     defer gpa.free(still);
 
-    // What each template paced: the shape of its reel, which is what a
-    // catalogue of distinct families must vary.
-    const Shape = struct { id: []const u8, cuts: u32, duration_us: i64, first_transition: u32, transitions: u64 };
+    const Shape = struct { id: [edit_template_name_bytes]u8, id_len: usize, cuts: u32, duration_us: i64, transitions: u64 };
     var shapes: std.ArrayList(Shape) = .empty;
-    defer {
-        for (shapes.items) |shape| gpa.free(shape.id);
-        shapes.deinit(gpa);
-    }
+    defer shapes.deinit(gpa);
 
-    for (names.items) |name| {
-        const document = try dir.readFileAlloc(harness_io, name, gpa, .limited(1 << 20));
-        defer gpa.free(document);
-        var registered: u32 = 0;
-        if (abi.goss_engine_template_register(engine, document.ptr, document.len, &registered) != .ok) {
-            std.debug.print("conformance: FAIL the template '{s}' would not register\n", .{name});
-            return false;
-        }
-
+    for (0..total) |index| {
         var held: abi.EditTemplate = .{};
-        if (abi.goss_engine_template_at(engine, registered, &held) != .ok) {
-            std.debug.print("conformance: FAIL the registered template '{s}' reads back as nothing\n", .{name});
+        if (abi.goss_engine_template_at(engine, @intCast(index), &held) != .ok) {
+            std.debug.print("conformance: FAIL template {d} reads back as nothing\n", .{index});
             return false;
         }
         const id_len = std.mem.indexOfScalar(u8, &held.id, 0) orelse held.id.len;
-        const id_buffer = held.id;
 
         var autocut: u32 = 0;
         if (abi.goss_engine_autocut_open(engine, &autocut) != .ok) return false;
         defer abi.goss_engine_autocut_close(engine, autocut);
-        for (0..8) |index| {
+        for (0..8) |at| {
             for (0..@as(usize, side) * side) |pixel| {
-                still[pixel * 4 + 0] = @intCast(30 + index * 25);
+                still[pixel * 4 + 0] = @intCast(30 + at * 25);
                 still[pixel * 4 + 1] = @intCast(80 + (pixel % 100));
-                still[pixel * 4 + 2] = @intCast(210 - index * 20);
+                still[pixel * 4 + 2] = @intCast(210 - at * 20);
                 still[pixel * 4 + 3] = 255;
             }
             var item: u32 = 0;
@@ -870,8 +843,8 @@ fn proveAlphaTemplates(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
         }
 
         var plan: abi.AutoCutPlan = .{};
-        if (abi.goss_engine_autocut_plan(engine, autocut, &id_buffer, id_len, 0xFFFF_FFFF, 5, &plan) != .ok or plan.cut_count == 0) {
-            std.debug.print("conformance: FAIL the template '{s}' planned no reel\n", .{name});
+        if (abi.goss_engine_autocut_plan(engine, autocut, &held.id, id_len, 0xFFFF_FFFF, 5, &plan) != .ok or plan.cut_count == 0) {
+            std.debug.print("conformance: FAIL '{s}' planned no reel\n", .{held.id[0..id_len]});
             return false;
         }
 
@@ -879,33 +852,25 @@ fn proveAlphaTemplates(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
         // cut runs and where in each still it reads, which is the whole of
         // what a template decides.
         var joins: u64 = 0;
-        var first_transition: u32 = 0;
-        for (0..@min(plan.cut_count, 16)) |index| {
+        for (0..@min(plan.cut_count, 16)) |at| {
             var cut: abi.AutoCutCut = .{};
-            if (abi.goss_engine_autocut_cut_at(engine, autocut, @intCast(index), &cut) != .ok) continue;
-            if (index == 1) first_transition = cut.transition;
+            if (abi.goss_engine_autocut_cut_at(engine, autocut, @intCast(at), &cut) != .ok) continue;
             joins = joins *% 31 +% cut.transition;
             joins = joins *% 31 +% @as(u64, @intFromFloat(@round(cut.speed * 1000)));
             for (cut.from_rect) |edge| joins = joins *% 31 +% @as(u64, @intFromFloat(@round(@abs(edge) * 1000)));
             for (cut.to_rect) |edge| joins = joins *% 31 +% @as(u64, @intFromFloat(@round(@abs(edge) * 1000)));
         }
-        try shapes.append(gpa, .{
-            .id = try gpa.dupe(u8, id_buffer[0..id_len]),
-            .cuts = plan.cut_count,
-            .duration_us = plan.duration_us,
-            .first_transition = first_transition,
-            .transitions = joins,
-        });
+        try shapes.append(gpa, .{ .id = held.id, .id_len = id_len, .cuts = plan.cut_count, .duration_us = plan.duration_us, .transitions = joins });
     }
 
-    // Every template in the catalogue is listed with its licence, and every
-    // listing is a template that exists: a catalogue and a directory that
-    // disagree is a licence claim over something nobody shipped.
-    const catalogue = try dir.readFileAlloc(harness_io, "CATALOGUE.md", gpa, .limited(1 << 20));
+    // Every template is listed with its licence, and every listing is a
+    // template that exists: a catalogue and a build that disagree is a licence
+    // claim over something nobody shipped.
+    const catalogue = try std.Io.Dir.cwd().readFileAlloc(harness_io, "core/edit/templates/CATALOGUE.md", gpa, .limited(1 << 20));
     defer gpa.free(catalogue);
     for (shapes.items) |shape| {
-        if (std.mem.indexOf(u8, catalogue, shape.id) == null) {
-            std.debug.print("conformance: FAIL '{s}' is not in the catalogue, so nothing says what it is licensed under\n", .{shape.id});
+        if (std.mem.indexOf(u8, catalogue, shape.id[0..shape.id_len]) == null) {
+            std.debug.print("conformance: FAIL '{s}' is not in the catalogue, so nothing says what it is licensed under\n", .{shape.id[0..shape.id_len]});
             return false;
         }
     }
@@ -916,39 +881,30 @@ fn proveAlphaTemplates(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
         line_at = found + 1;
     }
     if (listed != shapes.items.len) {
-        std.debug.print("conformance: FAIL the catalogue lists {d} template(s) and the directory holds {d}\n", .{ listed, shapes.items.len });
-        return false;
-    }
-
-    if (shapes.items.len < 25) {
-        std.debug.print("conformance: FAIL the catalogue carries {d} template(s)\n", .{shapes.items.len});
+        std.debug.print("conformance: FAIL the catalogue lists {d} template(s) and the build carries {d}\n", .{ listed, shapes.items.len });
         return false;
     }
 
     // No two of them pace the same reel the same way.
-    var identical: usize = 0;
     for (shapes.items, 0..) |a, i| {
         for (shapes.items[i + 1 ..]) |b| {
             if (a.cuts == b.cuts and a.duration_us == b.duration_us and a.transitions == b.transitions) {
-                std.debug.print("conformance: FAIL '{s}' and '{s}' pace the same reel\n", .{ a.id, b.id });
-                identical += 1;
+                std.debug.print("conformance: FAIL '{s}' and '{s}' pace the same reel\n", .{ a.id[0..a.id_len], b.id[0..b.id_len] });
+                return false;
             }
         }
     }
-    if (identical > 0) return false;
 
-    // And the edition's own replacement rule, over the catalogue rather than
-    // over a document written for the test: a later version replaces, the same
-    // version is accepted as the same template, an earlier one is refused.
-    const first = try dir.readFileAlloc(harness_io, names.items[0], gpa, .limited(1 << 20));
+    // And the edition's own replacement rule, over a template this build
+    // carries rather than a document written for the test.
+    const first = try std.Io.Dir.cwd().readFileAlloc(harness_io, "core/edit/templates/beat-sync-pop.json", gpa, .limited(1 << 20));
     defer gpa.free(first);
     var index: u32 = 0;
     if (abi.goss_engine_template_register(engine, first.ptr, first.len, &index) != .ok) return false;
-
     const later = try std.mem.replaceOwned(u8, gpa, first, "\"version\": \"1.0.0\"", "\"version\": \"1.10.0\"");
     defer gpa.free(later);
     if (abi.goss_engine_template_register(engine, later.ptr, later.len, &index) != .ok) {
-        std.debug.print("conformance: FAIL a later version of a catalogue template was refused\n", .{});
+        std.debug.print("conformance: FAIL a later version of a built-in was refused\n", .{});
         return false;
     }
     if (abi.goss_engine_template_register(engine, first.ptr, first.len, &index) == .ok) {
@@ -956,7 +912,7 @@ fn proveAlphaTemplates(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
         return false;
     }
 
-    std.debug.print("conformance: PROOF every alpha template registers, plans a reel from the same stills and paces it unlike every other, {d} of them, each listed with its licence, and the registry takes a later version while refusing an earlier one\n", .{shapes.items.len});
+    std.debug.print("conformance: PROOF every template this build ships plans a reel from the same stills and paces it unlike every other, {d} of them, each listed with its licence, and the registry takes a later version while refusing an earlier one\n", .{shapes.items.len});
     return true;
 }
 
@@ -1301,7 +1257,9 @@ fn proveSchedulerDrivesDecoders(gpa: std.mem.Allocator, engine: *abi.Engine) !bo
     var decoded_height: u32 = 0;
     const decoded = try gpa.alloc(u8, @as(usize, clip_width) * clip_height * 4);
     defer gpa.free(decoded);
-    const mid = @divTrunc(first.start_us + first.end_us, 2) - first.start_us;
+    // Inside the media the cut actually reads, which is its own source range
+    // rather than its length on the reel.
+    const mid = @divTrunc(first.source_in_us + first.source_out_us, 2);
     if (abi.goss_engine_autocut_frame_bgra(engine, handle, held_item, mid, decoded.ptr, decoded.len, &decoded_width, &decoded_height) != .ok) {
         std.debug.print("conformance: FAIL item {d} would not decode at {d}us\n", .{ held_item, mid });
         return false;
@@ -1504,7 +1462,8 @@ fn provePreviewMatchesExport(gpa: std.mem.Allocator, engine: *abi.Engine) !bool 
     if (abi.goss_engine_autocut_add_photo(engine, autocut, from.ptr, side, side, &item) != .ok) return false;
     if (abi.goss_engine_autocut_add_photo(engine, autocut, to.ptr, side, side, &item) != .ok) return false;
     var plan: abi.AutoCutPlan = .{};
-    if (abi.goss_engine_autocut_plan(engine, autocut, "", 0, 0xFFFF_FFFF, 11, &plan) != .ok) return false;
+    const crossfading = "goss.alpha.essentials-soft";
+    if (abi.goss_engine_autocut_plan(engine, autocut, crossfading.ptr, crossfading.len, 0xFFFF_FFFF, 11, &plan) != .ok) return false;
     if (plan.cut_count < 2) {
         std.debug.print("conformance: FAIL the preview and export proof needs two cuts\n", .{});
         return false;
@@ -26593,7 +26552,7 @@ fn proveAutoCutHearsAClip(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
         return false;
     }
 
-    const id = "goss.template.punch";
+    const id = "goss.alpha.beat-sync-pop";
     var plan: abi.AutoCutPlan = .{};
     if (abi.goss_engine_autocut_plan(engine, handle, id.ptr, id.len, 0xFFFF_FFFF, 0, &plan) != .ok) return false;
 
@@ -27133,10 +27092,11 @@ fn proveAutoCut(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     _ = abi.goss_engine_autocut_add_sound_descriptor(engine, handle, &slow_sound, &slow_index);
     _ = abi.goss_engine_autocut_add_sound_descriptor(engine, handle, &fast_sound, &fast_index);
 
-    // Punch wants a fast track; it must reach past the slow one offered first.
-    const punch = "goss.template.punch";
+    // This one wants a fast track; it must reach past the slow one offered
+    // first rather than take whatever arrived.
+    const fast_template = "goss.alpha.beat-sync-pop";
     var plan: abi.AutoCutPlan = .{};
-    if (abi.goss_engine_autocut_plan(engine, handle, punch.ptr, punch.len, 0xFFFF_FFFF, 0, &plan) != .ok) {
+    if (abi.goss_engine_autocut_plan(engine, handle, fast_template.ptr, fast_template.len, 0xFFFF_FFFF, 0, &plan) != .ok) {
         std.debug.print("conformance: FAIL autocut would not plan\n", .{});
         return false;
     }
@@ -27147,19 +27107,8 @@ fn proveAutoCut(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
         std.debug.print("conformance: FAIL the plan named template {d}, which the row does not hold\n", .{plan.template_index});
         return false;
     }
-    if (!std.mem.startsWith(u8, &named.id, punch)) {
-        std.debug.print("conformance: FAIL asking for punch was cut by '{s}'\n", .{std.mem.sliceTo(&named.id, 0)});
-        return false;
-    }
-    // And with no id the engine chooses, and still says what it chose.
-    var chosen: abi.AutoCutPlan = .{};
-    if (abi.goss_engine_autocut_plan(engine, handle, null, 0, 0xFFFF_FFFF, 0, &chosen) != .ok) {
-        std.debug.print("conformance: FAIL autocut would not plan without a template\n", .{});
-        return false;
-    }
-    var picked: abi.EditTemplate = .{};
-    if (abi.goss_engine_template_at(engine, chosen.template_index, &picked) != .ok or picked.id[0] == 0) {
-        std.debug.print("conformance: FAIL the engine chose template {d} and could not name it\n", .{chosen.template_index});
+    if (!std.mem.startsWith(u8, &named.id, fast_template)) {
+        std.debug.print("conformance: FAIL asking for '{s}' was cut by '{s}'\n", .{ fast_template, std.mem.sliceTo(&named.id, 0) });
         return false;
     }
     if (plan.sound_id != 101) {
@@ -27241,7 +27190,7 @@ fn proveAutoCut(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
 
     // The same ask plans the same bytes.
     var again: abi.AutoCutPlan = .{};
-    _ = abi.goss_engine_autocut_plan(engine, handle, punch.ptr, punch.len, 0xFFFF_FFFF, 0, &again);
+    _ = abi.goss_engine_autocut_plan(engine, handle, fast_template.ptr, fast_template.len, 0xFFFF_FFFF, 0, &again);
     if (!std.mem.eql(u8, std.mem.asBytes(&plan), std.mem.asBytes(&again))) {
         std.debug.print("conformance: FAIL autocut planned differently from the same inputs\n", .{});
         return false;
@@ -27255,11 +27204,25 @@ fn proveAutoCut(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
         }
     }
 
+    // With no id the engine chooses, and still says what it chose. This
+    // comes after the repeat above, because planning again replaces the cuts
+    // that check reads.
+    var chosen: abi.AutoCutPlan = .{};
+    if (abi.goss_engine_autocut_plan(engine, handle, null, 0, 0xFFFF_FFFF, 0, &chosen) != .ok) {
+        std.debug.print("conformance: FAIL autocut would not plan without a template\n", .{});
+        return false;
+    }
+    var picked: abi.EditTemplate = .{};
+    if (abi.goss_engine_template_at(engine, chosen.template_index, &picked) != .ok or picked.id[0] == 0) {
+        std.debug.print("conformance: FAIL the engine chose template {d} and could not name it\n", .{chosen.template_index});
+        return false;
+    }
+
     // Another template cuts the same media at another pace, on the track it
     // was written for.
-    const drift_id = "goss.template.drift";
+    const slow_template = "goss.alpha.cinematic-slow";
     var slow_plan: abi.AutoCutPlan = .{};
-    if (abi.goss_engine_autocut_plan(engine, handle, drift_id.ptr, drift_id.len, 0xFFFF_FFFF, 0, &slow_plan) != .ok) {
+    if (abi.goss_engine_autocut_plan(engine, handle, slow_template.ptr, slow_template.len, 0xFFFF_FFFF, 0, &slow_plan) != .ok) {
         std.debug.print("conformance: FAIL autocut would not re-plan on another template\n", .{});
         return false;
     }
@@ -27267,11 +27230,11 @@ fn proveAutoCut(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
         std.debug.print("conformance: FAIL a slow template chose track {d} rather than the slow one\n", .{slow_plan.sound_id});
         return false;
     }
-    var first_drift: abi.AutoCutCut = .{};
+    var first_slow: abi.AutoCutCut = .{};
     var second_drift: abi.AutoCutCut = .{};
-    _ = abi.goss_engine_autocut_cut_at(engine, handle, 0, &first_drift);
+    _ = abi.goss_engine_autocut_cut_at(engine, handle, 0, &first_slow);
     _ = abi.goss_engine_autocut_cut_at(engine, handle, 1, &second_drift);
-    const drift_step = second_drift.start_us - first_drift.start_us;
+    const drift_step = second_drift.start_us - first_slow.start_us;
     const punch_step = cuts[1].start_us - cuts[0].start_us;
     if (drift_step <= punch_step) {
         std.debug.print("conformance: FAIL a four-beat template held each shot {d} us against the one-beat template's {d}\n", .{ drift_step, punch_step });
