@@ -33,7 +33,7 @@ extern "C" {
 #endif
 
 #define GOSS_ABI_MAJOR 0u
-#define GOSS_ABI_MINOR 707u
+#define GOSS_ABI_MINOR 710u
 /* Advances with every approved incompatible change, which the pre-1.0 migration
  * permits. The major alone cannot separate two incompatible surfaces in one
  * pre-1.0 line, so a caller built against another revision is refused. */
@@ -1833,6 +1833,15 @@ goss_status goss_engine_autocut_audio_add(goss_engine *engine, uint32_t bed, uin
  * the gain the plan gave it, the music under it, and the programme loudness of
  * the result in LUFS. Always reports the full length in frames. */
 goss_status goss_engine_autocut_audio_mix(goss_engine *engine, uint32_t bed, float *out, size_t capacity_frames, size_t *out_frames, double *out_lufs);
+
+/* Any-thread. The buses a bed mixes through and where each item's audio goes:
+ * a bus has its own level and may feed another, an item feeds a bus and may
+ * send to a second at a level, and the music takes a route of its own. A bus
+ * of -1 is the mix itself, and a bus feeding one already carried goes to the
+ * mix rather than round a circle. */
+goss_status goss_engine_autocut_audio_add_bus(goss_engine *engine, uint32_t bed, const uint8_t *name, size_t name_len, float gain, int32_t output_bus, uint32_t *out_bus);
+goss_status goss_engine_autocut_audio_route(goss_engine *engine, uint32_t bed, uint32_t item, int32_t output_bus, int32_t send_bus, float send_gain);
+goss_status goss_engine_autocut_audio_route_music(goss_engine *engine, uint32_t bed, int32_t output_bus);
 
 /* GOSS_MUX_TRACK_* : which kind of track a muxer is told about. */
 enum {

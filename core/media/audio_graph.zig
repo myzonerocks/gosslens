@@ -65,6 +65,13 @@ pub const Clip = struct {
 pub const Track = struct {
     clips: []const Clip,
     gain: f32 = 1,
+    /// The bus this track feeds, by index into the project's own buses, or
+    /// null to feed the mix directly.
+    output: ?usize = null,
+    /// A second bus this track also feeds, at `send_gain`, which is how a
+    /// track reaches an effect without leaving where it already goes.
+    send: ?usize = null,
+    send_gain: f32 = 0,
     /// Three bands over the whole track, applied after its clips are placed.
     equaliser: ?Equaliser = null,
     /// A compressor over the whole track, applied after the equaliser.
@@ -76,12 +83,28 @@ pub const Track = struct {
     duck_under: ?usize = null,
 };
 
+/// A bus: somewhere a track's audio goes other than straight to the mix, with
+/// its own level and its own processing, so a group of tracks is shaped
+/// together rather than one at a time.
+pub const Bus = struct {
+    name: []const u8 = "",
+    gain: f32 = 1,
+    equaliser: ?Equaliser = null,
+    dynamics: ?Dynamics = null,
+    /// The bus this one feeds, by index, or null to feed the mix. A chain that
+    /// loops is refused rather than followed.
+    output: ?usize = null,
+};
+
 pub const Project = struct {
     tracks: []const Track,
     channels: usize,
     rate: u32,
     /// How long the render is. Zero asks for the length the clips reach.
     frames: usize = 0,
+    /// The buses this project mixes through. With none, every track goes
+    /// straight to the mix, which is what a single-bus project is.
+    buses: []const Bus = &.{},
 };
 
 fn fadeGain(shape: Fade, position: f32) f32 {
@@ -331,6 +354,20 @@ pub fn render(gpa: std.mem.Allocator, project: Project) Error![]f32 {
         if (track.dynamics) |dynamics| applyDynamics(rendered[index], project.channels, project.rate, dynamics);
     }
 
+    // Where each track's audio lands: its own bus, the bus it sends to, or
+    // the mix. Buses are summed after the tracks, then carried down their own
+    // chain, so a group is shaped once rather than per track.
+    const bus_buffers = try gpa.alloc([]f32, project.buses.len);
+    defer {
+        for (bus_buffers) |buffer| gpa.free(buffer);
+        gpa.free(bus_buffers);
+    }
+    for (bus_buffers) |*buffer| buffer.* = &.{};
+    for (bus_buffers) |*buffer| {
+        buffer.* = try gpa.alloc(f32, frames * project.channels);
+        @memset(buffer.*, 0);
+    }
+
     for (project.tracks, 0..) |track, index| {
         @memcpy(scratch, rendered[index]);
         if (track.duck_under) |other| {
@@ -348,7 +385,40 @@ pub fn render(gpa: std.mem.Allocator, project: Project) Error![]f32 {
                 }
             }
         }
+
+        // A send reaches its bus at its own level, and the track still goes
+        // wherever it already went.
+        if (track.send) |bus| {
+            if (bus < bus_buffers.len and track.send_gain != 0) {
+                for (bus_buffers[bus], scratch) |*sample, add| sample.* += add * track.send_gain;
+            }
+        }
+        if (track.output) |bus| {
+            if (bus < bus_buffers.len) {
+                for (bus_buffers[bus], scratch) |*sample, add| sample.* += add;
+                continue;
+            }
+        }
         for (out, scratch) |*sample, add| sample.* += add;
+    }
+
+    // Each bus shaped, then carried to what it feeds. A bus that feeds one
+    // already carried is left to the mix rather than followed in a circle.
+    for (bus_buffers, project.buses, 0..) |buffer, bus, index| {
+        if (bus.equaliser) |equaliser| applyEqualiser(buffer, project.channels, project.rate, equaliser);
+        if (bus.dynamics) |dynamics| applyDynamics(buffer, project.channels, project.rate, dynamics);
+        if (bus.gain != 1) {
+            for (buffer) |*sample| sample.* *= bus.gain;
+        }
+        const destination = bus.output orelse {
+            for (out, buffer) |*sample, add| sample.* += add;
+            continue;
+        };
+        if (destination > index and destination < bus_buffers.len) {
+            for (bus_buffers[destination], buffer) |*sample, add| sample.* += add;
+        } else {
+            for (out, buffer) |*sample, add| sample.* += add;
+        }
     }
     return out;
 }
@@ -608,4 +678,74 @@ test "a compressor holds a loud passage down and leaves a quiet one" {
     for (out[7000..9500]) |sample| loud = @max(loud, @abs(sample));
     try t.expectApproxEqAbs(@as(f32, 0.05), quiet, 0.01);
     try t.expect(loud < 0.5);
+}
+
+/// A steady level, so a routing test reads a number rather than a waveform.
+fn steady(gpa: std.mem.Allocator, frames: usize, amplitude: f32) ![]f32 {
+    const out = try gpa.alloc(f32, frames);
+    @memset(out, amplitude);
+    return out;
+}
+
+test "a track reaches the mix through the bus it is routed to" {
+    const gpa = std.testing.allocator;
+    const frames: usize = 480;
+    const level = try steady(gpa, frames, 0.5);
+    defer gpa.free(level);
+
+    // Two tracks into one bus at half its level: the mix is the bus's own
+    // level over the sum, not each track's.
+    const clips = [_]Clip{.{ .samples = level, .channels = 1, .start_frame = 0, .frames = frames }};
+    const tracks = [_]Track{
+        .{ .clips = &clips, .output = 0 },
+        .{ .clips = &clips, .output = 0 },
+    };
+    const buses = [_]Bus{.{ .name = "music", .gain = 0.5 }};
+    const mixed = try render(gpa, .{ .tracks = &tracks, .channels = 1, .rate = 48_000, .frames = frames, .buses = &buses });
+    defer gpa.free(mixed);
+    try std.testing.expectApproxEqAbs(@as(f32, 0.5), mixed[10], 0.0001);
+
+    // The same two tracks with no bus land at their own sum, which is what
+    // the bus's level moved.
+    const direct = [_]Track{ .{ .clips = &clips }, .{ .clips = &clips } };
+    const straight = try render(gpa, .{ .tracks = &direct, .channels = 1, .rate = 48_000, .frames = frames });
+    defer gpa.free(straight);
+    try std.testing.expectApproxEqAbs(@as(f32, 1.0), straight[10], 0.0001);
+}
+
+test "a send reaches a second bus without leaving the first" {
+    const gpa = std.testing.allocator;
+    const frames: usize = 240;
+    const level = try steady(gpa, frames, 0.4);
+    defer gpa.free(level);
+    const clips = [_]Clip{.{ .samples = level, .channels = 1, .start_frame = 0, .frames = frames }};
+
+    // One track into the first bus, sending a quarter of itself to a second.
+    const tracks = [_]Track{.{ .clips = &clips, .output = 0, .send = 1, .send_gain = 0.25 }};
+    const buses = [_]Bus{ .{ .name = "dry" }, .{ .name = "wet", .gain = 1 } };
+    const mixed = try render(gpa, .{ .tracks = &tracks, .channels = 1, .rate = 48_000, .frames = frames, .buses = &buses });
+    defer gpa.free(mixed);
+    try std.testing.expectApproxEqAbs(@as(f32, 0.5), mixed[10], 0.0001);
+}
+
+test "a bus feeding another lands once, and a chain that loops does not" {
+    const gpa = std.testing.allocator;
+    const frames: usize = 240;
+    const level = try steady(gpa, frames, 0.2);
+    defer gpa.free(level);
+    const clips = [_]Clip{.{ .samples = level, .channels = 1, .start_frame = 0, .frames = frames }};
+    const tracks = [_]Track{.{ .clips = &clips, .output = 0 }};
+
+    // The first bus feeds the second at half, the second feeds the mix.
+    const chained = [_]Bus{ .{ .name = "group", .gain = 0.5, .output = 1 }, .{ .name = "master", .gain = 0.5 } };
+    const mixed = try render(gpa, .{ .tracks = &tracks, .channels = 1, .rate = 48_000, .frames = frames, .buses = &chained });
+    defer gpa.free(mixed);
+    try std.testing.expectApproxEqAbs(@as(f32, 0.05), mixed[10], 0.0001);
+
+    // A bus pointing back at one already carried goes to the mix rather than
+    // round a circle, so a looping routing still renders.
+    const looped = [_]Bus{ .{ .name = "a", .output = 1 }, .{ .name = "b", .output = 0 } };
+    const held = try render(gpa, .{ .tracks = &tracks, .channels = 1, .rate = 48_000, .frames = frames, .buses = &looped });
+    defer gpa.free(held);
+    try std.testing.expectApproxEqAbs(@as(f32, 0.2), held[10], 0.0001);
 }

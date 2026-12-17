@@ -380,6 +380,28 @@ public extension GossEngine {
         }
     }
 
+    /// A bus the bed mixes through: its own level, and the bus it feeds, or
+    /// -1 for the mix itself.
+    @discardableResult
+    func audioBedAddBus(_ bed: UInt32, name: String, gain: Float, outputBus: Int32 = -1) throws -> UInt32 {
+        var bus: UInt32 = 0
+        var bytes = Array(name.utf8)
+        try bytes.withUnsafeMutableBufferPointer { buffer in
+            try checked(goss_engine_autocut_audio_add_bus(handle, bed, buffer.baseAddress, buffer.count, gain, outputBus, &bus))
+        }
+        return bus
+    }
+
+    /// Where one item's audio goes, and a second bus it also feeds at a level.
+    func audioBedRoute(_ bed: UInt32, item: UInt32, outputBus: Int32, sendBus: Int32 = -1, sendGain: Float = 0) throws {
+        try checked(goss_engine_autocut_audio_route(handle, bed, item, outputBus, sendBus, sendGain))
+    }
+
+    /// Where the music goes, which is a route of its own.
+    func audioBedRouteMusic(_ bed: UInt32, outputBus: Int32) throws {
+        try checked(goss_engine_autocut_audio_route_music(handle, bed, outputBus))
+    }
+
     /// The mixed bed and its programme loudness.
     func audioBedMix(_ bed: UInt32, channels: UInt32) throws -> (samples: [Float], lufs: Double) {
         var frames = 0

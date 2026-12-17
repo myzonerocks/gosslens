@@ -911,6 +911,9 @@ pub const abi_functions = [_][]const u8{
     "void goss_engine_autocut_audio_close(goss_engine *engine, uint32_t bed)",
     "goss_status goss_engine_autocut_audio_add(goss_engine *engine, uint32_t bed, uint32_t item, const float *samples, uint32_t frames)",
     "goss_status goss_engine_autocut_audio_mix(goss_engine *engine, uint32_t bed, float *out, size_t capacity_frames, size_t *out_frames, double *out_lufs)",
+    "goss_status goss_engine_autocut_audio_add_bus(goss_engine *engine, uint32_t bed, const uint8_t *name, size_t name_len, float gain, int32_t output_bus, uint32_t *out_bus)",
+    "goss_status goss_engine_autocut_audio_route(goss_engine *engine, uint32_t bed, uint32_t item, int32_t output_bus, int32_t send_bus, float send_gain)",
+    "goss_status goss_engine_autocut_audio_route_music(goss_engine *engine, uint32_t bed, int32_t output_bus)",
     "goss_status goss_audio_keep_part(uint32_t part, float strength, uint32_t channels, const float *samples, uint32_t frames, float *out_samples)",
     "goss_status goss_muxer_open(goss_engine *engine, uint32_t *out_muxer)",
     "void goss_muxer_close(goss_engine *engine, uint32_t muxer)",
@@ -1563,6 +1566,10 @@ pub const autocut_music_item: u32 = 0xFFFF_FFFF;
 
 /// One reel's audio being assembled: the media a host hands over, placed where
 /// the plan puts it and mixed at the plan's own gains.
+/// The most buses one bed mixes through. A bed is a reel's audio, not a
+/// console, so the bound is small and stated rather than unbounded.
+pub const max_audio_buses: u32 = 8;
+
 const AudioBed = struct {
     gpa: std.mem.Allocator,
     autocut: u32,
@@ -1571,8 +1578,31 @@ const AudioBed = struct {
     /// Per item, the audio a host gave for it. An item nobody fed is silence.
     held: std.ArrayList(?[]f32) = .empty,
     music: ?[]f32 = null,
+    /// The buses this bed mixes through, and where each item's own audio goes.
+    buses: [max_audio_buses]media.audio_graph.Bus = @splat(.{}),
+    bus_count: u32 = 0,
+    routes: std.ArrayList(Route) = .empty,
+    /// Where the music goes, which is a route of its own because the track is
+    /// not one of the items.
+    music_bus: ?usize = null,
+
+    /// Where one item's audio goes: its bus, and a second it also feeds.
+    const Route = struct {
+        output: ?usize = null,
+        send: ?usize = null,
+        send_gain: f32 = 0,
+    };
+
+    fn routeFor(b: *const AudioBed, item: u32) Route {
+        if (item < b.routes.items.len) return b.routes.items[item];
+        return .{};
+    }
 
     fn destroy(b: *AudioBed) void {
+        for (b.buses[0..b.bus_count]) |bus| {
+            if (bus.name.len > 0) b.gpa.free(bus.name);
+        }
+        b.routes.deinit(b.gpa);
         for (b.held.items) |maybe| {
             if (maybe) |samples| b.gpa.free(samples);
         }
@@ -19308,6 +19338,60 @@ pub export fn goss_engine_autocut_audio_open(engine: ?*Engine, autocut: u32, sam
     return .ok;
 }
 
+/// Any-thread. Adds a bus to a bed: somewhere a reel's audio goes other than
+/// straight to the mix, with its own level and the bus it feeds. A bus feeding
+/// one already carried goes to the mix rather than round a circle.
+pub export fn goss_engine_autocut_audio_add_bus(engine: ?*Engine, bed: u32, name: ?[*]const u8, name_len: usize, gain: f32, output_bus: i32, out_bus: ?*u32) Status {
+    const e = engine orelse return .invalid_argument;
+    const held = bedAt(e, bed) orelse return .invalid_argument;
+    const out = out_bus orelse return .invalid_argument;
+    if (held.bus_count >= max_audio_buses) return .pool_exhausted;
+    if (!std.math.isFinite(gain) or gain < 0 or gain > 16) return .invalid_argument;
+    if (output_bus >= @as(i32, @intCast(held.bus_count))) return .invalid_argument;
+    if (name_len > 64) return .invalid_argument;
+
+    const label = if (name) |p| e.gpa.dupe(u8, p[0..name_len]) catch return .out_of_memory else &.{};
+    held.buses[held.bus_count] = .{
+        .name = label,
+        .gain = gain,
+        .output = if (output_bus < 0) null else @intCast(output_bus),
+    };
+    out.* = held.bus_count;
+    held.bus_count += 1;
+    return .ok;
+}
+
+/// Any-thread. Where one item's audio goes: the bus it feeds, and a second it
+/// also feeds at a level, which is how a reel reaches an effect without
+/// leaving where it already goes. A bus of -1 is the mix itself.
+pub export fn goss_engine_autocut_audio_route(engine: ?*Engine, bed: u32, item: u32, output_bus: i32, send_bus: i32, send_gain: f32) Status {
+    const e = engine orelse return .invalid_argument;
+    const held = bedAt(e, bed) orelse return .invalid_argument;
+    if (!std.math.isFinite(send_gain) or send_gain < 0 or send_gain > 16) return .invalid_argument;
+    if (output_bus >= @as(i32, @intCast(held.bus_count)) or send_bus >= @as(i32, @intCast(held.bus_count))) return .invalid_argument;
+    if (item > 4096) return .invalid_argument;
+
+    while (held.routes.items.len <= item) {
+        held.routes.append(e.gpa, .{}) catch return .out_of_memory;
+    }
+    held.routes.items[item] = .{
+        .output = if (output_bus < 0) null else @intCast(output_bus),
+        .send = if (send_bus < 0) null else @intCast(send_bus),
+        .send_gain = send_gain,
+    };
+    return .ok;
+}
+
+/// Any-thread. Where the music goes, which is a route of its own because the
+/// track is not one of the reel's items.
+pub export fn goss_engine_autocut_audio_route_music(engine: ?*Engine, bed: u32, output_bus: i32) Status {
+    const e = engine orelse return .invalid_argument;
+    const held = bedAt(e, bed) orelse return .invalid_argument;
+    if (output_bus >= @as(i32, @intCast(held.bus_count))) return .invalid_argument;
+    held.music_bus = if (output_bus < 0) null else @intCast(output_bus);
+    return .ok;
+}
+
 /// Any-thread. Closes an audio bed and frees what it held.
 pub export fn goss_engine_autocut_audio_close(engine: ?*Engine, bed: u32) void {
     const e = engine orelse return;
@@ -19359,6 +19443,7 @@ pub export fn goss_engine_autocut_audio_mix(engine: ?*Engine, bed: u32, out: ?[*
 
     const drawn = ac.cuts[0..@min(ac.plan.cut_count, ac.cuts.len)];
     var clips: std.ArrayList(media.audio_graph.Clip) = .empty;
+    var routed: std.ArrayList(AudioBed.Route) = .empty;
     for (drawn) |cut| {
         if (cut.item >= held.held.items.len) continue;
         const source = held.held.items[cut.item] orelse continue;
@@ -19380,10 +19465,28 @@ pub export fn goss_engine_autocut_audio_mix(engine: ?*Engine, bed: u32, out: ?[*
             .gain = cut.gain,
             .stretch = 1 / ramp,
         }) catch return .out_of_memory;
+        routed.append(arena, held.routeFor(cut.item)) catch return .out_of_memory;
     }
 
+    // A cut whose item is routed somewhere rides a track of its own, so a
+    // route is a property of the audio rather than of the whole bed.
     var tracks: std.ArrayList(media.audio_graph.Track) = .empty;
-    tracks.append(arena, .{ .clips = clips.items }) catch return .out_of_memory;
+    var unrouted: std.ArrayList(media.audio_graph.Clip) = .empty;
+    for (clips.items, routed.items) |clip, route| {
+        if (route.output == null and route.send == null) {
+            unrouted.append(arena, clip) catch return .out_of_memory;
+            continue;
+        }
+        const one = arena.alloc(media.audio_graph.Clip, 1) catch return .out_of_memory;
+        one[0] = clip;
+        tracks.append(arena, .{
+            .clips = one,
+            .output = route.output,
+            .send = route.send,
+            .send_gain = route.send_gain,
+        }) catch return .out_of_memory;
+    }
+    tracks.append(arena, .{ .clips = unrouted.items }) catch return .out_of_memory;
     if (held.music) |track_samples| {
         const music_clip = arena.alloc(media.audio_graph.Clip, 1) catch return .out_of_memory;
         music_clip[0] = .{
@@ -19396,6 +19499,7 @@ pub export fn goss_engine_autocut_audio_mix(engine: ?*Engine, bed: u32, out: ?[*
             .clips = music_clip,
             .duck_db = 12,
             .duck_under = 0,
+            .output = held.music_bus,
         }) catch return .out_of_memory;
     }
 
@@ -19404,6 +19508,7 @@ pub export fn goss_engine_autocut_audio_mix(engine: ?*Engine, bed: u32, out: ?[*
         .channels = held.channels,
         .rate = held.sample_rate,
         .frames = usFrames(ac.plan.duration_us, held.sample_rate),
+        .buses = held.buses[0..held.bus_count],
     }) catch |err| switch (err) {
         error.OutOfMemory => return .out_of_memory,
         else => return .invalid_argument,
@@ -28504,6 +28609,61 @@ test "text, graphics and effect tracks are edited through the project and surviv
     try t.expectEqual(max_project_tracks, capabilities.max_tracks);
     try t.expectEqual(edit.otio.edition_minor, capabilities.interchange_minor);
     try t.expect(capabilities.transitions > 0 and capabilities.imported_transitions > 0);
+}
+
+test "a reel's audio reaches the mix through the buses it is routed to" {
+    const engine = try createEngine(t.allocator, .{ .texture_pool_capacity = 0, .staging_pool_capacity = 0 });
+    defer destroyEngine(engine);
+
+    var autocut: u32 = 0;
+    try t.expectEqual(Status.ok, goss_engine_autocut_open(engine, &autocut));
+    defer goss_engine_autocut_close(engine, autocut);
+    const ac = autocutAt(engine, autocut).?;
+    try ac.items.append(ac.gpa, .{});
+    try ac.items.append(ac.gpa, .{});
+    ac.plan = .{ .cut_count = 2, .duration_us = 2_000_000, .sound = edit.plan.no_sound };
+    ac.cuts[0] = .{ .item = 0, .start_us = 0, .end_us = 1_000_000, .source_out_us = 1_000_000, .gain = 1 };
+    ac.cuts[1] = .{ .item = 1, .start_us = 1_000_000, .end_us = 2_000_000, .source_out_us = 1_000_000, .gain = 1 };
+
+    var bed: u32 = 0;
+    try t.expectEqual(Status.ok, goss_engine_autocut_audio_open(engine, autocut, 48_000, 1, &bed));
+    defer goss_engine_autocut_audio_close(engine, bed);
+
+    const frames: u32 = 48_000;
+    const tone = try t.allocator.alloc(f32, frames);
+    defer t.allocator.free(tone);
+    @memset(tone, 0.4);
+    try t.expectEqual(Status.ok, goss_engine_autocut_audio_add(engine, bed, 0, tone.ptr, frames));
+    try t.expectEqual(Status.ok, goss_engine_autocut_audio_add(engine, bed, 1, tone.ptr, frames));
+
+    // A bus at half, with the first item routed to it and the second left on
+    // the mix: the first is quieter and the second is not.
+    var bus: u32 = 99;
+    try t.expectEqual(Status.ok, goss_engine_autocut_audio_add_bus(engine, bed, "group", 5, 0.5, -1, &bus));
+    try t.expectEqual(@as(u32, 0), bus);
+    try t.expectEqual(Status.ok, goss_engine_autocut_audio_route(engine, bed, 0, @intCast(bus), -1, 0));
+
+    var mixed_frames: usize = 0;
+    var lufs: f64 = 0;
+    try t.expectEqual(Status.ok, goss_engine_autocut_audio_mix(engine, bed, null, 0, &mixed_frames, &lufs));
+    const out = try t.allocator.alloc(f32, mixed_frames);
+    defer t.allocator.free(out);
+    try t.expectEqual(Status.ok, goss_engine_autocut_audio_mix(engine, bed, out.ptr, mixed_frames, &mixed_frames, &lufs));
+    try t.expectApproxEqAbs(@as(f32, 0.2), out[1000], 0.001);
+    try t.expectApproxEqAbs(@as(f32, 0.4), out[60_000], 0.001);
+
+    // A send reaches a second bus without leaving the first.
+    var wet: u32 = 99;
+    try t.expectEqual(Status.ok, goss_engine_autocut_audio_add_bus(engine, bed, "wet", 3, 1.0, -1, &wet));
+    try t.expectEqual(Status.ok, goss_engine_autocut_audio_route(engine, bed, 0, @intCast(bus), @intCast(wet), 0.5));
+    try t.expectEqual(Status.ok, goss_engine_autocut_audio_mix(engine, bed, out.ptr, mixed_frames, &mixed_frames, &lufs));
+    try t.expectApproxEqAbs(@as(f32, 0.4), out[1000], 0.001);
+
+    // A bus nobody added, and a level nothing could mean, are refused.
+    try t.expectEqual(Status.invalid_argument, goss_engine_autocut_audio_route(engine, bed, 0, 7, -1, 0));
+    try t.expectEqual(Status.invalid_argument, goss_engine_autocut_audio_add_bus(engine, bed, "x", 1, 0.5, 9, &bus));
+    try t.expectEqual(Status.ok, goss_engine_autocut_audio_route_music(engine, bed, @intCast(wet)));
+    try t.expectEqual(Status.invalid_argument, goss_engine_autocut_audio_route_music(engine, bed, 9));
 }
 
 test "a cut's speed ramp stretches its audio rather than resampling its pitch" {

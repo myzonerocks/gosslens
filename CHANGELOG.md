@@ -29,6 +29,11 @@ A release moves that section under its tag with the date, and the release notes 
 - A packed package is read by an independent consumer's own tools, the standard library's zip
   reader and JSON parser, so interoperability is measured rather than asserted.
 
+- A reel's audio mixes through buses rather than one bus: a bus carries its own level and
+  processing and may feed another, an item feeds a bus and may send to a second at a level, and the
+  music takes a route of its own. A routing that loops still renders, landing on the mix rather
+  than going round.
+
 - A written file is read in every form the container edition allows, the large box size a platform
   encoder stamps included, which is what the engine's own reader could not open before.
 

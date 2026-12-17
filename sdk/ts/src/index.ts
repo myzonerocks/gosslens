@@ -3623,6 +3623,45 @@ export class GossEngine {
     return status === 0;
   }
 
+  /// A bus the bed mixes through: its own level, and the bus it feeds, or -1
+  /// for the mix itself.
+  audioBedAddBus(bed: number, name: string, gain: number, outputBus = -1): number | null {
+    const bytes = new TextEncoder().encode(name);
+    const namePtr = this.mod.ccall("goss_alloc", "number", ["number"], [bytes.length || 4]) as number;
+    this.mod.HEAPU8.set(bytes, namePtr);
+    const outPtr = this.mod.ccall("goss_alloc", "number", ["number"], [4]) as number;
+    const status = this.mod.ccall(
+      "goss_engine_autocut_audio_add_bus",
+      "number",
+      ["number", "number", "number", "number", "number", "number", "number"],
+      [this.handle, bed, namePtr, bytes.length, gain, outputBus, outPtr],
+    );
+    const bus = status === 0 ? new DataView(this.mod.HEAPU8.buffer, outPtr, 4).getUint32(0, true) : null;
+    this.mod.ccall("goss_free", null, ["number", "number"], [namePtr, bytes.length || 4]);
+    this.mod.ccall("goss_free", null, ["number", "number"], [outPtr, 4]);
+    return bus;
+  }
+
+  /// Where one item's audio goes, and a second bus it also feeds at a level.
+  audioBedRoute(bed: number, item: number, outputBus: number, sendBus = -1, sendGain = 0): boolean {
+    return this.mod.ccall(
+      "goss_engine_autocut_audio_route",
+      "number",
+      ["number", "number", "number", "number", "number", "number"],
+      [this.handle, bed, item, outputBus, sendBus, sendGain],
+    ) === 0;
+  }
+
+  /// Where the music goes, which is a route of its own.
+  audioBedRouteMusic(bed: number, outputBus: number): boolean {
+    return this.mod.ccall(
+      "goss_engine_autocut_audio_route_music",
+      "number",
+      ["number", "number", "number"],
+      [this.handle, bed, outputBus],
+    ) === 0;
+  }
+
   /// The mixed bed and its programme loudness in LUFS.
   audioBedMix(bed: number, channels: number): { samples: Float32Array; lufs: number } | null {
     const framesPtr = this.mod.ccall("goss_alloc", "number", ["number"], [4]) as number;

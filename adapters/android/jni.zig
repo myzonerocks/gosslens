@@ -1817,6 +1817,29 @@ export fn Java_com_gosslens_Gosslens_nativeAudioBedAdd(env: *JniEnv, cls: jobjec
     ));
 }
 
+export fn Java_com_gosslens_Gosslens_nativeAudioBedAddBus(env: *JniEnv, cls: jobject, engine: i64, bed: i32, name: jobject, name_len: i32, gain: f32, output_bus: i32) i32 {
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return -1;
+    const bytes = getDirectBufferAddress(env, name) orelse return -1;
+    var bus: u32 = 0;
+    if (abi.goss_engine_autocut_audio_add_bus(e, @intCast(@max(bed, 0)), bytes, @intCast(@max(name_len, 0)), gain, output_bus, &bus) != .ok) return -1;
+    return @intCast(@min(bus, std.math.maxInt(i32)));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeAudioBedRoute(env: *JniEnv, cls: jobject, engine: i64, bed: i32, item: i32, output_bus: i32, send_bus: i32, send_gain: f32) i32 {
+    _ = env;
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return @backingInt(abi.Status.invalid_argument);
+    return @backingInt(abi.goss_engine_autocut_audio_route(e, @intCast(@max(bed, 0)), @intCast(@max(item, 0)), output_bus, send_bus, send_gain));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeAudioBedRouteMusic(env: *JniEnv, cls: jobject, engine: i64, bed: i32, output_bus: i32) i32 {
+    _ = env;
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return @backingInt(abi.Status.invalid_argument);
+    return @backingInt(abi.goss_engine_autocut_audio_route_music(e, @intCast(@max(bed, 0)), output_bus));
+}
+
 export fn Java_com_gosslens_Gosslens_nativeAudioBedMix(env: *JniEnv, cls: jobject, engine: i64, bed: i32, out: jobject, capacity_frames: i32, lufs: jobject) i32 {
     _ = cls;
     const e = engineFromHandle(engine) orelse return -1;

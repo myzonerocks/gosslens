@@ -1,4 +1,4 @@
-abi 0.707
+abi 0.710
 type abi.FrameDesc size=32 align=8
   field width offset=0 size=4
   field height offset=4 size=4
@@ -1017,6 +1017,9 @@ fn goss_status goss_engine_autocut_audio_open(goss_engine *engine, uint32_t auto
 fn void goss_engine_autocut_audio_close(goss_engine *engine, uint32_t bed)
 fn goss_status goss_engine_autocut_audio_add(goss_engine *engine, uint32_t bed, uint32_t item, const float *samples, uint32_t frames)
 fn goss_status goss_engine_autocut_audio_mix(goss_engine *engine, uint32_t bed, float *out, size_t capacity_frames, size_t *out_frames, double *out_lufs)
+fn goss_status goss_engine_autocut_audio_add_bus(goss_engine *engine, uint32_t bed, const uint8_t *name, size_t name_len, float gain, int32_t output_bus, uint32_t *out_bus)
+fn goss_status goss_engine_autocut_audio_route(goss_engine *engine, uint32_t bed, uint32_t item, int32_t output_bus, int32_t send_bus, float send_gain)
+fn goss_status goss_engine_autocut_audio_route_music(goss_engine *engine, uint32_t bed, int32_t output_bus)
 fn goss_status goss_audio_keep_part(uint32_t part, float strength, uint32_t channels, const float *samples, uint32_t frames, float *out_samples)
 fn goss_status goss_muxer_open(goss_engine *engine, uint32_t *out_muxer)
 fn void goss_muxer_close(goss_engine *engine, uint32_t muxer)

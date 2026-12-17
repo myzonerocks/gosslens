@@ -1402,6 +1402,30 @@ object Gosslens {
         frames: Int,
     ): Int
 
+    internal external fun nativeAudioBedAddBus(
+        engine: Long,
+        bed: Int,
+        name: ByteBuffer,
+        nameLen: Int,
+        gain: Float,
+        outputBus: Int,
+    ): Int
+
+    internal external fun nativeAudioBedRoute(
+        engine: Long,
+        bed: Int,
+        item: Int,
+        outputBus: Int,
+        sendBus: Int,
+        sendGain: Float,
+    ): Int
+
+    internal external fun nativeAudioBedRouteMusic(
+        engine: Long,
+        bed: Int,
+        outputBus: Int,
+    ): Int
+
     internal external fun nativeAudioBedMix(
         engine: Long,
         bed: Int,
@@ -4294,6 +4318,37 @@ class GossEngine private constructor(
         buffer.asFloatBuffer().put(samples)
         return Gosslens.nativeAudioBedAdd(handle, bed, item, buffer, frames) == 0
     }
+
+    /** A bus the bed mixes through: its own level, and the bus it feeds, or
+     * -1 for the mix itself. */
+    fun audioBedAddBus(
+        bed: Int,
+        name: String,
+        gain: Float,
+        outputBus: Int = -1,
+    ): Int? {
+        val bytes = name.toByteArray(Charsets.UTF_8)
+        val buffer = ByteBuffer.allocateDirect(maxOf(bytes.size, 1)).order(ByteOrder.nativeOrder())
+        buffer.put(bytes).rewind()
+        val bus = Gosslens.nativeAudioBedAddBus(handle, bed, buffer, bytes.size, gain, outputBus)
+        return if (bus < 0) null else bus
+    }
+
+    /** Where one item's audio goes, and a second bus it also feeds at a
+     * level. */
+    fun audioBedRoute(
+        bed: Int,
+        item: Int,
+        outputBus: Int,
+        sendBus: Int = -1,
+        sendGain: Float = 0f,
+    ): Boolean = Gosslens.nativeAudioBedRoute(handle, bed, item, outputBus, sendBus, sendGain) == 0
+
+    /** Where the music goes, which is a route of its own. */
+    fun audioBedRouteMusic(
+        bed: Int,
+        outputBus: Int,
+    ): Boolean = Gosslens.nativeAudioBedRouteMusic(handle, bed, outputBus) == 0
 
     /** The mixed bed and its programme loudness in LUFS. */
     fun audioBedMix(
