@@ -2166,6 +2166,9 @@ pub fn build(b: *std.Build) void {
             },
         });
         conformance_module.addImport("wav", wavModule(b, target, optimize));
+        // The container reader, so a proof reads a written file with the
+        // engine's own reader rather than a decoder's summary of it.
+        conformance_module.addImport("media", mediaCoreModule(b, target, optimize, math_module));
         if (host_asset) |am| conformance_module.addImport("image", am.image);
         conformance_module.addImport("png", conformance_png_module);
         conformance_module.addImport("gif", gifModule(b, target, optimize));

@@ -29,6 +29,12 @@ A release moves that section under its tag with the date, and the release notes 
 - A packed package is read by an independent consumer's own tools, the standard library's zip
   reader and JSON parser, so interoperability is measured rather than asserted.
 
+- A written file is read in every form the container edition allows, the large box size a platform
+  encoder stamps included, which is what the engine's own reader could not open before.
+
+- An export is checked where it ends and where a seek lands: frames read out of order carry their
+  own pictures, the video covers the frames that went in, and the audio ends beside it.
+
 - The templates every build carries are the qualified catalogue: the five thin ones written before
   this work are gone, and the twenty-five that ship are the ones the suite plans with, each pacing
   a reel no other paces and each listed with its licence beside them.

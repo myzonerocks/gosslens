@@ -28,6 +28,7 @@ const gltf = @import("gltf");
 
 const c = @import("c");
 const stb = @import("stb");
+const media = @import("media");
 
 extern fn glfwGetCocoaWindow(window: ?*c.GLFWwindow) ?*anyopaque;
 
@@ -1582,8 +1583,10 @@ fn proveOfflineExportFromPixels(gpa: std.mem.Allocator, engine: *abi.Engine) !bo
     // A ramp that changes every frame, so a file that repeated one frame or
     // dropped the rest cannot pass by accident.
     const total: usize = 24;
-    const audio_per_frame: usize = 2000;
-    var pcm: [2 * 2000]f32 = undefined;
+    // The audio a frame covers at this cadence, so the two tracks are meant to
+    // end together and a gap is the writer's rather than the proof's.
+    const audio_per_frame: usize = 1600;
+    var pcm: [2 * audio_per_frame]f32 = undefined;
     for (0..total) |index| {
         const shade: u8 = @intCast(40 + index * 8);
         for (0..@as(usize, export_width) * export_height) |p| {
@@ -1632,7 +1635,52 @@ fn proveOfflineExportFromPixels(gpa: std.mem.Allocator, engine: *abi.Engine) !bo
         std.debug.print("conformance: FAIL the export's first frame reads {d},{d},{d}\n", .{ decoded[middle], decoded[middle + 1], decoded[middle + 2] });
         return false;
     }
-    std.debug.print("conformance: PROOF an export written from rendered pixels decodes at {d}x{d} with {d} of {d} frames and its own colours, with no camera and no clock\n", .{ shape.width, shape.height, shape.frames, total });
+    // Frames out of order, which is seeking rather than decoding through: each
+    // one must carry its own shade, so a reader that returned the frame it
+    // happened to be on cannot pass.
+    for ([_]usize{ 17, 3, 11, 22 }) |index| {
+        if (index >= shape.frames) continue;
+        _ = abi.recordingExportFrame(path, @intCast(index), decoded) catch {
+            std.debug.print("conformance: FAIL the export would not seek to frame {d}\n", .{index});
+            return false;
+        };
+        const want: i32 = @intCast(40 + index * 8);
+        const got = @as(i32, decoded[middle + 2]);
+        if (@abs(got - want) > 24) {
+            std.debug.print("conformance: FAIL a seek to frame {d} read {d} where that frame is {d}\n", .{ index, got, want });
+            return false;
+        }
+    }
+
+    // What the file says about where it ends, read with the engine's own
+    // reader: the video covers the frames that went in, and the audio ends
+    // within a frame of it rather than running past.
+    const written = try std.Io.Dir.cwd().readFileAlloc(harness_io, path, gpa, .limited(256 << 20));
+    defer gpa.free(written);
+    var timings: [8]media.mp4.TrackTiming = undefined;
+    const tracks = media.mp4.readTrackTimings(written, &timings) catch {
+        std.debug.print("conformance: FAIL the export does not parse as a container\n", .{});
+        return false;
+    };
+    var video_us: i64 = 0;
+    var audio_us: i64 = 0;
+    for (timings[0..tracks]) |track| {
+        switch (track.kind) {
+            .video => video_us = track.durationUs(),
+            .audio => audio_us = track.durationUs(),
+        }
+    }
+    const wanted_us: i64 = @intCast(total * 33_333);
+    if (@abs(video_us - wanted_us) > 2 * 33_333) {
+        std.debug.print("conformance: FAIL the export ends at {d}us where {d}us went in\n", .{ video_us, wanted_us });
+        return false;
+    }
+    if (audio_us > 0 and @abs(audio_us - video_us) > 100_000) {
+        std.debug.print("conformance: FAIL the export's audio ends {d}us from its video\n", .{audio_us - video_us});
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF an export written from rendered pixels decodes at {d}x{d} with {d} of {d} frames and its own colours, seeks to a frame out of order and gets that frame, and ends where its frames end: video {d}us against {d}us fed, audio {d}us, with no camera and no clock\n", .{ shape.width, shape.height, shape.frames, total, video_us, wanted_us, audio_us });
     return true;
 }
 

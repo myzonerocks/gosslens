@@ -129,13 +129,31 @@ pub const Walker = struct {
     pub fn next(self: *Walker) Error!?Box {
         if (self.at >= self.bytes.len) return null;
         if (self.at + 8 > self.bytes.len) return error.Malformed;
-        const size = u32At(self.bytes, self.at);
-        if (size < 8 or self.at + size > self.bytes.len) return error.Malformed;
+        const stated = u32At(self.bytes, self.at);
+
+        // The edition's three forms: a size that counts the box, a one whose
+        // real size follows as sixty-four bits, and a zero that runs to the
+        // end of the file. A reader refusing the large form cannot open what
+        // the platform encoders write.
+        var header: usize = 8;
+        var size: u64 = stated;
+        if (stated == 1) {
+            if (self.at + 16 > self.bytes.len) return error.Malformed;
+            size = u64At(self.bytes, self.at + 8);
+            header = 16;
+            if (size < header) return error.Malformed;
+        } else if (stated == 0) {
+            size = self.bytes.len - self.at;
+        } else if (stated < header) {
+            return error.Malformed;
+        }
+        if (self.at + size > self.bytes.len) return error.Malformed;
+
         const box: Box = .{
             .kind = self.bytes[self.at + 4 ..][0..4].*,
-            .payload = self.bytes[self.at + 8 .. self.at + size],
+            .payload = self.bytes[self.at + header .. self.at + @as(usize, @intCast(size))],
         };
-        self.at += size;
+        self.at += @intCast(size);
         return box;
     }
 };
@@ -876,4 +894,41 @@ test "a written file states each track's own timing, and a reader finds it" {
     try std.testing.expectEqual(@as(u32, 2), timings[0].samples);
     try std.testing.expectEqual(@as(u32, 1500), timings[0].longest_delta);
     try std.testing.expectEqual(@as(u32, 1500), timings[0].shortest_delta);
+}
+
+test "a box states its size in any of the forms the edition allows" {
+    // The ordinary form, the large form a writer uses when it stamps a size it
+    // did not know, and the zero that runs to the end of the file.
+    var ordinary: [16]u8 = @splat(0);
+    std.mem.writeInt(u32, ordinary[0..4], 16, .big);
+    @memcpy(ordinary[4..8], "free");
+    var walker = walk(&ordinary);
+    const first = (try walker.next()).?;
+    try std.testing.expect(first.is("free"));
+    try std.testing.expectEqual(@as(usize, 8), first.payload.len);
+
+    var large: [24]u8 = @splat(0);
+    std.mem.writeInt(u32, large[0..4], 1, .big);
+    @memcpy(large[4..8], "mdat");
+    std.mem.writeInt(u64, large[8..16], 24, .big);
+    var large_walker = walk(&large);
+    const held = (try large_walker.next()).?;
+    try std.testing.expect(held.is("mdat"));
+    try std.testing.expectEqual(@as(usize, 8), held.payload.len);
+
+    var to_end: [20]u8 = @splat(0);
+    std.mem.writeInt(u32, to_end[0..4], 0, .big);
+    @memcpy(to_end[4..8], "mdat");
+    var end_walker = walk(&to_end);
+    const rest = (try end_walker.next()).?;
+    try std.testing.expectEqual(@as(usize, 12), rest.payload.len);
+    try std.testing.expectEqual(@as(?Box, null), try end_walker.next());
+
+    // A large size smaller than its own header is refused rather than read.
+    var broken: [24]u8 = @splat(0);
+    std.mem.writeInt(u32, broken[0..4], 1, .big);
+    @memcpy(broken[4..8], "mdat");
+    std.mem.writeInt(u64, broken[8..16], 8, .big);
+    var broken_walker = walk(&broken);
+    try std.testing.expectError(error.Malformed, broken_walker.next());
 }
