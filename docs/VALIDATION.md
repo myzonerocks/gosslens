@@ -370,6 +370,30 @@ more than the memory a camera is given. A platform whose Vulkan swapchain
 refuses the surface a screenless process can offer is named by
 `GOSS_RENDER_BACKEND=gles`, which takes the declared GL path instead.
 
+## The character catalogue
+
+A character is a package of the published lens format: a sculpt from the
+reshape bank, a face texture painted in canonical face-mesh UVs, the regions it
+recolours named from the mask vocabulary, the build its family carries, and a
+grade. No character needed a node type, an ABI op or an engine change that did
+not already exist.
+
+```
+zig build character-catalogue   # write every package from the table
+zig build character-check       # fail if the tree and the table disagree
+zig build character-package     # package each one the way a client reads it
+```
+
+The suite activates every character over a tracked face with the multiclass
+segmenter running, draws it, and digests the drawn frame. It fails when a
+character will not activate, when one draws nothing, when the catalogue is
+smaller than it offers, or when two characters draw the same frame, because a
+catalogue of names that paints one face is one lens with many names.
+
+Identity transformation that aims at a photograph rather than a character is
+not claimed here: that needs its own model, its own measurement and its own
+labelling rule, and until it has all three the catalogue is what it says it is.
+
 ## The working space
 
 Every stage that touches colour works in one space, written down rather than

@@ -733,6 +733,125 @@ fn proveThirdPartyExperience(gpa: std.mem.Allocator, engine: *abi.Engine) !bool 
     return true;
 }
 
+/// Every character in the catalogue draws, and no two draw the same face. A
+/// catalogue of a hundred and sixty names that paints one face is one lens.
+fn proveCharacterCatalogue(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    var dir = std.Io.Dir.cwd().openDir(harness_io, "lenses/characters", .{ .iterate = true }) catch {
+        std.debug.print("conformance: FAIL the character catalogue is not written; run zig build character-catalogue\n", .{});
+        return false;
+    };
+    defer dir.close(harness_io);
+    var ids: std.ArrayList([]const u8) = .empty;
+    defer ids.deinit(gpa);
+    var walk = dir.iterate();
+    while (try walk.next(harness_io)) |entry| {
+        if (entry.kind != .directory) continue;
+        try ids.append(gpa, try gpa.dupe(u8, entry.name));
+    }
+    if (ids.items.len < 150) {
+        std.debug.print("conformance: FAIL the catalogue holds {d} character(s), fewer than the hundred and fifty it offers\n", .{ids.items.len});
+        return false;
+    }
+    std.mem.sort([]const u8, ids.items, {}, struct {
+        fn lessThan(_: void, x: []const u8, y: []const u8) bool {
+            return std.mem.lessThan(u8, x, y);
+        }
+    }.lessThan);
+
+    // One session carries the trackers a character reads, so the catalogue is
+    // drawn over a real face rather than over a frame nothing was found in.
+    const session = try abi.createSession(engine, .{ .frame_budget_us = 0, .reserved = 0 });
+    defer abi.destroySession(session);
+    defer settle(engine);
+    const face_bytes = try std.Io.Dir.cwd().readFileAlloc(harness_io, face_bundle_path, gpa, .limited(16 << 20));
+    defer gpa.free(face_bytes);
+    if (abi.goss_session_enable_face_tracking(session, face_bytes.ptr, face_bytes.len, 2) != .ok) return error.EnableFaceTrackingFailed;
+    const segmentation_bytes = try std.Io.Dir.cwd().readFileAlloc(harness_io, multiclass_model_path, gpa, .limited(64 << 20));
+    defer gpa.free(segmentation_bytes);
+    if (abi.goss_session_enable_segmentation(session, segmentation_bytes.ptr, segmentation_bytes.len, 2) != .ok) return error.EnableSegmentationFailed;
+
+    const corpus = try loadCorpusFrame(gpa, corpus_path);
+    defer corpus.deinit();
+    const planes = try rgbaToNv12(gpa, corpus.frame);
+    defer planes.deinit(gpa);
+    const half_w = (planes.width + 1) / 2;
+    const desc: abi.FrameDesc = .{
+        .width = planes.width,
+        .height = planes.height,
+        .pixel_format = 0,
+        .color_standard = 0,
+        .color_range = 1,
+        .flags = 0,
+        .timestamp_us = 1000,
+    };
+    if (abi.goss_session_track_frame(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.TrackFrameFailed;
+    var found: abi.FaceResult = undefined;
+    while (abi.goss_session_face_result(session, &found) == .again) {
+        std.Thread.yield() catch {};
+        if (g_watch) c.glfwPollEvents();
+    }
+
+    const shot_bytes = @as(usize, width) * height * 4;
+    const shot = try gpa.alloc(u8, shot_bytes);
+    defer gpa.free(shot);
+    // A digest a character draws, which is how a hundred and sixty of them are
+    // compared without holding a hundred and sixty frames at once.
+    const digests = try gpa.alloc(u64, ids.items.len);
+    defer gpa.free(digests);
+    var drawn: usize = 0;
+
+    for (ids.items, 0..) |id, index| {
+        const package = try std.fmt.allocPrint(gpa, ".lens-packages/{s}", .{id});
+        defer gpa.free(package);
+        const activated = abi.goss_session_activate_lens_from_directory(session, package.ptr, package.len);
+        if (activated != .ok) {
+            var count: u32 = 0;
+            var lost: u32 = 0;
+            var named: [64]u8 = undefined;
+            var named_len: usize = 0;
+            var reason: u32 = 0;
+            if (abi.goss_session_node_report_count(session, &count, &lost) == .ok) {
+                for (0..count) |report_index| {
+                    var report: abi.NodeReport = undefined;
+                    if (abi.goss_session_node_report_at(session, @intCast(report_index), &report) != .ok) continue;
+                    if (report.state != 2) continue;
+                    reason = report.reason;
+                    _ = abi.goss_session_node_report_id(session, @intCast(report_index), &named, named.len, &named_len);
+                    break;
+                }
+            }
+            std.debug.print("conformance: FAIL the character '{s}' would not activate: {s}, node '{s}' reason {d}\n", .{ id, @tagName(activated), named[0..named_len], reason });
+            return false;
+        }
+        for (0..3) |step_index| {
+            var step = desc;
+            step.timestamp_us = @intCast((index * 4 + step_index + 1) * 33_333);
+            if (abi.goss_session_submit_frame_copy(session, &step, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.SubmitFailed;
+            _ = abi.goss_engine_render_frame(engine, session);
+            c.glfwPollEvents();
+        }
+        var shot_width: u32 = 0;
+        var shot_height: u32 = 0;
+        if (abi.goss_engine_capture_frame(engine, session, shot.ptr, shot.len, &shot_width, &shot_height) != .ok) {
+            std.debug.print("conformance: FAIL the character '{s}' drew nothing to capture\n", .{id});
+            return false;
+        }
+        digests[index] = std.hash.Wyhash.hash(0, shot[0 .. @as(usize, shot_width) * shot_height * 4]);
+        drawn += 1;
+    }
+
+    for (digests, 0..) |held, a| {
+        for (digests[a + 1 ..], a + 1..) |other, b| {
+            if (held != other) continue;
+            std.debug.print("conformance: FAIL '{s}' and '{s}' draw the same frame\n", .{ ids.items[a], ids.items[b] });
+            return false;
+        }
+    }
+
+    std.debug.print("conformance: PROOF every character in the catalogue activates and draws over a tracked face, and no two draw the same frame ({d} drawn)\n", .{drawn});
+    return true;
+}
+
 /// The five benchmark families draw five different looks from the same frame.
 /// A catalogue of families that grade alike is one family with five names.
 fn proveBenchmarkFamilies(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
@@ -29511,6 +29630,7 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try provePackageSignature(gpa)) conformance_failures += 1;
             if (!try proveAlphaTemplates(gpa, engine)) conformance_failures += 1;
             if (!try proveBenchmarkFamilies(gpa, engine)) conformance_failures += 1;
+            if (!try proveCharacterCatalogue(gpa, engine)) conformance_failures += 1;
             if (!try proveThirdPartyExperience(gpa, engine)) conformance_failures += 1;
             if (!try proveAutoCutBuildsAReel(gpa, engine)) conformance_failures += 1;
             if (!try proveAutoCutHearsAClip(gpa, engine)) conformance_failures += 1;
@@ -29875,6 +29995,7 @@ pub fn main(init_args: std.process.Init) !u8 {
     if (!try provePackageSignature(gpa)) conformance_failures += 1;
     if (!try proveAlphaTemplates(gpa, engine)) conformance_failures += 1;
     if (!try proveBenchmarkFamilies(gpa, engine)) conformance_failures += 1;
+    if (!try proveCharacterCatalogue(gpa, engine)) conformance_failures += 1;
     if (!try proveThirdPartyExperience(gpa, engine)) conformance_failures += 1;
     if (!try proveAutoCutBuildsAReel(gpa, engine)) conformance_failures += 1;
     if (!try proveAutoCutHearsAClip(gpa, engine)) conformance_failures += 1;

@@ -1,0 +1,20 @@
+{
+  "glf": "1.0",
+  "id": "goss.character.toon-cinema-scientist",
+  "version": "1.0.0",
+  "display_name": "Scientist Cinema",
+  "engine_compat": ">=0.5",
+  "capabilities": ["face", "segmentation", "audio_level"],
+  "parameters": [],
+  "nodes": [
+    {"id": "sculpt", "type": "reshape.bank", "inputs": {"frame": "camera"}, "params": {}, "reshape": {"eye_scale": 0.4, "head_size": 0, "nose_scale": -0.25, "chin_point": 0.2, "face_overall": 0.115, "cheek_scale": 0.04}},
+    {"id": "skin", "type": "mesh.face", "inputs": {"frame": "sculpt"}, "params": {}},
+    {"id": "hair", "type": "tint.pass", "inputs": {"frame": "skin"}, "params": {}, "tint": {"r": 0.78, "g": 0.78, "b": 0.8, "opacity": 0.8, "mask_channel": 2}},
+    {"id": "mouth", "type": "tint.pass", "inputs": {"frame": "hair"}, "params": {}, "tint": {"r": 0.5, "g": 0.2, "b": 0.25, "opacity": 0.65, "mask_channel": 9}},
+    {"id": "eyes", "type": "tint.pass", "inputs": {"frame": "mouth"}, "params": {}, "tint": {"r": 0.34, "g": 0.7, "b": 0.6, "opacity": 0.75, "mask_channel": 12}},
+    {"id": "style", "type": "stylize.pass", "inputs": {"frame": "eyes"}, "params": {}, "stylize": {"mode": "toon", "strength": 0.9}},
+    {"id": "voice", "type": "voice.transform", "inputs": {"frame": "camera"}, "params": {}, "voice": {"pitch": 1.15, "formant": 1.18, "robot": 0}},
+    {"id": "look", "type": "grade.pass", "inputs": {"frame": "style"}, "params": {}, "grade": {"exposure": 0, "contrast": 1.1, "saturation": 1.2, "temperature": 0, "hue": 0}}
+  ],
+  "triggers": []
+}

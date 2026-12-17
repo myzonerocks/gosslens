@@ -1,0 +1,18 @@
+{
+  "glf": "1.0",
+  "id": "goss.character.human-androgynous-ash",
+  "version": "1.0.0",
+  "display_name": "Ash Androgynous",
+  "engine_compat": ">=0.5",
+  "capabilities": ["face", "segmentation", "audio_level"],
+  "parameters": [],
+  "nodes": [
+    {"id": "sculpt", "type": "reshape.bank", "inputs": {"frame": "camera"}, "params": {}, "reshape": {"jaw_slim": 0.12, "cheekbone_width": 0.15, "brow_tilt": 0.08, "lip_size": 0.05, "face_overall": 0.04, "cheek_scale": -0.08}},
+    {"id": "skin", "type": "mesh.face", "inputs": {"frame": "sculpt"}, "params": {}},
+    {"id": "hair", "type": "tint.pass", "inputs": {"frame": "skin"}, "params": {}, "tint": {"r": 0.24, "g": 0.22, "b": 0.22, "opacity": 0.8, "mask_channel": 2}},
+    {"id": "eyes", "type": "tint.pass", "inputs": {"frame": "hair"}, "params": {}, "tint": {"r": 0.4, "g": 0.44, "b": 0.48, "opacity": 0.75, "mask_channel": 12}},
+    {"id": "voice", "type": "voice.transform", "inputs": {"frame": "camera"}, "params": {}, "voice": {"pitch": 1, "formant": 1, "robot": 0}},
+    {"id": "look", "type": "grade.pass", "inputs": {"frame": "eyes"}, "params": {}, "grade": {"exposure": 0, "contrast": 1, "saturation": 1, "temperature": 0, "hue": 0}}
+  ],
+  "triggers": []
+}

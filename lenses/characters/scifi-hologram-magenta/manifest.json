@@ -1,0 +1,18 @@
+{
+  "glf": "1.0",
+  "id": "goss.character.scifi-hologram-magenta",
+  "version": "1.0.0",
+  "display_name": "Magenta Hologram",
+  "engine_compat": ">=0.5",
+  "capabilities": ["face", "segmentation", "audio_level"],
+  "parameters": [],
+  "nodes": [
+    {"id": "sculpt", "type": "reshape.bank", "inputs": {"frame": "camera"}, "params": {}, "reshape": {"face_symmetry": 0.7, "eye_scale": 0.2, "face_overall": 0.065, "cheek_scale": -0.04}},
+    {"id": "skin", "type": "mesh.face", "inputs": {"frame": "sculpt"}, "params": {}},
+    {"id": "eyes", "type": "tint.pass", "inputs": {"frame": "skin"}, "params": {}, "tint": {"r": 0.88, "g": 0.44, "b": 0.9, "opacity": 0.75, "mask_channel": 12}},
+    {"id": "style", "type": "stylize.pass", "inputs": {"frame": "eyes"}, "params": {}, "stylize": {"mode": "sketch", "strength": 0.5}},
+    {"id": "voice", "type": "voice.transform", "inputs": {"frame": "camera"}, "params": {}, "voice": {"pitch": 1.05, "formant": 1.1, "robot": 0.5}},
+    {"id": "look", "type": "grade.pass", "inputs": {"frame": "style"}, "params": {}, "grade": {"exposure": 0.1, "contrast": 1, "saturation": 1.2, "temperature": -0.16, "hue": 0}}
+  ],
+  "triggers": []
+}

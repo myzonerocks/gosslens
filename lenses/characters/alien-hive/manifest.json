@@ -1,0 +1,18 @@
+{
+  "glf": "1.0",
+  "id": "goss.character.alien-hive",
+  "version": "1.0.0",
+  "display_name": "Hive Alien",
+  "engine_compat": ">=0.5",
+  "capabilities": ["face", "segmentation", "audio_level"],
+  "parameters": [],
+  "nodes": [
+    {"id": "sculpt", "type": "reshape.bank", "inputs": {"frame": "camera"}, "params": {}, "reshape": {"forehead_size": 0.5, "forehead_height": 0.4, "eye_scale": 0.6, "eye_distance": 0.3, "jaw_slim": 0.5, "chin_size": -0.4, "nose_scale": -0.5, "face_overall": 0.26, "cheekbone_width": 0.25}},
+    {"id": "skin", "type": "mesh.face", "inputs": {"frame": "sculpt"}, "params": {}},
+    {"id": "eyes", "type": "tint.pass", "inputs": {"frame": "skin"}, "params": {}, "tint": {"r": 0.8, "g": 0.66, "b": 0.18, "opacity": 0.75, "mask_channel": 12}},
+    {"id": "parts", "type": "model.gltf", "inputs": {"frame": "eyes"}, "params": {}, "face_anchor": true},
+    {"id": "voice", "type": "voice.transform", "inputs": {"frame": "camera"}, "params": {}, "voice": {"pitch": 1.05, "formant": 1.4, "robot": 0.35}},
+    {"id": "look", "type": "grade.pass", "inputs": {"frame": "parts"}, "params": {}, "grade": {"exposure": 0, "contrast": 1, "saturation": 0.9, "temperature": -0.1, "hue": 0}}
+  ],
+  "triggers": []
+}

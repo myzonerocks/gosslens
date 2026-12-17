@@ -1,0 +1,19 @@
+{
+  "glf": "1.0",
+  "id": "goss.character.goblin-cave",
+  "version": "1.0.0",
+  "display_name": "Cave Goblin",
+  "engine_compat": ">=0.5",
+  "capabilities": ["face", "segmentation", "audio_level"],
+  "parameters": [],
+  "nodes": [
+    {"id": "sculpt", "type": "reshape.bank", "inputs": {"frame": "camera"}, "params": {}, "reshape": {"nose_width": 0.45, "nose_tip_size": 0.4, "brow_thickness": 0.4, "brow_height_l": -0.3, "brow_height_r": -0.3, "jaw_width": 0.3, "chin_forward": 0.25, "face_overall": 0.08, "cheekbone_width": -0.05}},
+    {"id": "skin", "type": "mesh.face", "inputs": {"frame": "sculpt"}, "params": {}},
+    {"id": "eyes", "type": "tint.pass", "inputs": {"frame": "skin"}, "params": {}, "tint": {"r": 0.85, "g": 0.6, "b": 0.2, "opacity": 0.75, "mask_channel": 12}},
+    {"id": "teeth", "type": "tint.pass", "inputs": {"frame": "eyes"}, "params": {}, "tint": {"r": 0.82, "g": 0.8, "b": 0.66, "opacity": 0.5, "mask_channel": 13}},
+    {"id": "parts", "type": "model.gltf", "inputs": {"frame": "teeth"}, "params": {}, "face_anchor": true},
+    {"id": "voice", "type": "voice.transform", "inputs": {"frame": "camera"}, "params": {}, "voice": {"pitch": 1.35, "formant": 1.22, "robot": 0}},
+    {"id": "look", "type": "grade.pass", "inputs": {"frame": "parts"}, "params": {}, "grade": {"exposure": 0, "contrast": 1.08, "saturation": 1.1, "temperature": -0.08, "hue": 0}}
+  ],
+  "triggers": []
+}

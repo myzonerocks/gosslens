@@ -1,0 +1,18 @@
+{
+  "glf": "1.0",
+  "id": "goss.character.toon-comic-graphite",
+  "version": "1.0.0",
+  "display_name": "Graphite Comic",
+  "engine_compat": ">=0.5",
+  "capabilities": ["face", "segmentation", "audio_level"],
+  "parameters": [],
+  "nodes": [
+    {"id": "sculpt", "type": "reshape.bank", "inputs": {"frame": "camera"}, "params": {}, "reshape": {"jaw_angle": 0.3, "brow_thickness": 0.4, "chin_width": 0.25, "face_overall": 0.215, "cheek_scale": 0.2}},
+    {"id": "skin", "type": "mesh.face", "inputs": {"frame": "sculpt"}, "params": {}},
+    {"id": "eyes", "type": "tint.pass", "inputs": {"frame": "skin"}, "params": {}, "tint": {"r": 0.42, "g": 0.44, "b": 0.46, "opacity": 0.75, "mask_channel": 12}},
+    {"id": "style", "type": "stylize.pass", "inputs": {"frame": "eyes"}, "params": {}, "stylize": {"mode": "crosshatch", "strength": 0.9}},
+    {"id": "voice", "type": "voice.transform", "inputs": {"frame": "camera"}, "params": {}, "voice": {"pitch": 0.94, "formant": 1.05, "robot": 0}},
+    {"id": "look", "type": "grade.pass", "inputs": {"frame": "style"}, "params": {}, "grade": {"exposure": 0, "contrast": 1.25, "saturation": 1.12, "temperature": 0, "hue": 0}}
+  ],
+  "triggers": []
+}

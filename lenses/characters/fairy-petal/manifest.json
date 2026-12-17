@@ -1,0 +1,20 @@
+{
+  "glf": "1.0",
+  "id": "goss.character.fairy-petal",
+  "version": "1.0.0",
+  "display_name": "Petal Fairy",
+  "engine_compat": ">=0.5",
+  "capabilities": ["face", "segmentation", "audio_level"],
+  "parameters": [],
+  "nodes": [
+    {"id": "sculpt", "type": "reshape.bank", "inputs": {"frame": "camera"}, "params": {}, "reshape": {"eye_size_l": 0.4, "eye_size_r": 0.4, "face_scale": -0.2, "chin_point": 0.3, "nose_scale": -0.3, "lip_size": 0.15, "face_overall": 0.17, "cheekbone_width": 0.1}},
+    {"id": "skin", "type": "mesh.face", "inputs": {"frame": "sculpt"}, "params": {}},
+    {"id": "hair", "type": "tint.pass", "inputs": {"frame": "skin"}, "params": {}, "tint": {"r": 0.86, "g": 0.72, "b": 0.82, "opacity": 0.8, "mask_channel": 2}},
+    {"id": "mouth", "type": "tint.pass", "inputs": {"frame": "hair"}, "params": {}, "tint": {"r": 0.5, "g": 0.2, "b": 0.25, "opacity": 0.65, "mask_channel": 9}},
+    {"id": "eyes", "type": "tint.pass", "inputs": {"frame": "mouth"}, "params": {}, "tint": {"r": 0.84, "g": 0.5, "b": 0.64, "opacity": 0.75, "mask_channel": 12}},
+    {"id": "parts", "type": "model.gltf", "inputs": {"frame": "eyes"}, "params": {}, "face_anchor": true},
+    {"id": "voice", "type": "voice.transform", "inputs": {"frame": "camera"}, "params": {}, "voice": {"pitch": 1.45, "formant": 1.3, "robot": 0}},
+    {"id": "look", "type": "grade.pass", "inputs": {"frame": "parts"}, "params": {}, "grade": {"exposure": 0.08, "contrast": 1, "saturation": 1.15, "temperature": 0, "hue": 0}}
+  ],
+  "triggers": []
+}

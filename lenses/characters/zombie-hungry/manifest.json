@@ -1,0 +1,18 @@
+{
+  "glf": "1.0",
+  "id": "goss.character.zombie-hungry",
+  "version": "1.0.0",
+  "display_name": "Hungry Zombie",
+  "engine_compat": ">=0.5",
+  "capabilities": ["face", "segmentation", "audio_level"],
+  "parameters": [],
+  "nodes": [
+    {"id": "sculpt", "type": "reshape.bank", "inputs": {"frame": "camera"}, "params": {}, "reshape": {"cheek_slim_l": 0.5, "cheek_slim_r": 0.5, "eye_lower": 0.3, "lip_size": -0.25, "jaw_height": -0.2, "chin_length": 0.15, "face_overall": 0.26, "cheekbone_width": 0.25}},
+    {"id": "skin", "type": "mesh.face", "inputs": {"frame": "sculpt"}, "params": {}},
+    {"id": "eyes", "type": "tint.pass", "inputs": {"frame": "skin"}, "params": {}, "tint": {"r": 0.7, "g": 0.3, "b": 0.26, "opacity": 0.75, "mask_channel": 12}},
+    {"id": "teeth", "type": "tint.pass", "inputs": {"frame": "eyes"}, "params": {}, "tint": {"r": 0.82, "g": 0.8, "b": 0.66, "opacity": 0.5, "mask_channel": 13}},
+    {"id": "voice", "type": "voice.transform", "inputs": {"frame": "camera"}, "params": {}, "voice": {"pitch": 0.85, "formant": 0.9, "robot": 0.2}},
+    {"id": "look", "type": "grade.pass", "inputs": {"frame": "teeth"}, "params": {}, "grade": {"exposure": -0.1, "contrast": 1.1, "saturation": 0.55, "temperature": -0.05, "hue": 0}}
+  ],
+  "triggers": []
+}

@@ -1,0 +1,18 @@
+{
+  "glf": "1.0",
+  "id": "goss.character.human-masculine-orion",
+  "version": "1.0.0",
+  "display_name": "Orion Masculine",
+  "engine_compat": ">=0.5",
+  "capabilities": ["face", "segmentation", "audio_level"],
+  "parameters": [],
+  "nodes": [
+    {"id": "sculpt", "type": "reshape.bank", "inputs": {"frame": "camera"}, "params": {}, "reshape": {"jaw_width": 0.3, "jaw_angle": 0.25, "brow_thickness": 0.3, "brow_height_l": -0.15, "brow_height_r": -0.15, "chin_width": 0.2, "lip_size": -0.1, "face_overall": 0.165, "cheek_scale": 0.12}},
+    {"id": "skin", "type": "mesh.face", "inputs": {"frame": "sculpt"}, "params": {}},
+    {"id": "hair", "type": "tint.pass", "inputs": {"frame": "skin"}, "params": {}, "tint": {"r": 0.12, "g": 0.1, "b": 0.08, "opacity": 0.8, "mask_channel": 2}},
+    {"id": "eyes", "type": "tint.pass", "inputs": {"frame": "hair"}, "params": {}, "tint": {"r": 0.24, "g": 0.18, "b": 0.14, "opacity": 0.75, "mask_channel": 12}},
+    {"id": "voice", "type": "voice.transform", "inputs": {"frame": "camera"}, "params": {}, "voice": {"pitch": 0.82, "formant": 0.88, "robot": 0}},
+    {"id": "look", "type": "grade.pass", "inputs": {"frame": "eyes"}, "params": {}, "grade": {"exposure": 0, "contrast": 1.04, "saturation": 1, "temperature": 0, "hue": 0}}
+  ],
+  "triggers": []
+}

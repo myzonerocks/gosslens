@@ -190,6 +190,34 @@ pub fn build(b: *std.Build) void {
                 .imports = &.{.{ .name = "png", .module = b.createModule(.{ .root_source_file = b.path("core/media/png.zig"), .target = target, .optimize = optimize }) }},
             }),
         });
+        // The character catalogue: one table, a package per character, each
+        // over node types the engine already carries.
+        const characters = b.addExecutable(.{
+            .name = "gosslens-character-catalogue",
+            .root_module = b.createModule(.{
+                .root_source_file = b.path("tools/character_catalogue.zig"),
+                .target = target,
+                .optimize = optimize,
+                .imports = &.{
+                    .{ .name = "png", .module = b.createModule(.{ .root_source_file = b.path("core/media/png.zig"), .target = target, .optimize = optimize }) },
+                    .{ .name = "face_topology", .module = b.createModule(.{ .root_source_file = b.path("core/tracking/face_mesh_topology.zig"), .target = target, .optimize = optimize }) },
+                    .{ .name = "face_geometry", .module = b.createModule(.{
+                        .root_source_file = b.path("core/tracking/face_geometry.zig"),
+                        .target = target,
+                        .optimize = optimize,
+                        .imports = &.{.{ .name = "math", .module = b.createModule(.{ .root_source_file = b.path("core/math/math.zig"), .target = target, .optimize = optimize }) }},
+                    }) },
+                },
+            }),
+        });
+        const characters_run = b.addRunArtifact(characters);
+        characters_run.setCwd(b.path("."));
+        b.step("character-catalogue", "Write every character package from the catalogue table").dependOn(&characters_run.step);
+        const characters_check = b.addRunArtifact(characters);
+        characters_check.setCwd(b.path("."));
+        characters_check.addArg("--check");
+        b.step("character-check", "Check every character package against the catalogue table").dependOn(&characters_check.step);
+
         const artwork_step = b.step("package-artwork", "Generate the reference packages' artwork from their seeds");
         for ([_][]const u8{ "paper-memories", "holiday-cinema" }) |package| {
             const run = b.addRunArtifact(artwork);
@@ -692,6 +720,18 @@ pub fn build(b: *std.Build) void {
         run.addArg("--package");
         run.addArg(b.fmt(".lens-packages/{s}", .{std.fs.path.basename(lens_dir)}));
         lens_package_reference_step.dependOn(&run.step);
+    }
+
+    // Every character package built the same way a reference lens is, from the
+    // same validator, so a character is a package a client can activate.
+    const character_package_step = b.step("character-package", "Package every character into .lens-packages/");
+    for (listLensesUnder(b, "lenses/characters")) |lens_dir| {
+        const run = b.addRunArtifact(lens_validator_exe);
+        run.setCwd(b.path("."));
+        run.addArg(lens_dir);
+        run.addArg("--package");
+        run.addArg(b.fmt(".lens-packages/{s}", .{std.fs.path.basename(lens_dir)}));
+        character_package_step.dependOn(&run.step);
     }
 
     // Every packaged lens zipped and each archive checked the way a client checks
@@ -5507,7 +5547,12 @@ fn listFiles(b: *std.Build, dir_path: []const u8, suffix: []const u8) ?[][]const
 // lens bundle. Missing the directory entirely (a fresh checkout before
 // any reference lens exists) is not an error - an empty list.
 fn listReferenceLenses(b: *std.Build) [][]const u8 {
-    const dir_path = "lenses/reference";
+    return listLensesUnder(b, "lenses/reference");
+}
+
+/// Every bundle directly under a directory, in name order, which is what both
+/// the reference lenses and the character catalogue are packaged from.
+fn listLensesUnder(b: *std.Build, dir_path: []const u8) [][]const u8 {
     var dir = openDirFromRoot(b, dir_path) orelse return &.{};
     defer dir.close(b.graph.io);
     var lenses: std.ArrayList([]const u8) = .empty;

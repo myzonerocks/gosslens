@@ -1,0 +1,19 @@
+{
+  "glf": "1.0",
+  "id": "goss.character.toon-puppet-rosyfelt",
+  "version": "1.0.0",
+  "display_name": "Rosyfelt Puppet",
+  "engine_compat": ">=0.5",
+  "capabilities": ["face", "segmentation", "audio_level"],
+  "parameters": [],
+  "nodes": [
+    {"id": "sculpt", "type": "reshape.bank", "inputs": {"frame": "camera"}, "params": {}, "reshape": {"eye_distance": 0.3, "eye_scale": 0.45, "mouth_position": -0.15, "cheek_fullness_l": 0.25, "cheek_fullness_r": 0.25, "face_overall": 0.19, "cheek_scale": 0.16}},
+    {"id": "skin", "type": "mesh.face", "inputs": {"frame": "sculpt"}, "params": {}},
+    {"id": "hair", "type": "tint.pass", "inputs": {"frame": "skin"}, "params": {}, "tint": {"r": 0.82, "g": 0.54, "b": 0.58, "opacity": 0.8, "mask_channel": 2}},
+    {"id": "eyes", "type": "tint.pass", "inputs": {"frame": "hair"}, "params": {}, "tint": {"r": 0.22, "g": 0.18, "b": 0.2, "opacity": 0.75, "mask_channel": 12}},
+    {"id": "style", "type": "stylize.pass", "inputs": {"frame": "eyes"}, "params": {}, "stylize": {"mode": "emboss", "strength": 0.5}},
+    {"id": "voice", "type": "voice.transform", "inputs": {"frame": "camera"}, "params": {}, "voice": {"pitch": 1.28, "formant": 1.4, "robot": 0}},
+    {"id": "look", "type": "grade.pass", "inputs": {"frame": "style"}, "params": {}, "grade": {"exposure": 0, "contrast": 1, "saturation": 1.15, "temperature": 0, "hue": 0}}
+  ],
+  "triggers": []
+}

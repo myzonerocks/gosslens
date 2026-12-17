@@ -1,0 +1,20 @@
+{
+  "glf": "1.0",
+  "id": "goss.character.troll-river",
+  "version": "1.0.0",
+  "display_name": "River Troll",
+  "engine_compat": ">=0.5",
+  "capabilities": ["face", "segmentation", "audio_level"],
+  "parameters": [],
+  "nodes": [
+    {"id": "sculpt", "type": "reshape.bank", "inputs": {"frame": "camera"}, "params": {}, "reshape": {"forehead_width": 0.4, "nose_scale": 0.45, "jaw_width": 0.4, "brow_thickness": 0.35, "mouth_corner": -0.2, "face_overall": 0.11, "cheekbone_width": 0}},
+    {"id": "skin", "type": "mesh.face", "inputs": {"frame": "sculpt"}, "params": {}},
+    {"id": "eyes", "type": "tint.pass", "inputs": {"frame": "skin"}, "params": {}, "tint": {"r": 0.5, "g": 0.68, "b": 0.7, "opacity": 0.75, "mask_channel": 12}},
+    {"id": "teeth", "type": "tint.pass", "inputs": {"frame": "eyes"}, "params": {}, "tint": {"r": 0.82, "g": 0.8, "b": 0.66, "opacity": 0.5, "mask_channel": 13}},
+    {"id": "parts", "type": "model.gltf", "inputs": {"frame": "teeth"}, "params": {}, "face_anchor": true},
+    {"id": "build", "type": "reshape.body", "inputs": {"frame": "parts"}, "params": {}, "body": {"shoulder_width": 0.3, "height": 0.2}},
+    {"id": "voice", "type": "voice.transform", "inputs": {"frame": "camera"}, "params": {}, "voice": {"pitch": 0.7, "formant": 0.8, "robot": 0}},
+    {"id": "look", "type": "grade.pass", "inputs": {"frame": "build"}, "params": {}, "grade": {"exposure": 0, "contrast": 1.1, "saturation": 0.95, "temperature": -0.06, "hue": 0}}
+  ],
+  "triggers": []
+}

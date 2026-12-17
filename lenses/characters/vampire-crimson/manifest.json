@@ -1,0 +1,20 @@
+{
+  "glf": "1.0",
+  "id": "goss.character.vampire-crimson",
+  "version": "1.0.0",
+  "display_name": "Crimson Vampire",
+  "engine_compat": ">=0.5",
+  "capabilities": ["face", "segmentation", "audio_level"],
+  "parameters": [],
+  "nodes": [
+    {"id": "sculpt", "type": "reshape.bank", "inputs": {"frame": "camera"}, "params": {}, "reshape": {"cheek_slim_l": 0.4, "cheek_slim_r": 0.4, "face_length": 0.2, "brow_tilt": 0.3, "chin_point": 0.3, "lip_size": -0.1, "face_overall": 0.17, "cheekbone_width": 0.1}},
+    {"id": "skin", "type": "mesh.face", "inputs": {"frame": "sculpt"}, "params": {}},
+    {"id": "hair", "type": "tint.pass", "inputs": {"frame": "skin"}, "params": {}, "tint": {"r": 0.12, "g": 0.1, "b": 0.12, "opacity": 0.8, "mask_channel": 2}},
+    {"id": "mouth", "type": "tint.pass", "inputs": {"frame": "hair"}, "params": {}, "tint": {"r": 0.5, "g": 0.2, "b": 0.25, "opacity": 0.65, "mask_channel": 9}},
+    {"id": "eyes", "type": "tint.pass", "inputs": {"frame": "mouth"}, "params": {}, "tint": {"r": 0.76, "g": 0.1, "b": 0.14, "opacity": 0.75, "mask_channel": 12}},
+    {"id": "teeth", "type": "tint.pass", "inputs": {"frame": "eyes"}, "params": {}, "tint": {"r": 0.82, "g": 0.8, "b": 0.66, "opacity": 0.5, "mask_channel": 13}},
+    {"id": "voice", "type": "voice.transform", "inputs": {"frame": "camera"}, "params": {}, "voice": {"pitch": 0.92, "formant": 0.95, "robot": 0}},
+    {"id": "look", "type": "grade.pass", "inputs": {"frame": "teeth"}, "params": {}, "grade": {"exposure": -0.05, "contrast": 1.15, "saturation": 0.8, "temperature": -0.12, "hue": 0}}
+  ],
+  "triggers": []
+}
