@@ -11,6 +11,10 @@ pub const Error = error{ OutOfMemory, Malformed };
 /// transition, it is a program.
 pub const max_parameters: usize = 16;
 
+/// How many textures of its own a shader may name beyond the two frames. The
+/// engine binds one slot for an import, so a file wanting more is refused.
+pub const max_textures: usize = 1;
+
 pub const Kind = enum(u8) { float, int, bool_, vec2, vec3, vec4 };
 
 /// One uniform the shader declares, with the default its author wrote beside
@@ -38,6 +42,10 @@ pub const Read = struct {
     author: []const u8 = "",
     license: []const u8 = "",
     parameters: []const Parameter = &.{},
+    /// The textures the shader samples beyond the two frames, by the name it
+    /// calls each one. This engine binds one, so a file naming more is
+    /// refused rather than drawn with a texture it did not ask for.
+    textures: []const []const u8 = &.{},
     /// Empty when the shader is importable; otherwise the first reason it is
     /// not, so a pipeline can classify rather than guess.
     refusals: []const Refusal = &.{},
@@ -102,6 +110,8 @@ const permitted_calls = [_][]const u8{
     "mod",          "pow",        "sqrt",    "sin",   "cos",        "tan",
     "atan",         "length",     "distance", "dot",  "normalize",  "vec2",
     "vec3",         "vec4",       "float",   "int",   "bool",
+    // How an upstream file samples the texture it named for itself.
+    "texture2D",
 };
 
 /// Every for loop in the file counts to a literal bound, so the compilers
@@ -190,11 +200,22 @@ pub fn read(arena: std.mem.Allocator, name: []const u8, source: []const u8) Erro
     if (std.mem.indexOf(u8, source, "transition(") == null) {
         try refusals.append(arena, .no_transition_function);
     }
-    // A shader that samples anything but the two frames needs a texture this
-    // engine does not bind for it.
-    if (std.mem.indexOf(u8, source, "sampler2D") != null) {
+    // A shader may name one texture of its own beyond the two frames, which a
+    // host binds; a file naming more asks for slots this engine does not have.
+    var textures: std.ArrayList([]const u8) = .empty;
+    var sampler_at: usize = 0;
+    while (std.mem.indexOfPos(u8, source, sampler_at, "sampler2D")) |found| {
+        sampler_at = found + "sampler2D".len;
+        var rest = std.mem.trimStart(u8, source[sampler_at..], " \t");
+        var end: usize = 0;
+        while (end < rest.len and (std.ascii.isAlphanumeric(rest[end]) or rest[end] == '_')) end += 1;
+        if (end == 0) continue;
+        try textures.append(arena, try arena.dupe(u8, rest[0..end]));
+    }
+    if (textures.items.len > max_textures) {
         try refusals.append(arena, .unsupported_sampler);
     }
+    out.textures = try textures.toOwnedSlice(arena);
     // A loop counted to a literal bound compiles everywhere this engine ships.
     // A loop with no such bound, and any while loop, does not.
     if (std.mem.indexOf(u8, source, "while (") != null or std.mem.indexOf(u8, source, "while(") != null or
@@ -268,6 +289,12 @@ pub fn toPassSource(arena: std.mem.Allocator, held: Read, source: []const u8) Er
         \\#define getToColor(coord) texture2D(s_texBackground, clamp(coord, 0.0, 1.0))
         \\
     ) catch return error.OutOfMemory;
+
+    // A texture the file names of its own becomes the slot this engine binds
+    // for an import, under the author's own name.
+    for (held.textures) |named| {
+        w.print("SAMPLER2D(s_texImported, 2);\n#define {s} s_texImported\n", .{named}) catch return error.OutOfMemory;
+    }
 
     // Each declared parameter becomes a uniform of its own, so an author's
     // knob stays a knob rather than being baked at import.
@@ -363,14 +390,26 @@ test "a shader outside the subset says which part of it is" {
     var arena = std.heap.ArenaAllocator.init(t.allocator);
     defer arena.deinit();
 
+    // One texture of its own is bound for it; two is more than this engine
+    // has slots for, and is refused by name.
     const sampled = try read(arena.allocator(), "Textured",
         \\// License: MIT
         \\uniform sampler2D noise;
         \\vec4 transition(vec2 uv) { return texture2D(noise, uv); }
     );
-    try t.expect(!sampled.importable());
+    try t.expect(sampled.importable());
+    try t.expectEqual(@as(usize, 1), sampled.textures.len);
+    try t.expectEqualStrings("noise", sampled.textures[0]);
+
+    const over = try read(arena.allocator(), "TooManyTextures",
+        \\// License: MIT
+        \\uniform sampler2D noise;
+        \\uniform sampler2D grain;
+        \\vec4 transition(vec2 uv) { return texture2D(noise, uv) + texture2D(grain, uv); }
+    );
+    try t.expect(!over.importable());
     var found_sampler = false;
-    for (sampled.refusals) |refusal| {
+    for (over.refusals) |refusal| {
         if (refusal == .unsupported_sampler) found_sampler = true;
     }
     try t.expect(found_sampler);

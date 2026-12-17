@@ -1,4 +1,4 @@
-abi 0.710
+abi 0.711
 type abi.FrameDesc size=32 align=8
   field width offset=0 size=4
   field height offset=4 size=4
@@ -981,6 +981,7 @@ fn goss_status goss_session_set_join(goss_session *session, const uint8_t *from_
 fn void goss_session_clear_join(goss_session *session)
 fn goss_status goss_session_set_join_layers(goss_session *session, const float *from_rect, const float *to_rect, float from_exposure, float from_white_balance, float to_exposure, float to_white_balance)
 fn goss_status goss_session_set_join_import(goss_session *session, uint32_t import_id, const float *knob)
+fn goss_status goss_session_set_join_texture(goss_session *session, const uint8_t *name, size_t name_len)
 fn goss_status goss_engine_autocut_render_frame(goss_engine *engine, uint32_t autocut, int64_t time_value, int64_t time_rate, uint32_t width, uint32_t height, const uint8_t *from_rgba, const uint8_t *to_rgba, uint8_t *out_rgba)
 fn goss_status goss_engine_autocut_live_sources(goss_engine *engine, uint32_t autocut, int64_t from_value, int64_t to_value, int64_t time_rate, uint32_t *out_items, uint32_t capacity, uint32_t *out_count)
 fn goss_status goss_engine_autocut_export_walk(goss_engine *engine, uint32_t autocut, int64_t rate_numerator, int64_t rate_denominator, int64_t sample_rate, goss_export_walk *out_walk)

@@ -1316,6 +1316,115 @@ fn proveSchedulerDrivesDecoders(gpa: std.mem.Allocator, engine: *abi.Engine) !bo
     return true;
 }
 
+/// An imported transition reads the texture it named for itself: the host
+/// binds a map, and the shader's wipe follows that map rather than the frame.
+/// A texture nobody binds is the one thing such a shader cannot draw without.
+fn proveImportedTransitionTexture(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    var luma: u32 = 0;
+    const total = abi.goss_edit_imported_transition_count();
+    var at: u32 = 1;
+    while (at <= total) : (at += 1) {
+        var name: [64]u8 = undefined;
+        var name_len: usize = 0;
+        if (abi.goss_edit_imported_transition_name(at, &name, name.len, &name_len) != .ok) continue;
+        if (std.mem.eql(u8, name[0..name_len], "luma_wipe")) luma = at;
+    }
+    if (luma == 0) {
+        std.debug.print("conformance: FAIL this build imported no transition that reads its own texture\n", .{});
+        return false;
+    }
+
+    const side: u32 = 64;
+    const pixels = @as(usize, side) * side * 4;
+    const from = try gpa.alloc(u8, pixels);
+    defer gpa.free(from);
+    const to = try gpa.alloc(u8, pixels);
+    defer gpa.free(to);
+    const map = try gpa.alloc(u8, pixels);
+    defer gpa.free(map);
+    for (0..side) |y| {
+        for (0..side) |x| {
+            const at_pixel = (y * side + x) * 4;
+            @memcpy(from[at_pixel..][0..4], &[_]u8{ 230, 30, 30, 255 });
+            @memcpy(to[at_pixel..][0..4], &[_]u8{ 30, 30, 230, 255 });
+            // A map that rises down the frame rather than across it, so a
+            // shader reading it wipes in a direction the frames do not.
+            const gate: u8 = @intCast((y * 255) / side);
+            @memcpy(map[at_pixel..][0..4], &[_]u8{ gate, gate, gate, 255 });
+        }
+    }
+    const desc: abi.FrameDesc = .{ .width = side, .height = side, .pixel_format = 4, .color_standard = 0, .color_range = 1, .flags = 0, .timestamp_us = 33_333 };
+
+    var crossfade: u32 = 0;
+    if (abi.goss_edit_transition_by_name("crossfade", 9, &crossfade) != .ok) return false;
+
+    const shot_bytes = @as(usize, 400) * 300 * 4;
+    const held = try gpa.alloc(u8, shot_bytes * 2);
+    defer gpa.free(held);
+
+    for (0..2) |pass| {
+        const session = try abi.createSession(engine, .{ .frame_budget_us = 0, .reserved = 0 });
+        defer abi.destroySession(session);
+        defer settle(engine);
+        if (abi.goss_session_define_source(session, "from", 4) != .ok or
+            abi.goss_session_define_source(session, "to", 2) != .ok or
+            abi.goss_session_define_source(session, "map", 3) != .ok or
+            abi.goss_session_submit_source_frame_rgba_copy(session, "from", 4, &desc, from.ptr, side * 4) != .ok or
+            abi.goss_session_submit_source_frame_rgba_copy(session, "to", 2, &desc, to.ptr, side * 4) != .ok or
+            abi.goss_session_submit_source_frame_rgba_copy(session, "map", 3, &desc, map.ptr, side * 4) != .ok or
+            abi.goss_session_set_join(session, "from", 4, "to", 2, crossfade, 0.5) != .ok)
+        {
+            std.debug.print("conformance: FAIL the texture-reading import's setup\n", .{});
+            return false;
+        }
+        const knob = [4]f32{ 0, 0, 0, 0 };
+        if (abi.goss_session_set_join_import(session, luma, &knob) != .ok) return false;
+        // The second pass binds the map; the first leaves it unbound.
+        if (pass == 1) {
+            if (abi.goss_session_set_join_texture(session, "map", 3) != .ok) {
+                std.debug.print("conformance: FAIL the map would not bind\n", .{});
+                return false;
+            }
+        }
+
+        for (0..3) |i| {
+            var step = desc;
+            step.timestamp_us = @intCast((i + 1) * 33_333);
+            if (abi.goss_session_submit_frame_rgba_copy(session, &step, from.ptr, side * 4) != .ok) return error.SubmitFailed;
+            _ = abi.goss_engine_render_frame(engine, session);
+            c.glfwPollEvents();
+        }
+        var shot_width: u32 = 0;
+        var shot_height: u32 = 0;
+        const into = held[pass * shot_bytes ..][0..shot_bytes];
+        if (abi.goss_engine_capture_frame(engine, session, into.ptr, into.len, &shot_width, &shot_height) != .ok) {
+            std.debug.print("conformance: FAIL the texture-reading import drew nothing\n", .{});
+            return false;
+        }
+    }
+
+    // With the map bound the frame is wiped down it; without, the shader reads
+    // the slot the engine left standing and draws something else. The two must
+    // differ, or the binding did nothing.
+    const apart = meanChannelError(held[0..shot_bytes], held[shot_bytes..][0..shot_bytes]);
+    if (apart < 4.0) {
+        std.debug.print("conformance: FAIL binding the map changed the frame by {d:.2}, which is nothing\n", .{apart});
+        return false;
+    }
+
+    // And a source nobody defined is refused rather than bound.
+    const session = try abi.createSession(engine, .{ .frame_budget_us = 0, .reserved = 0 });
+    defer abi.destroySession(session);
+    defer settle(engine);
+    if (abi.goss_session_set_join_texture(session, "nothing", 7) != .not_found) {
+        std.debug.print("conformance: FAIL a source nobody defined was bound as a texture\n", .{});
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF an imported transition reads the texture it named for itself: binding a map moved the drawn frame by {d:.2} mean channel error, and a source nobody defined is refused rather than bound\n", .{apart});
+    return true;
+}
+
 /// Every transition this build imported is itself: it holds the shot it comes
 /// from at the start, lands on the shot it goes to at the end, and draws
 /// something no other import draws in between. A library of imports that all
@@ -1327,9 +1436,18 @@ fn proveEveryImportedTransitionIsItself(gpa: std.mem.Allocator, engine: *abi.Eng
     defer gpa.free(from);
     const to = try gpa.alloc(u8, pixels);
     defer gpa.free(to);
-    for (0..@as(usize, side) * side) |p| {
-        @memcpy(from[p * 4 ..][0..4], &[_]u8{ 230, 30, 30, 255 });
-        @memcpy(to[p * 4 ..][0..4], &[_]u8{ 30, 30, 230, 255 });
+    const map = try gpa.alloc(u8, pixels);
+    defer gpa.free(map);
+    for (0..side) |y| {
+        for (0..side) |x| {
+            const pixel = (y * side + x) * 4;
+            @memcpy(from[pixel..][0..4], &[_]u8{ 230, 30, 30, 255 });
+            @memcpy(to[pixel..][0..4], &[_]u8{ 30, 30, 230, 255 });
+            // A map for whichever import names a texture of its own; one that
+            // names none never reads it.
+            const gate: u8 = @intCast((x * 255) / side);
+            @memcpy(map[pixel..][0..4], &[_]u8{ gate, gate, gate, 255 });
+        }
     }
     const desc: abi.FrameDesc = .{ .width = side, .height = side, .pixel_format = 4, .color_standard = 0, .color_range = 1, .flags = 0, .timestamp_us = 33_333 };
 
@@ -1366,7 +1484,9 @@ fn proveEveryImportedTransitionIsItself(gpa: std.mem.Allocator, engine: *abi.Eng
         if (abi.goss_session_define_source(session, "from", 4) != .ok or
             abi.goss_session_define_source(session, "to", 2) != .ok or
             abi.goss_session_submit_source_frame_rgba_copy(session, "from", 4, &desc, from.ptr, side * 4) != .ok or
+            abi.goss_session_define_source(session, "map", 3) != .ok or
             abi.goss_session_submit_source_frame_rgba_copy(session, "to", 2, &desc, to.ptr, side * 4) != .ok or
+            abi.goss_session_submit_source_frame_rgba_copy(session, "map", 3, &desc, map.ptr, side * 4) != .ok or
             abi.goss_session_set_join(session, "from", 4, "to", 2, crossfade, step.progress) != .ok)
         {
             std.debug.print("conformance: FAIL imported transition walk setup\n", .{});
@@ -1374,6 +1494,9 @@ fn proveEveryImportedTransitionIsItself(gpa: std.mem.Allocator, engine: *abi.Eng
         }
         const knob = [4]f32{ 0, 0, 0, 0 };
         if (abi.goss_session_set_join_import(session, step.import_id, &knob) != .ok) return false;
+        // Every import is drawn as it is meant to be: one that named a texture
+        // of its own gets it, and one that named none ignores it.
+        if (abi.goss_session_set_join_texture(session, "map", 3) != .ok) return false;
 
         for (0..3) |i| {
             var d = desc;
@@ -29373,6 +29496,7 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try provePreviewMatchesExport(gpa, engine)) conformance_failures += 1;
             if (!try proveImportedTransitionDraws(gpa, engine)) conformance_failures += 1;
             if (!try proveEveryImportedTransitionIsItself(gpa, engine)) conformance_failures += 1;
+            if (!try proveImportedTransitionTexture(gpa, engine)) conformance_failures += 1;
             if (!try proveSchedulerDrivesDecoders(gpa, engine)) conformance_failures += 1;
             if (!try proveChromaAndOrientation(gpa)) conformance_failures += 1;
             if (!try proveImportedMaterialDraws(gpa, engine)) conformance_failures += 1;
@@ -29736,6 +29860,7 @@ pub fn main(init_args: std.process.Init) !u8 {
     if (!try provePreviewMatchesExport(gpa, engine)) conformance_failures += 1;
     if (!try proveImportedTransitionDraws(gpa, engine)) conformance_failures += 1;
     if (!try proveEveryImportedTransitionIsItself(gpa, engine)) conformance_failures += 1;
+    if (!try proveImportedTransitionTexture(gpa, engine)) conformance_failures += 1;
     if (!try proveSchedulerDrivesDecoders(gpa, engine)) conformance_failures += 1;
     if (!try proveChromaAndOrientation(gpa)) conformance_failures += 1;
     if (!try proveImportedMaterialDraws(gpa, engine)) conformance_failures += 1;

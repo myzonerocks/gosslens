@@ -29,6 +29,10 @@ A release moves that section under its tag with the date, and the release notes 
 - A packed package is read by an independent consumer's own tools, the standard library's zip
   reader and JSON parser, so interoperability is measured rather than asserted.
 
+- An imported transition may name one texture of its own and read it: the host binds a defined
+  source as that texture, the shader wipes along it, and a file naming more textures than the
+  engine has slots for is refused by name rather than drawn with one it did not ask for.
+
 - A reel's audio mixes through buses rather than one bus: a bus carries its own level and
   processing and may feed another, an item feeds a bus and may send to a second at a level, and the
   music takes a route of its own. A routing that loops still renders, landing on the mix rather

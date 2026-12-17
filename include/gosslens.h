@@ -33,7 +33,7 @@ extern "C" {
 #endif
 
 #define GOSS_ABI_MAJOR 0u
-#define GOSS_ABI_MINOR 710u
+#define GOSS_ABI_MINOR 711u
 /* Advances with every approved incompatible change, which the pre-1.0 migration
  * permits. The major alone cannot separate two incompatible surfaces in one
  * pre-1.0 line, so a caller built against another revision is refused. */
@@ -1998,6 +1998,11 @@ goss_status goss_session_set_join_layers(goss_session *session, const float *fro
  * the knob its author declared. The id is one-based in import order; zero goes
  * back to the registry's own drawing, and knob may be NULL to leave it. */
 goss_status goss_session_set_join_import(goss_session *session, uint32_t import_id, const float *knob);
+
+/* Render-thread. Binds a defined source as the texture an imported transition
+ * named for itself, the one texture beyond the two frames such a shader may
+ * read. A zero length name unbinds it. */
+goss_status goss_session_set_join_texture(goss_session *session, const uint8_t *name, size_t name_len);
 
 /* Render-thread. Ends the join, so the composite goes back to its layout. */
 void goss_session_clear_join(goss_session *session);

@@ -57,6 +57,15 @@ public final class GossSession: @unchecked Sendable {
         }
     }
 
+    /// Binds a defined source as the texture an imported transition named for
+    /// itself. An empty name unbinds it.
+    public func setJoinTexture(_ name: String) throws {
+        var bytes = Array(name.utf8)
+        try bytes.withUnsafeMutableBufferPointer { b in
+            try checked(goss_session_set_join_texture(self.handle, bytes.isEmpty ? nil : b.baseAddress, b.count))
+        }
+    }
+
     /// Ends the join, so the composite goes back to its layout.
     public func clearJoin() {
         goss_session_clear_join(handle)

@@ -6686,6 +6686,7 @@ fn addShaderBlobs(b: *std.Build, shaderc_exe: *std.Build.Step.Compile, target: s
         .{ .stem = "paper_tear", .path = "lenses/transitions/paper_tear.glsl" },
         .{ .stem = "film_burn", .path = "lenses/transitions/film_burn.glsl" },
         .{ .stem = "digital_glitch", .path = "lenses/transitions/digital_glitch.glsl" },
+        .{ .stem = "luma_wipe", .path = "lenses/transitions/luma_wipe.glsl" },
         .{ .stem = "swirl", .path = "spec/transition/1.0/library/swirl.glsl" },
     };
     var look_passes: [look_imports.len]std.Build.LazyPath = undefined;

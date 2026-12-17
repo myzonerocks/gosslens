@@ -2162,6 +2162,12 @@ export fn Java_com_gosslens_Gosslens_nativeSessionSetJoin(env: *JniEnv, cls: job
     ));
 }
 
+export fn Java_com_gosslens_Gosslens_nativeSessionSetJoinTexture(env: *JniEnv, cls: jobject, session: i64, name: jobject, name_len: i32) i32 {
+    _ = cls;
+    const s = sessionFromHandle(session) orelse return @backingInt(abi.Status.invalid_argument);
+    return @backingInt(abi.goss_session_set_join_texture(s, getDirectBufferAddress(env, name), @intCast(@max(name_len, 0))));
+}
+
 export fn Java_com_gosslens_Gosslens_nativeSessionSetJoinImport(env: *JniEnv, cls: jobject, session: i64, imported: i32, knob: jobject) i32 {
     _ = cls;
     const s = sessionFromHandle(session) orelse return @backingInt(abi.Status.invalid_argument);

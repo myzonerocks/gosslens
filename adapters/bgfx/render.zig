@@ -332,6 +332,9 @@ pub const Renderer = struct {
     tex_lut: c.bgfx_uniform_handle_t,
     tex_sprite: c.bgfx_uniform_handle_t,
     tex_background: c.bgfx_uniform_handle_t,
+    /// The slot an imported transition's own texture binds to, which is the
+    /// one texture beyond the two frames such a shader may name.
+    tex_imported: c.bgfx_uniform_handle_t,
     tex_mask: c.bgfx_uniform_handle_t,
     tex_generated: c.bgfx_uniform_handle_t,
     tex_mean: c.bgfx_uniform_handle_t,
@@ -810,6 +813,7 @@ pub const Renderer = struct {
             .tex_lut = c.bgfx_create_uniform("s_texLut", c.BGFX_UNIFORM_TYPE_SAMPLER, 1),
             .tex_sprite = c.bgfx_create_uniform("s_texSprite", c.BGFX_UNIFORM_TYPE_SAMPLER, 1),
             .tex_background = c.bgfx_create_uniform("s_texBackground", c.BGFX_UNIFORM_TYPE_SAMPLER, 1),
+            .tex_imported = c.bgfx_create_uniform("s_texImported", c.BGFX_UNIFORM_TYPE_SAMPLER, 1),
             .tex_mask = c.bgfx_create_uniform("s_texMask", c.BGFX_UNIFORM_TYPE_SAMPLER, 1),
             .tex_generated = c.bgfx_create_uniform("s_generated", c.BGFX_UNIFORM_TYPE_SAMPLER, 1),
             .tex_mean = c.bgfx_create_uniform("s_texMean", c.BGFX_UNIFORM_TYPE_SAMPLER, 1),
@@ -960,7 +964,7 @@ pub const Renderer = struct {
 
     /// The transitions compiled from upstream-contract files by the build's
     /// own importer. Each tag names the file it came from.
-    pub const ImportedTransition = enum(u8) { fade, paper_tear, film_burn, digital_glitch, swirl };
+    pub const ImportedTransition = enum(u8) { fade, paper_tear, film_burn, digital_glitch, luma_wipe, swirl };
 
     pub fn loadImportedTransitionProgram(which: ImportedTransition) !c.bgfx_program_handle_t {
         switch (which) {
@@ -1678,6 +1682,7 @@ pub const Renderer = struct {
         c.bgfx_destroy_texture(r.default_mask_texture);
         c.bgfx_destroy_texture(r.zero_mask_texture);
         c.bgfx_destroy_texture(r.default_sprite_texture);
+        c.bgfx_destroy_uniform(r.tex_imported);
         c.bgfx_destroy_uniform(r.tex_color);
         c.bgfx_destroy_uniform(r.tex_y);
         c.bgfx_destroy_uniform(r.tex_uv);
@@ -2655,10 +2660,13 @@ pub const Renderer = struct {
     /// Draws one frame of an imported transition: the same frame reads and
     /// progress the join pass carries, plus the knobs the shader's own author
     /// declared, bound by name.
-    pub fn submitImportedTransitionPass(r: *Renderer, view_id: c.bgfx_view_id_t, which: ImportedTransition, from_texture: c.bgfx_texture_handle_t, to_texture: c.bgfx_texture_handle_t, recipe: [4]f32, ratio: f32, knob: [4]f32) void {
+    pub fn submitImportedTransitionPass(r: *Renderer, view_id: c.bgfx_view_id_t, which: ImportedTransition, from_texture: c.bgfx_texture_handle_t, to_texture: c.bgfx_texture_handle_t, recipe: [4]f32, ratio: f32, knob: [4]f32, auxiliary: ?c.bgfx_texture_handle_t) void {
         if (!r.setupFullScreenQuad(view_id, 0, false)) return;
         c.bgfx_set_texture(0, r.tex_color, from_texture, std.math.maxInt(u32));
         c.bgfx_set_texture(1, r.tex_background, to_texture, std.math.maxInt(u32));
+        // The texture an imported shader named for itself, where the host
+        // bound one. A shader that names none never reads this slot.
+        c.bgfx_set_texture(2, r.tex_imported, auxiliary orelse from_texture, std.math.maxInt(u32));
         // The upstream dialect reads the frame's aspect ratio where the
         // engine's own pass carries a recipe angle, so the slot is rebound.
         var params = recipe;

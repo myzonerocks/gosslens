@@ -129,7 +129,7 @@
       "url": "https://github.com/gl-transitions/gl-transitions",
       "class": "interchange",
       "status": "qualified",
-      "scope": "The progress and sampling contract, adopted by the transition registry's recipes; a reader for upstream shader files (author, licence, uniforms with defaults, and whether the body stays in the compiled subset, which carries a file's own helper functions and loops counted to a literal bound); an importer that turns a classified file into a pass compiled for every backend; a library qualified file by file with its refusals named; and a session that draws a join through an imported pass with the author's own knob and the frame's aspect ratio bound.",
+      "scope": "The progress and sampling contract, adopted by the transition registry's recipes; a reader for upstream shader files (author, licence, uniforms with defaults, and whether the body stays in the compiled subset, which carries a file's own helper functions and loops counted to a literal bound); an importer that turns a classified file into a pass compiled for every backend; a library qualified file by file with its refusals named; a session that draws a join through an imported pass with the author's own knob and the frame's aspect ratio bound; and one texture of the author's own, bound by the host from a defined source.",
       "tests": [
         "gl_transition.test.a shader's author, licence and parameters are read before anything else",
         "gl_transition.test.a shader with no licence is not importable however well it reads",
@@ -141,7 +141,7 @@
         "conformance.proof.every one of this build's imported transitions holds its endpoints"
       ],
       "deviations": [
-        "A shader with a sampler this engine binds no texture for, a loop with no literal bound, or a call to a function nothing defines is refused by name rather than translated.",
+        "A shader naming more textures than this engine binds, a loop with no literal bound, or a call to a function nothing defines is refused by name rather than translated.",
         "A file with no licence line is never importable, whatever else it says."
       ],
       "licensing": "Upstream files carry per-file licences; nothing is imported without one, and the reader is what enforces that."

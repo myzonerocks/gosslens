@@ -2336,6 +2336,22 @@ export class GossAutoCut {
     return status === 0;
   }
 
+  /// Binds a defined source as the texture an imported transition named for
+  /// itself. An empty name unbinds it.
+  setJoinTexture(session: number, name: string): boolean {
+    const bytes = new TextEncoder().encode(name);
+    const ptr = bytes.length > 0 ? this.alloc(bytes.length) : 0;
+    if (bytes.length > 0) this.mod.HEAPU8.set(bytes, ptr);
+    const status = this.mod.ccall(
+      "goss_session_set_join_texture",
+      "number",
+      ["number", "number", "number"],
+      [session, ptr, bytes.length],
+    );
+    if (bytes.length > 0) this.free(ptr, bytes.length);
+    return status === 0;
+  }
+
   /// Ends the join, so the composite goes back to its layout.
   clearJoin(session: number): void {
     this.mod.ccall("goss_session_clear_join", null, ["number"], [session]);

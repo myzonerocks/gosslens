@@ -1627,6 +1627,12 @@ object Gosslens {
         progress: Float,
     ): Int
 
+    internal external fun nativeSessionSetJoinTexture(
+        session: Long,
+        name: ByteBuffer?,
+        nameLen: Int,
+    ): Int
+
     internal external fun nativeSessionSetJoinImport(
         session: Long,
         imported: Int,
@@ -8110,6 +8116,16 @@ class GossSession private constructor(
             held
         }
         return Gosslens.nativeSessionSetJoinImport(handle, importId, buffer) == 0
+    }
+
+    /** Binds a defined source as the texture an imported transition named for
+     * itself. An empty name unbinds it. */
+    fun setJoinTexture(name: String): Boolean {
+        val bytes = name.toByteArray(Charsets.UTF_8)
+        if (bytes.isEmpty()) return Gosslens.nativeSessionSetJoinTexture(handle, null, 0) == 0
+        val buffer = ByteBuffer.allocateDirect(bytes.size).order(ByteOrder.nativeOrder())
+        buffer.put(bytes).rewind()
+        return Gosslens.nativeSessionSetJoinTexture(handle, buffer, bytes.size) == 0
     }
 
     /** Ends the join, so the composite goes back to its layout. */

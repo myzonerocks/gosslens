@@ -875,6 +875,7 @@ pub const abi_functions = [_][]const u8{
     "void goss_session_clear_join(goss_session *session)",
     "goss_status goss_session_set_join_layers(goss_session *session, const float *from_rect, const float *to_rect, float from_exposure, float from_white_balance, float to_exposure, float to_white_balance)",
     "goss_status goss_session_set_join_import(goss_session *session, uint32_t import_id, const float *knob)",
+    "goss_status goss_session_set_join_texture(goss_session *session, const uint8_t *name, size_t name_len)",
     "goss_status goss_engine_autocut_render_frame(goss_engine *engine, uint32_t autocut, int64_t time_value, int64_t time_rate, uint32_t width, uint32_t height, const uint8_t *from_rgba, const uint8_t *to_rgba, uint8_t *out_rgba)",
     "goss_status goss_engine_autocut_live_sources(goss_engine *engine, uint32_t autocut, int64_t from_value, int64_t to_value, int64_t time_rate, uint32_t *out_items, uint32_t capacity, uint32_t *out_count)",
     "goss_status goss_engine_autocut_export_walk(goss_engine *engine, uint32_t autocut, int64_t rate_numerator, int64_t rate_denominator, int64_t sample_rate, goss_export_walk *out_walk)",
@@ -2678,6 +2679,9 @@ pub const Session = struct {
     /// registry recipe, and the knob its author declared.
     join_import: u32 = 0,
     join_knob: [4]f32 = .{ 0, 0, 0, 0 },
+    /// The source an imported transition reads as its own texture, by index
+    /// into the session's defined sources, or none.
+    join_import_texture: ?u32 = null,
     /// Each side's own rectangle of its source and its own stops, so the
     /// renderer draws the frame the reference draws.
     join_from_rect: [4]f32 = .{ 0, 0, 1, 1 },
@@ -4660,6 +4664,7 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                 recipe,
                 if (height > 0) @as(f32, @floatFromInt(width)) / @as(f32, @floatFromInt(height)) else 1,
                 s.join_knob,
+                if (s.join_import_texture) |held| s.source_tex[held].handle else null,
             );
         } else {
             r.submitJoinPass(
@@ -20128,8 +20133,23 @@ pub export fn goss_session_set_join_layers(session: ?*Session, from_rect: ?[*]co
 
 /// The transitions imported from upstream-contract files at build time, named
 /// in the order their ids follow.
-pub const imported_transition_names = [_][]const u8{ "fade", "paper_tear", "film_burn", "digital_glitch", "swirl" };
+pub const imported_transition_names = [_][]const u8{ "fade", "paper_tear", "film_burn", "digital_glitch", "luma_wipe", "swirl" };
 const imported_transition_count: u32 = imported_transition_names.len;
+
+/// Render-thread. Binds a defined source as the texture an imported
+/// transition named for itself, which is the one texture beyond the two frames
+/// such a shader may read. An empty name unbinds it.
+pub export fn goss_session_set_join_texture(session: ?*Session, name: ?[*]const u8, name_len: usize) Status {
+    const s = session orelse return .invalid_argument;
+    if (name_len == 0) {
+        s.join_import_texture = null;
+        return .ok;
+    }
+    const src = name orelse return .invalid_argument;
+    const index = findSource(s, src[0..name_len]) orelse return .not_found;
+    s.join_import_texture = index;
+    return .ok;
+}
 
 /// Render-thread. Draws the join through one of the imported transitions
 /// rather than a registry recipe, with the knob its author declared. The id is

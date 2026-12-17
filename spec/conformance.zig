@@ -38,7 +38,8 @@ const transition_library = [_]struct { name: []const u8, source: []const u8, imp
     .{ .name = "pixelize", .source = @embedFile("transition/1.0/library/pixelize.glsl"), .importable = true, .refusal = null },
     .{ .name = "swirl", .source = @embedFile("transition/1.0/library/swirl.glsl"), .importable = true, .refusal = null },
     .{ .name = "ripple", .source = @embedFile("transition/1.0/library/ripple.glsl"), .importable = false, .refusal = .unsupported_loop },
-    .{ .name = "luma-wipe", .source = @embedFile("transition/1.0/library/luma-wipe.glsl"), .importable = false, .refusal = .unsupported_sampler },
+    .{ .name = "luma-wipe", .source = @embedFile("transition/1.0/library/luma-wipe.glsl"), .importable = true, .refusal = null },
+    .{ .name = "two-maps", .source = @embedFile("transition/1.0/library/two-maps.glsl"), .importable = false, .refusal = .unsupported_sampler },
     .{ .name = "noise-fade", .source = @embedFile("transition/1.0/library/noise-fade.glsl"), .importable = false, .refusal = .unsupported_function },
 };
 const glf_nodes = @embedFile("glf/1.0/nodes.json");
@@ -428,6 +429,14 @@ test "the transition library is qualified file by file, and every refusal names 
                 return error.RefusalDisagrees;
             }
         }
+        // A file naming a texture of its own carries it through the import,
+        // under the name it chose.
+        if (held.importable() and held.textures.len > 0) {
+            const pass = try edit.gl_transition.toPassSource(arena.allocator(), held, file.source);
+            try t.expect(std.mem.indexOf(u8, pass, "SAMPLER2D(s_texImported, 2)") != null);
+            try t.expect(std.mem.indexOf(u8, pass, held.textures[0]) != null);
+        }
+
         // Every importable file in the library turns into a pass, and every
         // refused one has no pass at all.
         if (held.importable()) {
