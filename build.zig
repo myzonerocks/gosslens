@@ -201,6 +201,7 @@ pub fn build(b: *std.Build) void {
                 .imports = &.{
                     .{ .name = "png", .module = b.createModule(.{ .root_source_file = b.path("core/media/png.zig"), .target = target, .optimize = optimize }) },
                     .{ .name = "face_topology", .module = b.createModule(.{ .root_source_file = b.path("core/tracking/face_mesh_topology.zig"), .target = target, .optimize = optimize }) },
+                    .{ .name = "mesh", .module = meshBuildModule(b, target, optimize) },
                     .{ .name = "face_geometry", .module = b.createModule(.{
                         .root_source_file = b.path("core/tracking/face_geometry.zig"),
                         .target = target,
@@ -210,6 +211,64 @@ pub fn build(b: *std.Build) void {
                 },
             }),
         });
+        const ensembles = b.addExecutable(.{
+            .name = "gosslens-ensemble-catalogue",
+            .root_module = b.createModule(.{
+                .root_source_file = b.path("tools/ensemble_catalogue.zig"),
+                .target = target,
+                .optimize = optimize,
+            }),
+        });
+        const ensembles_run = b.addRunArtifact(ensembles);
+        ensembles_run.setCwd(b.path("."));
+        b.step("ensemble-catalogue", "Write every whole look from the ensemble table").dependOn(&ensembles_run.step);
+        const ensembles_check = b.addRunArtifact(ensembles);
+        ensembles_check.setCwd(b.path("."));
+        ensembles_check.addArg("--check");
+        b.step("ensemble-check", "Check every whole look against the ensemble table").dependOn(&ensembles_check.step);
+
+        const environments = b.addExecutable(.{
+            .name = "gosslens-environment-catalogue",
+            .root_module = b.createModule(.{
+                .root_source_file = b.path("tools/environment_catalogue.zig"),
+                .target = target,
+                .optimize = optimize,
+                .imports = &.{.{ .name = "png", .module = b.createModule(.{ .root_source_file = b.path("core/media/png.zig"), .target = target, .optimize = optimize }) }},
+            }),
+        });
+        const environments_run = b.addRunArtifact(environments);
+        environments_run.setCwd(b.path("."));
+        b.step("environment-catalogue", "Write every backdrop from the environment table").dependOn(&environments_run.step);
+        const environments_check = b.addRunArtifact(environments);
+        environments_check.setCwd(b.path("."));
+        environments_check.addArg("--check");
+        b.step("environment-check", "Check every backdrop against the environment table").dependOn(&environments_check.step);
+
+        const wardrobe = b.addExecutable(.{
+            .name = "gosslens-wardrobe-catalogue",
+            .root_module = b.createModule(.{
+                .root_source_file = b.path("tools/wardrobe_catalogue.zig"),
+                .target = target,
+                .optimize = optimize,
+                .imports = &.{
+                    .{ .name = "mesh", .module = meshBuildModule(b, target, optimize) },
+                    .{ .name = "face_geometry", .module = b.createModule(.{
+                        .root_source_file = b.path("core/tracking/face_geometry.zig"),
+                        .target = target,
+                        .optimize = optimize,
+                        .imports = &.{.{ .name = "math", .module = b.createModule(.{ .root_source_file = b.path("core/math/math.zig"), .target = target, .optimize = optimize }) }},
+                    }) },
+                },
+            }),
+        });
+        const wardrobe_run = b.addRunArtifact(wardrobe);
+        wardrobe_run.setCwd(b.path("."));
+        b.step("wardrobe-catalogue", "Write every worn piece from the wardrobe table").dependOn(&wardrobe_run.step);
+        const wardrobe_check = b.addRunArtifact(wardrobe);
+        wardrobe_check.setCwd(b.path("."));
+        wardrobe_check.addArg("--check");
+        b.step("wardrobe-check", "Check every worn piece against the wardrobe table").dependOn(&wardrobe_check.step);
+
         const characters_run = b.addRunArtifact(characters);
         characters_run.setCwd(b.path("."));
         b.step("character-catalogue", "Write every character package from the catalogue table").dependOn(&characters_run.step);
@@ -724,6 +783,36 @@ pub fn build(b: *std.Build) void {
 
     // Every character package built the same way a reference lens is, from the
     // same validator, so a character is a package a client can activate.
+    const ensemble_package_step = b.step("ensemble-package", "Package every whole look into .lens-packages/");
+    for (listLensesUnder(b, "lenses/ensembles")) |lens_dir| {
+        const run = b.addRunArtifact(lens_validator_exe);
+        run.setCwd(b.path("."));
+        run.addArg(lens_dir);
+        run.addArg("--package");
+        run.addArg(b.fmt(".lens-packages/{s}", .{std.fs.path.basename(lens_dir)}));
+        ensemble_package_step.dependOn(&run.step);
+    }
+
+    const environment_package_step = b.step("environment-package", "Package every backdrop into .lens-packages/");
+    for (listLensesUnder(b, "lenses/environments")) |lens_dir| {
+        const run = b.addRunArtifact(lens_validator_exe);
+        run.setCwd(b.path("."));
+        run.addArg(lens_dir);
+        run.addArg("--package");
+        run.addArg(b.fmt(".lens-packages/{s}", .{std.fs.path.basename(lens_dir)}));
+        environment_package_step.dependOn(&run.step);
+    }
+
+    const wardrobe_package_step = b.step("wardrobe-package", "Package every worn piece into .lens-packages/");
+    for (listLensesUnder(b, "lenses/wardrobe")) |lens_dir| {
+        const run = b.addRunArtifact(lens_validator_exe);
+        run.setCwd(b.path("."));
+        run.addArg(lens_dir);
+        run.addArg("--package");
+        run.addArg(b.fmt(".lens-packages/{s}", .{std.fs.path.basename(lens_dir)}));
+        wardrobe_package_step.dependOn(&run.step);
+    }
+
     const character_package_step = b.step("character-package", "Package every character into .lens-packages/");
     for (listLensesUnder(b, "lenses/characters")) |lens_dir| {
         const run = b.addRunArtifact(lens_validator_exe);
@@ -5546,6 +5635,11 @@ fn listFiles(b: *std.Build, dir_path: []const u8, suffix: []const u8) ?[][]const
 // Every immediate subdirectory of lenses/reference/ is one reference
 // lens bundle. Missing the directory entirely (a fresh checkout before
 // any reference lens exists) is not an error - an empty list.
+/// The mesh writer both catalogues build their geometry with.
+fn meshBuildModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) *std.Build.Module {
+    return b.createModule(.{ .root_source_file = b.path("tools/mesh_build.zig"), .target = target, .optimize = optimize });
+}
+
 fn listReferenceLenses(b: *std.Build) [][]const u8 {
     return listLensesUnder(b, "lenses/reference");
 }

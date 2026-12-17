@@ -6,6 +6,7 @@
 const std = @import("std");
 const png = @import("png");
 const topology = @import("face_topology");
+const mesh = @import("mesh");
 const geometry = @import("face_geometry");
 const topology_positions = geometry.canonical_positions;
 
@@ -13,12 +14,6 @@ pub const version: u32 = 1;
 
 const side: u32 = 512;
 
-/// Where the engine's mask vocabulary puts the regions a character recolours.
-const mask_hair: u8 = 2;
-const mask_face_skin: u8 = 4;
-const mask_lips: u8 = 9;
-const mask_iris: u8 = 12;
-const mask_teeth: u8 = 13;
 
 const Rgb = [3]f32;
 
@@ -665,37 +660,10 @@ fn wornReach(part: Part, outward: f32) [3]f32 {
     };
 }
 
-/// A four-sided spike from a base to a tip, which is every piece this
-/// catalogue wears: an ear, a horn, a tusk, an antenna's stalk and a fin's ray
-/// differ by where they start, how far they reach and how wide they are.
-fn appendSpike(positions: *std.ArrayList(f32), indices: *std.ArrayList(u16), gpa: std.mem.Allocator, base: [3]f32, reach: [3]f32, length: f32, width: f32) !void {
-    const first: u16 = @intCast(positions.items.len / 3);
-    // A frame around the reach: one axis across the face, one through it.
-    const across = [3]f32{ -reach[2], 0, reach[0] };
-    const through = [3]f32{
-        reach[1] * across[2] - reach[2] * across[1],
-        reach[2] * across[0] - reach[0] * across[2],
-        reach[0] * across[1] - reach[1] * across[0],
-    };
-    const corners = [4][2]f32{ .{ 1, 0 }, .{ 0, 1 }, .{ -1, 0 }, .{ 0, -1 } };
-    for (corners) |corner| {
-        for (0..3) |axis| {
-            try positions.append(gpa, base[axis] + (across[axis] * corner[0] + through[axis] * corner[1]) * width);
-        }
-    }
-    for (0..3) |axis| try positions.append(gpa, base[axis] + reach[axis] * length);
-    const tip: u16 = first + 4;
-    for (0..4) |corner| {
-        try indices.append(gpa, first + @as(u16, @intCast(corner)));
-        try indices.append(gpa, first + @as(u16, @intCast((corner + 1) % 4)));
-        try indices.append(gpa, tip);
-    }
-    // The base, so the piece is closed rather than a shell the camera sees into.
-    try indices.appendSlice(gpa, &[_]u16{ first, first + 2, first + 1, first, first + 3, first + 2 });
-}
-
 /// Every piece a character wears, as one glb in the canonical face model's own
-/// space with the character's own colour on it.
+/// space with the character's own colour on it. Each kind is built from the
+/// shape it really is: an ear and a tusk taper to a point, a horn curves back
+/// as it rises, an antenna carries a bulb, a fin spreads as rays.
 fn buildParts(gpa: std.mem.Allocator, family: Family, character: Character) ![]u8 {
     var positions: std.ArrayList(f32) = .empty;
     var indices: std.ArrayList(u16) = .empty;
@@ -703,77 +671,30 @@ fn buildParts(gpa: std.mem.Allocator, family: Family, character: Character) ![]u
         for ([_]struct { u16, f32 }{ .{ worn.left, -1 }, .{ worn.right, 1 } }) |side_of| {
             const base = wornBase(side_of[0]);
             const reach = wornReach(worn.part, side_of[1]);
-            if (worn.part == .fin) {
-                // A fin is a fan: three rays off the same base, so it reads as
-                // a fin rather than as one more spike.
-                for ([_]f32{ -0.5, 0, 0.5 }) |tilt| {
-                    const tilted = [3]f32{ reach[0], reach[1] + tilt, reach[2] };
-                    try appendSpike(&positions, &indices, gpa, base, tilted, worn.reach, worn.spread * 0.35);
-                }
-                continue;
+            switch (worn.part) {
+                .ear => try mesh.appendHorn(&positions, &indices, gpa, base, reach, worn.reach, worn.spread * 0.5, .{ side_of[1] * 0.2, 0.1, -0.2 }, 7, 10),
+                .horn => try mesh.appendHorn(&positions, &indices, gpa, base, reach, worn.reach, worn.spread * 0.55, .{ side_of[1] * 0.35, -0.15, -0.6 }, 9, 12),
+                .tusk => try mesh.appendHorn(&positions, &indices, gpa, base, reach, worn.reach, worn.spread * 0.45, .{ side_of[1] * 0.1, 0.1, 0.2 }, 6, 8),
+                .antenna => {
+                    try mesh.appendHorn(&positions, &indices, gpa, base, reach, worn.reach * 0.82, worn.spread * 0.3, .{ side_of[1] * 0.4, 0, 0 }, 7, 8);
+                    const tip: [3]f32 = .{
+                        base[0] + reach[0] * worn.reach * 0.86 + side_of[1] * 0.3,
+                        base[1] + reach[1] * worn.reach * 0.86,
+                        base[2] + reach[2] * worn.reach * 0.86,
+                    };
+                    try mesh.appendBall(&positions, &indices, gpa, tip, worn.spread * 0.55, 7, 10);
+                },
+                .fin => {
+                    // A fan of rays off the same base, each a flat blade.
+                    for ([_]f32{ -0.55, -0.2, 0.2, 0.55 }) |tilt| {
+                        const tilted: [3]f32 = .{ reach[0], reach[1] + tilt, reach[2] };
+                        try mesh.appendBlade(&positions, &indices, gpa, base, tilted, worn.reach, worn.spread * 0.5, worn.spread * 0.12);
+                    }
+                },
             }
-            try appendSpike(&positions, &indices, gpa, base, reach, worn.reach, worn.spread * 0.5);
         }
     }
-
-    var min: [3]f32 = .{ std.math.floatMax(f32), std.math.floatMax(f32), std.math.floatMax(f32) };
-    var max: [3]f32 = .{ -std.math.floatMax(f32), -std.math.floatMax(f32), -std.math.floatMax(f32) };
-    var at: usize = 0;
-    while (at < positions.items.len) : (at += 3) {
-        for (0..3) |axis| {
-            min[axis] = @min(min[axis], positions.items[at + axis]);
-            max[axis] = @max(max[axis], positions.items[at + axis]);
-        }
-    }
-
-    var bin: std.ArrayList(u8) = .empty;
-    try bin.appendSlice(gpa, std.mem.sliceAsBytes(positions.items));
-    const indices_offset = bin.items.len;
-    try bin.appendSlice(gpa, std.mem.sliceAsBytes(indices.items));
-    while (bin.items.len % 4 != 0) try bin.append(gpa, 0);
-
-    const json = try std.fmt.allocPrint(gpa,
-        \\{{"asset":{{"version":"2.0"}},
-        \\"buffers":[{{"byteLength":{d}}}],
-        \\"bufferViews":[
-        \\{{"buffer":0,"byteOffset":0,"byteLength":{d}}},
-        \\{{"buffer":0,"byteOffset":{d},"byteLength":{d}}}],
-        \\"accessors":[
-        \\{{"bufferView":0,"componentType":5126,"count":{d},"type":"VEC3","min":[{d},{d},{d}],"max":[{d},{d},{d}]}},
-        \\{{"bufferView":1,"componentType":5123,"count":{d},"type":"SCALAR"}}],
-        \\"materials":[{{"pbrMetallicRoughness":{{"baseColorFactor":[{d},{d},{d},1.0]}}}}],
-        \\"meshes":[{{"primitives":[{{"attributes":{{"POSITION":0}},"indices":1,"material":0}}]}}],
-        \\"nodes":[{{"mesh":0,"name":"parts"}}],
-        \\"scenes":[{{"nodes":[0]}}],"scene":0}}
-    , .{
-        bin.items.len,              positions.items.len * 4,
-        indices_offset,             indices.items.len * 2,
-        positions.items.len / 3,    min[0],
-        min[1],                     min[2],
-        max[0],                     max[1],
-        max[2],                     indices.items.len,
-        character.mark[0],          character.mark[1],
-        character.mark[2],
-    });
-
-    var json_padded: std.ArrayList(u8) = .empty;
-    try json_padded.appendSlice(gpa, json);
-    while (json_padded.items.len % 4 != 0) try json_padded.append(gpa, ' ');
-
-    var glb: std.ArrayList(u8) = .empty;
-    const total: u32 = @intCast(12 + 8 + json_padded.items.len + 8 + bin.items.len);
-    var scratch: [4]u8 = undefined;
-    for ([_]u32{ 0x46546C67, 2, total, @intCast(json_padded.items.len), 0x4E4F534A }) |held| {
-        std.mem.writeInt(u32, &scratch, held, .little);
-        try glb.appendSlice(gpa, &scratch);
-    }
-    try glb.appendSlice(gpa, json_padded.items);
-    for ([_]u32{ @intCast(bin.items.len), 0x004E4942 }) |held| {
-        std.mem.writeInt(u32, &scratch, held, .little);
-        try glb.appendSlice(gpa, &scratch);
-    }
-    try glb.appendSlice(gpa, bin.items);
-    return glb.items;
+    return mesh.pack(gpa, positions.items, indices.items, character.mark, "parts");
 }
 
 fn byteOf(value: f32) u8 {
@@ -872,26 +793,26 @@ fn writeManifest(out: *std.Io.Writer, family: Family, character: Character) !voi
     last = "skin";
 
     if (family.tints.hair) {
-        try out.print("    {{\"id\": \"hair\", \"type\": \"tint.pass\", \"inputs\": {{\"frame\": \"{s}\"}}, \"params\": {{}}, \"tint\": {{\"r\": {d}, \"g\": {d}, \"b\": {d}, \"opacity\": 0.8, \"mask_channel\": {d}}}}},\n", .{ last, character.hair[0], character.hair[1], character.hair[2], mask_hair });
+        try out.print("    {{\"id\": \"hair\", \"type\": \"tint.pass\", \"inputs\": {{\"frame\": \"{s}\"}}, \"params\": {{}}, \"tint\": {{\"color\": [{d}, {d}, {d}], \"opacity\": 0.8, \"mask\": \"hair\"}}}},\n", .{ last, character.hair[0], character.hair[1], character.hair[2] });
         last = "hair";
     }
     if (family.tints.lips) {
-        try out.print("    {{\"id\": \"mouth\", \"type\": \"tint.pass\", \"inputs\": {{\"frame\": \"{s}\"}}, \"params\": {{}}, \"tint\": {{\"r\": {d}, \"g\": {d}, \"b\": {d}, \"opacity\": 0.65, \"mask_channel\": {d}}}}},\n", .{ last, character.lips[0], character.lips[1], character.lips[2], mask_lips });
+        try out.print("    {{\"id\": \"mouth\", \"type\": \"tint.pass\", \"inputs\": {{\"frame\": \"{s}\"}}, \"params\": {{}}, \"tint\": {{\"color\": [{d}, {d}, {d}], \"opacity\": 0.65, \"mask\": \"lips\"}}}},\n", .{ last, character.lips[0], character.lips[1], character.lips[2] });
         last = "mouth";
     }
     if (family.tints.iris) {
-        try out.print("    {{\"id\": \"eyes\", \"type\": \"tint.pass\", \"inputs\": {{\"frame\": \"{s}\"}}, \"params\": {{}}, \"tint\": {{\"r\": {d}, \"g\": {d}, \"b\": {d}, \"opacity\": 0.75, \"mask_channel\": {d}}}}},\n", .{ last, character.iris[0], character.iris[1], character.iris[2], mask_iris });
+        try out.print("    {{\"id\": \"eyes\", \"type\": \"tint.pass\", \"inputs\": {{\"frame\": \"{s}\"}}, \"params\": {{}}, \"tint\": {{\"color\": [{d}, {d}, {d}], \"opacity\": 0.75, \"mask\": \"iris\"}}}},\n", .{ last, character.iris[0], character.iris[1], character.iris[2] });
         last = "eyes";
     }
     if (family.tints.teeth) {
-        try out.print("    {{\"id\": \"teeth\", \"type\": \"tint.pass\", \"inputs\": {{\"frame\": \"{s}\"}}, \"params\": {{}}, \"tint\": {{\"r\": 0.82, \"g\": 0.8, \"b\": 0.66, \"opacity\": 0.5, \"mask_channel\": {d}}}}},\n", .{ last, mask_teeth });
+        try out.print("    {{\"id\": \"teeth\", \"type\": \"tint.pass\", \"inputs\": {{\"frame\": \"{s}\"}}, \"params\": {{}}, \"tint\": {{\"color\": [0.82, 0.8, 0.66], \"opacity\": 0.5, \"mask\": \"teeth\"}}}},\n", .{last});
         last = "teeth";
     }
     // What the character wears is geometry on the tracked head, not paint: one
     // mesh in the canonical face model's own space, so it holds when a head
     // turns and hides behind the face when it should.
     if (family.worn.len > 0) {
-        try out.print("    {{\"id\": \"parts\", \"type\": \"model.gltf\", \"inputs\": {{\"frame\": \"{s}\"}}, \"params\": {{}}, \"face_anchor\": true}},\n", .{last});
+        try out.print("    {{\"id\": \"parts\", \"type\": \"model.gltf\", \"inputs\": {{\"frame\": \"{s}\"}}, \"params\": {{}}, \"anchor\": \"face\"}},\n", .{last});
         last = "parts";
     }
     if (family.body.len > 0) {

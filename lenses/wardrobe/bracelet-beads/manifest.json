@@ -1,0 +1,13 @@
+{
+  "glf": "1.0",
+  "id": "goss.wardrobe.bracelet-beads",
+  "version": "1.0.0",
+  "display_name": "Beaded Bracelet",
+  "engine_compat": ">=0.5",
+  "capabilities": ["hands"],
+  "parameters": [],
+  "nodes": [
+    {"id": "worn", "type": "model.gltf", "inputs": {"frame": "camera"}, "params": {}, "anchor": "hand", "hand_joint": 0}
+  ],
+  "triggers": []
+}

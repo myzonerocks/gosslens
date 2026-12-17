@@ -1,0 +1,13 @@
+{
+  "glf": "1.0",
+  "id": "goss.wardrobe.eyewear-clear",
+  "version": "1.0.0",
+  "display_name": "Clear Frames",
+  "engine_compat": ">=0.5",
+  "capabilities": ["face"],
+  "parameters": [],
+  "nodes": [
+    {"id": "worn", "type": "model.gltf", "inputs": {"frame": "camera"}, "params": {}, "anchor": "face"}
+  ],
+  "triggers": []
+}

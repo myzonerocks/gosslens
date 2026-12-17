@@ -9,7 +9,7 @@
   "nodes": [
     {"id": "sculpt", "type": "reshape.bank", "inputs": {"frame": "camera"}, "params": {}, "reshape": {"face_slim": 0.35, "eye_scale": 0.3, "cheek_slim_l": 0.3, "cheek_slim_r": 0.3, "lip_size": -0.15, "face_overall": 0.05, "cheekbone_width": -0.1}},
     {"id": "skin", "type": "mesh.face", "inputs": {"frame": "sculpt"}, "params": {}},
-    {"id": "eyes", "type": "tint.pass", "inputs": {"frame": "skin"}, "params": {}, "tint": {"r": 0.7, "g": 0.88, "b": 0.94, "opacity": 0.75, "mask_channel": 12}},
+    {"id": "eyes", "type": "tint.pass", "inputs": {"frame": "skin"}, "params": {}, "tint": {"color": [0.7, 0.88, 0.94], "opacity": 0.75, "mask": "iris"}},
     {"id": "style", "type": "stylize.pass", "inputs": {"frame": "eyes"}, "params": {}, "stylize": {"mode": "toon", "strength": 0.35}},
     {"id": "voice", "type": "voice.transform", "inputs": {"frame": "camera"}, "params": {}, "voice": {"pitch": 1.3, "formant": 1.2, "robot": 0.25}},
     {"id": "look", "type": "grade.pass", "inputs": {"frame": "style"}, "params": {}, "grade": {"exposure": 0.1, "contrast": 0.92, "saturation": 0.6, "temperature": 0, "hue": 0}}

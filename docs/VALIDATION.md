@@ -394,6 +394,65 @@ Identity transformation that aims at a photograph rather than a character is
 not claimed here: that needs its own model, its own measurement and its own
 labelling rule, and until it has all three the catalogue is what it says it is.
 
+## The wardrobe catalogue
+
+A worn piece is something a person tries on rather than becomes: eyewear,
+earrings, hats, watches, bands, rings and nails, each a package of the published
+lens format with its geometry built in the space of whatever tracks it, plus
+recolours that change what somebody already wears inside the mask that names it.
+
+```
+zig build wardrobe-catalogue   # write every piece from the table
+zig build wardrobe-check       # fail if the tree and the table disagree
+zig build wardrobe-package     # package each one the way a client reads it
+```
+
+The suite draws every piece over a tracked subject and measures where it drew,
+not how much: a piece that rides a hand joint must move with the hand across the
+frame, and one that draws in the same place after the hand crossed the frame
+fails, whatever its size. No piece claims a measured fit: a scale read from a
+single camera is not a size, and nothing here is an optical, medical or garment
+sizing claim.
+
+## The environment catalogue
+
+A scene is a backdrop a subject is composited onto, drawn rather than
+photographed: a highway has lanes, kerbs and a guardrail running to its
+vanishing point, a city has towers with windows standing on a street, a stadium
+has stands and pitch markings, a forest has trunks on a littered floor. None of
+them is a photograph of a real place and none says it is.
+
+```
+zig build environment-catalogue   # draw every scene from the table
+zig build environment-check       # fail if the tree and the table disagree
+zig build environment-package     # package each one the way a client reads it
+```
+
+The suite composites the same subject onto every scene and fails when the frame
+behind the subject survives the join, when a scene draws no subject, or when two
+scenes composite to the same frame.
+
+## The whole look at once
+
+An ensemble is one package carrying a character, the geometry it wears, a piece
+on its hand, its clothes recoloured, the scene behind it and its own voice. The
+suite draws each one over a tracked face with a tracked hand, waits for the
+scene to arrive behind the subject, and mixes audio through the same session, so
+the look is measured as one experience rather than as five parts.
+
+```
+zig build ensemble-catalogue      # write every look from the table
+zig build ensemble-check          # fail if the tree and the table disagree
+zig build ensemble-package        # package each one the way a client reads it
+```
+
+## A session that switches lens after lens
+
+A host that changes lens for an hour must still be able to draw the next one, so
+the suite switches every character package on one session and then asks the
+composite to draw. A resource that leaks once per activation shows up here
+first, as a draw that silently stops working.
+
 ## The working space
 
 Every stage that touches colour works in one space, written down rather than

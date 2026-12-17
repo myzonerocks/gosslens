@@ -1,0 +1,44 @@
+# The wardrobe catalogue
+
+Pieces a person tries on rather than becomes. Each is a package of the
+published lens format: geometry built in the space of whatever tracks it, a
+colour, and the anchor it rides. A hand piece names the tracked joint it
+sits on, so a ring stays on its finger and a watch on the wrist.
+
+A recolour changes what somebody already wears, inside the mask that names
+it, and leaves the silhouette alone. None of this claims a measured fit: a
+piece is drawn at the scale its package states, and a scale read from a
+single camera is not a size.
+
+| Piece | Rides | Kind |
+|---|---|---|
+| `eyewear-clear` | the tracked face | eyewear |
+| `eyewear-tortoise` | the tracked face | eyewear |
+| `eyewear-gold` | the tracked face | eyewear |
+| `eyewear-sun` | the tracked face | eyewear |
+| `eyewear-sport` | the tracked face | eyewear |
+| `earring-stud` | the tracked face | earring |
+| `earring-drop` | the tracked face | earring |
+| `earring-hoop` | the tracked face | earring |
+| `hat-cap` | the tracked face | hat |
+| `hat-sun` | the tracked face | hat |
+| `hat-beanie` | the tracked face | hat |
+| `watch-steel` | hand joint 0 | band |
+| `watch-leather` | hand joint 0 | band |
+| `band-fitness` | hand joint 0 | band |
+| `bracelet-beads` | hand joint 0 | band |
+| `ring-band` | hand joint 14 | band |
+| `ring-stone` | hand joint 14 | band |
+| `ring-signet` | hand joint 14 | band |
+| `ring-index` | hand joint 6 | band |
+| `nail-gloss` | hand joint 8 | nail |
+| `nail-matte` | hand joint 8 | nail |
+| `nail-pearl` | hand joint 8 | nail |
+| `garment-indigo` | what is already worn | recolour |
+| `garment-crimson` | what is already worn | recolour |
+| `garment-forest` | what is already worn | recolour |
+| `garment-sand` | what is already worn | recolour |
+| `garment-charcoal` | what is already worn | recolour |
+| `garment-ivory` | what is already worn | recolour |
+| `dress-rose` | what is already worn | recolour |
+| `dress-midnight` | what is already worn | recolour |

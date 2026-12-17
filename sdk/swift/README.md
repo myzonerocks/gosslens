@@ -1,7 +1,8 @@
 # Gosslens - Swift SDK
 
-Swift SDK for [Gosslens](../../include/gosslens.h), real-time visual plumbing
-behind one C ABI. Wraps it as `GossEngine`, `GossSession`, and `Gosslens`, the same names
+Swift SDK for [Gosslens](../../include/gosslens.h): real-time multimodal
+perception, creation and interaction, one core behind a unified C ABI that
+connects any model to cameras, video, audio, text, screens and sensors. Wraps it as `GossEngine`, `GossSession`, and `Gosslens`, the same names
 the [Kotlin](../kotlin/README.md) and [TypeScript](../ts/README.md) SDKs use.
 
 You write Swift and `import Gosslens`; the engine ships prebuilt inside the

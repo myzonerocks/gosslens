@@ -1,0 +1,13 @@
+{
+  "glf": "1.0",
+  "id": "goss.wardrobe.garment-crimson",
+  "version": "1.0.0",
+  "display_name": "Crimson Garment",
+  "engine_compat": ">=0.5",
+  "capabilities": ["segmentation"],
+  "parameters": [],
+  "nodes": [
+    {"id": "recolour", "type": "tint.pass", "inputs": {"frame": "camera"}, "params": {}, "tint": {"color": [0.62, 0.14, 0.2], "opacity": 0.75, "mask": "clothes", "blend": "normal", "finish": "matte"}}
+  ],
+  "triggers": []
+}

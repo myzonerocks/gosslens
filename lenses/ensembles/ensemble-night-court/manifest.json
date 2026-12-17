@@ -1,0 +1,19 @@
+{
+  "glf": "1.0",
+  "id": "goss.ensemble.ensemble-night-court",
+  "version": "1.0.0",
+  "display_name": "Night Court",
+  "engine_compat": ">=0.5",
+  "capabilities": ["face", "hands", "segmentation", "audio_level"],
+  "parameters": [],
+  "nodes": [
+    {"id": "backdrop", "type": "blend.pass", "inputs": {"frame": "camera"}, "params": {}},
+    {"id": "sculpt", "type": "reshape.bank", "inputs": {"frame": "backdrop"}, "params": {}, "reshape": {"face_overall": 0.06, "cheek_slim_l": 0.2, "cheek_slim_r": 0.2}},
+    {"id": "skin", "type": "mesh.face", "inputs": {"frame": "sculpt"}, "params": {}},
+    {"id": "garment", "type": "tint.pass", "inputs": {"frame": "skin"}, "params": {}, "tint": {"color": [0.14, 0.12, 0.18], "opacity": 0.75, "mask": "clothes"}},
+    {"id": "accessory", "type": "model.gltf", "inputs": {"frame": "garment"}, "params": {}, "anchor": "hand", "hand_joint": 14},
+    {"id": "voice", "type": "voice.transform", "inputs": {"frame": "camera"}, "params": {}, "voice": {"pitch": 0.92, "formant": 0.95, "robot": 0}},
+    {"id": "look", "type": "grade.pass", "inputs": {"frame": "accessory"}, "params": {}, "grade": {"saturation": 1.04, "contrast": 1.03}}
+  ],
+  "triggers": []
+}

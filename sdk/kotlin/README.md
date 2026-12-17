@@ -1,7 +1,8 @@
 # Gosslens - Kotlin SDK
 
-Kotlin SDK for [Gosslens](../../include/gosslens.h), real-time visual plumbing
-behind one C ABI. It wraps the engine as `GossEngine`, `GossSession`, and `Gosslens`, the same
+Kotlin SDK for [Gosslens](../../include/gosslens.h): real-time multimodal
+perception, creation and interaction, one core behind a unified C ABI that
+connects any model to cameras, video, audio, text, screens and sensors. It wraps the engine as `GossEngine`, `GossSession`, and `Gosslens`, the same
 names the [Swift](../swift/README.md) and [TypeScript](../ts/README.md) SDKs use.
 
 The engine ships as one shared library, `libgosslens.so`, that links the whole

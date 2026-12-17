@@ -9,7 +9,7 @@
   "nodes": [
     {"id": "sculpt", "type": "reshape.bank", "inputs": {"frame": "camera"}, "params": {}, "reshape": {"face_symmetry": 0.9, "jaw_slim": 0.2, "brow_thickness": 0.2, "face_overall": 0.17, "cheekbone_width": 0.1}},
     {"id": "skin", "type": "mesh.face", "inputs": {"frame": "sculpt"}, "params": {}},
-    {"id": "eyes", "type": "tint.pass", "inputs": {"frame": "skin"}, "params": {}, "tint": {"r": 0.86, "g": 0.62, "b": 0.22, "opacity": 0.75, "mask_channel": 12}},
+    {"id": "eyes", "type": "tint.pass", "inputs": {"frame": "skin"}, "params": {}, "tint": {"color": [0.86, 0.62, 0.22], "opacity": 0.75, "mask": "iris"}},
     {"id": "voice", "type": "voice.transform", "inputs": {"frame": "camera"}, "params": {}, "voice": {"pitch": 0.95, "formant": 1, "robot": 0.6}},
     {"id": "look", "type": "grade.pass", "inputs": {"frame": "eyes"}, "params": {}, "grade": {"exposure": 0, "contrast": 1.15, "saturation": 0.85, "temperature": -0.1, "hue": 0}}
   ],

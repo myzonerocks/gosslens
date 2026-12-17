@@ -1,7 +1,9 @@
 # Gosslens - TypeScript SDK
 
-TypeScript SDK for [Gosslens](../../include/gosslens.h), real-time visual
-plumbing behind one C ABI, compiled to `wasm32`. It wraps the engine as `GossEngine`,
+TypeScript SDK for [Gosslens](../../include/gosslens.h): real-time multimodal
+perception, creation and interaction, one core behind a unified C ABI that
+connects any model to cameras, video, audio, text, screens and sensors,
+compiled to `wasm32`. It wraps the engine as `GossEngine`,
 `GossSession`, and `Gosslens`, the same names the [Swift](../swift/README.md) and
 [Kotlin](../kotlin/README.md) SDKs use.
 

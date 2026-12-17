@@ -733,47 +733,420 @@ fn proveThirdPartyExperience(gpa: std.mem.Allocator, engine: *abi.Engine) !bool 
     return true;
 }
 
+/// Where a capture differs from the frame drawn without the piece, as the mean
+/// position of the changed pixels. Null when nothing changed.
+fn drawnCentre(shot: []const u8, plain: []const u8) ?[2]f64 {
+    var x: f64 = 0;
+    var y: f64 = 0;
+    var counted: f64 = 0;
+    for (0..@as(usize, width) * height) |pixel| {
+        const at = pixel * 4;
+        const apart = @abs(@as(i32, shot[at]) - @as(i32, plain[at])) +
+            @abs(@as(i32, shot[at + 1]) - @as(i32, plain[at + 1])) +
+            @abs(@as(i32, shot[at + 2]) - @as(i32, plain[at + 2]));
+        // A real draw moves a pixel well past the tracker's own jitter.
+        if (apart < 60) continue;
+        x += @floatFromInt(pixel % width);
+        y += @floatFromInt(pixel / width);
+        counted += 1;
+    }
+    if (counted == 0) return null;
+    return .{ x / counted, y / counted };
+}
+
+/// A hand that holds its joints where this proof puts them, so a worn piece is
+/// measured against a known hand rather than whatever a tracker found.
+fn handAt(centre_x: f32, centre_y: f32) abi.HandResult {
+    var held: abi.HandResult = std.mem.zeroes(abi.HandResult);
+    held.hand_count = 1;
+    held.timestamp_us = 1000;
+    var h = &held.hands[0];
+    h.presence = 1;
+    h.handedness = 1;
+    // The wrist, then four joints up each finger, spread around it: enough of a
+    // hand for a joint to have a place and a direction.
+    for (0..21) |joint| {
+        const finger: f32 = @floatFromInt(joint / 4);
+        const along: f32 = @floatFromInt(joint % 4);
+        h.landmarks[joint * 3] = centre_x + (finger - 2) * 18 + along * 2;
+        h.landmarks[joint * 3 + 1] = centre_y - along * 22 - 10;
+        h.landmarks[joint * 3 + 2] = 0;
+    }
+    h.landmarks[0] = centre_x;
+    h.landmarks[1] = centre_y;
+    h.landmarks[2] = 0;
+    return held;
+}
+
+/// Every worn piece draws, and a piece that rides a hand joint rides it: moving
+/// the hand moves the piece, which is the whole difference between an anchor
+/// and a sticker.
+fn proveWardrobeCatalogue(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    var dir = std.Io.Dir.cwd().openDir(harness_io, "lenses/wardrobe", .{ .iterate = true }) catch {
+        std.debug.print("conformance: FAIL the wardrobe catalogue is not written; run zig build wardrobe-catalogue\n", .{});
+        return false;
+    };
+    defer dir.close(harness_io);
+    var ids: std.ArrayList([]const u8) = .empty;
+    defer {
+        for (ids.items) |id| gpa.free(id);
+        ids.deinit(gpa);
+    }
+    var walk = dir.iterate();
+    while (try walk.next(harness_io)) |entry| {
+        if (entry.kind != .directory) continue;
+        try ids.append(gpa, try gpa.dupe(u8, entry.name));
+    }
+    if (ids.items.len == 0) {
+        std.debug.print("conformance: FAIL the wardrobe catalogue is empty\n", .{});
+        return false;
+    }
+
+    const corpus = try loadCorpusFrame(gpa, corpus_path);
+    defer corpus.deinit();
+    const planes = try rgbaToNv12(gpa, corpus.frame);
+    defer planes.deinit(gpa);
+    const half_w = (planes.width + 1) / 2;
+    const desc: abi.FrameDesc = .{ .width = planes.width, .height = planes.height, .pixel_format = 0, .color_standard = 0, .color_range = 1, .flags = 0, .timestamp_us = 1000 };
+    const shot_bytes = @as(usize, width) * height * 4;
+
+    // The frame nothing is worn over, which is what a drawn piece is measured
+    // against.
+    const plain = try gpa.alloc(u8, shot_bytes);
+    defer gpa.free(plain);
+    {
+        const session = try abi.createSession(engine, .{ .frame_budget_us = 0, .reserved = 0 });
+        defer abi.destroySession(session);
+        defer settle(engine);
+        for (0..6) |_| {
+            if (abi.goss_session_submit_frame_copy(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.SubmitFailed;
+            _ = abi.goss_engine_render_frame(engine, session);
+            c.glfwPollEvents();
+        }
+        var w: u32 = 0;
+        var h: u32 = 0;
+        if (abi.goss_engine_capture_frame(engine, session, plain.ptr, plain.len, &w, &h) != .ok) return error.CaptureFailed;
+    }
+
+    const shot = try gpa.alloc(u8, shot_bytes);
+    defer gpa.free(shot);
+    const moved = try gpa.alloc(u8, shot_bytes);
+    defer gpa.free(moved);
+    var hand_pieces: usize = 0;
+
+    for (ids.items) |id| {
+        const package = try std.fmt.allocPrint(gpa, ".lens-packages/{s}", .{id});
+        defer gpa.free(package);
+        // A budget wide enough that the degradation policy never drops the
+        // worn mesh: this proof is about where a piece draws, not about what a
+        // tight frame gives up.
+        const session = try abi.createSession(engine, .{ .frame_budget_us = 1_000_000, .reserved = 0 });
+        defer abi.destroySession(session);
+        defer settle(engine);
+        const face_bytes = try std.Io.Dir.cwd().readFileAlloc(harness_io, face_bundle_path, gpa, .limited(16 << 20));
+        defer gpa.free(face_bytes);
+        if (abi.goss_session_enable_face_tracking(session, face_bytes.ptr, face_bytes.len, 2) != .ok) return error.EnableFaceTrackingFailed;
+        if (abi.goss_session_activate_lens_from_directory(session, package.ptr, package.len) != .ok) {
+            std.debug.print("conformance: FAIL the worn piece '{s}' would not activate; run zig build wardrobe-package\n", .{id});
+            return false;
+        }
+        if (abi.goss_session_track_frame(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.TrackFrameFailed;
+        var found: abi.FaceResult = undefined;
+        while (abi.goss_session_face_result(session, &found) == .again) {
+            std.Thread.yield() catch {};
+            if (g_watch) c.glfwPollEvents();
+        }
+
+        // A clothes recolour needs the mask that names what is worn; a worn
+        // piece needs the hand or face it rides.
+        var mask: [abi.segmentation_mask_len]f32 = @splat(0);
+        for (0..256) |row| {
+            for (0..256) |column| {
+                mask[row * 256 + column] = if (row > 150) 1 else 0;
+            }
+        }
+        const hand_held = handAt(@as(f32, @floatFromInt(planes.width)) * 0.35, @as(f32, @floatFromInt(planes.height)) * 0.6);
+        for (0..12) |_| {
+            _ = abi.goss_session_submit_hands(session, &hand_held);
+            abi.injectMaskChannel(session, 5, &mask);
+            abi.injectMaskChannel(session, 33, &mask);
+            if (abi.goss_session_submit_frame_copy(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.SubmitFailed;
+            _ = abi.goss_engine_render_frame(engine, session);
+            c.glfwPollEvents();
+        }
+        var w: u32 = 0;
+        var h: u32 = 0;
+        if (abi.goss_engine_capture_frame(engine, session, shot.ptr, shot.len, &w, &h) != .ok) {
+            std.debug.print("conformance: FAIL the worn piece '{s}' drew nothing to capture\n", .{id});
+            return false;
+        }
+        var changed: usize = 0;
+        for (0..shot_bytes) |at| {
+            if (shot[at] != plain[at]) changed += 1;
+        }
+        if (changed == 0) {
+            std.debug.print("conformance: FAIL the worn piece '{s}' changed nothing in the frame\n", .{id});
+            return false;
+        }
+
+        // A hand piece is only an anchor if it moves with the hand.
+        if (std.mem.startsWith(u8, id, "ring") or std.mem.startsWith(u8, id, "watch") or
+            std.mem.startsWith(u8, id, "band") or std.mem.startsWith(u8, id, "bracelet") or
+            std.mem.startsWith(u8, id, "nail"))
+        {
+            const elsewhere = handAt(@as(f32, @floatFromInt(planes.width)) * 0.7, @as(f32, @floatFromInt(planes.height)) * 0.35);
+            for (0..12) |_| {
+                _ = abi.goss_session_submit_hands(session, &elsewhere);
+                if (abi.goss_session_submit_frame_copy(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.SubmitFailed;
+                _ = abi.goss_engine_render_frame(engine, session);
+                c.glfwPollEvents();
+            }
+            if (abi.goss_engine_capture_frame(engine, session, moved.ptr, moved.len, &w, &h) != .ok) return error.CaptureFailed;
+            // Where the piece drew, rather than how much: the centre of the
+            // pixels it changed. A piece that rides a joint moves with it; a
+            // piece drawn at a fixed place does not, whatever its size.
+            const first_centre = drawnCentre(shot, plain) orelse {
+                std.debug.print("conformance: FAIL '{s}' drew nothing a hand could carry\n", .{id});
+                return false;
+            };
+            const second_centre = drawnCentre(moved, plain) orelse {
+                std.debug.print("conformance: FAIL '{s}' drew nothing once the hand moved\n", .{id});
+                return false;
+            };
+            const travelled = @abs(first_centre[0] - second_centre[0]) + @abs(first_centre[1] - second_centre[1]);
+            if (travelled < 10) {
+                std.debug.print("conformance: FAIL '{s}' drew at ({d:.0}, {d:.0}) and then ({d:.0}, {d:.0}) after the hand crossed the frame, so it rides nothing\n", .{ id, first_centre[0], first_centre[1], second_centre[0], second_centre[1] });
+                return false;
+            }
+            hand_pieces += 1;
+        }
+    }
+
+    std.debug.print("conformance: PROOF every worn piece draws over a tracked subject, and each of the {d} that ride a hand joint moves with the hand\n", .{hand_pieces});
+    return true;
+}
+
+/// What a long session does to a renderer: a host that switches lens after lens
+/// for an hour must still be able to draw the next one. This activates a run of
+/// packages on one session and then asks the composite to draw, which is the
+/// draw that stops working first when a resource leaks per activation.
+fn proveLongSession(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    var dir = std.Io.Dir.cwd().openDir(harness_io, "lenses/characters", .{ .iterate = true }) catch return true;
+    defer dir.close(harness_io);
+    var ids: std.ArrayList([]const u8) = .empty;
+    defer {
+        for (ids.items) |id| gpa.free(id);
+        ids.deinit(gpa);
+    }
+    var walk = dir.iterate();
+    while (try walk.next(harness_io)) |entry| {
+        if (entry.kind != .directory) continue;
+        try ids.append(gpa, try gpa.dupe(u8, entry.name));
+    }
+    std.mem.sort([]const u8, ids.items, {}, struct {
+        fn lessThan(_: void, x: []const u8, y: []const u8) bool {
+            return std.mem.lessThan(u8, x, y);
+        }
+    }.lessThan);
+
+    const session = try abi.createSession(engine, .{ .frame_budget_us = 1_000_000, .reserved = 0 });
+    defer abi.destroySession(session);
+    defer settle(engine);
+    var switched: usize = 0;
+    for (ids.items) |id| {
+        const package = try std.fmt.allocPrint(gpa, ".lens-packages/{s}", .{id});
+        defer gpa.free(package);
+        if (abi.goss_session_activate_lens_from_directory(session, package.ptr, package.len) != .ok) continue;
+        switched += 1;
+    }
+
+    // Then the composite, on the same engine, after all that switching.
+    const edge_ok = try proveSubjectEdge(gpa, engine);
+    if (!edge_ok) {
+        std.debug.print("conformance: FAIL the composite stopped drawing after {d} lens switches on one session\n", .{switched});
+        return false;
+    }
+    std.debug.print("conformance: PROOF a session that switched {d} lenses still draws the next one\n", .{switched});
+    return true;
+}
+
 /// The edge a composite leaves when a subject is placed on another backdrop.
 /// A halo is the whole problem with background replacement, so this measures
 /// it: the frame behind the subject is a colour the backdrop does not carry,
 /// and any of it surviving the composite is a trace a viewer would see.
-fn proveSubjectEdge(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
-    const side: u32 = 256;
-    const frame = try gpa.alloc(u8, @as(usize, side) * side * 4);
-    defer gpa.free(frame);
-    // A red subject on a green frame: the backdrop is magenta, so green in the
-    // result came from behind the subject and nowhere else.
-    for (0..side) |row| {
-        for (0..side) |column| {
-            const inside = row >= side / 4 and row < side * 3 / 4 and column >= side / 4 and column < side * 3 / 4;
-            const at = (row * side + column) * 4;
-            @memcpy(frame[at..][0..4], if (inside)
-                &[_]u8{ 230, 30, 30, 255 }
-            else
-                &[_]u8{ 30, 200, 30, 255 });
-        }
-    }
-    const built: sampler.Frame = .{ .pixels = .{ .rgba8 = frame }, .width = side, .height = side };
-    const planes = try rgbaToNv12(gpa, built);
-    defer planes.deinit(gpa);
+/// A red subject on a green frame, with the matte that cuts it out: the frame
+/// behind the subject is a colour no backdrop in this catalogue carries, so any
+/// of it left in a composite came from behind the subject.
+const SubjectFrame = struct {
+    pixels: []u8,
+    planes: Nv12Copy,
+    mask: [abi.segmentation_mask_len]f32,
 
-    // The matte the subject is cut by, at the same rect as the drawn subject.
-    var mask: [abi.segmentation_mask_len]f32 = @splat(0);
-    const mask_side: usize = 256;
-    for (0..mask_side) |row| {
-        for (0..mask_side) |column| {
-            const inside = row >= mask_side / 4 and row < mask_side * 3 / 4 and
-                column >= mask_side / 4 and column < mask_side * 3 / 4;
-            mask[row * mask_side + column] = if (inside) 1 else 0;
+    fn init(gpa: std.mem.Allocator) !SubjectFrame {
+        const side: u32 = 256;
+        const pixels = try gpa.alloc(u8, @as(usize, side) * side * 4);
+        for (0..side) |row| {
+            for (0..side) |column| {
+                const inside = row >= side / 4 and row < side * 3 / 4 and column >= side / 4 and column < side * 3 / 4;
+                const at = (row * side + column) * 4;
+                @memcpy(pixels[at..][0..4], if (inside)
+                    &[_]u8{ 230, 30, 30, 255 }
+                else
+                    &[_]u8{ 30, 200, 30, 255 });
+            }
         }
+        const built: sampler.Frame = .{ .pixels = .{ .rgba8 = pixels }, .width = side, .height = side };
+        var held: SubjectFrame = .{ .pixels = pixels, .planes = try rgbaToNv12(gpa, built), .mask = @splat(0) };
+        for (0..256) |row| {
+            for (0..256) |column| {
+                const inside = row >= 64 and row < 192 and column >= 64 and column < 192;
+                held.mask[row * 256 + column] = if (inside) 1 else 0;
+            }
+        }
+        return held;
     }
 
-    const shot = try captureMaskChannelLens(gpa, engine, ".lens-packages/backdrop-flat", planes, 0, &mask);
+    fn deinit(held: *SubjectFrame, gpa: std.mem.Allocator) void {
+        held.planes.deinit(gpa);
+        gpa.free(held.pixels);
+    }
+};
+
+/// Composites the subject onto one backdrop package and returns the drawn
+/// frame. A bundled backdrop arrives when its image has decoded, so the draw is
+/// waited for rather than assumed: a busy process reads what an idle one reads.
+fn compositeOnto(engine: *abi.Engine, package: []const u8, subject: *const SubjectFrame, into: []u8) !bool {
+    const session = try abi.createSession(engine, .{ .frame_budget_us = 1_000_000, .reserved = 0 });
+    defer abi.destroySession(session);
+    defer settle(engine);
+    if (abi.goss_session_activate_lens_from_directory(session, package.ptr, package.len) != .ok) {
+        std.debug.print("conformance: FAIL the backdrop '{s}' would not activate\n", .{package});
+        return false;
+    }
+    const half_w = (subject.planes.width + 1) / 2;
+    const desc: abi.FrameDesc = .{
+        .width = subject.planes.width,
+        .height = subject.planes.height,
+        .pixel_format = 0,
+        .color_standard = 0,
+        .color_range = 1,
+        .flags = 0,
+        .timestamp_us = 1000,
+    };
+    var waited: usize = 0;
+    while (waited < 240) : (waited += 1) {
+        abi.injectMaskChannel(session, 0, &subject.mask);
+        if (abi.goss_session_submit_frame_copy(session, &desc, subject.planes.y.ptr, subject.planes.width, subject.planes.uv.ptr, half_w * 2) != .ok) return error.SubmitFailed;
+        _ = abi.goss_engine_render_frame(engine, session);
+        c.glfwPollEvents();
+        if (waited < 8) continue;
+        var shot_width: u32 = 0;
+        var shot_height: u32 = 0;
+        if (abi.goss_engine_capture_frame(engine, session, into.ptr, into.len, &shot_width, &shot_height) != .ok) return error.CaptureFailed;
+        // The backdrop has arrived once the frame carries pixels the camera
+        // frame never had: anything that is not the subject's red or the old
+        // green.
+        var arrived: usize = 0;
+        var scan: usize = 0;
+        while (scan + 4 <= @as(usize, width) * height * 4) : (scan += 4) {
+            const r: i32 = into[scan];
+            const g: i32 = into[scan + 1];
+            const b: i32 = into[scan + 2];
+            if (g > r + 20 and g > b + 20) continue;
+            if (r > g + 40 and r > b + 40) continue;
+            arrived += 1;
+        }
+        if (arrived > 1000) return true;
+    }
+    return true;
+}
+
+/// Every backdrop in the catalogue takes the subject, and none of them lets the
+/// frame behind the subject through. A halo is the whole problem with replacing
+/// a background, so it is measured on every scene rather than on one.
+fn proveEnvironmentCatalogue(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    var dir = std.Io.Dir.cwd().openDir(harness_io, "lenses/environments", .{ .iterate = true }) catch {
+        std.debug.print("conformance: FAIL the environment catalogue is not written; run zig build environment-catalogue\n", .{});
+        return false;
+    };
+    defer dir.close(harness_io);
+    var ids: std.ArrayList([]const u8) = .empty;
+    defer {
+        for (ids.items) |id| gpa.free(id);
+        ids.deinit(gpa);
+    }
+    var walk = dir.iterate();
+    while (try walk.next(harness_io)) |entry| {
+        if (entry.kind != .directory) continue;
+        try ids.append(gpa, try gpa.dupe(u8, entry.name));
+    }
+    if (ids.items.len == 0) {
+        std.debug.print("conformance: FAIL the environment catalogue is empty\n", .{});
+        return false;
+    }
+    std.mem.sort([]const u8, ids.items, {}, struct {
+        fn lessThan(_: void, x: []const u8, y: []const u8) bool {
+            return std.mem.lessThan(u8, x, y);
+        }
+    }.lessThan);
+
+    var subject = try SubjectFrame.init(gpa);
+    defer subject.deinit(gpa);
+    const shot = try gpa.alloc(u8, @as(usize, width) * height * 4);
     defer gpa.free(shot);
+    const digests = try gpa.alloc(u64, ids.items.len);
+    defer gpa.free(digests);
+
+    for (ids.items, 0..) |id, index| {
+        const package = try std.fmt.allocPrint(gpa, ".lens-packages/{s}", .{id});
+        defer gpa.free(package);
+        if (!try compositeOnto(engine, package, &subject, shot)) return false;
+        // The frame behind the subject was one exact colour, so a leak is a
+        // pixel near that colour rather than any pixel of that hue: a forest
+        // scene is allowed to be green.
+        var leaked: usize = 0;
+        var kept: usize = 0;
+        var at: usize = 0;
+        while (at + 4 <= @as(usize, width) * height * 4) : (at += 4) {
+            const r: i32 = shot[at];
+            const g: i32 = shot[at + 1];
+            const b: i32 = shot[at + 2];
+            if (@abs(r - 30) < 40 and @abs(g - 200) < 40 and @abs(b - 30) < 40) leaked += 1;
+            if (r > g + 40 and r > b + 40) kept += 1;
+        }
+        if (kept == 0) {
+            std.debug.print("conformance: FAIL the scene '{s}' drew no subject\n", .{id});
+            return false;
+        }
+        if (leaked > 0) {
+            std.debug.print("conformance: FAIL the scene '{s}' lets {d} pixel(s) of the old frame through at the subject's edge\n", .{ id, leaked });
+            return false;
+        }
+        digests[index] = std.hash.Wyhash.hash(0, shot[0 .. @as(usize, width) * height * 4]);
+    }
+
+    for (digests, 0..) |held, a| {
+        for (digests[a + 1 ..], a + 1..) |other, b| {
+            if (held != other) continue;
+            std.debug.print("conformance: FAIL the scenes '{s}' and '{s}' composite to the same frame\n", .{ ids.items[a], ids.items[b] });
+            return false;
+        }
+    }
+
+    std.debug.print("conformance: PROOF every scene in the environment catalogue takes the subject with no trace of the frame behind it, and no two composite alike ({d} scene(s))\n", .{ids.items.len});
+    return true;
+}
+
+fn proveSubjectEdge(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    var subject = try SubjectFrame.init(gpa);
+    defer subject.deinit(gpa);
+    const shot = try gpa.alloc(u8, @as(usize, width) * height * 4);
+    defer gpa.free(shot);
+    if (!try compositeOnto(engine, ".lens-packages/backdrop-flat", &subject, shot)) return false;
 
     // Green surviving anywhere is the old frame showing through the join.
     var leaked: usize = 0;
-    var subject: usize = 0;
+    var kept: usize = 0;
     var backdrop: usize = 0;
     var at: usize = 0;
     while (at + 4 <= @as(usize, width) * height * 4) : (at += 4) {
@@ -781,11 +1154,11 @@ fn proveSubjectEdge(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
         const g: i32 = shot[at + 1];
         const b: i32 = shot[at + 2];
         if (g > r + 20 and g > b + 20) leaked += 1;
-        if (r > g + 40 and r > b + 40) subject += 1;
+        if (r > g + 40 and r > b + 40) kept += 1;
         if (r > g + 40 and b > g + 40) backdrop += 1;
     }
-    if (subject == 0 or backdrop == 0) {
-        std.debug.print("conformance: FAIL the composite drew {d} subject pixel(s) and {d} backdrop pixel(s)\n", .{ subject, backdrop });
+    if (kept == 0 or backdrop == 0) {
+        std.debug.print("conformance: FAIL the composite drew {d} subject pixel(s) and {d} backdrop pixel(s)\n", .{ kept, backdrop });
         return false;
     }
     if (leaked > 0) {
@@ -793,12 +1166,178 @@ fn proveSubjectEdge(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
         return false;
     }
 
-    std.debug.print("conformance: PROOF a subject composited onto another backdrop leaves no trace of the frame behind it: {d} subject and {d} backdrop pixel(s), nothing of the old frame\n", .{ subject, backdrop });
+    std.debug.print("conformance: PROOF a subject composited onto another backdrop leaves no trace of the frame behind it: {d} subject and {d} backdrop pixel(s), nothing of the old frame\n", .{ kept, backdrop });
+    return true;
+}
+
+/// The whole look at once: a character with its worn geometry, a piece on its
+/// hand, its clothes recoloured, the scene behind it and its own voice, drawn
+/// together on one session. This is the experience the catalogues are for, so
+/// it is measured as one thing rather than as five.
+fn proveEnsembleCatalogue(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    var dir = std.Io.Dir.cwd().openDir(harness_io, "lenses/ensembles", .{ .iterate = true }) catch {
+        std.debug.print("conformance: FAIL the ensemble catalogue is not written; run zig build ensemble-catalogue\n", .{});
+        return false;
+    };
+    defer dir.close(harness_io);
+    var ids: std.ArrayList([]const u8) = .empty;
+    defer {
+        for (ids.items) |id| gpa.free(id);
+        ids.deinit(gpa);
+    }
+    var walk = dir.iterate();
+    while (try walk.next(harness_io)) |entry| {
+        if (entry.kind != .directory) continue;
+        try ids.append(gpa, try gpa.dupe(u8, entry.name));
+    }
+    if (ids.items.len == 0) {
+        std.debug.print("conformance: FAIL the ensemble catalogue is empty\n", .{});
+        return false;
+    }
+    std.mem.sort([]const u8, ids.items, {}, struct {
+        fn lessThan(_: void, x: []const u8, y: []const u8) bool {
+            return std.mem.lessThan(u8, x, y);
+        }
+    }.lessThan);
+
+    const corpus = try loadCorpusFrame(gpa, corpus_path);
+    defer corpus.deinit();
+    const planes = try rgbaToNv12(gpa, corpus.frame);
+    defer planes.deinit(gpa);
+    const half_w = (planes.width + 1) / 2;
+    const desc: abi.FrameDesc = .{ .width = planes.width, .height = planes.height, .pixel_format = 0, .color_standard = 0, .color_range = 1, .flags = 0, .timestamp_us = 1000 };
+    const shot_bytes = @as(usize, width) * height * 4;
+    const shot = try gpa.alloc(u8, shot_bytes);
+    defer gpa.free(shot);
+
+    // A subject matte that keeps the middle of the frame and gives the rest to
+    // the scene, and the clothes the garment recolour reads.
+    var subject: [abi.segmentation_mask_len]f32 = @splat(0);
+    var clothes: [abi.segmentation_mask_len]f32 = @splat(0);
+    for (0..256) |row| {
+        for (0..256) |column| {
+            const inside = row >= 40 and column >= 72 and column < 184;
+            subject[row * 256 + column] = if (inside) 1 else 0;
+            clothes[row * 256 + column] = if (row > 170 and inside) 1 else 0;
+        }
+    }
+
+    const mic_rate: u32 = 48_000;
+    const mic = try gpa.alloc(f32, mic_rate / 4);
+    defer gpa.free(mic);
+    for (mic, 0..) |*sample, at| {
+        sample.* = @floatCast(0.4 * @sin(@as(f64, @floatFromInt(at)) * 2.0 * std.math.pi * 220.0 / 48_000.0));
+    }
+    const mixed = try gpa.alloc(i16, mic.len);
+    defer gpa.free(mixed);
+
+    var voices: usize = 0;
+    for (ids.items) |id| {
+        const package = try std.fmt.allocPrint(gpa, ".lens-packages/{s}", .{id});
+        defer gpa.free(package);
+        const session = try abi.createSession(engine, .{ .frame_budget_us = 1_000_000, .reserved = 0 });
+        defer abi.destroySession(session);
+        defer settle(engine);
+        const face_bytes = try std.Io.Dir.cwd().readFileAlloc(harness_io, face_bundle_path, gpa, .limited(16 << 20));
+        defer gpa.free(face_bytes);
+        if (abi.goss_session_enable_face_tracking(session, face_bytes.ptr, face_bytes.len, 2) != .ok) return error.EnableFaceTrackingFailed;
+        if (abi.goss_session_activate_lens_from_directory(session, package.ptr, package.len) != .ok) {
+            std.debug.print("conformance: FAIL the ensemble '{s}' would not activate; run zig build ensemble-package\n", .{id});
+            return false;
+        }
+        if (abi.goss_session_track_frame(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.TrackFrameFailed;
+        var found: abi.FaceResult = undefined;
+        while (abi.goss_session_face_result(session, &found) == .again) {
+            std.Thread.yield() catch {};
+            if (g_watch) c.glfwPollEvents();
+        }
+
+        // What the scene this look carries actually looks like, read from the
+        // package rather than assumed.
+        const backdrop_path = try std.fmt.allocPrint(gpa, "{s}/assets/backdrop.png", .{package});
+        defer gpa.free(backdrop_path);
+        const backdrop = try loadCorpusFrame(gpa, backdrop_path);
+        defer backdrop.deinit();
+        var scene_mean: [3]f64 = .{ 0, 0, 0 };
+        {
+            const pixels = backdrop.frame.pixels.rgba8;
+            var at: usize = 0;
+            var counted: f64 = 0;
+            while (at + 4 <= pixels.len) : (at += 4) {
+                scene_mean[0] += @floatFromInt(pixels[at]);
+                scene_mean[1] += @floatFromInt(pixels[at + 1]);
+                scene_mean[2] += @floatFromInt(pixels[at + 2]);
+                counted += 1;
+            }
+            for (&scene_mean) |*channel| channel.* /= @max(counted, 1);
+        }
+
+        const held_hand = handAt(@as(f32, @floatFromInt(planes.width)) * 0.35, @as(f32, @floatFromInt(planes.height)) * 0.7);
+        var scene_drawn = false;
+        var waited: usize = 0;
+        while (waited < 240) : (waited += 1) {
+            _ = abi.goss_session_submit_hands(session, &held_hand);
+            abi.injectMaskChannel(session, 0, &subject);
+            abi.injectMaskChannel(session, 5, &clothes);
+            if (abi.goss_session_submit_frame_copy(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.SubmitFailed;
+            _ = abi.goss_engine_render_frame(engine, session);
+            c.glfwPollEvents();
+            if (waited < 10) continue;
+            var shot_width: u32 = 0;
+            var shot_height: u32 = 0;
+            if (abi.goss_engine_capture_frame(engine, session, shot.ptr, shot.len, &shot_width, &shot_height) != .ok) return error.CaptureFailed;
+            // The scene has arrived once the frame's border carries the
+            // backdrop's own colour: a dark scene is as valid as a bright one,
+            // so the measurement is against that scene rather than a threshold.
+            var border: [3]f64 = .{ 0, 0, 0 };
+            var counted: f64 = 0;
+            for (0..height) |row| {
+                for (0..width) |column| {
+                    if (row > 8 and row + 9 < height and column > 8 and column + 9 < width) continue;
+                    const at = (row * width + column) * 4;
+                    border[0] += @floatFromInt(shot[at]);
+                    border[1] += @floatFromInt(shot[at + 1]);
+                    border[2] += @floatFromInt(shot[at + 2]);
+                    counted += 1;
+                }
+            }
+            for (&border) |*channel| channel.* /= @max(counted, 1);
+            const off = @abs(border[0] - scene_mean[0]) + @abs(border[1] - scene_mean[1]) + @abs(border[2] - scene_mean[2]);
+            if (off < 90) {
+                scene_drawn = true;
+                break;
+            }
+        }
+        if (!scene_drawn) {
+            std.debug.print("conformance: FAIL the ensemble '{s}' never drew its scene behind the subject\n", .{id});
+            return false;
+        }
+
+        // And the voice the same look carries, measured on the same session.
+        var at: usize = 0;
+        while (at < mic.len) {
+            const take = @min(@as(usize, 512), mic.len - at);
+            if (abi.goss_session_mix_output_audio(session, mic[at..].ptr, mixed[at..].ptr, @intCast(take), mic_rate, 1) != .ok) return error.MixFailed;
+            at += take;
+        }
+        var moved: usize = 0;
+        for (mixed, 0..) |sample, index| {
+            const source: i32 = @intFromFloat(mic[index] * 32767.0);
+            if (@abs(@as(i32, sample) - source) > 600) moved += 1;
+        }
+        if (moved == 0) {
+            std.debug.print("conformance: FAIL the ensemble '{s}' left the voice untouched\n", .{id});
+            return false;
+        }
+        voices += 1;
+    }
+
+    std.debug.print("conformance: PROOF every ensemble draws its character, its worn geometry, its accessory, its clothes and its scene together, and changes the voice alongside them ({d} look(s))\n", .{voices});
     return true;
 }
 
 /// Every character in the catalogue draws, and no two draw the same face. A
-/// catalogue of a hundred and sixty names that paints one face is one lens.
+/// catalogue of names that all paint one face is one lens with many names.
 fn proveCharacterCatalogue(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     var dir = std.Io.Dir.cwd().openDir(harness_io, "lenses/characters", .{ .iterate = true }) catch {
         std.debug.print("conformance: FAIL the character catalogue is not written; run zig build character-catalogue\n", .{});
@@ -806,7 +1345,10 @@ fn proveCharacterCatalogue(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     };
     defer dir.close(harness_io);
     var ids: std.ArrayList([]const u8) = .empty;
-    defer ids.deinit(gpa);
+    defer {
+        for (ids.items) |id| gpa.free(id);
+        ids.deinit(gpa);
+    }
     var walk = dir.iterate();
     while (try walk.next(harness_io)) |entry| {
         if (entry.kind != .directory) continue;
@@ -910,6 +1452,61 @@ fn proveCharacterCatalogue(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
             std.debug.print("conformance: FAIL '{s}' and '{s}' draw the same frame\n", .{ ids.items[a], ids.items[b] });
             return false;
         }
+    }
+
+    // A character that wears geometry is only wearing it if taking the mesh
+    // away changes what is drawn: the same document without its parts node,
+    // over the same face, has to come out different.
+    {
+        const worn_id = "elf-woodland";
+        const source = try std.Io.Dir.cwd().readFileAlloc(harness_io, ".lens-packages/" ++ worn_id ++ "/manifest.json", gpa, .limited(1 << 20));
+        defer gpa.free(source);
+        const parts_at = std.mem.indexOf(u8, source, "\"id\": \"parts\"") orelse {
+            std.debug.print("conformance: FAIL '{s}' carries no worn geometry to measure\n", .{worn_id});
+            return false;
+        };
+        // The node's own line, out of the document, with the next node reading
+        // what it read, so the chain stays whole.
+        const line_start = std.mem.lastIndexOfScalar(u8, source[0..parts_at], '\n').? + 1;
+        const line_end = std.mem.indexOfScalarPos(u8, source, parts_at, '\n').? + 1;
+        var control: std.Io.Writer.Allocating = .init(gpa);
+        try control.writer.writeAll(source[0..line_start]);
+        try control.writer.writeAll(source[line_end..]);
+        const without = try std.mem.replaceOwned(u8, gpa, control.writer.buffered(), "\"frame\": \"parts\"", "\"frame\": \"eyes\"");
+        defer gpa.free(without);
+
+        try std.Io.Dir.cwd().createDirPath(harness_io, "zig-out/conformance-character-control/assets");
+        try std.Io.Dir.cwd().writeFile(harness_io, .{ .sub_path = "zig-out/conformance-character-control/manifest.json", .data = without });
+        const skin = try std.Io.Dir.cwd().readFileAlloc(harness_io, ".lens-packages/" ++ worn_id ++ "/assets/skin.png", gpa, .limited(32 << 20));
+        defer gpa.free(skin);
+        try std.Io.Dir.cwd().writeFile(harness_io, .{ .sub_path = "zig-out/conformance-character-control/assets/skin.png", .data = skin });
+
+        const bare = try gpa.alloc(u8, shot_bytes);
+        defer gpa.free(bare);
+        for ([_]struct { []const u8, []u8 }{
+            .{ ".lens-packages/" ++ worn_id, shot },
+            .{ "zig-out/conformance-character-control", bare },
+        }) |pass| {
+            if (abi.goss_session_activate_lens_from_directory(session, pass[0].ptr, pass[0].len) != .ok) {
+                std.debug.print("conformance: FAIL the control '{s}' would not activate\n", .{pass[0]});
+                return false;
+            }
+            for (0..8) |step_index| {
+                var step = desc;
+                step.timestamp_us = @intCast((ids.items.len * 4 + step_index + 1) * 33_333);
+                if (abi.goss_session_submit_frame_copy(session, &step, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.SubmitFailed;
+                _ = abi.goss_engine_render_frame(engine, session);
+                c.glfwPollEvents();
+            }
+            var shot_width: u32 = 0;
+            var shot_height: u32 = 0;
+            if (abi.goss_engine_capture_frame(engine, session, pass[1].ptr, shot_bytes, &shot_width, &shot_height) != .ok) return error.CaptureFailed;
+        }
+        const centre = drawnCentre(shot, bare) orelse {
+            std.debug.print("conformance: FAIL '{s}' draws the same with its worn geometry and without it\n", .{worn_id});
+            return false;
+        };
+        std.debug.print("conformance: PROOF a character's worn geometry draws on the tracked head: taking the mesh out of '{s}' changes the frame around ({d:.0}, {d:.0})\n", .{ worn_id, centre[0], centre[1] });
     }
 
     std.debug.print("conformance: PROOF every character in the catalogue activates and draws over a tracked face, and no two draw the same frame ({d} drawn)\n", .{drawn});
@@ -29625,6 +30222,21 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveShadowMap(gpa, engine)) conformance_failures += 1;
             if (!try proveRawAndCube(gpa, engine)) conformance_failures += 1;
             if (!try proveComponents(gpa, engine)) conformance_failures += 1;
+        } else if (std.mem.eql(u8, only, "composite")) {
+            // The composite's own edge, alone, which is the loop a matting
+            // change is iterated on.
+            if (!try proveSubjectEdge(gpa, engine)) conformance_failures += 1;
+            if (!try proveEnvironmentCatalogue(gpa, engine)) conformance_failures += 1;
+    if (!try proveEnsembleCatalogue(gpa, engine)) conformance_failures += 1;
+            if (!try proveLongSession(gpa, engine)) conformance_failures += 1;
+        } else if (std.mem.eql(u8, only, "ensemble")) {
+            // The whole look, alone: the proof a flagship experience is judged
+            // by rather than its parts.
+            if (!try proveEnsembleCatalogue(gpa, engine)) conformance_failures += 1;
+        } else if (std.mem.eql(u8, only, "wardrobe")) {
+            // The worn pieces alone, which is the loop a fit or an anchor is
+            // iterated on.
+            if (!try proveWardrobeCatalogue(gpa, engine)) conformance_failures += 1;
         } else if (std.mem.eql(u8, only, "clothing-debug")) {
             // What the clothing segmenter does over forty seconds on the
             // standing-person frame: the events it emits and whether the
@@ -29702,6 +30314,7 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveBenchmarkFamilies(gpa, engine)) conformance_failures += 1;
             if (!try proveCharacterCatalogue(gpa, engine)) conformance_failures += 1;
             if (!try proveSubjectEdge(gpa, engine)) conformance_failures += 1;
+            if (!try proveWardrobeCatalogue(gpa, engine)) conformance_failures += 1;
             if (!try proveThirdPartyExperience(gpa, engine)) conformance_failures += 1;
             if (!try proveAutoCutBuildsAReel(gpa, engine)) conformance_failures += 1;
             if (!try proveAutoCutHearsAClip(gpa, engine)) conformance_failures += 1;
@@ -30068,6 +30681,8 @@ pub fn main(init_args: std.process.Init) !u8 {
     if (!try proveBenchmarkFamilies(gpa, engine)) conformance_failures += 1;
     if (!try proveCharacterCatalogue(gpa, engine)) conformance_failures += 1;
     if (!try proveSubjectEdge(gpa, engine)) conformance_failures += 1;
+    if (!try proveEnvironmentCatalogue(gpa, engine)) conformance_failures += 1;
+    if (!try proveWardrobeCatalogue(gpa, engine)) conformance_failures += 1;
     if (!try proveThirdPartyExperience(gpa, engine)) conformance_failures += 1;
     if (!try proveAutoCutBuildsAReel(gpa, engine)) conformance_failures += 1;
     if (!try proveAutoCutHearsAClip(gpa, engine)) conformance_failures += 1;

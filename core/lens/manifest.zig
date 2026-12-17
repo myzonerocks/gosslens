@@ -18,6 +18,8 @@ pub const signature = @import("signature.zig");
 /// tracker's own face cap; kept as a local constant so the lens-format parser
 /// stays independent of the tracking layer.
 const max_faces_bound = 4;
+/// The tracked hand's own landmark count, which is what a hand_joint indexes.
+const hand_joint_bound = 21;
 
 pub const max_manifest_bytes = 256 * 1024;
 pub const max_json_depth = 32;
@@ -1634,6 +1636,12 @@ pub const Node = struct {
     body_anchor: bool = false,
     /// True when a model.gltf node anchors to the tracked pet's head.
     pet_anchor: bool = false,
+    /// True when a model.gltf node anchors to a tracked hand joint, which is
+    /// how a ring, a watch or a nail rides the finger or wrist it belongs on.
+    hand_anchor: bool = false,
+    /// Which hand joint a hand-anchored model.gltf rides, in the tracked hand's
+    /// own landmark order. Out of range draws nothing rather than guessing.
+    hand_joint: i32 = 0,
     /// True when a model.gltf node draws once per bone of every tracked body.
     skeleton_anchor: bool = false,
     /// True when a model.gltf node anchors to the tracked world.
@@ -2517,7 +2525,103 @@ fn parseWeightNames(arena: std.mem.Allocator, diags: *Diagnostics, path: *PathSt
     return names;
 }
 
-fn parseNodes(arena: std.mem.Allocator, diags: *Diagnostics, path: *PathStack, array: std.json.Array) error{OutOfMemory}!?[]const Node {
+/// Every member a node may carry. A member nobody reads does nothing, and an
+/// author who misspelled one drew without it rather than being told.
+/// The minor this reader is written to. A document naming a later one may
+/// carry members this edition does not define.
+const this_glf_minor: u16 = 0;
+
+const node_members = [_][]const u8{
+    "hand_joint",
+    "anchor",
+    "audio",
+    "awb",
+    "balloon",
+    "bloom",
+    "body",
+    "clip_range",
+    "clip_weights",
+    "cloth",
+    "control",
+    "controller",
+    "cutout",
+    "default",
+    "dehaze",
+    "dereflect",
+    "diffusion",
+    "dof",
+    "edge",
+    "enhance",
+    "env",
+    "face_index",
+    "file",
+    "flare",
+    "fog",
+    "fxaa",
+    "glare",
+    "grade",
+    "grain",
+    "graph",
+    "hair",
+    "hair_matte",
+    "harmonize",
+    "id",
+    "info_source",
+    "inpaint",
+    "inputs",
+    "lashes",
+    "layout",
+    "lowlight",
+    "mask",
+    "material",
+    "matte",
+    "max",
+    "meter",
+    "min",
+    "ml",
+    "morph_weights",
+    "name",
+    "occluder",
+    "optional",
+    "outline",
+    "paint",
+    "parallax",
+    "params",
+    "particles",
+    "path",
+    "physics",
+    "relight",
+    "reshape",
+    "retarget",
+    "retouch",
+    "rolling",
+    "shape",
+    "smooth",
+    "source",
+    "splat",
+    "sprite",
+    "ssr",
+    "stabilize",
+    "stylize",
+    "swap",
+    "taa",
+    "talk",
+    "temporal",
+    "text",
+    "tint",
+    "trail",
+    "type",
+    "undistort",
+    "video",
+    "vignette",
+    "voice",
+    "volume",
+    "warp",
+    "z_order",
+    "zoom",
+};
+
+fn parseNodes(arena: std.mem.Allocator, diags: *Diagnostics, path: *PathStack, array: std.json.Array, glf_minor: u16) error{OutOfMemory}!?[]const Node {
     if (array.items.len > max_nodes) {
         try diags.add(path.slice(), "at most {d} nodes, found {d}", .{ max_nodes, array.items.len });
         return null;
@@ -2528,6 +2632,22 @@ fn parseNodes(arena: std.mem.Allocator, diags: *Diagnostics, path: *PathStack, a
         const mark = path.pushIndex(i);
         defer path.pop(mark);
         const object = try expectObject(diags, path, item) orelse continue;
+
+        // A document of this minor carries only members this edition defines:
+        // a misspelled one drew nothing and said nothing, which is how an
+        // author loses an anchor without being told. A later minor keeps its
+        // forward compatibility, since its members are informative here.
+        if (glf_minor <= this_glf_minor) {
+            var member_it = object.iterator();
+            while (member_it.next()) |member| {
+                var known = false;
+                for (node_members) |allowed| known = known or std.mem.eql(u8, allowed, member.key_ptr.*);
+                if (known) continue;
+                const member_mark = path.push(member.key_ptr.*);
+                try diags.add(path.slice(), "unknown node member '{s}'", .{member.key_ptr.*});
+                path.pop(member_mark);
+            }
+        }
 
         const id_mark = path.push("id");
         const id = try expectString(diags, path, getField(object, "id")) orelse {
@@ -2606,6 +2726,8 @@ fn parseNodes(arena: std.mem.Allocator, diags: *Diagnostics, path: *PathStack, a
         var face_anchor = false;
         var body_anchor = false;
         var pet_anchor = false;
+        var hand_anchor = false;
+        var hand_joint: i32 = 0;
         var skeleton_anchor = false;
         var world_anchor = false;
         var model_control: ?ModelControl = null;
@@ -4428,6 +4550,8 @@ fn parseNodes(arena: std.mem.Allocator, diags: *Diagnostics, path: *PathStack, a
                     body_anchor = true;
                 } else if (std.mem.eql(u8, anchor_name, "pet")) {
                     pet_anchor = true;
+                } else if (std.mem.eql(u8, anchor_name, "hand")) {
+                    hand_anchor = true;
                 } else if (std.mem.eql(u8, anchor_name, "skeleton")) {
                     skeleton_anchor = true;
                 } else if (std.mem.eql(u8, anchor_name, "world")) {
@@ -4447,6 +4571,15 @@ fn parseNodes(arena: std.mem.Allocator, diags: *Diagnostics, path: *PathStack, a
                     try diags.add(path.slice(), "face_index must be 0..{d}", .{max_faces_bound - 1});
                 } else face_index = @intFromFloat(@round(n));
             } else try diags.add(path.slice(), "face_index must be a number", .{});
+        }
+        if (getField(object, "hand_joint")) |hjv| {
+            if (!hand_anchor) {
+                try diags.add(path.slice(), "hand_joint needs a hand anchor", .{});
+            } else if (numberOf(hjv)) |n| {
+                if (!(n >= 0 and n < hand_joint_bound)) {
+                    try diags.add(path.slice(), "hand_joint must be 0..{d}", .{hand_joint_bound - 1});
+                } else hand_joint = @intFromFloat(@round(n));
+            } else try diags.add(path.slice(), "hand_joint must be a number", .{});
         }
         var retarget = false;
         if (getField(object, "retarget")) |rv| {
@@ -4752,6 +4885,8 @@ fn parseNodes(arena: std.mem.Allocator, diags: *Diagnostics, path: *PathStack, a
             .splat = splat_field,
             .body_anchor = body_anchor,
             .pet_anchor = pet_anchor,
+            .hand_anchor = hand_anchor,
+            .hand_joint = hand_joint,
             .skeleton_anchor = skeleton_anchor,
             .world_anchor = world_anchor,
             .physics = physics_body,
@@ -5525,7 +5660,7 @@ pub fn parse(gpa: std.mem.Allocator, diags: *Diagnostics, source: []const u8) er
             path.pop(cmark);
         }
         if (try expectArray(diags, &path, getField(root, "nodes"))) |array| {
-            manifest.nodes = try parseNodes(arena, diags, &path, array) orelse &.{};
+            manifest.nodes = try parseNodes(arena, diags, &path, array, manifest.glf_minor) orelse &.{};
         }
         path.pop(mark);
     }

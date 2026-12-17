@@ -80,6 +80,18 @@ The node types this edition defines are listed in
 engine knows it as. An implementation's own registry MUST agree with that
 catalogue; this one is checked against it in the build.
 
+A node member this edition defines is read; a document of this minor that
+carries a member it does not define MUST be refused, naming the member, because
+a misspelled anchor or weight drew nothing and said nothing. A document naming a
+later minor keeps the forward compatibility the document rules give it: its
+extra node members are informative and MAY be ignored.
+
+A model node names what it rides with `anchor`: `face`, `body`, `hand`, `pet`,
+`skeleton` or `world`. A hand-anchored node also carries `hand_joint`, the
+tracked hand's own landmark index, and draws once per tracked hand at that
+joint, turned by the joint's own bone, so a ring sits on a finger and a watch on
+a wrist.
+
 A node whose `type` is outside the catalogue MUST NOT draw. Activation reports
 that node and the reason, and fails unless the node declared
 `"optional": true`, in which case the rest of the lens draws and activation
@@ -101,6 +113,8 @@ normative.
 
 ## Errata
 
-None.
+- An unknown node member is refused for a document of this minor, and the
+  anchors a model node may name are written down, including the hand joint a
+  worn accessory rides.
 
 SPDX-License-Identifier: Apache-2.0

@@ -1,0 +1,20 @@
+{
+  "glf": "1.0",
+  "id": "goss.ensemble.ensemble-harbour-watch",
+  "version": "1.0.0",
+  "display_name": "Harbour Watch",
+  "engine_compat": ">=0.5",
+  "capabilities": ["face", "hands", "segmentation", "audio_level"],
+  "parameters": [],
+  "nodes": [
+    {"id": "backdrop", "type": "blend.pass", "inputs": {"frame": "camera"}, "params": {}},
+    {"id": "sculpt", "type": "reshape.bank", "inputs": {"frame": "backdrop"}, "params": {}, "reshape": {"face_overall": 0.06, "cheek_slim_l": 0.2, "cheek_slim_r": 0.2}},
+    {"id": "skin", "type": "mesh.face", "inputs": {"frame": "sculpt"}, "params": {}},
+    {"id": "garment", "type": "tint.pass", "inputs": {"frame": "skin"}, "params": {}, "tint": {"color": [0.16, 0.34, 0.44], "opacity": 0.75, "mask": "clothes"}},
+    {"id": "parts", "type": "model.gltf", "inputs": {"frame": "garment"}, "params": {}, "anchor": "face"},
+    {"id": "accessory", "type": "model.gltf", "inputs": {"frame": "parts"}, "params": {}, "anchor": "hand", "hand_joint": 0},
+    {"id": "voice", "type": "voice.transform", "inputs": {"frame": "camera"}, "params": {}, "voice": {"pitch": 1.18, "formant": 1.12, "robot": 0}},
+    {"id": "look", "type": "grade.pass", "inputs": {"frame": "accessory"}, "params": {}, "grade": {"saturation": 1.04, "contrast": 1.03}}
+  ],
+  "triggers": []
+}

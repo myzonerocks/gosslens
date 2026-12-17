@@ -2649,7 +2649,14 @@ fn glesNamed() bool {
         c.bgfx_set_texture(0, r.tex_color, input_texture, std.math.maxInt(u32));
         c.bgfx_set_texture(1, r.tex_background, background_texture, std.math.maxInt(u32));
         c.bgfx_set_texture(2, r.tex_mask, mask_texture, std.math.maxInt(u32));
-        var params = [4]f32{ strength, 0, 0, 0 };
+        // The texel the pass steps by when it looks outside the subject for
+        // the frame behind it: without it the fringe keeps the old background.
+        var params = [4]f32{
+            strength,
+            if (r.width > 0) 1.0 / @as(f32, @floatFromInt(r.width)) else 0,
+            if (r.height > 0) 1.0 / @as(f32, @floatFromInt(r.height)) else 0,
+            0,
+        };
         c.bgfx_set_uniform(r.blend_params_uniform, &params, 1);
         c.bgfx_set_state(c.BGFX_STATE_WRITE_RGB | c.BGFX_STATE_WRITE_A, 0);
         c.bgfx_submit(view_id, r.blend_program, 0, c.BGFX_DISCARD_ALL);

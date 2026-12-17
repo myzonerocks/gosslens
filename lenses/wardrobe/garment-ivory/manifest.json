@@ -1,0 +1,13 @@
+{
+  "glf": "1.0",
+  "id": "goss.wardrobe.garment-ivory",
+  "version": "1.0.0",
+  "display_name": "Ivory Garment",
+  "engine_compat": ">=0.5",
+  "capabilities": ["segmentation"],
+  "parameters": [],
+  "nodes": [
+    {"id": "recolour", "type": "tint.pass", "inputs": {"frame": "camera"}, "params": {}, "tint": {"color": [0.88, 0.86, 0.8], "opacity": 0.75, "mask": "clothes", "blend": "normal", "finish": "matte"}}
+  ],
+  "triggers": []
+}

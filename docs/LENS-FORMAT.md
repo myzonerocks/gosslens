@@ -80,6 +80,17 @@ adds its own fields. The types group into a few families:
 - **Logic**: `logic.graph` and the scripting node - deterministic per-tick
   computation with no ambient authority.
 
+A content node says what it rides with `anchor`: `face` puts it on the tracked
+face, `body` on the tracked figure, `skeleton` once per bone, `pet` on a tracked
+pet's head, `world` on the tracked world, and `hand` on one joint of every
+tracked hand. A hand-anchored model also carries `hand_joint`, the index of the
+joint in the tracked hand's own landmark order, and draws there turned by that
+joint's own bone: a ring sits on its finger, a watch on the wrist, a nail on a
+fingertip. A model with no anchor draws where its own pose puts it.
+
+A node member this edition does not define is refused, naming the member: a
+misspelled anchor used to draw nothing and say nothing.
+
 Every node takes `"optional": true` to declare itself best effort: a resource it
 cannot draw without then degrades that node, and activation still answers that the
 lens is ready. Without it a node that loses its shader, asset or model makes

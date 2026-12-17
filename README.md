@@ -90,7 +90,8 @@ is the honest table of what is proven where.
 | **C** | any language with a C FFI | `libgosslens`, static and shared, plus the server library on the tracking tier that each release attaches for linux and macOS |
 
 The platform SDKs are thin wrappers over the same C ABI and share one operation
-contract, so an effect behaves identically everywhere. Full install and
+contract, so an effect behaves identically everywhere; [sdk/README.md](sdk/README.md)
+is the index of all four. Full install and
 render-loop steps live in each platform's guide above. A service in Go, Python
 or Rust binds the C header the same way and links the server library, which
 tracks faces and runs the inference rail with no screen.

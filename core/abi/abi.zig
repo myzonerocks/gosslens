@@ -534,31 +534,31 @@ pub const abi_surface_types = .{ FrameDesc, Landmarks, EngineConfig, SessionConf
 /// against that spelling, so the runtime layout op and the baseline dump read
 /// one list rather than two that can drift.
 pub const abi_surface_type_names = [abi_surface_types.len][]const u8{
-    "goss_frame_desc",           "goss_landmarks",          "goss_engine_config",
-    "goss_session_config",       "goss_renderer_desc",      "goss_frame_planes",
-    "goss_face_result",          "goss_hand_result",        "goss_pose_result",
-    "goss_pet_result",           "goss_pet_face_result",    "goss_object_result",
-    "goss_lens_signals",         "goss_camera_controls",    "goss_recording_policy",
-    "goss_capture_ui",           "goss_caption_segment",    "goss_capture_guidance",
-    "goss_node_report",          "goss_engine_report",      "goss_session_report",
-    "goss_annotation",           "goss_capture_config",     "goss_clip_info",
-    "goss_egress_config",        "goss_egress_decision",    "goss_event",
-    "goss_footprint",            "goss_media_capabilities", "goss_occupant",
-    "goss_placement",            "goss_recording_config",   "goss_recording_report",
-    "goss_screen_surface",       "goss_shared_landmark",    "goss_text_entry",
-    "goss_world_anchor",         "goss_world_light",        "goss_world_plane",
-    "goss_world_state",          "goss_tracking_filter",    "goss_beat_grid",
-    "goss_vibe",                 "goss_shot",               "goss_edit_template",
-    "goss_autocut_item",         "goss_autocut_sound",      "goss_autocut_cut",
-    "goss_autocut_plan",         "goss_autocut_model",      "goss_safety_config",
-    "goss_safety_model",         "goss_safety_audio_model", "goss_safety_activity_model",
-    "goss_safety_audio_mapping", "goss_safety_reference",   "goss_safety_redaction",
-    "goss_safety_observation",   "goss_safety_verdict",     "goss_assurance_config",
-    "goss_assurance_model",      "goss_assurance_state",    "goss_assurance_result",
-    "goss_mono_mapping",         "goss_mono_reading",       "goss_site_place",
-    "goss_site_change",          "goss_autocut_shot_hint",  "goss_autocut_caption",
-    "goss_autocut_caption_span", "goss_autocut_recognizer", "goss_autocut_translator",
-    "goss_reel_step",              "goss_project_capabilities", "goss_scene_read",
+    "goss_frame_desc",           "goss_landmarks",            "goss_engine_config",
+    "goss_session_config",       "goss_renderer_desc",        "goss_frame_planes",
+    "goss_face_result",          "goss_hand_result",          "goss_pose_result",
+    "goss_pet_result",           "goss_pet_face_result",      "goss_object_result",
+    "goss_lens_signals",         "goss_camera_controls",      "goss_recording_policy",
+    "goss_capture_ui",           "goss_caption_segment",      "goss_capture_guidance",
+    "goss_node_report",          "goss_engine_report",        "goss_session_report",
+    "goss_annotation",           "goss_capture_config",       "goss_clip_info",
+    "goss_egress_config",        "goss_egress_decision",      "goss_event",
+    "goss_footprint",            "goss_media_capabilities",   "goss_occupant",
+    "goss_placement",            "goss_recording_config",     "goss_recording_report",
+    "goss_screen_surface",       "goss_shared_landmark",      "goss_text_entry",
+    "goss_world_anchor",         "goss_world_light",          "goss_world_plane",
+    "goss_world_state",          "goss_tracking_filter",      "goss_beat_grid",
+    "goss_vibe",                 "goss_shot",                 "goss_edit_template",
+    "goss_autocut_item",         "goss_autocut_sound",        "goss_autocut_cut",
+    "goss_autocut_plan",         "goss_autocut_model",        "goss_safety_config",
+    "goss_safety_model",         "goss_safety_audio_model",   "goss_safety_activity_model",
+    "goss_safety_audio_mapping", "goss_safety_reference",     "goss_safety_redaction",
+    "goss_safety_observation",   "goss_safety_verdict",       "goss_assurance_config",
+    "goss_assurance_model",      "goss_assurance_state",      "goss_assurance_result",
+    "goss_mono_mapping",         "goss_mono_reading",         "goss_site_place",
+    "goss_site_change",          "goss_autocut_shot_hint",    "goss_autocut_caption",
+    "goss_autocut_caption_span", "goss_autocut_recognizer",   "goss_autocut_translator",
+    "goss_reel_step",            "goss_project_capabilities", "goss_scene_read",
 };
 
 pub const abi_functions = [_][]const u8{
@@ -3030,6 +3030,9 @@ pub const Session = struct {
     model_body_anchors: graph.NodeMap(void) = .empty,
     model_pet_anchors: graph.NodeMap(void) = .empty,
     model_skeleton_anchors: graph.NodeMap(void) = .empty,
+    /// Which hand joint each hand-anchored model rides, so a ring sits on its
+    /// finger and a watch on the wrist of every tracked hand.
+    model_hand_anchors: graph.NodeMap(u32) = .empty,
     /// model.gltf nodes anchored to the tracked world, by graph index.
     model_world_anchors: graph.NodeMap(void) = .empty,
     /// One background loader per currently-spliced model.gltf node
@@ -3961,6 +3964,7 @@ fn staticModelMatrix(s: *Session, graph_index: graph.NodeIndex, loaded: LoadedMo
         }
     }
     if (s.model_skeleton_anchors.contains(graph_index)) return null;
+    if (s.model_hand_anchors.contains(graph_index)) return null;
     return if (without_target) null else m;
 }
 
@@ -4676,7 +4680,7 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
     {
         const descriptor = edit.transition.at(s.join_transition) orelse edit.transition.at(edit.transition.hard_cut).?;
         const recipe = [4]f32{
-            @floatFromInt(@intFromEnum(descriptor.recipe.behaviour)),
+            @floatFromInt(@backingInt(descriptor.recipe.behaviour)),
             std.math.clamp(s.join_progress, 0, 1),
             descriptor.recipe.angle,
             descriptor.recipe.reach,
@@ -4686,7 +4690,7 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
         if (s.join_import > 0) {
             r.submitImportedTransitionPass(
                 0,
-                @enumFromInt(@as(u8, @intCast(s.join_import - 1))),
+                @fromBackingInt(@intCast(@as(u8, @intCast(s.join_import - 1)))),
                 s.source_tex[s.join_from].handle,
                 s.source_tex[s.join_to].handle,
                 recipe,
@@ -6793,6 +6797,33 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                         anchored_without_target = false;
                     }
                 }
+                // A hand-anchored mesh draws once per tracked hand, on the
+                // joint it names, so a ring and a watch ride the same hand.
+                if (s.model_hand_anchors.get(entry.graph_index)) |joint| {
+                    const rect_aspect = tiledAspect(s, rect_width, rect_height);
+                    const pixel_to_world = pixelToWorld(rect_aspect, width, height);
+                    const base_model_matrix = model_matrix;
+                    var drawn_hand = false;
+                    if (currentHands(s)) |hands| {
+                        for (hands.hands[0..@min(hands.hand_count, hand.max_hands)]) |*h| {
+                            if (h.presence < 0.5) continue;
+                            const jp = jointPose(&h.landmarks, joint) orelse continue;
+                            const m = pixel_to_world.mul(jp).mul(base_model_matrix);
+                            if (!drawn_hand) {
+                                r.submitModel(blit_view, mesh_view, input_texture, loaded.mesh, m, loaded.base_color, rect_aspect);
+                                drawn_hand = true;
+                            } else {
+                                r.drawModelMesh(mesh_view, loaded.mesh, m, loaded.base_color, rect_aspect);
+                            }
+                        }
+                    }
+                    if (!drawn_hand) r.submitShaderPass(blit_view, r.passthroughProgram(), input_texture, r.default_mask_texture);
+                    if (output) |target| {
+                        input_texture = target.texture;
+                        if (!is_final) next_slot += 1;
+                    }
+                    continue;
+                }
                 if (s.model_skeleton_anchors.contains(entry.graph_index)) {
                     const rect_aspect = tiledAspect(s, rect_width, rect_height);
                     const pixel_to_world = pixelToWorld(rect_aspect, width, height);
@@ -7116,6 +7147,7 @@ pub fn destroySession(session: *Session) void {
     session.model_body_anchors.deinit(session.engine.gpa);
     session.model_pet_anchors.deinit(session.engine.gpa);
     session.model_skeleton_anchors.deinit(session.engine.gpa);
+    session.model_hand_anchors.deinit(session.engine.gpa);
     session.model_world_anchors.deinit(session.engine.gpa);
     clearNav(session);
     if (session.world.mesh_vertices.len > 0) session.engine.gpa.free(session.world.mesh_vertices);
@@ -16680,6 +16712,7 @@ fn destroyMeshFaceState(session: *Session) void {
     session.model_body_anchors.clearRetainingCapacity();
     session.model_pet_anchors.clearRetainingCapacity();
     session.model_skeleton_anchors.clearRetainingCapacity();
+    session.model_hand_anchors.clearRetainingCapacity();
     session.model_world_anchors.clearRetainingCapacity();
     if (session.engine.renderer) |*r| {
         _ = r;
@@ -18682,7 +18715,6 @@ pub export fn goss_edit_transition_by_name(name: ?[*]const u8, name_len: usize, 
 
 /// What a lens manifest admits, read from the runtime that parses it so one
 /// set of ceilings governs both.
-
 /// What the reel shows at one instant: which media is live, where each is read
 /// from, and how far through a join the frame is. Frozen layout.
 pub const AutoCutFrame = extern struct {
@@ -18943,9 +18975,9 @@ pub export fn goss_project_add_track(engine: ?*Engine, project: u32, kind: u32, 
     const e = engine orelse return .invalid_argument;
     const held = projectAt(e, project) orelse return .invalid_argument;
     const out = out_track orelse return .invalid_argument;
-    if (kind > @intFromEnum(TrackRole.effect) or name_len > 64) return .invalid_argument;
+    if (kind > @backingInt(TrackRole.effect) or name_len > 64) return .invalid_argument;
     if (held.tracks.items.len >= max_project_tracks) return .pool_exhausted;
-    const role: TrackRole = @enumFromInt(kind);
+    const role: TrackRole = @fromBackingInt(@intCast(kind));
     const text = if (name) |p| p[0..name_len] else "";
     const owned = held.arena.allocator().dupe(u8, text) catch return .out_of_memory;
     held.tracks.append(e.gpa, .{
@@ -19134,7 +19166,7 @@ pub export fn goss_project_track_role(engine: ?*Engine, project: u32, track: u32
     const held = projectAt(e, project) orelse return .invalid_argument;
     const out = out_role orelse return .invalid_argument;
     if (track >= held.tracks.items.len) return .invalid_argument;
-    out.* = @intFromEnum(held.tracks.items[track].role);
+    out.* = @backingInt(held.tracks.items[track].role);
     return .ok;
 }
 
@@ -19165,7 +19197,7 @@ pub export fn goss_project_read_capabilities(engine: ?*Engine, out_capabilities:
     _ = engine;
     const out = out_capabilities orelse return .invalid_argument;
     var roles: u32 = 0;
-    for (std.enums.values(TrackRole)) |role| roles |= @as(u32, 1) << @intCast(@intFromEnum(role));
+    for (std.enums.values(TrackRole)) |role| roles |= @as(u32, 1) << @intCast(@backingInt(role));
     out.* = .{
         .track_roles = roles,
         .max_tracks = max_project_tracks,
@@ -19248,7 +19280,7 @@ pub export fn goss_project_track_at(engine: ?*Engine, project: u32, track: u32, 
     const held = projectAt(e, project) orelse return .invalid_argument;
     if (track >= held.timeline.tracks.len) return .invalid_argument;
     const found = held.timeline.tracks[track];
-    if (out_kind) |p| p.* = @intFromEnum(found.kind);
+    if (out_kind) |p| p.* = @backingInt(found.kind);
     if (out_children) |p| p.* = @intCast(found.children.len);
     return .ok;
 }
@@ -19327,8 +19359,8 @@ pub export fn goss_audio_keep_part(part: u32, strength: f32, channels: u32, samp
     const out = out_samples orelse return .invalid_argument;
     if (channels == 0 or channels > 8 or frames == 0) return .invalid_argument;
     if (!std.math.isFinite(strength)) return .invalid_argument;
-    if (part > @intFromEnum(separate.Part.percussive)) return .invalid_argument;
-    const held: separate.Part = @enumFromInt(@as(u8, @intCast(part)));
+    if (part > @backingInt(separate.Part.percussive)) return .invalid_argument;
+    const held: separate.Part = @fromBackingInt(@intCast(@as(u8, @intCast(part))));
 
     for (0..channels) |channel| {
         var state: separate.Channel = .{};
@@ -19940,7 +19972,7 @@ const JoinContext = struct {
 /// place in the engine where a score becomes a verdict.
 pub export fn goss_reading_decide(score: f32, calibration: u32, threshold: f32) u32 {
     const held: safety.Calibration = if (calibration == 1) .calibrated else .raw;
-    return @intFromEnum(safety.evidence.decide(score, held, threshold));
+    return @backingInt(safety.evidence.decide(score, held, threshold));
 }
 
 /// Any-thread. Converts a whole RGBA8 frame between colour spaces and transfer
@@ -19966,8 +19998,8 @@ pub export fn goss_color_upsample_chroma(width: u32, height: u32, sampling: u32,
     const src = plane orelse return .invalid_argument;
     const dst = out_plane orelse return .invalid_argument;
     if (width == 0 or height == 0) return .invalid_argument;
-    if (sampling > @intFromEnum(media.color_transform.Sampling.half_both) or siting > @intFromEnum(media.color_transform.Siting.centre)) return .invalid_argument;
-    const held: media.color_transform.Sampling = @enumFromInt(sampling);
+    if (sampling > @backingInt(media.color_transform.Sampling.half_both) or siting > @backingInt(media.color_transform.Siting.centre)) return .invalid_argument;
+    const held: media.color_transform.Sampling = @fromBackingInt(@intCast(sampling));
     const plane_bytes = @as(usize, held.widthOf(width)) * held.heightOf(height);
     media.color_transform.upsampleChroma(
         dst[0 .. @as(usize, width) * height],
@@ -19975,7 +20007,7 @@ pub export fn goss_color_upsample_chroma(width: u32, height: u32, sampling: u32,
         width,
         height,
         held,
-        @enumFromInt(siting),
+        @fromBackingInt(@intCast(siting)),
     );
     return .ok;
 }
@@ -19986,8 +20018,8 @@ pub export fn goss_color_downsample_chroma(width: u32, height: u32, sampling: u3
     const src = plane orelse return .invalid_argument;
     const dst = out_plane orelse return .invalid_argument;
     if (width == 0 or height == 0) return .invalid_argument;
-    if (sampling > @intFromEnum(media.color_transform.Sampling.half_both)) return .invalid_argument;
-    const held: media.color_transform.Sampling = @enumFromInt(sampling);
+    if (sampling > @backingInt(media.color_transform.Sampling.half_both)) return .invalid_argument;
+    const held: media.color_transform.Sampling = @fromBackingInt(@intCast(sampling));
     const plane_bytes = @as(usize, held.widthOf(width)) * held.heightOf(height);
     media.color_transform.downsampleChroma(
         dst[0..plane_bytes],
@@ -20224,8 +20256,8 @@ pub export fn goss_composite_blend(mode: u32, backdrop_rgba: ?[*]const f32, sour
     const backdrop = backdrop_rgba orelse return .invalid_argument;
     const source = source_rgba orelse return .invalid_argument;
     const out = out_rgba orelse return .invalid_argument;
-    if (mode > @intFromEnum(comp.blend.Mode.luminosity)) return .invalid_argument;
-    const held = comp.blend.over(backdrop[0..4].*, source[0..4].*, @enumFromInt(@as(u8, @intCast(mode))));
+    if (mode > @backingInt(comp.blend.Mode.luminosity)) return .invalid_argument;
+    const held = comp.blend.over(backdrop[0..4].*, source[0..4].*, @fromBackingInt(@intCast(@as(u8, @intCast(mode)))));
     @memcpy(out[0..4], &held);
     return .ok;
 }
@@ -20548,7 +20580,7 @@ pub export fn goss_timing_progress(timing: ?*const Timing, local_us: i64, out_pr
         3 => lens_timing.Easing.ease_out,
         4 => lens_timing.Easing.ease_in_out,
         5 => .{ .cubic = .{ .x1 = held.cubic[0], .y1 = held.cubic[1], .x2 = held.cubic[2], .y2 = held.cubic[3] } },
-        6 => .{ .steps = .{ .count = @max(held.steps, 1), .position = @enumFromInt(@as(u8, @intCast(held.step_position))) } },
+        6 => .{ .steps = .{ .count = @max(held.steps, 1), .position = @fromBackingInt(@intCast(@as(u8, @intCast(held.step_position)))) } },
         else => return .invalid_argument,
     };
 
@@ -20557,8 +20589,8 @@ pub export fn goss_timing_progress(timing: ?*const Timing, local_us: i64, out_pr
         .duration_us = held.duration_us,
         .end_delay_us = held.end_delay_us,
         .iterations = held.iterations,
-        .direction = @enumFromInt(@as(u8, @intCast(held.direction))),
-        .fill = @enumFromInt(@as(u8, @intCast(held.fill))),
+        .direction = @fromBackingInt(@intCast(@as(u8, @intCast(held.direction)))),
+        .fill = @fromBackingInt(@intCast(@as(u8, @intCast(held.fill)))),
         .easing = easing,
     }, local_us);
 
@@ -20574,11 +20606,11 @@ pub export fn goss_timing_progress(timing: ?*const Timing, local_us: i64, out_pr
 pub export fn goss_edit_transition_register(name: ?[*]const u8, name_len: usize, otio_type: ?[*]const u8, otio_type_len: usize, overlaps: u32, behaviour: u32, angle: f32, reach: f32, color_rgb: ?[*]const f32, out_id: ?*u32) Status {
     const text = name orelse return .invalid_argument;
     const out = out_id orelse return .invalid_argument;
-    if (behaviour > @intFromEnum(edit.transition.Behaviour.flash)) return .invalid_argument;
+    if (behaviour > @backingInt(edit.transition.Behaviour.flash)) return .invalid_argument;
     if (!std.math.isFinite(angle) or !std.math.isFinite(reach)) return .invalid_argument;
 
     var recipe: edit.transition.Recipe = .{
-        .behaviour = @enumFromInt(@as(u8, @intCast(behaviour))),
+        .behaviour = @fromBackingInt(@intCast(@as(u8, @intCast(behaviour)))),
         .angle = angle,
         .reach = reach,
     };
@@ -25142,6 +25174,9 @@ fn createModelLoaders(session: *Session, gpa: std.mem.Allocator, bundle_path: []
         if (model.pet_anchor) {
             session.model_pet_anchors.put(gpa, model.graph_index, {}) catch noteOom(session, model.graph_index);
         }
+        if (model.hand_anchor and model.hand_joint >= 0) {
+            session.model_hand_anchors.put(gpa, model.graph_index, @intCast(model.hand_joint)) catch noteOom(session, model.graph_index);
+        }
         if (model.skeleton_anchor) {
             session.model_skeleton_anchors.put(gpa, model.graph_index, {}) catch noteOom(session, model.graph_index);
         }
@@ -26194,6 +26229,34 @@ const bone_segments = [_][2]usize{
 /// A source-frame-pixel transform placing a unit model along one bone: its long
 /// (y) axis spans the two joints, scaled to the bone length, and its cross
 /// section sits at a fraction of that. Null when the bone is degenerate.
+///
+/// Where a hand joint sits and which way its own bone points, so a mesh drawn
+/// there turns with the finger rather than staying upright. The neighbour is
+/// the next joint along the finger, or the one before it at a fingertip.
+fn jointPose(landmarks: *const [hand.landmark_count * 3]f32, joint: u32) ?math.Mat4 {
+    if (joint >= hand.landmark_count) return null;
+    const neighbour: usize = switch (joint) {
+        0 => 9,
+        4, 8, 12, 16, 20 => joint - 1,
+        else => joint + 1,
+    };
+    const jx = landmarks[joint * 3];
+    const jy = landmarks[joint * 3 + 1];
+    const nx = landmarks[neighbour * 3];
+    const ny = landmarks[neighbour * 3 + 1];
+    const dx = nx - jx;
+    const dy = ny - jy;
+    const len = @sqrt(dx * dx + dy * dy);
+    if (len <= 0) return null;
+    const scale = len * 0.5;
+    return .{ .cols = .{
+        .{ (dy / len) * scale, -(dx / len) * scale, 0, 0 },
+        .{ (dx / len) * scale, (dy / len) * scale, 0, 0 },
+        .{ 0, 0, scale, 0 },
+        .{ jx, jy, 0, 1 },
+    } };
+}
+
 fn segmentPose(landmarks: *const [pose.landmark_count * 3]f32, a_idx: usize, b_idx: usize) ?math.Mat4 {
     const ax = landmarks[a_idx * 3];
     const ay = landmarks[a_idx * 3 + 1];
@@ -28896,15 +28959,15 @@ test "text, graphics and effect tracks are edited through the project and surviv
     var text_track: u32 = 0;
     var graphics_track: u32 = 0;
     var effect_track: u32 = 0;
-    try t.expectEqual(Status.ok, goss_project_add_track(engine, project, @intFromEnum(TrackRole.text), "T1", 2, &text_track));
-    try t.expectEqual(Status.ok, goss_project_add_track(engine, project, @intFromEnum(TrackRole.graphics), "G1", 2, &graphics_track));
-    try t.expectEqual(Status.ok, goss_project_add_track(engine, project, @intFromEnum(TrackRole.effect), "E1", 2, &effect_track));
+    try t.expectEqual(Status.ok, goss_project_add_track(engine, project, @backingInt(TrackRole.text), "T1", 2, &text_track));
+    try t.expectEqual(Status.ok, goss_project_add_track(engine, project, @backingInt(TrackRole.graphics), "G1", 2, &graphics_track));
+    try t.expectEqual(Status.ok, goss_project_add_track(engine, project, @backingInt(TrackRole.effect), "E1", 2, &effect_track));
 
     var role: u32 = 0;
     try t.expectEqual(Status.ok, goss_project_track_role(engine, project, text_track, &role));
-    try t.expectEqual(@intFromEnum(TrackRole.text), role);
+    try t.expectEqual(@backingInt(TrackRole.text), role);
     try t.expectEqual(Status.ok, goss_project_track_role(engine, project, graphics_track, &role));
-    try t.expectEqual(@intFromEnum(TrackRole.graphics), role);
+    try t.expectEqual(@backingInt(TrackRole.graphics), role);
 
     // Words on the text track, artwork on the graphics track, and an effect
     // hung on a clip of the effect track.
@@ -28937,7 +29000,7 @@ test "text, graphics and effect tracks are edited through the project and surviv
 
     var capabilities: ProjectCapabilities = .{};
     try t.expectEqual(Status.ok, goss_project_read_capabilities(engine, &capabilities));
-    try t.expect(capabilities.track_roles & (@as(u32, 1) << @intFromEnum(TrackRole.text)) != 0);
+    try t.expect(capabilities.track_roles & (@as(u32, 1) << @backingInt(TrackRole.text)) != 0);
     try t.expectEqual(max_project_tracks, capabilities.max_tracks);
     try t.expectEqual(edit.otio.edition_minor, capabilities.interchange_minor);
     try t.expect(capabilities.transitions > 0 and capabilities.imported_transitions > 0);
