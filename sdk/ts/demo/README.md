@@ -92,6 +92,18 @@ corpus portrait. The run only passes if every one of these passes. Same
 headless-Chrome technique the demo's browser testing uses throughout this
 repo.
 
+## Proving the editing path
+
+The same project surface a phone runs, proved in a real browser:
+
+    zig build wasm-emscripten
+    zig build web-edit-prove
+
+The page imports stills, plans a reel, opens it as a project, paces an export
+and round trips the project as a document, all over the wasm core, and prints
+one line with the reel's own duration, its frame and sample counts and the
+document's size.
+
 ## Proving the tracking modules
 
 Face, pose, hand and segmentation each run in a real browser over a corpus

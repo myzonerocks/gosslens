@@ -75,6 +75,7 @@ sdk/ts/dist/
 sdk/ts/demo/dist.js
 sdk/ts/demo/tracking-worker.js
 sdk/ts/demo/track.js
+sdk/ts/demo/edit.js
 sdk/ts/demo/track-worker.js
 sdk/ts/demo/gosslens_web.js
 sdk/ts/demo/gosslens_web.wasm

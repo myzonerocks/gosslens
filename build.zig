@@ -787,6 +787,16 @@ pub fn build(b: *std.Build) void {
     // shader bytecode alongside the source) - the
     // tracking harness activates from there to prove shader.pass nodes
     // against a real packaged bundle, not a hand-built one.
+    // The editing path proved in a real browser: the page imports stills,
+    // plans a reel, opens it as a project and paces an export over the wasm
+    // core, and the proof reads the result off the page.
+    {
+        const bundle = b.addSystemCommand(&.{ "/bin/sh", "-c", "cd sdk/ts/demo && bun build ./edit-page.ts --outfile=./edit.js --format=esm" });
+        const prove = b.addSystemCommand(&.{ "/bin/sh", "-c", "cd sdk/ts/demo && bun run edit-prove.ts" });
+        prove.step.dependOn(&bundle.step);
+        b.step("web-edit-prove", "Prove the editing path in a real browser over the wasm core").dependOn(&prove.step);
+    }
+
     const lens_package_reference_step = b.step("lens-package-reference", "Package every bundle under lenses/reference/ into .lens-packages/");
     for (listReferenceLenses(b)) |lens_dir| {
         const run = b.addRunArtifact(lens_validator_exe);

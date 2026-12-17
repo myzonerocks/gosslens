@@ -453,6 +453,23 @@ the suite switches every character package on one session and then asks the
 composite to draw. A resource that leaks once per activation shows up here
 first, as a draw that silently stops working.
 
+## The editing path in a real browser
+
+`zig build web-edit-prove` bundles the page and drives headless Chrome over the
+DevTools protocol: the page opens the engine on the wasm core, imports stills,
+plans a reel, opens it as a project, paces an export and writes the project out
+as a document and reads it back. The page title carries the result and the
+proof fails on anything but a pass.
+
+```
+zig build wasm-emscripten    # the core the page loads, copied in beside it
+zig build web-edit-prove
+```
+
+It needs a Chrome on the machine and the emscripten vendors synced. The numbers
+it prints are the same ones the device slice reports, which is the point: one
+project behaves the same on a phone and in a browser.
+
 ## The whole pipeline on a device
 
 `zig build android-pipeline` builds the probe that measures what a live session
