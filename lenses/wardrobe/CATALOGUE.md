@@ -20,6 +20,9 @@ single camera is not a size.
 | `earring-stud` | the tracked face | earring |
 | `earring-drop` | the tracked face | earring |
 | `earring-hoop` | the tracked face | earring |
+| `earring-drop-swing` | the tracked face | earring |
+| `earring-chandelier` | the tracked face | earring |
+| `neck-pendant-swing` | the tracked figure | neckwear |
 | `hat-cap` | the tracked face | hat |
 | `hat-sun` | the tracked face | hat |
 | `hat-beanie` | the tracked face | hat |
@@ -40,6 +43,12 @@ single camera is not a size.
 | `overlay-silk-blouse` | the tracked figure | garment |
 | `overlay-track-top` | the tracked figure | garment |
 | `overlay-summer-dress` | the tracked figure | garment |
+| `neck-pearls` | the tracked figure | neckwear |
+| `neck-gold-chain` | the tracked figure | neckwear |
+| `neck-silver-chain` | the tracked figure | neckwear |
+| `neck-choker` | the tracked figure | neckwear |
+| `neck-pendant` | the tracked figure | neckwear |
+| `neck-beads` | the tracked figure | neckwear |
 | `garment-indigo` | what is already worn | recolour |
 | `garment-crimson` | what is already worn | recolour |
 | `garment-forest` | what is already worn | recolour |

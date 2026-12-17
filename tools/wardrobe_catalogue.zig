@@ -26,6 +26,9 @@ const Piece = struct {
     mount: Mount,
     colour: [3]f32,
     scale: f32 = 1,
+    /// A piece that hangs trails its anchor and catches up afterwards, which
+    /// is what tells an earring from a sticker.
+    sway: ?[3]f32 = null,
 };
 
 /// How a garment reaches the frame: a recolour works inside the mask, an
@@ -36,6 +39,8 @@ const Garment = enum { recolour, overlay, replacement };
 const Kind = enum {
     /// A shell over the torso: a shirt, a jacket, a dress.
     garment,
+    /// A strand that lies around the neck: a chain, pearls, a choker.
+    neckwear,
     /// Two lenses and the arms between them, across the eyes.
     eyewear,
     /// A drop at each ear.
@@ -89,6 +94,17 @@ fn build(gpa: std.mem.Allocator, piece: Piece) ![]u8 {
             try mesh.appendTorus(&out_positions, &out_indices, gpa, seat, .{ 0, 1, 0 }, 6.4 * piece.scale, 0.8 * piece.scale, 24, 8);
             try mesh.appendBall(&out_positions, &out_indices, gpa, .{ seat[0], seat[1] + 1.6 * piece.scale, seat[2] }, 5.6 * piece.scale, 9, 16);
         },
+        .neckwear => {
+            // A strand around the neck, drawn in body space: a ring of beads
+            // where a collar sits, with a drop at the front where one hangs.
+            const beads = 22;
+            for (0..beads) |bead| {
+                const turn = @as(f32, @floatFromInt(bead)) / @as(f32, @floatFromInt(beads)) * std.math.tau;
+                const centre: [3]f32 = .{ @cos(turn) * 0.34 * piece.scale, 0.52 - @abs(@sin(turn)) * 0.06, @sin(turn) * 0.2 * piece.scale };
+                try mesh.appendBall(&out_positions, &out_indices, gpa, centre, 0.045 * piece.scale, 6, 8);
+            }
+            try mesh.appendBall(&out_positions, &out_indices, gpa, .{ 0, 0.42 * piece.scale, 0.2 * piece.scale }, 0.08 * piece.scale, 7, 10);
+        },
         .garment => {
             // A shell around the torso: rings from the shoulders down to the
             // hem, wider at the chest and drawn in at the waist, with a sleeve
@@ -126,6 +142,9 @@ const pieces = [_]Piece{
     .{ .id = "earring-stud", .name = "Studs", .kind = .earring, .mount = .face, .colour = .{ 0.86, 0.84, 0.8 }, .scale = 0.5 },
     .{ .id = "earring-drop", .name = "Drops", .kind = .earring, .mount = .face, .colour = .{ 0.84, 0.7, 0.3 } },
     .{ .id = "earring-hoop", .name = "Hoops", .kind = .earring, .mount = .face, .colour = .{ 0.78, 0.76, 0.74 }, .scale = 1.3 },
+    .{ .id = "earring-drop-swing", .name = "Swinging Drops", .kind = .earring, .mount = .face, .colour = .{ 0.84, 0.72, 0.36 }, .sway = .{ 7.0, 0.22, 0.45 } },
+    .{ .id = "earring-chandelier", .name = "Chandelier Drops", .kind = .earring, .mount = .face, .colour = .{ 0.9, 0.86, 0.72 }, .scale = 1.4, .sway = .{ 5.0, 0.18, 0.6 } },
+    .{ .id = "neck-pendant-swing", .name = "Swinging Pendant", .kind = .neckwear, .mount = .body, .colour = .{ 0.74, 0.62, 0.3 }, .sway = .{ 6.0, 0.25, 0.4 } },
     .{ .id = "hat-cap", .name = "Cap", .kind = .hat, .mount = .face, .colour = .{ 0.16, 0.2, 0.3 } },
     .{ .id = "hat-sun", .name = "Sun Hat", .kind = .hat, .mount = .face, .colour = .{ 0.88, 0.8, 0.62 }, .scale = 1.2 },
     .{ .id = "hat-beanie", .name = "Beanie", .kind = .hat, .mount = .face, .colour = .{ 0.54, 0.2, 0.24 }, .scale = 0.9 },
@@ -148,6 +167,13 @@ const pieces = [_]Piece{
     .{ .id = "overlay-silk-blouse", .name = "Silk Blouse", .kind = .garment, .mount = .body, .colour = .{ 0.86, 0.8, 0.74 }, .scale = 0.95 },
     .{ .id = "overlay-track-top", .name = "Track Top", .kind = .garment, .mount = .body, .colour = .{ 0.12, 0.16, 0.2 } },
     .{ .id = "overlay-summer-dress", .name = "Summer Dress", .kind = .garment, .mount = .body, .colour = .{ 0.8, 0.6, 0.68 }, .scale = 1.05 },
+    // Neckwear: what lies on the skin rather than over it.
+    .{ .id = "neck-pearls", .name = "Pearl Strand", .kind = .neckwear, .mount = .body, .colour = .{ 0.94, 0.92, 0.88 } },
+    .{ .id = "neck-gold-chain", .name = "Gold Chain", .kind = .neckwear, .mount = .body, .colour = .{ 0.86, 0.72, 0.32 }, .scale = 0.9 },
+    .{ .id = "neck-silver-chain", .name = "Silver Chain", .kind = .neckwear, .mount = .body, .colour = .{ 0.82, 0.84, 0.86 }, .scale = 0.9 },
+    .{ .id = "neck-choker", .name = "Velvet Choker", .kind = .neckwear, .mount = .body, .colour = .{ 0.26, 0.1, 0.18 }, .scale = 0.8 },
+    .{ .id = "neck-pendant", .name = "Stone Pendant", .kind = .neckwear, .mount = .body, .colour = .{ 0.34, 0.56, 0.6 }, .scale = 1.05 },
+    .{ .id = "neck-beads", .name = "Wooden Beads", .kind = .neckwear, .mount = .body, .colour = .{ 0.46, 0.3, 0.18 }, .scale = 1.1 },
 };
 
 /// What a garment recolour does: the clothes a person already wears, in another
@@ -244,19 +270,25 @@ pub fn main(init: std.process.Init) !u8 {
             \\  "capabilities": [{s}],
             \\  "parameters": [],
             \\  "nodes": [
-            \\    {{"id": "worn", "type": "model.gltf", "inputs": {{"frame": "camera"}}, "params": {{}}, {s}}}
+            \\
+        , .{ piece.id, piece.name, capability });
+        if (piece.sway) |hang| {
+            try document.writer.print("    {{\"id\": \"worn\", \"type\": \"model.gltf\", \"inputs\": {{\"frame\": \"camera\"}}, \"params\": {{}}, {s}, \"sway\": {{\"stiffness\": {d}, \"damping\": {d}, \"reach\": {d}}}}}\n", .{ anchor, hang[0], hang[1], hang[2] });
+        } else {
+            try document.writer.print("    {{\"id\": \"worn\", \"type\": \"model.gltf\", \"inputs\": {{\"frame\": \"camera\"}}, \"params\": {{}}, {s}}}\n", .{anchor});
+        }
+        try document.writer.writeAll(
             \\  ],
             \\  "triggers": []
-            \\}}
+            \\}
             \\
-        , .{ piece.id, piece.name, capability, anchor });
+        );
         const manifest_path = try std.fmt.allocPrint(gpa, "{s}/manifest.json", .{directory});
         if (!try settle(init.io, gpa, manifest_path, document.writer.buffered(), checking)) drifted += 1;
 
         const glb = try build(gpa, piece);
         const glb_path = try std.fmt.allocPrint(gpa, "{s}/assets/worn.glb", .{directory});
         if (!try settle(init.io, gpa, glb_path, glb, checking)) drifted += 1;
-
         try catalogue.writer.print("| `{s}` | {s} | {s} |\n", .{
             piece.id,
             switch (piece.mount) {

@@ -88,6 +88,10 @@ joint in the tracked hand's own landmark order, and draws there turned by that
 joint's own bone: a ring sits on its finger, a watch on the wrist, a nail on a
 fingertip. A model with no anchor draws where its own pose puts it.
 
+An anchored model that hangs rather than rides carries `sway`: a spring with a
+`stiffness`, a `damping` and a `reach`, so an earring trails the head, catches
+up when it stops, and never leaves the body it hangs from.
+
 A node member this edition does not define is refused, naming the member: a
 misspelled anchor used to draw nothing and say nothing.
 

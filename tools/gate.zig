@@ -1965,6 +1965,14 @@ fn forbiddenExtension(path: []const u8) ?[]const u8 {
     if (std.mem.startsWith(u8, path, "sdk/ts/demo/res/") and std.mem.endsWith(u8, path, ".png")) {
         return null;
     }
+    // The README's own film and loops: finished pieces made once and tracked,
+    // the one place a webp or an mp4 belongs. Everywhere else they are a
+    // fetched or built artifact.
+    if (std.mem.startsWith(u8, path, "showcase/") and
+        (std.mem.endsWith(u8, path, ".webp") or std.mem.endsWith(u8, path, ".mp4")))
+    {
+        return null;
+    }
     // Gradle's own bootstrap stub, not a build output - JitPack (and
     // anyone else) clones this repo and runs ./gradlew directly, which
     // does not exist without the jar next to it.

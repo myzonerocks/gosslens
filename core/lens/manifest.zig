@@ -226,6 +226,7 @@ pub const node_field_sets = [_]NodeFieldSet{
     .{ .type = "model.gltf", .key = "particles", .Schema = ParticleField },
     .{ .type = "model.gltf", .key = "cloth", .Schema = ClothField },
     .{ .type = "model.gltf", .key = "hair", .Schema = HairField },
+    .{ .type = "model.gltf", .key = "sway", .Schema = SwayField },
     .{ .type = "model.gltf", .key = "balloon", .Schema = BalloonField },
     .{ .type = "audio.infer", .key = "audio", .Schema = AudioField },
     .{ .type = "audio.infer", .key = "caption", .Schema = CaptionField },
@@ -638,6 +639,15 @@ pub const TintBlend = enum { normal, multiply, screen };
 /// normal. matte is the flat blend today's tint already draws; gloss, shimmer,
 /// and metallic each add a sheen on top of it.
 pub const TintFinish = enum { matte, gloss, shimmer, metallic };
+
+/// How a worn piece hangs: a spring that chases where its anchor went, so an
+/// earring trails the head and overshoots when it stops. Stiffness is how hard
+/// it chases, damping how quickly it settles, reach how far it may trail.
+pub const SwayField = struct {
+    stiffness: f32 = 6.0,
+    damping: f32 = 0.5,
+    reach: f32 = 0.5,
+};
 
 pub const TintField = struct {
     /// A tint.pass node's color (rgb, 0..1) and the opacity it blends into
@@ -1671,6 +1681,9 @@ pub const Node = struct {
     balloon: ?BalloonField = null,
     /// Set when the node is simulated strand hair instead of a glb.
     hair: ?HairField = null,
+    /// Set on an anchored model.gltf that hangs rather than rides: the spring
+    /// that trails its anchor.
+    sway: ?SwayField = null,
     /// Set when the node is a particle fountain instead of a glb.
     particles: ?ParticleField = null,
     /// model.gltf only: a parameter name per animation clip, in clip
@@ -2604,6 +2617,7 @@ const node_members = [_][]const u8{
     "stabilize",
     "stylize",
     "swap",
+    "sway",
     "taa",
     "talk",
     "temporal",
@@ -4233,6 +4247,22 @@ fn parseNodes(arena: std.mem.Allocator, diags: *Diagnostics, path: *PathStack, a
             }
             path.pop(hair_mark);
         }
+        var sway_field: ?SwayField = null;
+        if (getField(object, "sway")) |sway_value| {
+            const sway_mark = path.push("sway");
+            if (!std.mem.eql(u8, node_type, "model.gltf")) {
+                try diags.add(path.slice(), "sway is a model.gltf field, found it on '{s}'", .{node_type});
+            } else if (sway_value != .object) {
+                try diags.add(path.slice(), "sway must be an object", .{});
+            } else {
+                var field: SwayField = .{};
+                if (numberOf(getField(sway_value.object, "stiffness") orelse .null)) |n| field.stiffness = std.math.clamp(@as(f32, @floatCast(n)), 0.1, 60.0);
+                if (numberOf(getField(sway_value.object, "damping") orelse .null)) |n| field.damping = std.math.clamp(@as(f32, @floatCast(n)), 0.0, 4.0);
+                if (numberOf(getField(sway_value.object, "reach") orelse .null)) |n| field.reach = std.math.clamp(@as(f32, @floatCast(n)), 0.0, 4.0);
+                sway_field = field;
+            }
+            path.pop(sway_mark);
+        }
         var cloth_field: ?ClothField = null;
         if (getField(object, "cloth")) |cloth_value| {
             const cloth_mark = path.push("cloth");
@@ -4893,6 +4923,7 @@ fn parseNodes(arena: std.mem.Allocator, diags: *Diagnostics, path: *PathStack, a
             .cloth = cloth_field,
             .balloon = balloon_field,
             .hair = hair_field,
+            .sway = sway_field,
             .particles = particle_field,
             .clip_weights = clip_weights,
             .clip_range = clip_range,

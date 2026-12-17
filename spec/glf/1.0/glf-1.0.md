@@ -92,6 +92,10 @@ tracked hand's own landmark index, and draws once per tracked hand at that
 joint, turned by the joint's own bone, so a ring sits on a finger and a watch on
 a wrist.
 
+An anchored model MAY carry `sway`, a spring with `stiffness`, `damping` and
+`reach`: the node is then drawn where it has trailed to rather than on its
+anchor, and it MUST NOT trail further than `reach` from it.
+
 A node whose `type` is outside the catalogue MUST NOT draw. Activation reports
 that node and the reason, and fails unless the node declared
 `"optional": true`, in which case the rest of the lens draws and activation
@@ -115,6 +119,6 @@ normative.
 
 - An unknown node member is refused for a document of this minor, and the
   anchors a model node may name are written down, including the hand joint a
-  worn accessory rides.
+  worn accessory rides and the sway a hanging one trails by.
 
 SPDX-License-Identifier: Apache-2.0

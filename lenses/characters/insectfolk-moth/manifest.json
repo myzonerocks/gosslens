@@ -1,0 +1,18 @@
+{
+  "glf": "1.0",
+  "id": "goss.character.insectfolk-moth",
+  "version": "1.0.0",
+  "display_name": "Moth Insectfolk",
+  "engine_compat": ">=0.5",
+  "capabilities": ["face", "segmentation", "audio_level"],
+  "parameters": [],
+  "nodes": [
+    {"id": "sculpt", "type": "reshape.bank", "inputs": {"frame": "camera"}, "params": {}, "reshape": {"eye_scale": 0.5, "eye_distance": 0.35, "jaw_slim": 0.4, "nose_scale": -0.45, "chin_size": -0.3, "face_overall": 0.074, "cheek_scale": 0}},
+    {"id": "skin", "type": "mesh.face", "inputs": {"frame": "sculpt"}, "params": {}},
+    {"id": "eyes", "type": "tint.pass", "inputs": {"frame": "skin"}, "params": {}, "tint": {"color": [0.64, 0.56, 0.3], "opacity": 0.75, "mask": "iris"}},
+    {"id": "parts", "type": "model.gltf", "inputs": {"frame": "eyes"}, "params": {}, "anchor": "face"},
+    {"id": "voice", "type": "voice.transform", "inputs": {"frame": "camera"}, "params": {}, "voice": {"pitch": 1.2, "formant": 1.25, "robot": 0.4}},
+    {"id": "look", "type": "grade.pass", "inputs": {"frame": "parts"}, "params": {}, "grade": {"exposure": 0, "contrast": 1.1, "saturation": 1.08, "temperature": 0, "hue": 0}}
+  ],
+  "triggers": []
+}

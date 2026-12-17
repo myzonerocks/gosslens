@@ -1,0 +1,13 @@
+{
+  "glf": "1.0",
+  "id": "goss.wardrobe.earring-drop-swing",
+  "version": "1.0.0",
+  "display_name": "Swinging Drops",
+  "engine_compat": ">=0.5",
+  "capabilities": ["face"],
+  "parameters": [],
+  "nodes": [
+    {"id": "worn", "type": "model.gltf", "inputs": {"frame": "camera"}, "params": {}, "anchor": "face", "sway": {"stiffness": 7, "damping": 0.22, "reach": 0.45}}
+  ],
+  "triggers": []
+}

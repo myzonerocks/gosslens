@@ -18,6 +18,50 @@ Draw on what it hands back and it composites your work into the picture. One
 compiled core does the tracking, the segmentation, the retouching and the
 capture, on iOS, Android and the web, and nothing ever leaves the device.
 
+### Give your app eyes.
+
+<a href="showcase/gosslens.mp4"><img src="showcase/gosslens.webp" width="100%" alt="Ava, Sam and Nina are live on an iPhone, in a browser and on an Android phone. Mid-call, Ava becomes an elf, Sam becomes a green goblin with tusks, and Nina gets winged liner, red lips and honey hair. Then a woman tries on glasses and pearls, a face steers a game, a dragon flies through a real room, an entrance camera outlines people and a dog, and a robot goes around a worker."></a>
+
+<sub><a href="showcase/gosslens.mp4">Watch it sharper</a></sub>
+
+**Real-time multimodal perception: one core behind a unified C ABI that connects any model to cameras, video, audio, text, screens and sensors, enabling understanding, creation and interaction.**
+
+[![gates](https://github.com/myzonerocks/gosslens/actions/workflows/gates.yml/badge.svg)](https://github.com/myzonerocks/gosslens/actions/workflows/gates.yml)
+[![license](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE.md)
+[![platforms](https://img.shields.io/badge/platforms-iOS%20%7C%20Android%20%7C%20Web-informational.svg)](#sdks)
+[![on device](https://img.shields.io/badge/runs-100%25%20on%20device-success.svg)](#on-device)
+
+[Install](#install) &nbsp;&middot;&nbsp; [What you get](#what-you-get) &nbsp;&middot;&nbsp; [SDKs](#sdks) &nbsp;&middot;&nbsp; [Contributing](CONTRIBUTING.md)
+
+</div>
+
+A friend joins the call. A goblin answers. Nobody left the app.
+
+Point it at a camera, a clip or a screen and it tells you what is in every frame.
+Draw on what it hands back and it composites your work into the picture. One
+compiled core does the tracking, the segmentation, the retouching and the
+capture, on iOS, Android and the web, and nothing ever leaves the device.
+
+<table>
+<tr>
+<td width="50%"><img src="showcase/faces.webp" width="100%" alt="On three live screens, a woman grows elf ears and silver hair, a man turns into a green goblin, and another woman gets winged liner, red lips and honey hair, while they keep talking."><br><b>Be anyone. Live.</b><br>An elf, a goblin or a full face of glam, in a call or on a live. <a href="docs/LENS-FORMAT.md">Lens format</a></td>
+<td width="50%"><img src="showcase/try-on.webp" width="100%" alt="A woman turns her head while sunglasses, drop earrings and pearls appear on her, her cardigan turns violet, and her lips turn red. The earrings swing as she moves."><br><b>Try it on.</b><br>Glasses, earrings, necklaces, clothes, hair and makeup that move when you move. <a href="lenses/reference">Reference lenses</a></td>
+</tr>
+<tr>
+<td width="50%"><img src="showcase/play.webp" width="100%" alt="A man leans his head from side to side, and on a phone beside him a dog on a surfboard steers through rings in the sky."><br><b>Play with your face.</b><br>Faces, hands and whole bodies become the controller. <a href="#what-you-get">What it tracks</a></td>
+<td width="50%"><img src="showcase/ar.webp" width="100%" alt="Held up in a real room, a phone shows a small violet dragon flying behind the dog, then knocking over a tower of blocks. The room around the phone has neither."><br><b>Put a dragon in the living room.</b><br>It finds the floor, keeps its place, and passes behind what is really there. <a href="docs/API.md">World and AR</a></td>
+</tr>
+<tr>
+<td width="50%"><img src="showcase/watch.webp" width="100%" alt="An entrance camera outlines a courier with a parcel, a woman walking past, and a dog. Beside it, the same camera hides the faces, reads their pose, and cuts them out."><br><b>Cameras that understand.</b><br>People, pets and poses, with faces hidden if you want them hidden. <a href="docs/PERCEPTION-FORMAT.md">Perception format</a></td>
+<td width="50%"><img src="showcase/robot.webp" width="100%" alt="A small warehouse robot carries a box towards a worker who is looking at a phone. It sees him, draws a new route, and goes around."><br><b>Robots that mind the people.</b><br>Floor, distance and a clear way through, ready for whatever moves. <a href="docs/API.md">Spatial calls</a></td>
+</tr>
+</table>
+
+Every sense is also a tool a model can call, so an agent can look, ask, and draw its answer back on
+the picture through [the MCP server](docs/MCP.md). What will you build?
+
+<sub>A film made to show what apps can do with Gosslens, not a screen recording. The people are digital and nobody real was used. [How it was made](showcase/README.md), and [what is proven on which platform today](docs/PARITY.md).</sub>
+
 ## Install
 
 iOS and Android carry the compiled engine inside the package - an XCFramework, a

@@ -1,0 +1,19 @@
+{
+  "glf": "1.0",
+  "id": "goss.character.ember-dying",
+  "version": "1.0.0",
+  "display_name": "Dying Ember",
+  "engine_compat": ">=0.5",
+  "capabilities": ["face", "segmentation", "audio_level"],
+  "parameters": [],
+  "nodes": [
+    {"id": "sculpt", "type": "reshape.bank", "inputs": {"frame": "camera"}, "params": {}, "reshape": {"brow_peak": 0.35, "cheek_slim_l": 0.25, "cheek_slim_r": 0.25, "eye_tilt": 0.25, "face_overall": 0.184, "cheek_scale": 0.15}},
+    {"id": "skin", "type": "mesh.face", "inputs": {"frame": "sculpt"}, "params": {}},
+    {"id": "hair", "type": "tint.pass", "inputs": {"frame": "skin"}, "params": {}, "tint": {"color": [0.4, 0.26, 0.2], "opacity": 0.8, "mask": "hair"}},
+    {"id": "eyes", "type": "tint.pass", "inputs": {"frame": "hair"}, "params": {}, "tint": {"color": [0.7, 0.36, 0.16], "opacity": 0.75, "mask": "iris"}},
+    {"id": "parts", "type": "model.gltf", "inputs": {"frame": "eyes"}, "params": {}, "anchor": "face"},
+    {"id": "voice", "type": "voice.transform", "inputs": {"frame": "camera"}, "params": {}, "voice": {"pitch": 0.96, "formant": 1.04, "robot": 0.2}},
+    {"id": "look", "type": "grade.pass", "inputs": {"frame": "parts"}, "params": {}, "grade": {"exposure": 0.08, "contrast": 1.14, "saturation": 1.25, "temperature": 0.2, "hue": 0}}
+  ],
+  "triggers": []
+}

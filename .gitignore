@@ -10,6 +10,7 @@
 !include/**
 !lenses/**
 !sdk/**
+!showcase/**
 !spec/**
 !third_party/**
 !tools/**
@@ -103,6 +104,9 @@ sdk/kotlin/demo/src/main/assets/
 !sdk/ts/demo/res/*.png
 *.webp
 *.bmp
+# The README's own film and loops are finished pieces, made once and tracked.
+!showcase/*.webp
+!showcase/*.mp4
 
 # The flake shell for direnv is tracked; a local override goes in .envrc.local.
 !.envrc

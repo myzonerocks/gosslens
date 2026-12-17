@@ -2353,6 +2353,7 @@ pub fn build(b: *std.Build) void {
         // The same module instance the render backend imports: one file, one
         // module, so the strip geometry the proof checks is the one drawn.
         conformance_module.addImport("lash_mesh", lash_mesh_module);
+        conformance_module.addImport("face_geometry", face_geometry_core_module);
         // The face mesh topology the swap proof reads: the same feather and
         // landmark projection the renderer draws with.
         conformance_module.addImport("face_mesh_topology", face_mesh_topology_module);

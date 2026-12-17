@@ -22,6 +22,7 @@ const world_replay = @import("world_replay");
 const math = @import("math");
 const lens_manifest = @import("manifest");
 const lash_mesh = @import("lash_mesh");
+const face_geometry = @import("face_geometry");
 const face_mesh_topology = @import("face_mesh_topology");
 const material = @import("material");
 const gltf = @import("gltf");
@@ -806,6 +807,246 @@ fn handAt(centre_x: f32, centre_y: f32) abi.HandResult {
     return held;
 }
 
+/// A face-shaped set of landmarks around a centre, big enough for a head pose
+/// to fit it, so a proof can put two people in one frame without a tracker.
+fn faceAround(centre_x: f32, centre_y: f32, size: f32, timestamp_us: i64) abi.FaceResult {
+    var held = std.mem.zeroes(abi.FaceResult);
+    held.frame_serial = 1;
+    held.timestamp_us = timestamp_us;
+    held.presence = 0.95;
+    held.landmark_count = abi.face_landmark_count;
+    // The canonical face model's own points, moved and scaled, so the pose
+    // the engine fits to them is a pose a real face would give it.
+    const canonical_count: usize = face_geometry.canonical_positions.len / 3;
+    for (0..abi.face_landmark_count) |point| {
+        const at: usize = @min(point, canonical_count - 1);
+        held.landmarks[point * 3] = centre_x + face_geometry.canonical_positions[at * 3] * size;
+        held.landmarks[point * 3 + 1] = centre_y - face_geometry.canonical_positions[at * 3 + 1] * size;
+        held.landmarks[point * 3 + 2] = face_geometry.canonical_positions[at * 3 + 2] * size;
+    }
+    return held;
+}
+
+/// A worn piece that hangs trails the head it hangs from and catches up after
+/// it stops; one that is bolted on is always exactly where the head is. This
+/// moves a face one step and measures how far behind each kind is drawn.
+fn proveWornSwing(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const side: u32 = 256;
+    const frame = try gpa.alloc(u8, @as(usize, side) * side * 4);
+    defer gpa.free(frame);
+    for (0..@as(usize, side) * side) |pixel| @memcpy(frame[pixel * 4 ..][0..4], &[_]u8{ 110, 112, 118, 255 });
+    const built: sampler.Frame = .{ .pixels = .{ .rgba8 = frame }, .width = side, .height = side };
+    const planes = try rgbaToNv12(gpa, built);
+    defer planes.deinit(gpa);
+    const half_w = (planes.width + 1) / 2;
+    const shot_bytes = @as(usize, width) * height * 4;
+    const plain = try gpa.alloc(u8, shot_bytes);
+    defer gpa.free(plain);
+    const shot = try gpa.alloc(u8, shot_bytes);
+    defer gpa.free(shot);
+    const desc: abi.FrameDesc = .{
+        .width = planes.width,
+        .height = planes.height,
+        .pixel_format = 0,
+        .color_standard = 0,
+        .color_range = 1,
+        .flags = 0,
+        .timestamp_us = 1000,
+    };
+    const here = @as(f32, @floatFromInt(planes.width)) * 0.35;
+    const there = @as(f32, @floatFromInt(planes.width)) * 0.65;
+    const middle = @as(f32, @floatFromInt(planes.height)) * 0.5;
+
+    {
+        const session = try abi.createSession(engine, .{ .frame_budget_us = 1_000_000, .reserved = 0 });
+        defer abi.destroySession(session);
+        defer settle(engine);
+        for (0..8) |_| {
+            if (abi.goss_session_submit_frame_copy(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.SubmitFailed;
+            _ = abi.goss_engine_render_frame(engine, session);
+            c.glfwPollEvents();
+        }
+        var out_w: u32 = 0;
+        var out_h: u32 = 0;
+        if (abi.goss_engine_capture_frame(engine, session, plain.ptr, plain.len, &out_w, &out_h) != .ok) return error.CaptureFailed;
+    }
+
+    var lag: [2]f64 = .{ 0, 0 };
+    for ([_][]const u8{ ".lens-packages/earring-drop", ".lens-packages/earring-drop-swing" }, 0..) |package, which| {
+        const session = try abi.createSession(engine, .{ .frame_budget_us = 1_000_000, .reserved = 0 });
+        defer abi.destroySession(session);
+        defer settle(engine);
+        if (abi.goss_session_activate_lens_from_directory(session, package.ptr, package.len) != .ok) {
+            std.debug.print("conformance: FAIL '{s}' would not activate\n", .{package});
+            return false;
+        }
+        for (0..26) |step| {
+            const at = if (step < 24) here else there;
+            const faces = [_]abi.FaceResult{faceAround(at, middle, 9.0, @intCast(1000 + step * 33_333))};
+            if (abi.goss_session_submit_faces(session, &faces, 1) != .ok) return error.SubmitFacesFailed;
+            var step_desc = desc;
+            step_desc.timestamp_us = @intCast(1000 + step * 33_333);
+            if (abi.goss_session_submit_frame_copy(session, &step_desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.SubmitFailed;
+            _ = abi.goss_engine_render_frame(engine, session);
+            c.glfwPollEvents();
+        }
+        var out_w: u32 = 0;
+        var out_h: u32 = 0;
+        if (abi.goss_engine_capture_frame(engine, session, shot.ptr, shot.len, &out_w, &out_h) != .ok) return error.CaptureFailed;
+        const centre = drawnCentre(shot, plain) orelse {
+            std.debug.print("conformance: FAIL '{s}' drew nothing to follow a head with\n", .{package});
+            return false;
+        };
+        const head_at = @as(f64, there) / @as(f64, @floatFromInt(planes.width)) * @as(f64, @floatFromInt(width));
+        lag[which] = @abs(centre[0] - head_at);
+    }
+
+    if (!(lag[1] > lag[0] + 6)) {
+        std.debug.print("conformance: FAIL the hanging drop is drawn {d:.1} px behind the head against the bolted one's {d:.1}, so nothing hangs\n", .{ lag[1], lag[0] });
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF a worn piece that hangs trails the head it hangs from: {d:.1} px behind against a bolted piece's {d:.1}\n", .{ lag[1], lag[0] });
+    return true;
+}
+
+/// A head collider follows the head a host tracks for itself, not only the one
+/// this engine's own worker found. This drops a ball on a lens whose collider
+/// follows the head, with a face submitted rather than tracked, and measures
+/// that the ball lands somewhere different from a frame with nobody in it.
+fn proveSubmittedHeadCollider(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const side: u32 = 256;
+    const frame = try gpa.alloc(u8, @as(usize, side) * side * 4);
+    defer gpa.free(frame);
+    for (0..@as(usize, side) * side) |pixel| @memcpy(frame[pixel * 4 ..][0..4], &[_]u8{ 96, 98, 104, 255 });
+    const built: sampler.Frame = .{ .pixels = .{ .rgba8 = frame }, .width = side, .height = side };
+    const planes = try rgbaToNv12(gpa, built);
+    defer planes.deinit(gpa);
+    const half_w = (planes.width + 1) / 2;
+    const shot_bytes = @as(usize, width) * height * 4;
+    const nobody = try gpa.alloc(u8, shot_bytes);
+    defer gpa.free(nobody);
+    const somebody = try gpa.alloc(u8, shot_bytes);
+    defer gpa.free(somebody);
+
+    for ([_]bool{ false, true }, 0..) |with_face, which| {
+        const session = try abi.createSession(engine, .{ .frame_budget_us = 1_000_000, .reserved = 0 });
+        defer abi.destroySession(session);
+        defer settle(engine);
+        if (abi.goss_session_activate_lens_from_directory(session, ".lens-packages/head-collider", ".lens-packages/head-collider".len) != .ok) {
+            std.debug.print("conformance: FAIL the head collider lens would not activate\n", .{});
+            return false;
+        }
+        for (0..90) |step| {
+            if (with_face) {
+                const faces = [_]abi.FaceResult{faceAround(@as(f32, @floatFromInt(planes.width)) * 0.5, @as(f32, @floatFromInt(planes.height)) * 0.45, 9.0, @intCast(1000 + step * 33_333))};
+                if (abi.goss_session_submit_faces(session, &faces, 1) != .ok) return error.SubmitFacesFailed;
+            }
+            var desc: abi.FrameDesc = .{
+                .width = planes.width,
+                .height = planes.height,
+                .pixel_format = 0,
+                .color_standard = 0,
+                .color_range = 1,
+                .flags = 0,
+                .timestamp_us = @intCast(1000 + step * 33_333),
+            };
+            if (abi.goss_session_submit_frame_copy(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.SubmitFailed;
+            _ = abi.goss_engine_render_frame(engine, session);
+            c.glfwPollEvents();
+        }
+        var out_w: u32 = 0;
+        var out_h: u32 = 0;
+        const into = if (which == 0) nobody else somebody;
+        if (abi.goss_engine_capture_frame(engine, session, into.ptr, into.len, &out_w, &out_h) != .ok) return error.CaptureFailed;
+    }
+
+    var apart: usize = 0;
+    for (0..shot_bytes) |at| {
+        if (@abs(@as(i32, nobody[at]) - @as(i32, somebody[at])) > 12) apart += 1;
+    }
+    if (apart < 100) {
+        std.debug.print("conformance: FAIL a submitted face changed {d} byte(s) of where the ball came to rest, so the collider ignored it\n", .{apart});
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF a head collider follows a face the host submits rather than one this engine tracked: the ball rests {d} byte(s) differently with somebody there\n", .{apart});
+    return true;
+}
+
+/// A lens draws on everybody in frame, not on whoever was found first. This
+/// puts two faces in one frame, draws a character over them, and measures that
+/// each side of the frame changed.
+fn proveTwoPeople(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const side: u32 = 256;
+    const frame = try gpa.alloc(u8, @as(usize, side) * side * 4);
+    defer gpa.free(frame);
+    for (0..@as(usize, side) * side) |pixel| @memcpy(frame[pixel * 4 ..][0..4], &[_]u8{ 120, 118, 116, 255 });
+    const built: sampler.Frame = .{ .pixels = .{ .rgba8 = frame }, .width = side, .height = side };
+    const planes = try rgbaToNv12(gpa, built);
+    defer planes.deinit(gpa);
+
+    const shot_bytes = @as(usize, width) * height * 4;
+    const alone = try gpa.alloc(u8, shot_bytes);
+    defer gpa.free(alone);
+    const together = try gpa.alloc(u8, shot_bytes);
+    defer gpa.free(together);
+
+    const quarter = @as(f32, @floatFromInt(planes.width)) * 0.25;
+    const middle = @as(f32, @floatFromInt(planes.height)) * 0.5;
+    const one = [_]abi.FaceResult{faceAround(quarter, middle, 9.0, 1000)};
+    const two = [_]abi.FaceResult{
+        faceAround(quarter, middle, 9.0, 1000),
+        faceAround(quarter * 3, middle, 9.0, 1000),
+    };
+
+    for ([_]struct { []const abi.FaceResult, []u8 }{ .{ &one, alone }, .{ &two, together } }) |pass| {
+        const session = try abi.createSession(engine, .{ .frame_budget_us = 1_000_000, .reserved = 0 });
+        defer abi.destroySession(session);
+        defer settle(engine);
+        if (abi.goss_session_activate_lens_from_directory(session, ".lens-packages/elf-woodland", ".lens-packages/elf-woodland".len) != .ok) {
+            std.debug.print("conformance: FAIL the character would not activate for two people\n", .{});
+            return false;
+        }
+        var out_w: u32 = 0;
+        var out_h: u32 = 0;
+        try renderSubmittedFaces(engine, session, &.{
+            .width = planes.width,
+            .height = planes.height,
+            .pixel_format = 0,
+            .color_standard = 0,
+            .color_range = 1,
+            .flags = 0,
+            .timestamp_us = 1000,
+        }, planes, pass[0], pass[1], &out_w, &out_h);
+    }
+
+    // The right half is where the second person stands: it has to change when
+    // they arrive, and the left half has to keep drawing the first.
+    var right_moved: usize = 0;
+    var left_drawn: usize = 0;
+    for (0..height) |row| {
+        for (0..width) |column| {
+            const at = (row * width + column) * 4;
+            const apart = @abs(@as(i32, alone[at]) - @as(i32, together[at])) +
+                @abs(@as(i32, alone[at + 1]) - @as(i32, together[at + 1]));
+            if (column > width / 2 and apart > 24) right_moved += 1;
+            if (column < width / 2 and apart <= 24) left_drawn += 1;
+        }
+    }
+    if (right_moved < 200) {
+        std.debug.print("conformance: FAIL a second face in frame changed {d} pixel(s) on their own side, so the lens drew on one person only\n", .{right_moved});
+        return false;
+    }
+    if (left_drawn == 0) {
+        std.debug.print("conformance: FAIL the first person's own side did not hold when a second arrived\n", .{});
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF a character draws on everybody in frame: a second face changed {d} pixel(s) on their own side while the first kept theirs\n", .{right_moved});
+    return true;
+}
+
 /// Hair at the edge of a subject is finer than the subject matte, so a
 /// composite that only reads that matte cuts it off. This puts strands outside
 /// the coarse matte, gives the session the strand matte the hair pass
@@ -1148,7 +1389,7 @@ fn proveWardrobeCatalogue(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
 
         // A worn piece is only an anchor if it moves with what it rides: a
         // hand piece with the hand, a garment with the figure.
-        const rides_body = std.mem.startsWith(u8, id, "overlay");
+        const rides_body = std.mem.startsWith(u8, id, "overlay") or std.mem.startsWith(u8, id, "neck");
         if (rides_body or std.mem.startsWith(u8, id, "ring") or std.mem.startsWith(u8, id, "watch") or
             std.mem.startsWith(u8, id, "band") or std.mem.startsWith(u8, id, "bracelet") or
             std.mem.startsWith(u8, id, "nail"))
@@ -30486,6 +30727,7 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveSubjectEdge(gpa, engine)) conformance_failures += 1;
             if (!try proveStrandsSurvive(gpa, engine)) conformance_failures += 1;
             if (!try proveSubjectGrounded(gpa, engine)) conformance_failures += 1;
+            if (!try proveTwoPeople(gpa, engine)) conformance_failures += 1;
             if (!try proveEnvironmentCatalogue(gpa, engine)) conformance_failures += 1;
     if (!try proveEnsembleCatalogue(gpa, engine)) conformance_failures += 1;
             if (!try proveLongSession(gpa, engine)) conformance_failures += 1;
@@ -30497,6 +30739,8 @@ pub fn main(init_args: std.process.Init) !u8 {
             // The worn pieces alone, which is the loop a fit or an anchor is
             // iterated on.
             if (!try proveWardrobeCatalogue(gpa, engine)) conformance_failures += 1;
+            if (!try proveSubmittedHeadCollider(gpa, engine)) conformance_failures += 1;
+            if (!try proveWornSwing(gpa, engine)) conformance_failures += 1;
             if (!try proveGarmentReplacement(gpa, engine)) conformance_failures += 1;
         } else if (std.mem.eql(u8, only, "clothing-debug")) {
             // What the clothing segmenter does over forty seconds on the
@@ -30944,8 +31188,11 @@ pub fn main(init_args: std.process.Init) !u8 {
     if (!try proveSubjectEdge(gpa, engine)) conformance_failures += 1;
     if (!try proveStrandsSurvive(gpa, engine)) conformance_failures += 1;
     if (!try proveSubjectGrounded(gpa, engine)) conformance_failures += 1;
+    if (!try proveTwoPeople(gpa, engine)) conformance_failures += 1;
     if (!try proveEnvironmentCatalogue(gpa, engine)) conformance_failures += 1;
     if (!try proveWardrobeCatalogue(gpa, engine)) conformance_failures += 1;
+    if (!try proveSubmittedHeadCollider(gpa, engine)) conformance_failures += 1;
+    if (!try proveWornSwing(gpa, engine)) conformance_failures += 1;
     if (!try proveGarmentReplacement(gpa, engine)) conformance_failures += 1;
     if (!try proveThirdPartyExperience(gpa, engine)) conformance_failures += 1;
     if (!try proveAutoCutBuildsAReel(gpa, engine)) conformance_failures += 1;

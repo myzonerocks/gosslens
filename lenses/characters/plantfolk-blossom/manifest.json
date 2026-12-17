@@ -1,0 +1,19 @@
+{
+  "glf": "1.0",
+  "id": "goss.character.plantfolk-blossom",
+  "version": "1.0.0",
+  "display_name": "Blossom Plantfolk",
+  "engine_compat": ">=0.5",
+  "capabilities": ["face", "segmentation", "audio_level"],
+  "parameters": [],
+  "nodes": [
+    {"id": "sculpt", "type": "reshape.bank", "inputs": {"frame": "camera"}, "params": {}, "reshape": {"face_v_shape": 0.25, "eye_distance": 0.2, "nose_scale": -0.2, "chin_point": 0.25, "face_overall": 0.052, "cheek_scale": -0.03}},
+    {"id": "skin", "type": "mesh.face", "inputs": {"frame": "sculpt"}, "params": {}},
+    {"id": "hair", "type": "tint.pass", "inputs": {"frame": "skin"}, "params": {}, "tint": {"color": [0.8, 0.54, 0.62], "opacity": 0.8, "mask": "hair"}},
+    {"id": "eyes", "type": "tint.pass", "inputs": {"frame": "hair"}, "params": {}, "tint": {"color": [0.56, 0.7, 0.46], "opacity": 0.75, "mask": "iris"}},
+    {"id": "parts", "type": "model.gltf", "inputs": {"frame": "eyes"}, "params": {}, "anchor": "face"},
+    {"id": "voice", "type": "voice.transform", "inputs": {"frame": "camera"}, "params": {}, "voice": {"pitch": 1.14, "formant": 1.1, "robot": 0}},
+    {"id": "look", "type": "grade.pass", "inputs": {"frame": "parts"}, "params": {}, "grade": {"exposure": 0, "contrast": 1, "saturation": 1.12, "temperature": -0.04, "hue": 0}}
+  ],
+  "triggers": []
+}

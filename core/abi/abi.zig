@@ -3033,6 +3033,9 @@ pub const Session = struct {
     /// Which hand joint each hand-anchored model rides, so a ring sits on its
     /// finger and a watch on the wrist of every tracked hand.
     model_hand_anchors: graph.NodeMap(u32) = .empty,
+    /// Worn pieces that hang rather than ride: the spring each one chases its
+    /// anchor with, and where its own weight has got to.
+    model_sways: graph.NodeMap(Sway) = .empty,
     /// model.gltf nodes anchored to the tracked world, by graph index.
     model_world_anchors: graph.NodeMap(void) = .empty,
     /// One background loader per currently-spliced model.gltf node
@@ -4056,10 +4059,17 @@ fn tiledAspect(s: *Session, rect_w: u16, rect_h: u16) f32 {
 /// face-anchored draw path maps content (the pixel_to_world transform). Null
 /// when no head is tracked.
 fn headWorldPosition(s: *Session, current: anytype) ?[3]f32 {
-    const worker = s.face_tracking orelse return null;
+    // The host's own faces first, then the worker's: a platform that tracks
+    // for itself drives a head collider too, which it did not before.
     var tracked: face.Result = undefined;
-    if (!(tracking.readResult(worker, &tracked) and tracked.landmark_count > 0 and tracked.presence >= 0.5)) return null;
-    const h = face_geometry.estimateHeadPose(&tracked.landmarks) orelse return null;
+    const landmarks: *const [face.landmark_count * 3]f32 = if (s.face_count > 0 and s.face_results[0].landmark_count == face.landmark_count and s.face_results[0].presence >= 0.5)
+        &s.face_results[0].landmarks
+    else blk: {
+        const worker = s.face_tracking orelse return null;
+        if (!(tracking.readResult(worker, &tracked) and tracked.landmark_count > 0 and tracked.presence >= 0.5)) return null;
+        break :blk &tracked.landmarks;
+    };
+    const h = face_geometry.estimateHeadPose(landmarks) orelse return null;
     const fw: f32 = @floatFromInt(current.desc.width);
     const fh: f32 = @floatFromInt(current.desc.height);
     const world_height: f32 = 1.6568542;
@@ -6700,7 +6710,7 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                             // default -1 draws on every submitted face.
                             if (bound_face_index >= 0 and bound_face_index != @as(i32, @intCast(fi))) continue;
                             const head = face_geometry.estimateHeadPose(&fr.landmarks) orelse continue;
-                            const m = pixel_to_world.mul(head).mul(base_model_matrix);
+                            const m = swayed(s, entry.graph_index, pixel_to_world.mul(head).mul(base_model_matrix));
                             if (!drawn_face) {
                                 r.submitModel(blit_view, mesh_view, input_texture, loaded.mesh, m, loaded.base_color, rect_aspect);
                                 drawn_face = true;
@@ -6717,7 +6727,7 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                     }
                     anchored_without_target = true;
                     if (trackedFaceMatrix(s, pixel_to_world, base_model_matrix)) |m| {
-                        model_matrix = m;
+                        model_matrix = swayed(s, entry.graph_index, m);
                         anchored_without_target = false;
                     }
                 }
@@ -6811,7 +6821,7 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                         for (hands.hands[0..@min(hands.hand_count, hand.max_hands)]) |*h| {
                             if (h.presence < 0.5) continue;
                             const jp = jointPose(&h.landmarks, joint) orelse continue;
-                            const m = pixel_to_world.mul(jp).mul(base_model_matrix);
+                            const m = swayed(s, entry.graph_index, pixel_to_world.mul(jp).mul(base_model_matrix));
                             if (!drawn_hand) {
                                 r.submitModel(blit_view, mesh_view, input_texture, loaded.mesh, m, loaded.base_color, rect_aspect);
                                 drawn_hand = true;
@@ -7151,6 +7161,7 @@ pub fn destroySession(session: *Session) void {
     session.model_pet_anchors.deinit(session.engine.gpa);
     session.model_skeleton_anchors.deinit(session.engine.gpa);
     session.model_hand_anchors.deinit(session.engine.gpa);
+    session.model_sways.deinit(session.engine.gpa);
     session.model_world_anchors.deinit(session.engine.gpa);
     clearNav(session);
     if (session.world.mesh_vertices.len > 0) session.engine.gpa.free(session.world.mesh_vertices);
@@ -7443,6 +7454,45 @@ pub export fn goss_engine_resize(engine: ?*Engine, width: u32, height: u32) void
     if (!validDims(width, height)) return;
     if (e.renderer) |*r| r.resize(width, height);
 }
+
+/// A worn piece's own weight: where it has trailed to, how fast it is moving,
+/// and the spring that pulls it back to where its anchor went.
+const Sway = struct {
+    cfg: manifest.SwayField,
+    at: [3]f32 = .{ 0, 0, 0 },
+    velocity: [3]f32 = .{ 0, 0, 0 },
+    seeded: bool = false,
+    last_us: i64 = 0,
+
+    /// Chases `target` for the time since the last frame and answers where the
+    /// piece is now. A piece that has never drawn starts where its anchor is,
+    /// so it does not fly in from nowhere.
+    fn chase(sway: *Sway, target: [3]f32, now_us: i64) [3]f32 {
+        if (!sway.seeded) {
+            sway.at = target;
+            sway.velocity = .{ 0, 0, 0 };
+            sway.seeded = true;
+            sway.last_us = now_us;
+            return sway.at;
+        }
+        const dt = @min(@max(@as(f32, @floatFromInt(now_us - sway.last_us)) / 1_000_000.0, 0.0), 0.1);
+        sway.last_us = now_us;
+        if (dt <= 0) return sway.at;
+        for (0..3) |axis| {
+            const away = target[axis] - sway.at[axis];
+            const pull = away * sway.cfg.stiffness - sway.velocity[axis] * sway.cfg.damping * sway.cfg.stiffness;
+            sway.velocity[axis] += pull * dt;
+            sway.at[axis] += sway.velocity[axis] * dt;
+            // However hard the head moves, the piece stays on the body.
+            const trailing = sway.at[axis] - target[axis];
+            if (@abs(trailing) > sway.cfg.reach) {
+                sway.at[axis] = target[axis] + std.math.sign(trailing) * sway.cfg.reach;
+                sway.velocity[axis] *= 0.5;
+            }
+        }
+        return sway.at;
+    }
+};
 
 const screenshot_path_max = 480;
 
@@ -16716,6 +16766,7 @@ fn destroyMeshFaceState(session: *Session) void {
     session.model_pet_anchors.clearRetainingCapacity();
     session.model_skeleton_anchors.clearRetainingCapacity();
     session.model_hand_anchors.clearRetainingCapacity();
+    session.model_sways.clearRetainingCapacity();
     session.model_world_anchors.clearRetainingCapacity();
     if (session.engine.renderer) |*r| {
         _ = r;
@@ -25177,6 +25228,9 @@ fn createModelLoaders(session: *Session, gpa: std.mem.Allocator, bundle_path: []
         if (model.pet_anchor) {
             session.model_pet_anchors.put(gpa, model.graph_index, {}) catch noteOom(session, model.graph_index);
         }
+        if (model.sway) |cfg| {
+            session.model_sways.put(gpa, model.graph_index, .{ .cfg = cfg }) catch noteOom(session, model.graph_index);
+        }
         if (model.hand_anchor and model.hand_joint >= 0) {
             session.model_hand_anchors.put(gpa, model.graph_index, @intCast(model.hand_joint)) catch noteOom(session, model.graph_index);
         }
@@ -26258,6 +26312,19 @@ fn jointPose(landmarks: *const [hand.landmark_count * 3]f32, joint: u32) ?math.M
         .{ 0, 0, scale, 0 },
         .{ jx, jy, 0, 1 },
     } };
+}
+
+/// Where a worn piece is really drawn: on its anchor, unless it hangs, in
+/// which case it trails what the anchor did and catches up afterwards.
+fn swayed(s: *Session, graph_index: graph.NodeIndex, anchored: math.Mat4) math.Mat4 {
+    const sway = s.model_sways.getPtr(graph_index) orelse return anchored;
+    const now_us: i64 = if (s.current) |cur| cur.desc.timestamp_us else 0;
+    const at = sway.chase(.{ anchored.cols[3][0], anchored.cols[3][1], anchored.cols[3][2] }, now_us);
+    var held = anchored;
+    held.cols[3][0] = at[0];
+    held.cols[3][1] = at[1];
+    held.cols[3][2] = at[2];
+    return held;
 }
 
 fn segmentPose(landmarks: *const [pose.landmark_count * 3]f32, a_idx: usize, b_idx: usize) ?math.Mat4 {

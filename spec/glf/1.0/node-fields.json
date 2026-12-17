@@ -521,6 +521,11 @@
       { "name": "verts", "kind": "integer", "required": true, "default": null },
       { "name": "length", "kind": "number", "required": true, "default": null }
     ]},
+    { "type": "model.gltf", "key": "sway", "fields": [
+      { "name": "stiffness", "kind": "number", "required": false, "default": 6 },
+      { "name": "damping", "kind": "number", "required": false, "default": 0.5 },
+      { "name": "reach", "kind": "number", "required": false, "default": 0.5 }
+    ]},
     { "type": "model.gltf", "key": "balloon", "fields": [
       { "name": "radius", "kind": "number", "required": true, "default": null },
       { "name": "subdivisions", "kind": "integer", "required": true, "default": null },
