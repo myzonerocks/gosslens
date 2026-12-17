@@ -1094,6 +1094,17 @@ public final class GossAutoCut: @unchecked Sendable {
         return String(decoding: out, as: UTF8.self)
     }
 
+    /// What a scene document holds: the prims carried, the geometry they
+    /// state, the layers they point at, and what the reader did not carry.
+    func readScene(_ document: String) throws -> goss_scene_read {
+        var out = goss_scene_read()
+        var bytes = Array(document.utf8)
+        try bytes.withUnsafeMutableBufferPointer { buffer in
+            try checked(goss_scene_read_usd(self.engine.handle, buffer.baseAddress, buffer.count, &out))
+        }
+        return out
+    }
+
     /// The imported material as the JSON a lens carries, so a document is
     /// packaged and drawn the way an authored material is.
     func materialXToGlf(_ document: String) throws -> String {

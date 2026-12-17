@@ -1,4 +1,4 @@
-abi 0.711
+abi 0.720
 type abi.FrameDesc size=32 align=8
   field width offset=0 size=4
   field height offset=4 size=4
@@ -668,6 +668,15 @@ type abi.ProjectCapabilities size=32 align=4
   field interchange_major offset=20 size=4
   field interchange_minor offset=24 size=4
   field interchange_patch offset=28 size=4
+type abi.SceneRead size=32 align=4
+  field prims offset=0 size=4
+  field meshes offset=4 size=4
+  field points offset=8 size=4
+  field faces offset=12 size=4
+  field references offset=16 size=4
+  field unsupported offset=20 size=4
+  field up_axis offset=24 size=4
+  field metres_per_unit offset=28 size=4
 fn uint32_t goss_abi_version(void)
 fn goss_status goss_abi_check(uint32_t caller_version)
 fn uint32_t goss_abi_compat(void)
@@ -963,6 +972,7 @@ fn goss_status goss_edit_transition_by_name(const uint8_t *name, size_t name_len
 fn goss_status goss_edit_transition_register(const uint8_t *name, size_t name_len, const uint8_t *otio_type, size_t otio_type_len, uint32_t overlaps, uint32_t behaviour, float angle, float reach, const float *color_rgb, uint32_t *out_id)
 fn goss_status goss_timing_progress(const goss_timing *timing, int64_t local_us, float *out_progress, uint32_t *out_iteration, uint32_t *out_applies)
 fn goss_status goss_material_read_materialx(goss_engine *engine, const uint8_t *document, size_t document_len, uint32_t *out_nodes, uint32_t *out_mapped, uint32_t *out_unmapped, uint32_t *out_imported)
+fn goss_status goss_scene_read_usd(goss_engine *engine, const uint8_t *document, size_t document_len, goss_scene_read *out_read)
 fn goss_status goss_material_materialx_to_glf(goss_engine *engine, const uint8_t *document, size_t document_len, uint8_t *out, size_t capacity, size_t *out_len)
 fn goss_status goss_lens_verify_package(const uint8_t *bytes, size_t len, const uint8_t *public_key, size_t key_len, const uint8_t *signature, size_t signature_len, uint32_t *out_verified)
 fn goss_status goss_lottie_archive_count(const uint8_t *bytes, size_t len, uint32_t *out_count)

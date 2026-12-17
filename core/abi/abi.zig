@@ -528,7 +528,7 @@ pub const SiteChange = extern struct {
     worst_h: f32 = 0,
 };
 
-pub const abi_surface_types = .{ FrameDesc, Landmarks, EngineConfig, SessionConfig, RendererDesc, FramePlanes, FaceResult, HandResult, PoseResult, PetResult, PetFaceResult, ObjectResult, LensSignals, CameraControls, RecordingPolicy, CaptureUiIntent, CaptionSegment, CaptureGuidance, NodeReport, EngineReport, SessionReport, AnnotationDesc, CaptureConfig, ClipInfo, EgressConfig, EgressDecision, Event, Footprint, MediaCapabilities, Occupant, Placement, RecordingConfig, RecordingReport, ScreenSurface, SharedLandmark, TextEntry, WorldAnchor, WorldLight, WorldPlane, WorldState, TrackingFilter, BeatGrid, Vibe, EditShot, EditTemplate, AutoCutItem, AutoCutSound, AutoCutCut, AutoCutPlan, AutoCutModel, SafetyConfig, SafetyModel, SafetyAudioModel, SafetyActivityModel, SafetyAudioMapping, SafetyReference, SafetyRedaction, SafetyObservation, SafetyVerdict, AssuranceConfig, AssuranceModel, AssuranceState, AssuranceResult, MonoMapping, MonoReading, SitePlace, SiteChange, AutoCutShotHint, AutoCutCaption, AutoCutCaptionSpan, AutoCutRecognizer, AutoCutTranslator, ReelStep, ProjectCapabilities };
+pub const abi_surface_types = .{ FrameDesc, Landmarks, EngineConfig, SessionConfig, RendererDesc, FramePlanes, FaceResult, HandResult, PoseResult, PetResult, PetFaceResult, ObjectResult, LensSignals, CameraControls, RecordingPolicy, CaptureUiIntent, CaptionSegment, CaptureGuidance, NodeReport, EngineReport, SessionReport, AnnotationDesc, CaptureConfig, ClipInfo, EgressConfig, EgressDecision, Event, Footprint, MediaCapabilities, Occupant, Placement, RecordingConfig, RecordingReport, ScreenSurface, SharedLandmark, TextEntry, WorldAnchor, WorldLight, WorldPlane, WorldState, TrackingFilter, BeatGrid, Vibe, EditShot, EditTemplate, AutoCutItem, AutoCutSound, AutoCutCut, AutoCutPlan, AutoCutModel, SafetyConfig, SafetyModel, SafetyAudioModel, SafetyActivityModel, SafetyAudioMapping, SafetyReference, SafetyRedaction, SafetyObservation, SafetyVerdict, AssuranceConfig, AssuranceModel, AssuranceState, AssuranceResult, MonoMapping, MonoReading, SitePlace, SiteChange, AutoCutShotHint, AutoCutCaption, AutoCutCaptionSpan, AutoCutRecognizer, AutoCutTranslator, ReelStep, ProjectCapabilities, SceneRead };
 
 /// What each surface struct is called in the frozen header. An SDK compiles
 /// against that spelling, so the runtime layout op and the baseline dump read
@@ -558,7 +558,7 @@ pub const abi_surface_type_names = [abi_surface_types.len][]const u8{
     "goss_mono_mapping",         "goss_mono_reading",       "goss_site_place",
     "goss_site_change",          "goss_autocut_shot_hint",  "goss_autocut_caption",
     "goss_autocut_caption_span", "goss_autocut_recognizer", "goss_autocut_translator",
-    "goss_reel_step",              "goss_project_capabilities",
+    "goss_reel_step",              "goss_project_capabilities", "goss_scene_read",
 };
 
 pub const abi_functions = [_][]const u8{
@@ -857,6 +857,7 @@ pub const abi_functions = [_][]const u8{
     "goss_status goss_edit_transition_register(const uint8_t *name, size_t name_len, const uint8_t *otio_type, size_t otio_type_len, uint32_t overlaps, uint32_t behaviour, float angle, float reach, const float *color_rgb, uint32_t *out_id)",
     "goss_status goss_timing_progress(const goss_timing *timing, int64_t local_us, float *out_progress, uint32_t *out_iteration, uint32_t *out_applies)",
     "goss_status goss_material_read_materialx(goss_engine *engine, const uint8_t *document, size_t document_len, uint32_t *out_nodes, uint32_t *out_mapped, uint32_t *out_unmapped, uint32_t *out_imported)",
+    "goss_status goss_scene_read_usd(goss_engine *engine, const uint8_t *document, size_t document_len, goss_scene_read *out_read)",
     "goss_status goss_material_materialx_to_glf(goss_engine *engine, const uint8_t *document, size_t document_len, uint8_t *out, size_t capacity, size_t *out_len)",
     "goss_status goss_lens_verify_package(const uint8_t *bytes, size_t len, const uint8_t *public_key, size_t key_len, const uint8_t *signature, size_t signature_len, uint32_t *out_verified)",
     "goss_status goss_lottie_archive_count(const uint8_t *bytes, size_t len, uint32_t *out_count)",
@@ -20349,6 +20350,53 @@ pub export fn goss_lottie_archive_animation(engine: ?*Engine, bytes: ?[*]const u
     return .not_found;
 }
 
+/// What a scene document holds, as this engine reads it. Frozen layout.
+pub const SceneRead = extern struct {
+    /// Prims the reader carried, and how many of those are meshes with
+    /// geometry a builder would size from.
+    prims: u32 = 0,
+    meshes: u32 = 0,
+    /// Points and faces the meshes state between them.
+    points: u32 = 0,
+    faces: u32 = 0,
+    /// Prims pointing at another layer or asset, which a host resolves.
+    references: u32 = 0,
+    /// What the document held that this reader does not carry.
+    unsupported: u32 = 0,
+    /// The stage's own units: 0 Y up, 1 Z up, and metres per unit.
+    up_axis: u32 = 0,
+    metres_per_unit: f32 = 1,
+};
+
+/// Any-thread. Reads a scene document in its text form and reports what it
+/// holds: the prims carried, the geometry they state, the layers they point
+/// at, and what the reader did not carry. Reading is not building.
+pub export fn goss_scene_read_usd(engine: ?*Engine, document: ?[*]const u8, document_len: usize, out_read: ?*SceneRead) Status {
+    const e = engine orelse return .invalid_argument;
+    const src = document orelse return .invalid_argument;
+    const out = out_read orelse return .invalid_argument;
+    if (document_len == 0 or document_len > 64 << 20) return .invalid_argument;
+
+    var arena_state = std.heap.ArenaAllocator.init(e.gpa);
+    defer arena_state.deinit();
+    const stage = media.usd.read(arena_state.allocator(), src[0..document_len]) catch return .invalid_argument;
+
+    var held: SceneRead = .{
+        .prims = @intCast(stage.prims.len),
+        .unsupported = @intCast(stage.diagnostics.len),
+        .up_axis = if (stage.up_axis.len > 0 and (stage.up_axis[0] == 'Z' or stage.up_axis[0] == 'z')) 1 else 0,
+        .metres_per_unit = @floatCast(stage.metres_per_unit),
+    };
+    for (stage.prims) |prim| {
+        if (prim.kind == .mesh) held.meshes += 1;
+        held.points += prim.points;
+        held.faces += prim.faces;
+        if (prim.reference.len > 0) held.references += 1;
+    }
+    out.* = held;
+    return .ok;
+}
+
 /// A document's own type name as this engine spells it. A document type this
 /// engine has no value for reads as a colour, which is what a material node
 /// carries unless it says otherwise.
@@ -29094,4 +29142,45 @@ test "a dotLottie archive hands over the animations it carries" {
 
     // An index past what the archive holds is refused rather than answered.
     try t.expectEqual(Status.not_found, goss_lottie_archive_animation(engine, zip.items.ptr, zip.items.len, 4, null, 0, &needed));
+}
+
+test "a scene document reports what it holds and what it does not carry" {
+    const engine = try createEngine(t.allocator, .{ .texture_pool_capacity = 0, .staging_pool_capacity = 0 });
+    defer destroyEngine(engine);
+
+    const stage =
+        \\#usda 1.0
+        \\(
+        \\    defaultPrim = "world"
+        \\    metersPerUnit = 0.01
+        \\    upAxis = "Z"
+        \\)
+        \\def Xform "world"
+        \\{
+        \\    double3 xformOp:translate = (0, 0, 1)
+        \\    def Mesh "panel"
+        \\    {
+        \\        int[] faceVertexCounts = [4]
+        \\        point3f[] points = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)]
+        \\    }
+        \\    def PointInstancer "scatter"
+        \\    {
+        \\    }
+        \\}
+    ;
+    var read: SceneRead = .{};
+    try t.expectEqual(Status.ok, goss_scene_read_usd(engine, stage.ptr, stage.len, &read));
+    try t.expectEqual(@as(u32, 2), read.prims);
+    try t.expectEqual(@as(u32, 1), read.meshes);
+    try t.expectEqual(@as(u32, 4), read.points);
+    try t.expectEqual(@as(u32, 1), read.faces);
+    try t.expectEqual(@as(u32, 1), read.up_axis);
+    try t.expectApproxEqAbs(@as(f32, 0.01), read.metres_per_unit, 1e-6);
+    // The instancer is named rather than read as something it is not.
+    try t.expect(read.unsupported >= 1);
+
+    // A document that is not a stage is refused rather than read as an empty
+    // one, and so is a caller passing nothing.
+    try t.expectEqual(Status.invalid_argument, goss_scene_read_usd(engine, "{}", 2, &read));
+    try t.expectEqual(Status.invalid_argument, goss_scene_read_usd(engine, null, 0, &read));
 }

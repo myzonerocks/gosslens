@@ -825,6 +825,18 @@ export interface GossExportWalk {
 }
 export const GOSS_REEL_STEP_BYTES = 16;
 export const GOSS_PROJECT_CAPABILITIES_BYTES = 32;
+export const GOSS_SCENE_READ_BYTES = 32;
+/// What a scene document holds, as this engine reads it.
+export interface GossSceneRead {
+  prims: number;
+  meshes: number;
+  points: number;
+  faces: number;
+  references: number;
+  unsupported: number;
+  upAxis: number;
+  metresPerUnit: number;
+}
 /// What this build of the project API can do.
 export interface GossProjectCapabilities {
   trackRoles: number;
@@ -2473,6 +2485,37 @@ export class GossAutoCut {
     this.mod.ccall("goss_free", null, ["number", "number"], [inPtr, bytes.length || 4]);
     this.mod.ccall("goss_free", null, ["number", "number"], [lenPtr, 4]);
     return json;
+  }
+
+  /// What a scene document holds: the prims carried, the geometry they state,
+  /// the layers they point at, and what the reader did not carry.
+  readScene(document: string): GossSceneRead | null {
+    const bytes = new TextEncoder().encode(document);
+    const inPtr = this.mod.ccall("goss_alloc", "number", ["number"], [bytes.length || 4]) as number;
+    this.mod.HEAPU8.set(bytes, inPtr);
+    const outPtr = this.mod.ccall("goss_alloc", "number", ["number"], [GOSS_SCENE_READ_BYTES]) as number;
+    const status = this.mod.ccall(
+      "goss_scene_read_usd",
+      "number",
+      ["number", "number", "number", "number"],
+      [this.handle, inPtr, bytes.length, outPtr],
+    );
+    const view = new DataView(this.mod.HEAPU8.buffer, outPtr, GOSS_SCENE_READ_BYTES);
+    const read: GossSceneRead | null = status === 0
+      ? {
+          prims: view.getUint32(0, true),
+          meshes: view.getUint32(4, true),
+          points: view.getUint32(8, true),
+          faces: view.getUint32(12, true),
+          references: view.getUint32(16, true),
+          unsupported: view.getUint32(20, true),
+          upAxis: view.getUint32(24, true),
+          metresPerUnit: view.getFloat32(28, true),
+        }
+      : null;
+    this.mod.ccall("goss_free", null, ["number", "number"], [inPtr, bytes.length || 4]);
+    this.mod.ccall("goss_free", null, ["number", "number"], [outPtr, GOSS_SCENE_READ_BYTES]);
+    return read;
   }
 
   /// The imported material as the JSON a lens carries, so a document is

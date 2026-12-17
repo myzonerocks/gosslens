@@ -2272,6 +2272,15 @@ export fn Java_com_gosslens_Gosslens_nativeLottieArchiveAnimation(env: *JniEnv, 
     return @intCast(@min(needed, std.math.maxInt(i32)));
 }
 
+export fn Java_com_gosslens_Gosslens_nativeSceneReadUsd(env: *JniEnv, cls: jobject, engine: i64, document: jobject, document_len: i32, out: jobject) i32 {
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return @backingInt(abi.Status.invalid_argument);
+    const src = getDirectBufferAddress(env, document) orelse return @backingInt(abi.Status.invalid_argument);
+    const bytes = getDirectBufferAddress(env, out) orelse return @backingInt(abi.Status.invalid_argument);
+    const held: *abi.SceneRead = @ptrCast(@alignCast(bytes));
+    return @backingInt(abi.goss_scene_read_usd(e, src, @intCast(@max(document_len, 0)), held));
+}
+
 export fn Java_com_gosslens_Gosslens_nativeMaterialXToGlf(env: *JniEnv, cls: jobject, engine: i64, document: jobject, document_len: i32, out: jobject, capacity: i32) i32 {
     _ = cls;
     const e = engineFromHandle(engine) orelse return -1;

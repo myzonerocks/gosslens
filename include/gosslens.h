@@ -33,7 +33,7 @@ extern "C" {
 #endif
 
 #define GOSS_ABI_MAJOR 0u
-#define GOSS_ABI_MINOR 711u
+#define GOSS_ABI_MINOR 720u
 /* Advances with every approved incompatible change, which the pre-1.0 migration
  * permits. The major alone cannot separate two incompatible surfaces in one
  * pre-1.0 line, so a caller built against another revision is refused. */
@@ -1571,6 +1571,23 @@ goss_status goss_engine_autocut_frame_at(goss_engine *engine, uint32_t autocut, 
  * engine draws: the nodes it holds, how many map onto a node this engine has,
  * how many do not, and whether the mapped part builds and validates as a
  * material graph. Measuring is not importing, so both are reported. */
+/* What a scene document holds, as this engine reads it. */
+typedef struct goss_scene_read {
+  uint32_t prims;
+  uint32_t meshes;
+  uint32_t points;
+  uint32_t faces;
+  uint32_t references;
+  uint32_t unsupported;
+  uint32_t up_axis;
+  float metres_per_unit;
+} goss_scene_read;
+
+/* Any-thread. Reads a scene document in its text form and reports what it
+ * holds: the prims carried, the geometry they state, the layers they point at,
+ * and what the reader did not carry. Reading is not building. */
+goss_status goss_scene_read_usd(goss_engine *engine, const uint8_t *document, size_t document_len, goss_scene_read *out_read);
+
 goss_status goss_material_read_materialx(goss_engine *engine, const uint8_t *document, size_t document_len, uint32_t *out_nodes, uint32_t *out_mapped, uint32_t *out_unmapped, uint32_t *out_imported);
 
 /* Any-thread. The imported graph as the JSON a lens carries, so a document

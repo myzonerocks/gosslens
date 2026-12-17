@@ -1699,6 +1699,13 @@ object Gosslens {
         capacity: Int,
     ): Int
 
+    internal external fun nativeSceneReadUsd(
+        engine: Long,
+        document: ByteBuffer,
+        documentLen: Int,
+        out: ByteBuffer,
+    ): Int
+
     internal external fun nativeMaterialXToGlf(
         engine: Long,
         document: ByteBuffer,
@@ -3537,6 +3544,7 @@ object Gosslens {
     const val EXPORT_WALK_BYTES = 48
     const val REEL_STEP_BYTES = 16
     const val PROJECT_CAPABILITIES_BYTES = 32
+    const val SCENE_READ_BYTES = 32
     const val PROJECT_CLIP_BYTES = 232
     const val TIMING_BYTES = 64
     const val TRANSITION_SAMPLE_BYTES = 24
@@ -8718,6 +8726,18 @@ data class GossProjectClip(
 )
 
 /** What an export covers at an exact cadence. */
+/** What a scene document holds, as this engine reads it. */
+data class GossSceneRead(
+    val prims: Int,
+    val meshes: Int,
+    val points: Int,
+    val faces: Int,
+    val references: Int,
+    val unsupported: Int,
+    val upAxis: Int,
+    val metresPerUnit: Float,
+)
+
 /** What this build of the project API can do. */
 data class GossProjectCapabilities(
     val trackRoles: Int,
@@ -9641,6 +9661,18 @@ class GossAutoCut internal constructor(
         out.rewind()
         out.get(held)
         return String(held, Charsets.UTF_8)
+    }
+
+    /** What a scene document holds: the prims carried, the geometry they
+     * state, the layers they point at, and what the reader did not carry. */
+    fun readScene(document: String): GossSceneRead? {
+        val bytes = document.toByteArray(Charsets.UTF_8)
+        val buffer = ByteBuffer.allocateDirect(maxOf(bytes.size, 1)).order(ByteOrder.nativeOrder())
+        buffer.put(bytes).rewind()
+        val raw = ByteBuffer.allocateDirect(Gosslens.SCENE_READ_BYTES).order(ByteOrder.nativeOrder())
+        if (Gosslens.nativeSceneReadUsd(engine.handle, buffer, bytes.size, raw) != 0) return null
+        raw.rewind()
+        return GossSceneRead(raw.int, raw.int, raw.int, raw.int, raw.int, raw.int, raw.int, raw.float)
     }
 
     /** The imported material as the JSON a lens carries, so a document is

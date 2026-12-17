@@ -29,6 +29,10 @@ A release moves that section under its tag with the date, and the release notes 
 - A packed package is read by an independent consumer's own tools, the standard library's zip
   reader and JSON parser, so interoperability is measured rather than asserted.
 
+- A scene document in its text form is read for what it holds: the stage's units and default prim,
+  the prims this engine has a kind for at their own paths with their transforms composed, a mesh's
+  stated geometry, and the layers a prim points at. What it does not carry it names.
+
 - A project works out the reel its tracks describe once and keeps it until an edit changes them,
   so a host scrubbing or walking an export is not paying for the same derivation many times a
   second.

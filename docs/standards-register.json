@@ -519,6 +519,29 @@
         "ACEScc is not read; ACEScct is the grading encoding this carries."
       ],
       "licensing": "The specifications are published by the Academy for implementation; no code is taken from them."
+    },
+    {
+      "id": "openusd.stage",
+      "domain": "graphics",
+      "specification": "Universal Scene Description, the text layer format",
+      "publisher": "Academy Software Foundation",
+      "edition": "usda 1.0 as published with OpenUSD 24.11",
+      "url": "https://openusd.org/release/spec_usda.html",
+      "class": "interchange",
+      "status": "partial",
+      "scope": "A stage in its text form read for what it holds: its up axis, its metres per unit and its default prim; the prims this engine has a kind for, at their own paths, with translate, scale and an explicit matrix composed into a local transform; a mesh's stated points and faces; and the layer or asset a prim references.",
+      "tests": [
+        "usd.test.a stage reads its prims, their transforms and what it is not given",
+        "usd.test.a stage states its own matrix where it carries one",
+        "abi.test.a scene document reports what it holds and what it does not carry"
+      ],
+      "deviations": [
+        "The binary crate layer and usdz archives are not read; this reads the text layer.",
+        "Rotation ops, variant sets, payloads and inherits are reported rather than composed.",
+        "A prim type outside the kinds this engine draws is named rather than read as something else.",
+        "Reading is not building: a host resolves the references and builds the scene it wants."
+      ],
+      "licensing": "The specification is published by the Academy Software Foundation; no code is taken from the reference implementation."
     }
   ]
 }
