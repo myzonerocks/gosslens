@@ -1,0 +1,22 @@
+{
+  "glf": "1.0",
+  "id": "goss.character.troll-dusk",
+  "version": "1.0.0",
+  "display_name": "Dusk Troll",
+  "engine_compat": ">=0.5",
+  "capabilities": ["face", "segmentation", "audio_level"],
+  "light": {"direction": [0.0, -0.25, -1.0], "color": [1.0, 0.98, 0.94], "intensity": 0.85, "ambient": 0.3},
+  "parameters": [],
+  "nodes": [
+    {"id": "sculpt", "type": "reshape.bank", "inputs": {"frame": "camera"}, "params": {}, "reshape": {"forehead_width": 0.4, "nose_scale": 0.45, "jaw_width": 0.4, "brow_thickness": 0.35, "mouth_corner": -0.2, "face_overall": 0.29, "cheekbone_width": 0.3}},
+    {"id": "skin", "type": "mesh.face", "inputs": {"frame": "sculpt"}, "params": {}},
+    {"id": "eyes", "type": "tint.pass", "inputs": {"frame": "skin"}, "params": {}, "tint": {"color": [0.62, 0.44, 0.7], "opacity": 0.75, "mask": "iris"}},
+    {"id": "teeth", "type": "tint.pass", "inputs": {"frame": "eyes"}, "params": {}, "tint": {"color": [0.82, 0.8, 0.66], "opacity": 0.5, "mask": "teeth"}},
+    {"id": "parts", "type": "model.gltf", "inputs": {"frame": "teeth"}, "params": {}, "anchor": "face"},
+    {"id": "strands", "type": "occluder.pass", "inputs": {"frame": "parts"}, "params": {}, "occluder": {"expand": 0.0, "softness": 0.03, "mask": "hair_matte"}},
+    {"id": "build", "type": "reshape.body", "inputs": {"frame": "strands"}, "params": {}, "body": {"shoulder_width": 0.3, "height": 0.2}},
+    {"id": "voice", "type": "voice.transform", "inputs": {"frame": "camera"}, "params": {}, "voice": {"pitch": 0.7, "formant": 0.8, "robot": 0}},
+    {"id": "look", "type": "grade.pass", "inputs": {"frame": "build"}, "params": {}, "grade": {"exposure": 0, "contrast": 1.1, "saturation": 0.95, "temperature": -0.06, "hue": 0}}
+  ],
+  "triggers": []
+}

@@ -1,0 +1,20 @@
+{
+  "glf": "1.0",
+  "id": "goss.character.smith-ivory",
+  "version": "1.0.0",
+  "display_name": "Ivory Smith",
+  "engine_compat": ">=0.5",
+  "capabilities": ["face", "segmentation", "audio_level"],
+  "light": {"direction": [0.0, -0.25, -1.0], "color": [1.0, 0.98, 0.94], "intensity": 0.85, "ambient": 0.3},
+  "parameters": [],
+  "nodes": [
+    {"id": "sculpt", "type": "reshape.bank", "inputs": {"frame": "camera"}, "params": {}, "reshape": {"jaw_width": 0.38, "nose_width": 0.3, "brow_thickness": 0.35, "chin_forward": 0.2, "face_overall": 0.32, "cheekbone_width": 0.35}},
+    {"id": "skin", "type": "mesh.face", "inputs": {"frame": "sculpt"}, "params": {}},
+    {"id": "hair", "type": "tint.pass", "inputs": {"frame": "skin"}, "params": {}, "tint": {"color": [0.86, 0.82, 0.74], "opacity": 0.8, "mask": "hair"}},
+    {"id": "eyes", "type": "tint.pass", "inputs": {"frame": "hair"}, "params": {}, "tint": {"color": [0.72, 0.68, 0.58], "opacity": 0.75, "mask": "iris"}},
+    {"id": "build", "type": "reshape.body", "inputs": {"frame": "eyes"}, "params": {}, "body": {"shoulder_width": 0.38, "chest_size": 0.28}},
+    {"id": "voice", "type": "voice.transform", "inputs": {"frame": "camera"}, "params": {}, "voice": {"pitch": 0.76, "formant": 0.86, "robot": 0}},
+    {"id": "look", "type": "grade.pass", "inputs": {"frame": "build"}, "params": {}, "grade": {"exposure": 0, "contrast": 1.12, "saturation": 1, "temperature": 0.12, "hue": 0}}
+  ],
+  "triggers": []
+}

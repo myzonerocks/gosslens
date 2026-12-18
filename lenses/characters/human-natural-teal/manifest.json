@@ -1,0 +1,18 @@
+{
+  "glf": "1.0",
+  "id": "goss.character.human-natural-teal",
+  "version": "1.0.0",
+  "display_name": "Teal Human Natural",
+  "engine_compat": ">=0.5",
+  "capabilities": ["face", "segmentation", "audio_level"],
+  "light": {"direction": [0.0, -0.25, -1.0], "color": [1.0, 0.98, 0.94], "intensity": 0.85, "ambient": 0.3},
+  "parameters": [],
+  "nodes": [
+    {"id": "sculpt", "type": "reshape.bank", "inputs": {"frame": "camera"}, "params": {}, "reshape": {"face_symmetry": 0.3, "cheek_slim_l": 0.1, "cheek_slim_r": 0.1, "face_overall": 0.38, "cheekbone_width": 0.45}},
+    {"id": "skin", "type": "mesh.face", "inputs": {"frame": "sculpt"}, "params": {}},
+    {"id": "mouth", "type": "tint.pass", "inputs": {"frame": "skin"}, "params": {}, "tint": {"color": [0.5, 0.2, 0.25], "opacity": 0.65, "mask": "lips"}},
+    {"id": "eyes", "type": "tint.pass", "inputs": {"frame": "mouth"}, "params": {}, "tint": {"color": [0.3, 0.64, 0.66], "opacity": 0.75, "mask": "iris"}},
+    {"id": "look", "type": "grade.pass", "inputs": {"frame": "eyes"}, "params": {}, "grade": {"exposure": 0.04, "contrast": 1, "saturation": 1.03, "temperature": 0.02, "hue": 0}}
+  ],
+  "triggers": []
+}

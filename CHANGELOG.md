@@ -5,6 +5,10 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- The character catalogue grows past a thousand: new families with their own sculpts, builds,
+  worn geometry, grades and voices, and more colourways in every family, each one proven to
+  activate, draw over a tracked face, and differ from every other.
+
 - A worn piece travels with a walking subject, measured step by step across the frame.
 
 - Hair in front of a worn piece hides it: every face-worn package carries the strand-matte pass, so

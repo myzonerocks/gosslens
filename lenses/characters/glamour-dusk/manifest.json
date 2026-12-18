@@ -1,0 +1,21 @@
+{
+  "glf": "1.0",
+  "id": "goss.character.glamour-dusk",
+  "version": "1.0.0",
+  "display_name": "Dusk Glamour",
+  "engine_compat": ">=0.5",
+  "capabilities": ["face", "segmentation", "audio_level"],
+  "light": {"direction": [0.0, -0.25, -1.0], "color": [1.0, 0.98, 0.94], "intensity": 0.85, "ambient": 0.3},
+  "parameters": [],
+  "nodes": [
+    {"id": "sculpt", "type": "reshape.bank", "inputs": {"frame": "camera"}, "params": {}, "reshape": {"cheek_slim_l": 0.3, "cheek_slim_r": 0.3, "jaw_v_line": 0.35, "lip_size": 0.3, "eye_size_l": 0.2, "eye_size_r": 0.2, "brow_peak": 0.2, "face_overall": 0.29, "cheekbone_width": 0.3}},
+    {"id": "skin", "type": "mesh.face", "inputs": {"frame": "sculpt"}, "params": {}},
+    {"id": "hair", "type": "tint.pass", "inputs": {"frame": "skin"}, "params": {}, "tint": {"color": [0.28, 0.22, 0.3], "opacity": 0.8, "mask": "hair"}},
+    {"id": "mouth", "type": "tint.pass", "inputs": {"frame": "hair"}, "params": {}, "tint": {"color": [0.5, 0.2, 0.25], "opacity": 0.65, "mask": "lips"}},
+    {"id": "eyes", "type": "tint.pass", "inputs": {"frame": "mouth"}, "params": {}, "tint": {"color": [0.62, 0.44, 0.7], "opacity": 0.75, "mask": "iris"}},
+    {"id": "teeth", "type": "tint.pass", "inputs": {"frame": "eyes"}, "params": {}, "tint": {"color": [0.82, 0.8, 0.66], "opacity": 0.5, "mask": "teeth"}},
+    {"id": "voice", "type": "voice.transform", "inputs": {"frame": "camera"}, "params": {}, "voice": {"pitch": 1.04, "formant": 1.02, "robot": 0}},
+    {"id": "look", "type": "grade.pass", "inputs": {"frame": "teeth"}, "params": {}, "grade": {"exposure": 0.06, "contrast": 1, "saturation": 1.06, "temperature": 0.03, "hue": 0}}
+  ],
+  "triggers": []
+}

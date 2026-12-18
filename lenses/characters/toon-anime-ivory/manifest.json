@@ -1,0 +1,21 @@
+{
+  "glf": "1.0",
+  "id": "goss.character.toon-anime-ivory",
+  "version": "1.0.0",
+  "display_name": "Ivory Toon Anime",
+  "engine_compat": ">=0.5",
+  "capabilities": ["face", "segmentation", "audio_level"],
+  "light": {"direction": [0.0, -0.25, -1.0], "color": [1.0, 0.98, 0.94], "intensity": 0.85, "ambient": 0.3},
+  "parameters": [],
+  "nodes": [
+    {"id": "sculpt", "type": "reshape.bank", "inputs": {"frame": "camera"}, "params": {}, "reshape": {"eye_scale": 0.6, "eye_tilt": 0.2, "nose_scale": -0.45, "chin_point": 0.35, "jaw_slim": 0.35, "face_overall": 0.32, "cheekbone_width": 0.35}},
+    {"id": "skin", "type": "mesh.face", "inputs": {"frame": "sculpt"}, "params": {}},
+    {"id": "hair", "type": "tint.pass", "inputs": {"frame": "skin"}, "params": {}, "tint": {"color": [0.86, 0.82, 0.74], "opacity": 0.8, "mask": "hair"}},
+    {"id": "mouth", "type": "tint.pass", "inputs": {"frame": "hair"}, "params": {}, "tint": {"color": [0.5, 0.2, 0.25], "opacity": 0.65, "mask": "lips"}},
+    {"id": "eyes", "type": "tint.pass", "inputs": {"frame": "mouth"}, "params": {}, "tint": {"color": [0.72, 0.68, 0.58], "opacity": 0.75, "mask": "iris"}},
+    {"id": "style", "type": "stylize.pass", "inputs": {"frame": "eyes"}, "params": {}, "stylize": {"mode": "toon", "strength": 1}},
+    {"id": "voice", "type": "voice.transform", "inputs": {"frame": "camera"}, "params": {}, "voice": {"pitch": 1.22, "formant": 1.2, "robot": 0}},
+    {"id": "look", "type": "grade.pass", "inputs": {"frame": "style"}, "params": {}, "grade": {"exposure": 0.05, "contrast": 1, "saturation": 1.25, "temperature": 0, "hue": 0}}
+  ],
+  "triggers": []
+}

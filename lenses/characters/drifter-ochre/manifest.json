@@ -1,0 +1,19 @@
+{
+  "glf": "1.0",
+  "id": "goss.character.drifter-ochre",
+  "version": "1.0.0",
+  "display_name": "Ochre Drifter",
+  "engine_compat": ">=0.5",
+  "capabilities": ["face", "segmentation", "audio_level"],
+  "light": {"direction": [0.0, -0.25, -1.0], "color": [1.0, 0.98, 0.94], "intensity": 0.85, "ambient": 0.3},
+  "parameters": [],
+  "nodes": [
+    {"id": "sculpt", "type": "reshape.bank", "inputs": {"frame": "camera"}, "params": {}, "reshape": {"cheek_slim_l": 0.3, "cheek_slim_r": 0.3, "brow_tilt": 0.2, "mouth_corner": -0.15, "face_overall": 0.2, "cheekbone_width": 0.15}},
+    {"id": "skin", "type": "mesh.face", "inputs": {"frame": "sculpt"}, "params": {}},
+    {"id": "hair", "type": "tint.pass", "inputs": {"frame": "skin"}, "params": {}, "tint": {"color": [0.38, 0.28, 0.16], "opacity": 0.8, "mask": "hair"}},
+    {"id": "eyes", "type": "tint.pass", "inputs": {"frame": "hair"}, "params": {}, "tint": {"color": [0.7, 0.56, 0.22], "opacity": 0.75, "mask": "iris"}},
+    {"id": "voice", "type": "voice.transform", "inputs": {"frame": "camera"}, "params": {}, "voice": {"pitch": 0.88, "formant": 0.94, "robot": 0}},
+    {"id": "look", "type": "grade.pass", "inputs": {"frame": "eyes"}, "params": {}, "grade": {"exposure": 0, "contrast": 1.1, "saturation": 0.88, "temperature": -0.04, "hue": 0}}
+  ],
+  "triggers": []
+}

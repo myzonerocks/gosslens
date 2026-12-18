@@ -1,0 +1,20 @@
+{
+  "glf": "1.0",
+  "id": "goss.character.toon-chibi-amber",
+  "version": "1.0.0",
+  "display_name": "Amber Toon Chibi",
+  "engine_compat": ">=0.5",
+  "capabilities": ["face", "segmentation", "audio_level"],
+  "light": {"direction": [0.0, -0.25, -1.0], "color": [1.0, 0.98, 0.94], "intensity": 0.85, "ambient": 0.3},
+  "parameters": [],
+  "nodes": [
+    {"id": "sculpt", "type": "reshape.bank", "inputs": {"frame": "camera"}, "params": {}, "reshape": {"eye_scale": 0.75, "face_scale": -0.3, "forehead_size": 0.3, "nose_scale": -0.6, "chin_size": -0.35, "face_overall": 0.35, "cheekbone_width": 0.4}},
+    {"id": "skin", "type": "mesh.face", "inputs": {"frame": "sculpt"}, "params": {}},
+    {"id": "hair", "type": "tint.pass", "inputs": {"frame": "skin"}, "params": {}, "tint": {"color": [0.44, 0.3, 0.14], "opacity": 0.8, "mask": "hair"}},
+    {"id": "eyes", "type": "tint.pass", "inputs": {"frame": "hair"}, "params": {}, "tint": {"color": [0.88, 0.66, 0.24], "opacity": 0.75, "mask": "iris"}},
+    {"id": "style", "type": "stylize.pass", "inputs": {"frame": "eyes"}, "params": {}, "stylize": {"mode": "toon", "strength": 0.8}},
+    {"id": "voice", "type": "voice.transform", "inputs": {"frame": "camera"}, "params": {}, "voice": {"pitch": 1.4, "formant": 1.35, "robot": 0}},
+    {"id": "look", "type": "grade.pass", "inputs": {"frame": "style"}, "params": {}, "grade": {"exposure": 0.06, "contrast": 1, "saturation": 1.22, "temperature": 0, "hue": 0}}
+  ],
+  "triggers": []
+}

@@ -1,0 +1,22 @@
+{
+  "glf": "1.0",
+  "id": "goss.character.stoneward-storm",
+  "version": "1.0.0",
+  "display_name": "Storm Stoneward",
+  "engine_compat": ">=0.5",
+  "capabilities": ["face", "segmentation", "audio_level"],
+  "light": {"direction": [0.0, -0.25, -1.0], "color": [1.0, 0.98, 0.94], "intensity": 0.85, "ambient": 0.3},
+  "parameters": [],
+  "nodes": [
+    {"id": "sculpt", "type": "reshape.bank", "inputs": {"frame": "camera"}, "params": {}, "reshape": {"forehead_height": 0.3, "jaw_width": 0.4, "brow_peak": 0.3, "chin_forward": 0.3, "nose_bridge_height": 0.3, "face_overall": 0.23, "cheekbone_width": 0.2}},
+    {"id": "skin", "type": "mesh.face", "inputs": {"frame": "sculpt"}, "params": {}},
+    {"id": "hair", "type": "tint.pass", "inputs": {"frame": "skin"}, "params": {}, "tint": {"color": [0.3, 0.32, 0.38], "opacity": 0.8, "mask": "hair"}},
+    {"id": "eyes", "type": "tint.pass", "inputs": {"frame": "hair"}, "params": {}, "tint": {"color": [0.58, 0.7, 0.86], "opacity": 0.75, "mask": "iris"}},
+    {"id": "parts", "type": "model.gltf", "inputs": {"frame": "eyes"}, "params": {}, "anchor": "face"},
+    {"id": "strands", "type": "occluder.pass", "inputs": {"frame": "parts"}, "params": {}, "occluder": {"expand": 0.0, "softness": 0.03, "mask": "hair_matte"}},
+    {"id": "build", "type": "reshape.body", "inputs": {"frame": "strands"}, "params": {}, "body": {"shoulder_width": 0.42, "height": 0.2}},
+    {"id": "voice", "type": "voice.transform", "inputs": {"frame": "camera"}, "params": {}, "voice": {"pitch": 0.7, "formant": 0.84, "robot": 0}},
+    {"id": "look", "type": "grade.pass", "inputs": {"frame": "build"}, "params": {}, "grade": {"exposure": 0, "contrast": 1.14, "saturation": 0.86, "temperature": -0.08, "hue": 0}}
+  ],
+  "triggers": []
+}
