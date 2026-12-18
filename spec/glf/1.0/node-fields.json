@@ -259,7 +259,10 @@
       { "name": "temple_width", "kind": "number", "required": false, "default": 0 },
       { "name": "face_scale", "kind": "number", "required": false, "default": 0 },
       { "name": "face_symmetry", "kind": "number", "required": false, "default": 0 },
-      { "name": "face_overall", "kind": "number", "required": false, "default": 0 }
+      { "name": "face_overall", "kind": "number", "required": false, "default": 0 },
+      { "name": "eye_fold", "kind": "number", "required": false, "default": 0 },
+      { "name": "eye_hood", "kind": "number", "required": false, "default": 0 },
+      { "name": "eye_depth", "kind": "number", "required": false, "default": 0 }
     ]},
     { "type": "reshape.body", "key": "body", "fields": [
       { "name": "height", "kind": "number", "required": false, "default": 0 },

@@ -37,7 +37,7 @@ pub const face_point_vec4_count = 53;
 /// fs_reshape_bank.sc packs its sixty-six per-region sculpt amounts four per
 /// vec4 into u_reshapeBank, so seventeen vec4s cover them with two slots to
 /// spare, indexed only by compile-time constants for essl safety.
-pub const face_reshape_bank_vec4_count = 17;
+pub const face_reshape_bank_vec4_count = 18;
 
 /// fs_reshape_body.sc packs six pose points two per vec4 into u_bodyPoints and
 /// its eleven body sculpt amounts four per vec4 into u_bodyBank.
@@ -3376,7 +3376,7 @@ fn glesNamed() bool {
     /// reuses fs_beauty_reshape.sc's u_facePoints contour and u_reshapeParams
     /// header (aspect, presence, softness), adds the two derived anchors in
     /// u_reshapeHubs, and the sixty-six sculpt amounts padded into u_reshapeBank.
-    pub fn submitReshapeBank(r: *Renderer, view_id: c.bgfx_view_id_t, input_texture: c.bgfx_texture_handle_t, face_points: *const [face_point_vec4_count * 4]f32, hubs: [4]f32, bank: *const [66]f32, aspect_ratio: f32) void {
+    pub fn submitReshapeBank(r: *Renderer, view_id: c.bgfx_view_id_t, input_texture: c.bgfx_texture_handle_t, face_points: *const [face_point_vec4_count * 4]f32, hubs: [4]f32, bank: *const [69]f32, aspect_ratio: f32) void {
         if (!r.setupFullScreenQuad(view_id, 0, false)) return;
         c.bgfx_set_texture(0, r.tex_color, input_texture, std.math.maxInt(u32));
         const header = [4]f32{ aspect_ratio, 1.0, 1.0, 0.0 };
@@ -3384,7 +3384,7 @@ fn glesNamed() bool {
         c.bgfx_set_uniform(r.reshape_hubs_uniform, &hubs, 1);
         c.bgfx_set_uniform(r.face_points_uniform, face_points, face_point_vec4_count);
         var slots: [face_reshape_bank_vec4_count * 4]f32 = @splat(0);
-        @memcpy(slots[0..66], bank);
+        @memcpy(slots[0..69], bank);
         c.bgfx_set_uniform(r.reshape_bank_uniform, &slots, face_reshape_bank_vec4_count);
         c.bgfx_set_state(c.BGFX_STATE_WRITE_RGB | c.BGFX_STATE_WRITE_A, 0);
         c.bgfx_submit(view_id, r.reshape_bank_program, 0, c.BGFX_DISCARD_ALL);

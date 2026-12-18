@@ -5,6 +5,12 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- The reshape bank sculpts the upper lid: a crease from smooth to a deep fold, a hooded outer lid,
+  and an eye set deep or prominent.
+
+- Characters cover the published skin tone scale across a face-shape parameter space, so the
+  catalogue carries the range of faces people have rather than one kind of face recoloured.
+
 - Hair is grown from the scalp as strands with their own length, curl, kink and volume, and the
   wardrobe carries the styles built from them: straight, wavy, curly and coily textures, locs,
   braids, cornrows, twists, buns, ponytails, fades and crests.

@@ -1,0 +1,21 @@
+{
+  "glf": "1.0",
+  "id": "goss.character.human-broad-brow-t04",
+  "version": "1.0.0",
+  "display_name": "Broad Brow Tone 4",
+  "engine_compat": ">=0.5",
+  "capabilities": ["face", "segmentation", "audio_level"],
+  "light": {"direction": [0.0, -0.25, -1.0], "color": [1.0, 0.98, 0.94], "intensity": 0.85, "ambient": 0.3},
+  "parameters": [],
+  "nodes": [
+    {"id": "sculpt", "type": "reshape.bank", "inputs": {"frame": "camera"}, "params": {}, "reshape": {"forehead_width": 0.35, "temple_width": 0.25, "brow_peak": 0.15, "face_width": 0.1, "face_overall": 0.07, "cheekbone_width": 0}},
+    {"id": "skin", "type": "mesh.face", "inputs": {"frame": "sculpt"}, "params": {}},
+    {"id": "hair", "type": "tint.pass", "inputs": {"frame": "skin"}, "params": {}, "tint": {"color": [0.353, 0.227, 0.141], "opacity": 0.8, "mask": "hair"}},
+    {"id": "mouth", "type": "tint.pass", "inputs": {"frame": "hair"}, "params": {}, "tint": {"color": [0.5, 0.2, 0.25], "opacity": 0.65, "mask": "lips"}},
+    {"id": "eyes", "type": "tint.pass", "inputs": {"frame": "mouth"}, "params": {}, "tint": {"color": [0.52, 0.44, 0.3], "opacity": 0.75, "mask": "iris"}},
+    {"id": "build", "type": "reshape.body", "inputs": {"frame": "eyes"}, "params": {}, "body": {"shoulder_width": 0.25}},
+    {"id": "voice", "type": "voice.transform", "inputs": {"frame": "camera"}, "params": {}, "voice": {"pitch": 1, "formant": 1, "robot": 0}},
+    {"id": "look", "type": "grade.pass", "inputs": {"frame": "build"}, "params": {}, "grade": {"exposure": 0, "contrast": 1, "saturation": 1, "temperature": 0, "hue": 0}}
+  ],
+  "triggers": []
+}

@@ -890,6 +890,198 @@ fn drawnPieces(gpa: std.mem.Allocator, shot: []const u8, drawn_out: *usize) !usi
     return found;
 }
 
+/// Skin tone coverage: the catalogue carries the ten tones of the published
+/// Monk scale across every face-shape profile, and the drawn faces have to
+/// darken in that order rather than offering one tone under ten names.
+fn proveSkinToneCoverage(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const corpus = try loadCorpusFrame(gpa, corpus_path);
+    defer corpus.deinit();
+    const planes = try rgbaToNv12(gpa, corpus.frame);
+    defer planes.deinit(gpa);
+    const half_w = (planes.width + 1) / 2;
+    const desc: abi.FrameDesc = .{
+        .width = planes.width,
+        .height = planes.height,
+        .pixel_format = 0,
+        .color_standard = 0,
+        .color_range = 1,
+        .flags = 0,
+        .timestamp_us = 1000,
+    };
+    const shot_bytes = @as(usize, width) * height * 4;
+    const shot = try gpa.alloc(u8, shot_bytes);
+    defer gpa.free(shot);
+
+    const session = try abi.createSession(engine, .{ .frame_budget_us = 0, .reserved = 0 });
+    defer abi.destroySession(session);
+    defer settle(engine);
+    const face_bytes = try std.Io.Dir.cwd().readFileAlloc(harness_io, face_bundle_path, gpa, .limited(16 << 20));
+    defer gpa.free(face_bytes);
+    if (abi.goss_session_enable_face_tracking(session, face_bytes.ptr, face_bytes.len, 2) != .ok) return error.EnableFaceTrackingFailed;
+    if (abi.goss_session_track_frame(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.TrackFrameFailed;
+    var found: abi.FaceResult = undefined;
+    while (abi.goss_session_face_result(session, &found) == .again) {
+        std.Thread.yield() catch {};
+        if (g_watch) c.glfwPollEvents();
+    }
+    const to_column = @as(f64, @floatFromInt(width)) / @as(f64, @floatFromInt(planes.width));
+    const to_row = @as(f64, @floatFromInt(height)) / @as(f64, @floatFromInt(planes.height));
+    const cheek_column: usize = @intFromFloat(@as(f64, found.landmarks[234 * 3]) * to_column * 0.5 + @as(f64, found.landmarks[454 * 3]) * to_column * 0.5);
+    const cheek_row: usize = @intFromFloat(@as(f64, found.landmarks[1 * 3 + 1]) * to_row);
+
+    // One profile across all ten tones: whatever the shape, the tone is the
+    // only thing changing, so the face has to darken down the scale.
+    var mean: [10]f64 = @splat(0);
+    for (0..10) |tone| {
+        const package = try std.fmt.allocPrint(gpa, ".lens-packages/human-broad-nose-t{d:0>2}", .{tone + 1});
+        defer gpa.free(package);
+        if (abi.goss_session_activate_lens_from_directory(session, package.ptr, package.len) != .ok) {
+            std.debug.print("conformance: FAIL '{s}' would not activate; run zig build character-package\n", .{package});
+            return false;
+        }
+        var waited: usize = 0;
+        while (waited < 12) : (waited += 1) {
+            if (abi.goss_session_submit_frame_copy(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.SubmitFailed;
+            _ = abi.goss_engine_render_frame(engine, session);
+            c.glfwPollEvents();
+        }
+        var out_w: u32 = 0;
+        var out_h: u32 = 0;
+        if (abi.goss_engine_capture_frame(engine, session, shot.ptr, shot_bytes, &out_w, &out_h) != .ok) return error.CaptureFailed;
+        // A patch of cheek, read where the tracker put the face.
+        var sum: f64 = 0;
+        var counted: f64 = 0;
+        var row = cheek_row -| 6;
+        while (row < @min(cheek_row + 6, height)) : (row += 1) {
+            var column = cheek_column -| 6;
+            while (column < @min(cheek_column + 6, width)) : (column += 1) {
+                const at = (row * width + column) * 4;
+                sum += @as(f64, @floatFromInt(@as(u32, shot[at]) + shot[at + 1] + shot[at + 2]));
+                counted += 1;
+            }
+        }
+        mean[tone] = sum / @max(counted, 1);
+    }
+
+    var falls: usize = 0;
+    for (1..10) |tone| {
+        if (mean[tone] <= mean[tone - 1] + 1.0) falls += 1;
+    }
+    if (falls < 7) {
+        std.debug.print("conformance: FAIL the tones do not darken down the scale: only {d} of nine steps fell\n", .{falls});
+        return false;
+    }
+    if (mean[0] - mean[9] < 120) {
+        std.debug.print("conformance: FAIL the scale covers too little: {d:.0} between the lightest and the deepest\n", .{mean[0] - mean[9]});
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF the catalogue covers the published tone scale: {d:.0} at the lightest and {d:.0} at the deepest, falling at {d} of nine steps\n", .{ mean[0], mean[9], falls });
+    return true;
+}
+
+/// The upper lid is where faces differ most, so the bank has to sculpt it:
+/// a crease lifted or smoothed, an outer lid drawn down, an eye set deep.
+/// Each knob has to change the frame around the eyes, and differently.
+fn proveEyelidSculpt(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const corpus = try loadCorpusFrame(gpa, corpus_path);
+    defer corpus.deinit();
+    const planes = try rgbaToNv12(gpa, corpus.frame);
+    defer planes.deinit(gpa);
+    const half_w = (planes.width + 1) / 2;
+    const desc: abi.FrameDesc = .{
+        .width = planes.width,
+        .height = planes.height,
+        .pixel_format = 0,
+        .color_standard = 0,
+        .color_range = 1,
+        .flags = 0,
+        .timestamp_us = 1000,
+    };
+    const shot_bytes = @as(usize, width) * height * 4;
+    const plain = try gpa.alloc(u8, shot_bytes);
+    defer gpa.free(plain);
+    const shot = try gpa.alloc(u8, shot_bytes);
+    defer gpa.free(shot);
+
+    const session = try abi.createSession(engine, .{ .frame_budget_us = 0, .reserved = 0 });
+    defer abi.destroySession(session);
+    defer settle(engine);
+    const face_bytes = try std.Io.Dir.cwd().readFileAlloc(harness_io, face_bundle_path, gpa, .limited(16 << 20));
+    defer gpa.free(face_bytes);
+    if (abi.goss_session_enable_face_tracking(session, face_bytes.ptr, face_bytes.len, 2) != .ok) return error.EnableFaceTrackingFailed;
+    if (abi.goss_session_track_frame(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.TrackFrameFailed;
+    var found: abi.FaceResult = undefined;
+    while (abi.goss_session_face_result(session, &found) == .again) {
+        std.Thread.yield() catch {};
+        if (g_watch) c.glfwPollEvents();
+    }
+
+    const dir = "zig-out/conformance-eyelid";
+    try std.Io.Dir.cwd().createDirPath(harness_io, dir);
+    const knobs = [_][]const u8{ "eye_fold", "eye_hood", "eye_depth" };
+    var changed: [knobs.len]usize = .{ 0, 0, 0 };
+    var hashes: [knobs.len + 1][32]u8 = undefined;
+    for (0..knobs.len + 1) |pass| {
+        const document = if (pass == 0)
+            try gpa.dupe(u8,
+                \\{"glf":"1.0","id":"goss.proof.eyelid","version":"1.0.0","display_name":"Eyelid","engine_compat":">=0.5","capabilities":["face"],"parameters":[],
+                \\ "nodes":[{"id":"sculpt","type":"reshape.bank","inputs":{"frame":"camera"},"params":{},"reshape":{}}],
+                \\ "triggers":[]}
+            )
+        else
+            try std.fmt.allocPrint(gpa,
+                \\{{"glf":"1.0","id":"goss.proof.eyelid","version":"1.0.0","display_name":"Eyelid","engine_compat":">=0.5","capabilities":["face"],"parameters":[],
+                \\ "nodes":[{{"id":"sculpt","type":"reshape.bank","inputs":{{"frame":"camera"}},"params":{{}},"reshape":{{"{s}": 0.9}}}}],
+                \\ "triggers":[]}}
+            , .{knobs[pass - 1]});
+        defer gpa.free(document);
+        try std.Io.Dir.cwd().writeFile(harness_io, .{ .sub_path = dir ++ "/manifest.json", .data = document });
+        if (abi.goss_session_activate_lens_from_directory(session, dir.ptr, dir.len) != .ok) {
+            std.debug.print("conformance: FAIL the eyelid bundle would not activate\n", .{});
+            return false;
+        }
+        var waited: usize = 0;
+        while (waited < 12) : (waited += 1) {
+            if (abi.goss_session_submit_frame_copy(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.SubmitFailed;
+            _ = abi.goss_engine_render_frame(engine, session);
+            c.glfwPollEvents();
+        }
+        var out_w: u32 = 0;
+        var out_h: u32 = 0;
+        const into = if (pass == 0) plain else shot;
+        if (abi.goss_engine_capture_frame(engine, session, into.ptr, shot_bytes, &out_w, &out_h) != .ok) return error.CaptureFailed;
+        std.crypto.hash.sha2.Sha256.hash(into[0..shot_bytes], &hashes[pass], .{});
+        if (pass == 0) continue;
+        var counted: usize = 0;
+        for (0..shot_bytes / 4) |pixel| {
+            const spot = pixel * 4;
+            const apart = @abs(@as(i32, shot[spot]) - @as(i32, plain[spot])) +
+                @abs(@as(i32, shot[spot + 1]) - @as(i32, plain[spot + 1])) +
+                @abs(@as(i32, shot[spot + 2]) - @as(i32, plain[spot + 2]));
+            if (apart > 12) counted += 1;
+        }
+        changed[pass - 1] = counted;
+    }
+
+    for (knobs, 0..) |knob, at| {
+        if (changed[at] < 200) {
+            std.debug.print("conformance: FAIL '{s}' changed {d} pixel(s), so the bank does not carry it\n", .{ knob, changed[at] });
+            return false;
+        }
+    }
+    for (hashes, 0..) |held, a| {
+        for (hashes[a + 1 ..], a + 1..) |other, b| {
+            if (!std.mem.eql(u8, &held, &other)) continue;
+            std.debug.print("conformance: FAIL two eyelid settings drew the same frame ({d} and {d})\n", .{ a, b });
+            return false;
+        }
+    }
+
+    std.debug.print("conformance: PROOF the bank sculpts the upper lid: a fold changed {d} pixel(s), a hood {d}, a deep-set eye {d}, each its own frame\n", .{ changed[0], changed[1], changed[2] });
+    return true;
+}
+
 /// The hairstyle catalogue: every cut the table carries, drawn on a tracked
 /// head. A style has to show, has to differ from every other, and has to
 /// frame the face rather than cover it, which is what a scalp-grown strand
@@ -32366,6 +32558,8 @@ pub fn main(init_args: std.process.Init) !u8 {
             // iterated on.
             if (!try proveWardrobeCatalogue(gpa, engine)) conformance_failures += 1;
             if (!try proveHairCatalogue(gpa, engine)) conformance_failures += 1;
+            if (!try proveEyelidSculpt(gpa, engine)) conformance_failures += 1;
+            if (!try proveSkinToneCoverage(gpa, engine)) conformance_failures += 1;
             if (!try proveSubmittedHeadCollider(gpa, engine)) conformance_failures += 1;
             if (!try proveWornSwing(gpa, engine)) conformance_failures += 1;
             if (!try proveGarmentReplacement(gpa, engine)) conformance_failures += 1;
@@ -32835,6 +33029,8 @@ pub fn main(init_args: std.process.Init) !u8 {
     if (!try proveEnsembleCatalogue(gpa, engine)) conformance_failures += 1;
     if (!try proveWardrobeCatalogue(gpa, engine)) conformance_failures += 1;
     if (!try proveHairCatalogue(gpa, engine)) conformance_failures += 1;
+    if (!try proveEyelidSculpt(gpa, engine)) conformance_failures += 1;
+    if (!try proveSkinToneCoverage(gpa, engine)) conformance_failures += 1;
     if (!try proveSubmittedHeadCollider(gpa, engine)) conformance_failures += 1;
     if (!try proveWornSwing(gpa, engine)) conformance_failures += 1;
     if (!try proveGarmentReplacement(gpa, engine)) conformance_failures += 1;

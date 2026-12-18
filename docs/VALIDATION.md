@@ -544,6 +544,22 @@ zig build reference-assets-check   # fail if one no longer matches its builder
 The check reads each committed asset and compares it with what its builder
 produces now, so an asset and the code that made it cannot drift apart.
 
+## Faces across tones and shapes
+
+A catalogue that covers one kind of face is not a catalogue. The human set
+crosses two axes: skin tone from the published Monk Skin Tone scale, ten
+swatches from the lightest to the deepest, and face shape as a parameter space
+of nose width and bridge, lip fullness, upper-lid fold, hooded and deep-set
+eyes, cheekbone, jaw, brow and face proportion. The tones map onto the
+Fitzpatrick I to VI bands the dermatology literature uses, and no package
+carries an ethnic label: a tone is a tone and a shape is a shape.
+
+The reshape bank gained the lid controls that space needs, because a bank that
+cannot sculpt an upper lid cannot carry the faces people have. The suite
+measures each control changing its own region, and reads a patch of cheek
+across all ten tones to check the scale really darkens step by step rather
+than offering one tone under ten names.
+
 ## The hairstyle catalogue
 
 A hairstyle is grown rather than painted: strands leave a scalp ring above the

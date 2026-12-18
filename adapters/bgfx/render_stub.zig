@@ -859,7 +859,7 @@ pub const Renderer = struct {
         _ = big_eye_amount;
     }
 
-    pub fn submitReshapeBank(r: *Renderer, view_id: u16, input_texture: TextureHandle, face_points: *const [face_point_vec4_count * 4]f32, hubs: [4]f32, bank: *const [66]f32, aspect_ratio: f32) void {
+    pub fn submitReshapeBank(r: *Renderer, view_id: u16, input_texture: TextureHandle, face_points: *const [face_point_vec4_count * 4]f32, hubs: [4]f32, bank: *const [69]f32, aspect_ratio: f32) void {
         _ = r;
         _ = view_id;
         _ = input_texture;

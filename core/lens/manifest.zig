@@ -920,6 +920,13 @@ pub const ReshapeField = struct {
     face_scale: f32 = 0,
     face_symmetry: f32 = 0,
     face_overall: f32 = 0,
+    /// The upper lid's own shape, which is where faces differ most and a
+    /// bank with no control for it cannot sculpt: `eye_fold` sets the crease
+    /// from a smooth lid to a deep double fold, `eye_hood` draws the outer lid
+    /// down over the lash line, `eye_depth` sets the eye deep or prominent.
+    eye_fold: f32 = 0,
+    eye_hood: f32 = 0,
+    eye_depth: f32 = 0,
 };
 
 /// A reshape.body node's per-region body sculpt: each in [-1,1] with 0 the
