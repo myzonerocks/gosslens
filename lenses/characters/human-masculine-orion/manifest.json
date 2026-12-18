@@ -12,8 +12,10 @@
     {"id": "skin", "type": "mesh.face", "inputs": {"frame": "sculpt"}, "params": {}},
     {"id": "hair", "type": "tint.pass", "inputs": {"frame": "skin"}, "params": {}, "tint": {"color": [0.12, 0.1, 0.08], "opacity": 0.8, "mask": "hair"}},
     {"id": "eyes", "type": "tint.pass", "inputs": {"frame": "hair"}, "params": {}, "tint": {"color": [0.24, 0.18, 0.14], "opacity": 0.75, "mask": "iris"}},
+    {"id": "mane", "type": "model.gltf", "inputs": {"frame": "eyes"}, "params": {}, "anchor": "face"},
+    {"id": "strands", "type": "occluder.pass", "inputs": {"frame": "mane"}, "params": {}, "occluder": {"expand": 0.0, "softness": 0.03, "mask": "hair_matte"}},
     {"id": "voice", "type": "voice.transform", "inputs": {"frame": "camera"}, "params": {}, "voice": {"pitch": 0.82, "formant": 0.88, "robot": 0}},
-    {"id": "look", "type": "grade.pass", "inputs": {"frame": "eyes"}, "params": {}, "grade": {"exposure": 0, "contrast": 1.04, "saturation": 1, "temperature": 0, "hue": 0}}
+    {"id": "look", "type": "grade.pass", "inputs": {"frame": "strands"}, "params": {}, "grade": {"exposure": 0, "contrast": 1.04, "saturation": 1, "temperature": 0, "hue": 0}}
   ],
   "triggers": []
 }

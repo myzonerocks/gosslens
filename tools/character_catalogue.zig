@@ -91,7 +91,7 @@ const Voice = struct { pitch: f32 = 1, formant: f32 = 1, robot: f32 = 0 };
 
 /// What a character wears that paint cannot draw: a shape pinned to a tracked
 /// landmark, so it rides the head rather than the frame.
-const Part = enum { ear, horn, tusk, antenna, fin };
+const Part = enum { ear, horn, tusk, antenna, fin, fang, beard, hair };
 
 /// A part worn on the body or the hands rather than the face: wings off the
 /// shoulders, a tail at the hip, claws at the fingertips. Each rides the joint
@@ -136,6 +136,11 @@ const worn_top_ears: Worn = .{ .part = .ear, .left = 103, .right = 332, .reach =
 const worn_long_ears: Worn = .{ .part = .ear, .left = 103, .right = 332, .reach = 9.0, .spread = 1.2 };
 const worn_crest: Worn = .{ .part = .fin, .left = 103, .right = 332, .reach = 3.0, .spread = 1.6 };
 const worn_fins: Worn = .{ .part = .fin, .left = 234, .right = 454, .reach = 4.0, .spread = 2.4 };
+const worn_fangs: Worn = .{ .part = .fang, .left = 40, .right = 270, .reach = 2.8, .spread = 0.75 };
+const worn_beard: Worn = .{ .part = .beard, .left = 172, .right = 397, .reach = 4.5, .spread = 1.1 };
+const worn_stubble: Worn = .{ .part = .beard, .left = 172, .right = 397, .reach = 1.6, .spread = 0.9 };
+const worn_long_hair: Worn = .{ .part = .hair, .left = 54, .right = 284, .reach = 18.0, .spread = 1.6 };
+const worn_short_hair: Worn = .{ .part = .hair, .left = 54, .right = 284, .reach = 9.0, .spread = 1.8 };
 
 const Character = struct {
     id: []const u8,
@@ -152,28 +157,28 @@ const Character = struct {
 };
 
 const families = [_]Family{
-    .{ .name = "elf", .sculpt = &.{ .{ "eye_size_l", 0.3 }, .{ "eye_size_r", 0.3 }, .{ "eye_tilt", 0.25 }, .{ "jaw_slim", 0.4 }, .{ "chin_point", 0.35 }, .{ "face_v_shape", 0.3 }, .{ "cheekbone_height", 0.2 } }, .grade = .{ .saturation = 1.05, .temperature = -0.04 }, .tints = .{ .hair = true }, .voice = .{ .pitch = 1.12, .formant = 1.08 }, .worn = &.{worn_ears} },
+    .{ .name = "elf", .sculpt = &.{ .{ "eye_size_l", 0.3 }, .{ "eye_size_r", 0.3 }, .{ "eye_tilt", 0.25 }, .{ "jaw_slim", 0.4 }, .{ "chin_point", 0.35 }, .{ "face_v_shape", 0.3 }, .{ "cheekbone_height", 0.2 } }, .grade = .{ .saturation = 1.05, .temperature = -0.04 }, .tints = .{ .hair = true }, .voice = .{ .pitch = 1.12, .formant = 1.08 }, .worn = &.{ worn_ears, worn_long_hair } },
     .{ .name = "goblin", .sculpt = &.{ .{ "nose_width", 0.45 }, .{ "nose_tip_size", 0.4 }, .{ "brow_thickness", 0.4 }, .{ "brow_height_l", -0.3 }, .{ "brow_height_r", -0.3 }, .{ "jaw_width", 0.3 }, .{ "chin_forward", 0.25 } }, .grade = .{ .saturation = 1.1, .temperature = -0.08, .contrast = 1.08 }, .tints = .{ .teeth = true }, .voice = .{ .pitch = 1.35, .formant = 1.22 }, .worn = &.{ worn_ears, worn_tusks } },
     .{ .name = "orc", .sculpt = &.{ .{ "jaw_width", 0.5 }, .{ "jaw_angle", 0.35 }, .{ "chin_forward", 0.4 }, .{ "brow_thickness", 0.45 }, .{ "nose_width", 0.3 }, .{ "forehead_height", -0.2 } }, .grade = .{ .contrast = 1.12, .saturation = 0.95 }, .tints = .{ .teeth = true }, .body = &.{ .{ "shoulder_width", 0.35 }, .{ "chest_size", 0.25 } }, .voice = .{ .pitch = 0.72, .formant = 0.82 }, .worn = &.{worn_tusks} },
-    .{ .name = "vampire", .sculpt = &.{ .{ "cheek_slim_l", 0.4 }, .{ "cheek_slim_r", 0.4 }, .{ "face_length", 0.2 }, .{ "brow_tilt", 0.3 }, .{ "chin_point", 0.3 }, .{ "lip_size", -0.1 } }, .grade = .{ .exposure = -0.05, .saturation = 0.8, .temperature = -0.12, .contrast = 1.15 }, .tints = .{ .hair = true, .lips = true, .teeth = true }, .voice = .{ .pitch = 0.92, .formant = 0.95 } },
-    .{ .name = "werewolf", .sculpt = &.{ .{ "nose_length", 0.4 }, .{ "nose_tip_height", -0.3 }, .{ "jaw_angle", 0.3 }, .{ "brow_thickness", 0.5 }, .{ "mouth_position", 0.2 }, .{ "forehead_round", 0.2 } }, .grade = .{ .contrast = 1.1, .temperature = 0.05 }, .tints = .{ .hair = true, .teeth = true }, .voice = .{ .pitch = 0.78, .formant = 0.86, .robot = 0.1 }, .worn = &.{worn_ears}, .body_worn = &.{ worn_short_tail, worn_claws }, },
+    .{ .name = "vampire", .sculpt = &.{ .{ "cheek_slim_l", 0.4 }, .{ "cheek_slim_r", 0.4 }, .{ "face_length", 0.2 }, .{ "brow_tilt", 0.3 }, .{ "chin_point", 0.3 }, .{ "lip_size", -0.1 } }, .grade = .{ .exposure = -0.05, .saturation = 0.8, .temperature = -0.12, .contrast = 1.15 }, .tints = .{ .hair = true, .lips = true, .teeth = true }, .voice = .{ .pitch = 0.92, .formant = 0.95 }, .worn = &.{worn_fangs} },
+    .{ .name = "werewolf", .sculpt = &.{ .{ "nose_length", 0.4 }, .{ "nose_tip_height", -0.3 }, .{ "jaw_angle", 0.3 }, .{ "brow_thickness", 0.5 }, .{ "mouth_position", 0.2 }, .{ "forehead_round", 0.2 } }, .grade = .{ .contrast = 1.1, .temperature = 0.05 }, .tints = .{ .hair = true, .teeth = true }, .voice = .{ .pitch = 0.78, .formant = 0.86, .robot = 0.1 }, .worn = &.{ worn_ears, worn_fangs }, .body_worn = &.{ worn_short_tail, worn_claws }, },
     .{ .name = "alien", .sculpt = &.{ .{ "forehead_size", 0.5 }, .{ "forehead_height", 0.4 }, .{ "eye_scale", 0.6 }, .{ "eye_distance", 0.3 }, .{ "jaw_slim", 0.5 }, .{ "chin_size", -0.4 }, .{ "nose_scale", -0.5 } }, .grade = .{ .saturation = 0.9, .temperature = -0.1 }, .tints = .{}, .voice = .{ .pitch = 1.05, .formant = 1.4, .robot = 0.35 }, .worn = &.{worn_antennae} },
     .{ .name = "robot", .sculpt = &.{ .{ "face_symmetry", 1.0 }, .{ "jaw_width", 0.2 }, .{ "chin_width", 0.3 }, .{ "cheekbone_width", 0.25 }, .{ "brow_tilt", -0.1 } }, .grade = .{ .saturation = 0.7, .contrast = 1.2 }, .tints = .{ .iris = true }, .stylize = .{ .mode = "emboss", .strength = 0.6 }, .voice = .{ .pitch = 1.0, .formant = 1.0, .robot = 0.85 } },
-    .{ .name = "fairy", .sculpt = &.{ .{ "eye_size_l", 0.4 }, .{ "eye_size_r", 0.4 }, .{ "face_scale", -0.2 }, .{ "chin_point", 0.3 }, .{ "nose_scale", -0.3 }, .{ "lip_size", 0.15 } }, .grade = .{ .exposure = 0.08, .saturation = 1.15 }, .tints = .{ .hair = true, .lips = true }, .voice = .{ .pitch = 1.45, .formant = 1.3 }, .worn = &.{worn_ears}, .body_worn = &.{worn_small_wings}, },
-    .{ .name = "demon", .sculpt = &.{ .{ "brow_peak", 0.5 }, .{ "brow_tilt", 0.45 }, .{ "eye_tilt", 0.35 }, .{ "jaw_angle", 0.3 }, .{ "chin_point", 0.25 }, .{ "cheekbone_height", 0.3 } }, .grade = .{ .contrast = 1.18, .saturation = 1.05, .temperature = 0.1 }, .tints = .{ .iris = true, .teeth = true }, .voice = .{ .pitch = 0.65, .formant = 0.78, .robot = 0.15 }, .worn = &.{worn_horns}, .body_worn = &.{ worn_small_wings, worn_tail }, },
+    .{ .name = "fairy", .sculpt = &.{ .{ "eye_size_l", 0.4 }, .{ "eye_size_r", 0.4 }, .{ "face_scale", -0.2 }, .{ "chin_point", 0.3 }, .{ "nose_scale", -0.3 }, .{ "lip_size", 0.15 } }, .grade = .{ .exposure = 0.08, .saturation = 1.15 }, .tints = .{ .hair = true, .lips = true }, .voice = .{ .pitch = 1.45, .formant = 1.3 }, .worn = &.{ worn_ears, worn_long_hair }, .body_worn = &.{worn_small_wings}, },
+    .{ .name = "demon", .sculpt = &.{ .{ "brow_peak", 0.5 }, .{ "brow_tilt", 0.45 }, .{ "eye_tilt", 0.35 }, .{ "jaw_angle", 0.3 }, .{ "chin_point", 0.25 }, .{ "cheekbone_height", 0.3 } }, .grade = .{ .contrast = 1.18, .saturation = 1.05, .temperature = 0.1 }, .tints = .{ .iris = true, .teeth = true }, .voice = .{ .pitch = 0.65, .formant = 0.78, .robot = 0.15 }, .worn = &.{ worn_horns, worn_fangs }, .body_worn = &.{ worn_small_wings, worn_tail }, },
     .{ .name = "zombie", .sculpt = &.{ .{ "cheek_slim_l", 0.5 }, .{ "cheek_slim_r", 0.5 }, .{ "eye_lower", 0.3 }, .{ "lip_size", -0.25 }, .{ "jaw_height", -0.2 }, .{ "chin_length", 0.15 } }, .grade = .{ .exposure = -0.1, .saturation = 0.55, .temperature = -0.05, .contrast = 1.1 }, .tints = .{ .iris = true, .teeth = true }, .voice = .{ .pitch = 0.85, .formant = 0.9, .robot = 0.2 }, .age = .{ .folds = 0.5, .crows = 0.45, .brow = 0.4, .slack = 0.55 } },
-    .{ .name = "merfolk", .sculpt = &.{ .{ "eye_distance", 0.25 }, .{ "eye_size_l", 0.2 }, .{ "eye_size_r", 0.2 }, .{ "cheekbone_width", 0.3 }, .{ "nose_width", -0.2 }, .{ "lip_width", 0.2 } }, .grade = .{ .saturation = 1.1, .temperature = -0.18 }, .tints = .{ .hair = true, .lips = true }, .voice = .{ .pitch = 1.18, .formant = 1.12 }, .worn = &.{worn_fins} },
+    .{ .name = "merfolk", .sculpt = &.{ .{ "eye_distance", 0.25 }, .{ "eye_size_l", 0.2 }, .{ "eye_size_r", 0.2 }, .{ "cheekbone_width", 0.3 }, .{ "nose_width", -0.2 }, .{ "lip_width", 0.2 } }, .grade = .{ .saturation = 1.1, .temperature = -0.18 }, .tints = .{ .hair = true, .lips = true }, .voice = .{ .pitch = 1.18, .formant = 1.12 }, .worn = &.{ worn_fins, worn_long_hair } },
     .{ .name = "dragonkin", .sculpt = &.{ .{ "brow_peak", 0.4 }, .{ "nose_bridge_height", 0.35 }, .{ "jaw_angle", 0.25 }, .{ "forehead_round", -0.2 }, .{ "eye_tilt", 0.3 } }, .grade = .{ .contrast = 1.15, .saturation = 1.08 }, .tints = .{ .iris = true }, .voice = .{ .pitch = 0.8, .formant = 0.88 }, .worn = &.{worn_horns}, .body_worn = &.{ worn_wings, worn_tail, worn_claws }, },
     .{ .name = "angel", .sculpt = &.{ .{ "face_symmetry", 0.8 }, .{ "brow_height_l", 0.25 }, .{ "brow_height_r", 0.25 }, .{ "cheekbone_height", 0.2 }, .{ "lip_size", 0.1 } }, .grade = .{ .exposure = 0.12, .saturation = 0.95, .temperature = 0.04 }, .tints = .{ .hair = true, .lips = true }, .voice = .{ .pitch = 1.22, .formant = 1.15 } },
-    .{ .name = "troll", .sculpt = &.{ .{ "forehead_width", 0.4 }, .{ "nose_scale", 0.45 }, .{ "jaw_width", 0.4 }, .{ "brow_thickness", 0.35 }, .{ "mouth_corner", -0.2 } }, .grade = .{ .saturation = 0.95, .contrast = 1.1, .temperature = -0.06 }, .tints = .{ .teeth = true }, .body = &.{ .{ "shoulder_width", 0.3 }, .{ "height", 0.2 } }, .voice = .{ .pitch = 0.7, .formant = 0.8 }, .worn = &.{ worn_ears, worn_tusks }, .age = .{ .folds = 0.4, .crows = 0.3, .brow = 0.45, .slack = 0.3 } },
-    .{ .name = "yeti", .sculpt = &.{ .{ "face_width", 0.4 }, .{ "forehead_height", 0.25 }, .{ "nose_width", 0.3 }, .{ "brow_thickness", 0.4 }, .{ "jaw_width", 0.3 } }, .grade = .{ .exposure = 0.06, .saturation = 0.8, .temperature = -0.2 }, .tints = .{ .hair = true }, .voice = .{ .pitch = 0.75, .formant = 0.84 }, .worn = &.{worn_ears} },
+    .{ .name = "troll", .sculpt = &.{ .{ "forehead_width", 0.4 }, .{ "nose_scale", 0.45 }, .{ "jaw_width", 0.4 }, .{ "brow_thickness", 0.35 }, .{ "mouth_corner", -0.2 } }, .grade = .{ .saturation = 0.95, .contrast = 1.1, .temperature = -0.06 }, .tints = .{ .teeth = true }, .body = &.{ .{ "shoulder_width", 0.3 }, .{ "height", 0.2 } }, .voice = .{ .pitch = 0.7, .formant = 0.8 }, .worn = &.{ worn_ears, worn_tusks, worn_beard }, .age = .{ .folds = 0.4, .crows = 0.3, .brow = 0.45, .slack = 0.3 } },
+    .{ .name = "yeti", .sculpt = &.{ .{ "face_width", 0.4 }, .{ "forehead_height", 0.25 }, .{ "nose_width", 0.3 }, .{ "brow_thickness", 0.4 }, .{ "jaw_width", 0.3 } }, .grade = .{ .exposure = 0.06, .saturation = 0.8, .temperature = -0.2 }, .tints = .{ .hair = true }, .voice = .{ .pitch = 0.75, .formant = 0.84 }, .worn = &.{ worn_ears, worn_short_hair } },
     .{ .name = "spirit", .sculpt = &.{ .{ "face_slim", 0.35 }, .{ "eye_scale", 0.3 }, .{ "cheek_slim_l", 0.3 }, .{ "cheek_slim_r", 0.3 }, .{ "lip_size", -0.15 } }, .grade = .{ .exposure = 0.1, .saturation = 0.6, .contrast = 0.92 }, .tints = .{ .iris = true }, .stylize = .{ .mode = "toon", .strength = 0.35 }, .voice = .{ .pitch = 1.3, .formant = 1.2, .robot = 0.25 } },
     .{ .name = "cyborg", .sculpt = &.{ .{ "face_symmetry", 0.9 }, .{ "cheekbone_width", 0.3 }, .{ "jaw_slim", 0.2 }, .{ "brow_thickness", 0.2 } }, .grade = .{ .saturation = 0.85, .contrast = 1.15, .temperature = -0.1 }, .tints = .{ .iris = true }, .voice = .{ .pitch = 0.95, .formant = 1.0, .robot = 0.6 } },
     .{ .name = "mummy", .sculpt = &.{ .{ "cheek_slim_l", 0.55 }, .{ "cheek_slim_r", 0.55 }, .{ "eye_lower", 0.25 }, .{ "temple_width", -0.2 }, .{ "lip_size", -0.3 } }, .grade = .{ .saturation = 0.6, .temperature = 0.12, .contrast = 1.05 }, .tints = .{ .iris = true, .teeth = true }, .voice = .{ .pitch = 0.88, .formant = 0.92, .robot = 0.1 }, .age = .{ .folds = 0.6, .crows = 0.5, .brow = 0.55, .slack = 0.5 } },
-    .{ .name = "witch", .sculpt = &.{ .{ "nose_length", 0.35 }, .{ "nose_tip_height", -0.35 }, .{ "chin_point", 0.4 }, .{ "chin_length", 0.25 }, .{ "brow_tilt", 0.3 } }, .grade = .{ .saturation = 0.95, .temperature = -0.08, .contrast = 1.1 }, .tints = .{ .hair = true, .lips = true }, .voice = .{ .pitch = 1.15, .formant = 1.05 }, .age = .{ .folds = 0.45, .crows = 0.4, .brow = 0.35, .slack = 0.3 } },
-    .{ .name = "glamour", .sculpt = &.{ .{ "cheek_slim_l", 0.3 }, .{ "cheek_slim_r", 0.3 }, .{ "jaw_v_line", 0.35 }, .{ "lip_size", 0.3 }, .{ "eye_size_l", 0.2 }, .{ "eye_size_r", 0.2 }, .{ "brow_peak", 0.2 } }, .grade = .{ .exposure = 0.06, .saturation = 1.06, .temperature = 0.03 }, .tints = .{ .hair = true, .lips = true, .teeth = true }, .voice = .{ .pitch = 1.04, .formant = 1.02 } },
-    .{ .name = "human-feminine", .sculpt = &.{ .{ "jaw_slim", 0.25 }, .{ "jaw_v_line", 0.25 }, .{ "lip_size", 0.2 }, .{ "brow_height_l", 0.15 }, .{ "brow_height_r", 0.15 }, .{ "cheekbone_height", 0.2 }, .{ "nose_width", -0.15 } }, .grade = .{ .exposure = 0.03, .saturation = 1.02 }, .tints = .{ .hair = true, .lips = true }, .voice = .{ .pitch = 1.18, .formant = 1.12 } },
-    .{ .name = "human-masculine", .sculpt = &.{ .{ "jaw_width", 0.3 }, .{ "jaw_angle", 0.25 }, .{ "brow_thickness", 0.3 }, .{ "brow_height_l", -0.15 }, .{ "brow_height_r", -0.15 }, .{ "chin_width", 0.2 }, .{ "lip_size", -0.1 } }, .grade = .{ .contrast = 1.04 }, .tints = .{ .hair = true }, .voice = .{ .pitch = 0.82, .formant = 0.88 } },
+    .{ .name = "witch", .sculpt = &.{ .{ "nose_length", 0.35 }, .{ "nose_tip_height", -0.35 }, .{ "chin_point", 0.4 }, .{ "chin_length", 0.25 }, .{ "brow_tilt", 0.3 } }, .grade = .{ .saturation = 0.95, .temperature = -0.08, .contrast = 1.1 }, .tints = .{ .hair = true, .lips = true }, .voice = .{ .pitch = 1.15, .formant = 1.05 }, .age = .{ .folds = 0.45, .crows = 0.4, .brow = 0.35, .slack = 0.3 }, .worn = &.{worn_long_hair} },
+    .{ .name = "glamour", .sculpt = &.{ .{ "cheek_slim_l", 0.3 }, .{ "cheek_slim_r", 0.3 }, .{ "jaw_v_line", 0.35 }, .{ "lip_size", 0.3 }, .{ "eye_size_l", 0.2 }, .{ "eye_size_r", 0.2 }, .{ "brow_peak", 0.2 } }, .grade = .{ .exposure = 0.06, .saturation = 1.06, .temperature = 0.03 }, .tints = .{ .hair = true, .lips = true, .teeth = true }, .voice = .{ .pitch = 1.04, .formant = 1.02 }, .worn = &.{worn_long_hair} },
+    .{ .name = "human-feminine", .sculpt = &.{ .{ "jaw_slim", 0.25 }, .{ "jaw_v_line", 0.25 }, .{ "lip_size", 0.2 }, .{ "brow_height_l", 0.15 }, .{ "brow_height_r", 0.15 }, .{ "cheekbone_height", 0.2 }, .{ "nose_width", -0.15 } }, .grade = .{ .exposure = 0.03, .saturation = 1.02 }, .tints = .{ .hair = true, .lips = true }, .voice = .{ .pitch = 1.18, .formant = 1.12 }, .worn = &.{worn_long_hair} },
+    .{ .name = "human-masculine", .sculpt = &.{ .{ "jaw_width", 0.3 }, .{ "jaw_angle", 0.25 }, .{ "brow_thickness", 0.3 }, .{ "brow_height_l", -0.15 }, .{ "brow_height_r", -0.15 }, .{ "chin_width", 0.2 }, .{ "lip_size", -0.1 } }, .grade = .{ .contrast = 1.04 }, .tints = .{ .hair = true }, .voice = .{ .pitch = 0.82, .formant = 0.88 }, .worn = &.{worn_short_hair} },
     .{ .name = "human-androgynous", .sculpt = &.{ .{ "jaw_slim", 0.12 }, .{ "cheekbone_width", 0.15 }, .{ "brow_tilt", 0.08 }, .{ "lip_size", 0.05 } }, .grade = .{ .saturation = 1.0 }, .tints = .{ .hair = true }, .voice = .{ .pitch = 1.0, .formant = 1.0 } },
     .{ .name = "human-natural", .sculpt = &.{ .{ "face_symmetry", 0.3 }, .{ "cheek_slim_l", 0.1 }, .{ "cheek_slim_r", 0.1 } }, .grade = .{ .exposure = 0.04, .saturation = 1.03, .temperature = 0.02 }, .tints = .{ .lips = true }, .voice = null },
     .{ .name = "age-child", .sculpt = &.{ .{ "eye_scale", 0.35 }, .{ "forehead_round", 0.3 }, .{ "forehead_height", 0.2 }, .{ "nose_scale", -0.35 }, .{ "chin_size", -0.3 }, .{ "cheek_fullness_l", 0.3 }, .{ "cheek_fullness_r", 0.3 } }, .grade = .{ .exposure = 0.05, .saturation = 1.05 }, .tints = .{ .iris = true }, .voice = .{ .pitch = 1.3, .formant = 1.25 } },
@@ -202,11 +207,11 @@ const families = [_]Family{
     .{ .name = "gorgon", .sculpt = &.{ .{ "eye_scale", 0.35 }, .{ "eye_tilt", 0.35 }, .{ "cheekbone_height", 0.3 }, .{ "lip_width", 0.2 }, .{ "jaw_slim", 0.25 } }, .grade = .{ .saturation = 1.1, .temperature = -0.06 }, .tints = .{ .iris = true, .lips = true }, .voice = .{ .pitch = 1.08, .formant = 1.06 }, .worn = &.{worn_crest} },
     .{ .name = "ember", .sculpt = &.{ .{ "brow_peak", 0.35 }, .{ "cheek_slim_l", 0.25 }, .{ "cheek_slim_r", 0.25 }, .{ "eye_tilt", 0.25 } }, .grade = .{ .exposure = 0.08, .saturation = 1.25, .temperature = 0.2, .contrast = 1.14 }, .tints = .{ .hair = true, .iris = true }, .voice = .{ .pitch = 0.96, .formant = 1.04, .robot = 0.2 }, .worn = &.{worn_crest} },
     .{ .name = "frostborn", .sculpt = &.{ .{ "cheekbone_height", 0.35 }, .{ "face_slim", 0.25 }, .{ "brow_height_l", 0.2 }, .{ "brow_height_r", 0.2 } }, .grade = .{ .exposure = 0.06, .saturation = 0.9, .temperature = -0.24 }, .tints = .{ .hair = true, .iris = true }, .voice = .{ .pitch = 1.1, .formant = 1.08 }, .worn = &.{worn_horns} },
-    .{ .name = "stonekin", .sculpt = &.{ .{ "jaw_width", 0.45 }, .{ "forehead_width", 0.35 }, .{ "nose_scale", 0.3 }, .{ "chin_width", 0.35 }, .{ "brow_thickness", 0.4 } }, .grade = .{ .saturation = 0.72, .contrast = 1.16 }, .tints = .{}, .voice = .{ .pitch = 0.6, .formant = 0.74, .robot = 0.15 }, .body = &.{ .{ "shoulder_width", 0.45 }, .{ "chest_size", 0.35 } } },
+    .{ .name = "stonekin", .sculpt = &.{ .{ "jaw_width", 0.45 }, .{ "forehead_width", 0.35 }, .{ "nose_scale", 0.3 }, .{ "chin_width", 0.35 }, .{ "brow_thickness", 0.4 } }, .grade = .{ .saturation = 0.72, .contrast = 1.16 }, .tints = .{}, .voice = .{ .pitch = 0.6, .formant = 0.74, .robot = 0.15 }, .body = &.{ .{ "shoulder_width", 0.45 }, .{ "chest_size", 0.35 } }, .worn = &.{worn_beard} },
     .{ .name = "stormcaller", .sculpt = &.{ .{ "brow_tilt", 0.35 }, .{ "eye_scale", 0.3 }, .{ "cheekbone_width", 0.25 } }, .grade = .{ .contrast = 1.2, .saturation = 1.05, .temperature = -0.12 }, .tints = .{ .hair = true, .iris = true }, .voice = .{ .pitch = 1.02, .formant = 1.05, .robot = 0.3 }, .worn = &.{worn_crest}, .body_worn = &.{worn_small_wings}, },
     .{ .name = "plantfolk", .sculpt = &.{ .{ "face_v_shape", 0.25 }, .{ "eye_distance", 0.2 }, .{ "nose_scale", -0.2 }, .{ "chin_point", 0.25 } }, .grade = .{ .saturation = 1.12, .temperature = -0.04 }, .tints = .{ .hair = true, .iris = true }, .voice = .{ .pitch = 1.14, .formant = 1.1 }, .worn = &.{ worn_crest, worn_ears } },
     .{ .name = "insectfolk", .sculpt = &.{ .{ "eye_scale", 0.5 }, .{ "eye_distance", 0.35 }, .{ "jaw_slim", 0.4 }, .{ "nose_scale", -0.45 }, .{ "chin_size", -0.3 } }, .grade = .{ .saturation = 1.08, .contrast = 1.1 }, .tints = .{ .iris = true }, .voice = .{ .pitch = 1.2, .formant = 1.25, .robot = 0.4 }, .worn = &.{worn_antennae}, .body_worn = &.{worn_small_wings}, },
-    .{ .name = "celestial", .sculpt = &.{ .{ "face_symmetry", 0.85 }, .{ "cheekbone_height", 0.25 }, .{ "brow_height_l", 0.2 }, .{ "brow_height_r", 0.2 }, .{ "eye_scale", 0.2 } }, .grade = .{ .exposure = 0.14, .saturation = 1.1 }, .tints = .{ .hair = true, .iris = true, .lips = true }, .voice = .{ .pitch = 1.16, .formant = 1.12 }, .worn = &.{worn_crest}, .body_worn = &.{worn_small_wings}, },
+    .{ .name = "celestial", .sculpt = &.{ .{ "face_symmetry", 0.85 }, .{ "cheekbone_height", 0.25 }, .{ "brow_height_l", 0.2 }, .{ "brow_height_r", 0.2 }, .{ "eye_scale", 0.2 } }, .grade = .{ .exposure = 0.14, .saturation = 1.1 }, .tints = .{ .hair = true, .iris = true, .lips = true }, .voice = .{ .pitch = 1.16, .formant = 1.12 }, .worn = &.{ worn_crest, worn_long_hair }, .body_worn = &.{worn_small_wings}, },
     .{ .name = "revenant", .sculpt = &.{ .{ "cheek_slim_l", 0.45 }, .{ "cheek_slim_r", 0.45 }, .{ "eye_lower", 0.3 }, .{ "brow_tilt", 0.3 }, .{ "lip_size", -0.25 }, .{ "temple_width", -0.25 } }, .grade = .{ .saturation = 0.7, .contrast = 1.18, .temperature = -0.1 }, .tints = .{ .iris = true, .teeth = true }, .voice = .{ .pitch = 0.82, .formant = 0.88, .robot = 0.25 }, .age = .{ .folds = 0.5, .crows = 0.5, .brow = 0.45, .slack = 0.45 } },
     .{ .name = "harpy", .sculpt = &.{ .{ "nose_bridge_height", 0.4 }, .{ "nose_tip_height", 0.35 }, .{ "eye_tilt", 0.4 }, .{ "cheekbone_height", 0.35 }, .{ "jaw_slim", 0.35 }, .{ "lip_size", -0.2 } }, .grade = .{ .contrast = 1.12, .saturation = 1.06, .temperature = 0.04 }, .tints = .{ .iris = true, .hair = true }, .voice = .{ .pitch = 1.38, .formant = 1.24 }, .worn = &.{ worn_crest, worn_ears }, .body_worn = &.{ worn_wings, worn_claws }, },
     .{ .name = "naga", .sculpt = &.{ .{ "eye_distance", 0.35 }, .{ "eye_tilt", 0.3 }, .{ "nose_scale", -0.4 }, .{ "nose_bridge_height", -0.3 }, .{ "lip_width", 0.25 }, .{ "jaw_slim", 0.2 } }, .grade = .{ .saturation = 1.12, .temperature = -0.05, .contrast = 1.06 }, .tints = .{ .iris = true, .lips = true }, .voice = .{ .pitch = 1.06, .formant = 1.1 }, .worn = &.{worn_crest}, .body_worn = &.{worn_tail}, },
@@ -222,33 +227,33 @@ const families = [_]Family{
     .{ .name = "clockwork", .sculpt = &.{ .{ "face_symmetry", 0.95 }, .{ "cheekbone_width", 0.35 }, .{ "jaw_angle", 0.3 }, .{ "brow_height_l", -0.2 }, .{ "brow_height_r", -0.2 } }, .grade = .{ .saturation = 0.8, .contrast = 1.22, .temperature = 0.08 }, .tints = .{ .iris = true }, .stylize = .{ .mode = "crosshatch", .strength = 0.5 }, .voice = .{ .pitch = 1.0, .formant = 0.96, .robot = 0.7 }, .worn = &.{worn_antennae} },
     .{ .name = "starborn", .sculpt = &.{ .{ "eye_scale", 0.35 }, .{ "face_symmetry", 0.6 }, .{ "cheekbone_height", 0.35 }, .{ "nose_scale", -0.2 }, .{ "lip_size", 0.15 } }, .grade = .{ .exposure = 0.12, .saturation = 1.18, .temperature = -0.14 }, .tints = .{ .hair = true, .iris = true, .lips = true }, .voice = .{ .pitch = 1.2, .formant = 1.18, .robot = 0.2 }, .worn = &.{worn_crest} },
     .{ .name = "shade", .sculpt = &.{ .{ "cheek_slim_l", 0.4 }, .{ "cheek_slim_r", 0.4 }, .{ "eye_lower", 0.35 }, .{ "brow_tilt", 0.4 }, .{ "temple_width", -0.3 } }, .grade = .{ .exposure = -0.12, .saturation = 0.5, .contrast = 1.2 }, .tints = .{ .iris = true }, .voice = .{ .pitch = 0.74, .formant = 0.82, .robot = 0.3 }, .worn = &.{worn_horns} },
-    .{ .name = "stoneward", .sculpt = &.{ .{ "forehead_height", 0.3 }, .{ "jaw_width", 0.4 }, .{ "brow_peak", 0.3 }, .{ "chin_forward", 0.3 }, .{ "nose_bridge_height", 0.3 } }, .grade = .{ .saturation = 0.86, .contrast = 1.14, .temperature = -0.08 }, .tints = .{ .hair = true }, .body = &.{ .{ "shoulder_width", 0.42 }, .{ "height", 0.2 } }, .voice = .{ .pitch = 0.7, .formant = 0.84 }, .worn = &.{ worn_horns, worn_ears } },
+    .{ .name = "stoneward", .sculpt = &.{ .{ "forehead_height", 0.3 }, .{ "jaw_width", 0.4 }, .{ "brow_peak", 0.3 }, .{ "chin_forward", 0.3 }, .{ "nose_bridge_height", 0.3 } }, .grade = .{ .saturation = 0.86, .contrast = 1.14, .temperature = -0.08 }, .tints = .{ .hair = true }, .body = &.{ .{ "shoulder_width", 0.42 }, .{ "height", 0.2 } }, .voice = .{ .pitch = 0.7, .formant = 0.84 }, .worn = &.{ worn_horns, worn_ears, worn_beard } },
     .{ .name = "duneroot", .sculpt = &.{ .{ "face_v_shape", 0.3 }, .{ "nose_width", -0.25 }, .{ "eye_tilt", 0.2 }, .{ "lip_width", 0.2 }, .{ "forehead_round", 0.25 } }, .grade = .{ .saturation = 1.1, .temperature = 0.12, .exposure = 0.04 }, .tints = .{ .hair = true, .iris = true }, .voice = .{ .pitch = 1.12, .formant = 1.06 }, .worn = &.{ worn_crest, worn_long_ears } },
-    .{ .name = "seraph", .sculpt = &.{ .{ "face_symmetry", 0.9 }, .{ "eye_scale", 0.25 }, .{ "brow_height_l", 0.3 }, .{ "brow_height_r", 0.3 }, .{ "cheekbone_height", 0.3 } }, .grade = .{ .exposure = 0.16, .saturation = 1.04 }, .tints = .{ .hair = true, .iris = true }, .voice = .{ .pitch = 1.24, .formant = 1.16 }, .worn = &.{worn_crest}, .body_worn = &.{worn_wings}, },
-    .{ .name = "warden", .sculpt = &.{ .{ "jaw_width", 0.35 }, .{ "brow_thickness", 0.4 }, .{ "chin_width", 0.3 }, .{ "nose_bridge_height", 0.25 } }, .grade = .{ .contrast = 1.1, .saturation = 0.95 }, .tints = .{ .hair = true }, .body = &.{ .{ "shoulder_width", 0.3 } }, .voice = .{ .pitch = 0.8, .formant = 0.9 }, .worn = &.{worn_ears} },
-    .{ .name = "corsair", .sculpt = &.{ .{ "cheekbone_width", 0.3 }, .{ "jaw_angle", 0.3 }, .{ "mouth_corner", 0.2 }, .{ "brow_tilt", 0.2 } }, .grade = .{ .saturation = 1.08, .temperature = 0.08, .contrast = 1.05 }, .tints = .{ .hair = true, .teeth = true }, .voice = .{ .pitch = 0.9, .formant = 0.95 }, .worn = &.{worn_ears} },
-    .{ .name = "oracle", .sculpt = &.{ .{ "eye_scale", 0.4 }, .{ "eye_distance", 0.2 }, .{ "face_slim", 0.3 }, .{ "lip_size", -0.1 } }, .grade = .{ .exposure = 0.08, .saturation = 0.88, .temperature = -0.1 }, .tints = .{ .iris = true, .hair = true }, .voice = .{ .pitch = 1.18, .formant = 1.14, .robot = 0.15 }, .worn = &.{worn_crest} },
+    .{ .name = "seraph", .sculpt = &.{ .{ "face_symmetry", 0.9 }, .{ "eye_scale", 0.25 }, .{ "brow_height_l", 0.3 }, .{ "brow_height_r", 0.3 }, .{ "cheekbone_height", 0.3 } }, .grade = .{ .exposure = 0.16, .saturation = 1.04 }, .tints = .{ .hair = true, .iris = true }, .voice = .{ .pitch = 1.24, .formant = 1.16 }, .worn = &.{ worn_crest, worn_long_hair }, .body_worn = &.{worn_wings}, },
+    .{ .name = "warden", .sculpt = &.{ .{ "jaw_width", 0.35 }, .{ "brow_thickness", 0.4 }, .{ "chin_width", 0.3 }, .{ "nose_bridge_height", 0.25 } }, .grade = .{ .contrast = 1.1, .saturation = 0.95 }, .tints = .{ .hair = true }, .body = &.{ .{ "shoulder_width", 0.3 } }, .voice = .{ .pitch = 0.8, .formant = 0.9 }, .worn = &.{ worn_ears, worn_short_hair } },
+    .{ .name = "corsair", .sculpt = &.{ .{ "cheekbone_width", 0.3 }, .{ "jaw_angle", 0.3 }, .{ "mouth_corner", 0.2 }, .{ "brow_tilt", 0.2 } }, .grade = .{ .saturation = 1.08, .temperature = 0.08, .contrast = 1.05 }, .tints = .{ .hair = true, .teeth = true }, .voice = .{ .pitch = 0.9, .formant = 0.95 }, .worn = &.{ worn_ears, worn_beard } },
+    .{ .name = "oracle", .sculpt = &.{ .{ "eye_scale", 0.4 }, .{ "eye_distance", 0.2 }, .{ "face_slim", 0.3 }, .{ "lip_size", -0.1 } }, .grade = .{ .exposure = 0.08, .saturation = 0.88, .temperature = -0.1 }, .tints = .{ .iris = true, .hair = true }, .voice = .{ .pitch = 1.18, .formant = 1.14, .robot = 0.15 }, .worn = &.{ worn_crest, worn_long_hair } },
     .{ .name = "berserker", .sculpt = &.{ .{ "jaw_width", 0.45 }, .{ "brow_peak", 0.4 }, .{ "nose_width", 0.35 }, .{ "mouth_corner", -0.25 } }, .grade = .{ .contrast = 1.2, .saturation = 1.1, .temperature = 0.1 }, .tints = .{ .teeth = true, .hair = true }, .body = &.{ .{ "shoulder_width", 0.45 }, .{ "chest_size", 0.35 } }, .voice = .{ .pitch = 0.7, .formant = 0.84 }, .worn = &.{worn_tusks} },
-    .{ .name = "monk", .sculpt = &.{ .{ "face_symmetry", 0.5 }, .{ "cheek_lower_slim", 0.2 }, .{ "brow_height_l", 0.1 }, .{ "brow_height_r", 0.1 } }, .grade = .{ .saturation = 0.95, .temperature = 0.06 }, .tints = .{}, .voice = .{ .pitch = 0.92, .formant = 0.96 }, .worn = &.{} },
+    .{ .name = "monk", .sculpt = &.{ .{ "face_symmetry", 0.5 }, .{ "cheek_lower_slim", 0.2 }, .{ "brow_height_l", 0.1 }, .{ "brow_height_r", 0.1 } }, .grade = .{ .saturation = 0.95, .temperature = 0.06 }, .tints = .{}, .voice = .{ .pitch = 0.92, .formant = 0.96 }, .worn = &.{worn_stubble} },
     .{ .name = "tinker", .sculpt = &.{ .{ "eye_scale", 0.3 }, .{ "nose_tip_size", 0.3 }, .{ "cheek_fullness_l", 0.2 }, .{ "cheek_fullness_r", 0.2 } }, .grade = .{ .saturation = 1.06, .contrast = 1.08 }, .tints = .{ .hair = true, .iris = true }, .voice = .{ .pitch = 1.28, .formant = 1.2 }, .worn = &.{worn_antennae} },
     .{ .name = "skater", .sculpt = &.{ .{ "jaw_v_line", 0.25 }, .{ "cheekbone_width", 0.2 }, .{ "brow_tilt", 0.15 } }, .grade = .{ .saturation = 1.12, .contrast = 1.06 }, .tints = .{ .hair = true, .lips = true }, .voice = .{ .pitch = 1.06, .formant = 1.04 }, .worn = &.{} },
     .{ .name = "diver", .sculpt = &.{ .{ "eye_scale", 0.25 }, .{ "cheekbone_width", 0.3 }, .{ "lip_width", 0.2 }, .{ "nose_width", -0.2 } }, .grade = .{ .saturation = 1.0, .temperature = -0.16 }, .tints = .{ .hair = true, .iris = true }, .voice = .{ .pitch = 1.02, .formant = 1.06 }, .worn = &.{worn_fins} },
     .{ .name = "pilot", .sculpt = &.{ .{ "face_symmetry", 0.4 }, .{ "jaw_angle", 0.2 }, .{ "eye_lower", 0.15 } }, .grade = .{ .contrast = 1.08, .temperature = -0.06 }, .tints = .{ .hair = true }, .voice = .{ .pitch = 0.98, .formant = 1.0, .robot = 0.1 }, .worn = &.{} },
-    .{ .name = "ranger", .sculpt = &.{ .{ "cheek_slim_l", 0.25 }, .{ "cheek_slim_r", 0.25 }, .{ "brow_thickness", 0.25 }, .{ "nose_length", 0.2 } }, .grade = .{ .saturation = 1.02, .temperature = 0.04, .contrast = 1.04 }, .tints = .{ .hair = true }, .voice = .{ .pitch = 0.94, .formant = 0.98 }, .worn = &.{worn_ears} },
+    .{ .name = "ranger", .sculpt = &.{ .{ "cheek_slim_l", 0.25 }, .{ "cheek_slim_r", 0.25 }, .{ "brow_thickness", 0.25 }, .{ "nose_length", 0.2 } }, .grade = .{ .saturation = 1.02, .temperature = 0.04, .contrast = 1.04 }, .tints = .{ .hair = true }, .voice = .{ .pitch = 0.94, .formant = 0.98 }, .worn = &.{ worn_ears, worn_short_hair } },
     .{ .name = "herald", .sculpt = &.{ .{ "forehead_height", 0.25 }, .{ "brow_peak", 0.25 }, .{ "lip_size", 0.15 }, .{ "chin_width", 0.2 } }, .grade = .{ .exposure = 0.06, .saturation = 1.1 }, .tints = .{ .hair = true, .lips = true }, .voice = .{ .pitch = 1.08, .formant = 1.08 }, .worn = &.{worn_crest} },
     .{ .name = "arbiter", .sculpt = &.{ .{ "face_symmetry", 0.75 }, .{ "brow_thickness", 0.3 }, .{ "jaw_width", 0.25 }, .{ "lip_size", -0.1 } }, .grade = .{ .saturation = 0.9, .contrast = 1.14 }, .tints = .{ .iris = true }, .voice = .{ .pitch = 0.86, .formant = 0.92, .robot = 0.2 }, .worn = &.{worn_horns} },
-    .{ .name = "nomad", .sculpt = &.{ .{ "cheekbone_height", 0.28 }, .{ "eye_lower", 0.2 }, .{ "nose_bridge_height", 0.2 } }, .grade = .{ .saturation = 1.06, .temperature = 0.14 }, .tints = .{ .hair = true }, .age = .{ .folds = 0.25, .crows = 0.3 }, .voice = .{ .pitch = 0.96, .formant = 1.0 }, .worn = &.{} },
+    .{ .name = "nomad", .sculpt = &.{ .{ "cheekbone_height", 0.28 }, .{ "eye_lower", 0.2 }, .{ "nose_bridge_height", 0.2 } }, .grade = .{ .saturation = 1.06, .temperature = 0.14 }, .tints = .{ .hair = true }, .age = .{ .folds = 0.25, .crows = 0.3 }, .voice = .{ .pitch = 0.96, .formant = 1.0 }, .worn = &.{worn_stubble} },
     .{ .name = "scribe", .sculpt = &.{ .{ "eye_scale", 0.2 }, .{ "nose_length", 0.25 }, .{ "cheek_lower_slim", 0.25 } }, .grade = .{ .saturation = 0.94, .temperature = 0.06 }, .tints = .{ .hair = true }, .age = .{ .folds = 0.35, .crows = 0.3, .brow = 0.25 }, .voice = .{ .pitch = 1.02, .formant = 1.02 }, .worn = &.{} },
-    .{ .name = "smith", .sculpt = &.{ .{ "jaw_width", 0.38 }, .{ "nose_width", 0.3 }, .{ "brow_thickness", 0.35 }, .{ "chin_forward", 0.2 } }, .grade = .{ .contrast = 1.12, .temperature = 0.12 }, .tints = .{ .hair = true }, .body = &.{ .{ "shoulder_width", 0.38 }, .{ "chest_size", 0.28 } }, .voice = .{ .pitch = 0.76, .formant = 0.86 }, .worn = &.{} },
-    .{ .name = "dancer", .sculpt = &.{ .{ "jaw_v_line", 0.3 }, .{ "cheekbone_height", 0.3 }, .{ "lip_size", 0.25 }, .{ "eye_tilt", 0.2 } }, .grade = .{ .exposure = 0.05, .saturation = 1.14 }, .tints = .{ .hair = true, .lips = true }, .voice = .{ .pitch = 1.14, .formant = 1.1 }, .worn = &.{} },
+    .{ .name = "smith", .sculpt = &.{ .{ "jaw_width", 0.38 }, .{ "nose_width", 0.3 }, .{ "brow_thickness", 0.35 }, .{ "chin_forward", 0.2 } }, .grade = .{ .contrast = 1.12, .temperature = 0.12 }, .tints = .{ .hair = true }, .body = &.{ .{ "shoulder_width", 0.38 }, .{ "chest_size", 0.28 } }, .voice = .{ .pitch = 0.76, .formant = 0.86 }, .worn = &.{worn_stubble} },
+    .{ .name = "dancer", .sculpt = &.{ .{ "jaw_v_line", 0.3 }, .{ "cheekbone_height", 0.3 }, .{ "lip_size", 0.25 }, .{ "eye_tilt", 0.2 } }, .grade = .{ .exposure = 0.05, .saturation = 1.14 }, .tints = .{ .hair = true, .lips = true }, .voice = .{ .pitch = 1.14, .formant = 1.1 }, .worn = &.{worn_long_hair} },
     .{ .name = "singer", .sculpt = &.{ .{ "lip_size", 0.35 }, .{ "lip_width", 0.25 }, .{ "jaw_height", 0.15 } }, .grade = .{ .exposure = 0.06, .saturation = 1.1, .contrast = 1.04 }, .tints = .{ .lips = true, .teeth = true }, .voice = .{ .pitch = 1.1, .formant = 1.12 }, .worn = &.{} },
     .{ .name = "sentinel", .sculpt = &.{ .{ "face_symmetry", 0.85 }, .{ "forehead_width", 0.3 }, .{ "jaw_angle", 0.3 }, .{ "eye_scale", -0.1 } }, .grade = .{ .saturation = 0.76, .contrast = 1.18, .temperature = -0.08 }, .tints = .{ .iris = true }, .voice = .{ .pitch = 0.72, .formant = 0.82, .robot = 0.55 }, .worn = &.{worn_antennae} },
-    .{ .name = "drifter", .sculpt = &.{ .{ "cheek_slim_l", 0.3 }, .{ "cheek_slim_r", 0.3 }, .{ "brow_tilt", 0.2 }, .{ "mouth_corner", -0.15 } }, .grade = .{ .saturation = 0.88, .contrast = 1.1, .temperature = -0.04 }, .tints = .{ .hair = true }, .age = .{ .folds = 0.4, .crows = 0.35, .slack = 0.25 }, .voice = .{ .pitch = 0.88, .formant = 0.94 }, .worn = &.{} },
+    .{ .name = "drifter", .sculpt = &.{ .{ "cheek_slim_l", 0.3 }, .{ "cheek_slim_r", 0.3 }, .{ "brow_tilt", 0.2 }, .{ "mouth_corner", -0.15 } }, .grade = .{ .saturation = 0.88, .contrast = 1.1, .temperature = -0.04 }, .tints = .{ .hair = true }, .age = .{ .folds = 0.4, .crows = 0.35, .slack = 0.25 }, .voice = .{ .pitch = 0.88, .formant = 0.94 }, .worn = &.{worn_stubble} },
     .{ .name = "firekin", .sculpt = &.{ .{ "brow_peak", 0.4 }, .{ "eye_tilt", 0.3 }, .{ "cheekbone_height", 0.3 }, .{ "nose_scale", -0.15 } }, .grade = .{ .exposure = 0.1, .saturation = 1.3, .temperature = 0.24, .contrast = 1.16 }, .tints = .{ .hair = true, .iris = true }, .voice = .{ .pitch = 1.0, .formant = 1.08, .robot = 0.25 }, .worn = &.{worn_horns} },
     .{ .name = "stormborn", .sculpt = &.{ .{ "brow_tilt", 0.4 }, .{ "eye_scale", 0.35 }, .{ "cheekbone_width", 0.3 }, .{ "jaw_slim", 0.2 } }, .grade = .{ .contrast = 1.24, .saturation = 1.0, .temperature = -0.16 }, .tints = .{ .hair = true, .iris = true }, .voice = .{ .pitch = 1.04, .formant = 1.08, .robot = 0.35 }, .worn = &.{worn_crest} },
     .{ .name = "earthkin", .sculpt = &.{ .{ "face_width", 0.35 }, .{ "nose_width", 0.35 }, .{ "jaw_width", 0.35 }, .{ "forehead_round", 0.2 } }, .grade = .{ .saturation = 0.92, .temperature = 0.14, .contrast = 1.08 }, .tints = .{ .hair = true }, .body = &.{ .{ "shoulder_width", 0.4 }, .{ "chest_size", 0.32 } }, .voice = .{ .pitch = 0.68, .formant = 0.82 }, .worn = &.{worn_horns} },
     .{ .name = "windkin", .sculpt = &.{ .{ "face_slim", 0.3 }, .{ "eye_distance", 0.2 }, .{ "nose_scale", -0.25 }, .{ "lip_size", 0.1 } }, .grade = .{ .exposure = 0.08, .saturation = 0.98, .temperature = -0.06 }, .tints = .{ .hair = true, .iris = true }, .voice = .{ .pitch = 1.22, .formant = 1.18 }, .worn = &.{worn_long_ears} },
-    .{ .name = "shaman", .sculpt = &.{ .{ "brow_thickness", 0.3 }, .{ "eye_lower", 0.25 }, .{ "nose_width", 0.25 }, .{ "mouth_corner", -0.1 } }, .grade = .{ .saturation = 1.08, .temperature = 0.08, .contrast = 1.1 }, .tints = .{ .hair = true, .iris = true }, .age = .{ .folds = 0.45, .crows = 0.4, .brow = 0.35 }, .voice = .{ .pitch = 0.84, .formant = 0.9 }, .worn = &.{ worn_horns, worn_ears } },
+    .{ .name = "shaman", .sculpt = &.{ .{ "brow_thickness", 0.3 }, .{ "eye_lower", 0.25 }, .{ "nose_width", 0.25 }, .{ "mouth_corner", -0.1 } }, .grade = .{ .saturation = 1.08, .temperature = 0.08, .contrast = 1.1 }, .tints = .{ .hair = true, .iris = true }, .age = .{ .folds = 0.45, .crows = 0.4, .brow = 0.35 }, .voice = .{ .pitch = 0.84, .formant = 0.9 }, .worn = &.{ worn_horns, worn_ears, worn_beard } },
     .{ .name = "alchemist", .sculpt = &.{ .{ "eye_scale", 0.3 }, .{ "nose_length", 0.3 }, .{ "cheek_slim_l", 0.2 }, .{ "cheek_slim_r", 0.2 } }, .grade = .{ .saturation = 1.04, .contrast = 1.06, .temperature = -0.02 }, .tints = .{ .hair = true, .iris = true }, .voice = .{ .pitch = 1.08, .formant = 1.06 }, .worn = &.{worn_antennae} },
     .{ .name = "harlequin", .sculpt = &.{ .{ "mouth_corner", 0.35 }, .{ "eye_tilt", 0.3 }, .{ "chin_point", 0.3 }, .{ "brow_peak", 0.3 } }, .grade = .{ .saturation = 1.26, .contrast = 1.12 }, .tints = .{ .hair = true, .lips = true }, .stylize = .{ .mode = "toon", .strength = 0.6 }, .voice = .{ .pitch = 1.32, .formant = 1.26 }, .worn = &.{worn_crest} },
     .{ .name = "mask-carver", .sculpt = &.{ .{ "face_symmetry", 0.65 }, .{ "cheekbone_width", 0.35 }, .{ "jaw_angle", 0.25 }, .{ "brow_thickness", 0.3 } }, .grade = .{ .saturation = 1.0, .contrast = 1.14, .temperature = 0.06 }, .tints = .{ .iris = true }, .stylize = .{ .mode = "emboss", .strength = 0.55 }, .voice = .{ .pitch = 0.9, .formant = 0.94 }, .worn = &.{worn_horns} },
@@ -1612,7 +1617,10 @@ fn patternAt(pattern: Pattern, seed: u32, x: f32, y: f32) f32 {
 
 /// Where a worn piece grows from and which way it reaches, read from the
 /// canonical face model so the geometry sits on the head the engine tracks.
-fn wornBase(landmark: u16) [3]f32 {
+fn wornBase(part: Part, landmark: u16, outward: f32) [3]f32 {
+    // The canonical face carries no ear, so an ear-like piece grows from the
+    // side of the head behind the face plane rather than off a cheek point.
+    if (part == .ear) return .{ outward * 7.1, 0.6, -3.2 };
     return .{
         topology_positions[landmark * 3],
         topology_positions[landmark * 3 + 1],
@@ -1625,11 +1633,16 @@ fn wornBase(landmark: u16) [3]f32 {
 /// fin. The sign of x carries the side.
 fn wornReach(part: Part, outward: f32) [3]f32 {
     return switch (part) {
-        .ear => .{ outward * 0.35, 1.0, -0.1 },
+        .ear => .{ outward * 0.55, 0.8, -0.35 },
         .horn => .{ outward * 0.25, 0.95, -0.4 },
         .tusk => .{ outward * 0.1, 0.9, 0.45 },
         .antenna => .{ outward * 0.15, 1.0, 0.0 },
         .fin => .{ outward * 0.8, 0.5, -0.6 },
+        // A fang hangs from the lip line, a beard from the jaw, hair from the
+        // hairline down and back around the head.
+        .fang => .{ outward * 0.05, -1.0, 0.6 },
+        .beard => .{ outward * 0.1, -0.9, 0.3 },
+        .hair => .{ outward * 0.12, -0.98, -0.12 },
     };
 }
 
@@ -1637,12 +1650,17 @@ fn wornReach(part: Part, outward: f32) [3]f32 {
 /// space with the character's own colour on it. Each kind is built from the
 /// shape it really is: an ear and a tusk taper to a point, a horn curves back
 /// as it rises, an antenna carries a bulb, a fin spreads as rays.
-fn buildParts(gpa: std.mem.Allocator, family: Family, character: Character) ![]u8 {
+fn isHair(part: Part) bool {
+    return part == .hair or part == .beard;
+}
+
+fn buildParts(gpa: std.mem.Allocator, family: Family, character: Character, strands: bool) !?[]u8 {
     var positions: std.ArrayList(f32) = .empty;
     var indices: std.ArrayList(u16) = .empty;
     for (family.worn) |worn| {
+        if (isHair(worn.part) != strands) continue;
         for ([_]struct { u16, f32 }{ .{ worn.left, -1 }, .{ worn.right, 1 } }) |side_of| {
-            const base = wornBase(side_of[0]);
+            const base = wornBase(worn.part, side_of[0], side_of[1]);
             const reach = wornReach(worn.part, side_of[1]);
             switch (worn.part) {
                 .ear => try mesh.appendHorn(&positions, &indices, gpa, base, reach, worn.reach, worn.spread * 0.5, .{ side_of[1] * 0.2, 0.1, -0.2 }, 7, 10),
@@ -1657,6 +1675,25 @@ fn buildParts(gpa: std.mem.Allocator, family: Family, character: Character) ![]u
                     };
                     try mesh.appendBall(&positions, &indices, gpa, tip, worn.spread * 0.55, 7, 10);
                 },
+                .fang => try mesh.appendHorn(&positions, &indices, gpa, base, reach, worn.reach, worn.spread * 0.4, .{ side_of[1] * 0.05, -0.1, 0.05 }, 6, 8),
+                .beard => {
+                    // A jaw's worth of strands, each a tapered length, fanned
+                    // from the jawline towards the chin.
+                    for ([_]f32{ -0.5, -0.2, 0.1, 0.4 }, 0..) |spread_at, strand| {
+                        const length = worn.reach * (1.0 - @as(f32, @floatFromInt(strand)) * 0.08);
+                        const tilted: [3]f32 = .{ reach[0] + side_of[1] * spread_at * 0.5, reach[1], reach[2] + spread_at * 0.3 };
+                        try mesh.appendHorn(&positions, &indices, gpa, base, tilted, length, worn.spread * 0.3, .{ 0, -0.2, 0.15 }, 6, 6);
+                    }
+                },
+                .hair => {
+                    // Cards off the hairline that fall and curl in: a longer
+                    // reach is a longer style, not a different kind of piece.
+                    for ([_]f32{ -0.6, -0.25, 0.1, 0.45, 0.8 }, 0..) |around, card| {
+                        const length = worn.reach * (1.0 - @as(f32, @floatFromInt(card)) * 0.07);
+                        const tilted: [3]f32 = .{ reach[0] + side_of[1] * around * 0.12, reach[1] - around * 0.08, reach[2] - around * 0.35 };
+                        try mesh.appendBlade(&positions, &indices, gpa, base, tilted, length, worn.spread, worn.spread * 0.18);
+                    }
+                },
                 .fin => {
                     // A fan of rays off the same base, each a flat blade.
                     for ([_]f32{ -0.55, -0.2, 0.2, 0.55 }) |tilt| {
@@ -1667,7 +1704,8 @@ fn buildParts(gpa: std.mem.Allocator, family: Family, character: Character) ![]u
             }
         }
     }
-    return mesh.pack(gpa, positions.items, indices.items, character.mark, "parts");
+    if (indices.items.len == 0) return null;
+    return try mesh.pack(gpa, positions.items, indices.items, if (strands) character.hair else character.mark, if (strands) "mane" else "parts");
 }
 
 /// One body-worn part as its own glb, built around the origin because the
@@ -1837,11 +1875,23 @@ fn writeManifest(gpa: std.mem.Allocator, out: *std.Io.Writer, family: Family, ch
     // What the character wears is geometry on the tracked head, not paint: one
     // mesh in the canonical face model's own space, so it holds when a head
     // turns and hides behind the face when it should.
-    if (family.worn.len > 0) {
+    var has_marked = false;
+    var has_strands = false;
+    for (family.worn) |worn| {
+        if (isHair(worn.part)) has_strands = true else has_marked = true;
+    }
+    if (has_marked) {
         try out.print("    {{\"id\": \"parts\", \"type\": \"model.gltf\", \"inputs\": {{\"frame\": \"{s}\"}}, \"params\": {{}}, \"anchor\": \"face\"}},\n", .{last});
+        last = "parts";
+    }
+    if (has_strands) {
+        try out.print("    {{\"id\": \"mane\", \"type\": \"model.gltf\", \"inputs\": {{\"frame\": \"{s}\"}}, \"params\": {{}}, \"anchor\": \"face\"}},\n", .{last});
+        last = "mane";
+    }
+    if (family.worn.len > 0) {
         // Hair in front of a horn is in front of it: the strand matte keys the
         // camera's own hair back over what the mesh drew.
-        try out.writeAll("    {\"id\": \"strands\", \"type\": \"occluder.pass\", \"inputs\": {\"frame\": \"parts\"}, \"params\": {}, \"occluder\": {\"expand\": 0.0, \"softness\": 0.03, \"mask\": \"hair_matte\"}},\n");
+        try out.print("    {{\"id\": \"strands\", \"type\": \"occluder.pass\", \"inputs\": {{\"frame\": \"{s}\"}}, \"params\": {{}}, \"occluder\": {{\"expand\": 0.0, \"softness\": 0.03, \"mask\": \"hair_matte\"}}}},\n", .{last});
         last = "strands";
     }
     // Wings, a tail and claws ride tracked joints rather than the face, so
@@ -1944,10 +1994,10 @@ pub fn main(init: std.process.Init) !u8 {
         const texture_path = try std.fmt.allocPrint(gpa, "{s}/assets/skin.png", .{directory});
         if (!try settle(init.io, gpa, texture_path, encoded.items, checking)) drifted += 1;
 
-        if (family.worn.len > 0) {
-            const parts = try buildParts(gpa, family, character);
-            const parts_path = try std.fmt.allocPrint(gpa, "{s}/assets/parts.glb", .{directory});
-            if (!try settle(init.io, gpa, parts_path, parts, checking)) drifted += 1;
+        for ([_]struct { bool, []const u8 }{ .{ false, "parts" }, .{ true, "mane" } }) |group| {
+            const built = try buildParts(gpa, family, character, group[0]) orelse continue;
+            const path = try std.fmt.allocPrint(gpa, "{s}/assets/{s}.glb", .{ directory, group[1] });
+            if (!try settle(init.io, gpa, path, built, checking)) drifted += 1;
         }
         for (family.body_worn, 0..) |worn, kind| {
             for (worn.joints, 0..) |_, copy| {

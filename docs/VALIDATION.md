@@ -485,6 +485,17 @@ brightness swinging as it goes, and reads how much of the frame the subject
 keeps at each step. A share that wanders as the light changes fails, because
 the composite is following the exposure rather than the matte.
 
+## Fangs, a beard and a head of hair
+
+Teeth, facial hair and a hairstyle are geometry on the tracked head, each
+coloured as what it is: a fang and a horn take the character's own mark, a
+beard and a head of hair take its hair colour.
+
+The suite tracks a real face from the corpus, draws each character twice (once
+whole, once with the worn node taken out), and reads what changed and where. A
+fang and a beard have to land below the face's own middle; hair has to reach
+past it. Nothing drawn, or drawn in the wrong half, fails.
+
 ## Wings, a tail and claws
 
 A character is more than a face. Wings ride the shoulders, a tail the hip and

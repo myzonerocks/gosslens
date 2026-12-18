@@ -5,6 +5,9 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- Characters carry fangs, facial hair and a hairstyle as geometry on the tracked head, with hair
+  coloured as hair rather than as horn, and an ear that grows from the side of the head.
+
 - Every generated reference-lens asset is written by one tool from one table, with a check that
   each still matches the builder it came from, in place of a file per asset that nothing ran.
 

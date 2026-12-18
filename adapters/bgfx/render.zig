@@ -4130,10 +4130,10 @@ fn glesNamed() bool {
         r.drawModelMesh(mesh_view, mesh, model_matrix, base_color, aspect_ratio);
     }
 
-    /// The skull the canonical face sits on: the landmarks cover the face's
+    /// The cranium the canonical face sits on: the landmarks cover the face's
     /// front only, so a piece turned behind the head needs the volume behind
-    /// that surface to hide against. An ellipsoid fitted to the canonical
-    /// extents, stopping behind the nose so nothing worn in front is lost.
+    /// that surface to hide against. It stops behind the nose and above the
+    /// jaw, which the face sheet itself already covers.
     const head_proxy_rings = 12;
     const head_proxy_segments = 16;
     const HeadProxy = struct {
@@ -4144,8 +4144,8 @@ fn glesNamed() bool {
 
     fn buildHeadProxy() HeadProxy {
         @setEvalBranchQuota(100_000);
-        const centre = [3]f32{ 0.0, -0.5, -1.5 };
-        const radii = [3]f32{ 7.8, 9.5, 8.0 };
+        const centre = [3]f32{ 0.0, 0.8, -2.0 };
+        const radii = [3]f32{ 6.9, 7.6, 7.0 };
         var built: HeadProxy = undefined;
         for (0..head_proxy_rings) |ring| {
             const lift = std.math.pi * @as(f32, @floatFromInt(ring)) / @as(f32, @floatFromInt(head_proxy_rings - 1));

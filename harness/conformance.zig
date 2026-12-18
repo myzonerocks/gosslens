@@ -890,6 +890,163 @@ fn drawnPieces(gpa: std.mem.Allocator, shot: []const u8, drawn_out: *usize) !usi
     return found;
 }
 
+/// Fangs, a beard and a head of hair are geometry on the tracked head, not
+/// paint on it. Each has to change the frame where it belongs: a fang under
+/// the lip, a beard under the jaw, hair around and below the hairline.
+fn proveFaceGeometryWhereItBelongs(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const corpus = try loadCorpusFrame(gpa, corpus_path);
+    defer corpus.deinit();
+    const planes = try rgbaToNv12(gpa, corpus.frame);
+    defer planes.deinit(gpa);
+    const half_w = (planes.width + 1) / 2;
+    const desc: abi.FrameDesc = .{
+        .width = planes.width,
+        .height = planes.height,
+        .pixel_format = 0,
+        .color_standard = 0,
+        .color_range = 1,
+        .flags = 0,
+        .timestamp_us = 1000,
+    };
+    const shot_bytes = @as(usize, width) * height * 4;
+    const worn_shot = try gpa.alloc(u8, shot_bytes);
+    defer gpa.free(worn_shot);
+    const bare_shot = try gpa.alloc(u8, shot_bytes);
+    defer gpa.free(bare_shot);
+
+    const session = try abi.createSession(engine, .{ .frame_budget_us = 0, .reserved = 0 });
+    defer abi.destroySession(session);
+    defer settle(engine);
+    const face_bytes = try std.Io.Dir.cwd().readFileAlloc(harness_io, face_bundle_path, gpa, .limited(16 << 20));
+    defer gpa.free(face_bytes);
+    if (abi.goss_session_enable_face_tracking(session, face_bytes.ptr, face_bytes.len, 2) != .ok) return error.EnableFaceTrackingFailed;
+    if (abi.goss_session_track_frame(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.TrackFrameFailed;
+    var found: abi.FaceResult = undefined;
+    while (abi.goss_session_face_result(session, &found) == .again) {
+        std.Thread.yield() catch {};
+        if (g_watch) c.glfwPollEvents();
+    }
+    // The nose tip is the face's own middle, in the capture's own rows.
+    const face_row = @as(f64, found.landmarks[1 * 3 + 1]) / @as(f64, @floatFromInt(planes.height)) * @as(f64, @floatFromInt(height));
+
+    // A fang is a small piece and a head of hair is a large one, so each
+    // carries the floor its own size earns rather than one shared number.
+    // Each piece carries the floor its own size earns. A fang and a beard sit
+    // below the face; hair starts at the hairline and reaches past it.
+    const cases = [_]struct { []const u8, []const u8, usize, bool, []const u8 }{
+        .{ "vampire-noble", "fangs", 25, true, "parts" },
+        .{ "troll-stone", "a beard", 120, true, "mane" },
+        .{ "elf-woodland", "hair", 120, false, "mane" },
+    };
+    var changed: [cases.len]usize = .{ 0, 0, 0 };
+    var centre_row: [cases.len]f64 = .{ 0, 0, 0 };
+    var lowest_row: [cases.len]usize = .{ 0, 0, 0 };
+    for (cases, 0..) |held, at| {
+        const package = try std.fmt.allocPrint(gpa, ".lens-packages/{s}", .{held[0]});
+        defer gpa.free(package);
+        const source = try std.fmt.allocPrint(gpa, "{s}/manifest.json", .{package});
+        defer gpa.free(source);
+        const document = try std.Io.Dir.cwd().readFileAlloc(harness_io, source, gpa, .limited(1 << 20));
+        defer gpa.free(document);
+        // The same document without its worn-geometry node, with the node
+        // after it reading what that node read, so the chain stays whole.
+        const node_mark = try std.fmt.allocPrint(gpa, "\"id\": \"{s}\"", .{held[4]});
+        defer gpa.free(node_mark);
+        const parts_at = std.mem.indexOf(u8, document, node_mark) orelse {
+            std.debug.print("conformance: FAIL '{s}' carries no worn geometry for {s}\n", .{ held[0], held[1] });
+            return false;
+        };
+        const line_start = std.mem.lastIndexOfScalar(u8, document[0..parts_at], '\n').? + 1;
+        const line_end = std.mem.indexOfScalarPos(u8, document, parts_at, '\n').? + 1;
+        var control: std.Io.Writer.Allocating = .init(gpa);
+        defer control.deinit();
+        try control.writer.writeAll(document[0..line_start]);
+        try control.writer.writeAll(document[line_end..]);
+        // Whatever the worn node read is what the node after it reads now.
+        const feeds_at = std.mem.indexOfPos(u8, document, line_start, "\"frame\": \"").? + "\"frame\": \"".len;
+        const feeds_end = std.mem.indexOfScalarPos(u8, document, feeds_at, '"').?;
+        const feeds = document[feeds_at..feeds_end];
+        const reader = try std.fmt.allocPrint(gpa, "\"frame\": \"{s}\"", .{feeds});
+        defer gpa.free(reader);
+        const consumer = try std.fmt.allocPrint(gpa, "\"frame\": \"{s}\"", .{held[4]});
+        defer gpa.free(consumer);
+        const without = try std.mem.replaceOwned(u8, gpa, control.writer.buffered(), consumer, reader);
+        defer gpa.free(without);
+        const control_dir = "zig-out/conformance-face-geometry";
+        try std.Io.Dir.cwd().createDirPath(harness_io, control_dir ++ "/assets");
+        try std.Io.Dir.cwd().writeFile(harness_io, .{ .sub_path = control_dir ++ "/manifest.json", .data = without });
+        const skin_path = try std.fmt.allocPrint(gpa, "{s}/assets/skin.png", .{package});
+        defer gpa.free(skin_path);
+        const skin = try std.Io.Dir.cwd().readFileAlloc(harness_io, skin_path, gpa, .limited(32 << 20));
+        defer gpa.free(skin);
+        try std.Io.Dir.cwd().writeFile(harness_io, .{ .sub_path = control_dir ++ "/assets/skin.png", .data = skin });
+
+        for ([_]struct { []const u8, []u8 }{ .{ package, worn_shot }, .{ control_dir, bare_shot } }) |pass| {
+            if (abi.goss_session_activate_lens_from_directory(session, pass[0].ptr, pass[0].len) != .ok) {
+                std.debug.print("conformance: FAIL '{s}' would not activate\n", .{pass[0]});
+                return false;
+            }
+            var waited: usize = 0;
+            while (waited < 24) : (waited += 1) {
+                if (abi.goss_session_submit_frame_copy(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.SubmitFailed;
+                _ = abi.goss_engine_render_frame(engine, session);
+                c.glfwPollEvents();
+            }
+            var out_w: u32 = 0;
+            var out_h: u32 = 0;
+            if (abi.goss_engine_capture_frame(engine, session, pass[1].ptr, shot_bytes, &out_w, &out_h) != .ok) return error.CaptureFailed;
+        }
+
+        {
+            // The frame the measurement reads, kept beside the suite so a
+            // piece that lands in the wrong place can be looked at.
+            var png_bytes: std.ArrayList(u8) = .empty;
+            defer png_bytes.deinit(gpa);
+            try png.encodeRgba(gpa, &png_bytes, worn_shot, width, height);
+            const path = try std.fmt.allocPrint(gpa, "zig-out/face-geometry-{s}.png", .{held[0]});
+            defer gpa.free(path);
+            try std.Io.Dir.cwd().writeFile(harness_io, .{ .sub_path = path, .data = png_bytes.items });
+        }
+        var counted: usize = 0;
+        var sum_row: f64 = 0;
+        for (0..height) |row| {
+            for (0..width) |column| {
+                const spot = (row * width + column) * 4;
+                const apart = @abs(@as(i32, worn_shot[spot]) - @as(i32, bare_shot[spot])) +
+                    @abs(@as(i32, worn_shot[spot + 1]) - @as(i32, bare_shot[spot + 1])) +
+                    @abs(@as(i32, worn_shot[spot + 2]) - @as(i32, bare_shot[spot + 2]));
+                if (apart <= 24) continue;
+                counted += 1;
+                sum_row += @floatFromInt(row);
+                lowest_row[at] = @max(lowest_row[at], row);
+            }
+        }
+        changed[at] = counted;
+        centre_row[at] = if (counted == 0) 0 else sum_row / @as(f64, @floatFromInt(counted));
+    }
+
+    for (cases, 0..) |held, at| {
+        if (changed[at] < held[2]) {
+            std.debug.print("conformance: FAIL taking {s} away changed {d} pixel(s), so it was not drawn\n", .{ held[1], changed[at] });
+            return false;
+        }
+        // Each of these is worn below the nose: a fang under the lip, a beard
+        // under the jaw, hair falling past the ears.
+        if (held[3]) {
+            if (centre_row[at] <= face_row) {
+                std.debug.print("conformance: FAIL {s} drew at row {d:.1}, above the face's own {d:.1}\n", .{ held[1], centre_row[at], face_row });
+                return false;
+            }
+        } else if (@as(f64, @floatFromInt(lowest_row[at])) <= face_row + 20) {
+            std.debug.print("conformance: FAIL {s} reached row {d}, which is not past the face's own {d:.1}\n", .{ held[1], lowest_row[at], face_row });
+            return false;
+        }
+    }
+
+    std.debug.print("conformance: PROOF fangs, a beard and hair draw as geometry on the tracked face: {d}, {d} and {d} pixel(s), the fangs and beard centred at rows {d:.1} and {d:.1} below the face's own {d:.1}, and the hair reaching row {d}\n", .{ changed[0], changed[1], changed[2], centre_row[0], centre_row[1], face_row, lowest_row[2] });
+    return true;
+}
+
 /// Wings, a tail and claws ride the body and the hands, not the face, and the
 /// ones that hang trail the movement they follow. A winged character drawn
 /// over a tracked figure has to put geometry out at the shoulders and down at
@@ -31861,6 +32018,8 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveUncertainMatteFailsClosed(gpa, engine)) conformance_failures += 1;
             if (!try proveCompositeHoldsThroughMotion(gpa, engine)) conformance_failures += 1;
             if (!try proveBodyPartsRideAndTrail(gpa, engine)) conformance_failures += 1;
+    if (!try proveFaceGeometryWhereItBelongs(gpa, engine)) conformance_failures += 1;
+            if (!try proveFaceGeometryWhereItBelongs(gpa, engine)) conformance_failures += 1;
             if (!try proveEnvironmentCatalogue(gpa, engine)) conformance_failures += 1;
             if (!try proveLongSession(gpa, engine)) conformance_failures += 1;
         } else if (std.mem.eql(u8, only, "ensemble")) {
