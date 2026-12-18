@@ -810,6 +810,12 @@ fn handAt(centre_x: f32, centre_y: f32) abi.HandResult {
 /// A face-shaped set of landmarks around a centre, big enough for a head pose
 /// to fit it, so a proof can put two people in one frame without a tracker.
 fn faceAround(centre_x: f32, centre_y: f32, size: f32, timestamp_us: i64) abi.FaceResult {
+    return faceRolled(centre_x, centre_y, size, 0, timestamp_us);
+}
+
+/// The same face, tilted by `roll` radians, which is what a person leaning
+/// their head gives a tracker.
+fn faceRolled(centre_x: f32, centre_y: f32, size: f32, roll: f32, timestamp_us: i64) abi.FaceResult {
     var held = std.mem.zeroes(abi.FaceResult);
     held.frame_serial = 1;
     held.timestamp_us = timestamp_us;
@@ -820,11 +826,275 @@ fn faceAround(centre_x: f32, centre_y: f32, size: f32, timestamp_us: i64) abi.Fa
     const canonical_count: usize = face_geometry.canonical_positions.len / 3;
     for (0..abi.face_landmark_count) |point| {
         const at: usize = @min(point, canonical_count - 1);
-        held.landmarks[point * 3] = centre_x + face_geometry.canonical_positions[at * 3] * size;
-        held.landmarks[point * 3 + 1] = centre_y - face_geometry.canonical_positions[at * 3 + 1] * size;
+        const x = face_geometry.canonical_positions[at * 3] * size;
+        const y = -face_geometry.canonical_positions[at * 3 + 1] * size;
+        held.landmarks[point * 3] = centre_x + x * @cos(roll) - y * @sin(roll);
+        held.landmarks[point * 3 + 1] = centre_y + x * @sin(roll) + y * @cos(roll);
         held.landmarks[point * 3 + 2] = face_geometry.canonical_positions[at * 3 + 2] * size;
     }
     return held;
+}
+
+/// Content drawn into a room has to pass behind what is really in it. This
+/// draws a creature over a frame, cuts it with the subject's own matte, and
+/// measures that the half a person stands in loses it while the other keeps it.
+fn proveCreatureBehindSubject(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const dir = "zig-out/conformance-creature";
+    try std.Io.Dir.cwd().createDirPath(harness_io, dir ++ "/assets");
+    const mesh_bytes = std.Io.Dir.cwd().readFileAlloc(harness_io, ".lens-packages/minotaur-bronze/assets/parts.glb", gpa, .limited(8 << 20)) catch {
+        std.debug.print("conformance: FAIL the creature's mesh is missing; run zig build character-package\n", .{});
+        return false;
+    };
+    defer gpa.free(mesh_bytes);
+    try std.Io.Dir.cwd().writeFile(harness_io, .{ .sub_path = dir ++ "/assets/creature.glb", .data = mesh_bytes });
+
+    const with_occluder =
+        \\{"glf":"1.0","id":"goss.proof.creature","version":"1.0.0","display_name":"Creature","engine_compat":">=0.5","capabilities":["face","segmentation"],"parameters":[],
+        \\ "nodes":[{"id":"creature","type":"model.gltf","inputs":{"frame":"camera"},"params":{},"anchor":"face"},
+        \\          {"id":"infront","type":"occluder.pass","inputs":{"frame":"creature"},"params":{},"occluder":{"mask":"person","expand":0.0,"softness":0.0}}],
+        \\ "triggers":[]}
+    ;
+    const without =
+        \\{"glf":"1.0","id":"goss.proof.creature","version":"1.0.0","display_name":"Creature","engine_compat":">=0.5","capabilities":["face","segmentation"],"parameters":[],
+        \\ "nodes":[{"id":"creature","type":"model.gltf","inputs":{"frame":"camera"},"params":{},"anchor":"face"}],
+        \\ "triggers":[]}
+    ;
+
+    const side: u32 = 256;
+    const frame = try gpa.alloc(u8, @as(usize, side) * side * 4);
+    defer gpa.free(frame);
+    for (0..@as(usize, side) * side) |pixel| @memcpy(frame[pixel * 4 ..][0..4], &[_]u8{ 124, 122, 120, 255 });
+    const built: sampler.Frame = .{ .pixels = .{ .rgba8 = frame }, .width = side, .height = side };
+    const planes = try rgbaToNv12(gpa, built);
+    defer planes.deinit(gpa);
+    const half_w = (planes.width + 1) / 2;
+    const shot_bytes = @as(usize, width) * height * 4;
+    const plain = try gpa.alloc(u8, shot_bytes);
+    defer gpa.free(plain);
+    const shot = try gpa.alloc(u8, shot_bytes);
+    defer gpa.free(shot);
+
+    // Somebody standing in the right half of the frame, in front of it all.
+    var person: [abi.segmentation_mask_len]f32 = @splat(0);
+    for (0..256) |row| {
+        for (0..256) |column| person[row * 256 + column] = if (column >= 128) 1 else 0;
+    }
+    const desc: abi.FrameDesc = .{
+        .width = planes.width,
+        .height = planes.height,
+        .pixel_format = 0,
+        .color_standard = 0,
+        .color_range = 1,
+        .flags = 0,
+        .timestamp_us = 1000,
+    };
+    const faces = [_]abi.FaceResult{faceAround(@as(f32, @floatFromInt(planes.width)) * 0.5, @as(f32, @floatFromInt(planes.height)) * 0.5, 12.0, 1000)};
+
+    var drawn: [2][2]usize = .{ .{ 0, 0 }, .{ 0, 0 } };
+    for ([_][]const u8{ without, with_occluder }, 0..) |document, which| {
+        try std.Io.Dir.cwd().writeFile(harness_io, .{ .sub_path = dir ++ "/manifest.json", .data = document });
+        const session = try abi.createSession(engine, .{ .frame_budget_us = 1_000_000, .reserved = 0 });
+        defer abi.destroySession(session);
+        defer settle(engine);
+        if (abi.goss_session_activate_lens_from_directory(session, dir.ptr, dir.len) != .ok) {
+            std.debug.print("conformance: FAIL the creature bundle would not activate\n", .{});
+            return false;
+        }
+        var waited: usize = 0;
+        while (waited < 40) : (waited += 1) {
+            if (abi.goss_session_submit_faces(session, &faces, 1) != .ok) return error.SubmitFacesFailed;
+            abi.injectMaskChannel(session, 0, &person);
+            if (abi.goss_session_submit_frame_copy(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.SubmitFailed;
+            _ = abi.goss_engine_render_frame(engine, session);
+            c.glfwPollEvents();
+            var out_w: u32 = 0;
+            var out_h: u32 = 0;
+            if (abi.goss_engine_capture_frame(engine, session, shot.ptr, shot.len, &out_w, &out_h) != .ok) return error.CaptureFailed;
+            if (which == 0 and waited == 0) @memcpy(plain, shot);
+            var left: usize = 0;
+            var right: usize = 0;
+            for (0..height) |row| {
+                for (0..width) |column| {
+                    const at = (row * width + column) * 4;
+                    // The creature's own colour against the flat frame.
+                    const apart = @abs(@as(i32, shot[at]) - 124) + @abs(@as(i32, shot[at + 1]) - 122) + @abs(@as(i32, shot[at + 2]) - 120);
+                    if (apart < 50) continue;
+                    if (column < width / 2) left += 1 else right += 1;
+                }
+            }
+            drawn[which] = .{ left, right };
+            if (left > 200 or right > 200) break;
+        }
+    }
+
+    if (drawn[0][1] < 100) {
+        std.debug.print("conformance: FAIL the creature drew {d} pixel(s) where somebody stands even with nothing in front of it\n", .{drawn[0][1]});
+        return false;
+    }
+    if (!(drawn[1][1] * 4 < drawn[0][1])) {
+        std.debug.print("conformance: FAIL the creature kept {d} pixel(s) behind a person against {d} with nobody there, so it draws through them\n", .{ drawn[1][1], drawn[0][1] });
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF content drawn into a room passes behind what is really in it: {d} pixel(s) behind a person against {d} with nobody there, and {d} still drawn beside them\n", .{ drawn[1][1], drawn[0][1], drawn[1][0] });
+    return true;
+}
+
+/// A face steers what a lens draws: a logic graph reads the head's own tilt
+/// and drives a parameter, with no script and nothing the host has to compute.
+/// Leaning one way and the other has to move it the opposite ways.
+fn proveHeadSteers(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    _ = gpa;
+    const dir = "zig-out/conformance-steer";
+    const document =
+        \\{"glf":"1.0","id":"goss.proof.steer","version":"1.0.0","display_name":"Head Steer","engine_compat":">=0.5","capabilities":["face"],
+        \\ "parameters":[{"name":"steer","type":"float","default":0.0,"min":-1.0,"max":1.0}],
+        \\ "nodes":[{"id":"lg","type":"logic.graph","params":{},"graph":{
+        \\   "nodes":[{"id":"tilt","op":"signal","signal":"head.tilt"}],
+        \\   "output":"tilt","output_param":"steer"}}],
+        \\ "triggers":[]}
+    ;
+    try std.Io.Dir.cwd().createDirPath(harness_io, dir);
+    try std.Io.Dir.cwd().writeFile(harness_io, .{ .sub_path = dir ++ "/manifest.json", .data = document });
+
+    var steered: [2]f32 = .{ 0, 0 };
+    for ([_]f32{ -0.35, 0.35 }, 0..) |roll, which| {
+        const session = try abi.createSession(engine, .{ .frame_budget_us = 1_000_000, .reserved = 0 });
+        defer abi.destroySession(session);
+        defer settle(engine);
+        if (abi.goss_session_activate_lens_from_directory(session, dir.ptr, dir.len) != .ok) {
+            std.debug.print("conformance: FAIL the steering lens would not activate\n", .{});
+            return false;
+        }
+        const signals = std.mem.zeroes(abi.LensSignals);
+        for (0..8) |step| {
+            const faces = [_]abi.FaceResult{faceRolled(320, 240, 9.0, roll, @intCast(1000 + step * 33_333))};
+            if (abi.goss_session_submit_faces(session, &faces, 1) != .ok) return error.SubmitFacesFailed;
+            _ = abi.goss_session_tick_lens(session, 33_333, &signals);
+        }
+        const name = "steer";
+        if (abi.goss_session_parameter_value(session, name.ptr, name.len, &steered[which]) != .ok) {
+            std.debug.print("conformance: FAIL the steering parameter could not be read\n", .{});
+            return false;
+        }
+    }
+
+    if (!(steered[0] < -0.05 and steered[1] > 0.05)) {
+        std.debug.print("conformance: FAIL leaning one way drove the parameter to {d:.3} and the other to {d:.3}, so a head steers nothing\n", .{ steered[0], steered[1] });
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF a head steers a lens with no script: leaning one way drives the parameter to {d:.3} and the other to {d:.3}\n", .{ steered[0], steered[1] });
+    return true;
+}
+
+/// Two people in one frame can wear two different looks: a node bound to one
+/// face draws only on that face. This writes a bundle with a piece on face
+/// zero and another on face one, and measures that each side carries its own.
+fn provePerPersonCasting(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const bundle = "zig-out/conformance-casting";
+    try std.Io.Dir.cwd().createDirPath(harness_io, bundle ++ "/assets");
+    // Two pieces that look nothing alike, one per person.
+    for ([_]struct { []const u8, []const u8 }{
+        .{ ".lens-packages/elf-woodland/assets/parts.glb", bundle ++ "/assets/first.glb" },
+        .{ ".lens-packages/minotaur-bronze/assets/parts.glb", bundle ++ "/assets/second.glb" },
+    }) |pair| {
+        const bytes = std.Io.Dir.cwd().readFileAlloc(harness_io, pair[0], gpa, .limited(8 << 20)) catch {
+            std.debug.print("conformance: FAIL {s} is missing; run zig build character-package\n", .{pair[0]});
+            return false;
+        };
+        defer gpa.free(bytes);
+        try std.Io.Dir.cwd().writeFile(harness_io, .{ .sub_path = pair[1], .data = bytes });
+    }
+    const document =
+        \\{"glf":"1.0","id":"goss.proof.casting","version":"1.0.0","display_name":"Casting",
+        \\"engine_compat":">=0.5","capabilities":["face"],"parameters":[],"nodes":[
+        \\{"id":"first","type":"model.gltf","inputs":{"frame":"camera"},"params":{},"anchor":"face","face_index":0},
+        \\{"id":"second","type":"model.gltf","inputs":{"frame":"first"},"params":{},"anchor":"face","face_index":1}],
+        \\"triggers":[]}
+    ;
+    try std.Io.Dir.cwd().writeFile(harness_io, .{ .sub_path = bundle ++ "/manifest.json", .data = document });
+
+    const side: u32 = 256;
+    const frame = try gpa.alloc(u8, @as(usize, side) * side * 4);
+    defer gpa.free(frame);
+    for (0..@as(usize, side) * side) |pixel| @memcpy(frame[pixel * 4 ..][0..4], &[_]u8{ 118, 118, 120, 255 });
+    const built: sampler.Frame = .{ .pixels = .{ .rgba8 = frame }, .width = side, .height = side };
+    const planes = try rgbaToNv12(gpa, built);
+    defer planes.deinit(gpa);
+    const shot_bytes = @as(usize, width) * height * 4;
+    const shot = try gpa.alloc(u8, shot_bytes);
+    defer gpa.free(shot);
+    const plain = try gpa.alloc(u8, shot_bytes);
+    defer gpa.free(plain);
+
+    const quarter = @as(f32, @floatFromInt(planes.width)) * 0.25;
+    const middle = @as(f32, @floatFromInt(planes.height)) * 0.5;
+    const faces = [_]abi.FaceResult{
+        faceAround(quarter, middle, 8.0, 1000),
+        faceAround(quarter * 3, middle, 8.0, 1000),
+    };
+
+    const desc: abi.FrameDesc = .{
+        .width = planes.width,
+        .height = planes.height,
+        .pixel_format = 0,
+        .color_standard = 0,
+        .color_range = 1,
+        .flags = 0,
+        .timestamp_us = 1000,
+    };
+    {
+        const session = try abi.createSession(engine, .{ .frame_budget_us = 1_000_000, .reserved = 0 });
+        defer abi.destroySession(session);
+        defer settle(engine);
+        var out_w: u32 = 0;
+        var out_h: u32 = 0;
+        try renderSubmittedFaces(engine, session, &desc, planes, &faces, plain, &out_w, &out_h);
+    }
+    {
+        const session = try abi.createSession(engine, .{ .frame_budget_us = 1_000_000, .reserved = 0 });
+        defer abi.destroySession(session);
+        defer settle(engine);
+        if (abi.goss_session_activate_lens_from_directory(session, bundle.ptr, bundle.len) != .ok) {
+            std.debug.print("conformance: FAIL the casting bundle would not activate\n", .{});
+            return false;
+        }
+        // A model arrives when its file has loaded, so the draw is waited for.
+        var out_w: u32 = 0;
+        var out_h: u32 = 0;
+        var waited: usize = 0;
+        while (waited < 40) : (waited += 1) {
+            try renderSubmittedFaces(engine, session, &desc, planes, &faces, shot, &out_w, &out_h);
+            var moved: usize = 0;
+            for (0..shot_bytes) |at| {
+                if (@abs(@as(i32, shot[at]) - @as(i32, plain[at])) > 12) moved += 1;
+            }
+            if (moved > 200) break;
+        }
+    }
+
+    // Each half has to carry something, and the two halves must not carry the
+    // same thing: that is what "a look each" means.
+    var left: usize = 0;
+    var right: usize = 0;
+    for (0..height) |row| {
+        for (0..width) |column| {
+            const at = (row * width + column) * 4;
+            const apart = @abs(@as(i32, shot[at]) - @as(i32, plain[at])) +
+                @abs(@as(i32, shot[at + 1]) - @as(i32, plain[at + 1])) +
+                @abs(@as(i32, shot[at + 2]) - @as(i32, plain[at + 2]));
+            if (apart < 40) continue;
+            if (column < width / 2) left += 1 else right += 1;
+        }
+    }
+    if (left < 100 or right < 100) {
+        std.debug.print("conformance: FAIL casting drew {d} pixel(s) on one person and {d} on the other, so a look did not reach somebody\n", .{ left, right });
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF two people in one frame wear a look each: {d} pixel(s) drawn on one and {d} on the other, from nodes bound to their own faces\n", .{ left, right });
+    return true;
 }
 
 /// A worn piece that hangs trails the head it hangs from and catches up after
@@ -30728,8 +30998,10 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveStrandsSurvive(gpa, engine)) conformance_failures += 1;
             if (!try proveSubjectGrounded(gpa, engine)) conformance_failures += 1;
             if (!try proveTwoPeople(gpa, engine)) conformance_failures += 1;
+            if (!try provePerPersonCasting(gpa, engine)) conformance_failures += 1;
+            if (!try proveHeadSteers(gpa, engine)) conformance_failures += 1;
+            if (!try proveCreatureBehindSubject(gpa, engine)) conformance_failures += 1;
             if (!try proveEnvironmentCatalogue(gpa, engine)) conformance_failures += 1;
-    if (!try proveEnsembleCatalogue(gpa, engine)) conformance_failures += 1;
             if (!try proveLongSession(gpa, engine)) conformance_failures += 1;
         } else if (std.mem.eql(u8, only, "ensemble")) {
             // The whole look, alone: the proof a flagship experience is judged
@@ -31189,7 +31461,11 @@ pub fn main(init_args: std.process.Init) !u8 {
     if (!try proveStrandsSurvive(gpa, engine)) conformance_failures += 1;
     if (!try proveSubjectGrounded(gpa, engine)) conformance_failures += 1;
     if (!try proveTwoPeople(gpa, engine)) conformance_failures += 1;
+    if (!try provePerPersonCasting(gpa, engine)) conformance_failures += 1;
+    if (!try proveHeadSteers(gpa, engine)) conformance_failures += 1;
+    if (!try proveCreatureBehindSubject(gpa, engine)) conformance_failures += 1;
     if (!try proveEnvironmentCatalogue(gpa, engine)) conformance_failures += 1;
+    if (!try proveEnsembleCatalogue(gpa, engine)) conformance_failures += 1;
     if (!try proveWardrobeCatalogue(gpa, engine)) conformance_failures += 1;
     if (!try proveSubmittedHeadCollider(gpa, engine)) conformance_failures += 1;
     if (!try proveWornSwing(gpa, engine)) conformance_failures += 1;
