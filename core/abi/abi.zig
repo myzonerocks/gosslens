@@ -2390,6 +2390,10 @@ pub const Session = struct {
     /// occluder.pass nodes by graph index: their silhouette expand and edge
     /// softness. The head matte reveals the preserved frame over content.
     occluder_params: graph.NodeMap([2]f32) = .empty,
+    /// Each blend.pass node's confidence floor, and how sure the subject matte
+    /// most recently was, so a composite can refuse to cut on a guess.
+    blend_min_confidence: graph.NodeMap(f32) = .empty,
+    matte_confidence: f32 = 1.0,
     /// occluder.pass nodes' revealed mask channel by graph index (head by
     /// default, else another landmark or class channel).
     occluder_masks: graph.NodeMap(u8) = .empty,
@@ -5836,6 +5840,9 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
             },
             .blend => {
                 const background_texture = s.blend_textures.get(entry.graph_index) orelse continue;
+                // A matte nobody can trust fails closed: the camera frame goes
+                // through whole rather than a guessed cut of it.
+                const refused = if (s.blend_min_confidence.get(entry.graph_index)) |floor| s.matte_confidence < floor else false;
                 const mask_texture = s.segmentation_texture orelse r.default_mask_texture;
                 // Flyaway hair lives in the strand matte, not in the subject
                 // matte: a composite that ignores it cuts the hair off.
@@ -5847,7 +5854,11 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                 const output = if (is_final) finalTarget(e, s) else targets[next_slot % 2];
                 r.tile = if (is_final) s.capture_tile else null;
                 if (output) |target| render.Renderer.setViewTarget(view_id, target, if (is_final) output_width else width, if (is_final) output_height else height) else render.Renderer.setViewTarget(view_id, null, output_width, output_height);
-                r.submitBlendPass(view_id, input_texture, background_texture, mask_texture, strand_texture, true, 1.0);
+                if (refused) {
+                    r.submitShaderPass(view_id, r.passthroughProgram(), input_texture, r.default_mask_texture);
+                } else {
+                    r.submitBlendPass(view_id, input_texture, background_texture, mask_texture, strand_texture, true, 1.0);
+                }
                 if (output) |target| {
                     input_texture = target.texture;
                     if (!is_final) next_slot += 1;
@@ -7163,6 +7174,7 @@ pub fn destroySession(session: *Session) void {
     session.outline_params.deinit(session.engine.gpa);
     session.outline_masks.deinit(session.engine.gpa);
     session.occluder_params.deinit(session.engine.gpa);
+    session.blend_min_confidence.deinit(session.engine.gpa);
     session.occluder_masks.deinit(session.engine.gpa);
     session.cutout_params.deinit(session.engine.gpa);
     session.cutout_masks.deinit(session.engine.gpa);
@@ -14193,6 +14205,7 @@ pub fn firstSpriteEffectiveRect(session: *Session) ?[4]f32 {
 /// are class textures.
 pub fn injectMaskChannel(session: *Session, channel: usize, mask: *const [segmentation.mask_len]f32) void {
     if (channel == 0) {
+        session.matte_confidence = maskConfidence(mask);
         session.segmentation_texture = uploadMaskFromF32(sessionRenderer(session) orelse return, &session.seg_tex, mask);
     } else if (channel < manifest.mask_channels.len) {
         session.segmentation_class_textures[channel] = uploadMaskFromF32(sessionRenderer(session) orelse return, &session.class_tex[channel], mask);
@@ -16106,6 +16119,7 @@ pub export fn goss_session_set_segmentation_mask(session: ?*Session, mask: ?[*]c
     if (mask_len != segmentation.mask_len) return .invalid_argument;
     const m = mask orelse return .invalid_argument;
     const r = sessionRenderer(s) orelse return .renderer_unavailable;
+    s.matte_confidence = maskConfidence(@ptrCast(m));
     s.segmentation_texture = uploadMaskFromF32(r, &s.seg_tex, @ptrCast(m));
     return .ok;
 }
@@ -16231,6 +16245,14 @@ fn sessionRenderer(s: *Session) ?*render.Renderer {
     return if (s.engine.renderer) |*r| r else null;
 }
 
+fn maskConfidence(mask: *const [segmentation.mask_len]f32) f32 {
+    var decisive: usize = 0;
+    for (mask) |value| {
+        if (value <= 0.25 or value >= 0.75) decisive += 1;
+    }
+    return @as(f32, @floatFromInt(decisive)) / @as(f32, @floatFromInt(segmentation.mask_len));
+}
+
 fn uploadMaskFromF32(r: *render.Renderer, store: *render.Renderer.DynamicMask, mask: *const [segmentation.mask_len]f32) render.TextureHandle {
     var bytes: [segmentation.mask_len]u8 = undefined;
     for (mask, 0..) |value, i| {
@@ -16285,6 +16307,7 @@ fn pollSegmentationMask(session: *Session) void {
     fuseDepthIntoMask(session, mask);
 
     clearSegmentationTextures(session);
+    session.matte_confidence = maskConfidence(mask);
     session.segmentation_texture = uploadMaskFromF32(sessionRenderer(session) orelse return, &session.seg_tex, mask);
 
     // A harmonize.pass measures its region statistics from the CPU mask, so keep
@@ -16625,6 +16648,7 @@ fn pollDepthOcclusion(session: *Session) void {
         }
     }
     clearSegmentationTextures(session);
+    session.matte_confidence = maskConfidence(mask);
     session.segmentation_texture = uploadMaskFromF32(sessionRenderer(session) orelse return, &session.seg_tex, mask);
 }
 
@@ -16715,6 +16739,7 @@ fn destroyBlendState(session: *Session) void {
     session.outline_params.clearRetainingCapacity();
     session.outline_masks.clearRetainingCapacity();
     session.occluder_params.clearRetainingCapacity();
+    session.blend_min_confidence.clearRetainingCapacity();
     session.occluder_masks.clearRetainingCapacity();
     session.cutout_params.clearRetainingCapacity();
     session.cutout_masks.clearRetainingCapacity();
@@ -21298,6 +21323,15 @@ fn createOutlineParams(session: *Session, gpa: std.mem.Allocator) !void {
 
 /// Resolves the active lens's occluder.pass nodes into session.occluder_params
 /// and occluder_masks, once at activation - mirrors createOutlineParams.
+fn createBlendConfidence(session: *Session, gpa: std.mem.Allocator) !void {
+    const lens = if (session.active_lens) |*l| l else return;
+    const blends = try lens.blendConfidenceNodes(gpa, &session.lens_graph);
+    defer gpa.free(blends);
+    for (blends) |b| {
+        if (b.min_confidence > 0) session.blend_min_confidence.put(gpa, b.graph_index, b.min_confidence) catch noteOom(session, b.graph_index);
+    }
+}
+
 fn createOccluderParams(session: *Session, gpa: std.mem.Allocator) !void {
     const lens = if (session.active_lens) |*l| l else return;
     const occluders = try lens.occluderPassNodes(gpa, &session.lens_graph);
@@ -25861,6 +25895,7 @@ fn createLensResources(session: *Session, gpa: std.mem.Allocator, bundle_path: [
     try createFogParams(session, gpa);
     try createOutlineParams(session, gpa);
     try createOccluderParams(session, gpa);
+    try createBlendConfidence(session, gpa);
     try createCutoutParams(session, gpa);
     try createTintParams(session, gpa);
     try createSmoothParams(session, gpa);

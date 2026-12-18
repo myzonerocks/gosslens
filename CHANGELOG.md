@@ -5,6 +5,9 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- A composite can state the matte confidence it refuses to draw below, and holds the camera frame
+  instead of cutting a guessed edge through the subject.
+
 - An overlay garment is fitted to the figure wearing it: its width follows the measured
   shoulders and its length the torso, rather than one uniform torso scale.
 

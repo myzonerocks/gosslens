@@ -890,6 +890,99 @@ fn drawnPieces(gpa: std.mem.Allocator, shot: []const u8, drawn_out: *usize) !usi
     return found;
 }
 
+/// A composite that cannot trust its matte holds the camera frame. The pass
+/// reads how decisive the subject matte is, and a matte that is mostly halfway
+/// refuses to cut rather than guessing an edge through the subject.
+fn proveUncertainMatteFailsClosed(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const dir = "zig-out/conformance-fail-closed";
+    try std.Io.Dir.cwd().createDirPath(harness_io, dir ++ "/assets");
+    const backdrop = try std.Io.Dir.cwd().readFileAlloc(harness_io, ".lens-packages/backdrop-flat/assets/backdrop.png", gpa, .limited(32 << 20));
+    defer gpa.free(backdrop);
+    try std.Io.Dir.cwd().writeFile(harness_io, .{ .sub_path = dir ++ "/assets/scene.png", .data = backdrop });
+    const document =
+        \\{"glf":"1.0","id":"goss.proof.failclosed","version":"1.0.0","display_name":"Fail closed","engine_compat":">=0.5","capabilities":["segmentation"],"parameters":[],
+        \\ "nodes":[{"id":"scene","type":"blend.pass","inputs":{"frame":"camera"},"params":{},"blend":{"min_confidence":0.8}}],
+        \\ "triggers":[]}
+    ;
+    try std.Io.Dir.cwd().writeFile(harness_io, .{ .sub_path = dir ++ "/manifest.json", .data = document });
+
+    const side: u32 = 256;
+    const frame = try gpa.alloc(u8, @as(usize, side) * side * 4);
+    defer gpa.free(frame);
+    for (0..@as(usize, side) * side) |pixel| @memcpy(frame[pixel * 4 ..][0..4], &[_]u8{ 30, 160, 60, 255 });
+    const built: sampler.Frame = .{ .pixels = .{ .rgba8 = frame }, .width = side, .height = side };
+    const planes = try rgbaToNv12(gpa, built);
+    defer planes.deinit(gpa);
+    const half_w = (planes.width + 1) / 2;
+    const shot = try gpa.alloc(u8, @as(usize, width) * height * 4);
+    defer gpa.free(shot);
+
+    const session = try abi.createSession(engine, .{ .frame_budget_us = 1_000_000, .reserved = 0 });
+    defer abi.destroySession(session);
+    defer settle(engine);
+    if (abi.goss_session_activate_lens_from_directory(session, dir.ptr, dir.len) != .ok) {
+        std.debug.print("conformance: FAIL the fail-closed bundle would not activate\n", .{});
+        return false;
+    }
+
+    // A matte the segmenter is sure of, then one that is halfway everywhere.
+    var sure: [256 * 256]f32 = undefined;
+    var unsure: [256 * 256]f32 = undefined;
+    for (0..256) |row| {
+        for (0..256) |column| {
+            const inside = row >= 64 and row < 192 and column >= 64 and column < 192;
+            sure[row * 256 + column] = if (inside) 1 else 0;
+            unsure[row * 256 + column] = 0.5;
+        }
+    }
+
+    var kept_camera: [2]usize = .{ 0, 0 };
+    for (0..2) |pass| {
+        var waited: usize = 0;
+        while (waited < 20) : (waited += 1) {
+            const desc: abi.FrameDesc = .{
+                .width = planes.width,
+                .height = planes.height,
+                .pixel_format = 0,
+                .color_standard = 0,
+                .color_range = 1,
+                .flags = 0,
+                .timestamp_us = @intCast(1000 + pass * 100_000 + waited * 33_000),
+            };
+            abi.injectMaskChannel(session, 0, if (pass == 0) &sure else &unsure);
+            if (abi.goss_session_submit_frame_copy(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.SubmitFailed;
+            _ = abi.goss_engine_render_frame(engine, session);
+            c.glfwPollEvents();
+        }
+        var out_w: u32 = 0;
+        var out_h: u32 = 0;
+        if (abi.goss_engine_capture_frame(engine, session, shot.ptr, shot.len, &out_w, &out_h) != .ok) return error.CaptureFailed;
+        // How much of the frame still reads as the camera's own green.
+        var green: usize = 0;
+        for (0..@as(usize, width) * height) |pixel| {
+            const at = pixel * 4;
+            const red: i32 = shot[at];
+            const grn: i32 = shot[at + 1];
+            const blu: i32 = shot[at + 2];
+            if (grn > red + 40 and grn > blu + 40) green += 1;
+        }
+        kept_camera[pass] = green;
+    }
+
+    const whole = @as(usize, width) * height;
+    if (kept_camera[0] * 10 > whole * 9) {
+        std.debug.print("conformance: FAIL a matte it was sure of still held the camera frame: {d} of {d} pixel(s)\n", .{ kept_camera[0], whole });
+        return false;
+    }
+    if (kept_camera[1] * 10 < whole * 9) {
+        std.debug.print("conformance: FAIL an uncertain matte cut anyway: {d} of {d} pixel(s) left of the camera frame\n", .{ kept_camera[1], whole });
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF a composite fails closed on a matte it cannot trust: {d} of {d} camera pixel(s) kept where the matte was sure, {d} where it was halfway\n", .{ kept_camera[0], whole, kept_camera[1] });
+    return true;
+}
+
 /// A fitted garment is cut to the figure wearing it. The node is placed by the
 /// measured shoulders and torso, so a broad pair of shoulders draws a wider
 /// garment than a narrow pair at the same height.
@@ -31573,6 +31666,7 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveWalkingSubject(gpa, engine)) conformance_failures += 1;
             if (!try proveFootwearRidesTheAnkles(gpa, engine)) conformance_failures += 1;
             if (!try proveGarmentFitsTheFigure(gpa, engine)) conformance_failures += 1;
+            if (!try proveUncertainMatteFailsClosed(gpa, engine)) conformance_failures += 1;
             if (!try proveEnvironmentCatalogue(gpa, engine)) conformance_failures += 1;
             if (!try proveLongSession(gpa, engine)) conformance_failures += 1;
         } else if (std.mem.eql(u8, only, "ensemble")) {
@@ -32042,6 +32136,7 @@ pub fn main(init_args: std.process.Init) !u8 {
     if (!try proveWalkingSubject(gpa, engine)) conformance_failures += 1;
     if (!try proveFootwearRidesTheAnkles(gpa, engine)) conformance_failures += 1;
     if (!try proveGarmentFitsTheFigure(gpa, engine)) conformance_failures += 1;
+    if (!try proveUncertainMatteFailsClosed(gpa, engine)) conformance_failures += 1;
     if (!try proveEnvironmentCatalogue(gpa, engine)) conformance_failures += 1;
     if (!try proveEnsembleCatalogue(gpa, engine)) conformance_failures += 1;
     if (!try proveWardrobeCatalogue(gpa, engine)) conformance_failures += 1;

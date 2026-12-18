@@ -197,6 +197,7 @@ pub const node_field_sets = [_]NodeFieldSet{
     .{ .type = "fog.pass", .key = "fog", .Schema = FogField },
     .{ .type = "outline.pass", .key = "outline", .Schema = OutlineField },
     .{ .type = "occluder.pass", .key = "occluder", .Schema = OccluderField },
+    .{ .type = "blend.pass", .key = "blend", .Schema = BlendField },
     .{ .type = "cutout.pass", .key = "cutout", .Schema = CutoutField },
     .{ .type = "tint.pass", .key = "tint", .Schema = TintField },
     .{ .type = "smooth.pass", .key = "smooth", .Schema = SmoothField },
@@ -617,6 +618,14 @@ pub const OccluderField = struct {
     expand: f32 = 0.0,
     softness: f32 = 0.02,
     mask_channel: u8 = head_channel,
+};
+
+pub const BlendField = struct {
+    /// How sure the subject matte has to be before the composite draws at all.
+    /// The share of matte pixels that are decisive rather than halfway; below
+    /// it the pass holds the camera frame, because a guessed cut is worse than
+    /// no cut. Zero composites whatever the matte says.
+    min_confidence: f32 = 0.0,
 };
 
 pub const CutoutField = struct {
@@ -1762,6 +1771,9 @@ pub const Node = struct {
     /// Set only on an occluder.pass node: its silhouette expand, edge softness,
     /// and the head-matte channel it reveals.
     occluder: ?OccluderField = null,
+    /// Set only on a blend.pass node: the matte confidence it refuses to
+    /// composite below.
+    blend: ?BlendField = null,
     /// Set only on a cutout.pass node: its background color, edge softness, and
     /// the face-matte channel it keeps.
     cutout: ?CutoutField = null,
@@ -2556,6 +2568,7 @@ fn parseWeightNames(arena: std.mem.Allocator, diags: *Diagnostics, path: *PathSt
 const this_glf_minor: u16 = 0;
 
 const node_members = [_][]const u8{
+    "blend",
     "body_joint",
     "fit",
     "hand_joint",
@@ -3361,6 +3374,23 @@ fn parseNodes(arena: std.mem.Allocator, diags: *Diagnostics, path: *PathStack, a
             path.pop(fmark);
         } else if (std.mem.eql(u8, node_type, "fog.pass")) {
             fog_field = .{};
+        }
+        var blend_field: ?BlendField = null;
+        if (getField(object, "blend")) |bv| {
+            const bmark = path.push("blend");
+            if (!std.mem.eql(u8, node_type, "blend.pass")) {
+                try diags.add(path.slice(), "blend is a blend.pass field, found it on '{s}'", .{node_type});
+            } else if (bv != .object) {
+                try diags.add(path.slice(), "blend must be an object", .{});
+            } else {
+                try rejectUnknownKeys(diags, path, "blend", bv.object, &.{"min_confidence"});
+                var field: BlendField = .{};
+                if (getField(bv.object, "min_confidence")) |v| {
+                    field.min_confidence = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.min_confidence)), 0, 1);
+                }
+                blend_field = field;
+            }
+            path.pop(bmark);
         }
         var outline_field: ?OutlineField = null;
         if (getField(object, "outline")) |ov| {
@@ -4988,6 +5018,7 @@ fn parseNodes(arena: std.mem.Allocator, diags: *Diagnostics, path: *PathStack, a
             .fog = fog_field,
             .outline = outline_field,
             .occluder = occluder_field,
+            .blend = blend_field,
             .cutout = cutout_field,
             .tint = tint_field,
             .smooth = smooth_field,

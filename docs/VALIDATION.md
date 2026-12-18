@@ -463,6 +463,17 @@ once broad with the same torso, and measures how wide the garment drew. A
 garment that does not widen with the shoulders fails, because it is riding one
 uniform scale rather than following the body.
 
+## A composite that fails closed
+
+A matte the segmenter is unsure of is a matte that should not be cut along. A
+composite node can state the confidence it refuses to draw below, and then
+holds the camera frame instead.
+
+The suite composites the same scene twice, once over a decisive matte and once
+over one that is halfway everywhere, and counts how much of the camera frame
+survives. A cut where the matte was sure and a whole frame where it was not is
+the pass.
+
 ## The wardrobe catalogue
 
 A worn piece is something a person tries on rather than becomes: eyewear,

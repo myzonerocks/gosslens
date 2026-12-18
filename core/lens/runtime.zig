@@ -266,6 +266,9 @@ const LensNode = struct {
     /// .occluder_pass only: the node's silhouette expand, edge softness, and
     /// the head-matte channel it reveals.
     occluder: ?manifest.OccluderField = null,
+    /// .blend_pass only: the matte confidence the node refuses to composite
+    /// below.
+    blend: ?manifest.BlendField = null,
     /// .cutout_pass only: the node's background color, edge softness, and the
     /// face-matte channel it keeps.
     cutout: ?manifest.CutoutField = null,
@@ -1418,6 +1421,23 @@ pub const Lens = struct {
         return out.toOwnedSlice(gpa);
     }
 
+    /// Every blend.pass node's own confidence floor, in execution order, so a
+    /// composite that cannot trust its matte holds the camera frame instead.
+    pub const BlendConfidenceNode = struct { graph_index: graph.NodeIndex, min_confidence: f32 };
+
+    pub fn blendConfidenceNodes(self: *const Lens, gpa: std.mem.Allocator, g: *graph.Graph) ![]BlendConfidenceNode {
+        const order = try g.executionOrder();
+        var out: std.ArrayList(BlendConfidenceNode) = .empty;
+        errdefer out.deinit(gpa);
+        for (order) |graph_index| {
+            const node = self.findNode(graph_index) orelse continue;
+            if (node.node_type != .blend_pass) continue;
+            const b = node.blend orelse manifest.BlendField{};
+            try out.append(gpa, .{ .graph_index = node.graph_index, .min_confidence = b.min_confidence });
+        }
+        return out.toOwnedSlice(gpa);
+    }
+
     /// Every cutout.pass node this lens spliced, in execution order, each
     /// carrying its background color, edge softness, and face-matte channel.
     pub fn cutoutPassNodes(self: *const Lens, gpa: std.mem.Allocator, g: *graph.Graph) ![]CutoutPassNode {
@@ -2352,6 +2372,7 @@ pub fn activate(gpa: std.mem.Allocator, g: *graph.Graph, camera_node: graph.Node
             .fog = if (node_type == .fog_pass) node.fog else null,
             .outline = if (node_type == .outline_pass) node.outline else null,
             .occluder = if (node_type == .occluder_pass) node.occluder else null,
+            .blend = if (node_type == .blend_pass) node.blend else null,
             .cutout = if (node_type == .cutout_pass) node.cutout else null,
             .tint = if (node_type == .tint_pass) node.tint else null,
             .smooth = if (node_type == .smooth_pass) node.smooth else null,

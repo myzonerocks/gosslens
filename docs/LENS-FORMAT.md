@@ -93,6 +93,11 @@ a brace on a knee. A body-anchored model may instead carry `fit`, which places
 it by the figure's measured shoulders and torso, so a garment is as wide as the
 person it is worn by. A model with no anchor draws where its own pose puts it.
 
+A `blend.pass` node may carry `blend` with a `min_confidence`: how much of the
+subject matte has to be decisive before the composite draws. Below it the pass
+keeps the camera frame, so an uncertain matte fails closed rather than cutting
+a guessed edge through the subject.
+
 An anchored model that hangs rather than rides carries `sway`: a spring with a
 `stiffness`, a `damping` and a `reach`, so an earring trails the head, catches
 up when it stops, and never leaves the body it hangs from.
