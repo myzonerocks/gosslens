@@ -5,6 +5,12 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- Every generated reference-lens asset is written by one tool from one table, with a check that
+  each still matches the builder it came from, in place of a file per asset that nothing ran.
+
+- Characters wear wings, a tail and claws on the joints those belong to, and anything that hangs
+  from a body or a hand now trails the movement the way a hanging piece on a head already did.
+
 - The composite is measured through motion and a changing exposure, so a cut that follows the light
   rather than the subject fails the suite.
 

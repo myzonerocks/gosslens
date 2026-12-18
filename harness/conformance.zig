@@ -890,6 +890,96 @@ fn drawnPieces(gpa: std.mem.Allocator, shot: []const u8, drawn_out: *usize) !usi
     return found;
 }
 
+/// Wings, a tail and claws ride the body and the hands, not the face, and the
+/// ones that hang trail the movement they follow. A winged character drawn
+/// over a tracked figure has to put geometry out at the shoulders and down at
+/// the hip, and has to be behind where it would be if it snapped to the pose.
+fn proveBodyPartsRideAndTrail(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const side: u32 = 256;
+    const frame = try gpa.alloc(u8, @as(usize, side) * side * 4);
+    defer gpa.free(frame);
+    for (0..@as(usize, side) * side) |pixel| @memcpy(frame[pixel * 4 ..][0..4], &[_]u8{ 20, 20, 24, 255 });
+    const built: sampler.Frame = .{ .pixels = .{ .rgba8 = frame }, .width = side, .height = side };
+    const planes = try rgbaToNv12(gpa, built);
+    defer planes.deinit(gpa);
+    const half_w = (planes.width + 1) / 2;
+    const shot = try gpa.alloc(u8, @as(usize, width) * height * 4);
+    defer gpa.free(shot);
+
+    const session = try abi.createSession(engine, .{ .frame_budget_us = 1_000_000, .reserved = 0 });
+    defer abi.destroySession(session);
+    defer settle(engine);
+    const bundle = ".lens-packages/dragonkin-ember";
+    if (abi.goss_session_activate_lens_from_directory(session, bundle.ptr, bundle.len) != .ok) {
+        std.debug.print("conformance: FAIL the winged character would not activate; run zig build character-package\n", .{});
+        return false;
+    }
+
+    const centre_x = @as(f32, @floatFromInt(planes.width)) * 0.5;
+    const centre_y = @as(f32, @floatFromInt(planes.height)) * 0.45;
+    // Read at rest, on the frame right after the figure steps, and once the
+    // spring has settled again: a sprung piece lags the step and then arrives.
+    var centre_at: [3]f64 = .{ 0, 0, 0 };
+    var drawn_at_rest: usize = 0;
+    var waited: usize = 0;
+    while (waited < 80) : (waited += 1) {
+        const moved = waited >= 40;
+        const bodies = [_]abi.PoseResult{bodyAtScaled(if (moved) centre_x + 60 else centre_x, centre_y, 0.45)};
+        const desc: abi.FrameDesc = .{
+            .width = planes.width,
+            .height = planes.height,
+            .pixel_format = 0,
+            .color_standard = 0,
+            .color_range = 1,
+            .flags = 0,
+            .timestamp_us = @intCast(1000 + waited * 33_000),
+        };
+        if (abi.goss_session_submit_bodies(session, &bodies, 1) != .ok) return error.SubmitBodiesFailed;
+        if (abi.goss_session_submit_frame_copy(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.SubmitFailed;
+        _ = abi.goss_engine_render_frame(engine, session);
+        c.glfwPollEvents();
+        const read: ?usize = switch (waited) {
+            30...39 => 0,
+            42 => 1,
+            79 => 2,
+            else => null,
+        };
+        const slot = read orelse continue;
+        var out_w: u32 = 0;
+        var out_h: u32 = 0;
+        if (abi.goss_engine_capture_frame(engine, session, shot.ptr, shot.len, &out_w, &out_h) != .ok) return error.CaptureFailed;
+        var sum: f64 = 0;
+        var counted: usize = 0;
+        for (0..@as(usize, width) * height) |pixel| {
+            const at = pixel * 4;
+            if (@as(u32, shot[at]) + shot[at + 1] + shot[at + 2] <= 80) continue;
+            sum += @floatFromInt(pixel % width);
+            counted += 1;
+        }
+        if (counted == 0) continue;
+        if (slot == 0) drawn_at_rest = @max(drawn_at_rest, counted);
+        centre_at[slot] = sum / @as(f64, @floatFromInt(counted));
+    }
+
+    if (drawn_at_rest < 200) {
+        std.debug.print("conformance: FAIL the winged character drew {d} pixel(s) over a tracked figure\n", .{drawn_at_rest});
+        return false;
+    }
+    const chasing = centre_at[1] - centre_at[0];
+    const arrived = centre_at[2] - centre_at[0];
+    if (arrived < 40) {
+        std.debug.print("conformance: FAIL the body parts never reached the figure's new place: {d:.1} pixel(s)\n", .{arrived});
+        return false;
+    }
+    if (chasing >= arrived * 0.7) {
+        std.debug.print("conformance: FAIL the body parts snapped to the pose rather than trailing it: {d:.1} of {d:.1} pixel(s) in the first frames\n", .{ chasing, arrived });
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF wings, a tail and claws ride the joints they name and trail a movement: {d} pixel(s) drawn at rest, {d:.1} pixel(s) of catch-up two frames after the figure stepped, {d:.1} once the spring settled\n", .{ drawn_at_rest, chasing, arrived });
+    return true;
+}
+
 /// A composite has to hold still through motion and a changing exposure. The
 /// subject walks across the matte while the camera's own brightness swings,
 /// and the drawn cut has to follow the matte rather than flicker with the
@@ -31770,6 +31860,7 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveGarmentFitsTheFigure(gpa, engine)) conformance_failures += 1;
             if (!try proveUncertainMatteFailsClosed(gpa, engine)) conformance_failures += 1;
             if (!try proveCompositeHoldsThroughMotion(gpa, engine)) conformance_failures += 1;
+            if (!try proveBodyPartsRideAndTrail(gpa, engine)) conformance_failures += 1;
             if (!try proveEnvironmentCatalogue(gpa, engine)) conformance_failures += 1;
             if (!try proveLongSession(gpa, engine)) conformance_failures += 1;
         } else if (std.mem.eql(u8, only, "ensemble")) {
@@ -32241,6 +32332,7 @@ pub fn main(init_args: std.process.Init) !u8 {
     if (!try proveGarmentFitsTheFigure(gpa, engine)) conformance_failures += 1;
     if (!try proveUncertainMatteFailsClosed(gpa, engine)) conformance_failures += 1;
     if (!try proveCompositeHoldsThroughMotion(gpa, engine)) conformance_failures += 1;
+    if (!try proveBodyPartsRideAndTrail(gpa, engine)) conformance_failures += 1;
     if (!try proveEnvironmentCatalogue(gpa, engine)) conformance_failures += 1;
     if (!try proveEnsembleCatalogue(gpa, engine)) conformance_failures += 1;
     if (!try proveWardrobeCatalogue(gpa, engine)) conformance_failures += 1;

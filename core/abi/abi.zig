@@ -6851,7 +6851,7 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                                 bodyFitPose(&br.landmarks)
                             else
                                 bodyAnchorPose(&br.landmarks)) orelse continue;
-                            const m = pixel_to_world.mul(bp).mul(base_model_matrix);
+                            const m = swayed(s, entry.graph_index, pixel_to_world.mul(bp).mul(base_model_matrix));
                             if (!drawn_body) {
                                 submitAnchoredModel(r, s, blit_view, mesh_view, input_texture, loaded, m, rect_aspect);
                                 drawn_body = true;
@@ -6868,7 +6868,7 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                     }
                     anchored_without_target = true;
                     if (trackedBodyMatrix(s, entry.graph_index, pixel_to_world, base_model_matrix)) |m| {
-                        model_matrix = m;
+                        model_matrix = swayed(s, entry.graph_index, m);
                         anchored_without_target = false;
                     }
                 }
@@ -7540,9 +7540,12 @@ const Sway = struct {
             sway.last_us = now_us;
             return sway.at;
         }
-        const dt = @min(@max(@as(f32, @floatFromInt(now_us - sway.last_us)) / 1_000_000.0, 0.0), 0.1);
+        // A host whose clock does not advance still renders frames, and a
+        // piece that never catches up reads as one that rides nothing, so a
+        // stalled or wild clock steps the spring by a frame instead.
+        const measured = @as(f32, @floatFromInt(now_us - sway.last_us)) / 1_000_000.0;
+        const dt: f32 = if (measured > 0 and measured <= 0.1) measured else 1.0 / 60.0;
         sway.last_us = now_us;
-        if (dt <= 0) return sway.at;
         for (0..3) |axis| {
             const away = target[axis] - sway.at[axis];
             const pull = away * sway.cfg.stiffness - sway.velocity[axis] * sway.cfg.damping * sway.cfg.stiffness;

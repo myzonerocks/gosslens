@@ -13,8 +13,16 @@
     {"id": "eyes", "type": "tint.pass", "inputs": {"frame": "skin"}, "params": {}, "tint": {"color": [0.88, 0.66, 0.24], "opacity": 0.75, "mask": "iris"}},
     {"id": "parts", "type": "model.gltf", "inputs": {"frame": "eyes"}, "params": {}, "anchor": "face"},
     {"id": "strands", "type": "occluder.pass", "inputs": {"frame": "parts"}, "params": {}, "occluder": {"expand": 0.0, "softness": 0.03, "mask": "hair_matte"}},
+    {"id": "wing00", "type": "model.gltf", "inputs": {"frame": "strands"}, "params": {}, "anchor": "body", "body_joint": 11, "sway": {"stiffness": 4.5, "damping": 0.3, "reach": 0.5}},
+    {"id": "wing01", "type": "model.gltf", "inputs": {"frame": "wing00"}, "params": {}, "anchor": "body", "body_joint": 12, "sway": {"stiffness": 4.5, "damping": 0.3, "reach": 0.5}},
+    {"id": "tail10", "type": "model.gltf", "inputs": {"frame": "wing01"}, "params": {}, "anchor": "body", "body_joint": 23, "sway": {"stiffness": 3.5, "damping": 0.35, "reach": 0.6}},
+    {"id": "claw20", "type": "model.gltf", "inputs": {"frame": "tail10"}, "params": {}, "anchor": "hand", "hand_joint": 4},
+    {"id": "claw21", "type": "model.gltf", "inputs": {"frame": "claw20"}, "params": {}, "anchor": "hand", "hand_joint": 8},
+    {"id": "claw22", "type": "model.gltf", "inputs": {"frame": "claw21"}, "params": {}, "anchor": "hand", "hand_joint": 12},
+    {"id": "claw23", "type": "model.gltf", "inputs": {"frame": "claw22"}, "params": {}, "anchor": "hand", "hand_joint": 16},
+    {"id": "claw24", "type": "model.gltf", "inputs": {"frame": "claw23"}, "params": {}, "anchor": "hand", "hand_joint": 20},
     {"id": "voice", "type": "voice.transform", "inputs": {"frame": "camera"}, "params": {}, "voice": {"pitch": 0.8, "formant": 0.88, "robot": 0}},
-    {"id": "look", "type": "grade.pass", "inputs": {"frame": "strands"}, "params": {}, "grade": {"exposure": 0, "contrast": 1.15, "saturation": 1.08, "temperature": 0, "hue": 0}}
+    {"id": "look", "type": "grade.pass", "inputs": {"frame": "claw24"}, "params": {}, "grade": {"exposure": 0, "contrast": 1.15, "saturation": 1.08, "temperature": 0, "hue": 0}}
   ],
   "triggers": []
 }

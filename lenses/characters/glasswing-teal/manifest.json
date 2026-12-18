@@ -14,8 +14,10 @@
     {"id": "eyes", "type": "tint.pass", "inputs": {"frame": "hair"}, "params": {}, "tint": {"color": [0.3, 0.64, 0.66], "opacity": 0.75, "mask": "iris"}},
     {"id": "parts", "type": "model.gltf", "inputs": {"frame": "eyes"}, "params": {}, "anchor": "face"},
     {"id": "strands", "type": "occluder.pass", "inputs": {"frame": "parts"}, "params": {}, "occluder": {"expand": 0.0, "softness": 0.03, "mask": "hair_matte"}},
+    {"id": "wing00", "type": "model.gltf", "inputs": {"frame": "strands"}, "params": {}, "anchor": "body", "body_joint": 11, "sway": {"stiffness": 7, "damping": 0.22, "reach": 0.4}},
+    {"id": "wing01", "type": "model.gltf", "inputs": {"frame": "wing00"}, "params": {}, "anchor": "body", "body_joint": 12, "sway": {"stiffness": 7, "damping": 0.22, "reach": 0.4}},
     {"id": "voice", "type": "voice.transform", "inputs": {"frame": "camera"}, "params": {}, "voice": {"pitch": 1.3, "formant": 1.24, "robot": 0.1}},
-    {"id": "look", "type": "grade.pass", "inputs": {"frame": "strands"}, "params": {}, "grade": {"exposure": 0.12, "contrast": 0.96, "saturation": 0.94, "temperature": 0, "hue": 0}}
+    {"id": "look", "type": "grade.pass", "inputs": {"frame": "wing01"}, "params": {}, "grade": {"exposure": 0.12, "contrast": 0.96, "saturation": 0.94, "temperature": 0, "hue": 0}}
   ],
   "triggers": []
 }

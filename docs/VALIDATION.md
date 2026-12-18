@@ -485,6 +485,32 @@ brightness swinging as it goes, and reads how much of the frame the subject
 keeps at each step. A share that wanders as the light changes fails, because
 the composite is following the exposure rather than the matte.
 
+## Wings, a tail and claws
+
+A character is more than a face. Wings ride the shoulders, a tail the hip and
+claws the fingertips, each on the joint it names, and the ones that hang carry
+a spring so they trail a movement instead of snapping to it.
+
+The suite draws a winged character over a tracked figure, steps the figure
+sideways, and reads where the drawn geometry is at rest, two frames after the
+step, and once it has settled. Geometry that has already arrived two frames in
+is riding rather than hanging, and geometry that never arrives is not following
+the figure at all.
+
+## The generated reference assets
+
+Some reference lenses carry assets that are generated rather than captured: a
+morph quad, animation clips, a skinned body, a shadow ground, a backdrop, an
+environment map, a gif sprite and a font with no licence to carry.
+
+```
+zig build reference-assets         # write every one of them
+zig build reference-assets-check   # fail if one no longer matches its builder
+```
+
+The check reads each committed asset and compares it with what its builder
+produces now, so an asset and the code that made it cannot drift apart.
+
 ## The wardrobe catalogue
 
 A worn piece is something a person tries on rather than becomes: eyewear,

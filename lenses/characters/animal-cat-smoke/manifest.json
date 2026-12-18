@@ -14,8 +14,14 @@
     {"id": "eyes", "type": "tint.pass", "inputs": {"frame": "hair"}, "params": {}, "tint": {"color": [0.76, 0.82, 0.34], "opacity": 0.75, "mask": "iris"}},
     {"id": "parts", "type": "model.gltf", "inputs": {"frame": "eyes"}, "params": {}, "anchor": "face"},
     {"id": "strands", "type": "occluder.pass", "inputs": {"frame": "parts"}, "params": {}, "occluder": {"expand": 0.0, "softness": 0.03, "mask": "hair_matte"}},
+    {"id": "tail00", "type": "model.gltf", "inputs": {"frame": "strands"}, "params": {}, "anchor": "body", "body_joint": 23, "sway": {"stiffness": 3.5, "damping": 0.35, "reach": 0.6}},
+    {"id": "claw10", "type": "model.gltf", "inputs": {"frame": "tail00"}, "params": {}, "anchor": "hand", "hand_joint": 4},
+    {"id": "claw11", "type": "model.gltf", "inputs": {"frame": "claw10"}, "params": {}, "anchor": "hand", "hand_joint": 8},
+    {"id": "claw12", "type": "model.gltf", "inputs": {"frame": "claw11"}, "params": {}, "anchor": "hand", "hand_joint": 12},
+    {"id": "claw13", "type": "model.gltf", "inputs": {"frame": "claw12"}, "params": {}, "anchor": "hand", "hand_joint": 16},
+    {"id": "claw14", "type": "model.gltf", "inputs": {"frame": "claw13"}, "params": {}, "anchor": "hand", "hand_joint": 20},
     {"id": "voice", "type": "voice.transform", "inputs": {"frame": "camera"}, "params": {}, "voice": {"pitch": 1.25, "formant": 1.18, "robot": 0}},
-    {"id": "look", "type": "grade.pass", "inputs": {"frame": "strands"}, "params": {}, "grade": {"exposure": 0, "contrast": 1, "saturation": 1.08, "temperature": 0, "hue": 0}}
+    {"id": "look", "type": "grade.pass", "inputs": {"frame": "claw14"}, "params": {}, "grade": {"exposure": 0, "contrast": 1, "saturation": 1.08, "temperature": 0, "hue": 0}}
   ],
   "triggers": []
 }

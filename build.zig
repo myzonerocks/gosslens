@@ -277,6 +277,26 @@ pub fn build(b: *std.Build) void {
         characters_check.addArg("--check");
         b.step("character-check", "Check every character package against the catalogue table").dependOn(&characters_check.step);
 
+        // Every generated reference asset, from one table rather than a file
+        // per asset: the morph quad, the clips, the skinned body, the shadow
+        // ground, the backdrop, the environment map, the gif and the font.
+        const reference_assets = b.addExecutable(.{
+            .name = "gosslens-reference-assets",
+            .root_module = b.createModule(.{
+                .root_source_file = b.path("tools/reference_assets.zig"),
+                .target = target,
+                .optimize = optimize,
+                .imports = &.{.{ .name = "ttf", .module = b.createModule(.{ .root_source_file = b.path("core/text/ttf.zig"), .target = target, .optimize = optimize }) }},
+            }),
+        });
+        const reference_assets_run = b.addRunArtifact(reference_assets);
+        reference_assets_run.setCwd(b.path("."));
+        b.step("reference-assets", "Write every generated reference-lens asset").dependOn(&reference_assets_run.step);
+        const reference_assets_check = b.addRunArtifact(reference_assets);
+        reference_assets_check.setCwd(b.path("."));
+        reference_assets_check.addArg("--check");
+        b.step("reference-assets-check", "Check every generated reference-lens asset against its builder").dependOn(&reference_assets_check.step);
+
         const artwork_step = b.step("package-artwork", "Generate the reference packages' artwork from their seeds");
         for ([_][]const u8{ "paper-memories", "holiday-cinema" }) |package| {
             const run = b.addRunArtifact(artwork);
