@@ -408,6 +408,19 @@ The proof fails when the drawn mesh never rises over that fill, when its mean
 sits at or above it, or when the turned pose darkens: each is a mesh drawn flat,
 or one showing an inside-out surface where its front should be.
 
+## A piece behind a turned head
+
+A face carries more than the surface its landmarks cover: a skull sits behind
+it, and a piece on the side turned away belongs behind both. The tracked face
+and a head volume fitted to the canonical face go into the depth the anchored
+meshes draw against, so what is behind the head is hidden by it rather than
+painted over it.
+
+The suite wears drops on both lobes, straight on and turned towards a profile,
+and counts the separate pieces the frame carries. Two straight on and one once
+the head turns is the pass; two after the turn is a piece drawing through the
+head, and none is a piece lost with it.
+
 ## The wardrobe catalogue
 
 A worn piece is something a person tries on rather than becomes: eyewear,

@@ -82,7 +82,11 @@ fn build(gpa: std.mem.Allocator, piece: Piece) ![]u8 {
         .earring => {
             for ([_]usize{ 234, 454 }) |ear| {
                 const at = landmark(ear);
-                const hang: [3]f32 = .{ at[0], at[1] - 1.1, at[2] + 0.2 };
+                // A lobe hangs outside the jaw and in front of it, not inside
+                // the head: the piece steps away from the face's centre line
+                // and forward of the surface it hangs from.
+                const outward: f32 = if (at[0] < 0) -1.0 else 1.0;
+                const hang: [3]f32 = .{ at[0] + outward * 0.7, at[1] - 1.2, at[2] + 0.2 };
                 try mesh.appendTorus(&out_positions, &out_indices, gpa, hang, .{ 0, 0, 1 }, 0.5 * piece.scale, 0.12 * piece.scale, 14, 6);
                 try mesh.appendBall(&out_positions, &out_indices, gpa, .{ hang[0], hang[1] - 1.1 * piece.scale, hang[2] }, 0.55 * piece.scale, 7, 10);
             }

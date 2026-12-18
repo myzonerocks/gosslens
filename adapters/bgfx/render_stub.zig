@@ -1011,6 +1011,15 @@ pub const Renderer = struct {
         _ = model_matrix;
     }
 
+    pub fn setHeadOccluder(r: *Renderer, head_to_world: math.Mat4) void {
+        _ = r;
+        _ = head_to_world;
+    }
+
+    pub fn clearHeadOccluder(r: *Renderer) void {
+        _ = r;
+    }
+
     pub fn submitLitModel(r: *Renderer, blit_view: u8, mesh_view: u8, input_texture: TextureHandle, mesh: ModelMesh, model_matrix: math.Mat4, base_color: [4]f32, light: [16]f32, material: [8]f32, aspect_ratio: f32, shadow: ?ShadowBinding, env: ?EnvBinding) void {
         _ = shadow;
         _ = env;

@@ -74,14 +74,20 @@ pub fn appendHorn(positions: *std.ArrayList(f32), indices: *std.ArrayList(u16), 
         if (previous) |lower| try joinRings(indices, gpa, lower, first, segments);
         previous = first;
     }
-    // A cap at the base, so the piece is closed where it meets the head.
-    const base_ring: u16 = 0;
-    _ = base_ring;
-    const start: u16 = @intCast(positions.items.len / 3);
+    // Caps at both ends, so the piece is a closed solid: a surface that is
+    // open where it meets the head shows its own inside when the head turns.
+    const first_ring: u16 = @intCast((positions.items.len / 3) - @as(usize, @intCast(rings * segments)));
+    const last_ring: u16 = @intCast(positions.items.len / 3 - segments);
+    const base_centre: u16 = @intCast(positions.items.len / 3);
     for (0..3) |axis| try positions.append(gpa, base[axis]);
+    var tip: [3]f32 = undefined;
+    for (0..3) |axis| tip[axis] = base[axis] + reach[axis] * length + bend[axis] * length;
+    const tip_centre: u16 = @intCast(positions.items.len / 3);
+    for (0..3) |axis| try positions.append(gpa, tip[axis]);
     for (0..segments) |segment| {
         const next: u16 = @intCast((segment + 1) % segments);
-        try indices.appendSlice(gpa, &[_]u16{ @intCast(segment), next, start });
+        try indices.appendSlice(gpa, &[_]u16{ first_ring + @as(u16, @intCast(segment)), base_centre, first_ring + next });
+        try indices.appendSlice(gpa, &[_]u16{ last_ring + @as(u16, @intCast(segment)), last_ring + next, tip_centre });
     }
 }
 

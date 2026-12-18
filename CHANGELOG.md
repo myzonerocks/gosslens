@@ -5,6 +5,10 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- A worn piece behind a turned head is hidden by the head: the tracked face and the skull behind it
+  are written into the depth that anchored meshes draw against, and chain targets carry the depth
+  buffer that ordering needs.
+
 - Worn geometry draws as a solid: a model mesh anchored to a face, a hand or a skeleton is lit by
   the lens light, its back faces culled and its depths ordered inside its own view, so a horn's far
   side stays behind its near one and a ring reads as metal rather than a flat patch of colour.

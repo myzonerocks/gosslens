@@ -6724,7 +6724,11 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                     if (s.face_count > 0) {
                         // The host's submitted faces drive one model per face:
                         // blit the frame once through the first, draw the rest
-                        // of the meshes over it.
+                        // of the meshes over it. The first face's own surface
+                        // goes into the view's depth, so a piece behind the
+                        // head is hidden by it.
+                        if (face_geometry.estimateHeadPose(&s.face_results[0].landmarks)) |head| r.setHeadOccluder(pixel_to_world.mul(head));
+                        defer r.clearHeadOccluder();
                         var drawn_face = false;
                         for (s.face_results[0..s.face_count], 0..) |*fr, fi| {
                             // A node bound to one face index skips the others; the
@@ -6747,6 +6751,13 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                         continue;
                     }
                     anchored_without_target = true;
+                    if (s.face_tracking) |worker| {
+                        var tracked: face.Result = undefined;
+                        if (tracking.readResult(worker, &tracked) and tracked.landmark_count > 0 and tracked.presence >= 0.5) {
+                            if (face_geometry.estimateHeadPose(&tracked.landmarks)) |head| r.setHeadOccluder(pixel_to_world.mul(head));
+                        }
+                    }
+                    defer r.clearHeadOccluder();
                     if (trackedFaceMatrix(s, pixel_to_world, base_model_matrix)) |m| {
                         model_matrix = swayed(s, entry.graph_index, m);
                         anchored_without_target = false;

@@ -11,6 +11,7 @@ const image = @import("image");
 const blobs = @import("shader_blobs");
 const makeup_mesh = @import("makeup_mesh");
 const face_mesh_topology = @import("face_mesh_topology");
+const face_geometry = @import("face_geometry");
 const lash_mesh = @import("lash_mesh");
 
 /// How many lash strands the fragment stage combs across one eye's strip,
@@ -339,7 +340,9 @@ pub const Renderer = struct {
     /// The strand matte a composite refines its subject edge with.
     tex_strands: c.bgfx_uniform_handle_t,
     /// Whether this node's mesh view has had its depth cleared yet.
-    mesh_depth_cleared: bool = false,
+    mesh_depth_view: ?c.bgfx_view_id_t = null,
+    mesh_depth_frame: u64 = 0,
+    head_occluder: ?math.Mat4 = null,
     tex_generated: c.bgfx_uniform_handle_t,
     tex_mean: c.bgfx_uniform_handle_t,
     tex_lookup_gray: c.bgfx_uniform_handle_t,
@@ -2373,10 +2376,36 @@ fn glesNamed() bool {
     }
 
     pub fn createOffscreenTarget(width: u16, height: u16) !OffscreenTarget {
+        if (targetWithDepth(width, height, c.BGFX_TEXTURE_FORMAT_RGBA8, 0)) |held| return held;
         const framebuffer = c.bgfx_create_frame_buffer(width, height, c.BGFX_TEXTURE_FORMAT_RGBA8, c.BGFX_SAMPLER_U_CLAMP | c.BGFX_SAMPLER_V_CLAMP);
         if (framebuffer.idx == invalid_handle) return error.FrameBufferCreate;
         const texture = c.bgfx_get_texture(framebuffer, 0);
         return .{ .framebuffer = framebuffer, .texture = texture };
+    }
+
+    /// A chain target with a depth attachment, so a solid drawn into it is
+    /// ordered by depth rather than by submission. Colour stays attachment
+    /// zero, which is what every later pass samples. Null where the backend
+    /// will not carry the depth format, and the caller draws without it.
+    fn targetWithDepth(width: u16, height: u16, format: c.bgfx_texture_format_t, extra: u64) ?OffscreenTarget {
+        const caps = c.bgfx_get_caps();
+        const depth_format: c.bgfx_texture_format_t = c.BGFX_TEXTURE_FORMAT_D24S8;
+        if ((caps.*.formats[@intCast(depth_format)] & @as(u32, c.BGFX_CAPS_FORMAT_TEXTURE_FRAMEBUFFER)) == 0) return null;
+        const colour = c.bgfx_create_texture_2d(width, height, false, 1, format, c.BGFX_TEXTURE_RT | extra | c.BGFX_SAMPLER_U_CLAMP | c.BGFX_SAMPLER_V_CLAMP, null, 0);
+        if (colour.idx == invalid_handle) return null;
+        const depth = c.bgfx_create_texture_2d(width, height, false, 1, depth_format, c.BGFX_TEXTURE_RT_WRITE_ONLY | extra, null, 0);
+        if (depth.idx == invalid_handle) {
+            c.bgfx_destroy_texture(colour);
+            return null;
+        }
+        var attachments = [2]c.bgfx_texture_handle_t{ colour, depth };
+        const framebuffer = c.bgfx_create_frame_buffer_from_handles(2, &attachments, true);
+        if (framebuffer.idx == invalid_handle) {
+            c.bgfx_destroy_texture(colour);
+            c.bgfx_destroy_texture(depth);
+            return null;
+        }
+        return .{ .framebuffer = framebuffer, .texture = colour };
     }
 
     /// A half-float (RGBA16F) offscreen target for HDR compositing, so a pass
@@ -2389,6 +2418,7 @@ fn glesNamed() bool {
         const formats = caps.*.formats;
         const fmt_flags: u32 = formats[fmt_idx];
         if ((fmt_flags & @as(u32, c.BGFX_CAPS_FORMAT_TEXTURE_FRAMEBUFFER)) == 0) return createOffscreenTarget(width, height);
+        if (targetWithDepth(width, height, c.BGFX_TEXTURE_FORMAT_RGBA16F, 0)) |held| return held;
         const framebuffer = c.bgfx_create_frame_buffer(width, height, c.BGFX_TEXTURE_FORMAT_RGBA16F, c.BGFX_SAMPLER_U_CLAMP | c.BGFX_SAMPLER_V_CLAMP);
         if (framebuffer.idx == invalid_handle) return createOffscreenTarget(width, height);
         const texture = c.bgfx_get_texture(framebuffer, 0);
@@ -2407,6 +2437,7 @@ fn glesNamed() bool {
             else => return if (hdr) createOffscreenTargetHdr(width, height) else createOffscreenTarget(width, height),
         };
         const format: c.bgfx_texture_format_t = if (hdr) c.BGFX_TEXTURE_FORMAT_RGBA16F else c.BGFX_TEXTURE_FORMAT_RGBA8;
+        if (targetWithDepth(width, height, format, msaa_flag)) |held| return held;
         const framebuffer = c.bgfx_create_frame_buffer(width, height, format, msaa_flag | c.BGFX_SAMPLER_U_CLAMP | c.BGFX_SAMPLER_V_CLAMP);
         if (framebuffer.idx == invalid_handle) return if (hdr) createOffscreenTargetHdr(width, height) else createOffscreenTarget(width, height);
         const texture = c.bgfx_get_texture(framebuffer, 0);
@@ -4096,8 +4127,122 @@ fn glesNamed() bool {
         r.submitShaderPass(blit_view, r.passthroughProgram(), input_texture, r.default_mask_texture);
         // Each node's meshes share one view and one depth buffer; the next node
         // gets its own view, so a chain still composites in its own order.
-        r.mesh_depth_cleared = false;
         r.drawModelMesh(mesh_view, mesh, model_matrix, base_color, aspect_ratio);
+    }
+
+    /// The skull the canonical face sits on: the landmarks cover the face's
+    /// front only, so a piece turned behind the head needs the volume behind
+    /// that surface to hide against. An ellipsoid fitted to the canonical
+    /// extents, stopping behind the nose so nothing worn in front is lost.
+    const head_proxy_rings = 12;
+    const head_proxy_segments = 16;
+    const HeadProxy = struct {
+        positions: [head_proxy_rings * head_proxy_segments * 5]f32,
+        indices: [(head_proxy_rings - 1) * head_proxy_segments * 6]u16,
+    };
+    const head_proxy = buildHeadProxy();
+
+    fn buildHeadProxy() HeadProxy {
+        @setEvalBranchQuota(100_000);
+        const centre = [3]f32{ 0.0, -0.5, -1.5 };
+        const radii = [3]f32{ 7.8, 9.5, 8.0 };
+        var built: HeadProxy = undefined;
+        for (0..head_proxy_rings) |ring| {
+            const lift = std.math.pi * @as(f32, @floatFromInt(ring)) / @as(f32, @floatFromInt(head_proxy_rings - 1));
+            for (0..head_proxy_segments) |segment| {
+                const turn = std.math.tau * @as(f32, @floatFromInt(segment)) / @as(f32, @floatFromInt(head_proxy_segments));
+                const at = (ring * head_proxy_segments + segment) * 5;
+                built.positions[at] = centre[0] + radii[0] * @sin(lift) * @cos(turn);
+                built.positions[at + 1] = centre[1] + radii[1] * @cos(lift);
+                built.positions[at + 2] = centre[2] + radii[2] * @sin(lift) * @sin(turn);
+                built.positions[at + 3] = 0;
+                built.positions[at + 4] = 0;
+            }
+        }
+        var written: usize = 0;
+        for (0..head_proxy_rings - 1) |ring| {
+            for (0..head_proxy_segments) |segment| {
+                const next = (segment + 1) % head_proxy_segments;
+                const a: u16 = @intCast(ring * head_proxy_segments + segment);
+                const b: u16 = @intCast(ring * head_proxy_segments + next);
+                const cc: u16 = @intCast((ring + 1) * head_proxy_segments + segment);
+                const d: u16 = @intCast((ring + 1) * head_proxy_segments + next);
+                built.indices[written..][0..6].* = .{ a, b, d, a, d, cc };
+                written += 6;
+            }
+        }
+        return built;
+    }
+
+    /// Writes the skull volume into the depth already holding the face, under
+    /// the same head transform.
+    fn submitHeadProxy(r: *Renderer, mesh_view: c.bgfx_view_id_t, head: math.Mat4) void {
+        const vertex_count: u32 = head_proxy_rings * head_proxy_segments;
+        const index_count: u32 = (head_proxy_rings - 1) * head_proxy_segments * 6;
+        if (c.bgfx_get_avail_transient_vertex_buffer(vertex_count, &r.layout) < vertex_count) return;
+        if (c.bgfx_get_avail_transient_index_buffer(index_count, false) < index_count) return;
+        var tvb: c.bgfx_transient_vertex_buffer_t = undefined;
+        var tib: c.bgfx_transient_index_buffer_t = undefined;
+        c.bgfx_alloc_transient_vertex_buffer(&tvb, vertex_count, &r.layout);
+        c.bgfx_alloc_transient_index_buffer(&tib, index_count, false);
+        const vertices: [*]f32 = @ptrCast(@alignCast(tvb.data));
+        @memcpy(vertices[0..head_proxy.positions.len], &head_proxy.positions);
+        const indices: [*]u16 = @ptrCast(@alignCast(tib.data));
+        @memcpy(indices[0..head_proxy.indices.len], &head_proxy.indices);
+        c.bgfx_set_transient_vertex_buffer(0, &tvb, 0, vertex_count);
+        c.bgfx_set_transient_index_buffer(&tib, 0, index_count);
+        _ = c.bgfx_set_transform(&head.cols, 1);
+        c.bgfx_set_uniform(r.model_color_uniform, &[4]f32{ 0, 0, 0, 1 }, 1);
+        c.bgfx_set_state(c.BGFX_STATE_WRITE_Z | c.BGFX_STATE_DEPTH_TEST_LESS, 0);
+        c.bgfx_submit(mesh_view, r.model_program, 0, c.BGFX_DISCARD_ALL);
+    }
+
+    /// A node's mesh view clears depth before its first draw and keeps the
+    /// frame the blit already painted. The tracked head goes in with that
+    /// clear, so geometry behind a face is hidden by it.
+    fn clearMeshDepth(r: *Renderer, mesh_view: c.bgfx_view_id_t) void {
+        if (r.mesh_depth_frame == r.frame_counter and r.mesh_depth_view == mesh_view) return;
+        c.bgfx_set_view_clear(mesh_view, c.BGFX_CLEAR_DEPTH, 0, 1.0, 0);
+        // The occluder has to reach the depth buffer before the meshes test
+        // against it, so the view keeps the order it was submitted in.
+        c.bgfx_set_view_mode(mesh_view, c.BGFX_VIEW_MODE_SEQUENTIAL);
+        r.mesh_depth_view = mesh_view;
+        r.mesh_depth_frame = r.frame_counter;
+        const head = r.head_occluder orelse return;
+        const count = face_mesh_topology.vertex_count;
+        if (c.bgfx_get_avail_transient_vertex_buffer(count, &r.layout) < count) return;
+        var tvb: c.bgfx_transient_vertex_buffer_t = undefined;
+        c.bgfx_alloc_transient_vertex_buffer(&tvb, count, &r.layout);
+        const vertices: [*]f32 = @ptrCast(@alignCast(tvb.data));
+        // The canonical face in the space the anchor placed the mesh in: the
+        // head pose carries both, so the two agree in depth by construction
+        // rather than by a tracker's own z scale.
+        for (face_mesh_topology.vertex_landmarks, 0..) |landmark, at| {
+            const from = @as(usize, landmark) * 3;
+            vertices[at * 5] = face_geometry.canonical_positions[from];
+            vertices[at * 5 + 1] = face_geometry.canonical_positions[from + 1];
+            vertices[at * 5 + 2] = face_geometry.canonical_positions[from + 2];
+            vertices[at * 5 + 3] = 0;
+            vertices[at * 5 + 4] = 0;
+        }
+        c.bgfx_set_transient_vertex_buffer(0, &tvb, 0, count);
+        c.bgfx_set_index_buffer(r.face_mesh_index_buffer, 0, @intCast(face_mesh_topology.triangle_indices.len));
+        _ = c.bgfx_set_transform(&head.cols, 1);
+        c.bgfx_set_uniform(r.model_color_uniform, &[4]f32{ 0, 0, 0, 1 }, 1);
+        c.bgfx_set_state(c.BGFX_STATE_WRITE_Z | c.BGFX_STATE_DEPTH_TEST_LESS, 0);
+        c.bgfx_submit(mesh_view, r.model_program, 0, c.BGFX_DISCARD_ALL);
+        r.submitHeadProxy(mesh_view, head);
+    }
+
+    /// The tracked head an anchored draw hides behind, as the transform that
+    /// carries the canonical face into the world the meshes draw in. Set
+    /// before a node's draws, cleared after them.
+    pub fn setHeadOccluder(r: *Renderer, head_to_world: math.Mat4) void {
+        r.head_occluder = head_to_world;
+    }
+
+    pub fn clearHeadOccluder(r: *Renderer) void {
+        r.head_occluder = null;
     }
 
     /// The mesh half of submitModel, without the frame blit. The multi-face
@@ -4112,10 +4257,7 @@ fn glesNamed() bool {
         // two meshes in one view belong in the order their depths put them.
         // The view clears depth before its first draw and keeps the frame the
         // blit already painted.
-        if (!r.mesh_depth_cleared) {
-            c.bgfx_set_view_clear(mesh_view, c.BGFX_CLEAR_DEPTH, 0, 1.0, 0);
-            r.mesh_depth_cleared = true;
-        }
+        r.clearMeshDepth(mesh_view);
         _ = c.bgfx_set_transform(&model_matrix.cols, 1);
         setModelVertexBuffer(mesh);
         c.bgfx_set_index_buffer(mesh.index_buffer, 0, mesh.index_count);
@@ -4222,7 +4364,6 @@ fn glesNamed() bool {
     /// `shadow` binds the light's shadow map when the lens casts one.
     pub fn submitLitModel(r: *Renderer, blit_view: c.bgfx_view_id_t, mesh_view: c.bgfx_view_id_t, input_texture: c.bgfx_texture_handle_t, mesh: ModelMesh, model_matrix: math.Mat4, base_color: [4]f32, light: [16]f32, material: [8]f32, aspect_ratio: f32, shadow: ?ShadowBinding, env: ?EnvBinding) void {
         r.submitShaderPass(blit_view, r.passthroughProgram(), input_texture, r.default_mask_texture);
-        r.mesh_depth_cleared = false;
         r.drawLitModelMesh(mesh_view, mesh, model_matrix, base_color, light, material, aspect_ratio, shadow, env);
     }
 
@@ -4233,6 +4374,7 @@ fn glesNamed() bool {
         const view = math.Mat4.lookAt(eye, .{ 0.0, 0.0, 0.0 }, .{ 0.0, 1.0, 0.0 });
         const proj = r.tiledProjection(math.Mat4.perspective(math.scalar.radians(45.0), aspect_ratio, 0.1, 10.0, .zero_to_one));
         c.bgfx_set_view_transform(mesh_view, &view.cols, &proj.cols);
+        r.clearMeshDepth(mesh_view);
         _ = c.bgfx_set_transform(&model_matrix.cols, 1);
         setModelVertexBuffer(mesh);
         c.bgfx_set_index_buffer(mesh.index_buffer, 0, mesh.index_count);
@@ -4243,10 +4385,6 @@ fn glesNamed() bool {
         c.bgfx_set_uniform(r.material_uniform, &material_params, 2);
         r.bindShadow(shadow);
         r.bindEnv(env);
-        if (!r.mesh_depth_cleared) {
-            c.bgfx_set_view_clear(mesh_view, c.BGFX_CLEAR_DEPTH, 0, 1.0, 0);
-            r.mesh_depth_cleared = true;
-        }
         c.bgfx_set_state(c.BGFX_STATE_WRITE_RGB | c.BGFX_STATE_WRITE_A | c.BGFX_STATE_WRITE_Z | c.BGFX_STATE_DEPTH_TEST_LESS | c.BGFX_STATE_CULL_CW, 0);
         c.bgfx_submit(mesh_view, r.model_lit_program, 0, c.BGFX_DISCARD_ALL);
     }

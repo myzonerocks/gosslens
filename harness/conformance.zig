@@ -835,6 +835,151 @@ fn faceRolled(centre_x: f32, centre_y: f32, size: f32, roll: f32, timestamp_us: 
     return held;
 }
 
+/// How many separate pieces of drawn content a capture carries, and how many
+/// pixels they cover between them. A piece is a run of drawn pixels joined to
+/// its neighbours, which is what tells one earring from two.
+fn drawnPieces(gpa: std.mem.Allocator, shot: []const u8, drawn_out: *usize) !usize {
+    const cells = @as(usize, width) * height;
+    const drawn = try gpa.alloc(bool, cells);
+    defer gpa.free(drawn);
+    var covered: usize = 0;
+    for (0..cells) |cell| {
+        const at = cell * 4;
+        drawn[cell] = @as(u32, shot[at]) + shot[at + 1] + shot[at + 2] > 80;
+        if (drawn[cell]) covered += 1;
+    }
+    drawn_out.* = covered;
+    var queue: std.ArrayList(usize) = .empty;
+    defer queue.deinit(gpa);
+    var found: usize = 0;
+    for (0..cells) |cell| {
+        if (!drawn[cell]) continue;
+        found += 1;
+        drawn[cell] = false;
+        try queue.append(gpa, cell);
+        while (queue.pop()) |at| {
+            const row = at / width;
+            const column = at % width;
+            if (column > 0 and drawn[at - 1]) {
+                drawn[at - 1] = false;
+                try queue.append(gpa, at - 1);
+            }
+            if (column + 1 < width and drawn[at + 1]) {
+                drawn[at + 1] = false;
+                try queue.append(gpa, at + 1);
+            }
+            if (row > 0 and drawn[at - width]) {
+                drawn[at - width] = false;
+                try queue.append(gpa, at - width);
+            }
+            if (row + 1 < height and drawn[at + width]) {
+                drawn[at + width] = false;
+                try queue.append(gpa, at + width);
+            }
+        }
+    }
+    return found;
+}
+
+/// A worn piece behind a turned head is hidden by the head. The face's own
+/// surface is written into the depth the anchored meshes draw against, so an
+/// earring on the side turned away goes behind the jaw rather than over it.
+fn proveWornPieceBehindHead(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const side: u32 = 256;
+    const frame = try gpa.alloc(u8, @as(usize, side) * side * 4);
+    defer gpa.free(frame);
+    for (0..@as(usize, side) * side) |pixel| @memcpy(frame[pixel * 4 ..][0..4], &[_]u8{ 20, 20, 24, 255 });
+    const built: sampler.Frame = .{ .pixels = .{ .rgba8 = frame }, .width = side, .height = side };
+    const planes = try rgbaToNv12(gpa, built);
+    defer planes.deinit(gpa);
+    const half_w = (planes.width + 1) / 2;
+    const shot = try gpa.alloc(u8, @as(usize, width) * height * 4);
+    defer gpa.free(shot);
+
+    const session = try abi.createSession(engine, .{ .frame_budget_us = 1_000_000, .reserved = 0 });
+    defer abi.destroySession(session);
+    defer settle(engine);
+    const bundle = ".lens-packages/earring-drop";
+    if (abi.goss_session_activate_lens_from_directory(session, bundle.ptr, bundle.len) != .ok) {
+        std.debug.print("conformance: FAIL '{s}' would not activate; run zig build wardrobe-package\n", .{bundle});
+        return false;
+    }
+
+    // Straight on, both lobes carry a drop. Turned, the lobe on the side that
+    // went behind the head has to go with it.
+    const centre_x = @as(f32, @floatFromInt(planes.width)) * 0.5;
+    const centre_y = @as(f32, @floatFromInt(planes.height)) * 0.5;
+    var pieces: [2]usize = .{ 0, 0 };
+    var drawn: [2]usize = .{ 0, 0 };
+    for ([_]f32{ 0.0, 1.1 }, 0..) |yaw, pose| {
+        const faces = [_]abi.FaceResult{faceTurned(centre_x, centre_y, 11.0, yaw, 1000 + @as(i64, @intCast(pose)) * 1000)};
+        var waited: usize = 0;
+        while (waited < 40) : (waited += 1) {
+            const desc: abi.FrameDesc = .{
+                .width = planes.width,
+                .height = planes.height,
+                .pixel_format = 0,
+                .color_standard = 0,
+                .color_range = 1,
+                .flags = 0,
+                .timestamp_us = @intCast(1000 + pose * 1000 + waited),
+            };
+            if (abi.goss_session_submit_faces(session, &faces, 1) != .ok) return error.SubmitFacesFailed;
+            if (abi.goss_session_submit_frame_copy(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.SubmitFailed;
+            _ = abi.goss_engine_render_frame(engine, session);
+            c.glfwPollEvents();
+            var out_w: u32 = 0;
+            var out_h: u32 = 0;
+            if (abi.goss_engine_capture_frame(engine, session, shot.ptr, shot.len, &out_w, &out_h) != .ok) return error.CaptureFailed;
+            pieces[pose] = try drawnPieces(gpa, shot, &drawn[pose]);
+            if (waited + 1 == 40) {
+                var png_bytes: std.ArrayList(u8) = .empty;
+                defer png_bytes.deinit(gpa);
+                try png.encodeRgba(gpa, &png_bytes, shot[0 .. @as(usize, width) * height * 4], width, height);
+                const name = if (pose == 0) "zig-out/worn-facing.png" else "zig-out/worn-turned.png";
+                try std.Io.Dir.cwd().writeFile(harness_io, .{ .sub_path = name, .data = png_bytes.items });
+            }
+        }
+    }
+    if (pieces[0] != 2 or drawn[0] < 40) {
+        std.debug.print("conformance: FAIL both lobes have to carry a drop straight on: {d} piece(s) over {d} pixel(s)\n", .{ pieces[0], drawn[0] });
+        return false;
+    }
+    // Turning puts one lobe behind the head, which leaves the near one alone.
+    if (pieces[1] != 1) {
+        std.debug.print("conformance: FAIL the turned head carries {d} piece(s), not the near one alone\n", .{pieces[1]});
+        return false;
+    }
+    if (drawn[1] < 20) {
+        std.debug.print("conformance: FAIL the near lobe lost its piece too: {d} pixel(s)\n", .{drawn[1]});
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF a worn piece behind a turned head is hidden by it: {d} drops over {d} pixel(s) straight on, {d} drop over {d} once the head turns away from the other\n", .{ pieces[0], drawn[0], pieces[1], drawn[1] });
+    return true;
+}
+
+/// The same face turned by `yaw` radians about its own up axis, which is what
+/// a person turning towards a profile gives a tracker.
+fn faceTurned(centre_x: f32, centre_y: f32, size: f32, yaw: f32, timestamp_us: i64) abi.FaceResult {
+    var held = std.mem.zeroes(abi.FaceResult);
+    held.frame_serial = 1;
+    held.timestamp_us = timestamp_us;
+    held.presence = 0.95;
+    held.landmark_count = abi.face_landmark_count;
+    const canonical_count: usize = face_geometry.canonical_positions.len / 3;
+    for (0..abi.face_landmark_count) |point| {
+        const at: usize = @min(point, canonical_count - 1);
+        const x = face_geometry.canonical_positions[at * 3];
+        const y = -face_geometry.canonical_positions[at * 3 + 1];
+        const z = face_geometry.canonical_positions[at * 3 + 2];
+        held.landmarks[point * 3] = centre_x + (x * @cos(yaw) + z * @sin(yaw)) * size;
+        held.landmarks[point * 3 + 1] = centre_y + y * size;
+        held.landmarks[point * 3 + 2] = (-x * @sin(yaw) + z * @cos(yaw)) * size;
+    }
+    return held;
+}
+
 /// A mesh is a solid: the far side of a horn belongs behind its near side. This
 /// draws a character's worn geometry and measures that the frame carries fewer
 /// distinct depths' worth of overdraw than a flat painter's order would give.
@@ -31109,6 +31254,7 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveHeadSteers(gpa, engine)) conformance_failures += 1;
             if (!try proveCreatureBehindSubject(gpa, engine)) conformance_failures += 1;
             if (!try proveAnchoredMeshLit(gpa, engine)) conformance_failures += 1;
+            if (!try proveWornPieceBehindHead(gpa, engine)) conformance_failures += 1;
             if (!try proveEnvironmentCatalogue(gpa, engine)) conformance_failures += 1;
             if (!try proveLongSession(gpa, engine)) conformance_failures += 1;
         } else if (std.mem.eql(u8, only, "ensemble")) {
@@ -31573,6 +31719,7 @@ pub fn main(init_args: std.process.Init) !u8 {
     if (!try proveHeadSteers(gpa, engine)) conformance_failures += 1;
     if (!try proveCreatureBehindSubject(gpa, engine)) conformance_failures += 1;
     if (!try proveAnchoredMeshLit(gpa, engine)) conformance_failures += 1;
+    if (!try proveWornPieceBehindHead(gpa, engine)) conformance_failures += 1;
     if (!try proveEnvironmentCatalogue(gpa, engine)) conformance_failures += 1;
     if (!try proveEnsembleCatalogue(gpa, engine)) conformance_failures += 1;
     if (!try proveWardrobeCatalogue(gpa, engine)) conformance_failures += 1;

@@ -2064,6 +2064,7 @@ pub fn build(b: *std.Build) void {
                 .{ .name = "math", .module = math_module },
                 .{ .name = "makeup_mesh", .module = makeup_mesh_module },
                 .{ .name = "face_mesh_topology", .module = face_mesh_topology_module },
+                .{ .name = "face_geometry", .module = face_geometry_core_module },
                 .{ .name = "lash_mesh", .module = lash_mesh_module },
             },
         });
