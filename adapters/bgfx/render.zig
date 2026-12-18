@@ -343,6 +343,10 @@ pub const Renderer = struct {
     mesh_depth_view: ?c.bgfx_view_id_t = null,
     mesh_depth_frame: u64 = 0,
     head_occluder: ?math.Mat4 = null,
+    /// The tracked body's own bones, as the transforms that place one unit
+    /// limb on each, so geometry behind a torso or an arm is hidden by it.
+    body_occluder: [body_occluder_bound]math.Mat4 = undefined,
+    body_occluder_count: usize = 0,
     tex_generated: c.bgfx_uniform_handle_t,
     tex_mean: c.bgfx_uniform_handle_t,
     tex_lookup_gray: c.bgfx_uniform_handle_t,
@@ -4208,6 +4212,7 @@ fn glesNamed() bool {
         c.bgfx_set_view_mode(mesh_view, c.BGFX_VIEW_MODE_SEQUENTIAL);
         r.mesh_depth_view = mesh_view;
         r.mesh_depth_frame = r.frame_counter;
+        r.submitBodyOccluder(mesh_view);
         const head = r.head_occluder orelse return;
         const count = face_mesh_topology.vertex_count;
         if (c.bgfx_get_avail_transient_vertex_buffer(count, &r.layout) < count) return;
@@ -4232,6 +4237,91 @@ fn glesNamed() bool {
         c.bgfx_set_state(c.BGFX_STATE_WRITE_Z | c.BGFX_STATE_DEPTH_TEST_LESS, 0);
         c.bgfx_submit(mesh_view, r.model_program, 0, c.BGFX_DISCARD_ALL);
         r.submitHeadProxy(mesh_view, head);
+    }
+
+    /// How many bones a body occluder carries, which is the skeleton's own
+    /// bone count with room for the torso block.
+    pub const body_occluder_bound = 16;
+
+    /// One limb: a six-sided tube along y from the joint to the one it
+    /// reaches, built once because every bone is the same tube under its own
+    /// transform.
+    const limb_rings = 2;
+    const limb_segments = 6;
+    const limb = buildLimb();
+
+    const Limb = struct {
+        positions: [limb_rings * limb_segments * 5]f32,
+        indices: [(limb_rings - 1) * limb_segments * 6]u16,
+    };
+
+    fn buildLimb() Limb {
+        @setEvalBranchQuota(10_000);
+        var built: Limb = undefined;
+        for (0..limb_rings) |ring| {
+            const along: f32 = if (ring == 0) -1.0 else 1.0;
+            for (0..limb_segments) |segment| {
+                const turn = std.math.tau * @as(f32, @floatFromInt(segment)) / @as(f32, @floatFromInt(limb_segments));
+                const at = (ring * limb_segments + segment) * 5;
+                built.positions[at] = @cos(turn);
+                built.positions[at + 1] = along;
+                built.positions[at + 2] = @sin(turn);
+                built.positions[at + 3] = 0;
+                built.positions[at + 4] = 0;
+            }
+        }
+        var written: usize = 0;
+        for (0..limb_rings - 1) |ring| {
+            for (0..limb_segments) |segment| {
+                const next = (segment + 1) % limb_segments;
+                const a: u16 = @intCast(ring * limb_segments + segment);
+                const b: u16 = @intCast(ring * limb_segments + next);
+                const cc: u16 = @intCast((ring + 1) * limb_segments + segment);
+                const d: u16 = @intCast((ring + 1) * limb_segments + next);
+                built.indices[written..][0..6].* = .{ a, b, d, a, d, cc };
+                written += 6;
+            }
+        }
+        return built;
+    }
+
+    /// Writes the tracked body's own limbs into the depth the meshes test
+    /// against, so a wing behind a torso goes behind it.
+    fn submitBodyOccluder(r: *Renderer, mesh_view: c.bgfx_view_id_t) void {
+        if (r.body_occluder_count == 0) return;
+        const vertex_count: u32 = limb_rings * limb_segments;
+        const index_count: u32 = (limb_rings - 1) * limb_segments * 6;
+        for (r.body_occluder[0..r.body_occluder_count]) |bone| {
+            if (c.bgfx_get_avail_transient_vertex_buffer(vertex_count, &r.layout) < vertex_count) return;
+            if (c.bgfx_get_avail_transient_index_buffer(index_count, false) < index_count) return;
+            var tvb: c.bgfx_transient_vertex_buffer_t = undefined;
+            var tib: c.bgfx_transient_index_buffer_t = undefined;
+            c.bgfx_alloc_transient_vertex_buffer(&tvb, vertex_count, &r.layout);
+            c.bgfx_alloc_transient_index_buffer(&tib, index_count, false);
+            const vertices: [*]f32 = @ptrCast(@alignCast(tvb.data));
+            @memcpy(vertices[0..limb.positions.len], &limb.positions);
+            const indices: [*]u16 = @ptrCast(@alignCast(tib.data));
+            @memcpy(indices[0..limb.indices.len], &limb.indices);
+            c.bgfx_set_transient_vertex_buffer(0, &tvb, 0, vertex_count);
+            c.bgfx_set_transient_index_buffer(&tib, 0, index_count);
+            var held = bone;
+            _ = c.bgfx_set_transform(&held.cols, 1);
+            c.bgfx_set_uniform(r.model_color_uniform, &[4]f32{ 0, 0, 0, 1 }, 1);
+            c.bgfx_set_state(c.BGFX_STATE_WRITE_Z | c.BGFX_STATE_DEPTH_TEST_LESS, 0);
+            c.bgfx_submit(mesh_view, r.model_program, 0, c.BGFX_DISCARD_ALL);
+        }
+    }
+
+    /// The bones an anchored draw hides behind, each as the transform that
+    /// places one unit limb on it. Set before a node's draws, cleared after.
+    pub fn setBodyOccluder(r: *Renderer, bones: []const math.Mat4) void {
+        const kept = @min(bones.len, body_occluder_bound);
+        @memcpy(r.body_occluder[0..kept], bones[0..kept]);
+        r.body_occluder_count = kept;
+    }
+
+    pub fn clearBodyOccluder(r: *Renderer) void {
+        r.body_occluder_count = 0;
     }
 
     /// The tracked head an anchored draw hides behind, as the transform that

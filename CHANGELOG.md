@@ -5,6 +5,9 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- The tracked body occludes what is behind it: a wing, a tail or a bag on the far side of a turned
+  figure now goes behind the body rather than drawing over it.
+
 - Characters carry fangs, facial hair and a hairstyle as geometry on the tracked head, with hair
   coloured as hair rather than as horn, and an ear that grows from the side of the head.
 

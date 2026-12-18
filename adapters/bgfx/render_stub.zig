@@ -1011,6 +1011,17 @@ pub const Renderer = struct {
         _ = model_matrix;
     }
 
+    pub const body_occluder_bound = 16;
+
+    pub fn setBodyOccluder(r: *Renderer, bones: []const math.Mat4) void {
+        _ = r;
+        _ = bones;
+    }
+
+    pub fn clearBodyOccluder(r: *Renderer) void {
+        _ = r;
+    }
+
     pub fn setHeadOccluder(r: *Renderer, head_to_world: math.Mat4) void {
         _ = r;
         _ = head_to_world;

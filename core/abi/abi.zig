@@ -6844,6 +6844,12 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                         var drawn_body = false;
                         const body_joint = s.model_body_joints.get(entry.graph_index);
                         const fitted = s.model_body_fits.contains(entry.graph_index);
+                        // The figure's own limbs go into the depth first, so a
+                        // wing or a tail behind the body is hidden by it.
+                        var bones: [render.Renderer.body_occluder_bound]math.Mat4 = undefined;
+                        const bone_count = bodyOccluderBones(&s.body_results[0].landmarks, pixel_to_world, &bones);
+                        r.setBodyOccluder(bones[0..bone_count]);
+                        defer r.clearBodyOccluder();
                         for (s.body_results[0..s.body_count]) |*br| {
                             const bp = (if (body_joint) |joint|
                                 bodyJointPose(&br.landmarks, joint)
@@ -26371,6 +26377,20 @@ fn bodyJointPose(landmarks: *const [pose.landmark_count * 3]f32, joint: u32) ?ma
 /// The tracked figure's own frame, measured rather than assumed: the across
 /// axis spans the shoulders, the up axis the torso. A garment drawn with it is
 /// as wide as the person wearing it and as long as their back.
+/// The tracked figure's own limbs as the transforms that place one unit limb
+/// on each bone, for the depth a body-anchored draw tests against. The torso
+/// rides its own block between the shoulders and the hips.
+fn bodyOccluderBones(landmarks: *const [pose.landmark_count * 3]f32, pixel_to_world: math.Mat4, out: []math.Mat4) usize {
+    var written: usize = 0;
+    for (bone_segments) |seg| {
+        if (written >= out.len) break;
+        const sp = segmentPose(landmarks, seg[0], seg[1]) orelse continue;
+        out[written] = pixel_to_world.mul(sp);
+        written += 1;
+    }
+    return written;
+}
+
 fn bodyFitPose(landmarks: *const [pose.landmark_count * 3]f32) ?math.Mat4 {
     const lsh = [2]f32{ landmarks[11 * 3], landmarks[11 * 3 + 1] };
     const rsh = [2]f32{ landmarks[12 * 3], landmarks[12 * 3 + 1] };

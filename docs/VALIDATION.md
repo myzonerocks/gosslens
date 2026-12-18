@@ -496,6 +496,17 @@ whole, once with the worn node taken out), and reads what changed and where. A
 fang and a beard have to land below the face's own middle; hair has to reach
 past it. Nothing drawn, or drawn in the wrong half, fails.
 
+## A part behind the body
+
+A body is a solid too. The tracked figure's own limbs go into the depth that
+anchored geometry draws against, so a wing on the shoulder that turns away is
+hidden by the body rather than drawn over it.
+
+The suite draws a winged character square on and then with the shoulders
+turned away from the camera, and counts what is left. Keeping nearly all of it
+through the turn is a part drawing through the body; losing all of it is a
+part that went with the wrong shoulder.
+
 ## Wings, a tail and claws
 
 A character is more than a face. Wings ride the shoulders, a tail the hip and

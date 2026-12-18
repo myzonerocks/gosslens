@@ -183,7 +183,9 @@ other dependency and stay behind their adapters; engine-owned ones live in
   a lens light that casts shadows draws every lit caster into one shadow map
   before the chain, and every lit model reads it. A model mesh draws as a
   solid wherever its anchor puts it: back faces culled, depths ordered inside
-  the node's view, and the lens light shading it.
+  the node's view, and the lens light shading it. The tracked head and the
+  tracked body's own limbs are written into that depth first, so worn geometry
+  behind a head or a torso is hidden by it.
 - Capture and recording produce a photo, an HD still with supersample and
   tiling, a GIF, or an H.264 or HEVC recording from the same composited frame
   the screen shows, through platform encoders behind `adapters/media/`.

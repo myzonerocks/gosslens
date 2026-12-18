@@ -890,6 +890,85 @@ fn drawnPieces(gpa: std.mem.Allocator, shot: []const u8, drawn_out: *usize) !usi
     return found;
 }
 
+/// A wing on the shoulder that turns away from the camera goes behind the
+/// body it is worn on. The figure's own limbs are written into the depth the
+/// anchored meshes test against, so a part behind a torso is hidden by it.
+fn proveWingBehindTheBody(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const side: u32 = 256;
+    const frame = try gpa.alloc(u8, @as(usize, side) * side * 4);
+    defer gpa.free(frame);
+    for (0..@as(usize, side) * side) |pixel| @memcpy(frame[pixel * 4 ..][0..4], &[_]u8{ 20, 20, 24, 255 });
+    const built: sampler.Frame = .{ .pixels = .{ .rgba8 = frame }, .width = side, .height = side };
+    const planes = try rgbaToNv12(gpa, built);
+    defer planes.deinit(gpa);
+    const half_w = (planes.width + 1) / 2;
+    const shot = try gpa.alloc(u8, @as(usize, width) * height * 4);
+    defer gpa.free(shot);
+
+    const session = try abi.createSession(engine, .{ .frame_budget_us = 1_000_000, .reserved = 0 });
+    defer abi.destroySession(session);
+    defer settle(engine);
+    const bundle = ".lens-packages/seraph-frost";
+    if (abi.goss_session_activate_lens_from_directory(session, bundle.ptr, bundle.len) != .ok) {
+        std.debug.print("conformance: FAIL the winged character would not activate; run zig build character-package\n", .{});
+        return false;
+    }
+
+    const centre_x = @as(f32, @floatFromInt(planes.width)) * 0.5;
+    const centre_y = @as(f32, @floatFromInt(planes.height)) * 0.45;
+    // Square on, then turned so one shoulder swings behind the other: the
+    // wing on the far shoulder goes behind the body with it.
+    var drawn: [2]usize = .{ 0, 0 };
+    for ([_]f32{ 1.0, 0.12 }, 0..) |spread, pose| {
+        var body = bodyAtScaled(centre_x, centre_y, 0.45);
+        for ([_]usize{ 11, 12 }) |shoulder| {
+            body.landmarks[shoulder * 3] = centre_x + (body.landmarks[shoulder * 3] - centre_x) * spread;
+        }
+        const bodies = [_]abi.PoseResult{body};
+        var waited: usize = 0;
+        while (waited < 40) : (waited += 1) {
+            const desc: abi.FrameDesc = .{
+                .width = planes.width,
+                .height = planes.height,
+                .pixel_format = 0,
+                .color_standard = 0,
+                .color_range = 1,
+                .flags = 0,
+                .timestamp_us = @intCast(1000 + pose * 200_000 + waited * 33_000),
+            };
+            if (abi.goss_session_submit_bodies(session, &bodies, 1) != .ok) return error.SubmitBodiesFailed;
+            if (abi.goss_session_submit_frame_copy(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.SubmitFailed;
+            _ = abi.goss_engine_render_frame(engine, session);
+            c.glfwPollEvents();
+        }
+        var out_w: u32 = 0;
+        var out_h: u32 = 0;
+        if (abi.goss_engine_capture_frame(engine, session, shot.ptr, shot.len, &out_w, &out_h) != .ok) return error.CaptureFailed;
+        var counted: usize = 0;
+        for (0..@as(usize, width) * height) |pixel| {
+            const at = pixel * 4;
+            if (@as(u32, shot[at]) + shot[at + 1] + shot[at + 2] > 80) counted += 1;
+        }
+        drawn[pose] = counted;
+    }
+
+    if (drawn[0] < 200) {
+        std.debug.print("conformance: FAIL the wings drew {d} pixel(s) square on\n", .{drawn[0]});
+        return false;
+    }
+    if (drawn[1] * 10 > drawn[0] * 8) {
+        std.debug.print("conformance: FAIL the wings kept {d} of {d} pixel(s) with the shoulders turned away, so nothing hid behind the body\n", .{ drawn[1], drawn[0] });
+        return false;
+    }
+    if (drawn[1] < 20) {
+        std.debug.print("conformance: FAIL the near wing went with the far one: {d} pixel(s)\n", .{drawn[1]});
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF a wing behind the body is hidden by it: {d} pixel(s) square on, {d} with the shoulders turned away\n", .{ drawn[0], drawn[1] });
+    return true;
+}
+
 /// Fangs, a beard and a head of hair are geometry on the tracked head, not
 /// paint on it. Each has to change the frame where it belongs: a fang under
 /// the lip, a beard under the jaw, hair around and below the hairline.
@@ -32018,8 +32097,8 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveUncertainMatteFailsClosed(gpa, engine)) conformance_failures += 1;
             if (!try proveCompositeHoldsThroughMotion(gpa, engine)) conformance_failures += 1;
             if (!try proveBodyPartsRideAndTrail(gpa, engine)) conformance_failures += 1;
-    if (!try proveFaceGeometryWhereItBelongs(gpa, engine)) conformance_failures += 1;
             if (!try proveFaceGeometryWhereItBelongs(gpa, engine)) conformance_failures += 1;
+            if (!try proveWingBehindTheBody(gpa, engine)) conformance_failures += 1;
             if (!try proveEnvironmentCatalogue(gpa, engine)) conformance_failures += 1;
             if (!try proveLongSession(gpa, engine)) conformance_failures += 1;
         } else if (std.mem.eql(u8, only, "ensemble")) {
@@ -32492,6 +32571,8 @@ pub fn main(init_args: std.process.Init) !u8 {
     if (!try proveUncertainMatteFailsClosed(gpa, engine)) conformance_failures += 1;
     if (!try proveCompositeHoldsThroughMotion(gpa, engine)) conformance_failures += 1;
     if (!try proveBodyPartsRideAndTrail(gpa, engine)) conformance_failures += 1;
+    if (!try proveFaceGeometryWhereItBelongs(gpa, engine)) conformance_failures += 1;
+    if (!try proveWingBehindTheBody(gpa, engine)) conformance_failures += 1;
     if (!try proveEnvironmentCatalogue(gpa, engine)) conformance_failures += 1;
     if (!try proveEnsembleCatalogue(gpa, engine)) conformance_failures += 1;
     if (!try proveWardrobeCatalogue(gpa, engine)) conformance_failures += 1;
