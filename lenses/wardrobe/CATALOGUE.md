@@ -115,3 +115,15 @@ single camera is not a size.
 | `replace-olive-coat` | what is already worn | replacement |
 | `replace-ink-dress` | what is already worn | replacement |
 | `replace-sand-dress` | what is already worn | replacement |
+| `build-slender` | the tracked figure | build |
+| `build-athletic` | the tracked figure | build |
+| `build-full` | the tracked figure | build |
+| `build-curvy` | the tracked figure | build |
+| `build-stocky` | the tracked figure | build |
+| `build-lean` | the tracked figure | build |
+| `build-tall` | the tracked figure | build |
+| `build-short` | the tracked figure | build |
+| `build-broad-shoulder` | the tracked figure | build |
+| `build-narrow-shoulder` | the tracked figure | build |
+| `build-long-limb` | the tracked figure | build |
+| `build-pear` | the tracked figure | build |

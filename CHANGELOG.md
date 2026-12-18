@@ -5,6 +5,9 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- The wardrobe carries body builds a host applies to whoever is in frame, each proven to reshape
+  the tracked figure in its own way.
+
 - The reshape bank sculpts the upper lid: a crease from smooth to a deep fold, a hooded outer lid,
   and an eye set deep or prominent.
 

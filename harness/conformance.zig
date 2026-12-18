@@ -890,6 +890,122 @@ fn drawnPieces(gpa: std.mem.Allocator, shot: []const u8, drawn_out: *usize) !usi
     return found;
 }
 
+/// Body builds: the shapes a host applies to whoever is in frame. Each has to
+/// change the tracked figure, and no two may change it the same way, or the
+/// catalogue is one build under twelve names.
+fn proveBuildCatalogue(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    var dir = std.Io.Dir.cwd().openDir(harness_io, "lenses/wardrobe", .{ .iterate = true }) catch return false;
+    defer dir.close(harness_io);
+    var ids: std.ArrayList([]const u8) = .empty;
+    defer {
+        for (ids.items) |id| gpa.free(id);
+        ids.deinit(gpa);
+    }
+    var walk = dir.iterate();
+    while (try walk.next(harness_io)) |entry| {
+        if (entry.kind != .directory) continue;
+        if (!std.mem.startsWith(u8, entry.name, "build-")) continue;
+        try ids.append(gpa, try gpa.dupe(u8, entry.name));
+    }
+    if (ids.items.len < 10) {
+        std.debug.print("conformance: FAIL the catalogue holds {d} build(s)\n", .{ids.items.len});
+        return false;
+    }
+    std.mem.sort([]const u8, ids.items, {}, struct {
+        fn lessThan(_: void, x: []const u8, y: []const u8) bool {
+            return std.mem.lessThan(u8, x, y);
+        }
+    }.lessThan);
+
+    // A gradient frame shows a warp the way a flat one cannot, and a submitted
+    // figure puts the body where the measurement expects it.
+    const frame_rgba = try gpa.alloc(u8, @as(usize, width) * height * 4);
+    defer gpa.free(frame_rgba);
+    for (0..height) |row| {
+        for (0..width) |column| {
+            const at = (row * @as(usize, width) + column) * 4;
+            frame_rgba[at] = @intCast(column * 255 / (@as(usize, width) - 1));
+            frame_rgba[at + 1] = @intCast(row * 255 / (@as(usize, height) - 1));
+            frame_rgba[at + 2] = 128;
+            frame_rgba[at + 3] = 255;
+        }
+    }
+    const frame: sampler.Frame = .{ .pixels = .{ .rgba8 = frame_rgba }, .width = width, .height = height };
+    const planes = try rgbaToNv12(gpa, frame);
+    defer planes.deinit(gpa);
+    const desc: abi.FrameDesc = .{ .width = width, .height = height, .pixel_format = 0, .color_standard = 0, .color_range = 1, .flags = 0, .timestamp_us = 1000 };
+
+    var body = std.mem.zeroes(abi.PoseResult);
+    body.presence = 1.0;
+    body.landmark_count = 33;
+    body.timestamp_us = 1000;
+    setPoseLm(&body, 11, 0.40, 0.30);
+    setPoseLm(&body, 12, 0.60, 0.30);
+    setPoseLm(&body, 23, 0.43, 0.55);
+    setPoseLm(&body, 24, 0.57, 0.55);
+    setPoseLm(&body, 25, 0.44, 0.74);
+    setPoseLm(&body, 26, 0.56, 0.74);
+    setPoseLm(&body, 27, 0.45, 0.92);
+    setPoseLm(&body, 28, 0.55, 0.92);
+    setPoseLm(&body, 0, 0.50, 0.15);
+
+    const shot_bytes = @as(usize, width) * height * 4;
+    const plain = try gpa.alloc(u8, shot_bytes);
+    defer gpa.free(plain);
+    const shot = try gpa.alloc(u8, shot_bytes);
+    defer gpa.free(shot);
+    const capture = struct {
+        fn go(e: *abi.Engine, d: *const abi.FrameDesc, pl: anytype, b: []const abi.PoseResult, package: ?[]const u8, out: []u8) !void {
+            const session = try abi.createSession(e, .{ .frame_budget_us = 0, .reserved = 0 });
+            defer abi.destroySession(session);
+            defer settle(e);
+            if (package) |path| {
+                if (abi.goss_session_activate_lens_from_directory(session, path.ptr, path.len) != .ok) return error.ActivationFailed;
+            }
+            var ow: u32 = 0;
+            var oh: u32 = 0;
+            try renderSubmittedBodies(e, session, d, pl, b, out, &ow, &oh);
+        }
+    }.go;
+
+    try capture(engine, &desc, planes, &.{body}, null, plain);
+    var hashes = try gpa.alloc([32]u8, ids.items.len);
+    defer gpa.free(hashes);
+    var thinnest: usize = std.math.maxInt(usize);
+    for (ids.items, 0..) |id, at| {
+        const package = try std.fmt.allocPrint(gpa, ".lens-packages/{s}", .{id});
+        defer gpa.free(package);
+        capture(engine, &desc, planes, &.{body}, package, shot) catch {
+            std.debug.print("conformance: FAIL the build '{s}' would not activate; run zig build wardrobe-package\n", .{id});
+            return false;
+        };
+        std.crypto.hash.sha2.Sha256.hash(shot[0..shot_bytes], &hashes[at], .{});
+        var moved: usize = 0;
+        for (0..shot_bytes / 4) |pixel| {
+            const spot = pixel * 4;
+            const apart = @abs(@as(i32, shot[spot]) - @as(i32, plain[spot])) +
+                @abs(@as(i32, shot[spot + 1]) - @as(i32, plain[spot + 1])) +
+                @abs(@as(i32, shot[spot + 2]) - @as(i32, plain[spot + 2]));
+            if (apart > 18) moved += 1;
+        }
+        if (moved < 300) {
+            std.debug.print("conformance: FAIL the build '{s}' moved {d} pixel(s) of the figure\n", .{ id, moved });
+            return false;
+        }
+        thinnest = @min(thinnest, moved);
+    }
+    for (hashes, 0..) |held, a| {
+        for (hashes[a + 1 ..], a + 1..) |other, b| {
+            if (!std.mem.eql(u8, &held, &other)) continue;
+            std.debug.print("conformance: FAIL the builds '{s}' and '{s}' draw the same figure\n", .{ ids.items[a], ids.items[b] });
+            return false;
+        }
+    }
+
+    std.debug.print("conformance: PROOF every body build reshapes the tracked figure, no two alike: {d} build(s), the smallest moving {d} pixel(s)\n", .{ ids.items.len, thinnest });
+    return true;
+}
+
 /// Skin tone coverage: the catalogue carries the ten tones of the published
 /// Monk scale across every face-shape profile, and the drawn faces have to
 /// darken in that order rather than offering one tone under ten names.
@@ -32560,6 +32676,7 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveHairCatalogue(gpa, engine)) conformance_failures += 1;
             if (!try proveEyelidSculpt(gpa, engine)) conformance_failures += 1;
             if (!try proveSkinToneCoverage(gpa, engine)) conformance_failures += 1;
+            if (!try proveBuildCatalogue(gpa, engine)) conformance_failures += 1;
             if (!try proveSubmittedHeadCollider(gpa, engine)) conformance_failures += 1;
             if (!try proveWornSwing(gpa, engine)) conformance_failures += 1;
             if (!try proveGarmentReplacement(gpa, engine)) conformance_failures += 1;
@@ -33031,6 +33148,7 @@ pub fn main(init_args: std.process.Init) !u8 {
     if (!try proveHairCatalogue(gpa, engine)) conformance_failures += 1;
     if (!try proveEyelidSculpt(gpa, engine)) conformance_failures += 1;
     if (!try proveSkinToneCoverage(gpa, engine)) conformance_failures += 1;
+    if (!try proveBuildCatalogue(gpa, engine)) conformance_failures += 1;
     if (!try proveSubmittedHeadCollider(gpa, engine)) conformance_failures += 1;
     if (!try proveWornSwing(gpa, engine)) conformance_failures += 1;
     if (!try proveGarmentReplacement(gpa, engine)) conformance_failures += 1;

@@ -358,6 +358,29 @@ const Recolour = struct {
     how: Garment = .recolour,
 };
 
+/// A body build a host applies to whoever is in frame: the reshape.body bank's
+/// own amounts, named so a person picks a shape rather than nine sliders.
+const Build = struct {
+    id: []const u8,
+    name: []const u8,
+    body: []const u8,
+};
+
+const builds = [_]Build{
+    .{ .id = "build-slender", .name = "Slender", .body = "\"torso_slim\": 0.35, \"waist_slim\": 0.3, \"arm_slim\": 0.3, \"leg_slim\": 0.25" },
+    .{ .id = "build-athletic", .name = "Athletic", .body = "\"shoulder_width\": 0.3, \"chest_size\": 0.25, \"waist_slim\": 0.25, \"arm_slim\": -0.1" },
+    .{ .id = "build-full", .name = "Full", .body = "\"chest_size\": 0.3, \"waist_slim\": -0.35, \"hip_width\": 0.3, \"arm_slim\": -0.2" },
+    .{ .id = "build-curvy", .name = "Curvy", .body = "\"hip_width\": 0.4, \"waist_slim\": 0.3, \"chest_size\": 0.2" },
+    .{ .id = "build-stocky", .name = "Stocky", .body = "\"shoulder_width\": 0.3, \"chest_size\": 0.3, \"height\": -0.2, \"leg_length\": -0.2" },
+    .{ .id = "build-lean", .name = "Lean", .body = "\"torso_slim\": 0.25, \"arm_slim\": 0.3, \"leg_slim\": 0.3, \"chest_size\": -0.1" },
+    .{ .id = "build-tall", .name = "Tall", .body = "\"height\": 0.35, \"leg_length\": 0.3, \"neck_length\": 0.15" },
+    .{ .id = "build-short", .name = "Short", .body = "\"height\": -0.35, \"leg_length\": -0.3" },
+    .{ .id = "build-broad-shoulder", .name = "Broad Shouldered", .body = "\"shoulder_width\": 0.45, \"chest_size\": 0.2, \"waist_slim\": 0.15" },
+    .{ .id = "build-narrow-shoulder", .name = "Narrow Shouldered", .body = "\"shoulder_width\": -0.3, \"chest_size\": -0.1" },
+    .{ .id = "build-long-limb", .name = "Long Limbed", .body = "\"leg_length\": 0.35, \"arm_slim\": 0.15, \"neck_length\": 0.2" },
+    .{ .id = "build-pear", .name = "Pear", .body = "\"hip_width\": 0.45, \"shoulder_width\": -0.15, \"waist_slim\": 0.2" },
+};
+
 const recolours = [_]Recolour{
     .{ .id = "garment-indigo", .name = "Indigo Garment", .colour = .{ 0.18, 0.24, 0.52 }, .channel = "clothes" },
     .{ .id = "garment-crimson", .name = "Crimson Garment", .colour = .{ 0.62, 0.14, 0.2 }, .channel = "clothes" },
@@ -530,6 +553,31 @@ pub fn main(init: std.process.Init) !u8 {
         try catalogue.writer.print("| `{s}` | what is already worn | {s} |\n", .{ recolour.id, @tagName(recolour.how) });
     }
 
+    for (builds) |shape| {
+        const directory = try std.fmt.allocPrint(gpa, "{s}/{s}", .{ root, shape.id });
+        if (!checking) try std.Io.Dir.cwd().createDirPath(init.io, directory);
+        var document: std.Io.Writer.Allocating = .init(gpa);
+        try document.writer.print(
+            \\{{
+            \\  "glf": "1.0",
+            \\  "id": "goss.wardrobe.{s}",
+            \\  "version": "1.0.0",
+            \\  "display_name": "{s}",
+            \\  "engine_compat": ">=0.5",
+            \\  "capabilities": ["segmentation"],
+            \\  "parameters": [],
+            \\  "nodes": [
+            \\    {{"id": "build", "type": "reshape.body", "inputs": {{"frame": "camera"}}, "params": {{}}, "body": {{{s}}}}}
+            \\  ],
+            \\  "triggers": []
+            \\}}
+            \\
+        , .{ shape.id, shape.name, shape.body });
+        const manifest_path = try std.fmt.allocPrint(gpa, "{s}/manifest.json", .{directory});
+        if (!try settle(init.io, gpa, manifest_path, document.writer.buffered(), checking)) drifted += 1;
+        try catalogue.writer.print("| `{s}` | the tracked figure | build |\n", .{shape.id});
+    }
+
     const catalogue_path = try std.fmt.allocPrint(gpa, "{s}/CATALOGUE.md", .{root});
     if (!try settle(init.io, gpa, catalogue_path, catalogue.writer.buffered(), checking)) drifted += 1;
 
@@ -537,10 +585,11 @@ pub fn main(init: std.process.Init) !u8 {
         std.debug.print("wardrobe_catalogue: {d} file(s) differ from the table; run zig build wardrobe-catalogue\n", .{drifted});
         return 1;
     }
-    std.debug.print("wardrobe_catalogue: {s} {d} worn piece(s) and {d} garment change(s)\n", .{
+    std.debug.print("wardrobe_catalogue: {s} {d} worn piece(s), {d} garment change(s) and {d} build(s)\n", .{
         if (checking) "checked" else "wrote",
         pieces.len,
         recolours.len,
+        builds.len,
     });
     return 0;
 }

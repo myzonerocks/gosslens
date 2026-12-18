@@ -560,6 +560,17 @@ measures each control changing its own region, and reads a patch of cheek
 across all ten tones to check the scale really darkens step by step rather
 than offering one tone under ten names.
 
+## Body builds
+
+A build is a shape a host applies to whoever is in frame, written as the
+reshape.body bank's own amounts: slender, athletic, full, curvy, stocky, lean,
+tall, short, broad and narrow shouldered, long limbed and pear. One build
+applies to any character, so a build and a face are chosen apart.
+
+The suite submits a known standing figure over a gradient frame, draws every
+build, and measures what each moved. A build that moves nothing is not a build,
+and two builds that draw the same figure are one build under two names.
+
 ## The hairstyle catalogue
 
 A hairstyle is grown rather than painted: strands leave a scalp ring above the
