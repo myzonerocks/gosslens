@@ -890,6 +890,84 @@ fn drawnPieces(gpa: std.mem.Allocator, shot: []const u8, drawn_out: *usize) !usi
     return found;
 }
 
+/// A whole figure that follows the tracked skeleton: the avatar's joints carry
+/// the names a retarget reads, so each lands on its own landmark. Raising the
+/// tracked arms has to raise the avatar's, which is what tells a rig that
+/// follows a body from a mesh pinned to its middle.
+fn proveAvatarFollowsTheSkeleton(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const frame_rgba = try gpa.alloc(u8, @as(usize, width) * height * 4);
+    defer gpa.free(frame_rgba);
+    for (0..@as(usize, width) * height) |pixel| @memcpy(frame_rgba[pixel * 4 ..][0..4], &[_]u8{ 18, 18, 22, 255 });
+    const frame: sampler.Frame = .{ .pixels = .{ .rgba8 = frame_rgba }, .width = width, .height = height };
+    const planes = try rgbaToNv12(gpa, frame);
+    defer planes.deinit(gpa);
+    const desc: abi.FrameDesc = .{ .width = width, .height = height, .pixel_format = 0, .color_standard = 0, .color_range = 1, .flags = 0, .timestamp_us = 1000 };
+
+    // The same figure twice, in the frame's own pixels: arms down, then
+    // raised above the shoulders.
+    const centre_x = @as(f32, @floatFromInt(width)) * 0.5;
+    const centre_y = @as(f32, @floatFromInt(height)) * 0.45;
+    var down = bodyAtScaled(centre_x, centre_y, 0.45);
+    down.timestamp_us = 1000;
+    var up = down;
+    const lift = @as(f32, @floatFromInt(height)) * 0.3;
+    for ([_]usize{ 13, 14, 15, 16 }) |joint| {
+        up.landmarks[joint * 3 + 1] = down.landmarks[joint * 3 + 1] - lift;
+    }
+
+    const shot_bytes = @as(usize, width) * height * 4;
+    const arms_down = try gpa.alloc(u8, shot_bytes);
+    defer gpa.free(arms_down);
+    const arms_up = try gpa.alloc(u8, shot_bytes);
+    defer gpa.free(arms_up);
+
+    // One session for both poses: a rig is loaded once and then posed, and a
+    // mesh that is still loading draws nothing however many frames go by.
+    const session = try abi.createSession(engine, .{ .frame_budget_us = 0, .reserved = 0 });
+    defer abi.destroySession(session);
+    defer settle(engine);
+    const package = ".lens-packages/avatar-athletic";
+    if (abi.goss_session_activate_lens_from_directory(session, package.ptr, package.len) != .ok) {
+        std.debug.print("conformance: FAIL the avatar would not activate; run zig build wardrobe-package\n", .{});
+        return false;
+    }
+    var out_w: u32 = 0;
+    var out_h: u32 = 0;
+    for (0..6) |_| try renderSubmittedBodies(engine, session, &desc, planes, &.{down}, arms_down, &out_w, &out_h);
+    for (0..6) |_| try renderSubmittedBodies(engine, session, &desc, planes, &.{up}, arms_up, &out_w, &out_h);
+
+    {
+        var png_bytes: std.ArrayList(u8) = .empty;
+        defer png_bytes.deinit(gpa);
+        try png.encodeRgba(gpa, &png_bytes, arms_up, width, height);
+        try std.Io.Dir.cwd().writeFile(harness_io, .{ .sub_path = "zig-out/avatar-arms-up.png", .data = png_bytes.items });
+    }
+    const shoulder_row: usize = @intFromFloat(0.32 * @as(f64, @floatFromInt(height)));
+    var high: [2]usize = .{ 0, 0 };
+    var drawn: [2]usize = .{ 0, 0 };
+    for ([_][]const u8{ arms_down, arms_up }, 0..) |shot, pose| {
+        for (0..height) |row| {
+            for (0..width) |column| {
+                const at = (row * width + column) * 4;
+                if (@as(u32, shot[at]) + shot[at + 1] + shot[at + 2] <= 90) continue;
+                drawn[pose] += 1;
+                if (row < shoulder_row) high[pose] += 1;
+            }
+        }
+    }
+    if (drawn[0] < 300 or drawn[1] < 300) {
+        std.debug.print("conformance: FAIL the avatar drew {d} and {d} pixel(s) over a tracked figure\n", .{ drawn[0], drawn[1] });
+        return false;
+    }
+    if (high[1] <= high[0] + 40) {
+        std.debug.print("conformance: FAIL raising the arms moved nothing: {d} pixel(s) above the shoulders with them down, {d} with them up\n", .{ high[0], high[1] });
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF a whole avatar follows the tracked skeleton: {d} pixel(s) above the shoulder line with the arms down, {d} with them raised\n", .{ high[0], high[1] });
+    return true;
+}
+
 /// Body builds: the shapes a host applies to whoever is in frame. Each has to
 /// change the tracked figure, and no two may change it the same way, or the
 /// catalogue is one build under twelve names.
@@ -32677,6 +32755,7 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveEyelidSculpt(gpa, engine)) conformance_failures += 1;
             if (!try proveSkinToneCoverage(gpa, engine)) conformance_failures += 1;
             if (!try proveBuildCatalogue(gpa, engine)) conformance_failures += 1;
+            if (!try proveAvatarFollowsTheSkeleton(gpa, engine)) conformance_failures += 1;
             if (!try proveSubmittedHeadCollider(gpa, engine)) conformance_failures += 1;
             if (!try proveWornSwing(gpa, engine)) conformance_failures += 1;
             if (!try proveGarmentReplacement(gpa, engine)) conformance_failures += 1;
@@ -33149,6 +33228,7 @@ pub fn main(init_args: std.process.Init) !u8 {
     if (!try proveEyelidSculpt(gpa, engine)) conformance_failures += 1;
     if (!try proveSkinToneCoverage(gpa, engine)) conformance_failures += 1;
     if (!try proveBuildCatalogue(gpa, engine)) conformance_failures += 1;
+    if (!try proveAvatarFollowsTheSkeleton(gpa, engine)) conformance_failures += 1;
     if (!try proveSubmittedHeadCollider(gpa, engine)) conformance_failures += 1;
     if (!try proveWornSwing(gpa, engine)) conformance_failures += 1;
     if (!try proveGarmentReplacement(gpa, engine)) conformance_failures += 1;

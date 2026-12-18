@@ -560,6 +560,19 @@ measures each control changing its own region, and reads a patch of cheek
 across all ten tones to check the scale really darkens step by step rather
 than offering one tone under ten names.
 
+## A whole figure that follows the skeleton
+
+An avatar is a skinned humanoid whose joints carry the names a retarget reads,
+so each lands on the tracked landmark it belongs to: hips, spine, neck, head,
+the arms and forearms and hands, the legs and lower legs and feet. The figure
+is generated from its own proportions, so a slim, a broad and a child-sized
+figure are the same rig at different measurements.
+
+The suite submits one standing figure, draws the avatar, raises the tracked
+arms and draws it again, and counts what sits above the shoulder line in each.
+A rig that follows the skeleton puts more of itself up there with the arms
+raised; a mesh pinned to the torso puts the same amount either way.
+
 ## Body builds
 
 A build is a shape a host applies to whoever is in frame, written as the

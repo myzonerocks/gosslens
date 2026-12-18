@@ -5,6 +5,9 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- Whole-figure avatars: a generated skinned humanoid whose joints carry retarget names, so the
+  body follows the tracked skeleton rather than riding the torso, in eight proportions.
+
 - The wardrobe carries body builds a host applies to whoever is in frame, each proven to reshape
   the tracked figure in its own way.
 

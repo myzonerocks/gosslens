@@ -381,6 +381,26 @@ const builds = [_]Build{
     .{ .id = "build-pear", .name = "Pear", .body = "\"hip_width\": 0.45, \"shoulder_width\": -0.15, \"waist_slim\": 0.2" },
 };
 
+/// A whole figure that follows the tracked skeleton: a skinned humanoid whose
+/// joints carry the names a retarget reads, so each lands on its own landmark
+/// and the body moves the way the person does.
+const Avatar = struct {
+    id: []const u8,
+    name: []const u8,
+    figure: mesh.Humanoid,
+};
+
+const avatars = [_]Avatar{
+    .{ .id = "avatar-slim", .name = "Slim Avatar", .figure = .{ .shoulders = 0.36, .hips = 0.26, .torso = 0.6, .arm = 0.58, .leg = 0.9, .thickness = 0.07, .colour = .{ 0.74, 0.58, 0.46 } } },
+    .{ .id = "avatar-athletic", .name = "Athletic Avatar", .figure = .{ .shoulders = 0.48, .hips = 0.3, .torso = 0.62, .arm = 0.56, .leg = 0.88, .thickness = 0.1, .colour = .{ 0.62, 0.46, 0.34 } } },
+    .{ .id = "avatar-full", .name = "Full Avatar", .figure = .{ .shoulders = 0.46, .hips = 0.42, .torso = 0.6, .arm = 0.54, .leg = 0.82, .thickness = 0.13, .colour = .{ 0.5, 0.36, 0.28 } } },
+    .{ .id = "avatar-tall", .name = "Tall Avatar", .figure = .{ .shoulders = 0.44, .hips = 0.3, .torso = 0.7, .arm = 0.64, .leg = 1.0, .thickness = 0.09, .colour = .{ 0.36, 0.26, 0.21 } } },
+    .{ .id = "avatar-short", .name = "Short Avatar", .figure = .{ .shoulders = 0.4, .hips = 0.3, .torso = 0.54, .arm = 0.48, .leg = 0.72, .thickness = 0.1, .colour = .{ 0.85, 0.7, 0.58 } } },
+    .{ .id = "avatar-child", .name = "Child Avatar", .figure = .{ .shoulders = 0.32, .hips = 0.26, .torso = 0.46, .arm = 0.4, .leg = 0.6, .thickness = 0.085, .head = 0.2, .colour = .{ 0.8, 0.64, 0.52 } } },
+    .{ .id = "avatar-curvy", .name = "Curvy Avatar", .figure = .{ .shoulders = 0.42, .hips = 0.44, .torso = 0.6, .arm = 0.54, .leg = 0.84, .thickness = 0.115, .colour = .{ 0.28, 0.2, 0.17 } } },
+    .{ .id = "avatar-broad", .name = "Broad Avatar", .figure = .{ .shoulders = 0.54, .hips = 0.34, .torso = 0.64, .arm = 0.58, .leg = 0.86, .thickness = 0.12, .colour = .{ 0.68, 0.52, 0.4 } } },
+};
+
 const recolours = [_]Recolour{
     .{ .id = "garment-indigo", .name = "Indigo Garment", .colour = .{ 0.18, 0.24, 0.52 }, .channel = "clothes" },
     .{ .id = "garment-crimson", .name = "Crimson Garment", .colour = .{ 0.62, 0.14, 0.2 }, .channel = "clothes" },
@@ -578,6 +598,34 @@ pub fn main(init: std.process.Init) !u8 {
         try catalogue.writer.print("| `{s}` | the tracked figure | build |\n", .{shape.id});
     }
 
+    for (avatars) |avatar| {
+        const directory = try std.fmt.allocPrint(gpa, "{s}/{s}", .{ root, avatar.id });
+        if (!checking) try std.Io.Dir.cwd().createDirPath(init.io, try std.fmt.allocPrint(gpa, "{s}/assets", .{directory}));
+        var document: std.Io.Writer.Allocating = .init(gpa);
+        try document.writer.print(
+            \\{{
+            \\  "glf": "1.0",
+            \\  "id": "goss.wardrobe.{s}",
+            \\  "version": "1.0.0",
+            \\  "display_name": "{s}",
+            \\  "engine_compat": ">=0.5",
+            \\  "capabilities": [],
+            \\  "parameters": [],
+            \\  "nodes": [
+            \\    {{"id": "figure", "type": "model.gltf", "inputs": {{"frame": "camera"}}, "params": {{}}, "anchor": "body"}}
+            \\  ],
+            \\  "triggers": []
+            \\}}
+            \\
+        , .{ avatar.id, avatar.name });
+        const manifest_path = try std.fmt.allocPrint(gpa, "{s}/manifest.json", .{directory});
+        if (!try settle(init.io, gpa, manifest_path, document.writer.buffered(), checking)) drifted += 1;
+        const glb = try mesh.packHumanoid(gpa, avatar.figure, "figure");
+        const glb_path = try std.fmt.allocPrint(gpa, "{s}/assets/figure.glb", .{directory});
+        if (!try settle(init.io, gpa, glb_path, glb, checking)) drifted += 1;
+        try catalogue.writer.print("| `{s}` | the tracked skeleton | avatar |\n", .{avatar.id});
+    }
+
     const catalogue_path = try std.fmt.allocPrint(gpa, "{s}/CATALOGUE.md", .{root});
     if (!try settle(init.io, gpa, catalogue_path, catalogue.writer.buffered(), checking)) drifted += 1;
 
@@ -589,7 +637,7 @@ pub fn main(init: std.process.Init) !u8 {
         if (checking) "checked" else "wrote",
         pieces.len,
         recolours.len,
-        builds.len,
+        builds.len + avatars.len,
     });
     return 0;
 }

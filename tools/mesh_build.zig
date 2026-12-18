@@ -274,3 +274,224 @@ pub fn pack(gpa: std.mem.Allocator, positions: []const f32, indices: []const u16
     try glb.appendSlice(gpa, bin.items);
     return glb.items;
 }
+
+/// A humanoid rig: the joints a tracked body carries, the limbs skinned to
+/// them, and the glb a model.gltf node loads. Joint names follow the naming a
+/// retarget reads, so the engine lands each joint on its own landmark.
+pub const Humanoid = struct {
+    /// How wide the figure is at the shoulders and the hips, how long its
+    /// limbs are, and how thick they read, in the body's own units.
+    shoulders: f32 = 0.42,
+    hips: f32 = 0.3,
+    torso: f32 = 0.62,
+    arm: f32 = 0.56,
+    leg: f32 = 0.86,
+    thickness: f32 = 0.09,
+    head: f32 = 0.16,
+    colour: [3]f32 = .{ 0.62, 0.46, 0.36 },
+};
+
+pub const humanoid_joints = [_][]const u8{
+    "Hips",         "Spine",        "Neck",         "Head",
+    "LeftArm",      "LeftForeArm",  "LeftHand",     "RightArm",
+    "RightForeArm", "RightHand",    "LeftUpperLeg", "LeftLowerLeg",
+    "LeftFoot",     "RightUpperLeg", "RightLowerLeg", "RightFoot",
+};
+
+/// Where each joint rests before a pose moves it, in the figure's own space.
+fn humanoidRest(figure: Humanoid) [humanoid_joints.len][3]f32 {
+    const sh = figure.shoulders * 0.5;
+    const hp = figure.hips * 0.5;
+    const top = figure.torso * 0.5;
+    return .{
+        .{ 0, -top, 0 }, // Hips
+        .{ 0, 0, 0 }, // Spine
+        .{ 0, top, 0 }, // Neck
+        .{ 0, top + figure.head, 0 }, // Head
+        .{ -sh, top * 0.85, 0 }, // LeftArm
+        .{ -sh - figure.arm * 0.45, top * 0.85 - figure.arm * 0.35, 0 },
+        .{ -sh - figure.arm * 0.8, top * 0.85 - figure.arm * 0.75, 0 },
+        .{ sh, top * 0.85, 0 }, // RightArm
+        .{ sh + figure.arm * 0.45, top * 0.85 - figure.arm * 0.35, 0 },
+        .{ sh + figure.arm * 0.8, top * 0.85 - figure.arm * 0.75, 0 },
+        .{ -hp, -top, 0 }, // LeftUpperLeg
+        .{ -hp, -top - figure.leg * 0.5, 0 },
+        .{ -hp, -top - figure.leg, 0 },
+        .{ hp, -top, 0 }, // RightUpperLeg
+        .{ hp, -top - figure.leg * 0.5, 0 },
+        .{ hp, -top - figure.leg, 0 },
+    };
+}
+
+/// The bones the skin wraps: each is a pair of joints with the thickness it
+/// carries, so a torso reads heavier than a forearm.
+const humanoid_bones = [_]struct { usize, usize, f32 }{
+    .{ 0, 1, 2.2 }, .{ 1, 2, 2.0 }, .{ 2, 3, 0.85 },
+    .{ 2, 4, 1.0 }, .{ 4, 5, 0.8 }, .{ 5, 6, 0.6 },
+    .{ 2, 7, 1.0 }, .{ 7, 8, 0.8 }, .{ 8, 9, 0.6 },
+    .{ 0, 10, 1.25 }, .{ 10, 11, 1.0 }, .{ 11, 12, 0.75 },
+    .{ 0, 13, 1.25 }, .{ 13, 14, 1.0 }, .{ 14, 15, 0.75 },
+};
+
+/// Writes a skinned humanoid glb: a tube around every bone, each ring bound
+/// to the joint it sits nearest, with the inverse binds the skin needs.
+pub fn packHumanoid(gpa: std.mem.Allocator, figure: Humanoid, name: []const u8) ![]u8 {
+    const rest = humanoidRest(figure);
+    const segments = 7;
+    var positions: std.ArrayList(f32) = .empty;
+    defer positions.deinit(gpa);
+    var indices: std.ArrayList(u16) = .empty;
+    defer indices.deinit(gpa);
+    var joints: std.ArrayList(u16) = .empty;
+    defer joints.deinit(gpa);
+    var weights: std.ArrayList(f32) = .empty;
+    defer weights.deinit(gpa);
+
+    for (humanoid_bones) |bone| {
+        const from = rest[bone[0]];
+        const to = rest[bone[1]];
+        var reach: [3]f32 = undefined;
+        for (0..3) |axis| reach[axis] = to[axis] - from[axis];
+        const frame = frameAround(reach);
+        const radius = figure.thickness * bone[2];
+        var ring: usize = 0;
+        while (ring < 2) : (ring += 1) {
+            const along: f32 = @floatFromInt(ring);
+            var centre: [3]f32 = undefined;
+            for (0..3) |axis| centre[axis] = from[axis] + reach[axis] * along;
+            const first: u16 = @intCast(positions.items.len / 3);
+            try appendRing(&positions, gpa, centre, frame[0], frame[1], radius, segments);
+            // Every vertex of a ring rides the joint that ring sits on, which
+            // is what makes an elbow bend where the pose bends it.
+            const rides: u16 = @intCast(if (ring == 0) bone[0] else bone[1]);
+            for (0..segments) |_| {
+                try joints.appendSlice(gpa, &[_]u16{ rides, 0, 0, 0 });
+                try weights.appendSlice(gpa, &[_]f32{ 1, 0, 0, 0 });
+            }
+            if (ring == 1) try joinRings(&indices, gpa, first - @as(u16, @intCast(segments)), first, segments);
+        }
+    }
+
+    // The head is a volume on its own joint, not a line to it, so a figure
+    // reads as a person rather than as a stick.
+    const head_from: usize = positions.items.len / 3;
+    try appendBall(&positions, &indices, gpa, rest[3], figure.head, 8, 10);
+    const head_to: usize = positions.items.len / 3;
+    for (head_from..head_to) |_| {
+        try joints.appendSlice(gpa, &[_]u16{ 3, 0, 0, 0 });
+        try weights.appendSlice(gpa, &[_]f32{ 1, 0, 0, 0 });
+    }
+
+    var min: [3]f32 = .{ std.math.floatMax(f32), std.math.floatMax(f32), std.math.floatMax(f32) };
+    var max: [3]f32 = .{ -std.math.floatMax(f32), -std.math.floatMax(f32), -std.math.floatMax(f32) };
+    var at: usize = 0;
+    while (at < positions.items.len) : (at += 3) {
+        for (0..3) |axis| {
+            min[axis] = @min(min[axis], positions.items[at + axis]);
+            max[axis] = @max(max[axis], positions.items[at + axis]);
+        }
+    }
+
+    var inverse_bind: std.ArrayList(f32) = .empty;
+    defer inverse_bind.deinit(gpa);
+    for (rest) |joint| {
+        // Column-major, the joint's own rest position subtracted out.
+        try inverse_bind.appendSlice(gpa, &[_]f32{
+            1, 0, 0, 0,
+            0, 1, 0, 0,
+            0, 0, 1, 0,
+            -joint[0], -joint[1], -joint[2], 1,
+        });
+    }
+
+    var bin: std.ArrayList(u8) = .empty;
+    defer bin.deinit(gpa);
+    try bin.appendSlice(gpa, std.mem.sliceAsBytes(positions.items));
+    const indices_at = bin.items.len;
+    try bin.appendSlice(gpa, std.mem.sliceAsBytes(indices.items));
+    while (bin.items.len % 4 != 0) try bin.append(gpa, 0);
+    const joints_at = bin.items.len;
+    try bin.appendSlice(gpa, std.mem.sliceAsBytes(joints.items));
+    const weights_at = bin.items.len;
+    try bin.appendSlice(gpa, std.mem.sliceAsBytes(weights.items));
+    const binds_at = bin.items.len;
+    try bin.appendSlice(gpa, std.mem.sliceAsBytes(inverse_bind.items));
+
+    var joint_nodes: std.Io.Writer.Allocating = .init(gpa);
+    defer joint_nodes.deinit();
+    var joint_list: std.Io.Writer.Allocating = .init(gpa);
+    defer joint_list.deinit();
+    // Every joint is a node of the scene as well as a joint of the skin: a
+    // reader that walks the scene has to reach them.
+    var scene_list: std.Io.Writer.Allocating = .init(gpa);
+    defer scene_list.deinit();
+    try scene_list.writer.writeAll("0");
+    for (humanoid_joints, 0..) |joint_name, index| {
+        if (index > 0) {
+            try joint_nodes.writer.writeAll(",");
+            try joint_list.writer.writeAll(",");
+        }
+        try joint_nodes.writer.print("{{\"name\":\"{s}\"}}", .{joint_name});
+        try joint_list.writer.print("{d}", .{index + 1});
+        try scene_list.writer.print(",{d}", .{index + 1});
+    }
+
+    const vertex_count = positions.items.len / 3;
+    const json = try std.fmt.allocPrint(gpa,
+        \\{{"asset":{{"version":"2.0"}},
+        \\"buffers":[{{"byteLength":{d}}}],
+        \\"bufferViews":[
+        \\{{"buffer":0,"byteOffset":0,"byteLength":{d}}},
+        \\{{"buffer":0,"byteOffset":{d},"byteLength":{d}}},
+        \\{{"buffer":0,"byteOffset":{d},"byteLength":{d}}},
+        \\{{"buffer":0,"byteOffset":{d},"byteLength":{d}}},
+        \\{{"buffer":0,"byteOffset":{d},"byteLength":{d}}}],
+        \\"accessors":[
+        \\{{"bufferView":0,"componentType":5126,"count":{d},"type":"VEC3","min":[{d},{d},{d}],"max":[{d},{d},{d}]}},
+        \\{{"bufferView":1,"componentType":5123,"count":{d},"type":"SCALAR"}},
+        \\{{"bufferView":2,"componentType":5123,"count":{d},"type":"VEC4"}},
+        \\{{"bufferView":3,"componentType":5126,"count":{d},"type":"VEC4"}},
+        \\{{"bufferView":4,"componentType":5126,"count":{d},"type":"MAT4"}}],
+        \\"materials":[{{"pbrMetallicRoughness":{{"baseColorFactor":[{d},{d},{d},1.0]}}}}],
+        \\"meshes":[{{"primitives":[{{"attributes":{{"POSITION":0,"JOINTS_0":2,"WEIGHTS_0":3}},"indices":1,"material":0}}]}}],
+        \\"nodes":[{{"mesh":0,"skin":0,"name":"{s}"}},{s}],
+        \\"skins":[{{"joints":[{s}],"inverseBindMatrices":4}}],
+        \\"scenes":[{{"nodes":[{s}]}}],"scene":0}}
+    , .{
+        bin.items.len,              positions.items.len * 4,
+        indices_at,                 indices.items.len * 2,
+        joints_at,                  joints.items.len * 2,
+        weights_at,                 weights.items.len * 4,
+        binds_at,                   inverse_bind.items.len * 4,
+        vertex_count,               min[0],
+        min[1],                     min[2],
+        max[0],                     max[1],
+        max[2],                     indices.items.len,
+        vertex_count,               vertex_count,
+        humanoid_joints.len,        figure.colour[0],
+        figure.colour[1],           figure.colour[2],
+        name,                       joint_nodes.writer.buffered(),
+        joint_list.writer.buffered(), scene_list.writer.buffered(),
+    });
+    defer gpa.free(json);
+
+    var json_padded: std.ArrayList(u8) = .empty;
+    defer json_padded.deinit(gpa);
+    try json_padded.appendSlice(gpa, json);
+    while (json_padded.items.len % 4 != 0) try json_padded.append(gpa, ' ');
+
+    var glb: std.ArrayList(u8) = .empty;
+    const total: u32 = @intCast(12 + 8 + json_padded.items.len + 8 + bin.items.len);
+    var scratch: [4]u8 = undefined;
+    for ([_]u32{ 0x46546C67, 2, total, @intCast(json_padded.items.len), 0x4E4F534A }) |held| {
+        std.mem.writeInt(u32, &scratch, held, .little);
+        try glb.appendSlice(gpa, &scratch);
+    }
+    try glb.appendSlice(gpa, json_padded.items);
+    for ([_]u32{ @intCast(bin.items.len), 0x004E4942 }) |held| {
+        std.mem.writeInt(u32, &scratch, held, .little);
+        try glb.appendSlice(gpa, &scratch);
+    }
+    try glb.appendSlice(gpa, bin.items);
+    return glb.items;
+}

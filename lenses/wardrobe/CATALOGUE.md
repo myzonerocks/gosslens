@@ -127,3 +127,11 @@ single camera is not a size.
 | `build-narrow-shoulder` | the tracked figure | build |
 | `build-long-limb` | the tracked figure | build |
 | `build-pear` | the tracked figure | build |
+| `avatar-slim` | the tracked skeleton | avatar |
+| `avatar-athletic` | the tracked skeleton | avatar |
+| `avatar-full` | the tracked skeleton | avatar |
+| `avatar-tall` | the tracked skeleton | avatar |
+| `avatar-short` | the tracked skeleton | avatar |
+| `avatar-child` | the tracked skeleton | avatar |
+| `avatar-curvy` | the tracked skeleton | avatar |
+| `avatar-broad` | the tracked skeleton | avatar |
