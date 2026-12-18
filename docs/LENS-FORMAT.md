@@ -89,7 +89,9 @@ joint's own bone: a ring sits on its finger, a watch on the wrist, a nail on a
 fingertip. A body-anchored model may also carry `body_joint`, the index of the
 joint in the tracked body's own landmark order: it then rides that joint, turned
 by the bone that reaches it, so a shoe sits on an ankle, a bag on a shoulder and
-a brace on a knee. A model with no anchor draws where its own pose puts it.
+a brace on a knee. A body-anchored model may instead carry `fit`, which places
+it by the figure's measured shoulders and torso, so a garment is as wide as the
+person it is worn by. A model with no anchor draws where its own pose puts it.
 
 An anchored model that hangs rather than rides carries `sway`: a spring with a
 `stiffness`, a `damping` and a `reach`, so an earring trails the head, catches

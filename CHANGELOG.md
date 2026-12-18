@@ -5,6 +5,9 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- An overlay garment is fitted to the figure wearing it: its width follows the measured
+  shoulders and its length the torso, rather than one uniform torso scale.
+
 - A worn piece can name the body joint it rides, so footwear sits on the ankles, a bag on a
   shoulder and a brace on a knee or an elbow, each turned by the bone that reaches it. The
   wardrobe gains shoes, bags and worn devices built on that anchor.

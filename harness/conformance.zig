@@ -890,6 +890,88 @@ fn drawnPieces(gpa: std.mem.Allocator, shot: []const u8, drawn_out: *usize) !usi
     return found;
 }
 
+/// A fitted garment is cut to the figure wearing it. The node is placed by the
+/// measured shoulders and torso, so a broad pair of shoulders draws a wider
+/// garment than a narrow pair at the same height.
+fn proveGarmentFitsTheFigure(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const side: u32 = 256;
+    const frame = try gpa.alloc(u8, @as(usize, side) * side * 4);
+    defer gpa.free(frame);
+    for (0..@as(usize, side) * side) |pixel| @memcpy(frame[pixel * 4 ..][0..4], &[_]u8{ 20, 20, 24, 255 });
+    const built: sampler.Frame = .{ .pixels = .{ .rgba8 = frame }, .width = side, .height = side };
+    const planes = try rgbaToNv12(gpa, built);
+    defer planes.deinit(gpa);
+    const half_w = (planes.width + 1) / 2;
+    const shot = try gpa.alloc(u8, @as(usize, width) * height * 4);
+    defer gpa.free(shot);
+
+    const session = try abi.createSession(engine, .{ .frame_budget_us = 1_000_000, .reserved = 0 });
+    defer abi.destroySession(session);
+    defer settle(engine);
+    const bundle = ".lens-packages/overlay-denim-jacket";
+    if (abi.goss_session_activate_lens_from_directory(session, bundle.ptr, bundle.len) != .ok) {
+        std.debug.print("conformance: FAIL '{s}' would not activate; run zig build wardrobe-package\n", .{bundle});
+        return false;
+    }
+
+    // The same figure, once narrow across the shoulders and once broad, with
+    // the torso the same length in both.
+    const spans = [_]f32{ 0.6, 1.4 };
+    var drawn_width: [2]usize = .{ 0, 0 };
+    for (spans, 0..) |spread, pass| {
+        var body = bodyAtScaled(@as(f32, @floatFromInt(planes.width)) * 0.5, @as(f32, @floatFromInt(planes.height)) * 0.5, 0.5);
+        for ([_]usize{ 11, 12 }) |shoulder| {
+            const centre = @as(f32, @floatFromInt(planes.width)) * 0.5;
+            body.landmarks[shoulder * 3] = centre + (body.landmarks[shoulder * 3] - centre) * spread;
+        }
+        const bodies = [_]abi.PoseResult{body};
+        var waited: usize = 0;
+        while (waited < 24) : (waited += 1) {
+            const desc: abi.FrameDesc = .{
+                .width = planes.width,
+                .height = planes.height,
+                .pixel_format = 0,
+                .color_standard = 0,
+                .color_range = 1,
+                .flags = 0,
+                .timestamp_us = @intCast(1000 + pass * 100_000 + waited * 33_000),
+            };
+            if (abi.goss_session_submit_bodies(session, &bodies, 1) != .ok) return error.SubmitBodiesFailed;
+            if (abi.goss_session_submit_frame_copy(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.SubmitFailed;
+            _ = abi.goss_engine_render_frame(engine, session);
+            c.glfwPollEvents();
+        }
+        var out_w: u32 = 0;
+        var out_h: u32 = 0;
+        if (abi.goss_engine_capture_frame(engine, session, shot.ptr, shot.len, &out_w, &out_h) != .ok) return error.CaptureFailed;
+        var left: usize = width;
+        var right: usize = 0;
+        for (0..height) |row| {
+            for (0..width) |column| {
+                const at = (row * width + column) * 4;
+                if (@as(u32, shot[at]) + shot[at + 1] + shot[at + 2] <= 80) continue;
+                left = @min(left, column);
+                right = @max(right, column);
+            }
+        }
+        drawn_width[pass] = if (right > left) right - left else 0;
+    }
+
+    if (drawn_width[0] < 10 or drawn_width[1] < 10) {
+        std.debug.print("conformance: FAIL the garment drew nothing to measure: {d} narrow, {d} broad\n", .{ drawn_width[0], drawn_width[1] });
+        return false;
+    }
+    // The broad figure's shoulders are more than twice the narrow one's, so a
+    // garment that follows them has to be wider by close to the same share.
+    if (drawn_width[1] * 10 < drawn_width[0] * 17) {
+        std.debug.print("conformance: FAIL the garment did not follow the shoulders: {d} px broad against {d} px narrow\n", .{ drawn_width[1], drawn_width[0] });
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF a fitted garment is cut to the figure: {d} px across a narrow pair of shoulders, {d} px across a broad pair\n", .{ drawn_width[0], drawn_width[1] });
+    return true;
+}
+
 /// Footwear rides the ankles it is anchored to. A body joint places a piece
 /// the way a hand joint places a ring, so a pair of shoes draws one piece at
 /// each ankle rather than one lump at the torso.
@@ -31490,6 +31572,7 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveHairOverWornPiece(gpa, engine)) conformance_failures += 1;
             if (!try proveWalkingSubject(gpa, engine)) conformance_failures += 1;
             if (!try proveFootwearRidesTheAnkles(gpa, engine)) conformance_failures += 1;
+            if (!try proveGarmentFitsTheFigure(gpa, engine)) conformance_failures += 1;
             if (!try proveEnvironmentCatalogue(gpa, engine)) conformance_failures += 1;
             if (!try proveLongSession(gpa, engine)) conformance_failures += 1;
         } else if (std.mem.eql(u8, only, "ensemble")) {
@@ -31958,6 +32041,7 @@ pub fn main(init_args: std.process.Init) !u8 {
     if (!try proveHairOverWornPiece(gpa, engine)) conformance_failures += 1;
     if (!try proveWalkingSubject(gpa, engine)) conformance_failures += 1;
     if (!try proveFootwearRidesTheAnkles(gpa, engine)) conformance_failures += 1;
+    if (!try proveGarmentFitsTheFigure(gpa, engine)) conformance_failures += 1;
     if (!try proveEnvironmentCatalogue(gpa, engine)) conformance_failures += 1;
     if (!try proveEnsembleCatalogue(gpa, engine)) conformance_failures += 1;
     if (!try proveWardrobeCatalogue(gpa, engine)) conformance_failures += 1;

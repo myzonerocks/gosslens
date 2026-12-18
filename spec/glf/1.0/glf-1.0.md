@@ -94,7 +94,9 @@ a wrist. A body-anchored node MAY carry `body_joint`, the tracked body's own
 landmark index: it is then drawn at that joint, turned by the bone that reaches
 it, rather than at the torso the body anchor places by default, so a shoe rides
 an ankle and a bag a shoulder. A `body_joint` outside the tracked body's
-landmark range MUST be refused.
+landmark range MUST be refused. A body-anchored node MAY instead carry `fit`:
+it is then placed by the figure's measured shoulders and torso rather than by
+one uniform torso scale, so a garment is cut to the person wearing it.
 
 An anchored model MAY carry `sway`, a spring with `stiffness`, `damping` and
 `reach`: the node is then drawn where it has trailed to rather than on its
@@ -125,6 +127,7 @@ normative.
   anchors a model node may name are written down, including the hand joint a
   worn accessory rides and the sway a hanging one trails by.
 - A body-anchored model node may name the body joint it rides, so a piece worn
-  on a limb is placed by that joint rather than by the torso.
+  on a limb is placed by that joint rather than by the torso, and may ask to be
+  fitted to the figure's own measurements.
 
 SPDX-License-Identifier: Apache-2.0

@@ -1655,6 +1655,10 @@ pub const Node = struct {
     /// Which hand joint a hand-anchored model.gltf rides, in the tracked hand's
     /// own landmark order. Out of range draws nothing rather than guessing.
     hand_joint: i32 = 0,
+    /// True when a body-anchored model.gltf is fitted to the tracked figure:
+    /// its width follows the measured shoulders and its height the torso,
+    /// rather than riding one uniform torso scale.
+    fit: bool = false,
     /// Which body joint a body-anchored model.gltf rides, in the tracked body's
     /// own landmark order, or -1 for the torso the body anchor places by
     /// default. This is how a shoe rides an ankle and a bag a shoulder.
@@ -2553,6 +2557,7 @@ const this_glf_minor: u16 = 0;
 
 const node_members = [_][]const u8{
     "body_joint",
+    "fit",
     "hand_joint",
     "anchor",
     "audio",
@@ -2751,6 +2756,7 @@ fn parseNodes(arena: std.mem.Allocator, diags: *Diagnostics, path: *PathStack, a
         var hand_anchor = false;
         var hand_joint: i32 = 0;
         var body_joint: i32 = -1;
+        var fit = false;
         var skeleton_anchor = false;
         var world_anchor = false;
         var model_control: ?ModelControl = null;
@@ -4629,6 +4635,13 @@ fn parseNodes(arena: std.mem.Allocator, diags: *Diagnostics, path: *PathStack, a
                 } else body_joint = @intFromFloat(@round(n));
             } else try diags.add(path.slice(), "body_joint must be a number", .{});
         }
+        if (getField(object, "fit")) |fv| {
+            if (!body_anchor) {
+                try diags.add(path.slice(), "fit needs a body anchor", .{});
+            } else if (fv == .bool) {
+                fit = fv.bool;
+            } else try diags.add(path.slice(), "fit must be a boolean", .{});
+        }
         var retarget = false;
         if (getField(object, "retarget")) |rv| {
             if (!std.mem.eql(u8, node_type, "model.gltf")) {
@@ -4936,6 +4949,7 @@ fn parseNodes(arena: std.mem.Allocator, diags: *Diagnostics, path: *PathStack, a
             .hand_anchor = hand_anchor,
             .hand_joint = hand_joint,
             .body_joint = body_joint,
+            .fit = fit,
             .skeleton_anchor = skeleton_anchor,
             .world_anchor = world_anchor,
             .physics = physics_body,

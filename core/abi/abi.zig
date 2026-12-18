@@ -3031,6 +3031,9 @@ pub const Session = struct {
     /// Which body joint a body-anchored model rides, for the nodes that name
     /// one; a node absent here rides the torso the body anchor places.
     model_body_joints: graph.NodeMap(u32) = .empty,
+    /// Which body-anchored models are fitted to the figure they ride, so a
+    /// garment is as wide as the shoulders it hangs from.
+    model_body_fits: graph.NodeMap(void) = .empty,
     model_pet_anchors: graph.NodeMap(void) = .empty,
     model_skeleton_anchors: graph.NodeMap(void) = .empty,
     /// Which hand joint each hand-anchored model rides, so a ring sits on its
@@ -3947,6 +3950,8 @@ fn trackedBodyMatrix(s: *Session, graph_index: graph.NodeIndex, pixel_to_world: 
     const body = currentPose(s) orelse return null;
     const bp = (if (s.model_body_joints.get(graph_index)) |joint|
         bodyJointPose(&body.landmarks, joint)
+    else if (s.model_body_fits.contains(graph_index))
+        bodyFitPose(&body.landmarks)
     else
         bodyAnchorPose(&body.landmarks)) orelse return null;
     return pixel_to_world.mul(bp).mul(base);
@@ -6827,8 +6832,14 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                         // of the meshes over it.
                         var drawn_body = false;
                         const body_joint = s.model_body_joints.get(entry.graph_index);
+                        const fitted = s.model_body_fits.contains(entry.graph_index);
                         for (s.body_results[0..s.body_count]) |*br| {
-                            const bp = (if (body_joint) |joint| bodyJointPose(&br.landmarks, joint) else bodyAnchorPose(&br.landmarks)) orelse continue;
+                            const bp = (if (body_joint) |joint|
+                                bodyJointPose(&br.landmarks, joint)
+                            else if (fitted)
+                                bodyFitPose(&br.landmarks)
+                            else
+                                bodyAnchorPose(&br.landmarks)) orelse continue;
                             const m = pixel_to_world.mul(bp).mul(base_model_matrix);
                             if (!drawn_body) {
                                 submitAnchoredModel(r, s, blit_view, mesh_view, input_texture, loaded, m, rect_aspect);
@@ -7199,6 +7210,7 @@ pub fn destroySession(session: *Session) void {
     session.model_face_anchors.deinit(session.engine.gpa);
     session.model_body_anchors.deinit(session.engine.gpa);
     session.model_body_joints.deinit(session.engine.gpa);
+    session.model_body_fits.deinit(session.engine.gpa);
     session.model_pet_anchors.deinit(session.engine.gpa);
     session.model_skeleton_anchors.deinit(session.engine.gpa);
     session.model_hand_anchors.deinit(session.engine.gpa);
@@ -16805,6 +16817,7 @@ fn destroyMeshFaceState(session: *Session) void {
     session.model_face_anchors.clearRetainingCapacity();
     session.model_body_anchors.clearRetainingCapacity();
     session.model_body_joints.clearRetainingCapacity();
+    session.model_body_fits.clearRetainingCapacity();
     session.model_pet_anchors.clearRetainingCapacity();
     session.model_skeleton_anchors.clearRetainingCapacity();
     session.model_hand_anchors.clearRetainingCapacity();
@@ -25267,6 +25280,7 @@ fn createModelLoaders(session: *Session, gpa: std.mem.Allocator, bundle_path: []
         if (model.body_anchor) {
             session.model_body_anchors.put(gpa, model.graph_index, {}) catch noteOom(session, model.graph_index);
             if (model.body_joint >= 0) session.model_body_joints.put(gpa, model.graph_index, @intCast(model.body_joint)) catch noteOom(session, model.graph_index);
+            if (model.fit) session.model_body_fits.put(gpa, model.graph_index, {}) catch noteOom(session, model.graph_index);
         }
         if (model.pet_anchor) {
             session.model_pet_anchors.put(gpa, model.graph_index, {}) catch noteOom(session, model.graph_index);
@@ -26313,6 +26327,33 @@ fn bodyJointPose(landmarks: *const [pose.landmark_count * 3]f32, joint: u32) ?ma
         .{ (dx / len) * scale, (dy / len) * scale, 0, 0 },
         .{ 0, 0, scale, 0 },
         .{ jx, jy, 0, 1 },
+    } };
+}
+
+/// The tracked figure's own frame, measured rather than assumed: the across
+/// axis spans the shoulders, the up axis the torso. A garment drawn with it is
+/// as wide as the person wearing it and as long as their back.
+fn bodyFitPose(landmarks: *const [pose.landmark_count * 3]f32) ?math.Mat4 {
+    const lsh = [2]f32{ landmarks[11 * 3], landmarks[11 * 3 + 1] };
+    const rsh = [2]f32{ landmarks[12 * 3], landmarks[12 * 3 + 1] };
+    const lhip = [2]f32{ landmarks[23 * 3], landmarks[23 * 3 + 1] };
+    const rhip = [2]f32{ landmarks[24 * 3], landmarks[24 * 3 + 1] };
+    const sh_cx = (lsh[0] + rsh[0]) * 0.5;
+    const sh_cy = (lsh[1] + rsh[1]) * 0.5;
+    const hip_cx = (lhip[0] + rhip[0]) * 0.5;
+    const hip_cy = (lhip[1] + rhip[1]) * 0.5;
+    const ux = sh_cx - hip_cx;
+    const uy = sh_cy - hip_cy;
+    const torso = @sqrt(ux * ux + uy * uy);
+    const ax = rsh[0] - lsh[0];
+    const ay = rsh[1] - lsh[1];
+    const span = @sqrt(ax * ax + ay * ay);
+    if (torso <= 0 or span <= 0) return null;
+    return .{ .cols = .{
+        .{ (ax / span) * span, (ay / span) * span, 0, 0 },
+        .{ (ux / torso) * torso, (uy / torso) * torso, 0, 0 },
+        .{ 0, 0, (span + torso) * 0.5, 0 },
+        .{ (sh_cx + hip_cx) * 0.5, (sh_cy + hip_cy) * 0.5, 0, 1 },
     } };
 }
 

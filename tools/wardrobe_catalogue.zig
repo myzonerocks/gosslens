@@ -321,7 +321,7 @@ pub fn main(init: std.process.Init) !u8 {
         const anchor = switch (piece.mount) {
             .face => "\"anchor\": \"face\"",
             .hand => |joint| try std.fmt.allocPrint(gpa, "\"anchor\": \"hand\", \"hand_joint\": {d}", .{joint}),
-            .body => "\"anchor\": \"body\"",
+            .body => if (piece.kind == .garment) "\"anchor\": \"body\", \"fit\": true" else "\"anchor\": \"body\"",
             .joints => |pair| try std.fmt.allocPrint(gpa, "\"anchor\": \"body\", \"body_joint\": {d}", .{pair[0]}),
         };
         const capability = switch (piece.mount) {

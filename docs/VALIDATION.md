@@ -453,6 +453,16 @@ counts the separate pieces, and reads the row they drew on. Two pieces, down
 where the ankles are, is the pass; one piece, or a piece up at the torso, is a
 joint that was not read.
 
+## A garment cut to the figure
+
+An overlay garment is fitted rather than stamped: its width follows the
+measured shoulders and its length the torso.
+
+The suite dresses the same figure twice, once narrow across the shoulders and
+once broad with the same torso, and measures how wide the garment drew. A
+garment that does not widen with the shoulders fails, because it is riding one
+uniform scale rather than following the body.
+
 ## The wardrobe catalogue
 
 A worn piece is something a person tries on rather than becomes: eyewear,
