@@ -432,6 +432,16 @@ hair down one side, and counts the separate pieces and the pixels they cover.
 Two pieces with no hair and one covering less than two thirds of the area with
 it is the pass; two after the hair arrives is a piece drawing through it.
 
+## A subject walking across the frame
+
+What someone wears travels with them. A body-anchored piece is placed by the
+tracked pose, so when the subject walks the piece walks with them rather than
+holding still or running ahead of them.
+
+The suite walks a tracked body across the frame in steps, settles at each one,
+and reads where the piece drew. A step that loses the piece, and a step the
+piece does not travel with, both fail.
+
 ## The wardrobe catalogue
 
 A worn piece is something a person tries on rather than becomes: eyewear,

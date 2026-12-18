@@ -5,6 +5,8 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- A worn piece travels with a walking subject, measured step by step across the frame.
+
 - Hair in front of a worn piece hides it: every face-worn package carries the strand-matte pass, so
   a drop under a curtain of hair goes behind the hair rather than over it.
 

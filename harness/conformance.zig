@@ -881,6 +881,91 @@ fn drawnPieces(gpa: std.mem.Allocator, shot: []const u8, drawn_out: *usize) !usi
     return found;
 }
 
+/// A person walking across the frame wears what they wore standing still. The
+/// piece is anchored to the body, so its own drawn place has to travel with
+/// the body's, step for step.
+fn proveWalkingSubject(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const side: u32 = 256;
+    const frame = try gpa.alloc(u8, @as(usize, side) * side * 4);
+    defer gpa.free(frame);
+    for (0..@as(usize, side) * side) |pixel| @memcpy(frame[pixel * 4 ..][0..4], &[_]u8{ 20, 20, 24, 255 });
+    const built: sampler.Frame = .{ .pixels = .{ .rgba8 = frame }, .width = side, .height = side };
+    const planes = try rgbaToNv12(gpa, built);
+    defer planes.deinit(gpa);
+    const half_w = (planes.width + 1) / 2;
+    const shot = try gpa.alloc(u8, @as(usize, width) * height * 4);
+    defer gpa.free(shot);
+
+    const session = try abi.createSession(engine, .{ .frame_budget_us = 1_000_000, .reserved = 0 });
+    defer abi.destroySession(session);
+    defer settle(engine);
+    const bundle = ".lens-packages/neck-pendant";
+    if (abi.goss_session_activate_lens_from_directory(session, bundle.ptr, bundle.len) != .ok) {
+        std.debug.print("conformance: FAIL '{s}' would not activate; run zig build wardrobe-package\n", .{bundle});
+        return false;
+    }
+
+    // Three steps across the frame, each read once the walk has settled there.
+    const steps = [_]f32{ 0.3, 0.5, 0.72 };
+    var drawn_at: [steps.len]f64 = undefined;
+    var covered: [steps.len]usize = undefined;
+    for (steps, 0..) |fraction, step| {
+        const centre_x = @as(f32, @floatFromInt(planes.width)) * fraction;
+        const body = [_]abi.PoseResult{bodyAt(centre_x, @as(f32, @floatFromInt(planes.height)) * 0.5)};
+        var waited: usize = 0;
+        while (waited < 30) : (waited += 1) {
+            const desc: abi.FrameDesc = .{
+                .width = planes.width,
+                .height = planes.height,
+                .pixel_format = 0,
+                .color_standard = 0,
+                .color_range = 1,
+                .flags = 0,
+                .timestamp_us = @intCast(1000 + step * 100_000 + waited * 33_000),
+            };
+            if (abi.goss_session_submit_bodies(session, &body, 1) != .ok) return error.SubmitBodiesFailed;
+            if (abi.goss_session_submit_frame_copy(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.SubmitFailed;
+            _ = abi.goss_engine_render_frame(engine, session);
+            c.glfwPollEvents();
+        }
+        var out_w: u32 = 0;
+        var out_h: u32 = 0;
+        if (abi.goss_engine_capture_frame(engine, session, shot.ptr, shot.len, &out_w, &out_h) != .ok) return error.CaptureFailed;
+        var sum: f64 = 0;
+        var counted: usize = 0;
+        for (0..@as(usize, width) * height) |pixel| {
+            const at = pixel * 4;
+            if (@as(u32, shot[at]) + shot[at + 1] + shot[at + 2] <= 80) continue;
+            sum += @floatFromInt(pixel % width);
+            counted += 1;
+        }
+        covered[step] = counted;
+        drawn_at[step] = if (counted == 0) -1 else sum / @as(f64, @floatFromInt(counted));
+    }
+
+    for (covered, 0..) |counted, step| {
+        if (counted < 20) {
+            std.debug.print("conformance: FAIL the walking subject lost its piece at step {d}: {d} pixel(s)\n", .{ step, counted });
+            return false;
+        }
+    }
+    // Each step moves the body by a known share of the frame, so the piece has
+    // to move with it rather than hold still or run ahead.
+    const frame_width: f64 = @floatFromInt(width);
+    var step_index: usize = 1;
+    while (step_index < steps.len) : (step_index += 1) {
+        const expected = (@as(f64, steps[step_index]) - @as(f64, steps[step_index - 1])) * frame_width;
+        const travelled = drawn_at[step_index] - drawn_at[step_index - 1];
+        if (travelled < expected * 0.75 or travelled > expected * 1.25) {
+            std.debug.print("conformance: FAIL the piece did not walk with the body: {d:.1} pixel(s) against {d:.1} expected\n", .{ travelled, expected });
+            return false;
+        }
+    }
+
+    std.debug.print("conformance: PROOF a worn piece walks with the body it is on: drawn at {d:.1}, {d:.1} and {d:.1} across the frame as the subject walks\n", .{ drawn_at[0], drawn_at[1], drawn_at[2] });
+    return true;
+}
+
 /// Hair in front of a worn piece is in front of it. The strand matte keys the
 /// camera's own hair back over what the mesh drew, so a drop behind a curtain
 /// of hair goes with it while the other lobe keeps its own.
@@ -31324,6 +31409,7 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveAnchoredMeshLit(gpa, engine)) conformance_failures += 1;
             if (!try proveWornPieceBehindHead(gpa, engine)) conformance_failures += 1;
             if (!try proveHairOverWornPiece(gpa, engine)) conformance_failures += 1;
+            if (!try proveWalkingSubject(gpa, engine)) conformance_failures += 1;
             if (!try proveEnvironmentCatalogue(gpa, engine)) conformance_failures += 1;
             if (!try proveLongSession(gpa, engine)) conformance_failures += 1;
         } else if (std.mem.eql(u8, only, "ensemble")) {
@@ -31790,6 +31876,7 @@ pub fn main(init_args: std.process.Init) !u8 {
     if (!try proveAnchoredMeshLit(gpa, engine)) conformance_failures += 1;
     if (!try proveWornPieceBehindHead(gpa, engine)) conformance_failures += 1;
     if (!try proveHairOverWornPiece(gpa, engine)) conformance_failures += 1;
+    if (!try proveWalkingSubject(gpa, engine)) conformance_failures += 1;
     if (!try proveEnvironmentCatalogue(gpa, engine)) conformance_failures += 1;
     if (!try proveEnsembleCatalogue(gpa, engine)) conformance_failures += 1;
     if (!try proveWardrobeCatalogue(gpa, engine)) conformance_failures += 1;
