@@ -91,6 +91,45 @@ pub fn appendHorn(positions: *std.ArrayList(f32), indices: *std.ArrayList(u16), 
     }
 }
 
+/// A strand of hair: a tube that follows a path from the scalp, bending by its
+/// own curl as it falls. `curl` is how many turns it makes over its length and
+/// `kink` how far each turn carries it sideways, which is what tells straight
+/// hair from a wave, a curl and a coil.
+pub fn appendStrand(positions: *std.ArrayList(f32), indices: *std.ArrayList(u16), gpa: std.mem.Allocator, base: [3]f32, reach: [3]f32, length: f32, radius: f32, curl: f32, kink: f32, rings: usize, segments: usize) !void {
+    const frame = frameAround(reach);
+    var previous: ?u16 = null;
+    for (0..rings) |ring| {
+        const along = @as(f32, @floatFromInt(ring)) / @as(f32, @floatFromInt(rings - 1));
+        const turn = along * curl * std.math.tau;
+        const sway = kink * length * along;
+        var centre: [3]f32 = undefined;
+        for (0..3) |axis| {
+            centre[axis] = base[axis] + reach[axis] * length * along +
+                frame[0][axis] * @cos(turn) * sway + frame[1][axis] * @sin(turn) * sway;
+        }
+        // Hair is thickest where it leaves the scalp and finest at the tip.
+        const taper = 1.0 - along * 0.55;
+        const first: u16 = @intCast(positions.items.len / 3);
+        try appendRing(positions, gpa, centre, frame[0], frame[1], @max(radius * taper, radius * 0.15), segments);
+        if (previous) |lower| try joinRings(indices, gpa, lower, first, segments);
+        previous = first;
+    }
+    // Closed at both ends, so a strand is a solid like every other piece.
+    const first_ring: u16 = @intCast((positions.items.len / 3) - @as(usize, @intCast(rings * segments)));
+    const last_ring: u16 = @intCast(positions.items.len / 3 - segments);
+    const root: u16 = @intCast(positions.items.len / 3);
+    for (0..3) |axis| try positions.append(gpa, base[axis]);
+    var tip: [3]f32 = undefined;
+    for (0..3) |axis| tip[axis] = base[axis] + reach[axis] * length;
+    const point: u16 = @intCast(positions.items.len / 3);
+    for (0..3) |axis| try positions.append(gpa, tip[axis]);
+    for (0..segments) |segment| {
+        const next: u16 = @intCast((segment + 1) % segments);
+        try indices.appendSlice(gpa, &[_]u16{ first_ring + @as(u16, @intCast(segment)), root, first_ring + next });
+        try indices.appendSlice(gpa, &[_]u16{ last_ring + @as(u16, @intCast(segment)), last_ring + next, point });
+    }
+}
+
 /// A ring with a round section: a band, a bracelet, a spectacle rim.
 pub fn appendTorus(positions: *std.ArrayList(f32), indices: *std.ArrayList(u16), gpa: std.mem.Allocator, centre: [3]f32, axis_dir: [3]f32, radius: f32, thickness: f32, around: usize, section: usize) !void {
     const frame = frameAround(axis_dir);

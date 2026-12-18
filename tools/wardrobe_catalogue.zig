@@ -28,6 +28,8 @@ const Piece = struct {
     kind: Kind,
     mount: Mount,
     colour: [3]f32,
+    /// Set on a hair piece: the cut it carries.
+    hair: ?Hair = null,
     scale: f32 = 1,
     /// A piece that hangs trails its anchor and catches up afterwards, which
     /// is what tells an earring from a sticker.
@@ -39,7 +41,30 @@ const Piece = struct {
 /// garment's own appearance out before it draws the new one.
 const Garment = enum { recolour, overlay, replacement };
 
+/// How a hairstyle is cut: where it is parted, how long it falls, how tightly
+/// it curls, how far it stands off the scalp, and whether it is gathered into
+/// a bun, a ponytail or a set of locs rather than left loose.
+const Hair = struct {
+    length: f32,
+    curl: f32 = 0,
+    kink: f32 = 0,
+    volume: f32 = 1,
+    /// How many strands ring the scalp. A coil or a braid reads as fewer,
+    /// thicker lengths; loose hair as many fine ones.
+    strands: usize = 28,
+    thickness: f32 = 0.22,
+    gather: Gather = .loose,
+    /// How far back the style starts, as a share of the scalp ring: a fade or
+    /// an undercut leaves the sides bare, a fringe comes forward.
+    back: f32 = 0,
+};
+
+const Gather = enum { loose, bun, ponytail, locs, braids, crest };
+
 const Kind = enum {
+    /// Hair worn on the tracked head: strands from the scalp ring, cut and
+    /// curled by the style it carries.
+    hair,
     /// A shoe around the joint it rides: a sole under it and a collar over it.
     shoe,
     /// A bag on a strap, hanging off the joint it rides.
@@ -78,6 +103,45 @@ fn build(gpa: std.mem.Allocator, piece: Piece) ![]u8 {
 
 fn buildInto(gpa: std.mem.Allocator, piece: Piece, out_positions: *std.ArrayList(f32), out_indices: *std.ArrayList(u16)) !void {
     switch (piece.kind) {
+        .hair => {
+            // The scalp ring the strands leave from, taken around the head
+            // above the face rather than off the face's own landmarks, so a
+            // style frames a face instead of covering it.
+            const cut = piece.hair orelse Hair{ .length = 6 };
+            const ring = cut.strands;
+            for (0..ring) |strand| {
+                const turn = @as(f32, @floatFromInt(strand)) / @as(f32, @floatFromInt(ring)) * std.math.tau;
+                const around = @cos(turn);
+                const front = @sin(turn);
+                // A style with a back starts behind the temples.
+                if (front > 1.0 - cut.back * 2.0) continue;
+                const base: [3]f32 = .{
+                    around * 7.0 * cut.volume,
+                    5.6 + front * 1.6,
+                    -1.2 + front * 4.6,
+                };
+                const outward: f32 = if (around < 0) -1 else 1;
+                // A strand that starts at the front sweeps back over the head
+                // rather than down across the face it grows above.
+                const sweep = -@max(front, 0.0) * 0.8;
+                var reach: [3]f32 = switch (cut.gather) {
+                    .loose, .locs, .braids => .{ around * 0.22, -0.95, sweep - 0.1 },
+                    .bun => .{ around * 0.1, 0.35, -0.9 },
+                    .ponytail => .{ around * 0.08, -0.25, -0.95 },
+                    .crest => .{ around * 0.05, 0.95, sweep },
+                };
+                // A fuller style stands further off the scalp before it falls.
+                reach[0] += outward * (cut.volume - 1.0) * 0.5;
+                const length = cut.length * (1.0 - @abs(front) * 0.12);
+                const rings: usize = if (cut.curl > 1.0) 10 else 7;
+                try mesh.appendStrand(out_positions, out_indices, gpa, base, reach, length, cut.thickness * piece.scale, cut.curl, cut.kink, rings, 6);
+            }
+            if (cut.gather == .bun or cut.gather == .ponytail) {
+                // Where the length is gathered, the gather itself is a shape.
+                const knot: [3]f32 = if (cut.gather == .bun) .{ 0, 6.4, -6.2 } else .{ 0, 1.2, -7.4 };
+                try mesh.appendBall(out_positions, out_indices, gpa, knot, 2.4 * cut.volume * piece.scale, 9, 12);
+            }
+        },
         .eyewear => {
             // A rim over each eye, the bridge between them, and an arm back
             // along each temple.
@@ -200,6 +264,46 @@ const pieces = [_]Piece{
     .{ .id = "earring-hoop", .name = "Hoops", .kind = .earring, .mount = .face, .colour = .{ 0.78, 0.76, 0.74 }, .scale = 1.3 },
     .{ .id = "earring-drop-swing", .name = "Swinging Drops", .kind = .earring, .mount = .face, .colour = .{ 0.84, 0.72, 0.36 }, .sway = .{ 7.0, 0.22, 0.45 } },
     .{ .id = "earring-chandelier", .name = "Chandelier Drops", .kind = .earring, .mount = .face, .colour = .{ 0.9, 0.86, 0.72 }, .scale = 1.4, .sway = .{ 5.0, 0.18, 0.6 } },
+    .{ .id = "hair-straight-long", .name = "Long Straight", .kind = .hair, .mount = .face, .colour = .{ 0.18, 0.13, 0.11 }, .hair = .{ .length = 16.0, .curl = 0, .kink = 0, .strands = 34, .thickness = 0.2 }, .sway = .{ 5.0, 0.3, 0.5 } },
+    .{ .id = "hair-straight-mid", .name = "Straight Shoulder", .kind = .hair, .mount = .face, .colour = .{ 0.26, 0.18, 0.12 }, .hair = .{ .length = 10.0, .curl = 0, .kink = 0, .strands = 32, .thickness = 0.2 }, .sway = .{ 5.0, 0.3, 0.5 } },
+    .{ .id = "hair-straight-bob", .name = "Bob", .kind = .hair, .mount = .face, .colour = .{ 0.12, 0.10, 0.10 }, .hair = .{ .length = 6.5, .curl = 0.2, .kink = 0.02, .strands = 34, .thickness = 0.22 }, .sway = .{ 5.0, 0.3, 0.5 } },
+    .{ .id = "hair-straight-pixie", .name = "Pixie", .kind = .hair, .mount = .face, .colour = .{ 0.30, 0.20, 0.14 }, .hair = .{ .length = 3.2, .curl = 0.3, .kink = 0.05, .strands = 30, .thickness = 0.24 }, .sway = .{ 5.0, 0.3, 0.5 } },
+    .{ .id = "hair-wavy-long", .name = "Long Waves", .kind = .hair, .mount = .face, .colour = .{ 0.34, 0.22, 0.14 }, .hair = .{ .length = 15.0, .curl = 1.2, .kink = 0.05, .strands = 30, .thickness = 0.22, .volume = 1.1 }, .sway = .{ 5.0, 0.3, 0.5 } },
+    .{ .id = "hair-wavy-mid", .name = "Shoulder Waves", .kind = .hair, .mount = .face, .colour = .{ 0.50, 0.34, 0.18 }, .hair = .{ .length = 10.0, .curl = 1.4, .kink = 0.06, .strands = 30, .thickness = 0.22, .volume = 1.1 }, .sway = .{ 5.0, 0.3, 0.5 } },
+    .{ .id = "hair-wavy-beach", .name = "Beach Waves", .kind = .hair, .mount = .face, .colour = .{ 0.62, 0.46, 0.26 }, .hair = .{ .length = 12.0, .curl = 1.0, .kink = 0.07, .strands = 28, .thickness = 0.24, .volume = 1.15 }, .sway = .{ 5.0, 0.3, 0.5 } },
+    .{ .id = "hair-curly-long", .name = "Long Curls", .kind = .hair, .mount = .face, .colour = .{ 0.20, 0.12, 0.08 }, .hair = .{ .length = 12.0, .curl = 2.6, .kink = 0.1, .strands = 28, .thickness = 0.26, .volume = 1.2 }, .sway = .{ 5.0, 0.3, 0.5 } },
+    .{ .id = "hair-curly-mid", .name = "Curly Shoulder", .kind = .hair, .mount = .face, .colour = .{ 0.30, 0.16, 0.10 }, .hair = .{ .length = 8.0, .curl = 3.0, .kink = 0.12, .strands = 28, .thickness = 0.26, .volume = 1.2 }, .sway = .{ 5.0, 0.3, 0.5 } },
+    .{ .id = "hair-curly-short", .name = "Short Curls", .kind = .hair, .mount = .face, .colour = .{ 0.14, 0.10, 0.08 }, .hair = .{ .length = 4.5, .curl = 3.2, .kink = 0.14, .strands = 30, .thickness = 0.28, .volume = 1.2 }, .sway = .{ 5.0, 0.3, 0.5 } },
+    .{ .id = "hair-coily-afro", .name = "Afro", .kind = .hair, .mount = .face, .colour = .{ 0.10, 0.08, 0.07 }, .hair = .{ .length = 5.0, .curl = 4.5, .kink = 0.22, .strands = 34, .thickness = 0.3, .volume = 1.35 }, .sway = .{ 5.0, 0.3, 0.5 } },
+    .{ .id = "hair-coily-tapered", .name = "Tapered Coils", .kind = .hair, .mount = .face, .colour = .{ 0.12, 0.09, 0.08 }, .hair = .{ .length = 3.4, .curl = 4.2, .kink = 0.2, .strands = 32, .thickness = 0.3, .volume = 1.2 }, .sway = .{ 5.0, 0.3, 0.5 } },
+    .{ .id = "hair-coily-high-top", .name = "High Top", .kind = .hair, .mount = .face, .colour = .{ 0.10, 0.08, 0.07 }, .hair = .{ .length = 5.5, .curl = 4.0, .kink = 0.18, .strands = 26, .thickness = 0.32, .volume = 1.1, .gather = .crest }, .sway = .{ 5.0, 0.3, 0.5 } },
+    .{ .id = "hair-coily-twist-out", .name = "Twist Out", .kind = .hair, .mount = .face, .colour = .{ 0.16, 0.11, 0.09 }, .hair = .{ .length = 7.0, .curl = 3.6, .kink = 0.2, .strands = 30, .thickness = 0.3, .volume = 1.3 }, .sway = .{ 5.0, 0.3, 0.5 } },
+    .{ .id = "hair-locs-long", .name = "Long Locs", .kind = .hair, .mount = .face, .colour = .{ 0.09, 0.07, 0.06 }, .hair = .{ .length = 15.0, .curl = 0.4, .kink = 0.04, .strands = 20, .thickness = 0.42, .gather = .locs }, .sway = .{ 5.0, 0.3, 0.5 } },
+    .{ .id = "hair-locs-mid", .name = "Shoulder Locs", .kind = .hair, .mount = .face, .colour = .{ 0.12, 0.09, 0.07 }, .hair = .{ .length = 9.0, .curl = 0.4, .kink = 0.04, .strands = 20, .thickness = 0.42, .gather = .locs }, .sway = .{ 5.0, 0.3, 0.5 } },
+    .{ .id = "hair-locs-bun", .name = "Loc Bun", .kind = .hair, .mount = .face, .colour = .{ 0.10, 0.08, 0.06 }, .hair = .{ .length = 6.0, .curl = 0.5, .kink = 0.05, .strands = 18, .thickness = 0.4, .gather = .bun }, .sway = .{ 5.0, 0.3, 0.5 } },
+    .{ .id = "hair-braids-box", .name = "Box Braids", .kind = .hair, .mount = .face, .colour = .{ 0.08, 0.07, 0.07 }, .hair = .{ .length = 14.0, .curl = 0.3, .kink = 0.03, .strands = 22, .thickness = 0.36, .gather = .braids }, .sway = .{ 5.0, 0.3, 0.5 } },
+    .{ .id = "hair-braids-cornrow", .name = "Cornrows", .kind = .hair, .mount = .face, .colour = .{ 0.10, 0.08, 0.07 }, .hair = .{ .length = 7.0, .curl = 0.2, .kink = 0.02, .strands = 14, .thickness = 0.34, .gather = .braids, .back = 0.25 }, .sway = .{ 5.0, 0.3, 0.5 } },
+    .{ .id = "hair-braids-fulani", .name = "Fulani Braids", .kind = .hair, .mount = .face, .colour = .{ 0.14, 0.10, 0.08 }, .hair = .{ .length = 12.0, .curl = 0.25, .kink = 0.03, .strands = 18, .thickness = 0.34, .gather = .braids }, .sway = .{ 5.0, 0.3, 0.5 } },
+    .{ .id = "hair-braids-knotless", .name = "Knotless Braids", .kind = .hair, .mount = .face, .colour = .{ 0.10, 0.08, 0.07 }, .hair = .{ .length = 16.0, .curl = 0.3, .kink = 0.03, .strands = 20, .thickness = 0.32, .gather = .braids }, .sway = .{ 5.0, 0.3, 0.5 } },
+    .{ .id = "hair-twists-senegalese", .name = "Senegalese Twists", .kind = .hair, .mount = .face, .colour = .{ 0.12, 0.09, 0.08 }, .hair = .{ .length = 13.0, .curl = 0.9, .kink = 0.05, .strands = 20, .thickness = 0.34, .gather = .braids }, .sway = .{ 5.0, 0.3, 0.5 } },
+    .{ .id = "hair-twists-two-strand", .name = "Two Strand Twists", .kind = .hair, .mount = .face, .colour = .{ 0.16, 0.12, 0.09 }, .hair = .{ .length = 6.0, .curl = 1.4, .kink = 0.08, .strands = 24, .thickness = 0.32 }, .sway = .{ 5.0, 0.3, 0.5 } },
+    .{ .id = "hair-bun-high", .name = "High Bun", .kind = .hair, .mount = .face, .colour = .{ 0.22, 0.15, 0.10 }, .hair = .{ .length = 5.0, .curl = 0.3, .kink = 0.03, .strands = 26, .thickness = 0.22, .gather = .bun }, .sway = .{ 5.0, 0.3, 0.5 } },
+    .{ .id = "hair-bun-low", .name = "Low Bun", .kind = .hair, .mount = .face, .colour = .{ 0.30, 0.20, 0.12 }, .hair = .{ .length = 4.5, .curl = 0.3, .kink = 0.03, .strands = 26, .thickness = 0.22, .gather = .bun }, .sway = .{ 5.0, 0.3, 0.5 } },
+    .{ .id = "hair-bun-topknot", .name = "Topknot", .kind = .hair, .mount = .face, .colour = .{ 0.14, 0.10, 0.09 }, .hair = .{ .length = 4.0, .curl = 0.2, .kink = 0.02, .strands = 22, .thickness = 0.24, .gather = .bun }, .sway = .{ 5.0, 0.3, 0.5 } },
+    .{ .id = "hair-ponytail-high", .name = "High Ponytail", .kind = .hair, .mount = .face, .colour = .{ 0.24, 0.16, 0.10 }, .hair = .{ .length = 12.0, .curl = 0.4, .kink = 0.04, .strands = 26, .thickness = 0.24, .gather = .ponytail }, .sway = .{ 5.0, 0.3, 0.5 } },
+    .{ .id = "hair-ponytail-low", .name = "Low Ponytail", .kind = .hair, .mount = .face, .colour = .{ 0.40, 0.28, 0.16 }, .hair = .{ .length = 11.0, .curl = 0.3, .kink = 0.03, .strands = 26, .thickness = 0.24, .gather = .ponytail }, .sway = .{ 5.0, 0.3, 0.5 } },
+    .{ .id = "hair-ponytail-braided", .name = "Braided Ponytail", .kind = .hair, .mount = .face, .colour = .{ 0.12, 0.09, 0.08 }, .hair = .{ .length = 13.0, .curl = 0.6, .kink = 0.05, .strands = 18, .thickness = 0.34, .gather = .ponytail }, .sway = .{ 5.0, 0.3, 0.5 } },
+    .{ .id = "hair-buzz-cut", .name = "Buzz Cut", .kind = .hair, .mount = .face, .colour = .{ 0.16, 0.13, 0.12 }, .hair = .{ .length = 1.0, .curl = 0.2, .kink = 0.02, .strands = 36, .thickness = 0.22 }, .sway = .{ 5.0, 0.3, 0.5 } },
+    .{ .id = "hair-fade-taper", .name = "Taper Fade", .kind = .hair, .mount = .face, .colour = .{ 0.12, 0.10, 0.10 }, .hair = .{ .length = 2.2, .curl = 0.6, .kink = 0.05, .strands = 30, .thickness = 0.24, .back = 0.18 }, .sway = .{ 5.0, 0.3, 0.5 } },
+    .{ .id = "hair-waves-360", .name = "Waves", .kind = .hair, .mount = .face, .colour = .{ 0.10, 0.09, 0.08 }, .hair = .{ .length = 1.4, .curl = 1.6, .kink = 0.06, .strands = 34, .thickness = 0.22 }, .sway = .{ 5.0, 0.3, 0.5 } },
+    .{ .id = "hair-pompadour", .name = "Pompadour", .kind = .hair, .mount = .face, .colour = .{ 0.18, 0.14, 0.11 }, .hair = .{ .length = 4.6, .curl = 0.5, .kink = 0.05, .strands = 24, .thickness = 0.26, .gather = .crest, .back = 0.1 }, .sway = .{ 5.0, 0.3, 0.5 } },
+    .{ .id = "hair-undercut", .name = "Undercut", .kind = .hair, .mount = .face, .colour = .{ 0.20, 0.14, 0.10 }, .hair = .{ .length = 7.0, .curl = 0.4, .kink = 0.04, .strands = 22, .thickness = 0.24, .back = 0.3 }, .sway = .{ 5.0, 0.3, 0.5 } },
+    .{ .id = "hair-shag-layered", .name = "Layered Shag", .kind = .hair, .mount = .face, .colour = .{ 0.46, 0.30, 0.16 }, .hair = .{ .length = 9.0, .curl = 1.1, .kink = 0.07, .strands = 30, .thickness = 0.22, .volume = 1.1 }, .sway = .{ 5.0, 0.3, 0.5 } },
+    .{ .id = "hair-fringe-blunt", .name = "Blunt Fringe", .kind = .hair, .mount = .face, .colour = .{ 0.14, 0.11, 0.10 }, .hair = .{ .length = 8.0, .curl = 0.2, .kink = 0.02, .strands = 32, .thickness = 0.22 }, .sway = .{ 5.0, 0.3, 0.5 } },
+    .{ .id = "hair-curtain-part", .name = "Curtain Part", .kind = .hair, .mount = .face, .colour = .{ 0.34, 0.24, 0.14 }, .hair = .{ .length = 7.5, .curl = 0.6, .kink = 0.05, .strands = 28, .thickness = 0.22 }, .sway = .{ 5.0, 0.3, 0.5 } },
+    .{ .id = "hair-half-up", .name = "Half Up", .kind = .hair, .mount = .face, .colour = .{ 0.28, 0.18, 0.12 }, .hair = .{ .length = 11.0, .curl = 0.8, .kink = 0.05, .strands = 28, .thickness = 0.22, .gather = .ponytail }, .sway = .{ 5.0, 0.3, 0.5 } },
+    .{ .id = "hair-mohawk", .name = "Mohawk", .kind = .hair, .mount = .face, .colour = .{ 0.10, 0.08, 0.09 }, .hair = .{ .length = 6.5, .curl = 0.5, .kink = 0.04, .strands = 16, .thickness = 0.3, .gather = .crest, .back = 0.08 }, .sway = .{ 5.0, 0.3, 0.5 } },
+    .{ .id = "hair-silver-long", .name = "Long Silver", .kind = .hair, .mount = .face, .colour = .{ 0.78, 0.76, 0.74 }, .hair = .{ .length = 14.0, .curl = 0.8, .kink = 0.05, .strands = 30, .thickness = 0.22 }, .sway = .{ 5.0, 0.3, 0.5 } },
     .{ .id = "shoe-trainer", .name = "Trainers", .kind = .shoe, .mount = .{ .joints = .{ 27, 28 } }, .colour = .{ 0.9, 0.9, 0.92 } },
     .{ .id = "shoe-boot", .name = "Boots", .kind = .shoe, .mount = .{ .joints = .{ 27, 28 } }, .colour = .{ 0.28, 0.18, 0.12 }, .scale = 1.15 },
     .{ .id = "shoe-sandal", .name = "Sandals", .kind = .shoe, .mount = .{ .joints = .{ 27, 28 } }, .colour = .{ 0.72, 0.56, 0.34 }, .scale = 0.85 },

@@ -890,6 +890,160 @@ fn drawnPieces(gpa: std.mem.Allocator, shot: []const u8, drawn_out: *usize) !usi
     return found;
 }
 
+/// The hairstyle catalogue: every cut the table carries, drawn on a tracked
+/// head. A style has to show, has to differ from every other, and has to
+/// frame the face rather than cover it, which is what a scalp-grown strand
+/// does and a texture stamped over the face does not.
+fn proveHairCatalogue(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    var dir = std.Io.Dir.cwd().openDir(harness_io, "lenses/wardrobe", .{ .iterate = true }) catch {
+        std.debug.print("conformance: FAIL the wardrobe is not written; run zig build wardrobe-catalogue\n", .{});
+        return false;
+    };
+    defer dir.close(harness_io);
+    var ids: std.ArrayList([]const u8) = .empty;
+    defer {
+        for (ids.items) |id| gpa.free(id);
+        ids.deinit(gpa);
+    }
+    var walk = dir.iterate();
+    while (try walk.next(harness_io)) |entry| {
+        if (entry.kind != .directory) continue;
+        if (!std.mem.startsWith(u8, entry.name, "hair-")) continue;
+        try ids.append(gpa, try gpa.dupe(u8, entry.name));
+    }
+    if (ids.items.len < 30) {
+        std.debug.print("conformance: FAIL the catalogue holds {d} hairstyle(s), fewer than the thirty it offers\n", .{ids.items.len});
+        return false;
+    }
+    std.mem.sort([]const u8, ids.items, {}, struct {
+        fn lessThan(_: void, x: []const u8, y: []const u8) bool {
+            return std.mem.lessThan(u8, x, y);
+        }
+    }.lessThan);
+
+    const corpus = try loadCorpusFrame(gpa, corpus_path);
+    defer corpus.deinit();
+    const planes = try rgbaToNv12(gpa, corpus.frame);
+    defer planes.deinit(gpa);
+    const half_w = (planes.width + 1) / 2;
+    const desc: abi.FrameDesc = .{
+        .width = planes.width,
+        .height = planes.height,
+        .pixel_format = 0,
+        .color_standard = 0,
+        .color_range = 1,
+        .flags = 0,
+        .timestamp_us = 1000,
+    };
+    const shot_bytes = @as(usize, width) * height * 4;
+    const plain = try gpa.alloc(u8, shot_bytes);
+    defer gpa.free(plain);
+    const shot = try gpa.alloc(u8, shot_bytes);
+    defer gpa.free(shot);
+
+    const session = try abi.createSession(engine, .{ .frame_budget_us = 0, .reserved = 0 });
+    defer abi.destroySession(session);
+    defer settle(engine);
+    const face_bytes = try std.Io.Dir.cwd().readFileAlloc(harness_io, face_bundle_path, gpa, .limited(16 << 20));
+    defer gpa.free(face_bytes);
+    if (abi.goss_session_enable_face_tracking(session, face_bytes.ptr, face_bytes.len, 2) != .ok) return error.EnableFaceTrackingFailed;
+    if (abi.goss_session_track_frame(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.TrackFrameFailed;
+    var found: abi.FaceResult = undefined;
+    while (abi.goss_session_face_result(session, &found) == .again) {
+        std.Thread.yield() catch {};
+        if (g_watch) c.glfwPollEvents();
+    }
+    // The face's own box in the capture's own pixels: brow to chin, cheek to
+    // cheek, which is the part a hairstyle must not fill.
+    const to_column = @as(f64, @floatFromInt(width)) / @as(f64, @floatFromInt(planes.width));
+    const to_row = @as(f64, @floatFromInt(height)) / @as(f64, @floatFromInt(planes.height));
+    const brow = @as(f64, found.landmarks[10 * 3 + 1]) * to_row;
+    const chin = @as(f64, found.landmarks[152 * 3 + 1]) * to_row;
+    const left_cheek = @as(f64, found.landmarks[234 * 3]) * to_column;
+    const right_cheek = @as(f64, found.landmarks[454 * 3]) * to_column;
+    const face_top = @min(brow, chin) + (@abs(chin - brow)) * 0.25;
+    const face_bottom = @max(brow, chin);
+    const face_left = @min(left_cheek, right_cheek) + @abs(right_cheek - left_cheek) * 0.2;
+    const face_right = @max(left_cheek, right_cheek) - @abs(right_cheek - left_cheek) * 0.2;
+
+    // What the frame looks like with no style on it, for the difference each
+    // style is measured by.
+    abi.goss_session_deactivate_lens(session);
+    for (0..8) |_| {
+        if (abi.goss_session_submit_frame_copy(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.SubmitFailed;
+        _ = abi.goss_engine_render_frame(engine, session);
+        c.glfwPollEvents();
+    }
+    var out_w: u32 = 0;
+    var out_h: u32 = 0;
+    if (abi.goss_engine_capture_frame(engine, session, plain.ptr, shot_bytes, &out_w, &out_h) != .ok) return error.CaptureFailed;
+
+    var hashes = try gpa.alloc([32]u8, ids.items.len);
+    defer gpa.free(hashes);
+    var thinnest: usize = std.math.maxInt(usize);
+    var worst_cover: f64 = 0;
+    var worst_style: []const u8 = "";
+    for (ids.items, 0..) |id, at| {
+        const package = try std.fmt.allocPrint(gpa, ".lens-packages/{s}", .{id});
+        defer gpa.free(package);
+        if (abi.goss_session_activate_lens_from_directory(session, package.ptr, package.len) != .ok) {
+            std.debug.print("conformance: FAIL the hairstyle '{s}' would not activate; run zig build wardrobe-package\n", .{id});
+            return false;
+        }
+        var waited: usize = 0;
+        while (waited < 12) : (waited += 1) {
+            if (abi.goss_session_submit_frame_copy(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.SubmitFailed;
+            _ = abi.goss_engine_render_frame(engine, session);
+            c.glfwPollEvents();
+        }
+        if (abi.goss_engine_capture_frame(engine, session, shot.ptr, shot_bytes, &out_w, &out_h) != .ok) return error.CaptureFailed;
+        std.crypto.hash.sha2.Sha256.hash(shot[0..shot_bytes], &hashes[at], .{});
+
+        var drawn: usize = 0;
+        var over_face: usize = 0;
+        for (0..height) |row| {
+            for (0..width) |column| {
+                const spot = (row * width + column) * 4;
+                const apart = @abs(@as(i32, shot[spot]) - @as(i32, plain[spot])) +
+                    @abs(@as(i32, shot[spot + 1]) - @as(i32, plain[spot + 1])) +
+                    @abs(@as(i32, shot[spot + 2]) - @as(i32, plain[spot + 2]));
+                if (apart <= 24) continue;
+                drawn += 1;
+                const r: f64 = @floatFromInt(row);
+                const cl: f64 = @floatFromInt(column);
+                if (r >= face_top and r <= face_bottom and cl >= face_left and cl <= face_right) over_face += 1;
+            }
+        }
+        if (drawn < 150) {
+            std.debug.print("conformance: FAIL the hairstyle '{s}' drew {d} pixel(s)\n", .{ id, drawn });
+            return false;
+        }
+        thinnest = @min(thinnest, drawn);
+        const cover = @as(f64, @floatFromInt(over_face)) / @as(f64, @floatFromInt(drawn));
+        if (cover > worst_cover) {
+            worst_cover = cover;
+            worst_style = id;
+        }
+    }
+
+    for (hashes, 0..) |held, a| {
+        for (hashes[a + 1 ..], a + 1..) |other, b| {
+            if (!std.mem.eql(u8, &held, &other)) continue;
+            std.debug.print("conformance: FAIL '{s}' and '{s}' draw the same frame\n", .{ ids.items[a], ids.items[b] });
+            return false;
+        }
+    }
+    // Hair at the temples does land beside the eyes, so the bound is what
+    // separates a style that frames a face from a texture stamped over it.
+    if (worst_cover > 0.45) {
+        std.debug.print("conformance: FAIL the hairstyle '{s}' put {d:.0}% of itself over the face it should frame\n", .{ worst_style, worst_cover * 100 });
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF every hairstyle draws on a tracked head, no two alike, each framing the face: {d} style(s), the thinnest {d} pixel(s), the most face-covering one at {d:.0}%\n", .{ ids.items.len, thinnest, worst_cover * 100 });
+    return true;
+}
+
 /// A talking avatar mouths more than an open jaw: a vowel rounds the mouth and
 /// a fricative widens it. The voiced and unvoiced bands the engine already
 /// measures drive the funnel and stretch visemes apart.
@@ -32211,6 +32365,7 @@ pub fn main(init_args: std.process.Init) !u8 {
             // The worn pieces alone, which is the loop a fit or an anchor is
             // iterated on.
             if (!try proveWardrobeCatalogue(gpa, engine)) conformance_failures += 1;
+            if (!try proveHairCatalogue(gpa, engine)) conformance_failures += 1;
             if (!try proveSubmittedHeadCollider(gpa, engine)) conformance_failures += 1;
             if (!try proveWornSwing(gpa, engine)) conformance_failures += 1;
             if (!try proveGarmentReplacement(gpa, engine)) conformance_failures += 1;
@@ -32679,6 +32834,7 @@ pub fn main(init_args: std.process.Init) !u8 {
     if (!try proveEnvironmentCatalogue(gpa, engine)) conformance_failures += 1;
     if (!try proveEnsembleCatalogue(gpa, engine)) conformance_failures += 1;
     if (!try proveWardrobeCatalogue(gpa, engine)) conformance_failures += 1;
+    if (!try proveHairCatalogue(gpa, engine)) conformance_failures += 1;
     if (!try proveSubmittedHeadCollider(gpa, engine)) conformance_failures += 1;
     if (!try proveWornSwing(gpa, engine)) conformance_failures += 1;
     if (!try proveGarmentReplacement(gpa, engine)) conformance_failures += 1;

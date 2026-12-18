@@ -544,6 +544,24 @@ zig build reference-assets-check   # fail if one no longer matches its builder
 The check reads each committed asset and compares it with what its builder
 produces now, so an asset and the code that made it cannot drift apart.
 
+## The hairstyle catalogue
+
+A hairstyle is grown rather than painted: strands leave a scalp ring above the
+face, each with its own length, curl, kink, thickness and volume, and the cut
+says whether they fall loose or are gathered into a bun, a ponytail, locs or
+braids. The table covers straight, wavy, curly and coily textures and the
+styles built from them, so a catalogue is not one texture with new names.
+
+```
+zig build wardrobe-catalogue   # write every style with the rest of the wardrobe
+zig build wardrobe-package     # package each one the way a client reads it
+```
+
+The suite tracks a real face, draws every style on it, and digests each drawn
+frame. It fails when a style will not activate, when one draws almost nothing,
+when two draw the same frame, or when a style puts most of itself over the
+face it should be framing.
+
 ## The wardrobe catalogue
 
 A worn piece is something a person tries on rather than becomes: eyewear,

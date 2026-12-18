@@ -22,6 +22,46 @@ single camera is not a size.
 | `earring-hoop` | the tracked face | earring |
 | `earring-drop-swing` | the tracked face | earring |
 | `earring-chandelier` | the tracked face | earring |
+| `hair-straight-long` | the tracked face | hair |
+| `hair-straight-mid` | the tracked face | hair |
+| `hair-straight-bob` | the tracked face | hair |
+| `hair-straight-pixie` | the tracked face | hair |
+| `hair-wavy-long` | the tracked face | hair |
+| `hair-wavy-mid` | the tracked face | hair |
+| `hair-wavy-beach` | the tracked face | hair |
+| `hair-curly-long` | the tracked face | hair |
+| `hair-curly-mid` | the tracked face | hair |
+| `hair-curly-short` | the tracked face | hair |
+| `hair-coily-afro` | the tracked face | hair |
+| `hair-coily-tapered` | the tracked face | hair |
+| `hair-coily-high-top` | the tracked face | hair |
+| `hair-coily-twist-out` | the tracked face | hair |
+| `hair-locs-long` | the tracked face | hair |
+| `hair-locs-mid` | the tracked face | hair |
+| `hair-locs-bun` | the tracked face | hair |
+| `hair-braids-box` | the tracked face | hair |
+| `hair-braids-cornrow` | the tracked face | hair |
+| `hair-braids-fulani` | the tracked face | hair |
+| `hair-braids-knotless` | the tracked face | hair |
+| `hair-twists-senegalese` | the tracked face | hair |
+| `hair-twists-two-strand` | the tracked face | hair |
+| `hair-bun-high` | the tracked face | hair |
+| `hair-bun-low` | the tracked face | hair |
+| `hair-bun-topknot` | the tracked face | hair |
+| `hair-ponytail-high` | the tracked face | hair |
+| `hair-ponytail-low` | the tracked face | hair |
+| `hair-ponytail-braided` | the tracked face | hair |
+| `hair-buzz-cut` | the tracked face | hair |
+| `hair-fade-taper` | the tracked face | hair |
+| `hair-waves-360` | the tracked face | hair |
+| `hair-pompadour` | the tracked face | hair |
+| `hair-undercut` | the tracked face | hair |
+| `hair-shag-layered` | the tracked face | hair |
+| `hair-fringe-blunt` | the tracked face | hair |
+| `hair-curtain-part` | the tracked face | hair |
+| `hair-half-up` | the tracked face | hair |
+| `hair-mohawk` | the tracked face | hair |
+| `hair-silver-long` | the tracked face | hair |
 | `shoe-trainer` | body joints 27 and 28 | shoe |
 | `shoe-boot` | body joints 27 and 28 | shoe |
 | `shoe-sandal` | body joints 27 and 28 | shoe |

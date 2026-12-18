@@ -5,6 +5,10 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- Hair is grown from the scalp as strands with their own length, curl, kink and volume, and the
+  wardrobe carries the styles built from them: straight, wavy, curly and coily textures, locs,
+  braids, cornrows, twists, buns, ponytails, fades and crests.
+
 - A talking avatar shapes its mouth to the sound rather than only opening it: the voiced and
   unvoiced bands drive the funnel and stretch visemes apart.
 
