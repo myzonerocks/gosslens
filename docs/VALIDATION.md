@@ -474,6 +474,17 @@ over one that is halfway everywhere, and counts how much of the camera frame
 survives. A cut where the matte was sure and a whole frame where it was not is
 the pass.
 
+## A composite that holds through motion
+
+A cut that is right in one frame and wrong in the next reads worse than a cut
+that is slightly loose in both. The subject has to keep its own area while it
+moves and while the camera's exposure changes under it.
+
+The suite slides a subject across the frame step by step with the camera's
+brightness swinging as it goes, and reads how much of the frame the subject
+keeps at each step. A share that wanders as the light changes fails, because
+the composite is following the exposure rather than the matte.
+
 ## The wardrobe catalogue
 
 A worn piece is something a person tries on rather than becomes: eyewear,

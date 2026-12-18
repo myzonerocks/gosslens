@@ -5,6 +5,9 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- The composite is measured through motion and a changing exposure, so a cut that follows the light
+  rather than the subject fails the suite.
+
 - A composite can state the matte confidence it refuses to draw below, and holds the camera frame
   instead of cutting a guessed edge through the subject.
 

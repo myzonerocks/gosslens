@@ -890,6 +890,106 @@ fn drawnPieces(gpa: std.mem.Allocator, shot: []const u8, drawn_out: *usize) !usi
     return found;
 }
 
+/// A composite has to hold still through motion and a changing exposure. The
+/// subject walks across the matte while the camera's own brightness swings,
+/// and the drawn cut has to follow the matte rather than flicker with the
+/// light.
+fn proveCompositeHoldsThroughMotion(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const dir = "zig-out/conformance-steady";
+    try std.Io.Dir.cwd().createDirPath(harness_io, dir ++ "/assets");
+    const backdrop = try std.Io.Dir.cwd().readFileAlloc(harness_io, ".lens-packages/backdrop-flat/assets/backdrop.png", gpa, .limited(32 << 20));
+    defer gpa.free(backdrop);
+    try std.Io.Dir.cwd().writeFile(harness_io, .{ .sub_path = dir ++ "/assets/scene.png", .data = backdrop });
+    const document =
+        \\{"glf":"1.0","id":"goss.proof.steady","version":"1.0.0","display_name":"Steady","engine_compat":">=0.5","capabilities":["segmentation"],"parameters":[],
+        \\ "nodes":[{"id":"scene","type":"blend.pass","inputs":{"frame":"camera"},"params":{}}],
+        \\ "triggers":[]}
+    ;
+    try std.Io.Dir.cwd().writeFile(harness_io, .{ .sub_path = dir ++ "/manifest.json", .data = document });
+
+    const side: u32 = 256;
+    const frame = try gpa.alloc(u8, @as(usize, side) * side * 4);
+    defer gpa.free(frame);
+    const shot = try gpa.alloc(u8, @as(usize, width) * height * 4);
+    defer gpa.free(shot);
+
+    const session = try abi.createSession(engine, .{ .frame_budget_us = 1_000_000, .reserved = 0 });
+    defer abi.destroySession(session);
+    defer settle(engine);
+    if (abi.goss_session_activate_lens_from_directory(session, dir.ptr, dir.len) != .ok) {
+        std.debug.print("conformance: FAIL the steady bundle would not activate\n", .{});
+        return false;
+    }
+
+    var mask: [256 * 256]f32 = undefined;
+    var drawn: [16]f64 = undefined;
+    var step: usize = 0;
+    while (step < drawn.len) : (step += 1) {
+        // The subject slides a steady amount each step while the camera's own
+        // exposure swings a third of the way up and back down.
+        const left: usize = 40 + step * 6;
+        for (0..256) |row| {
+            for (0..256) |column| {
+                const inside = row >= 60 and row < 200 and column >= left and column < left + 110;
+                mask[row * 256 + column] = if (inside) 1 else 0;
+            }
+        }
+        const lift: u8 = @intCast(60 + (step % 4) * 40);
+        for (0..@as(usize, side) * side) |pixel| @memcpy(frame[pixel * 4 ..][0..4], &[_]u8{ lift, @intCast(@min(255, @as(u32, lift) + 30)), lift, 255 });
+        const built: sampler.Frame = .{ .pixels = .{ .rgba8 = frame }, .width = side, .height = side };
+        const planes = try rgbaToNv12(gpa, built);
+        defer planes.deinit(gpa);
+        const half_w = (planes.width + 1) / 2;
+        const desc: abi.FrameDesc = .{
+            .width = planes.width,
+            .height = planes.height,
+            .pixel_format = 0,
+            .color_standard = 0,
+            .color_range = 1,
+            .flags = 0,
+            .timestamp_us = @intCast(1000 + step * 33_000),
+        };
+        abi.injectMaskChannel(session, 0, &mask);
+        if (abi.goss_session_submit_frame_copy(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.SubmitFailed;
+        _ = abi.goss_engine_render_frame(engine, session);
+        c.glfwPollEvents();
+        var out_w: u32 = 0;
+        var out_h: u32 = 0;
+        if (abi.goss_engine_capture_frame(engine, session, shot.ptr, shot.len, &out_w, &out_h) != .ok) return error.CaptureFailed;
+        // Where the subject is kept, the frame reads green; the backdrop does
+        // not. Its share is what has to move with the matte and nothing else.
+        var kept: usize = 0;
+        for (0..@as(usize, width) * height) |pixel| {
+            const at = pixel * 4;
+            const red: i32 = shot[at];
+            const grn: i32 = shot[at + 1];
+            const blu: i32 = shot[at + 2];
+            if (grn > red + 12 and grn > blu + 12) kept += 1;
+        }
+        drawn[step] = @as(f64, @floatFromInt(kept)) / @as(f64, @floatFromInt(@as(usize, width) * height));
+    }
+
+    // The matte keeps the same area at every step, so the kept share should
+    // too: a composite that flickers with the light moves it about.
+    var lowest: f64 = 1;
+    var highest: f64 = 0;
+    for (drawn[4..]) |share| {
+        lowest = @min(lowest, share);
+        highest = @max(highest, share);
+    }
+    if (lowest <= 0.01) {
+        std.debug.print("conformance: FAIL the composite lost the subject: {d:.3} of the frame at its lowest\n", .{lowest});
+        return false;
+    }
+    if (highest - lowest > 0.05) {
+        std.debug.print("conformance: FAIL the composite flickers through motion and exposure: {d:.3} to {d:.3} of the frame\n", .{ lowest, highest });
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF a composite holds through motion and a changing exposure: the subject keeps {d:.3} to {d:.3} of the frame over {d} steps as it crosses and the light swings\n", .{ lowest, highest, drawn.len });
+    return true;
+}
+
 /// A composite that cannot trust its matte holds the camera frame. The pass
 /// reads how decisive the subject matte is, and a matte that is mostly halfway
 /// refuses to cut rather than guessing an edge through the subject.
@@ -5700,8 +5800,10 @@ fn proveMonoDepth(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
 /// Submits one frame with a set of faces, renders it settled, and captures.
 fn renderSubmittedFaces(engine: *abi.Engine, session: *abi.Session, desc: *const abi.FrameDesc, planes: anytype, faces: []const abi.FaceResult, shot: []u8, out_w: *u32, out_h: *u32) !void {
     const half_w = (planes.width + 1) / 2;
-    if (abi.goss_session_submit_faces(session, faces.ptr, @intCast(faces.len)) != .ok) return error.SubmitFacesFailed;
-    for (0..5) |_| {
+    // A lens that loads a mesh is not drawing on the frame it was activated
+    // on, so the faces are resubmitted until the draw has had time to land.
+    for (0..24) |_| {
+        if (abi.goss_session_submit_faces(session, faces.ptr, @intCast(faces.len)) != .ok) return error.SubmitFacesFailed;
         if (abi.goss_session_submit_frame_copy(session, desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) {
             return error.SubmitFailed;
         }
@@ -5715,8 +5817,8 @@ fn renderSubmittedFaces(engine: *abi.Engine, session: *abi.Session, desc: *const
 
 fn renderSubmittedBodies(engine: *abi.Engine, session: *abi.Session, desc: *const abi.FrameDesc, planes: anytype, bodies: []const abi.PoseResult, shot: []u8, out_w: *u32, out_h: *u32) !void {
     const half_w = (planes.width + 1) / 2;
-    if (abi.goss_session_submit_bodies(session, bodies.ptr, @intCast(bodies.len)) != .ok) return error.SubmitBodiesFailed;
-    for (0..5) |_| {
+    for (0..24) |_| {
+        if (abi.goss_session_submit_bodies(session, bodies.ptr, @intCast(bodies.len)) != .ok) return error.SubmitBodiesFailed;
         if (abi.goss_session_submit_frame_copy(session, desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) {
             return error.SubmitFailed;
         }
@@ -31667,6 +31769,7 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveFootwearRidesTheAnkles(gpa, engine)) conformance_failures += 1;
             if (!try proveGarmentFitsTheFigure(gpa, engine)) conformance_failures += 1;
             if (!try proveUncertainMatteFailsClosed(gpa, engine)) conformance_failures += 1;
+            if (!try proveCompositeHoldsThroughMotion(gpa, engine)) conformance_failures += 1;
             if (!try proveEnvironmentCatalogue(gpa, engine)) conformance_failures += 1;
             if (!try proveLongSession(gpa, engine)) conformance_failures += 1;
         } else if (std.mem.eql(u8, only, "ensemble")) {
@@ -32137,6 +32240,7 @@ pub fn main(init_args: std.process.Init) !u8 {
     if (!try proveFootwearRidesTheAnkles(gpa, engine)) conformance_failures += 1;
     if (!try proveGarmentFitsTheFigure(gpa, engine)) conformance_failures += 1;
     if (!try proveUncertainMatteFailsClosed(gpa, engine)) conformance_failures += 1;
+    if (!try proveCompositeHoldsThroughMotion(gpa, engine)) conformance_failures += 1;
     if (!try proveEnvironmentCatalogue(gpa, engine)) conformance_failures += 1;
     if (!try proveEnsembleCatalogue(gpa, engine)) conformance_failures += 1;
     if (!try proveWardrobeCatalogue(gpa, engine)) conformance_failures += 1;
