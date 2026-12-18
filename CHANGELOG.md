@@ -5,6 +5,9 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- Smoothing follows the person rather than the slot they arrive in, so reordering several tracked
+  faces no longer crosses their histories.
+
 - Whole-figure avatars: a generated skinned humanoid whose joints carry retarget names, so the
   body follows the tracked skeleton rather than riding the torso, in eight proportions.
 

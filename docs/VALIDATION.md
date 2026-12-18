@@ -560,6 +560,17 @@ measures each control changing its own region, and reads a patch of cheek
 across all ten tones to check the scale really darkens step by step rather
 than offering one tone under ten names.
 
+## Two people, two identities
+
+With several people in frame, a host may hand them over in any order. The
+engine matches each face to the person it belongs to and keeps the smoothing
+with that person, so a reorder changes nothing on screen.
+
+The suite holds two still faces and reverses the submitted order halfway
+through. The identities have to stay with the people rather than the slots,
+and a still face must not move when the order changes, which is what happens
+when a filter is keyed by slot and inherits somebody else's history.
+
 ## A whole figure that follows the skeleton
 
 An avatar is a skinned humanoid whose joints carry the names a retarget reads,

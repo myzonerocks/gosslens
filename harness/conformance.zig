@@ -890,6 +890,92 @@ fn drawnPieces(gpa: std.mem.Allocator, shot: []const u8, drawn_out: *usize) !usi
     return found;
 }
 
+/// Two people in frame keep their own identity and their own smoothing when
+/// the submitted array reorders them. A tracker that keys a filter by slot
+/// crosses their histories, which reads as both faces jumping.
+fn proveIdentityHoldsThroughASwap(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const side: u32 = 256;
+    const frame = try gpa.alloc(u8, @as(usize, side) * side * 4);
+    defer gpa.free(frame);
+    for (0..@as(usize, side) * side) |pixel| @memcpy(frame[pixel * 4 ..][0..4], &[_]u8{ 22, 22, 26, 255 });
+    const built: sampler.Frame = .{ .pixels = .{ .rgba8 = frame }, .width = side, .height = side };
+    const planes = try rgbaToNv12(gpa, built);
+    defer planes.deinit(gpa);
+    const half_w = (planes.width + 1) / 2;
+
+    const session = try abi.createSession(engine, .{ .frame_budget_us = 1_000_000, .reserved = 0 });
+    defer abi.destroySession(session);
+    defer settle(engine);
+
+    const left_x = @as(f32, @floatFromInt(planes.width)) * 0.3;
+    const right_x = @as(f32, @floatFromInt(planes.width)) * 0.7;
+    const middle = @as(f32, @floatFromInt(planes.height)) * 0.5;
+    // The engine's own ids start at zero, so an unread slot is held apart
+    // rather than guessed from the value.
+    const unread: u32 = std.math.maxInt(u32);
+    var left_id: u32 = unread;
+    var right_id: u32 = unread;
+    var swapped_left: u32 = unread;
+    var swapped_right: u32 = unread;
+    var jumped: f32 = 0;
+    var waited: usize = 0;
+    while (waited < 12) : (waited += 1) {
+        // The two people hold still; only the order they are handed in
+        // changes, halfway through.
+        const swap = waited >= 6;
+        const stamp: i64 = @intCast(1000 + waited * 33_000);
+        const one = faceAround(left_x, middle, 9.0, stamp);
+        const two = faceAround(right_x, middle, 11.0, stamp);
+        const faces = if (swap) [_]abi.FaceResult{ two, one } else [_]abi.FaceResult{ one, two };
+        if (abi.goss_session_submit_faces(session, &faces, 2) != .ok) return error.SubmitFacesFailed;
+        const desc: abi.FrameDesc = .{
+            .width = planes.width,
+            .height = planes.height,
+            .pixel_format = 0,
+            .color_standard = 0,
+            .color_range = 1,
+            .flags = 0,
+            .timestamp_us = stamp,
+        };
+        if (abi.goss_session_submit_frame_copy(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.SubmitFailed;
+        _ = abi.goss_engine_render_frame(engine, session);
+        c.glfwPollEvents();
+
+        var at: abi.FaceResult = undefined;
+        var id: u32 = 0;
+        for (0..2) |slot| {
+            if (abi.goss_session_face_result_at(session, @intCast(slot), &at) != .ok) return error.FaceResultFailed;
+            if (abi.goss_session_face_track_id(session, @intCast(slot), &id) != .ok) return error.TrackIdFailed;
+            const on_left = at.landmarks[1 * 3] < @as(f32, @floatFromInt(planes.width)) * 0.5;
+            if (waited == 5) {
+                if (on_left) left_id = id else right_id = id;
+            } else if (waited == 6) {
+                if (on_left) swapped_left = id else swapped_right = id;
+                // The person has not moved, so whatever the array order says,
+                // the smoothed landmark has to stay where they are.
+                const want = if (on_left) left_x else right_x;
+                jumped = @max(jumped, @abs(at.landmarks[1 * 3] - want));
+            }
+        }
+    }
+
+    if (left_id == unread or right_id == unread or left_id == right_id) {
+        std.debug.print("conformance: FAIL two faces did not carry two identities: {d} and {d}\n", .{ left_id, right_id });
+        return false;
+    }
+    if (swapped_left != left_id or swapped_right != right_id) {
+        std.debug.print("conformance: FAIL the identities swapped with the array: {d} and {d} became {d} and {d}\n", .{ left_id, right_id, swapped_left, swapped_right });
+        return false;
+    }
+    if (jumped > 6.0) {
+        std.debug.print("conformance: FAIL reordering the array moved a still face by {d:.1} pixel(s), so its smoothing followed the slot\n", .{jumped});
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF two people keep their identity and their smoothing when the array reorders them: ids {d} and {d} held, the stillest face moving {d:.1} pixel(s)\n", .{ left_id, right_id, jumped });
+    return true;
+}
+
 /// A whole figure that follows the tracked skeleton: the avatar's joints carry
 /// the names a retarget reads, so each lands on its own landmark. Raising the
 /// tracked arms has to raise the avatar's, which is what tells a rig that
@@ -32756,6 +32842,7 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveSkinToneCoverage(gpa, engine)) conformance_failures += 1;
             if (!try proveBuildCatalogue(gpa, engine)) conformance_failures += 1;
             if (!try proveAvatarFollowsTheSkeleton(gpa, engine)) conformance_failures += 1;
+            if (!try proveIdentityHoldsThroughASwap(gpa, engine)) conformance_failures += 1;
             if (!try proveSubmittedHeadCollider(gpa, engine)) conformance_failures += 1;
             if (!try proveWornSwing(gpa, engine)) conformance_failures += 1;
             if (!try proveGarmentReplacement(gpa, engine)) conformance_failures += 1;
@@ -33229,6 +33316,7 @@ pub fn main(init_args: std.process.Init) !u8 {
     if (!try proveSkinToneCoverage(gpa, engine)) conformance_failures += 1;
     if (!try proveBuildCatalogue(gpa, engine)) conformance_failures += 1;
     if (!try proveAvatarFollowsTheSkeleton(gpa, engine)) conformance_failures += 1;
+    if (!try proveIdentityHoldsThroughASwap(gpa, engine)) conformance_failures += 1;
     if (!try proveSubmittedHeadCollider(gpa, engine)) conformance_failures += 1;
     if (!try proveWornSwing(gpa, engine)) conformance_failures += 1;
     if (!try proveGarmentReplacement(gpa, engine)) conformance_failures += 1;

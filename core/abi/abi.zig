@@ -2599,6 +2599,10 @@ pub const Session = struct {
     /// subject through the window with its presence decaying.
     tracking_filter: TrackingFilter = .{},
     face_submit_filters: [face.max_faces]face.smoothing.Stream(face.landmark_count * 3) = @splat(.{}),
+    /// Which tracked person owns each smoothing slot, so two people swapping
+    /// places in the submitted array keep their own history rather than
+    /// inheriting each other's.
+    face_filter_owner: [face.max_faces]u32 = @splat(0),
     face_submit_blend_filters: [face.max_faces]face.smoothing.Stream(face.blendshape_count) = @splat(.{}),
     hand_submit_filters: [hand.max_hands]face.smoothing.Stream(hand.landmark_count * 3) = @splat(.{}),
     body_submit_filters: [pose.max_bodies]face.smoothing.Stream(pose.landmark_count * 3) = @splat(.{}),
@@ -12249,6 +12253,26 @@ pub export fn goss_session_face_result(session: ?*Session, out_result: ?*face.Re
 /// GOSS_FACE_MAX is clamped; zero clears the path back to the single
 /// tracker. A face below the tracked presence or with no landmarks drops,
 /// so face_count only ever counts real faces.
+/// The smoothing slot a tracked person owns, taking a free one when they are
+/// new and resetting it so nobody inherits somebody else's history.
+fn faceFilterSlot(s: *Session, id: u32) usize {
+    for (s.face_filter_owner, 0..) |owner, at| {
+        if (owner == id) return at;
+    }
+    for (s.face_filter_owner, 0..) |owner, at| {
+        if (owner != 0) continue;
+        s.face_filter_owner[at] = id;
+        s.face_submit_filters[at] = .{};
+        s.face_submit_blend_filters[at] = .{};
+        return at;
+    }
+    // Every slot is spoken for, so the first gives way to the newcomer.
+    s.face_filter_owner[0] = id;
+    s.face_submit_filters[0] = .{};
+    s.face_submit_blend_filters[0] = .{};
+    return 0;
+}
+
 pub export fn goss_session_submit_faces(session: ?*Session, faces: ?[*]const face.Result, count: u32) Status {
     const s = session orelse return .invalid_argument;
     if (count == 0) {
@@ -12270,15 +12294,43 @@ pub export fn goss_session_submit_faces(session: ?*Session, faces: ?[*]const fac
     const extent = frameWidthOf(s);
     var kept: u32 = 0;
     var i: u32 = 0;
+    // Who each incoming face is, before anything is smoothed: the same
+    // association the stable track ids use, so one person's history follows
+    // them however the submitted array is ordered.
+    var centroids: [face.max_faces][2]f32 = @splat(.{ 0, 0 });
+    var incoming: u32 = 0;
+    while (i < count and incoming < face.max_faces) : (i += 1) {
+        if (src[i].landmark_count == 0 or src[i].presence < 0.5) continue;
+        centroids[incoming] = faceCentroid(&src[i]);
+        incoming += 1;
+    }
+    var ids: [face.max_faces]u32 = @splat(0);
+    const reach = @max(extent, 1.0) * 0.25;
+    s.next_face_track_id = associateFaceIds(
+        s.face_prev_centroids[0..s.face_prev_count],
+        s.face_prev_ids[0..s.face_prev_count],
+        centroids[0..incoming],
+        reach * reach,
+        s.next_face_track_id,
+        ids[0..incoming],
+    );
+    i = 0;
     while (i < count and kept < face.max_faces) : (i += 1) {
         var f = src[i];
         if (f.landmark_count == 0 or f.presence < 0.5) continue;
-        s.face_submit_filters[kept].apply(&f.landmarks, f.timestamp_us, s.tracking_filter, extent);
-        s.face_submit_blend_filters[kept].apply(&f.blendshapes, f.timestamp_us, s.tracking_filter, 0);
-        s.face_submit_filters[kept].predict(&f.landmarks, s.tracking_filter);
+        const slot = faceFilterSlot(s, ids[kept]);
+        s.face_submit_filters[slot].apply(&f.landmarks, f.timestamp_us, s.tracking_filter, extent);
+        s.face_submit_blend_filters[slot].apply(&f.blendshapes, f.timestamp_us, s.tracking_filter, 0);
+        s.face_submit_filters[slot].predict(&f.landmarks, s.tracking_filter);
         s.face_results[kept] = f;
+        s.face_track_ids[kept] = ids[kept];
         kept += 1;
     }
+    for (0..kept) |at| {
+        s.face_prev_centroids[at] = centroids[at];
+        s.face_prev_ids[at] = ids[at];
+    }
+    s.face_prev_count = kept;
     // A face arriving or leaving is what an agent watches for, so the count
     // changing is an event rather than something a poller has to notice.
     if (kept != s.face_count) {
