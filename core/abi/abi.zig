@@ -4022,12 +4022,33 @@ fn updateMorphs(r: *render.Renderer, s: *Session, graph_index: graph.NodeIndex, 
             const talk = loaded.audio_talk;
             if (auto or talk or lens.bindsMorphWeights(graph_index)) {
                 const jaw_bs: i8 = if (face.blendshapeIndex("jawOpen")) |i| @intCast(i) else -1;
+                // A mouth does more than open: a vowel rounds it and a
+                // fricative widens it, which the voiced and unvoiced bands
+                // already tell apart, so a talking avatar reads both.
+                const round = @min(1.0, @max(0.0, s.audio.band_low - s.audio.band_high) * 1.6) * s.audio.jaw;
+                const wide = @min(1.0, @max(0.0, s.audio.band_high - s.audio.band_low) * 1.6) * s.audio.jaw;
+                const visemes = [_]struct { i8, f32 }{
+                    .{ if (face.blendshapeIndex("mouthFunnel")) |i| @intCast(i) else -1, round },
+                    .{ if (face.blendshapeIndex("mouthPucker")) |i| @intCast(i) else -1, round },
+                    .{ if (face.blendshapeIndex("mouthStretchLeft")) |i| @intCast(i) else -1, wide },
+                    .{ if (face.blendshapeIndex("mouthStretchRight")) |i| @intCast(i) else -1, wide },
+                    .{ if (face.blendshapeIndex("mouthSmileLeft")) |i| @intCast(i) else -1, wide },
+                    .{ if (face.blendshapeIndex("mouthSmileRight")) |i| @intCast(i) else -1, wide },
+                };
                 var weights: [max_morph_targets]f32 = undefined;
                 const n = @min(loaded.morph_targets.len, max_morph_targets);
                 for (0..n) |ti| {
                     const bs: i8 = if (ti < loaded.morph_to_blendshape.len) loaded.morph_to_blendshape[ti] else -1;
+                    const viseme: ?f32 = if (!talk or bs < 0) null else blk: {
+                        for (visemes) |held| {
+                            if (held[0] >= 0 and held[0] == bs) break :blk held[1];
+                        }
+                        break :blk null;
+                    };
                     if (talk and bs >= 0 and bs == jaw_bs) {
                         weights[ti] = s.audio.jaw;
+                    } else if (viseme) |held| {
+                        weights[ti] = held;
                     } else if (auto and bs >= 0) {
                         weights[ti] = s.face_results[0].blendshapes[@intCast(bs)];
                     } else {

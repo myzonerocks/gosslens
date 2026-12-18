@@ -97,6 +97,7 @@ const assets = [_]Asset{
     .{ .name = "skinned-body", .paths = &.{ "lenses/reference/skinned-body/assets/body.glb" }, .build = buildSkinnedBody },
     .{ .name = "trigger-anim", .paths = &.{ "lenses/reference/trigger-anim/assets/clip.glb" }, .build = buildTriggerAnim },
     .{ .name = "shadow", .paths = &.{ "lenses/reference/shadow-ground/assets/ground.glb", "lenses/reference/shadow-ground-flat/assets/ground.glb" }, .build = buildShadow },
+    .{ .name = "visemes", .paths = &.{"lenses/reference/voice-visemes/assets/face.glb"}, .build = buildVisemes },
     .{ .name = "font", .paths = &.{"lenses/reference/text-truetype/assets/geometric.ttf"}, .build = buildFont },
 };
 
@@ -941,4 +942,85 @@ fn encodeLzw(gpa: std.mem.Allocator, indices: []const u8, min_code_size: u5) ![]
     return out.toOwnedSlice(gpa);
 }
 
+/// Three visemes on one quad for a talking avatar: jawOpen drops the lower
+/// edge, mouthFunnel draws the sides in, mouthStretchLeft pushes them out, so
+/// a render proof can see which sound the audio drove.
+fn buildVisemes(gpa: std.mem.Allocator) ![]u8 {
+    const positions = [4][3]f32{
+        .{ -0.5, -0.5, 0.0 },
+        .{ 0.5, -0.5, 0.0 },
+        .{ 0.5, 0.5, 0.0 },
+        .{ -0.5, 0.5, 0.0 },
+    };
+    const indices = [6]u16{ 0, 1, 2, 0, 2, 3 };
+    const jaw = [4][3]f32{
+        .{ 0.0, -0.6, 0.0 },
+        .{ 0.0, -0.6, 0.0 },
+        .{ 0.0, 0.0, 0.0 },
+        .{ 0.0, 0.0, 0.0 },
+    };
+    const funnel = [4][3]f32{
+        .{ 0.35, 0.0, 0.0 },
+        .{ -0.35, 0.0, 0.0 },
+        .{ -0.35, 0.0, 0.0 },
+        .{ 0.35, 0.0, 0.0 },
+    };
+    const smile = [4][3]f32{
+        .{ -0.6, 0.0, 0.0 },
+        .{ 0.6, 0.0, 0.0 },
+        .{ 0.6, 0.0, 0.0 },
+        .{ -0.6, 0.0, 0.0 },
+    };
 
+    var bin: std.ArrayList(u8) = .empty;
+    try bin.appendSlice(gpa, std.mem.sliceAsBytes(&positions));
+    const indices_offset = bin.items.len;
+    try bin.appendSlice(gpa, std.mem.sliceAsBytes(&indices));
+    while (bin.items.len % 4 != 0) try bin.append(gpa, 0);
+    const jaw_offset = bin.items.len;
+    try bin.appendSlice(gpa, std.mem.sliceAsBytes(&jaw));
+    const funnel_offset = bin.items.len;
+    try bin.appendSlice(gpa, std.mem.sliceAsBytes(&funnel));
+    const smile_offset = bin.items.len;
+    try bin.appendSlice(gpa, std.mem.sliceAsBytes(&smile));
+
+    const json = try std.fmt.allocPrint(gpa,
+        \\{{"asset":{{"version":"2.0"}},
+        \\"buffers":[{{"byteLength":{d}}}],
+        \\"bufferViews":[
+        \\{{"buffer":0,"byteOffset":0,"byteLength":48}},
+        \\{{"buffer":0,"byteOffset":{d},"byteLength":12}},
+        \\{{"buffer":0,"byteOffset":{d},"byteLength":48}},
+        \\{{"buffer":0,"byteOffset":{d},"byteLength":48}},
+        \\{{"buffer":0,"byteOffset":{d},"byteLength":48}}],
+        \\"accessors":[
+        \\{{"bufferView":0,"componentType":5126,"count":4,"type":"VEC3","min":[-0.5,-0.5,0.0],"max":[0.5,0.5,0.0]}},
+        \\{{"bufferView":1,"componentType":5123,"count":6,"type":"SCALAR"}},
+        \\{{"bufferView":2,"componentType":5126,"count":4,"type":"VEC3","min":[-0.6,-0.6,0.0],"max":[0.6,0.6,0.0]}},
+        \\{{"bufferView":3,"componentType":5126,"count":4,"type":"VEC3","min":[-0.6,-0.6,0.0],"max":[0.6,0.6,0.0]}},
+        \\{{"bufferView":4,"componentType":5126,"count":4,"type":"VEC3","min":[-0.6,-0.6,0.0],"max":[0.6,0.6,0.0]}}],
+        \\"materials":[{{"pbrMetallicRoughness":{{"baseColorFactor":[0.95,0.55,0.35,1.0]}}}}],
+        \\"meshes":[{{"primitives":[{{"attributes":{{"POSITION":0}},"indices":1,"material":0,"targets":[{{"POSITION":2}},{{"POSITION":3}},{{"POSITION":4}}]}}],"extras":{{"targetNames":["jawOpen","mouthFunnel","mouthStretchLeft"]}}}}],
+        \\"nodes":[{{"mesh":0,"name":"face"}}],
+        \\"scenes":[{{"nodes":[0]}}],"scene":0}}
+    , .{ bin.items.len, indices_offset, jaw_offset, funnel_offset, smile_offset });
+
+    var json_padded: std.ArrayList(u8) = .empty;
+    try json_padded.appendSlice(gpa, json);
+    while (json_padded.items.len % 4 != 0) try json_padded.append(gpa, ' ');
+
+    var glb: std.ArrayList(u8) = .empty;
+    const total: u32 = @intCast(12 + 8 + json_padded.items.len + 8 + bin.items.len);
+    var scratch: [4]u8 = undefined;
+    for ([_]u32{ 0x46546C67, 2, total, @intCast(json_padded.items.len), 0x4E4F534A }) |held| {
+        std.mem.writeInt(u32, &scratch, held, .little);
+        try glb.appendSlice(gpa, &scratch);
+    }
+    try glb.appendSlice(gpa, json_padded.items);
+    for ([_]u32{ @intCast(bin.items.len), 0x004E4942 }) |held| {
+        std.mem.writeInt(u32, &scratch, held, .little);
+        try glb.appendSlice(gpa, &scratch);
+    }
+    try glb.appendSlice(gpa, bin.items);
+    return glb.items;
+}

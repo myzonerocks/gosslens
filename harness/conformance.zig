@@ -890,6 +890,107 @@ fn drawnPieces(gpa: std.mem.Allocator, shot: []const u8, drawn_out: *usize) !usi
     return found;
 }
 
+/// A talking avatar mouths more than an open jaw: a vowel rounds the mouth and
+/// a fricative widens it. The voiced and unvoiced bands the engine already
+/// measures drive the funnel and stretch visemes apart.
+fn proveVisemesFollowTheVoice(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const side: u32 = 256;
+    const frame = try gpa.alloc(u8, @as(usize, side) * side * 4);
+    defer gpa.free(frame);
+    for (0..@as(usize, side) * side) |pixel| @memcpy(frame[pixel * 4 ..][0..4], &[_]u8{ 20, 20, 24, 255 });
+    const built: sampler.Frame = .{ .pixels = .{ .rgba8 = frame }, .width = side, .height = side };
+    const planes = try rgbaToNv12(gpa, built);
+    defer planes.deinit(gpa);
+    const half_w = (planes.width + 1) / 2;
+    const shot = try gpa.alloc(u8, @as(usize, width) * height * 4);
+    defer gpa.free(shot);
+
+    const session = try abi.createSession(engine, .{ .frame_budget_us = 1_000_000, .reserved = 0 });
+    defer abi.destroySession(session);
+    defer settle(engine);
+    const bundle = "lenses/reference/voice-visemes";
+    if (abi.goss_session_activate_lens_from_directory(session, bundle.ptr, bundle.len) != .ok) {
+        std.debug.print("conformance: FAIL the viseme lens would not activate\n", .{});
+        return false;
+    }
+
+    // A low voiced tone, then a high fricative hiss, each loud enough to open
+    // the jaw, so what differs between the two frames is the mouth's shape.
+    const rate: u32 = 48_000;
+    const per_frame: u32 = rate / 30;
+    const pcm = try gpa.alloc(f32, per_frame);
+    defer gpa.free(pcm);
+    var widths: [2]usize = .{ 0, 0 };
+    var drawn: [2]usize = .{ 0, 0 };
+    var seed: u32 = 12345;
+    for (0..2) |sound| {
+        var phase: f32 = 0;
+        var waited: usize = 0;
+        while (waited < 40) : (waited += 1) {
+            for (pcm) |*sample| {
+                if (sound == 0) {
+                    phase += 2.0 * std.math.pi * 160.0 / @as(f32, @floatFromInt(rate));
+                    sample.* = @sin(phase) * 0.8;
+                } else {
+                    seed = seed *% 1664525 +% 1013904223;
+                    const noise = @as(f32, @floatFromInt(seed >> 16)) / 32768.0 - 1.0;
+                    // Difference the noise, which leaves the high band alone.
+                    sample.* = noise * 0.8;
+                }
+            }
+            if (sound == 1) {
+                var at: usize = pcm.len - 1;
+                while (at > 0) : (at -= 1) pcm[at] = (pcm[at] - pcm[at - 1]) * 0.5;
+            }
+            const stamp: i64 = @intCast(1000 + sound * 2_000_000 + waited * 33_333);
+            if (abi.goss_session_submit_audio(session, pcm.ptr, per_frame, rate, 1, stamp) != .ok) return error.SubmitAudioFailed;
+            const desc: abi.FrameDesc = .{
+                .width = planes.width,
+                .height = planes.height,
+                .pixel_format = 0,
+                .color_standard = 0,
+                .color_range = 1,
+                .flags = 0,
+                .timestamp_us = stamp,
+            };
+            if (abi.goss_session_submit_frame_copy(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.SubmitFailed;
+            _ = abi.goss_engine_render_frame(engine, session);
+            c.glfwPollEvents();
+        }
+        var out_w: u32 = 0;
+        var out_h: u32 = 0;
+        if (abi.goss_engine_capture_frame(engine, session, shot.ptr, shot.len, &out_w, &out_h) != .ok) return error.CaptureFailed;
+        var left: usize = width;
+        var right: usize = 0;
+        var counted: usize = 0;
+        for (0..height) |row| {
+            for (0..width) |column| {
+                const at = (row * width + column) * 4;
+                if (@as(u32, shot[at]) + shot[at + 1] + shot[at + 2] <= 120) continue;
+                counted += 1;
+                left = @min(left, column);
+                right = @max(right, column);
+            }
+        }
+        drawn[sound] = counted;
+        widths[sound] = if (right > left) right - left else 0;
+    }
+
+    if (drawn[0] < 200 or drawn[1] < 200) {
+        std.debug.print("conformance: FAIL the talking mesh drew {d} and {d} pixel(s)\n", .{ drawn[0], drawn[1] });
+        return false;
+    }
+    // The hiss widens the mouth and the tone rounds it, so the drawn shape has
+    // to be wider under the hiss than under the tone.
+    if (widths[1] <= widths[0] + 4) {
+        std.debug.print("conformance: FAIL the visemes did not follow the voice: {d} px wide on a tone, {d} on a hiss\n", .{ widths[0], widths[1] });
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF a talking avatar shapes its mouth to the sound: {d} px wide on a voiced tone, {d} px on a fricative hiss\n", .{ widths[0], widths[1] });
+    return true;
+}
+
 /// A wing on the shoulder that turns away from the camera goes behind the
 /// body it is worn on. The figure's own limbs are written into the depth the
 /// anchored meshes test against, so a part behind a torso is hidden by it.
@@ -32099,6 +32200,7 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveBodyPartsRideAndTrail(gpa, engine)) conformance_failures += 1;
             if (!try proveFaceGeometryWhereItBelongs(gpa, engine)) conformance_failures += 1;
             if (!try proveWingBehindTheBody(gpa, engine)) conformance_failures += 1;
+            if (!try proveVisemesFollowTheVoice(gpa, engine)) conformance_failures += 1;
             if (!try proveEnvironmentCatalogue(gpa, engine)) conformance_failures += 1;
             if (!try proveLongSession(gpa, engine)) conformance_failures += 1;
         } else if (std.mem.eql(u8, only, "ensemble")) {
@@ -32573,6 +32675,7 @@ pub fn main(init_args: std.process.Init) !u8 {
     if (!try proveBodyPartsRideAndTrail(gpa, engine)) conformance_failures += 1;
     if (!try proveFaceGeometryWhereItBelongs(gpa, engine)) conformance_failures += 1;
     if (!try proveWingBehindTheBody(gpa, engine)) conformance_failures += 1;
+    if (!try proveVisemesFollowTheVoice(gpa, engine)) conformance_failures += 1;
     if (!try proveEnvironmentCatalogue(gpa, engine)) conformance_failures += 1;
     if (!try proveEnsembleCatalogue(gpa, engine)) conformance_failures += 1;
     if (!try proveWardrobeCatalogue(gpa, engine)) conformance_failures += 1;

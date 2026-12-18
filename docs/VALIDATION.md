@@ -496,6 +496,17 @@ whole, once with the worn node taken out), and reads what changed and where. A
 fang and a beard have to land below the face's own middle; hair has to reach
 past it. Nothing drawn, or drawn in the wrong half, fails.
 
+## A mouth that follows the voice
+
+A talking avatar does more than open its jaw. The voiced and unvoiced bands
+the engine already measures drive the mouth's shape: a vowel rounds it through
+the funnel viseme, a fricative widens it through the stretch visemes.
+
+The suite drives one mesh with a low voiced tone and then with a high
+fricative hiss, both loud enough to open the jaw, and measures how wide the
+drawn mouth is. A mouth that is the same width under both is one that only
+opens.
+
 ## A part behind the body
 
 A body is a solid too. The tracked figure's own limbs go into the depth that
