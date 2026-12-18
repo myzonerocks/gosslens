@@ -943,7 +943,10 @@ fn writeManifest(out: *std.Io.Writer, family: Family, character: Character) !voi
     // turns and hides behind the face when it should.
     if (family.worn.len > 0) {
         try out.print("    {{\"id\": \"parts\", \"type\": \"model.gltf\", \"inputs\": {{\"frame\": \"{s}\"}}, \"params\": {{}}, \"anchor\": \"face\"}},\n", .{last});
-        last = "parts";
+        // Hair in front of a horn is in front of it: the strand matte keys the
+        // camera's own hair back over what the mesh drew.
+        try out.writeAll("    {\"id\": \"strands\", \"type\": \"occluder.pass\", \"inputs\": {\"frame\": \"parts\"}, \"params\": {}, \"occluder\": {\"expand\": 0.0, \"softness\": 0.03, \"mask\": \"hair_matte\"}},\n");
+        last = "strands";
     }
     if (family.body.len > 0) {
         try out.print("    {{\"id\": \"build\", \"type\": \"reshape.body\", \"inputs\": {{\"frame\": \"{s}\"}}, \"params\": {{}}, \"body\": {{", .{last});

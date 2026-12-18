@@ -881,6 +881,74 @@ fn drawnPieces(gpa: std.mem.Allocator, shot: []const u8, drawn_out: *usize) !usi
     return found;
 }
 
+/// Hair in front of a worn piece is in front of it. The strand matte keys the
+/// camera's own hair back over what the mesh drew, so a drop behind a curtain
+/// of hair goes with it while the other lobe keeps its own.
+fn proveHairOverWornPiece(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const side: u32 = 256;
+    const frame = try gpa.alloc(u8, @as(usize, side) * side * 4);
+    defer gpa.free(frame);
+    for (0..@as(usize, side) * side) |pixel| @memcpy(frame[pixel * 4 ..][0..4], &[_]u8{ 20, 20, 24, 255 });
+    const built: sampler.Frame = .{ .pixels = .{ .rgba8 = frame }, .width = side, .height = side };
+    const planes = try rgbaToNv12(gpa, built);
+    defer planes.deinit(gpa);
+    const half_w = (planes.width + 1) / 2;
+    const shot = try gpa.alloc(u8, @as(usize, width) * height * 4);
+    defer gpa.free(shot);
+
+    // Hair down one side of the head, nothing on the other.
+    var strands: [256 * 256]f32 = undefined;
+    for (0..256) |row| {
+        for (0..256) |column| strands[row * 256 + column] = if (column < 128) 1 else 0;
+    }
+
+    const session = try abi.createSession(engine, .{ .frame_budget_us = 1_000_000, .reserved = 0 });
+    defer abi.destroySession(session);
+    defer settle(engine);
+    const bundle = ".lens-packages/earring-drop";
+    if (abi.goss_session_activate_lens_from_directory(session, bundle.ptr, bundle.len) != .ok) {
+        std.debug.print("conformance: FAIL '{s}' would not activate; run zig build wardrobe-package\n", .{bundle});
+        return false;
+    }
+    const faces = [_]abi.FaceResult{faceAround(@as(f32, @floatFromInt(planes.width)) * 0.5, @as(f32, @floatFromInt(planes.height)) * 0.5, 11.0, 1000)};
+    var pieces: [2]usize = .{ 0, 0 };
+    var drawn: [2]usize = .{ 0, 0 };
+    for (0..2) |pass| {
+        var waited: usize = 0;
+        while (waited < 40) : (waited += 1) {
+            const desc: abi.FrameDesc = .{
+                .width = planes.width,
+                .height = planes.height,
+                .pixel_format = 0,
+                .color_standard = 0,
+                .color_range = 1,
+                .flags = 0,
+                .timestamp_us = @intCast(1000 + pass * 100_000 + waited * 33_000),
+            };
+            if (pass == 1) abi.injectMaskChannel(session, 21, &strands);
+            if (abi.goss_session_submit_faces(session, &faces, 1) != .ok) return error.SubmitFacesFailed;
+            if (abi.goss_session_submit_frame_copy(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.SubmitFailed;
+            _ = abi.goss_engine_render_frame(engine, session);
+            c.glfwPollEvents();
+            var out_w: u32 = 0;
+            var out_h: u32 = 0;
+            if (abi.goss_engine_capture_frame(engine, session, shot.ptr, shot.len, &out_w, &out_h) != .ok) return error.CaptureFailed;
+            pieces[pass] = try drawnPieces(gpa, shot, &drawn[pass]);
+        }
+    }
+    if (pieces[0] != 2) {
+        std.debug.print("conformance: FAIL both lobes have to carry a drop with no hair over them: {d} piece(s)\n", .{pieces[0]});
+        return false;
+    }
+    if (pieces[1] != 1 or drawn[1] * 3 > drawn[0] * 2) {
+        std.debug.print("conformance: FAIL the drop under the hair still draws: {d} piece(s) over {d} pixel(s), against {d} over {d}\n", .{ pieces[1], drawn[1], pieces[0], drawn[0] });
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF hair in front of a worn piece hides it: {d} drops over {d} pixel(s) with no hair, {d} over {d} with hair down one side\n", .{ pieces[0], drawn[0], pieces[1], drawn[1] });
+    return true;
+}
+
 /// A worn piece behind a turned head is hidden by the head. The face's own
 /// surface is written into the depth the anchored meshes draw against, so an
 /// earring on the side turned away goes behind the jaw rather than over it.
@@ -31255,6 +31323,7 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveCreatureBehindSubject(gpa, engine)) conformance_failures += 1;
             if (!try proveAnchoredMeshLit(gpa, engine)) conformance_failures += 1;
             if (!try proveWornPieceBehindHead(gpa, engine)) conformance_failures += 1;
+            if (!try proveHairOverWornPiece(gpa, engine)) conformance_failures += 1;
             if (!try proveEnvironmentCatalogue(gpa, engine)) conformance_failures += 1;
             if (!try proveLongSession(gpa, engine)) conformance_failures += 1;
         } else if (std.mem.eql(u8, only, "ensemble")) {
@@ -31720,6 +31789,7 @@ pub fn main(init_args: std.process.Init) !u8 {
     if (!try proveCreatureBehindSubject(gpa, engine)) conformance_failures += 1;
     if (!try proveAnchoredMeshLit(gpa, engine)) conformance_failures += 1;
     if (!try proveWornPieceBehindHead(gpa, engine)) conformance_failures += 1;
+    if (!try proveHairOverWornPiece(gpa, engine)) conformance_failures += 1;
     if (!try proveEnvironmentCatalogue(gpa, engine)) conformance_failures += 1;
     if (!try proveEnsembleCatalogue(gpa, engine)) conformance_failures += 1;
     if (!try proveWardrobeCatalogue(gpa, engine)) conformance_failures += 1;

@@ -421,6 +421,17 @@ and counts the separate pieces the frame carries. Two straight on and one once
 the head turns is the pass; two after the turn is a piece drawing through the
 head, and none is a piece lost with it.
 
+## Hair in front of a worn piece
+
+A drop under a curtain of hair is behind the hair, not over it. A worn piece
+carries a pass keyed to the strand matte, which puts the camera's own hair back
+over what the mesh drew.
+
+The suite wears drops on both lobes, renders with no strand matte and then with
+hair down one side, and counts the separate pieces and the pixels they cover.
+Two pieces with no hair and one covering less than two thirds of the area with
+it is the pass; two after the hair arrives is a piece drawing through it.
+
 ## The wardrobe catalogue
 
 A worn piece is something a person tries on rather than becomes: eyewear,

@@ -5,6 +5,9 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- Hair in front of a worn piece hides it: every face-worn package carries the strand-matte pass, so
+  a drop under a curtain of hair goes behind the hair rather than over it.
+
 - A worn piece behind a turned head is hidden by the head: the tracked face and the skull behind it
   are written into the depth that anchored meshes draw against, and chain targets carry the depth
   buffer that ordering needs.

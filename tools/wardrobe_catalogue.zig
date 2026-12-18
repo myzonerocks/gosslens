@@ -260,7 +260,9 @@ pub fn main(init: std.process.Init) !u8 {
             .body => "\"anchor\": \"body\"",
         };
         const capability = switch (piece.mount) {
-            .face => "\"face\"",
+            // A face piece asks for segmentation too: hair in front of it is
+            // what the strand matte keys back over it.
+            .face => "\"face\", \"segmentation\"",
             .hand => "\"hands\"",
             .body => "\"segmentation\"",
         };
@@ -277,10 +279,14 @@ pub fn main(init: std.process.Init) !u8 {
             \\  "nodes": [
             \\
         , .{ piece.id, piece.name, capability });
+        const worn_tail: []const u8 = if (piece.mount == .face) "}},\n" else "}}\n";
         if (piece.sway) |hang| {
-            try document.writer.print("    {{\"id\": \"worn\", \"type\": \"model.gltf\", \"inputs\": {{\"frame\": \"camera\"}}, \"params\": {{}}, {s}, \"sway\": {{\"stiffness\": {d}, \"damping\": {d}, \"reach\": {d}}}}}\n", .{ anchor, hang[0], hang[1], hang[2] });
+            try document.writer.print("    {{\"id\": \"worn\", \"type\": \"model.gltf\", \"inputs\": {{\"frame\": \"camera\"}}, \"params\": {{}}, {s}, \"sway\": {{\"stiffness\": {d}, \"damping\": {d}, \"reach\": {d}{s}", .{ anchor, hang[0], hang[1], hang[2], worn_tail });
         } else {
-            try document.writer.print("    {{\"id\": \"worn\", \"type\": \"model.gltf\", \"inputs\": {{\"frame\": \"camera\"}}, \"params\": {{}}, {s}}}\n", .{anchor});
+            try document.writer.print("    {{\"id\": \"worn\", \"type\": \"model.gltf\", \"inputs\": {{\"frame\": \"camera\"}}, \"params\": {{}}, {s}{s}", .{ anchor, worn_tail[1..] });
+        }
+        if (piece.mount == .face) {
+            try document.writer.writeAll("    {\"id\": \"strands\", \"type\": \"occluder.pass\", \"inputs\": {\"frame\": \"worn\"}, \"params\": {}, \"occluder\": {\"expand\": 0.0, \"softness\": 0.03, \"mask\": \"hair_matte\"}}\n");
         }
         try document.writer.writeAll(
             \\  ],
