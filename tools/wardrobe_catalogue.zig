@@ -16,6 +16,9 @@ const Mount = union(enum) {
     hand: u32,
     /// Worn on the tracked figure rather than on its face or hands.
     body,
+    /// Worn on one joint of the tracked figure: a shoe on an ankle, a bag on a
+    /// shoulder, a band on an elbow. The pair is the joints it draws on.
+    joints: [2]u32,
 };
 
 /// How a piece is built: the shape, the colour, and the size it holds.
@@ -37,6 +40,12 @@ const Piece = struct {
 const Garment = enum { recolour, overlay, replacement };
 
 const Kind = enum {
+    /// A shoe around the joint it rides: a sole under it and a collar over it.
+    shoe,
+    /// A bag on a strap, hanging off the joint it rides.
+    bag,
+    /// A worn device: a shell behind the ear or a cuff on a limb.
+    device,
     /// A shell over the torso: a shirt, a jacket, a dress.
     garment,
     /// A strand that lies around the neck: a chain, pearls, a choker.
@@ -63,6 +72,11 @@ fn landmark(index: usize) [3]f32 {
 fn build(gpa: std.mem.Allocator, piece: Piece) ![]u8 {
     var out_positions: std.ArrayList(f32) = .empty;
     var out_indices: std.ArrayList(u16) = .empty;
+    try buildInto(gpa, piece, &out_positions, &out_indices);
+    return mesh.pack(gpa, out_positions.items, out_indices.items, piece.colour, "worn");
+}
+
+fn buildInto(gpa: std.mem.Allocator, piece: Piece, out_positions: *std.ArrayList(f32), out_indices: *std.ArrayList(u16)) !void {
     switch (piece.kind) {
         .eyewear => {
             // A rim over each eye, the bridge between them, and an arm back
@@ -70,13 +84,13 @@ fn build(gpa: std.mem.Allocator, piece: Piece) ![]u8 {
             const left = landmark(33);
             const right = landmark(263);
             for ([_][3]f32{ left, right }) |eye| {
-                try mesh.appendTorus(&out_positions, &out_indices, gpa, .{ eye[0], eye[1], eye[2] + 0.8 }, .{ 0, 0, 1 }, 2.3 * piece.scale, 0.28 * piece.scale, 20, 7);
+                try mesh.appendTorus(out_positions, out_indices, gpa, .{ eye[0], eye[1], eye[2] + 0.8 }, .{ 0, 0, 1 }, 2.3 * piece.scale, 0.28 * piece.scale, 20, 7);
             }
             const bridge: [3]f32 = .{ (left[0] + right[0]) * 0.5, (left[1] + right[1]) * 0.5 + 0.4, (left[2] + right[2]) * 0.5 + 0.8 };
-            try mesh.appendBlade(&out_positions, &out_indices, gpa, .{ bridge[0] - 1.2, bridge[1], bridge[2] }, .{ 1, 0, 0 }, 2.4, 0.5, 0.3);
+            try mesh.appendBlade(out_positions, out_indices, gpa, .{ bridge[0] - 1.2, bridge[1], bridge[2] }, .{ 1, 0, 0 }, 2.4, 0.5, 0.3);
             for ([_]struct { usize, f32 }{ .{ 234, -1 }, .{ 454, 1 } }) |temple| {
                 const at = landmark(temple[0]);
-                try mesh.appendBlade(&out_positions, &out_indices, gpa, .{ at[0], at[1] + 0.6, at[2] + 0.6 }, .{ temple[1] * 0.25, -0.05, -1 }, 4.2, 0.5, 0.25);
+                try mesh.appendBlade(out_positions, out_indices, gpa, .{ at[0], at[1] + 0.6, at[2] + 0.6 }, .{ temple[1] * 0.25, -0.05, -1 }, 4.2, 0.5, 0.25);
             }
         },
         .earring => {
@@ -87,16 +101,16 @@ fn build(gpa: std.mem.Allocator, piece: Piece) ![]u8 {
                 // and forward of the surface it hangs from.
                 const outward: f32 = if (at[0] < 0) -1.0 else 1.0;
                 const hang: [3]f32 = .{ at[0] + outward * 0.7, at[1] - 1.2, at[2] + 0.2 };
-                try mesh.appendTorus(&out_positions, &out_indices, gpa, hang, .{ 0, 0, 1 }, 0.5 * piece.scale, 0.12 * piece.scale, 14, 6);
-                try mesh.appendBall(&out_positions, &out_indices, gpa, .{ hang[0], hang[1] - 1.1 * piece.scale, hang[2] }, 0.55 * piece.scale, 7, 10);
+                try mesh.appendTorus(out_positions, out_indices, gpa, hang, .{ 0, 0, 1 }, 0.5 * piece.scale, 0.12 * piece.scale, 14, 6);
+                try mesh.appendBall(out_positions, out_indices, gpa, .{ hang[0], hang[1] - 1.1 * piece.scale, hang[2] }, 0.55 * piece.scale, 7, 10);
             }
         },
         .hat => {
             // A band around the head with a crown over it.
             const brow = landmark(10);
             const seat: [3]f32 = .{ 0, brow[1] + 0.4, brow[2] - 1.4 };
-            try mesh.appendTorus(&out_positions, &out_indices, gpa, seat, .{ 0, 1, 0 }, 6.4 * piece.scale, 0.8 * piece.scale, 24, 8);
-            try mesh.appendBall(&out_positions, &out_indices, gpa, .{ seat[0], seat[1] + 1.6 * piece.scale, seat[2] }, 5.6 * piece.scale, 9, 16);
+            try mesh.appendTorus(out_positions, out_indices, gpa, seat, .{ 0, 1, 0 }, 6.4 * piece.scale, 0.8 * piece.scale, 24, 8);
+            try mesh.appendBall(out_positions, out_indices, gpa, .{ seat[0], seat[1] + 1.6 * piece.scale, seat[2] }, 5.6 * piece.scale, 9, 16);
         },
         .neckwear => {
             // A strand around the neck, drawn in body space: a ring of beads
@@ -105,9 +119,9 @@ fn build(gpa: std.mem.Allocator, piece: Piece) ![]u8 {
             for (0..beads) |bead| {
                 const turn = @as(f32, @floatFromInt(bead)) / @as(f32, @floatFromInt(beads)) * std.math.tau;
                 const centre: [3]f32 = .{ @cos(turn) * 0.34 * piece.scale, 0.52 - @abs(@sin(turn)) * 0.06, @sin(turn) * 0.2 * piece.scale };
-                try mesh.appendBall(&out_positions, &out_indices, gpa, centre, 0.045 * piece.scale, 6, 8);
+                try mesh.appendBall(out_positions, out_indices, gpa, centre, 0.045 * piece.scale, 6, 8);
             }
-            try mesh.appendBall(&out_positions, &out_indices, gpa, .{ 0, 0.42 * piece.scale, 0.2 * piece.scale }, 0.08 * piece.scale, 7, 10);
+            try mesh.appendBall(out_positions, out_indices, gpa, .{ 0, 0.42 * piece.scale, 0.2 * piece.scale }, 0.08 * piece.scale, 7, 10);
         },
         .garment => {
             // A shell around the torso: rings from the shoulders down to the
@@ -120,19 +134,57 @@ fn build(gpa: std.mem.Allocator, piece: Piece) ![]u8 {
                 const width_at = (0.52 - 0.14 * @sin(along * std.math.pi)) * piece.scale;
                 const next_width = (0.52 - 0.14 * @sin(next * std.math.pi)) * piece.scale;
                 _ = next_width;
-                try mesh.appendTorus(&out_positions, &out_indices, gpa, .{ 0, 0.45 - along * 0.95, 0 }, .{ 0, 1, 0 }, width_at, 0.06 * piece.scale, 18, 7);
+                try mesh.appendTorus(out_positions, out_indices, gpa, .{ 0, 0.45 - along * 0.95, 0 }, .{ 0, 1, 0 }, width_at, 0.06 * piece.scale, 18, 7);
             }
             for ([_]f32{ -1, 1 }) |side| {
-                try mesh.appendHorn(&out_positions, &out_indices, gpa, .{ side * 0.5 * piece.scale, 0.42, 0 }, .{ side * 0.6, -0.8, 0 }, 0.7 * piece.scale, 0.12 * piece.scale, .{ 0, -0.1, 0 }, 6, 10);
+                try mesh.appendHorn(out_positions, out_indices, gpa, .{ side * 0.5 * piece.scale, 0.42, 0 }, .{ side * 0.6, -0.8, 0 }, 0.7 * piece.scale, 0.12 * piece.scale, .{ 0, -0.1, 0 }, 6, 10);
             }
         },
         // A hand piece is built around the origin, because the joint it rides
         // is where the engine puts it.
-        .band => try mesh.appendTorus(&out_positions, &out_indices, gpa, .{ 0, 0, 0 }, .{ 0, 1, 0 }, 1.9 * piece.scale, 0.55 * piece.scale, 20, 8),
+        .band => try mesh.appendTorus(out_positions, out_indices, gpa, .{ 0, 0, 0 }, .{ 0, 1, 0 }, 1.9 * piece.scale, 0.55 * piece.scale, 20, 8),
         .nail => {
-            try mesh.appendTorus(&out_positions, &out_indices, gpa, .{ 0, 0.5, 0 }, .{ 0, 1, 0 }, 1.0 * piece.scale, 0.3 * piece.scale, 14, 6);
-            try mesh.appendBlade(&out_positions, &out_indices, gpa, .{ 0, 0.5, 0 }, .{ 0, 1, 0.25 }, 1.4 * piece.scale, 1.6 * piece.scale, 0.3 * piece.scale);
+            try mesh.appendTorus(out_positions, out_indices, gpa, .{ 0, 0.5, 0 }, .{ 0, 1, 0 }, 1.0 * piece.scale, 0.3 * piece.scale, 14, 6);
+            try mesh.appendBlade(out_positions, out_indices, gpa, .{ 0, 0.5, 0 }, .{ 0, 1, 0.25 }, 1.4 * piece.scale, 1.6 * piece.scale, 0.3 * piece.scale);
         },
+        // A joint piece is built around the origin too: the joint it names is
+        // where the engine puts it, turned along the bone that reaches it.
+        .shoe => {
+            // The foot ahead of the ankle, a sole under it, and a collar round
+            // the ankle itself.
+            try mesh.appendBall(out_positions, out_indices, gpa, .{ 0, -0.22 * piece.scale, 0.24 * piece.scale }, 0.26 * piece.scale, 8, 12);
+            try mesh.appendBlade(out_positions, out_indices, gpa, .{ -0.22 * piece.scale, -0.44 * piece.scale, -0.08 * piece.scale }, .{ 1, 0, 0.35 }, 0.46 * piece.scale, 0.62 * piece.scale, 0.1 * piece.scale);
+            try mesh.appendTorus(out_positions, out_indices, gpa, .{ 0, 0, 0 }, .{ 0, 1, 0 }, 0.22 * piece.scale, 0.08 * piece.scale, 16, 7);
+        },
+        .bag => {
+            // A strap over the joint and the bag hanging below it.
+            try mesh.appendTorus(out_positions, out_indices, gpa, .{ 0, -0.3 * piece.scale, 0 }, .{ 0, 0, 1 }, 0.36 * piece.scale, 0.05 * piece.scale, 18, 6);
+            try mesh.appendBall(out_positions, out_indices, gpa, .{ 0, -0.66 * piece.scale, 0.05 * piece.scale }, 0.27 * piece.scale, 8, 12);
+            try mesh.appendBlade(out_positions, out_indices, gpa, .{ 0, -0.66 * piece.scale, 0.28 * piece.scale }, .{ 0, 1, 0 }, 0.25 * piece.scale, 0.44 * piece.scale, 0.06 * piece.scale);
+        },
+        .device => {
+            // A shell on the joint with a lead curling off it.
+            try mesh.appendBall(out_positions, out_indices, gpa, .{ 0, 0, 0 }, 0.16 * piece.scale, 7, 10);
+            try mesh.appendHorn(out_positions, out_indices, gpa, .{ 0, 0, 0 }, .{ 0, -0.6, 0.4 }, 0.36 * piece.scale, 0.05 * piece.scale, .{ 0.1, -0.2, 0 }, 6, 8);
+            try mesh.appendTorus(out_positions, out_indices, gpa, .{ 0, 0, 0 }, .{ 0, 1, 0 }, 0.2 * piece.scale, 0.04 * piece.scale, 14, 6);
+        },
+    }
+}
+
+/// The same piece mirrored across the body's centre line, with its triangles
+/// turned back the right way out: mirroring alone would leave every face
+/// pointing into the mesh.
+fn buildMirrored(gpa: std.mem.Allocator, piece: Piece) ![]u8 {
+    var out_positions: std.ArrayList(f32) = .empty;
+    var out_indices: std.ArrayList(u16) = .empty;
+    try buildInto(gpa, piece, &out_positions, &out_indices);
+    var at: usize = 0;
+    while (at < out_positions.items.len) : (at += 3) out_positions.items[at] = -out_positions.items[at];
+    var triangle: usize = 0;
+    while (triangle + 2 < out_indices.items.len) : (triangle += 3) {
+        const held = out_indices.items[triangle + 1];
+        out_indices.items[triangle + 1] = out_indices.items[triangle + 2];
+        out_indices.items[triangle + 2] = held;
     }
     return mesh.pack(gpa, out_positions.items, out_indices.items, piece.colour, "worn");
 }
@@ -148,6 +200,18 @@ const pieces = [_]Piece{
     .{ .id = "earring-hoop", .name = "Hoops", .kind = .earring, .mount = .face, .colour = .{ 0.78, 0.76, 0.74 }, .scale = 1.3 },
     .{ .id = "earring-drop-swing", .name = "Swinging Drops", .kind = .earring, .mount = .face, .colour = .{ 0.84, 0.72, 0.36 }, .sway = .{ 7.0, 0.22, 0.45 } },
     .{ .id = "earring-chandelier", .name = "Chandelier Drops", .kind = .earring, .mount = .face, .colour = .{ 0.9, 0.86, 0.72 }, .scale = 1.4, .sway = .{ 5.0, 0.18, 0.6 } },
+    .{ .id = "shoe-trainer", .name = "Trainers", .kind = .shoe, .mount = .{ .joints = .{ 27, 28 } }, .colour = .{ 0.9, 0.9, 0.92 } },
+    .{ .id = "shoe-boot", .name = "Boots", .kind = .shoe, .mount = .{ .joints = .{ 27, 28 } }, .colour = .{ 0.28, 0.18, 0.12 }, .scale = 1.15 },
+    .{ .id = "shoe-sandal", .name = "Sandals", .kind = .shoe, .mount = .{ .joints = .{ 27, 28 } }, .colour = .{ 0.72, 0.56, 0.34 }, .scale = 0.85 },
+    .{ .id = "shoe-court", .name = "Court Shoes", .kind = .shoe, .mount = .{ .joints = .{ 27, 28 } }, .colour = .{ 0.12, 0.1, 0.12 }, .scale = 0.9 },
+    .{ .id = "bag-shoulder", .name = "Shoulder Bag", .kind = .bag, .mount = .{ .joints = .{ 12, 11 } }, .colour = .{ 0.4, 0.26, 0.2 } },
+    .{ .id = "bag-satchel", .name = "Satchel", .kind = .bag, .mount = .{ .joints = .{ 11, 12 } }, .colour = .{ 0.26, 0.3, 0.38 }, .scale = 1.2 },
+    .{ .id = "bag-sling", .name = "Sling Bag", .kind = .bag, .mount = .{ .joints = .{ 12, 11 } }, .colour = .{ 0.16, 0.44, 0.42 }, .scale = 0.85, .sway = .{ 5.0, 0.3, 0.3 } },
+    .{ .id = "device-hearing-aid", .name = "Hearing Aid", .kind = .device, .mount = .face, .colour = .{ 0.72, 0.68, 0.64 }, .scale = 1.6 },
+    .{ .id = "device-earpiece", .name = "Earpiece", .kind = .device, .mount = .face, .colour = .{ 0.16, 0.16, 0.18 }, .scale = 1.4 },
+    .{ .id = "device-wrist-monitor", .name = "Wrist Monitor", .kind = .device, .mount = .{ .hand = 0 }, .colour = .{ 0.2, 0.46, 0.6 }, .scale = 1.3 },
+    .{ .id = "device-elbow-brace", .name = "Elbow Brace", .kind = .device, .mount = .{ .joints = .{ 13, 14 } }, .colour = .{ 0.34, 0.36, 0.4 }, .scale = 1.5 },
+    .{ .id = "device-knee-brace", .name = "Knee Brace", .kind = .device, .mount = .{ .joints = .{ 25, 26 } }, .colour = .{ 0.3, 0.32, 0.36 }, .scale = 1.6 },
     .{ .id = "neck-pendant-swing", .name = "Swinging Pendant", .kind = .neckwear, .mount = .body, .colour = .{ 0.74, 0.62, 0.3 }, .sway = .{ 6.0, 0.25, 0.4 } },
     .{ .id = "hat-cap", .name = "Cap", .kind = .hat, .mount = .face, .colour = .{ 0.16, 0.2, 0.3 } },
     .{ .id = "hat-sun", .name = "Sun Hat", .kind = .hat, .mount = .face, .colour = .{ 0.88, 0.8, 0.62 }, .scale = 1.2 },
@@ -258,13 +322,14 @@ pub fn main(init: std.process.Init) !u8 {
             .face => "\"anchor\": \"face\"",
             .hand => |joint| try std.fmt.allocPrint(gpa, "\"anchor\": \"hand\", \"hand_joint\": {d}", .{joint}),
             .body => "\"anchor\": \"body\"",
+            .joints => |pair| try std.fmt.allocPrint(gpa, "\"anchor\": \"body\", \"body_joint\": {d}", .{pair[0]}),
         };
         const capability = switch (piece.mount) {
             // A face piece asks for segmentation too: hair in front of it is
             // what the strand matte keys back over it.
             .face => "\"face\", \"segmentation\"",
             .hand => "\"hands\"",
-            .body => "\"segmentation\"",
+            .body, .joints => "\"segmentation\"",
         };
         try document.writer.print(
             \\{{
@@ -279,7 +344,7 @@ pub fn main(init: std.process.Init) !u8 {
             \\  "nodes": [
             \\
         , .{ piece.id, piece.name, capability });
-        const worn_tail: []const u8 = if (piece.mount == .face) "}},\n" else "}}\n";
+        const worn_tail: []const u8 = if (piece.mount == .face or piece.mount == .joints) "}},\n" else "}}\n";
         if (piece.sway) |hang| {
             try document.writer.print("    {{\"id\": \"worn\", \"type\": \"model.gltf\", \"inputs\": {{\"frame\": \"camera\"}}, \"params\": {{}}, {s}, \"sway\": {{\"stiffness\": {d}, \"damping\": {d}, \"reach\": {d}{s}", .{ anchor, hang[0], hang[1], hang[2], worn_tail });
         } else {
@@ -287,6 +352,9 @@ pub fn main(init: std.process.Init) !u8 {
         }
         if (piece.mount == .face) {
             try document.writer.writeAll("    {\"id\": \"strands\", \"type\": \"occluder.pass\", \"inputs\": {\"frame\": \"worn\"}, \"params\": {}, \"occluder\": {\"expand\": 0.0, \"softness\": 0.03, \"mask\": \"hair_matte\"}}\n");
+        }
+        if (piece.mount == .joints) {
+            try document.writer.print("    {{\"id\": \"worn_other\", \"type\": \"model.gltf\", \"inputs\": {{\"frame\": \"worn\"}}, \"params\": {{}}, \"anchor\": \"body\", \"body_joint\": {d}}}\n", .{piece.mount.joints[1]});
         }
         try document.writer.writeAll(
             \\  ],
@@ -300,12 +368,20 @@ pub fn main(init: std.process.Init) !u8 {
         const glb = try build(gpa, piece);
         const glb_path = try std.fmt.allocPrint(gpa, "{s}/assets/worn.glb", .{directory});
         if (!try settle(init.io, gpa, glb_path, glb, checking)) drifted += 1;
+        if (piece.mount == .joints) {
+            // The other side is the same piece mirrored, so a left shoe is a
+            // left shoe rather than a second right one.
+            const other = try buildMirrored(gpa, piece);
+            const other_path = try std.fmt.allocPrint(gpa, "{s}/assets/worn_other.glb", .{directory});
+            if (!try settle(init.io, gpa, other_path, other, checking)) drifted += 1;
+        }
         try catalogue.writer.print("| `{s}` | {s} | {s} |\n", .{
             piece.id,
             switch (piece.mount) {
                 .face => "the tracked face",
                 .hand => |joint| try std.fmt.allocPrint(gpa, "hand joint {d}", .{joint}),
                 .body => "the tracked figure",
+                .joints => |pair| try std.fmt.allocPrint(gpa, "body joints {d} and {d}", .{ pair[0], pair[1] }),
             },
             @tagName(piece.kind),
         });

@@ -90,7 +90,11 @@ A model node names what it rides with `anchor`: `face`, `body`, `hand`, `pet`,
 `skeleton` or `world`. A hand-anchored node also carries `hand_joint`, the
 tracked hand's own landmark index, and draws once per tracked hand at that
 joint, turned by the joint's own bone, so a ring sits on a finger and a watch on
-a wrist.
+a wrist. A body-anchored node MAY carry `body_joint`, the tracked body's own
+landmark index: it is then drawn at that joint, turned by the bone that reaches
+it, rather than at the torso the body anchor places by default, so a shoe rides
+an ankle and a bag a shoulder. A `body_joint` outside the tracked body's
+landmark range MUST be refused.
 
 An anchored model MAY carry `sway`, a spring with `stiffness`, `damping` and
 `reach`: the node is then drawn where it has trailed to rather than on its
@@ -120,5 +124,7 @@ normative.
 - An unknown node member is refused for a document of this minor, and the
   anchors a model node may name are written down, including the hand joint a
   worn accessory rides and the sway a hanging one trails by.
+- A body-anchored model node may name the body joint it rides, so a piece worn
+  on a limb is placed by that joint rather than by the torso.
 
 SPDX-License-Identifier: Apache-2.0

@@ -442,6 +442,17 @@ The suite walks a tracked body across the frame in steps, settles at each one,
 and reads where the piece drew. A step that loses the piece, and a step the
 piece does not travel with, both fail.
 
+## Footwear, bags and worn devices
+
+A piece worn on a limb belongs on that limb's joint, not on the torso. A
+body-anchored node names the body joint it rides, and a pair draws one piece at
+each of the two joints it names.
+
+The suite stands a tracked figure in the frame wearing a pair of trainers,
+counts the separate pieces, and reads the row they drew on. Two pieces, down
+where the ankles are, is the pass; one piece, or a piece up at the torso, is a
+joint that was not read.
+
 ## The wardrobe catalogue
 
 A worn piece is something a person tries on rather than becomes: eyewear,

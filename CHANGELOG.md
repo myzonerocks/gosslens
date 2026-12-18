@@ -5,6 +5,10 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- A worn piece can name the body joint it rides, so footwear sits on the ankles, a bag on a
+  shoulder and a brace on a knee or an elbow, each turned by the bone that reaches it. The
+  wardrobe gains shoes, bags and worn devices built on that anchor.
+
 - The character catalogue grows past a thousand: new families with their own sculpts, builds,
   worn geometry, grades and voices, and more colourways in every family, each one proven to
   activate, draw over a tracked face, and differ from every other.

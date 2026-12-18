@@ -86,7 +86,10 @@ pet's head, `world` on the tracked world, and `hand` on one joint of every
 tracked hand. A hand-anchored model also carries `hand_joint`, the index of the
 joint in the tracked hand's own landmark order, and draws there turned by that
 joint's own bone: a ring sits on its finger, a watch on the wrist, a nail on a
-fingertip. A model with no anchor draws where its own pose puts it.
+fingertip. A body-anchored model may also carry `body_joint`, the index of the
+joint in the tracked body's own landmark order: it then rides that joint, turned
+by the bone that reaches it, so a shoe sits on an ankle, a bag on a shoulder and
+a brace on a knee. A model with no anchor draws where its own pose puts it.
 
 An anchored model that hangs rather than rides carries `sway`: a spring with a
 `stiffness`, a `damping` and a `reach`, so an earring trails the head, catches

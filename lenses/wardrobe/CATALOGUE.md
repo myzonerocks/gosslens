@@ -22,6 +22,18 @@ single camera is not a size.
 | `earring-hoop` | the tracked face | earring |
 | `earring-drop-swing` | the tracked face | earring |
 | `earring-chandelier` | the tracked face | earring |
+| `shoe-trainer` | body joints 27 and 28 | shoe |
+| `shoe-boot` | body joints 27 and 28 | shoe |
+| `shoe-sandal` | body joints 27 and 28 | shoe |
+| `shoe-court` | body joints 27 and 28 | shoe |
+| `bag-shoulder` | body joints 12 and 11 | bag |
+| `bag-satchel` | body joints 11 and 12 | bag |
+| `bag-sling` | body joints 12 and 11 | bag |
+| `device-hearing-aid` | the tracked face | device |
+| `device-earpiece` | the tracked face | device |
+| `device-wrist-monitor` | hand joint 0 | device |
+| `device-elbow-brace` | body joints 13 and 14 | device |
+| `device-knee-brace` | body joints 25 and 26 | device |
 | `neck-pendant-swing` | the tracked figure | neckwear |
 | `hat-cap` | the tracked face | hat |
 | `hat-sun` | the tracked face | hat |

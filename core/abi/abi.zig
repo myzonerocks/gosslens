@@ -3028,6 +3028,9 @@ pub const Session = struct {
     /// (-1 draws on every submitted face, a non-negative index only that one).
     model_face_anchors: graph.NodeMap(i32) = .empty,
     model_body_anchors: graph.NodeMap(void) = .empty,
+    /// Which body joint a body-anchored model rides, for the nodes that name
+    /// one; a node absent here rides the torso the body anchor places.
+    model_body_joints: graph.NodeMap(u32) = .empty,
     model_pet_anchors: graph.NodeMap(void) = .empty,
     model_skeleton_anchors: graph.NodeMap(void) = .empty,
     /// Which hand joint each hand-anchored model rides, so a ring sits on its
@@ -3939,9 +3942,13 @@ fn trackedFaceMatrix(s: *Session, pixel_to_world: math.Mat4, base: math.Mat4) ?m
 }
 
 /// The body-anchored model matrix from the engine's own pose worker, or null.
-fn trackedBodyMatrix(s: *Session, pixel_to_world: math.Mat4, base: math.Mat4) ?math.Mat4 {
+/// A node naming a joint rides that joint rather than the torso.
+fn trackedBodyMatrix(s: *Session, graph_index: graph.NodeIndex, pixel_to_world: math.Mat4, base: math.Mat4) ?math.Mat4 {
     const body = currentPose(s) orelse return null;
-    const bp = bodyAnchorPose(&body.landmarks) orelse return null;
+    const bp = (if (s.model_body_joints.get(graph_index)) |joint|
+        bodyJointPose(&body.landmarks, joint)
+    else
+        bodyAnchorPose(&body.landmarks)) orelse return null;
     return pixel_to_world.mul(bp).mul(base);
 }
 
@@ -3975,7 +3982,7 @@ fn staticModelMatrix(s: *Session, graph_index: graph.NodeIndex, loaded: LoadedMo
     if (s.model_body_anchors.contains(graph_index)) {
         if (loaded.rig != null or s.body_count > 0) return null;
         without_target = true;
-        if (trackedBodyMatrix(s, pixelToWorld(rect_aspect, width, height), m)) |bm| {
+        if (trackedBodyMatrix(s, graph_index, pixelToWorld(rect_aspect, width, height), m)) |bm| {
             m = bm;
             without_target = false;
         }
@@ -6819,8 +6826,9 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                         // blit the frame once through the first, draw the rest
                         // of the meshes over it.
                         var drawn_body = false;
+                        const body_joint = s.model_body_joints.get(entry.graph_index);
                         for (s.body_results[0..s.body_count]) |*br| {
-                            const bp = bodyAnchorPose(&br.landmarks) orelse continue;
+                            const bp = (if (body_joint) |joint| bodyJointPose(&br.landmarks, joint) else bodyAnchorPose(&br.landmarks)) orelse continue;
                             const m = pixel_to_world.mul(bp).mul(base_model_matrix);
                             if (!drawn_body) {
                                 submitAnchoredModel(r, s, blit_view, mesh_view, input_texture, loaded, m, rect_aspect);
@@ -6837,7 +6845,7 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                         continue;
                     }
                     anchored_without_target = true;
-                    if (trackedBodyMatrix(s, pixel_to_world, base_model_matrix)) |m| {
+                    if (trackedBodyMatrix(s, entry.graph_index, pixel_to_world, base_model_matrix)) |m| {
                         model_matrix = m;
                         anchored_without_target = false;
                     }
@@ -7190,6 +7198,7 @@ pub fn destroySession(session: *Session) void {
     session.face_swap_params.deinit(session.engine.gpa);
     session.model_face_anchors.deinit(session.engine.gpa);
     session.model_body_anchors.deinit(session.engine.gpa);
+    session.model_body_joints.deinit(session.engine.gpa);
     session.model_pet_anchors.deinit(session.engine.gpa);
     session.model_skeleton_anchors.deinit(session.engine.gpa);
     session.model_hand_anchors.deinit(session.engine.gpa);
@@ -16795,6 +16804,7 @@ fn destroySpriteState(session: *Session) void {
 fn destroyMeshFaceState(session: *Session) void {
     session.model_face_anchors.clearRetainingCapacity();
     session.model_body_anchors.clearRetainingCapacity();
+    session.model_body_joints.clearRetainingCapacity();
     session.model_pet_anchors.clearRetainingCapacity();
     session.model_skeleton_anchors.clearRetainingCapacity();
     session.model_hand_anchors.clearRetainingCapacity();
@@ -25256,6 +25266,7 @@ fn createModelLoaders(session: *Session, gpa: std.mem.Allocator, bundle_path: []
         }
         if (model.body_anchor) {
             session.model_body_anchors.put(gpa, model.graph_index, {}) catch noteOom(session, model.graph_index);
+            if (model.body_joint >= 0) session.model_body_joints.put(gpa, model.graph_index, @intCast(model.body_joint)) catch noteOom(session, model.graph_index);
         }
         if (model.pet_anchor) {
             session.model_pet_anchors.put(gpa, model.graph_index, {}) catch noteOom(session, model.graph_index);
@@ -26276,6 +26287,35 @@ fn currentPose(s: *Session) ?pose.Result {
 /// torso centre, scaled by torso length, and rolled by the torso's tilt, so a
 /// body-anchored model rides the figure the way a head-anchored one rides a
 /// face. Null when the torso is degenerate.
+/// A body joint's own frame: where the joint is, turned along the bone that
+/// reaches it and scaled by that bone's length, so a shoe rides an ankle the
+/// way a ring rides a finger.
+fn bodyJointPose(landmarks: *const [pose.landmark_count * 3]f32, joint: u32) ?math.Mat4 {
+    if (joint >= pose.landmark_count) return null;
+    var neighbour: ?usize = null;
+    for (bone_segments) |seg| {
+        if (seg[1] == joint) {
+            neighbour = seg[0];
+            break;
+        }
+        if (seg[0] == joint and neighbour == null) neighbour = seg[1];
+    }
+    const other = neighbour orelse return null;
+    const jx = landmarks[joint * 3];
+    const jy = landmarks[joint * 3 + 1];
+    const dx = landmarks[other * 3] - jx;
+    const dy = landmarks[other * 3 + 1] - jy;
+    const len = @sqrt(dx * dx + dy * dy);
+    if (len <= 0) return null;
+    const scale = len * 0.5;
+    return .{ .cols = .{
+        .{ (dy / len) * scale, -(dx / len) * scale, 0, 0 },
+        .{ (dx / len) * scale, (dy / len) * scale, 0, 0 },
+        .{ 0, 0, scale, 0 },
+        .{ jx, jy, 0, 1 },
+    } };
+}
+
 fn bodyAnchorPose(landmarks: *const [pose.landmark_count * 3]f32) ?math.Mat4 {
     const at = struct {
         fn p(l: *const [pose.landmark_count * 3]f32, i: usize) [2]f32 {

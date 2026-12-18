@@ -759,6 +759,12 @@ fn drawnCentre(shot: []const u8, plain: []const u8) ?[2]f64 {
 /// figure is measured against a known pose rather than whatever a tracker
 /// found in a photograph.
 fn bodyAt(centre_x: f32, centre_y: f32) abi.PoseResult {
+    return bodyAtScaled(centre_x, centre_y, 1.0);
+}
+
+/// The same figure at a share of its full size, for a proof whose frame is too
+/// small to hold a whole standing person at the default spread.
+fn bodyAtScaled(centre_x: f32, centre_y: f32, scale: f32) abi.PoseResult {
     var held: abi.PoseResult = std.mem.zeroes(abi.PoseResult);
     held.landmark_count = 33;
     held.timestamp_us = 1000;
@@ -769,13 +775,16 @@ fn bodyAt(centre_x: f32, centre_y: f32) abi.PoseResult {
         const down: f32 = switch (joint) {
             0...10 => -1.0,
             11, 12 => -0.4,
+            13, 14 => -0.1,
             23, 24 => 0.3,
             25, 26 => 0.8,
+            27, 28 => 1.3,
+            29...32 => 1.45,
             else => 0.0,
         };
         const across: f32 = if (joint % 2 == 0) 0.12 else -0.12;
-        held.landmarks[joint * 3] = centre_x + across * 320;
-        held.landmarks[joint * 3 + 1] = centre_y + down * 220;
+        held.landmarks[joint * 3] = centre_x + across * 320 * scale;
+        held.landmarks[joint * 3 + 1] = centre_y + down * 220 * scale;
         held.landmarks[joint * 3 + 2] = 0;
         held.visibilities[joint] = 1;
         held.presences[joint] = 1;
@@ -879,6 +888,76 @@ fn drawnPieces(gpa: std.mem.Allocator, shot: []const u8, drawn_out: *usize) !usi
         }
     }
     return found;
+}
+
+/// Footwear rides the ankles it is anchored to. A body joint places a piece
+/// the way a hand joint places a ring, so a pair of shoes draws one piece at
+/// each ankle rather than one lump at the torso.
+fn proveFootwearRidesTheAnkles(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const side: u32 = 256;
+    const frame = try gpa.alloc(u8, @as(usize, side) * side * 4);
+    defer gpa.free(frame);
+    for (0..@as(usize, side) * side) |pixel| @memcpy(frame[pixel * 4 ..][0..4], &[_]u8{ 20, 20, 24, 255 });
+    const built: sampler.Frame = .{ .pixels = .{ .rgba8 = frame }, .width = side, .height = side };
+    const planes = try rgbaToNv12(gpa, built);
+    defer planes.deinit(gpa);
+    const half_w = (planes.width + 1) / 2;
+    const shot = try gpa.alloc(u8, @as(usize, width) * height * 4);
+    defer gpa.free(shot);
+
+    const session = try abi.createSession(engine, .{ .frame_budget_us = 1_000_000, .reserved = 0 });
+    defer abi.destroySession(session);
+    defer settle(engine);
+    const bundle = ".lens-packages/shoe-trainer";
+    if (abi.goss_session_activate_lens_from_directory(session, bundle.ptr, bundle.len) != .ok) {
+        std.debug.print("conformance: FAIL '{s}' would not activate; run zig build wardrobe-package\n", .{bundle});
+        return false;
+    }
+    const body = [_]abi.PoseResult{bodyAtScaled(@as(f32, @floatFromInt(planes.width)) * 0.5, @as(f32, @floatFromInt(planes.height)) * 0.25, 0.5)};
+    var waited: usize = 0;
+    while (waited < 30) : (waited += 1) {
+        const desc: abi.FrameDesc = .{
+            .width = planes.width,
+            .height = planes.height,
+            .pixel_format = 0,
+            .color_standard = 0,
+            .color_range = 1,
+            .flags = 0,
+            .timestamp_us = @intCast(1000 + waited * 33_000),
+        };
+        if (abi.goss_session_submit_bodies(session, &body, 1) != .ok) return error.SubmitBodiesFailed;
+        if (abi.goss_session_submit_frame_copy(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.SubmitFailed;
+        _ = abi.goss_engine_render_frame(engine, session);
+        c.glfwPollEvents();
+    }
+    var out_w: u32 = 0;
+    var out_h: u32 = 0;
+    if (abi.goss_engine_capture_frame(engine, session, shot.ptr, shot.len, &out_w, &out_h) != .ok) return error.CaptureFailed;
+    var covered: usize = 0;
+    const pieces = try drawnPieces(gpa, shot, &covered);
+    if (pieces != 2 or covered < 40) {
+        std.debug.print("conformance: FAIL a pair of shoes draws one piece per ankle: {d} piece(s) over {d} pixel(s)\n", .{ pieces, covered });
+        return false;
+    }
+    // Each drawn piece belongs low in the frame, where the ankles are, not up
+    // at the torso the plain body anchor would have put it.
+    const ankle_y = @as(f64, body[0].landmarks[27 * 3 + 1]) / @as(f64, @floatFromInt(planes.height)) * @as(f64, @floatFromInt(height));
+    var sum_y: f64 = 0;
+    var counted: f64 = 0;
+    for (0..@as(usize, width) * height) |pixel| {
+        const at = pixel * 4;
+        if (@as(u32, shot[at]) + shot[at + 1] + shot[at + 2] <= 80) continue;
+        sum_y += @floatFromInt(pixel / width);
+        counted += 1;
+    }
+    const drawn_y = sum_y / counted;
+    if (@abs(drawn_y - ankle_y) > @as(f64, @floatFromInt(height)) * 0.12) {
+        std.debug.print("conformance: FAIL the shoes drew at row {d:.1}, not at the ankles' {d:.1}\n", .{ drawn_y, ankle_y });
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF footwear rides the ankles it names: {d} shoes over {d} pixel(s), drawn at row {d:.1} against the ankles' {d:.1}\n", .{ pieces, covered, drawn_y, ankle_y });
+    return true;
 }
 
 /// A person walking across the frame wears what they wore standing still. The
@@ -31410,6 +31489,7 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveWornPieceBehindHead(gpa, engine)) conformance_failures += 1;
             if (!try proveHairOverWornPiece(gpa, engine)) conformance_failures += 1;
             if (!try proveWalkingSubject(gpa, engine)) conformance_failures += 1;
+            if (!try proveFootwearRidesTheAnkles(gpa, engine)) conformance_failures += 1;
             if (!try proveEnvironmentCatalogue(gpa, engine)) conformance_failures += 1;
             if (!try proveLongSession(gpa, engine)) conformance_failures += 1;
         } else if (std.mem.eql(u8, only, "ensemble")) {
@@ -31877,6 +31957,7 @@ pub fn main(init_args: std.process.Init) !u8 {
     if (!try proveWornPieceBehindHead(gpa, engine)) conformance_failures += 1;
     if (!try proveHairOverWornPiece(gpa, engine)) conformance_failures += 1;
     if (!try proveWalkingSubject(gpa, engine)) conformance_failures += 1;
+    if (!try proveFootwearRidesTheAnkles(gpa, engine)) conformance_failures += 1;
     if (!try proveEnvironmentCatalogue(gpa, engine)) conformance_failures += 1;
     if (!try proveEnsembleCatalogue(gpa, engine)) conformance_failures += 1;
     if (!try proveWardrobeCatalogue(gpa, engine)) conformance_failures += 1;
