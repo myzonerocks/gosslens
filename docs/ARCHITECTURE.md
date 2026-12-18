@@ -181,7 +181,9 @@ other dependency and stay behind their adapters; engine-owned ones live in
   separation, each deterministic and model-free.
 - Particles and post effects are engine-owned bgfx passes, not a dependency;
   a lens light that casts shadows draws every lit caster into one shadow map
-  before the chain, and every lit model reads it.
+  before the chain, and every lit model reads it. A model mesh draws as a
+  solid wherever its anchor puts it: back faces culled, depths ordered inside
+  the node's view, and the lens light shading it.
 - Capture and recording produce a photo, an HD still with supersample and
   tiling, a GIF, or an H.264 or HEVC recording from the same composited frame
   the screen shows, through platform encoders behind `adapters/media/`.

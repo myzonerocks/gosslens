@@ -394,6 +394,20 @@ Identity transformation that aims at a photograph rather than a character is
 not claimed here: that needs its own model, its own measurement and its own
 labelling rule, and until it has all three the catalogue is what it says it is.
 
+## Worn geometry is lit and solid
+
+A character's horns, ears, spectacles and chains are glTF meshes drawn where a
+face, a hand or a skeleton puts them. Those meshes are single sided and solid,
+as the format says: a back face is culled, the nearer surface wins a shared
+pixel, and the lens's directional light shades what is left.
+
+The suite activates a horned character over a tracked face, straight on and
+turned, and reads the drawn silhouette. The mesh's own colour sums to a fixed
+value across the three channels, so a flat unlit fill can never read above it.
+The proof fails when the drawn mesh never rises over that fill, when its mean
+sits at or above it, or when the turned pose darkens: each is a mesh drawn flat,
+or one showing an inside-out surface where its front should be.
+
 ## The wardrobe catalogue
 
 A worn piece is something a person tries on rather than becomes: eyewear,

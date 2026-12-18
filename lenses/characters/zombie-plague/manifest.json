@@ -5,6 +5,7 @@
   "display_name": "Plague Zombie",
   "engine_compat": ">=0.5",
   "capabilities": ["face", "segmentation", "audio_level"],
+  "light": {"direction": [0.0, -0.25, -1.0], "color": [1.0, 0.98, 0.94], "intensity": 0.85, "ambient": 0.3},
   "parameters": [],
   "nodes": [
     {"id": "sculpt", "type": "reshape.bank", "inputs": {"frame": "camera"}, "params": {}, "reshape": {"cheek_slim_l": 0.5, "cheek_slim_r": 0.5, "eye_lower": 0.3, "lip_size": -0.25, "jaw_height": -0.2, "chin_length": 0.15, "face_overall": 0.23, "cheekbone_width": 0.2}},

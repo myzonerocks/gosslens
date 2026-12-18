@@ -113,7 +113,7 @@ pub fn appendTorus(positions: *std.ArrayList(f32), indices: *std.ArrayList(u16),
             const b = first + @as(u16, @intCast(ring * section + next_spoke));
             const c = first + @as(u16, @intCast(next_ring * section + spoke));
             const d = first + @as(u16, @intCast(next_ring * section + next_spoke));
-            try indices.appendSlice(gpa, &[_]u16{ a, b, d, a, d, c });
+            try indices.appendSlice(gpa, &[_]u16{ a, d, b, a, c, d });
         }
     }
 }

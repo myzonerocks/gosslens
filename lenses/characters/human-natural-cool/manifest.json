@@ -5,6 +5,7 @@
   "display_name": "Cool Natural",
   "engine_compat": ">=0.5",
   "capabilities": ["face", "segmentation", "audio_level"],
+  "light": {"direction": [0.0, -0.25, -1.0], "color": [1.0, 0.98, 0.94], "intensity": 0.85, "ambient": 0.3},
   "parameters": [],
   "nodes": [
     {"id": "sculpt", "type": "reshape.bank", "inputs": {"frame": "camera"}, "params": {}, "reshape": {"face_symmetry": 0.3, "cheek_slim_l": 0.1, "cheek_slim_r": 0.1, "face_overall": 0.09, "cheek_scale": 0}},

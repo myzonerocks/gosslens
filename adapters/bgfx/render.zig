@@ -338,6 +338,8 @@ pub const Renderer = struct {
     tex_mask: c.bgfx_uniform_handle_t,
     /// The strand matte a composite refines its subject edge with.
     tex_strands: c.bgfx_uniform_handle_t,
+    /// Whether this node's mesh view has had its depth cleared yet.
+    mesh_depth_cleared: bool = false,
     tex_generated: c.bgfx_uniform_handle_t,
     tex_mean: c.bgfx_uniform_handle_t,
     tex_lookup_gray: c.bgfx_uniform_handle_t,
@@ -4092,6 +4094,9 @@ fn glesNamed() bool {
     /// attachment, real future work this lens does not need.
     pub fn submitModel(r: *Renderer, blit_view: c.bgfx_view_id_t, mesh_view: c.bgfx_view_id_t, input_texture: c.bgfx_texture_handle_t, mesh: ModelMesh, model_matrix: math.Mat4, base_color: [4]f32, aspect_ratio: f32) void {
         r.submitShaderPass(blit_view, r.passthroughProgram(), input_texture, r.default_mask_texture);
+        // Each node's meshes share one view and one depth buffer; the next node
+        // gets its own view, so a chain still composites in its own order.
+        r.mesh_depth_cleared = false;
         r.drawModelMesh(mesh_view, mesh, model_matrix, base_color, aspect_ratio);
     }
 
@@ -4103,11 +4108,19 @@ fn glesNamed() bool {
         const view = math.Mat4.lookAt(eye, .{ 0.0, 0.0, 0.0 }, .{ 0.0, 1.0, 0.0 });
         const proj = r.tiledProjection(math.Mat4.perspective(math.scalar.radians(45.0), aspect_ratio, 0.1, 10.0, .zero_to_one));
         c.bgfx_set_view_transform(mesh_view, &view.cols, &proj.cols);
+        // A mesh is a solid: its own far side belongs behind its near one, and
+        // two meshes in one view belong in the order their depths put them.
+        // The view clears depth before its first draw and keeps the frame the
+        // blit already painted.
+        if (!r.mesh_depth_cleared) {
+            c.bgfx_set_view_clear(mesh_view, c.BGFX_CLEAR_DEPTH, 0, 1.0, 0);
+            r.mesh_depth_cleared = true;
+        }
         _ = c.bgfx_set_transform(&model_matrix.cols, 1);
         setModelVertexBuffer(mesh);
         c.bgfx_set_index_buffer(mesh.index_buffer, 0, mesh.index_count);
         c.bgfx_set_uniform(r.model_color_uniform, &base_color, 1);
-        c.bgfx_set_state(c.BGFX_STATE_WRITE_RGB | c.BGFX_STATE_WRITE_A, 0);
+        c.bgfx_set_state(c.BGFX_STATE_WRITE_RGB | c.BGFX_STATE_WRITE_A | c.BGFX_STATE_WRITE_Z | c.BGFX_STATE_DEPTH_TEST_LESS | c.BGFX_STATE_CULL_CW, 0);
         c.bgfx_submit(mesh_view, r.model_program, 0, c.BGFX_DISCARD_ALL);
     }
 
@@ -4209,6 +4222,7 @@ fn glesNamed() bool {
     /// `shadow` binds the light's shadow map when the lens casts one.
     pub fn submitLitModel(r: *Renderer, blit_view: c.bgfx_view_id_t, mesh_view: c.bgfx_view_id_t, input_texture: c.bgfx_texture_handle_t, mesh: ModelMesh, model_matrix: math.Mat4, base_color: [4]f32, light: [16]f32, material: [8]f32, aspect_ratio: f32, shadow: ?ShadowBinding, env: ?EnvBinding) void {
         r.submitShaderPass(blit_view, r.passthroughProgram(), input_texture, r.default_mask_texture);
+        r.mesh_depth_cleared = false;
         r.drawLitModelMesh(mesh_view, mesh, model_matrix, base_color, light, material, aspect_ratio, shadow, env);
     }
 
@@ -4229,7 +4243,11 @@ fn glesNamed() bool {
         c.bgfx_set_uniform(r.material_uniform, &material_params, 2);
         r.bindShadow(shadow);
         r.bindEnv(env);
-        c.bgfx_set_state(c.BGFX_STATE_WRITE_RGB | c.BGFX_STATE_WRITE_A, 0);
+        if (!r.mesh_depth_cleared) {
+            c.bgfx_set_view_clear(mesh_view, c.BGFX_CLEAR_DEPTH, 0, 1.0, 0);
+            r.mesh_depth_cleared = true;
+        }
+        c.bgfx_set_state(c.BGFX_STATE_WRITE_RGB | c.BGFX_STATE_WRITE_A | c.BGFX_STATE_WRITE_Z | c.BGFX_STATE_DEPTH_TEST_LESS | c.BGFX_STATE_CULL_CW, 0);
         c.bgfx_submit(mesh_view, r.model_lit_program, 0, c.BGFX_DISCARD_ALL);
     }
 

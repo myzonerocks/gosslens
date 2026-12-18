@@ -5,6 +5,10 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- Worn geometry draws as a solid: a model mesh anchored to a face, a hand or a skeleton is lit by
+  the lens light, its back faces culled and its depths ordered inside its own view, so a horn's far
+  side stays behind its near one and a ring reads as metal rather than a flat patch of colour.
+
 - The Academy's colour spaces sit beside the display ones: ACES2065-1 and ACEScg built from their
   own primaries, ACEScct for grading, and a white adapted in the Bradford cone response when a
   conversion crosses between two different whites rather than pretending they are the same.

@@ -5,6 +5,7 @@
   "display_name": "Retriever Dog",
   "engine_compat": ">=0.5",
   "capabilities": ["face", "segmentation", "audio_level"],
+  "light": {"direction": [0.0, -0.25, -1.0], "color": [1.0, 0.98, 0.94], "intensity": 0.85, "ambient": 0.3},
   "parameters": [],
   "nodes": [
     {"id": "sculpt", "type": "reshape.bank", "inputs": {"frame": "camera"}, "params": {}, "reshape": {"nose_length": 0.3, "nose_tip_size": 0.3, "mouth_position": 0.15, "brow_height_l": 0.15, "brow_height_r": 0.15, "face_overall": 0.04, "cheek_scale": -0.08}},

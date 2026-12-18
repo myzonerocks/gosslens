@@ -268,6 +268,7 @@ pub fn main(init: std.process.Init) !u8 {
             \\  "display_name": "{s}",
             \\  "engine_compat": ">=0.5",
             \\  "capabilities": [{s}],
+            \\  "light": {{"direction": [0.0, -0.25, -1.0], "color": [1.0, 0.98, 0.94], "intensity": 0.85, "ambient": 0.3}},
             \\  "parameters": [],
             \\  "nodes": [
             \\

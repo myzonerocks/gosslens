@@ -5,6 +5,7 @@
   "display_name": "Night Goblin",
   "engine_compat": ">=0.5",
   "capabilities": ["face", "segmentation", "audio_level"],
+  "light": {"direction": [0.0, -0.25, -1.0], "color": [1.0, 0.98, 0.94], "intensity": 0.85, "ambient": 0.3},
   "parameters": [],
   "nodes": [
     {"id": "sculpt", "type": "reshape.bank", "inputs": {"frame": "camera"}, "params": {}, "reshape": {"nose_width": 0.45, "nose_tip_size": 0.4, "brow_thickness": 0.4, "brow_height_l": -0.3, "brow_height_r": -0.3, "jaw_width": 0.3, "chin_forward": 0.25, "face_overall": 0.23, "cheekbone_width": 0.2}},

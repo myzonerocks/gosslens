@@ -5,6 +5,7 @@
   "display_name": "Teacher Mature",
   "engine_compat": ">=0.5",
   "capabilities": ["face", "segmentation", "audio_level"],
+  "light": {"direction": [0.0, -0.25, -1.0], "color": [1.0, 0.98, 0.94], "intensity": 0.85, "ambient": 0.3},
   "parameters": [],
   "nodes": [
     {"id": "sculpt", "type": "reshape.bank", "inputs": {"frame": "camera"}, "params": {}, "reshape": {"cheek_lower_slim": 0.25, "jaw_angle": 0.15, "brow_height_l": -0.1, "brow_height_r": -0.1, "face_overall": 0.19, "cheek_scale": 0.16}},

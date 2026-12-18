@@ -3169,6 +3169,27 @@ fn morphPositions(out: [][3]f32, rest: []const [3]f32, targets: []const []const 
 /// Packs a lens's directional light into the four vec4s the lit model shader
 /// reads: the world direction and intensity, the color and ambient term, then
 /// the hemisphere sky and ground ambient tints.
+/// An anchored model draws where its anchor puts it, lit through the lens's
+/// directional light when its mesh carries normals. The node's first mesh
+/// blits the frame under it, the rest draw over that blit.
+fn submitAnchoredModel(r: *render.Renderer, s: *Session, blit_view: u8, mesh_view: u8, input_texture: render.TextureHandle, loaded: LoadedModel, model_matrix: math.Mat4, aspect_ratio: f32) void {
+    if (loaded.lit) {
+        const light = if (s.active_lens) |*l| l.manifest.light orelse manifest.Light{} else manifest.Light{};
+        r.submitLitModel(blit_view, mesh_view, input_texture, loaded.mesh, model_matrix, loaded.base_color, lightParams(light), materialParams(loaded), aspect_ratio, s.shadow_binding, envBindingFor(s, light));
+    } else {
+        r.submitModel(blit_view, mesh_view, input_texture, loaded.mesh, model_matrix, loaded.base_color, aspect_ratio);
+    }
+}
+
+fn drawAnchoredModel(r: *render.Renderer, s: *Session, mesh_view: u8, loaded: LoadedModel, model_matrix: math.Mat4, aspect_ratio: f32) void {
+    if (loaded.lit) {
+        const light = if (s.active_lens) |*l| l.manifest.light orelse manifest.Light{} else manifest.Light{};
+        r.drawLitModelMesh(mesh_view, loaded.mesh, model_matrix, loaded.base_color, lightParams(light), materialParams(loaded), aspect_ratio, s.shadow_binding, envBindingFor(s, light));
+    } else {
+        r.drawModelMesh(mesh_view, loaded.mesh, model_matrix, loaded.base_color, aspect_ratio);
+    }
+}
+
 fn lightParams(light: manifest.Light) [16]f32 {
     return .{
         light.direction[0], light.direction[1], light.direction[2], light.intensity,
@@ -6712,10 +6733,10 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                             const head = face_geometry.estimateHeadPose(&fr.landmarks) orelse continue;
                             const m = swayed(s, entry.graph_index, pixel_to_world.mul(head).mul(base_model_matrix));
                             if (!drawn_face) {
-                                r.submitModel(blit_view, mesh_view, input_texture, loaded.mesh, m, loaded.base_color, rect_aspect);
+                                submitAnchoredModel(r, s, blit_view, mesh_view, input_texture, loaded, m, rect_aspect);
                                 drawn_face = true;
                             } else {
-                                r.drawModelMesh(mesh_view, loaded.mesh, m, loaded.base_color, rect_aspect);
+                                drawAnchoredModel(r, s, mesh_view, loaded, m, rect_aspect);
                             }
                         }
                         if (!drawn_face) r.submitShaderPass(blit_view, r.passthroughProgram(), input_texture, r.default_mask_texture);
@@ -6791,10 +6812,10 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                             const bp = bodyAnchorPose(&br.landmarks) orelse continue;
                             const m = pixel_to_world.mul(bp).mul(base_model_matrix);
                             if (!drawn_body) {
-                                r.submitModel(blit_view, mesh_view, input_texture, loaded.mesh, m, loaded.base_color, rect_aspect);
+                                submitAnchoredModel(r, s, blit_view, mesh_view, input_texture, loaded, m, rect_aspect);
                                 drawn_body = true;
                             } else {
-                                r.drawModelMesh(mesh_view, loaded.mesh, m, loaded.base_color, rect_aspect);
+                                drawAnchoredModel(r, s, mesh_view, loaded, m, rect_aspect);
                             }
                         }
                         if (!drawn_body) r.submitShaderPass(blit_view, r.passthroughProgram(), input_texture, r.default_mask_texture);
@@ -6823,10 +6844,10 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                             const jp = jointPose(&h.landmarks, joint) orelse continue;
                             const m = swayed(s, entry.graph_index, pixel_to_world.mul(jp).mul(base_model_matrix));
                             if (!drawn_hand) {
-                                r.submitModel(blit_view, mesh_view, input_texture, loaded.mesh, m, loaded.base_color, rect_aspect);
+                                submitAnchoredModel(r, s, blit_view, mesh_view, input_texture, loaded, m, rect_aspect);
                                 drawn_hand = true;
                             } else {
-                                r.drawModelMesh(mesh_view, loaded.mesh, m, loaded.base_color, rect_aspect);
+                                drawAnchoredModel(r, s, mesh_view, loaded, m, rect_aspect);
                             }
                         }
                     }
@@ -6850,10 +6871,10 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                                 const sp = segmentPose(&br.landmarks, seg[0], seg[1]) orelse continue;
                                 const m = pixel_to_world.mul(sp).mul(base_model_matrix);
                                 if (!drawn_bone) {
-                                    r.submitModel(blit_view, mesh_view, input_texture, loaded.mesh, m, loaded.base_color, rect_aspect);
+                                    submitAnchoredModel(r, s, blit_view, mesh_view, input_texture, loaded, m, rect_aspect);
                                     drawn_bone = true;
                                 } else {
-                                    r.drawModelMesh(mesh_view, loaded.mesh, m, loaded.base_color, rect_aspect);
+                                    drawAnchoredModel(r, s, mesh_view, loaded, m, rect_aspect);
                                 }
                             }
                         }
@@ -6862,10 +6883,10 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                             const sp = segmentPose(&body.landmarks, seg[0], seg[1]) orelse continue;
                             const m = pixel_to_world.mul(sp).mul(base_model_matrix);
                             if (!drawn_bone) {
-                                r.submitModel(blit_view, mesh_view, input_texture, loaded.mesh, m, loaded.base_color, rect_aspect);
+                                submitAnchoredModel(r, s, blit_view, mesh_view, input_texture, loaded, m, rect_aspect);
                                 drawn_bone = true;
                             } else {
-                                r.drawModelMesh(mesh_view, loaded.mesh, m, loaded.base_color, rect_aspect);
+                                drawAnchoredModel(r, s, mesh_view, loaded, m, rect_aspect);
                             }
                         }
                     }

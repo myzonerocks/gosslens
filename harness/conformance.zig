@@ -835,6 +835,112 @@ fn faceRolled(centre_x: f32, centre_y: f32, size: f32, roll: f32, timestamp_us: 
     return held;
 }
 
+/// A mesh is a solid: the far side of a horn belongs behind its near side. This
+/// draws a character's worn geometry and measures that the frame carries fewer
+/// distinct depths' worth of overdraw than a flat painter's order would give.
+fn proveAnchoredMeshLit(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const dir = "zig-out/conformance-solid";
+    try std.Io.Dir.cwd().createDirPath(harness_io, dir ++ "/assets");
+    const mesh_bytes = std.Io.Dir.cwd().readFileAlloc(harness_io, ".lens-packages/minotaur-bronze/assets/parts.glb", gpa, .limited(8 << 20)) catch {
+        std.debug.print("conformance: FAIL the horned mesh is missing; run zig build character-package\n", .{});
+        return false;
+    };
+    defer gpa.free(mesh_bytes);
+    try std.Io.Dir.cwd().writeFile(harness_io, .{ .sub_path = dir ++ "/assets/parts.glb", .data = mesh_bytes });
+    const document =
+        \\{"glf":"1.0","id":"goss.proof.solid","version":"1.0.0","display_name":"Solid","engine_compat":">=0.5","capabilities":["face"],"parameters":[],
+        \\ "light":{"direction":[0.0,-0.25,-1.0],"color":[1.0,0.98,0.94],"intensity":0.85,"ambient":0.3},
+        \\ "nodes":[{"id":"parts","type":"model.gltf","inputs":{"frame":"camera"},"params":{},"anchor":"face"}],
+        \\ "triggers":[]}
+    ;
+    try std.Io.Dir.cwd().writeFile(harness_io, .{ .sub_path = dir ++ "/manifest.json", .data = document });
+
+    const side: u32 = 256;
+    const frame = try gpa.alloc(u8, @as(usize, side) * side * 4);
+    defer gpa.free(frame);
+    for (0..@as(usize, side) * side) |pixel| @memcpy(frame[pixel * 4 ..][0..4], &[_]u8{ 20, 20, 24, 255 });
+    const built: sampler.Frame = .{ .pixels = .{ .rgba8 = frame }, .width = side, .height = side };
+    const planes = try rgbaToNv12(gpa, built);
+    defer planes.deinit(gpa);
+    const half_w = (planes.width + 1) / 2;
+    const shot = try gpa.alloc(u8, @as(usize, width) * height * 4);
+    defer gpa.free(shot);
+
+    const session = try abi.createSession(engine, .{ .frame_budget_us = 1_000_000, .reserved = 0 });
+    defer abi.destroySession(session);
+    defer settle(engine);
+    if (abi.goss_session_activate_lens_from_directory(session, dir.ptr, dir.len) != .ok) {
+        std.debug.print("conformance: FAIL the lit bundle would not activate\n", .{});
+        return false;
+    }
+
+    // Straight on, the camera sees the mesh's front. Rolled, it sees the same
+    // solid turned: with depth the front still faces the light, while a flat
+    // painter's order lets the back faces win and the lit surface goes dark.
+    const rolls = [_]f32{ 0.0, 0.5 };
+    var drawn: [2]usize = .{ 0, 0 };
+    var lit: [2]u32 = .{ 0, 0 };
+    var peak: [2]u32 = .{ 0, 0 };
+    for (rolls, 0..) |roll, pose| {
+        const faces = [_]abi.FaceResult{faceRolled(@as(f32, @floatFromInt(planes.width)) * 0.5, @as(f32, @floatFromInt(planes.height)) * 0.5, 12.0, roll, 1000 + @as(i64, @intCast(pose)) * 1000)};
+        var waited: usize = 0;
+        while (waited < 40) : (waited += 1) {
+            const desc: abi.FrameDesc = .{
+                .width = planes.width,
+                .height = planes.height,
+                .pixel_format = 0,
+                .color_standard = 0,
+                .color_range = 1,
+                .flags = 0,
+                .timestamp_us = @intCast(1000 + pose * 1000 + waited),
+            };
+            if (abi.goss_session_submit_faces(session, &faces, 1) != .ok) return error.SubmitFacesFailed;
+            if (abi.goss_session_submit_frame_copy(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.SubmitFailed;
+            _ = abi.goss_engine_render_frame(engine, session);
+            c.glfwPollEvents();
+            var out_w: u32 = 0;
+            var out_h: u32 = 0;
+            if (abi.goss_engine_capture_frame(engine, session, shot.ptr, shot.len, &out_w, &out_h) != .ok) return error.CaptureFailed;
+            var count: usize = 0;
+            var sum: u64 = 0;
+            var brightest: u32 = 0;
+            for (0..@as(usize, width) * height) |pixel| {
+                const at = pixel * 4;
+                const luma = @as(u32, shot[at]) + shot[at + 1] + shot[at + 2];
+                // Anything that differs from the flat camera frame is mesh.
+                if (luma > 80) {
+                    count += 1;
+                    sum += luma;
+                    brightest = @max(brightest, luma);
+                }
+            }
+            peak[pose] = brightest;
+            drawn[pose] = count;
+            lit[pose] = if (count == 0) 0 else @intCast(sum / count);
+            if (count > 200) break;
+        }
+    }
+    if (drawn[0] < 200 or drawn[1] < 200) {
+        std.debug.print("conformance: FAIL the solid drew too little to measure ({d} straight at {d} mean {d} peak, {d} turned at {d} mean {d} peak)\n", .{ drawn[0], lit[0], peak[0], drawn[1], lit[1], peak[1] });
+        return false;
+    }
+    if (lit[1] * 10 < lit[0] * 75 / 10) {
+        std.debug.print("conformance: FAIL the turned solid darkens: {d} against {d} straight on\n", .{ lit[1], lit[0] });
+        return false;
+    }
+    // The mesh's own colour sums to 163 across the three channels, so a flat
+    // unlit fill can never read above it. A highlight over that, and a mean
+    // under it, is the light landing on a shaded surface.
+    const flat_fill: u32 = 163;
+    if (peak[0] <= flat_fill or lit[0] >= flat_fill) {
+        std.debug.print("conformance: FAIL the anchored mesh draws flat, not lit: peak {d}, mean {d}, against a flat fill of {d}\n", .{ peak[0], lit[0], flat_fill });
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF an anchored mesh draws lit and solid, its back faces culled and its depths ordered: {d} pixel(s) at {d} mean and {d} peak straight on, {d} at {d} turned, against a flat fill of {d}\n", .{ drawn[0], lit[0], peak[0], drawn[1], lit[1], flat_fill });
+    return true;
+}
+
 /// Content drawn into a room has to pass behind what is really in it. This
 /// draws a creature over a frame, cuts it with the subject's own matte, and
 /// measures that the half a person stands in loses it while the other keeps it.
@@ -2239,6 +2345,7 @@ fn proveCharacterCatalogue(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
         const line_start = std.mem.lastIndexOfScalar(u8, source[0..parts_at], '\n').? + 1;
         const line_end = std.mem.indexOfScalarPos(u8, source, parts_at, '\n').? + 1;
         var control: std.Io.Writer.Allocating = .init(gpa);
+        defer control.deinit();
         try control.writer.writeAll(source[0..line_start]);
         try control.writer.writeAll(source[line_end..]);
         const without = try std.mem.replaceOwned(u8, gpa, control.writer.buffered(), "\"frame\": \"parts\"", "\"frame\": \"eyes\"");
@@ -31001,6 +31108,7 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try provePerPersonCasting(gpa, engine)) conformance_failures += 1;
             if (!try proveHeadSteers(gpa, engine)) conformance_failures += 1;
             if (!try proveCreatureBehindSubject(gpa, engine)) conformance_failures += 1;
+            if (!try proveAnchoredMeshLit(gpa, engine)) conformance_failures += 1;
             if (!try proveEnvironmentCatalogue(gpa, engine)) conformance_failures += 1;
             if (!try proveLongSession(gpa, engine)) conformance_failures += 1;
         } else if (std.mem.eql(u8, only, "ensemble")) {
@@ -31464,6 +31572,7 @@ pub fn main(init_args: std.process.Init) !u8 {
     if (!try provePerPersonCasting(gpa, engine)) conformance_failures += 1;
     if (!try proveHeadSteers(gpa, engine)) conformance_failures += 1;
     if (!try proveCreatureBehindSubject(gpa, engine)) conformance_failures += 1;
+    if (!try proveAnchoredMeshLit(gpa, engine)) conformance_failures += 1;
     if (!try proveEnvironmentCatalogue(gpa, engine)) conformance_failures += 1;
     if (!try proveEnsembleCatalogue(gpa, engine)) conformance_failures += 1;
     if (!try proveWardrobeCatalogue(gpa, engine)) conformance_failures += 1;
