@@ -2319,6 +2319,105 @@ fn proveCompositeHoldsThroughMotion(gpa: std.mem.Allocator, engine: *abi.Engine)
     return true;
 }
 
+/// Several people in one frame come through the composite as several people:
+/// each keeps their own cut, nobody is merged into their neighbour, and the
+/// backdrop fills the space between them.
+fn proveTwoPeopleComposite(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const side: u32 = 256;
+    const frame = try gpa.alloc(u8, @as(usize, side) * side * 4);
+    defer gpa.free(frame);
+    for (0..@as(usize, side) * side) |pixel| @memcpy(frame[pixel * 4 ..][0..4], &[_]u8{ 40, 180, 90, 255 });
+    const built: sampler.Frame = .{ .pixels = .{ .rgba8 = frame }, .width = side, .height = side };
+    const planes = try rgbaToNv12(gpa, built);
+    defer planes.deinit(gpa);
+    const half_w = (planes.width + 1) / 2;
+    const shot = try gpa.alloc(u8, @as(usize, width) * height * 4);
+    defer gpa.free(shot);
+
+    // Two subjects, a clear gap between them, each decisive at its own edge.
+    var subject: [256 * 256]f32 = undefined;
+    for (0..256) |row| {
+        for (0..256) |column| {
+            const left = row >= 70 and row < 190 and column >= 40 and column < 100;
+            const right = row >= 70 and row < 190 and column >= 156 and column < 216;
+            subject[row * 256 + column] = if (left or right) 1 else 0;
+        }
+    }
+
+    const session = try abi.createSession(engine, .{ .frame_budget_us = 1_000_000, .reserved = 0 });
+    defer abi.destroySession(session);
+    defer settle(engine);
+    const bundle = ".lens-packages/backdrop-flat";
+    if (abi.goss_session_activate_lens_from_directory(session, bundle.ptr, bundle.len) != .ok) {
+        std.debug.print("conformance: FAIL the backdrop lens would not activate\n", .{});
+        return false;
+    }
+    var waited: usize = 0;
+    while (waited < 24) : (waited += 1) {
+        abi.injectMaskChannel(session, 0, &subject);
+        const desc: abi.FrameDesc = .{
+            .width = planes.width,
+            .height = planes.height,
+            .pixel_format = 0,
+            .color_standard = 0,
+            .color_range = 1,
+            .flags = 0,
+            .timestamp_us = @intCast(1000 + waited * 33_000),
+        };
+        if (abi.goss_session_submit_frame_copy(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.SubmitFailed;
+        _ = abi.goss_engine_render_frame(engine, session);
+        c.glfwPollEvents();
+    }
+    var out_w: u32 = 0;
+    var out_h: u32 = 0;
+    if (abi.goss_engine_capture_frame(engine, session, shot.ptr, shot.len, &out_w, &out_h) != .ok) return error.CaptureFailed;
+
+    // Where the camera's own green survives is where a person was kept.
+    const kept = try gpa.alloc(bool, @as(usize, width) * height);
+    defer gpa.free(kept);
+    var covered: usize = 0;
+    for (0..@as(usize, width) * height) |pixel| {
+        const at = pixel * 4;
+        const red: i32 = shot[at];
+        const grn: i32 = shot[at + 1];
+        const blu: i32 = shot[at + 2];
+        kept[pixel] = grn > red + 40 and grn > blu + 40;
+        if (kept[pixel]) covered += 1;
+    }
+    // Two people means two runs of kept pixels across the middle row, with
+    // backdrop between them.
+    const middle = height / 2;
+    var runs: usize = 0;
+    var inside = false;
+    var gap: usize = 0;
+    var widest_gap: usize = 0;
+    for (0..width) |column| {
+        const held = kept[middle * width + column];
+        if (held and !inside) runs += 1;
+        if (!held and inside) gap = 0;
+        if (!held) {
+            gap += 1;
+            widest_gap = @max(widest_gap, gap);
+        } else gap = 0;
+        inside = held;
+    }
+    if (covered < 400) {
+        std.debug.print("conformance: FAIL the composite kept {d} pixel(s) of the two subjects\n", .{covered});
+        return false;
+    }
+    if (runs != 2) {
+        std.debug.print("conformance: FAIL two people came through as {d} subject(s) across the middle row\n", .{runs});
+        return false;
+    }
+    if (widest_gap < 20) {
+        std.debug.print("conformance: FAIL the backdrop between the two people is {d} pixel(s) wide\n", .{widest_gap});
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF two people composite as two people: {d} kept pixel(s) in two runs, with {d} pixel(s) of backdrop between them\n", .{ covered, widest_gap });
+    return true;
+}
+
 /// A composite that cannot trust its matte holds the camera frame. The pass
 /// reads how decisive the subject matte is, and a matte that is mostly halfway
 /// refuses to cut rather than guessing an edge through the subject.
@@ -33191,6 +33290,7 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveGarmentFitsTheFigure(gpa, engine)) conformance_failures += 1;
             if (!try proveUncertainMatteFailsClosed(gpa, engine)) conformance_failures += 1;
             if (!try proveUncertainMatteCoversTheRoom(gpa, engine)) conformance_failures += 1;
+            if (!try proveTwoPeopleComposite(gpa, engine)) conformance_failures += 1;
             if (!try proveCompositeHoldsThroughMotion(gpa, engine)) conformance_failures += 1;
             if (!try proveBodyPartsRideAndTrail(gpa, engine)) conformance_failures += 1;
             if (!try proveFaceGeometryWhereItBelongs(gpa, engine)) conformance_failures += 1;
@@ -33676,6 +33776,7 @@ pub fn main(init_args: std.process.Init) !u8 {
     if (!try proveGarmentFitsTheFigure(gpa, engine)) conformance_failures += 1;
     if (!try proveUncertainMatteFailsClosed(gpa, engine)) conformance_failures += 1;
     if (!try proveUncertainMatteCoversTheRoom(gpa, engine)) conformance_failures += 1;
+    if (!try proveTwoPeopleComposite(gpa, engine)) conformance_failures += 1;
     if (!try proveCompositeHoldsThroughMotion(gpa, engine)) conformance_failures += 1;
     if (!try proveBodyPartsRideAndTrail(gpa, engine)) conformance_failures += 1;
     if (!try proveFaceGeometryWhereItBelongs(gpa, engine)) conformance_failures += 1;

@@ -5,6 +5,9 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- Several people in one frame composite as several people, measured across the frame rather than
+  assumed from one subject.
+
 - A composite says which way it fails: holding the camera frame, or covering it with the backdrop
   so a room somebody is hiding stays hidden when the matte goes soft.
 

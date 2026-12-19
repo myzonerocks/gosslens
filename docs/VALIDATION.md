@@ -463,6 +463,16 @@ once broad with the same torso, and measures how wide the garment drew. A
 garment that does not widen with the shoulders fails, because it is riding one
 uniform scale rather than following the body.
 
+## Several people in one composite
+
+A composite that merges two people into one subject has lost both of them. The
+matte carries everybody in frame, and each person has to come through with
+their own edges and the backdrop between them.
+
+The suite composites a two-subject matte over a backdrop and reads across the
+middle of the frame: two separate runs of kept camera, with backdrop in the
+gap. One run means the two were merged, and three means an edge broke.
+
 ## A room that stays hidden
 
 Failing closed means different things to different people. Somebody using a
