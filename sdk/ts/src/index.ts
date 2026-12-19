@@ -5772,9 +5772,18 @@ export class GossSession {
     return { sharpness: this.mod.HEAPF32[ptr >> 2], grain: this.mod.HEAPF32[(ptr + 4) >> 2] };
   }
 
-  /// How much of each mouth shape the audio is speaking, in the order
-  /// aa, ee, oo, ss, mm.
-identityChange(): { source: number; disclose: boolean } {
+  /// How long the body part a worn piece rides measures, with its sigma;
+  /// known is false where the engine will not state a size from pixels.
+  wornFit(joint: number): { metres: number; sigma: number; known: boolean } {
+    const ptr = this.scratch(12);
+    const status = this.mod.ccall("goss_session_worn_fit", "number", ["number", "number", "number", "number", "number"], [this.handle, joint, ptr, ptr + 4, ptr + 8]) as number;
+    if (status !== 0) return { metres: 0, sigma: 0, known: false };
+    return { metres: this.mod.HEAPF32[ptr >> 2], sigma: this.mod.HEAPF32[(ptr + 4) >> 2], known: this.mod.HEAPU32[(ptr + 8) >> 2] !== 0 };
+  }
+
+  /// Where the face the active lens wears came from, and whether the lens
+  /// asks for the change to be disclosed.
+  identityChange(): { source: number; disclose: boolean } {
     const ptr = this.scratch(8);
     const status = this.mod.ccall("goss_session_identity_change", "number", ["number", "number", "number"], [this.handle, ptr, ptr + 4]) as number;
     if (status !== 0) return { source: 0, disclose: true };

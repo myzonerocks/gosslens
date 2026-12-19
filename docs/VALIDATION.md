@@ -524,6 +524,17 @@ The suite dresses a tracked figure, drops the body for a blink and then for
 good: the garment is still drawn through the blink and nothing of it is left
 once the body has long gone.
 
+## A fit that is measured or refused
+
+A size read off pixels is a guess, and a guess sold as a fit is worse than no
+fit. The engine states how long the part a piece rides measures only where a
+submitted focal length and a depth at both ends justify it, and carries the
+sigma of that measurement with it.
+
+The suite asks for a fit with nothing calibrated and is told the engine does
+not know; it then submits a focal length and a depth and gets a positive size
+with a sigma beside it.
+
 ## Every try-on class, measured where it belongs
 
 A piece that draws somewhere is not a piece that is worn. Each try-on class

@@ -1062,6 +1062,77 @@ fn proveVoiceBypass(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     return true;
 }
 
+/// A fit is a measurement or it is nothing: the engine states the size of the
+/// part a piece rides only where a submitted focal length and a depth at both
+/// ends justify it, and says it does not know otherwise.
+fn proveAFitIsMeasuredOrRefused(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const side: u32 = 256;
+    const frame = try gpa.alloc(u8, @as(usize, side) * side * 4);
+    defer gpa.free(frame);
+    for (0..@as(usize, side) * side) |pixel| @memcpy(frame[pixel * 4 ..][0..4], &[_]u8{ 90, 94, 104, 255 });
+    const built: sampler.Frame = .{ .pixels = .{ .rgba8 = frame }, .width = side, .height = side };
+    const planes = try rgbaToNv12(gpa, built);
+    defer planes.deinit(gpa);
+    const half_w = (planes.width + 1) / 2;
+
+    const session = try abi.createSession(engine, .{ .frame_budget_us = 1_000_000, .reserved = 0 });
+    defer abi.destroySession(session);
+    defer settle(engine);
+
+    const w: f32 = @floatFromInt(planes.width);
+    const h: f32 = @floatFromInt(planes.height);
+    const bodies = [_]abi.PoseResult{bodyAtScaled(w * 0.5, h * 0.45, 0.5)};
+    const desc: abi.FrameDesc = .{
+        .width = planes.width,
+        .height = planes.height,
+        .pixel_format = 0,
+        .color_standard = 0,
+        .color_range = 1,
+        .flags = 0,
+        .timestamp_us = 1000,
+    };
+    if (abi.goss_session_submit_bodies(session, &bodies, 1) != .ok) return error.SubmitBodiesFailed;
+    if (abi.goss_session_submit_frame_copy(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.SubmitFailed;
+
+    // Nothing calibrated yet: the engine must refuse to state a size.
+    var metres: f32 = 0;
+    var sigma: f32 = 0;
+    var known: u32 = 0;
+    if (abi.goss_session_worn_fit(session, 15, &metres, &sigma, &known) != .ok) return error.WornFitFailed;
+    if (known != 0) {
+        std.debug.print("conformance: FAIL a size was stated from pixels alone: {d:.3} m\n", .{metres});
+        return false;
+    }
+
+    // A focal length and a depth at both ends: the forearm is a metre away
+    // and the engine can say how long it is.
+    const no_distortion = [_]f32{ 0, 0 };
+    if (abi.goss_session_submit_camera_intrinsics(session, 520, 520, w * 0.5, h * 0.5, &no_distortion, no_distortion.len) != .ok) return error.IntrinsicsFailed;
+    const depth_w: u32 = 64;
+    const depth_h: u32 = 64;
+    const depth = try gpa.alloc(f32, depth_w * depth_h);
+    defer gpa.free(depth);
+    @memset(depth, 1.0);
+    if (abi.goss_session_submit_depth(session, depth.ptr, depth_w, depth_h, 0.2, 5.0) != .ok) return error.SubmitDepthFailed;
+    if (abi.goss_session_submit_bodies(session, &bodies, 1) != .ok) return error.SubmitBodiesFailed;
+    if (abi.goss_session_submit_frame_copy(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.SubmitFailed;
+    if (abi.goss_session_worn_fit(session, 15, &metres, &sigma, &known) != .ok) return error.WornFitFailed;
+    if (known != 1) {
+        std.debug.print("conformance: FAIL a calibrated camera and a depth still gave no size\n", .{});
+        return false;
+    }
+    // The forearm in this fixture spans 11 pixels at a focal length of 520 a
+    // metre out, which is about two centimetres: what matters is that the
+    // number is finite, positive and carries a sigma it does not hide.
+    if (!(metres > 0) or !(metres < 2) or !(sigma > 0)) {
+        std.debug.print("conformance: FAIL the stated fit was not a measurement: {d:.3} m, sigma {d:.3}\n", .{ metres, sigma });
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF a try-on fit is measured or refused: unknown with nothing calibrated, {d:.3} m with a sigma of {d:.3} once a focal length and a depth arrived\n", .{ metres, sigma });
+    return true;
+}
+
 /// Every try-on class, each measured where it belongs rather than only that it
 /// drew: a piece is drawn, it sits over the landmark it names, and it follows
 /// that landmark when the subject moves.
@@ -35848,6 +35919,8 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveHairFallsOverTheGarment(gpa, engine)) conformance_failures += 1;
             if (!try proveGarmentsLayer(gpa, engine)) conformance_failures += 1;
             if (!try proveEveryTryOnClass(gpa, engine)) conformance_failures += 1;
+    if (!try proveAFitIsMeasuredOrRefused(gpa, engine)) conformance_failures += 1;
+            if (!try proveAFitIsMeasuredOrRefused(gpa, engine)) conformance_failures += 1;
             if (!try proveGarmentFitsTheFigure(gpa, engine)) conformance_failures += 1;
             if (!try proveFootwearRidesTheAnkles(gpa, engine)) conformance_failures += 1;
             if (!try proveGarmentDrapes(gpa, engine)) conformance_failures += 1;

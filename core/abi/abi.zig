@@ -702,6 +702,7 @@ pub const abi_functions = [_][]const u8{
     "goss_status goss_session_frame_look(goss_session *session, float *out_sharpness, float *out_grain)",
     "goss_status goss_session_visemes(goss_session *session, float *out, size_t capacity, size_t *out_count)",
     "goss_status goss_session_identity_change(goss_session *session, uint32_t *out_source, uint32_t *out_disclose)",
+    "goss_status goss_session_worn_fit(goss_session *session, uint32_t joint, float *out_metres, float *out_sigma, uint32_t *out_known)",
     "goss_status goss_session_set_voice_bypass(goss_session *session, uint32_t bypass)",
     "goss_status goss_session_voice_bypassed(goss_session *session, uint32_t *out_bypass)",
     "goss_status goss_session_submit_bodies(goss_session *session, const goss_pose_result *bodies, uint32_t count)",
@@ -26925,6 +26926,48 @@ pub export fn goss_session_frame_look(session: ?*Session, out_sharpness: ?*f32, 
 /// colour itself is read per pixel from the scene, so nothing else is needed.
 fn sceneReflect(s: *Session, graph_index: graph.NodeIndex) f32 {
     return s.blend_reflect.get(graph_index) orelse 0;
+}
+
+/// How big the part of the body a worn piece rides actually is, in metres,
+/// with the sigma of that measurement. Known only where a submitted focal
+/// length and a depth at the joint justify it: a size read off pixels alone is
+/// a guess, and this says so rather than returning one.
+pub export fn goss_session_worn_fit(session: ?*Session, joint: u32, out_metres: ?*f32, out_sigma: ?*f32, out_known: ?*u32) Status {
+    const s = session orelse return .invalid_argument;
+    if (out_metres) |held| held.* = 0;
+    if (out_sigma) |held| held.* = 0;
+    if (out_known) |held| held.* = 0;
+    if (joint >= pose.landmark_count) return .invalid_argument;
+    const body = currentBody(s) orelse return .ok;
+    var neighbour: ?usize = null;
+    for (bone_segments) |seg| {
+        if (seg[1] == joint) {
+            neighbour = seg[0];
+            break;
+        }
+        if (seg[0] == joint and neighbour == null) neighbour = seg[1];
+    }
+    const other = neighbour orelse return .ok;
+    if (!s.intrinsics_set or !(s.intrinsics_fx > 0)) return .ok;
+    const frame_w: f32 = if (s.current) |cf| @floatFromInt(@max(cf.desc.width, 1)) else return .ok;
+    const frame_h: f32 = if (s.current) |cf| @floatFromInt(@max(cf.desc.height, 1)) else return .ok;
+    const at = depthAt(s, body.landmarks[joint * 3] / frame_w, body.landmarks[joint * 3 + 1] / frame_h) orelse return .ok;
+    const away = depthAt(s, body.landmarks[other * 3] / frame_w, body.landmarks[other * 3 + 1] / frame_h) orelse return .ok;
+    if (!(at > 0) or !(away > 0)) return .ok;
+    const dx = body.landmarks[other * 3] - body.landmarks[joint * 3];
+    const dy = body.landmarks[other * 3 + 1] - body.landmarks[joint * 3 + 1];
+    const across = @sqrt(dx * dx + dy * dy) * (at + away) * 0.5 / s.intrinsics_fx;
+    const along = away - at;
+    const span = @sqrt(across * across + along * along);
+    if (!(span > 0)) return .ok;
+    // The depth's own quantisation carries into the span: a tenth of the
+    // near-to-far range at each end, taken as independent.
+    const step = @max((s.depth_far - s.depth_near) * 0.01, 0.005);
+    const sigma = @sqrt(2.0) * step;
+    if (out_metres) |held| held.* = span;
+    if (out_sigma) |held| held.* = sigma;
+    if (out_known) |held| held.* = 1;
+    return .ok;
 }
 
 /// Where the face the active lens wears came from: 0 none, 1 synthetic, 2 an

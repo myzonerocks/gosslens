@@ -600,6 +600,17 @@ public final class GossSession: @unchecked Sendable {
     /// Where the face the active lens wears came from: 0 none, 1 synthetic,
     /// 2 an original creation, 3 a consented likeness, and whether the lens
     /// asks for the change to be disclosed.
+public func wornFit(joint: UInt32) -> (metres: Float, sigma: Float, known: Bool) {
+        var metres: Float = 0
+        var sigma: Float = 0
+        var known: UInt32 = 0
+        guard goss_session_worn_fit(handle, joint, &metres, &sigma, &known) == GOSS_OK else { return (0, 0, false) }
+        return (metres, sigma, known != 0)
+    }
+
+    /// Where the face the active lens wears came from: 0 none, 1 synthetic,
+    /// 2 an original creation, 3 a consented likeness, and whether the lens
+    /// asks for the change to be disclosed.
     public func identityChange() -> (source: UInt32, disclose: Bool) {
         var source: UInt32 = 0
         var disclose: UInt32 = 0

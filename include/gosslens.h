@@ -33,7 +33,7 @@ extern "C" {
 #endif
 
 #define GOSS_ABI_MAJOR 0u
-#define GOSS_ABI_MINOR 727u
+#define GOSS_ABI_MINOR 728u
 /* Advances with every approved incompatible change, which the pre-1.0 migration
  * permits. The major alone cannot separate two incompatible surfaces in one
  * pre-1.0 line, so a caller built against another revision is refused. */
@@ -941,6 +941,12 @@ goss_status goss_session_visemes(goss_session *session, float *out, size_t capac
  * out_disclose when the lens asks for the change to be disclosed. A lens that
  * wears a face and names no source is refused rather than drawn. */
 goss_status goss_session_identity_change(goss_session *session, uint32_t *out_source, uint32_t *out_disclose);
+
+/* Graph thread. Writes how long the body part a worn piece rides actually is,
+ * in metres, with the sigma of that measurement, and 1 in out_known only where
+ * a submitted focal length and a depth at both ends justify it. Zero and
+ * out_known 0 mean the engine will not state a size from pixels alone. */
+goss_status goss_session_worn_fit(goss_session *session, uint32_t joint, float *out_metres, float *out_sigma, uint32_t *out_known);
 
 /* Graph thread. Reads the stable track id of the index-th face, an integer
  * that stays with the same person across frames as the submission order

@@ -5,6 +5,10 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- A try-on fit is a measurement or it is nothing: the engine states the size of the part a piece
+  rides only where a submitted focal length and a depth at both ends justify it, with the sigma
+  of that measurement, and says it does not know otherwise.
+
 - Every try-on class is measured where it belongs: each one draws over the subject it names and
   carries with that subject when they step across the frame, and a worn device is built to read
   at the joint it rides.

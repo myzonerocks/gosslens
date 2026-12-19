@@ -2706,6 +2706,12 @@ object Gosslens {
         outBuffer: ByteBuffer,
     ): Int
 
+    internal external fun nativeWornFit(
+        session: Long,
+        joint: Int,
+        outBuffer: ByteBuffer,
+    ): Int
+
     internal external fun nativeSubmitBodies(
         session: Long,
         bodies: ByteBuffer,
@@ -7281,6 +7287,17 @@ class GossSession private constructor(
 
     /** Where the face the active lens wears came from (0 none, 1 synthetic,
      * 2 original, 3 consented) and whether to disclose the change. */
+private val wornFitBuffer: ByteBuffer =
+        ByteBuffer.allocateDirect(2 * 4).order(java.nio.ByteOrder.nativeOrder())
+
+    /** How long the body part a worn piece rides measures, with its sigma, or
+     * null where the engine will not state a size from pixels alone. */
+    fun wornFit(joint: Int): FloatArray? {
+        if (Gosslens.nativeWornFit(handle, joint, wornFitBuffer) != 1) return null
+        wornFitBuffer.rewind()
+        return FloatArray(2) { wornFitBuffer.getFloat(it * 4) }
+    }
+
     fun identityChange(): Pair<Int, Boolean> {
         if (Gosslens.nativeIdentityChange(handle, identityBuffer) != 0) return Pair(0, true)
         identityBuffer.rewind()
