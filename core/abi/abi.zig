@@ -2419,6 +2419,11 @@ pub const Session = struct {
     /// How the camera's own picture reads this frame: its sharpness and the
     /// grain in its flat places, which a composited scene is matched to.
     frame_look: [2]f32 = .{ 1, 0 },
+    /// Which way the picture moved since the last frame and how far, so a
+    /// composited scene smears the way the footage around it does.
+    frame_motion: [3]f32 = .{ 0, 0, 0 },
+    frame_motion_grid: [24 * 24]u8 = @splat(0),
+    has_frame_motion_grid: bool = false,
     /// The light each scene carries, read from the picture when it loads,
     /// and how far each composite lets it shape the subject standing in it.
     blend_light: graph.NodeMap([4]f32) = .empty,
@@ -5989,6 +5994,7 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                         .relight = sceneRelight(s, entry.graph_index),
                         .look = sceneLook(s, entry.graph_index),
                         .reflect = sceneReflect(s, entry.graph_index),
+                        .smear = sceneSmear(s, entry.graph_index),
                         .stand_at = s.blend_stand_at.get(entry.graph_index) orelse 1,
                         .person = s.blend_person.get(entry.graph_index) orelse -1,
                         .region = if (s.blend_region.get(entry.graph_index)) |channel| s.segmentation_class_textures[channel] else null,
@@ -10637,6 +10643,7 @@ pub export fn goss_session_submit_frame_copy(session: ?*Session, desc: ?*const F
     fillFrameThumbNv12(s, y_ptr, y_stride, uv_ptr, uv_stride, d.width, d.height, math.color.yuvToRgb(standard, range));
     s.flash_risk = feedFlashDetector(s, y_ptr, y_stride, d.width, d.height, d.timestamp_us);
     s.frame_look = frameLook(y_ptr, y_stride, d.width, d.height);
+    s.frame_motion = frameMotion(s, y_ptr, y_stride, d.width, d.height);
     updateStabilization(s);
     s.copied_frames += 1;
     return .ok;
@@ -26866,6 +26873,79 @@ fn frameLook(y: [*]const u8, y_stride: u32, frame_width: u32, frame_height: u32)
     return .{ @floatCast(sharpness), @floatCast(grain) };
 }
 
+/// How far the picture moved since the last frame and which way, measured by
+/// trying a few shifts and keeping the one that matches best. A camera that is
+/// moving smears what it films, and a scene composited into it has to smear
+/// the same way or it reads as a sticker.
+fn frameMotion(s: *Session, y: [*]const u8, y_stride: u32, frame_width: u32, frame_height: u32) [3]f32 {
+    if (frame_width < 64 or frame_height < 64) return .{ 0, 0, 0 };
+    const grid = 24;
+    const reach = 7;
+    const step_x = frame_width / (grid + 4);
+    const step_y = frame_height / (grid + 4);
+    if (step_x == 0 or step_y == 0) return .{ 0, 0, 0 };
+    const sample = struct {
+        fn at(plane: [*]const u8, stride: u32, x: usize, yy: usize) u8 {
+            return plane[yy * stride + x];
+        }
+    }.at;
+
+    var current: [grid * grid]u8 = undefined;
+    for (0..grid) |row| {
+        for (0..grid) |column| {
+            current[row * grid + column] = sample(y, y_stride, (column + 2) * step_x, (row + 2) * step_y);
+        }
+    }
+    defer s.frame_motion_grid = current;
+    if (!s.has_frame_motion_grid) {
+        s.has_frame_motion_grid = true;
+        return .{ 0, 0, 0 };
+    }
+    const previous = s.frame_motion_grid;
+
+    // The shift is read in pixels, not in sample cells: a camera pans a few
+    // pixels a frame, and a search that can only see whole cells reads that
+    // as a camera standing still.
+    var best: [2]i32 = .{ 0, 0 };
+    var best_cost: f64 = std.math.floatMax(f64);
+    var still_cost: f64 = 0;
+    var shift_y: i32 = -reach;
+    while (shift_y <= reach) : (shift_y += 1) {
+        var shift_x: i32 = -reach;
+        while (shift_x <= reach) : (shift_x += 1) {
+            var cost: f64 = 0;
+            for (0..grid) |row| {
+                for (0..grid) |column| {
+                    const x = @as(i32, @intCast((column + 2) * step_x)) + shift_x;
+                    const yy = @as(i32, @intCast((row + 2) * step_y)) + shift_y;
+                    if (x < 0 or yy < 0 or x >= frame_width or yy >= frame_height) {
+                        cost += 64;
+                        continue;
+                    }
+                    const held = sample(y, y_stride, @intCast(x), @intCast(yy));
+                    cost += @abs(@as(f64, @floatFromInt(held)) - @as(f64, @floatFromInt(previous[row * grid + column])));
+                }
+            }
+            cost /= grid * grid;
+            if (shift_x == 0 and shift_y == 0) still_cost = cost;
+            if (cost < best_cost) {
+                best_cost = cost;
+                best = .{ shift_x, shift_y };
+            }
+        }
+    }
+    if (best[0] == 0 and best[1] == 0) return .{ 0, 0, 0 };
+    // How much better the match gets once the shift is taken out says how
+    // much of the frame moved rather than changed.
+    const carried = std.math.clamp((still_cost - best_cost) / 20.0, 0, 1);
+    const length = @sqrt(@as(f32, @floatFromInt(best[0] * best[0] + best[1] * best[1])));
+    return .{
+        @as(f32, @floatFromInt(best[0])) / length,
+        @as(f32, @floatFromInt(best[1])) / length,
+        @floatCast(carried * @min(length / @as(f32, reach), 1.0)),
+    };
+}
+
 /// What a scene's own light looks like, measured from the picture: the
 /// direction it falls from as the brightness imbalance across the frame, how
 /// sure that reading is, and how warm the light is. A flat picture reads no
@@ -26991,6 +27071,13 @@ pub export fn goss_session_visemes(session: ?*Session, out: ?[*]f32, capacity: u
         for (0..@min(capacity, audio_analysis.viseme_count)) |i| into[i] = s.audio.visemes[i];
     }
     return .ok;
+}
+
+/// Which way a composited scene smears and how far, from the footage's own
+/// motion scaled by how far the node asked to match the camera.
+fn sceneSmear(s: *Session, graph_index: graph.NodeIndex) [3]f32 {
+    const reach = s.blend_look.get(graph_index) orelse return .{ 0, 0, 0 };
+    return .{ s.frame_motion[0], s.frame_motion[1], s.frame_motion[2] * reach };
 }
 
 /// How far a scene is drawn to the camera's own look: the softness to add,

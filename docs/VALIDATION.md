@@ -665,6 +665,16 @@ no reflection and once for all of it. The subject's edge reads the room only
 when the composite asked for it, and the subject's middle stays grey either
 way, so the reflection lands on the edge rather than washing the figure.
 
+## A scene that smears with the camera
+
+A backdrop that stays sharp while the camera pans reads as a sticker on the
+lens. The engine measures how far the picture moved since the last frame and
+which way, and a composite asking for the camera's look smears its scene the
+same way.
+
+The suite films a still camera and then a panning one, and reads how much
+edge the drawn scene keeps: the panning capture keeps less.
+
 ## A scene drawn to the camera's own look
 
 Footage from a phone is never perfectly sharp, and a scene pasted into it at

@@ -30,6 +30,8 @@ uniform vec4 u_blendReflect;
 // Where the subject stands in the scene's own depth, in .x, with .y set when
 // the scene shipped a depth at all. Scene nearer than that draws over them.
 uniform vec4 u_blendDepth;
+// Which way the scene smears and how far, from the footage's own motion.
+uniform vec4 u_blendSmear;
 // .x is set when the scene may only replace a named region of the frame,
 // which s_texRegion carries, rather than everything the subject is not.
 uniform vec4 u_blendRegion;
@@ -62,6 +64,16 @@ void main()
 		soft += texture2D(s_texBackground, clamp(scene_at + vec2(step_by.x, -step_by.y), vec2(0.0, 0.0), vec2(1.0, 1.0))).rgb;
 		soft += texture2D(s_texBackground, clamp(scene_at + vec2(-step_by.x, step_by.y), vec2(0.0, 0.0), vec2(1.0, 1.0))).rgb;
 		background.rgb = mix(background.rgb, soft * 0.125, clamp(u_blendLook.x, 0.0, 1.0));
+	}
+	if (u_blendSmear.z > 0.0) {
+		// The camera moved, so the scene it is filming moves with it: a line
+		// of taps back along the way it went, which is what a shutter does.
+		vec2 along = u_blendParams.yz * vec2(u_blendSmear.x, u_blendSmear.y) * (2.0 + u_blendSmear.z * 22.0);
+		vec3 smeared = background.rgb;
+		for (int step = 1; step <= 4; ++step) {
+			smeared += texture2D(s_texBackground, clamp(scene_at - along * float(step), vec2(0.0, 0.0), vec2(1.0, 1.0))).rgb;
+		}
+		background.rgb = mix(background.rgb, smeared * 0.2, clamp(u_blendSmear.z, 0.0, 1.0));
 	}
 	if (u_blendLook.y > 0.0) {
 		// The footage's own grain, carried onto the scene so one side of the

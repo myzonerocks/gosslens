@@ -210,6 +210,7 @@ pub const Renderer = struct {
     blend_relight_uniform: c.bgfx_uniform_handle_t,
     blend_reflect_uniform: c.bgfx_uniform_handle_t,
     blend_depth_uniform: c.bgfx_uniform_handle_t,
+    blend_smear_uniform: c.bgfx_uniform_handle_t,
     blend_who_uniform: c.bgfx_uniform_handle_t,
     blend_region_uniform: c.bgfx_uniform_handle_t,
     tex_region: c.bgfx_uniform_handle_t,
@@ -750,6 +751,7 @@ fn glesNamed() bool {
             .blend_relight_uniform = c.bgfx_create_uniform("u_blendRelight", c.BGFX_UNIFORM_TYPE_VEC4, 1),
             .blend_reflect_uniform = c.bgfx_create_uniform("u_blendReflect", c.BGFX_UNIFORM_TYPE_VEC4, 1),
             .blend_depth_uniform = c.bgfx_create_uniform("u_blendDepth", c.BGFX_UNIFORM_TYPE_VEC4, 1),
+            .blend_smear_uniform = c.bgfx_create_uniform("u_blendSmear", c.BGFX_UNIFORM_TYPE_VEC4, 1),
             .blend_who_uniform = c.bgfx_create_uniform("u_blendWho", c.BGFX_UNIFORM_TYPE_VEC4, 1),
             .blend_region_uniform = c.bgfx_create_uniform("u_blendRegion", c.BGFX_UNIFORM_TYPE_VEC4, 1),
             .tex_region = c.bgfx_create_uniform("s_texRegion", c.BGFX_UNIFORM_TYPE_SAMPLER, 1),
@@ -1834,6 +1836,7 @@ fn glesNamed() bool {
         c.bgfx_destroy_uniform(r.blend_relight_uniform);
         c.bgfx_destroy_uniform(r.blend_reflect_uniform);
         c.bgfx_destroy_uniform(r.blend_depth_uniform);
+        c.bgfx_destroy_uniform(r.blend_smear_uniform);
         c.bgfx_destroy_uniform(r.blend_who_uniform);
         c.bgfx_destroy_uniform(r.blend_region_uniform);
         c.bgfx_destroy_uniform(r.tex_region);
@@ -2737,6 +2740,10 @@ fn glesNamed() bool {
         relight: [4]f32 = .{ 0, 0, 0, 0 },
         look: [3]f32 = .{ 0, 0, 0 },
         reflect: f32 = 0,
+        /// Which way the scene smears and how far, from the footage's own
+        /// motion: a scene that stays sharp while the camera moves reads as a
+        /// sticker on the lens.
+        smear: [3]f32 = .{ 0, 0, 0 },
         stand_at: f32 = 1,
         /// Which tracked person is keyed, or -1 for everybody, and where each
         /// of them stands in the frame as a point zero to one.
@@ -2787,6 +2794,8 @@ fn glesNamed() bool {
         c.bgfx_set_uniform(r.blend_people_uniform, &people, 4);
         c.bgfx_set_uniform(r.blend_reflect_uniform, &reflect_params, 1);
         var look_params = [4]f32{ scene.look[0], scene.look[1], scene.look[2], 0 };
+        var smear_params = [4]f32{ scene.smear[0], scene.smear[1], scene.smear[2], 0 };
+        c.bgfx_set_uniform(r.blend_smear_uniform, &smear_params, 1);
         c.bgfx_set_uniform(r.blend_look_uniform, &look_params, 1);
         c.bgfx_set_state(c.BGFX_STATE_WRITE_RGB | c.BGFX_STATE_WRITE_A, 0);
         c.bgfx_submit(view_id, r.blend_program, 0, c.BGFX_DISCARD_ALL);

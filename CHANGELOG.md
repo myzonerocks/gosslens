@@ -5,6 +5,9 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- A composited scene smears the way the footage around it does: the engine measures how far the
+  picture moved since the last frame and carries that motion into the scene.
+
 - A try-on fit is a measurement or it is nothing: the engine states the size of the part a piece
   rides only where a submitted focal length and a depth at both ends justify it, with the sigma
   of that measurement, and says it does not know otherwise.
