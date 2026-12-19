@@ -1,0 +1,13 @@
+{
+  "glf": "1.0",
+  "id": "goss.voice.voice-sung-b-minor",
+  "version": "1.0.0",
+  "display_name": "Sung, B Minor",
+  "engine_compat": ">=0.5",
+  "capabilities": [],
+  "parameters": [],
+  "nodes": [
+    {"id": "voice", "type": "voice.transform", "inputs": {"frame": "camera"}, "params": {}, "voice": {"pitch": 1, "formant": 1, "robot": 0, "tune": 0.9, "scale": "minor", "key": 11, "separate": "off", "separate_strength": 1}}
+  ],
+  "triggers": []
+}

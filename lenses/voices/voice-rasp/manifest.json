@@ -1,0 +1,13 @@
+{
+  "glf": "1.0",
+  "id": "goss.voice.voice-rasp",
+  "version": "1.0.0",
+  "display_name": "Rasp",
+  "engine_compat": ">=0.5",
+  "capabilities": [],
+  "parameters": [],
+  "nodes": [
+    {"id": "voice", "type": "voice.transform", "inputs": {"frame": "camera"}, "params": {}, "voice": {"pitch": 0.86, "formant": 1, "robot": 0.2, "tune": 0, "scale": "chromatic", "key": 0, "separate": "percussive", "separate_strength": 0.5}}
+  ],
+  "triggers": []
+}

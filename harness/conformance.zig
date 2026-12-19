@@ -890,6 +890,99 @@ fn drawnPieces(gpa: std.mem.Allocator, shot: []const u8, drawn_out: *usize) !usi
     return found;
 }
 
+/// Every voice in the catalogue shapes a person's own voice, and no two of
+/// them shape it the same way. A catalogue of names over one setting is not a
+/// catalogue, so the measurement is the processed signal itself.
+fn proveVoiceCatalogue(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    var dir = std.Io.Dir.cwd().openDir(harness_io, "lenses/voices", .{ .iterate = true }) catch {
+        std.debug.print("conformance: FAIL the voice catalogue is not written; run zig build voice-catalogue\n", .{});
+        return false;
+    };
+    defer dir.close(harness_io);
+    var ids: std.ArrayList([]const u8) = .empty;
+    defer {
+        for (ids.items) |id| gpa.free(id);
+        ids.deinit(gpa);
+    }
+    var walk = dir.iterate();
+    while (try walk.next(harness_io)) |entry| {
+        if (entry.kind != .directory) continue;
+        try ids.append(gpa, try gpa.dupe(u8, entry.name));
+    }
+    if (ids.items.len == 0) {
+        std.debug.print("conformance: FAIL the voice catalogue is empty\n", .{});
+        return false;
+    }
+    std.mem.sort([]const u8, ids.items, {}, struct {
+        fn lessThan(_: void, x: []const u8, y: []const u8) bool {
+            return std.mem.lessThan(u8, x, y);
+        }
+    }.lessThan);
+
+    const rate: u32 = 48_000;
+    const frames: u32 = 480;
+    const mic = try gpa.alloc(f32, frames);
+    defer gpa.free(mic);
+    const out = try gpa.alloc(i16, frames);
+    defer gpa.free(out);
+    const digests = try gpa.alloc(u64, ids.items.len);
+    defer gpa.free(digests);
+    var quietest: f64 = std.math.floatMax(f64);
+
+    for (ids.items, 0..) |id, index| {
+        const bundle = try std.fmt.allocPrint(gpa, "lenses/voices/{s}", .{id});
+        defer gpa.free(bundle);
+        const session = try abi.createSession(engine, .{ .frame_budget_us = 1_000_000, .reserved = 0 });
+        defer abi.destroySession(session);
+        if (abi.goss_session_activate_lens_from_directory(session, bundle.ptr, bundle.len) != .ok) {
+            std.debug.print("conformance: FAIL the voice '{s}' would not activate\n", .{id});
+            return false;
+        }
+        // The same glide through every voice, because a steady tone sits on
+        // one note and two tunings would quantize it the same way. A voice
+        // that moves is what tells a major tuning from a minor one.
+        var phase: f32 = 0;
+        var moment: f32 = 0;
+        var digest = std.hash.Wyhash.init(0);
+        var apart: f64 = 0;
+        var chunk: usize = 0;
+        while (chunk < 12) : (chunk += 1) {
+            for (mic) |*sample| {
+                moment += 1.0 / @as(f32, @floatFromInt(rate));
+                const hz = 150.0 + 170.0 * (0.5 - 0.5 * @cos(moment * 44.0));
+                phase += 2.0 * std.math.pi * hz / @as(f32, @floatFromInt(rate));
+                if (phase > 2.0 * std.math.pi) phase -= 2.0 * std.math.pi;
+                sample.* = @sin(phase) * 0.6 + @sin(phase * 2.0) * 0.2;
+            }
+            if (abi.goss_session_mix_output_audio(session, mic.ptr, out.ptr, frames, rate, 1) != .ok) return error.MixAudioFailed;
+            if (chunk < 8) continue;
+            digest.update(std.mem.sliceAsBytes(out[0..frames]));
+            for (0..frames) |at| {
+                const held = @as(f64, @floatFromInt(out[at])) / 32768.0;
+                apart += @abs(held - @as(f64, mic[at]));
+            }
+        }
+        digests[index] = digest.final();
+        apart /= @floatFromInt(frames * 4);
+        if (apart < quietest) quietest = apart;
+        if (apart < 0.01) {
+            std.debug.print("conformance: FAIL the voice '{s}' left the signal as it found it: {d:.4}\n", .{ id, apart });
+            return false;
+        }
+    }
+
+    for (digests, 0..) |held, index| {
+        for (digests[index + 1 ..], index + 1..) |other, twin| {
+            if (held != other) continue;
+            std.debug.print("conformance: FAIL two voices shape a person the same way: '{s}' and '{s}'\n", .{ ids.items[index], ids.items[twin] });
+            return false;
+        }
+    }
+
+    std.debug.print("conformance: PROOF every voice in the catalogue shapes a person's own voice and no two alike: {d} voice(s), the gentlest moving {d:.3} of the signal\n", .{ ids.items.len, quietest });
+    return true;
+}
+
 /// A person keeps their own voice when they want it: the bypass turns the
 /// lens's voice transform off without touching what it draws, and the change
 /// is carried over a few milliseconds so a switch mid-word is a slide rather
@@ -35023,6 +35116,8 @@ pub fn main(init_args: std.process.Init) !u8 {
         }
         if (namesGroup(only, "voice")) {
             if (!try proveVoiceBypass(gpa, engine)) conformance_failures += 1;
+    if (!try proveVoiceCatalogue(gpa, engine)) conformance_failures += 1;
+            if (!try proveVoiceCatalogue(gpa, engine)) conformance_failures += 1;
             if (!try provePhonemesDriveTheMouth(gpa, engine)) conformance_failures += 1;
             if (!try proveVisemesFollowTheVoice(gpa, engine)) conformance_failures += 1;
         }

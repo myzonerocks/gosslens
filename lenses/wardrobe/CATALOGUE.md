@@ -407,6 +407,206 @@ single camera is not a size.
 | `clothes-cloak-bell-knee` | the tracked figure | garment |
 | `clothes-cloak-bell-calf` | the tracked figure | garment |
 | `clothes-cloak-bell-full` | the tracked figure | garment |
+| `eyewear-round-small` | the tracked face | eyewear |
+| `eyewear-round-regular` | the tracked face | eyewear |
+| `eyewear-round-large` | the tracked face | eyewear |
+| `eyewear-round-oversize` | the tracked face | eyewear |
+| `eyewear-square-small` | the tracked face | eyewear |
+| `eyewear-square-regular` | the tracked face | eyewear |
+| `eyewear-square-large` | the tracked face | eyewear |
+| `eyewear-square-oversize` | the tracked face | eyewear |
+| `eyewear-cat-small` | the tracked face | eyewear |
+| `eyewear-cat-regular` | the tracked face | eyewear |
+| `eyewear-cat-large` | the tracked face | eyewear |
+| `eyewear-cat-oversize` | the tracked face | eyewear |
+| `eyewear-aviator-small` | the tracked face | eyewear |
+| `eyewear-aviator-regular` | the tracked face | eyewear |
+| `eyewear-aviator-large` | the tracked face | eyewear |
+| `eyewear-aviator-oversize` | the tracked face | eyewear |
+| `eyewear-wrap-small` | the tracked face | eyewear |
+| `eyewear-wrap-regular` | the tracked face | eyewear |
+| `eyewear-wrap-large` | the tracked face | eyewear |
+| `eyewear-wrap-oversize` | the tracked face | eyewear |
+| `eyewear-oval-small` | the tracked face | eyewear |
+| `eyewear-oval-regular` | the tracked face | eyewear |
+| `eyewear-oval-large` | the tracked face | eyewear |
+| `eyewear-oval-oversize` | the tracked face | eyewear |
+| `earring-stud-small` | the tracked face | earring |
+| `earring-stud-regular` | the tracked face | earring |
+| `earring-stud-large` | the tracked face | earring |
+| `earring-stud-oversize` | the tracked face | earring |
+| `earring-hoop-small` | the tracked face | earring |
+| `earring-hoop-regular` | the tracked face | earring |
+| `earring-hoop-large` | the tracked face | earring |
+| `earring-hoop-oversize` | the tracked face | earring |
+| `earring-drop-small` | the tracked face | earring |
+| `earring-drop-regular` | the tracked face | earring |
+| `earring-drop-large` | the tracked face | earring |
+| `earring-drop-oversize` | the tracked face | earring |
+| `earring-chandelier-small` | the tracked face | earring |
+| `earring-chandelier-regular` | the tracked face | earring |
+| `earring-chandelier-large` | the tracked face | earring |
+| `earring-chandelier-oversize` | the tracked face | earring |
+| `earring-cuff-small` | the tracked face | earring |
+| `earring-cuff-regular` | the tracked face | earring |
+| `earring-cuff-large` | the tracked face | earring |
+| `earring-cuff-oversize` | the tracked face | earring |
+| `hat-cap-narrow` | the tracked face | hat |
+| `hat-cap-regular` | the tracked face | hat |
+| `hat-cap-wide` | the tracked face | hat |
+| `hat-beanie-narrow` | the tracked face | hat |
+| `hat-beanie-regular` | the tracked face | hat |
+| `hat-beanie-wide` | the tracked face | hat |
+| `hat-fedora-narrow` | the tracked face | hat |
+| `hat-fedora-regular` | the tracked face | hat |
+| `hat-fedora-wide` | the tracked face | hat |
+| `hat-wide-brim-narrow` | the tracked face | hat |
+| `hat-wide-brim-regular` | the tracked face | hat |
+| `hat-wide-brim-wide` | the tracked face | hat |
+| `hat-beret-narrow` | the tracked face | hat |
+| `hat-beret-regular` | the tracked face | hat |
+| `hat-beret-wide` | the tracked face | hat |
+| `hat-crown-narrow` | the tracked face | hat |
+| `hat-crown-regular` | the tracked face | hat |
+| `hat-crown-wide` | the tracked face | hat |
+| `hat-bucket-narrow` | the tracked face | hat |
+| `hat-bucket-regular` | the tracked face | hat |
+| `hat-bucket-wide` | the tracked face | hat |
+| `hat-visor-narrow` | the tracked face | hat |
+| `hat-visor-regular` | the tracked face | hat |
+| `hat-visor-wide` | the tracked face | hat |
+| `neck-chain-small` | the tracked figure | neckwear |
+| `neck-chain-regular` | the tracked figure | neckwear |
+| `neck-chain-large` | the tracked figure | neckwear |
+| `neck-chain-oversize` | the tracked figure | neckwear |
+| `neck-pearls-small` | the tracked figure | neckwear |
+| `neck-pearls-regular` | the tracked figure | neckwear |
+| `neck-pearls-large` | the tracked figure | neckwear |
+| `neck-pearls-oversize` | the tracked figure | neckwear |
+| `neck-choker-small` | the tracked figure | neckwear |
+| `neck-choker-regular` | the tracked figure | neckwear |
+| `neck-choker-large` | the tracked figure | neckwear |
+| `neck-choker-oversize` | the tracked figure | neckwear |
+| `neck-pendant-small` | the tracked figure | neckwear |
+| `neck-pendant-regular` | the tracked figure | neckwear |
+| `neck-pendant-large` | the tracked figure | neckwear |
+| `neck-pendant-oversize` | the tracked figure | neckwear |
+| `neck-beads-small` | the tracked figure | neckwear |
+| `neck-beads-regular` | the tracked figure | neckwear |
+| `neck-beads-large` | the tracked figure | neckwear |
+| `neck-beads-oversize` | the tracked figure | neckwear |
+| `neck-scarf-small` | the tracked figure | neckwear |
+| `neck-scarf-regular` | the tracked figure | neckwear |
+| `neck-scarf-large` | the tracked figure | neckwear |
+| `neck-scarf-oversize` | the tracked figure | neckwear |
+| `neck-tie-small` | the tracked figure | neckwear |
+| `neck-tie-regular` | the tracked figure | neckwear |
+| `neck-tie-large` | the tracked figure | neckwear |
+| `neck-tie-oversize` | the tracked figure | neckwear |
+| `band-watch-small` | hand joint 0 | band |
+| `band-watch-regular` | hand joint 0 | band |
+| `band-watch-large` | hand joint 0 | band |
+| `band-watch-oversize` | hand joint 0 | band |
+| `band-cuff-small` | hand joint 0 | band |
+| `band-cuff-regular` | hand joint 0 | band |
+| `band-cuff-large` | hand joint 0 | band |
+| `band-cuff-oversize` | hand joint 0 | band |
+| `band-bangle-small` | hand joint 0 | band |
+| `band-bangle-regular` | hand joint 0 | band |
+| `band-bangle-large` | hand joint 0 | band |
+| `band-bangle-oversize` | hand joint 0 | band |
+| `band-beaded-small` | hand joint 0 | band |
+| `band-beaded-regular` | hand joint 0 | band |
+| `band-beaded-large` | hand joint 0 | band |
+| `band-beaded-oversize` | hand joint 0 | band |
+| `band-wide-small` | hand joint 0 | band |
+| `band-wide-regular` | hand joint 0 | band |
+| `band-wide-large` | hand joint 0 | band |
+| `band-wide-oversize` | hand joint 0 | band |
+| `nail-short-small` | hand joint 8 | nail |
+| `nail-short-regular` | hand joint 8 | nail |
+| `nail-short-large` | hand joint 8 | nail |
+| `nail-short-oversize` | hand joint 8 | nail |
+| `nail-almond-small` | hand joint 8 | nail |
+| `nail-almond-regular` | hand joint 8 | nail |
+| `nail-almond-large` | hand joint 8 | nail |
+| `nail-almond-oversize` | hand joint 8 | nail |
+| `nail-square-small` | hand joint 8 | nail |
+| `nail-square-regular` | hand joint 8 | nail |
+| `nail-square-large` | hand joint 8 | nail |
+| `nail-square-oversize` | hand joint 8 | nail |
+| `nail-stiletto-small` | hand joint 8 | nail |
+| `nail-stiletto-regular` | hand joint 8 | nail |
+| `nail-stiletto-large` | hand joint 8 | nail |
+| `nail-stiletto-oversize` | hand joint 8 | nail |
+| `nail-coffin-small` | hand joint 8 | nail |
+| `nail-coffin-regular` | hand joint 8 | nail |
+| `nail-coffin-large` | hand joint 8 | nail |
+| `nail-coffin-oversize` | hand joint 8 | nail |
+| `shoe-sneaker-small` | body joints 27 and 28 | shoe |
+| `shoe-sneaker-regular` | body joints 27 and 28 | shoe |
+| `shoe-sneaker-large` | body joints 27 and 28 | shoe |
+| `shoe-sneaker-oversize` | body joints 27 and 28 | shoe |
+| `shoe-boot-small` | body joints 27 and 28 | shoe |
+| `shoe-boot-regular` | body joints 27 and 28 | shoe |
+| `shoe-boot-large` | body joints 27 and 28 | shoe |
+| `shoe-boot-oversize` | body joints 27 and 28 | shoe |
+| `shoe-heel-small` | body joints 27 and 28 | shoe |
+| `shoe-heel-regular` | body joints 27 and 28 | shoe |
+| `shoe-heel-large` | body joints 27 and 28 | shoe |
+| `shoe-heel-oversize` | body joints 27 and 28 | shoe |
+| `shoe-sandal-small` | body joints 27 and 28 | shoe |
+| `shoe-sandal-regular` | body joints 27 and 28 | shoe |
+| `shoe-sandal-large` | body joints 27 and 28 | shoe |
+| `shoe-sandal-oversize` | body joints 27 and 28 | shoe |
+| `shoe-loafer-small` | body joints 27 and 28 | shoe |
+| `shoe-loafer-regular` | body joints 27 and 28 | shoe |
+| `shoe-loafer-large` | body joints 27 and 28 | shoe |
+| `shoe-loafer-oversize` | body joints 27 and 28 | shoe |
+| `bag-tote-small` | body joints 11 and 12 | bag |
+| `bag-tote-regular` | body joints 11 and 12 | bag |
+| `bag-tote-large` | body joints 11 and 12 | bag |
+| `bag-tote-oversize` | body joints 11 and 12 | bag |
+| `bag-backpack-small` | body joints 11 and 12 | bag |
+| `bag-backpack-regular` | body joints 11 and 12 | bag |
+| `bag-backpack-large` | body joints 11 and 12 | bag |
+| `bag-backpack-oversize` | body joints 11 and 12 | bag |
+| `bag-crossbody-small` | body joints 11 and 12 | bag |
+| `bag-crossbody-regular` | body joints 11 and 12 | bag |
+| `bag-crossbody-large` | body joints 11 and 12 | bag |
+| `bag-crossbody-oversize` | body joints 11 and 12 | bag |
+| `bag-clutch-small` | body joints 11 and 12 | bag |
+| `bag-clutch-regular` | body joints 11 and 12 | bag |
+| `bag-clutch-large` | body joints 11 and 12 | bag |
+| `bag-clutch-oversize` | body joints 11 and 12 | bag |
+| `bag-duffel-small` | body joints 11 and 12 | bag |
+| `bag-duffel-regular` | body joints 11 and 12 | bag |
+| `bag-duffel-large` | body joints 11 and 12 | bag |
+| `bag-duffel-oversize` | body joints 11 and 12 | bag |
+| `device-earpiece-small` | body joints 15 and 16 | device |
+| `device-earpiece-regular` | body joints 15 and 16 | device |
+| `device-earpiece-large` | body joints 15 and 16 | device |
+| `device-earpiece-oversize` | body joints 15 and 16 | device |
+| `device-headset-small` | body joints 15 and 16 | device |
+| `device-headset-regular` | body joints 15 and 16 | device |
+| `device-headset-large` | body joints 15 and 16 | device |
+| `device-headset-oversize` | body joints 15 and 16 | device |
+| `device-wrist-small` | body joints 15 and 16 | device |
+| `device-wrist-regular` | body joints 15 and 16 | device |
+| `device-wrist-large` | body joints 15 and 16 | device |
+| `device-wrist-oversize` | body joints 15 and 16 | device |
+| `device-armband-small` | body joints 15 and 16 | device |
+| `device-armband-regular` | body joints 15 and 16 | device |
+| `device-armband-large` | body joints 15 and 16 | device |
+| `device-armband-oversize` | body joints 15 and 16 | device |
+| `device-clip-small` | body joints 15 and 16 | device |
+| `device-clip-regular` | body joints 15 and 16 | device |
+| `device-clip-large` | body joints 15 and 16 | device |
+| `device-clip-oversize` | body joints 15 and 16 | device |
+| `device-patch-small` | body joints 15 and 16 | device |
+| `device-patch-regular` | body joints 15 and 16 | device |
+| `device-patch-large` | body joints 15 and 16 | device |
+| `device-patch-oversize` | body joints 15 and 16 | device |
 | `garment-indigo` | what is already worn | recolour |
 | `garment-crimson` | what is already worn | recolour |
 | `garment-forest` | what is already worn | recolour |

@@ -503,6 +503,16 @@ The suite stands the same figure on the left of the frame and then on the
 right, and reads where the room's own stripe lands: it sits to the right when
 the figure is left and to the left when the figure is right.
 
+## Every voice in the catalogue, and no two alike
+
+A catalogue of names over one setting is not a catalogue. Every voice is run
+over the same glide of a spoken-range tone, and what comes back is measured
+rather than read off the package.
+
+The suite activates each voice in turn, pushes the glide through it and keeps
+the processed signal: each one moves the signal away from what went in, and
+no two of them leave it the same.
+
 ## A replaced garment through lost tracking
 
 A lens that replaces what somebody is wearing must not uncover them the

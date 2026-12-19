@@ -5,6 +5,13 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- A voice catalogue: what a person sounds like while they wear a look, each a package over the
+  engine's own voice transform, and the suite proves no two of them shape a voice the same way.
+
+- The accessory catalogue is made by silhouette and size: frames round, square, cat eye, aviator,
+  wrap and oval; earrings stud to chandelier; hats cap to crown; footwear, bags, bands, nails and
+  worn devices each in the shapes they are really made in, with the geometry following the shape.
+
 - The clothing catalogue is cut rather than recoloured: every family is carried in each sleeve
   and hem it is really made in, from a sleeveless crop to a full-length cloak, and a garment's
   own geometry follows that cut.

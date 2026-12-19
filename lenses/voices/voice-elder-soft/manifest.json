@@ -1,0 +1,13 @@
+{
+  "glf": "1.0",
+  "id": "goss.voice.voice-elder-soft",
+  "version": "1.0.0",
+  "display_name": "Elder, Soft",
+  "engine_compat": ">=0.5",
+  "capabilities": [],
+  "parameters": [],
+  "nodes": [
+    {"id": "voice", "type": "voice.transform", "inputs": {"frame": "camera"}, "params": {}, "voice": {"pitch": 0.9, "formant": 0.86, "robot": 0.06, "tune": 0, "scale": "chromatic", "key": 0, "separate": "off", "separate_strength": 1}}
+  ],
+  "triggers": []
+}

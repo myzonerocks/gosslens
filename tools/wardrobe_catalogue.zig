@@ -21,6 +21,14 @@ const Mount = union(enum) {
     joints: [2]u32,
 };
 
+/// Which silhouette a piece is made in inside its own kind, and how big it is
+/// drawn. A hoop is not a stud and a wide brim is not a beanie: the shape
+/// picks what is built, the size how far it reaches.
+const Form = struct {
+    shape: u8 = 0,
+    size: f32 = 1,
+};
+
 /// How a garment is cut: how far the sleeve runs and how wide it hangs, where
 /// the hem falls and how far it opens out, how close the body it sits, and how
 /// far the neck opening drops. Two garments with different cuts are two
@@ -49,6 +57,8 @@ const Piece = struct {
     sway: ?[3]f32 = null,
     /// Set on a garment: the cut it is made to.
     cut: ?Cut = null,
+    /// Set on an accessory: the silhouette and size it is made in.
+    form: Form = .{},
 };
 
 /// How a garment reaches the frame: a recolour works inside the mask, an
@@ -158,49 +168,165 @@ fn buildInto(gpa: std.mem.Allocator, piece: Piece, out_positions: *std.ArrayList
             }
         },
         .eyewear => {
-            // A rim over each eye, the bridge between them, and an arm back
-            // along each temple.
+            // A rim over each eye in the frame's own silhouette, the bridge
+            // between them, and an arm back along each temple.
+            const size = piece.form.size * piece.scale;
             const left = landmark(33);
             const right = landmark(263);
             for ([_][3]f32{ left, right }) |eye| {
-                try mesh.appendTorus(out_positions, out_indices, gpa, .{ eye[0], eye[1], eye[2] + 0.8 }, .{ 0, 0, 1 }, 2.3 * piece.scale, 0.28 * piece.scale, 20, 7);
+                const at: [3]f32 = .{ eye[0], eye[1], eye[2] + 0.8 };
+                switch (piece.form.shape) {
+                    // Round, and the oval that is the same rim drawn wider.
+                    0 => try mesh.appendTorus(out_positions, out_indices, gpa, at, .{ 0, 0, 1 }, 2.3 * size, 0.28 * size, 20, 7),
+                    5 => try mesh.appendTorus(out_positions, out_indices, gpa, .{ at[0], at[1], at[2] }, .{ 0, 0, 1 }, 2.9 * size, 0.22 * size, 22, 7),
+                    // Square, as four sides rather than a ring.
+                    1 => {
+                        const half = 2.2 * size;
+                        try mesh.appendBlade(out_positions, out_indices, gpa, .{ at[0] - half, at[1] + half * 0.7, at[2] }, .{ 1, 0, 0 }, half * 2, 0.3 * size, 0.25 * size);
+                        try mesh.appendBlade(out_positions, out_indices, gpa, .{ at[0] - half, at[1] - half * 0.7, at[2] }, .{ 1, 0, 0 }, half * 2, 0.3 * size, 0.25 * size);
+                        try mesh.appendBlade(out_positions, out_indices, gpa, .{ at[0] - half, at[1] - half * 0.7, at[2] }, .{ 0, 1, 0 }, half * 1.4, 0.3 * size, 0.25 * size);
+                        try mesh.appendBlade(out_positions, out_indices, gpa, .{ at[0] + half, at[1] - half * 0.7, at[2] }, .{ 0, 1, 0 }, half * 1.4, 0.3 * size, 0.25 * size);
+                    },
+                    // Cat eye: a rim with a flick lifted off its outer corner.
+                    2 => {
+                        try mesh.appendTorus(out_positions, out_indices, gpa, at, .{ 0, 0, 1 }, 2.2 * size, 0.26 * size, 20, 7);
+                        const outward: f32 = if (at[0] < 0) -1 else 1;
+                        try mesh.appendBlade(out_positions, out_indices, gpa, .{ at[0] + outward * 1.8 * size, at[1] + 0.9 * size, at[2] }, .{ outward * 0.8, 0.6, 0 }, 1.6 * size, 0.5 * size, 0.22 * size);
+                    },
+                    // Aviator: a deeper rim that hangs below the eye.
+                    3 => try mesh.appendTorus(out_positions, out_indices, gpa, .{ at[0], at[1] - 0.5 * size, at[2] }, .{ 0, 0, 1 }, 2.6 * size, 0.3 * size, 22, 7),
+                    // Wrap: one shield across both eyes, drawn once a side.
+                    else => try mesh.appendBlade(out_positions, out_indices, gpa, .{ at[0] - 2.4 * size, at[1] - 1.2 * size, at[2] }, .{ 1, 0, 0 }, 4.8 * size, 2.4 * size, 0.3 * size),
+                }
             }
             const bridge: [3]f32 = .{ (left[0] + right[0]) * 0.5, (left[1] + right[1]) * 0.5 + 0.4, (left[2] + right[2]) * 0.5 + 0.8 };
-            try mesh.appendBlade(out_positions, out_indices, gpa, .{ bridge[0] - 1.2, bridge[1], bridge[2] }, .{ 1, 0, 0 }, 2.4, 0.5, 0.3);
+            try mesh.appendBlade(out_positions, out_indices, gpa, .{ bridge[0] - 1.2, bridge[1], bridge[2] }, .{ 1, 0, 0 }, 2.4, 0.5 * size, 0.3);
             for ([_]struct { usize, f32 }{ .{ 234, -1 }, .{ 454, 1 } }) |temple| {
                 const at = landmark(temple[0]);
-                try mesh.appendBlade(out_positions, out_indices, gpa, .{ at[0], at[1] + 0.6, at[2] + 0.6 }, .{ temple[1] * 0.25, -0.05, -1 }, 4.2, 0.5, 0.25);
+                try mesh.appendBlade(out_positions, out_indices, gpa, .{ at[0], at[1] + 0.6, at[2] + 0.6 }, .{ temple[1] * 0.25, -0.05, -1 }, 4.2, 0.5 * size, 0.25);
             }
         },
         .earring => {
+            const size = piece.form.size * piece.scale;
             for ([_]usize{ 234, 454 }) |ear| {
                 const at = landmark(ear);
                 // A lobe hangs outside the jaw and in front of it, not inside
-                // the head: the piece steps away from the face's centre line
-                // and forward of the surface it hangs from.
+                // the head: the piece steps away from the centre line first.
                 const outward: f32 = if (at[0] < 0) -1.0 else 1.0;
                 const hang: [3]f32 = .{ at[0] + outward * 0.7, at[1] - 1.2, at[2] + 0.2 };
-                try mesh.appendTorus(out_positions, out_indices, gpa, hang, .{ 0, 0, 1 }, 0.5 * piece.scale, 0.12 * piece.scale, 14, 6);
-                try mesh.appendBall(out_positions, out_indices, gpa, .{ hang[0], hang[1] - 1.1 * piece.scale, hang[2] }, 0.55 * piece.scale, 7, 10);
+                switch (piece.form.shape) {
+                    // A stud sits on the lobe and goes no further.
+                    0 => try mesh.appendBall(out_positions, out_indices, gpa, hang, 0.5 * size, 8, 10),
+                    // A hoop is the ring itself, hanging from the lobe.
+                    1 => try mesh.appendTorus(out_positions, out_indices, gpa, .{ hang[0], hang[1] - 0.8 * size, hang[2] }, .{ 0, 0, 1 }, 1.1 * size, 0.14 * size, 18, 6),
+                    // A drop is a short chain with a weight on the end.
+                    2 => {
+                        try mesh.appendTorus(out_positions, out_indices, gpa, hang, .{ 0, 0, 1 }, 0.5 * size, 0.12 * size, 14, 6);
+                        try mesh.appendBall(out_positions, out_indices, gpa, .{ hang[0], hang[1] - 1.4 * size, hang[2] }, 0.55 * size, 7, 10);
+                    },
+                    // A chandelier steps down in three.
+                    3 => {
+                        for (0..3) |step| {
+                            const down = 0.7 * size * @as(f32, @floatFromInt(step + 1));
+                            try mesh.appendBall(out_positions, out_indices, gpa, .{ hang[0], hang[1] - down, hang[2] }, (0.5 - @as(f32, @floatFromInt(step)) * 0.12) * size, 7, 9);
+                        }
+                    },
+                    // A cuff climbs the ear rather than hanging from it.
+                    else => try mesh.appendTorus(out_positions, out_indices, gpa, .{ hang[0], hang[1] + 1.1 * size, hang[2] }, .{ 1, 0, 0 }, 0.9 * size, 0.18 * size, 16, 6),
+                }
             }
         },
         .hat => {
-            // A band around the head with a crown over it.
+            // A seat around the head, then whatever this hat puts over it.
+            const size = piece.form.size * piece.scale;
             const brow = landmark(10);
             const seat: [3]f32 = .{ 0, brow[1] + 0.4, brow[2] - 1.4 };
-            try mesh.appendTorus(out_positions, out_indices, gpa, seat, .{ 0, 1, 0 }, 6.4 * piece.scale, 0.8 * piece.scale, 24, 8);
-            try mesh.appendBall(out_positions, out_indices, gpa, .{ seat[0], seat[1] + 1.6 * piece.scale, seat[2] }, 5.6 * piece.scale, 9, 16);
+            switch (piece.form.shape) {
+                // A cap: a shallow crown and a peak out front.
+                0 => {
+                    try mesh.appendTorus(out_positions, out_indices, gpa, seat, .{ 0, 1, 0 }, 6.4 * size, 0.8 * size, 24, 8);
+                    try mesh.appendBall(out_positions, out_indices, gpa, .{ seat[0], seat[1] + 1.2 * size, seat[2] }, 5.4 * size, 9, 16);
+                    try mesh.appendBlade(out_positions, out_indices, gpa, .{ seat[0] - 3.2 * size, seat[1], seat[2] + 5.0 * size }, .{ 1, 0, 0 }, 6.4 * size, 3.4 * size, 0.5 * size);
+                },
+                // A beanie hugs the skull and nothing more.
+                1 => try mesh.appendBall(out_positions, out_indices, gpa, .{ seat[0], seat[1] + 1.8 * size, seat[2] }, 6.2 * size, 10, 18),
+                // A fedora: a brim all round and a tall crown.
+                2 => {
+                    try mesh.appendTorus(out_positions, out_indices, gpa, seat, .{ 0, 1, 0 }, 8.4 * size, 0.6 * size, 26, 8);
+                    try mesh.appendBall(out_positions, out_indices, gpa, .{ seat[0], seat[1] + 2.6 * size, seat[2] }, 5.2 * size, 9, 16);
+                },
+                // A wide brim, where the brim is the hat.
+                3 => {
+                    try mesh.appendTorus(out_positions, out_indices, gpa, seat, .{ 0, 1, 0 }, 11.5 * size, 0.5 * size, 30, 8);
+                    try mesh.appendTorus(out_positions, out_indices, gpa, .{ seat[0], seat[1] + 0.3 * size, seat[2] }, .{ 0, 1, 0 }, 8.0 * size, 0.5 * size, 26, 8);
+                    try mesh.appendBall(out_positions, out_indices, gpa, .{ seat[0], seat[1] + 1.8 * size, seat[2] }, 5.0 * size, 9, 16);
+                },
+                // A beret sits flat and off to one side.
+                4 => try mesh.appendBall(out_positions, out_indices, gpa, .{ seat[0] + 1.2 * size, seat[1] + 1.6 * size, seat[2] - 0.6 * size }, 6.0 * size, 8, 16),
+                // A crown is plates standing off a band.
+                5 => {
+                    try mesh.appendTorus(out_positions, out_indices, gpa, seat, .{ 0, 1, 0 }, 6.4 * size, 0.9 * size, 24, 8);
+                    for (0..8) |point| {
+                        const turn = @as(f32, @floatFromInt(point)) / 8.0 * std.math.tau;
+                        try mesh.appendBlade(out_positions, out_indices, gpa, .{ @cos(turn) * 6.2 * size, seat[1], seat[2] + @sin(turn) * 6.2 * size }, .{ 0, 1, 0 }, 1.2 * size, 3.0 * size, 0.4 * size);
+                    }
+                },
+                // A bucket falls straight down from the crown.
+                6 => {
+                    try mesh.appendBall(out_positions, out_indices, gpa, .{ seat[0], seat[1] + 1.4 * size, seat[2] }, 5.8 * size, 9, 16);
+                    try mesh.appendTorus(out_positions, out_indices, gpa, .{ seat[0], seat[1] - 1.4 * size, seat[2] }, .{ 0, 1, 0 }, 7.6 * size, 1.4 * size, 24, 8);
+                },
+                // A visor is the peak and the band, with the crown open.
+                else => {
+                    try mesh.appendTorus(out_positions, out_indices, gpa, seat, .{ 0, 1, 0 }, 6.4 * size, 0.8 * size, 24, 8);
+                    try mesh.appendBlade(out_positions, out_indices, gpa, .{ seat[0] - 3.4 * size, seat[1], seat[2] + 5.0 * size }, .{ 1, 0, 0 }, 6.8 * size, 3.6 * size, 0.5 * size);
+                },
+            }
         },
         .neckwear => {
-            // A strand around the neck, drawn in body space: a ring of beads
-            // where a collar sits, with a drop at the front where one hangs.
-            const beads = 22;
-            for (0..beads) |bead| {
-                const turn = @as(f32, @floatFromInt(bead)) / @as(f32, @floatFromInt(beads)) * std.math.tau;
-                const centre: [3]f32 = .{ @cos(turn) * 0.34 * piece.scale, 0.52 - @abs(@sin(turn)) * 0.06, @sin(turn) * 0.2 * piece.scale };
-                try mesh.appendBall(out_positions, out_indices, gpa, centre, 0.045 * piece.scale, 6, 8);
+            // Something around the neck, in body space: how it sits is what
+            // tells a choker from a tie.
+            const size = piece.form.size * piece.scale;
+            const radius: f32 = switch (piece.form.shape) {
+                2 => 0.26,
+                5 => 0.40,
+                else => 0.34,
+            };
+            const beads: usize = switch (piece.form.shape) {
+                1, 4 => 16,
+                else => 22,
+            };
+            const bead_size: f32 = switch (piece.form.shape) {
+                0 => 0.03,
+                1 => 0.055,
+                2 => 0.05,
+                4 => 0.07,
+                5 => 0.1,
+                else => 0.035,
+            };
+            if (piece.form.shape != 6) {
+                for (0..beads) |bead| {
+                    const turn = @as(f32, @floatFromInt(bead)) / @as(f32, @floatFromInt(beads)) * std.math.tau;
+                    const centre: [3]f32 = .{ @cos(turn) * radius * size, 0.52 - @abs(@sin(turn)) * 0.06, @sin(turn) * 0.2 * size };
+                    try mesh.appendBall(out_positions, out_indices, gpa, centre, bead_size * size, 6, 8);
+                }
             }
-            try mesh.appendBall(out_positions, out_indices, gpa, .{ 0, 0.42 * piece.scale, 0.2 * piece.scale }, 0.08 * piece.scale, 7, 10);
+            switch (piece.form.shape) {
+                // A pendant hangs where the strand meets at the front.
+                3 => try mesh.appendBall(out_positions, out_indices, gpa, .{ 0, 0.42 * size, 0.2 * size }, 0.08 * size, 7, 10),
+                // A scarf falls in two lengths down the chest.
+                5 => {
+                    for ([_]f32{ -1, 1 }) |side| {
+                        try mesh.appendBlade(out_positions, out_indices, gpa, .{ side * 0.1 * size, 0.46, 0.18 * size }, .{ 0, -1, 0 }, 0.14 * size, 0.6 * size, 0.03 * size);
+                    }
+                },
+                // A tie is one length with a knot at the collar.
+                6 => {
+                    try mesh.appendBall(out_positions, out_indices, gpa, .{ 0, 0.5, 0.2 * size }, 0.06 * size, 6, 8);
+                    try mesh.appendBlade(out_positions, out_indices, gpa, .{ -0.05 * size, 0.46, 0.2 * size }, .{ 0, -1, 0 }, 0.1 * size, 0.55 * size, 0.03 * size);
+                },
+                else => {},
+            }
         },
         .garment => {
             // A shell around the torso, cut as its own garment says: rings
@@ -225,31 +351,137 @@ fn buildInto(gpa: std.mem.Allocator, piece: Piece, out_positions: *std.ArrayList
         },
         // A hand piece is built around the origin, because the joint it rides
         // is where the engine puts it.
-        .band => try mesh.appendTorus(out_positions, out_indices, gpa, .{ 0, 0, 0 }, .{ 0, 1, 0 }, 1.9 * piece.scale, 0.55 * piece.scale, 20, 8),
+        .band => {
+            const size = piece.form.size * piece.scale;
+            switch (piece.form.shape) {
+                // A watch: the strap and the face it carries.
+                0 => {
+                    try mesh.appendTorus(out_positions, out_indices, gpa, .{ 0, 0, 0 }, .{ 0, 1, 0 }, 1.9 * size, 0.35 * size, 20, 8);
+                    try mesh.appendBall(out_positions, out_indices, gpa, .{ 0, 0, 1.9 * size }, 0.9 * size, 8, 10);
+                },
+                // A cuff is wide and solid, a bangle thin and open.
+                1 => try mesh.appendTorus(out_positions, out_indices, gpa, .{ 0, 0, 0 }, .{ 0, 1, 0 }, 1.9 * size, 0.9 * size, 20, 8),
+                2 => try mesh.appendTorus(out_positions, out_indices, gpa, .{ 0, 0, 0 }, .{ 0, 1, 0 }, 2.1 * size, 0.22 * size, 22, 8),
+                // Beads around the joint, each its own.
+                3 => {
+                    for (0..14) |bead| {
+                        const turn = @as(f32, @floatFromInt(bead)) / 14.0 * std.math.tau;
+                        try mesh.appendBall(out_positions, out_indices, gpa, .{ @cos(turn) * 1.9 * size, 0, @sin(turn) * 1.9 * size }, 0.42 * size, 6, 8);
+                    }
+                },
+                else => try mesh.appendTorus(out_positions, out_indices, gpa, .{ 0, 0, 0 }, .{ 0, 1, 0 }, 1.9 * size, 0.55 * size, 20, 8),
+            }
+        },
         .nail => {
-            try mesh.appendTorus(out_positions, out_indices, gpa, .{ 0, 0.5, 0 }, .{ 0, 1, 0 }, 1.0 * piece.scale, 0.3 * piece.scale, 14, 6);
-            try mesh.appendBlade(out_positions, out_indices, gpa, .{ 0, 0.5, 0 }, .{ 0, 1, 0.25 }, 1.4 * piece.scale, 1.6 * piece.scale, 0.3 * piece.scale);
+            // The cap over the end of a finger, as long and as pointed as the
+            // shape it is filed to.
+            const size = piece.form.size * piece.scale;
+            const length: f32 = switch (piece.form.shape) {
+                0 => 1.0,
+                1 => 1.6,
+                2 => 1.5,
+                3 => 2.4,
+                else => 2.0,
+            };
+            const tip: f32 = switch (piece.form.shape) {
+                1 => 0.6,
+                3 => 0.25,
+                4 => 0.75,
+                else => 1.0,
+            };
+            try mesh.appendTorus(out_positions, out_indices, gpa, .{ 0, 0.5, 0 }, .{ 0, 1, 0 }, 1.0 * size, 0.3 * size, 14, 6);
+            try mesh.appendHorn(out_positions, out_indices, gpa, .{ 0, 0.5, 0 }, .{ 0, 1, 0.25 }, length * size, 0.34 * size * tip, .{ 0, 0, 0 }, 5, 8);
         },
         // A joint piece is built around the origin too: the joint it names is
         // where the engine puts it, turned along the bone that reaches it.
         .shoe => {
             // The foot ahead of the ankle, a sole under it, and a collar round
-            // the ankle itself.
-            try mesh.appendBall(out_positions, out_indices, gpa, .{ 0, -0.22 * piece.scale, 0.24 * piece.scale }, 0.26 * piece.scale, 8, 12);
-            try mesh.appendBlade(out_positions, out_indices, gpa, .{ -0.22 * piece.scale, -0.44 * piece.scale, -0.08 * piece.scale }, .{ 1, 0, 0.35 }, 0.46 * piece.scale, 0.62 * piece.scale, 0.1 * piece.scale);
-            try mesh.appendTorus(out_positions, out_indices, gpa, .{ 0, 0, 0 }, .{ 0, 1, 0 }, 0.22 * piece.scale, 0.08 * piece.scale, 16, 7);
+            // the ankle as high as this shoe stands.
+            const size = piece.form.size * piece.scale;
+            const collar: f32 = switch (piece.form.shape) {
+                1 => 0.9,
+                4 => 0.16,
+                else => 0.3,
+            };
+            try mesh.appendBall(out_positions, out_indices, gpa, .{ 0, -0.22 * size, 0.24 * size }, 0.26 * size, 8, 12);
+            try mesh.appendBlade(out_positions, out_indices, gpa, .{ -0.22 * size, -0.44 * size, -0.08 * size }, .{ 1, 0, 0.35 }, 0.46 * size, 0.62 * size, 0.1 * size);
+            try mesh.appendTorus(out_positions, out_indices, gpa, .{ 0, 0, 0 }, .{ 0, 1, 0 }, 0.22 * size, 0.08 * size * collar / 0.3, 16, 7);
+            switch (piece.form.shape) {
+                // A boot carries its collar up the shin.
+                1 => try mesh.appendHorn(out_positions, out_indices, gpa, .{ 0, 0, 0 }, .{ 0, 1, 0 }, collar * size, 0.22 * size, .{ 0, 0, 0 }, 5, 10),
+                // A heel stands the ankle off the ground on a post.
+                2 => try mesh.appendBlade(out_positions, out_indices, gpa, .{ -0.06 * size, -0.78 * size, -0.12 * size }, .{ 0, 1, 0 }, 0.12 * size, 0.34 * size, 0.1 * size),
+                // A sandal is straps across an open foot.
+                3 => {
+                    for ([_]f32{ 0.1, 0.26 }) |along| {
+                        try mesh.appendTorus(out_positions, out_indices, gpa, .{ 0, -0.26 * size, along * size }, .{ 0, 0, 1 }, 0.2 * size, 0.04 * size, 14, 6);
+                    }
+                },
+                else => {},
+            }
         },
         .bag => {
-            // A strap over the joint and the bag hanging below it.
-            try mesh.appendTorus(out_positions, out_indices, gpa, .{ 0, -0.3 * piece.scale, 0 }, .{ 0, 0, 1 }, 0.36 * piece.scale, 0.05 * piece.scale, 18, 6);
-            try mesh.appendBall(out_positions, out_indices, gpa, .{ 0, -0.66 * piece.scale, 0.05 * piece.scale }, 0.27 * piece.scale, 8, 12);
-            try mesh.appendBlade(out_positions, out_indices, gpa, .{ 0, -0.66 * piece.scale, 0.28 * piece.scale }, .{ 0, 1, 0 }, 0.25 * piece.scale, 0.44 * piece.scale, 0.06 * piece.scale);
+            // A strap over the joint and the bag hanging below it, in the
+            // shape this one is carried in.
+            const size = piece.form.size * piece.scale;
+            switch (piece.form.shape) {
+                // A tote: an open box on two handles.
+                0 => {
+                    try mesh.appendTorus(out_positions, out_indices, gpa, .{ 0, -0.3 * size, 0 }, .{ 0, 0, 1 }, 0.36 * size, 0.05 * size, 18, 6);
+                    try mesh.appendBlade(out_positions, out_indices, gpa, .{ -0.3 * size, -0.95 * size, 0 }, .{ 1, 0, 0 }, 0.6 * size, 0.6 * size, 0.18 * size);
+                },
+                // A backpack sits square against the back.
+                1 => {
+                    try mesh.appendBlade(out_positions, out_indices, gpa, .{ -0.32 * size, -0.9 * size, -0.2 * size }, .{ 1, 0, 0 }, 0.64 * size, 0.8 * size, 0.3 * size);
+                    for ([_]f32{ -1, 1 }) |side| {
+                        try mesh.appendHorn(out_positions, out_indices, gpa, .{ side * 0.24 * size, -0.1 * size, -0.1 * size }, .{ 0, -1, 0.2 }, 0.8 * size, 0.06 * size, .{ 0, 0, 0 }, 5, 8);
+                    }
+                },
+                // A crossbody hangs low on a long strap.
+                2 => {
+                    try mesh.appendHorn(out_positions, out_indices, gpa, .{ 0, -0.1 * size, 0 }, .{ 0.4, -1, 0 }, 1.0 * size, 0.04 * size, .{ 0, 0, 0 }, 5, 8);
+                    try mesh.appendBall(out_positions, out_indices, gpa, .{ 0.3 * size, -1.0 * size, 0.05 * size }, 0.22 * size, 8, 12);
+                },
+                // A clutch is held, not hung.
+                3 => try mesh.appendBlade(out_positions, out_indices, gpa, .{ -0.26 * size, -0.5 * size, 0.1 * size }, .{ 1, 0, 0 }, 0.52 * size, 0.26 * size, 0.1 * size),
+                // A duffel is a long barrel on a shoulder strap.
+                else => {
+                    try mesh.appendTorus(out_positions, out_indices, gpa, .{ 0, -0.3 * size, 0 }, .{ 0, 0, 1 }, 0.36 * size, 0.05 * size, 18, 6);
+                    try mesh.appendHorn(out_positions, out_indices, gpa, .{ -0.4 * size, -0.8 * size, 0 }, .{ 1, 0, 0 }, 0.8 * size, 0.24 * size, .{ 0, 0, 0 }, 6, 10);
+                },
+            }
         },
         .device => {
-            // A shell on the joint with a lead curling off it.
-            try mesh.appendBall(out_positions, out_indices, gpa, .{ 0, 0, 0 }, 0.16 * piece.scale, 7, 10);
-            try mesh.appendHorn(out_positions, out_indices, gpa, .{ 0, 0, 0 }, .{ 0, -0.6, 0.4 }, 0.36 * piece.scale, 0.05 * piece.scale, .{ 0.1, -0.2, 0 }, 6, 8);
-            try mesh.appendTorus(out_positions, out_indices, gpa, .{ 0, 0, 0 }, .{ 0, 1, 0 }, 0.2 * piece.scale, 0.04 * piece.scale, 14, 6);
+            // A worn device: what it is decides where it sits and what hangs
+            // off it.
+            const size = piece.form.size * piece.scale;
+            switch (piece.form.shape) {
+                // An earpiece: a shell with a lead curling off it.
+                0 => {
+                    try mesh.appendBall(out_positions, out_indices, gpa, .{ 0, 0, 0 }, 0.16 * size, 7, 10);
+                    try mesh.appendHorn(out_positions, out_indices, gpa, .{ 0, 0, 0 }, .{ 0, -0.6, 0.4 }, 0.36 * size, 0.05 * size, .{ 0.1, -0.2, 0 }, 6, 8);
+                },
+                // A headset carries a band over the head and a boom forward.
+                1 => {
+                    try mesh.appendBall(out_positions, out_indices, gpa, .{ 0, 0, 0 }, 0.2 * size, 7, 10);
+                    try mesh.appendHorn(out_positions, out_indices, gpa, .{ 0, 0.1 * size, 0 }, .{ 0, 1, -0.2 }, 0.5 * size, 0.05 * size, .{ 0, 0, 0 }, 6, 8);
+                    try mesh.appendHorn(out_positions, out_indices, gpa, .{ 0, -0.05 * size, 0 }, .{ 0.3, -0.4, 0.9 }, 0.44 * size, 0.04 * size, .{ 0, 0, 0 }, 6, 8);
+                },
+                // A wrist device is a face on a strap.
+                2 => {
+                    try mesh.appendTorus(out_positions, out_indices, gpa, .{ 0, 0, 0 }, .{ 0, 1, 0 }, 0.22 * size, 0.05 * size, 18, 7);
+                    try mesh.appendBlade(out_positions, out_indices, gpa, .{ -0.12 * size, 0, 0.18 * size }, .{ 1, 0, 0 }, 0.24 * size, 0.28 * size, 0.06 * size);
+                },
+                // An armband wraps the limb it is on.
+                3 => try mesh.appendTorus(out_positions, out_indices, gpa, .{ 0, 0, 0 }, .{ 0, 1, 0 }, 0.26 * size, 0.12 * size, 18, 7),
+                // A clip holds onto an edge.
+                4 => {
+                    try mesh.appendBlade(out_positions, out_indices, gpa, .{ -0.08 * size, -0.12 * size, 0 }, .{ 0, 1, 0 }, 0.16 * size, 0.24 * size, 0.05 * size);
+                    try mesh.appendTorus(out_positions, out_indices, gpa, .{ 0, 0.14 * size, 0 }, .{ 0, 0, 1 }, 0.1 * size, 0.03 * size, 12, 6);
+                },
+                // A patch lies flat against the skin.
+                else => try mesh.appendBlade(out_positions, out_indices, gpa, .{ -0.14 * size, -0.1 * size, 0 }, .{ 1, 0, 0 }, 0.28 * size, 0.2 * size, 0.03 * size),
+            }
         },
     }
 }
@@ -436,6 +668,89 @@ const families = [_]Family{
     .{ .id = "cloak", .name = "Cloak", .colour = .{ 0.16, 0.18, 0.24 }, .close = 0.66, .scale = 1.1, .sleeves = &top_sleeves, .hems = &long_hems },
 };
 
+/// A kind of accessory, the silhouettes it is made in and the sizes it is
+/// made at. An accessory is counted by its shape, not its colour: a hoop is
+/// not a stud, and the same hoop in brass is the same hoop.
+const Accessory = struct {
+    id: []const u8,
+    name: []const u8,
+    kind: Kind,
+    mount: Mount,
+    colour: [3]f32,
+    sway: ?[3]f32 = null,
+    shapes: []const Silhouette,
+    sizes: []const Sizing,
+};
+
+const Sizing = struct { id: []const u8, name: []const u8, size: f32 };
+
+/// One silhouette a kind is made in, by the name a person would call it.
+const Silhouette = struct { id: []const u8, name: []const u8 };
+
+fn silhouettes(comptime pairs: anytype) []const Silhouette {
+    comptime var all: [pairs.len]Silhouette = undefined;
+    inline for (pairs, 0..) |pair, i| all[i] = .{ .id = pair[0], .name = pair[1] };
+    const held = all;
+    return &held;
+}
+
+const four_sizes = [_]Sizing{
+    .{ .id = "small", .name = "Small", .size = 0.78 },
+    .{ .id = "regular", .name = "Regular", .size = 1.0 },
+    .{ .id = "large", .name = "Large", .size = 1.22 },
+    .{ .id = "oversize", .name = "Oversize", .size = 1.45 },
+};
+
+const three_sizes = [_]Sizing{
+    .{ .id = "narrow", .name = "Narrow", .size = 0.82 },
+    .{ .id = "regular", .name = "Regular", .size = 1.0 },
+    .{ .id = "wide", .name = "Wide", .size = 1.25 },
+};
+
+const accessories = [_]Accessory{
+    .{ .id = "eyewear", .name = "Frames", .kind = .eyewear, .mount = .face, .colour = .{ 0.2, 0.22, 0.26 }, .shapes = silhouettes(.{ .{ "round", "Round" }, .{ "square", "Square" }, .{ "cat", "Cat Eye" }, .{ "aviator", "Aviator" }, .{ "wrap", "Wrap" }, .{ "oval", "Oval" } }), .sizes = &four_sizes },
+    .{ .id = "earring", .name = "Earrings", .kind = .earring, .mount = .face, .colour = .{ 0.86, 0.72, 0.3 }, .sway = .{ 90, 7, 0.5 }, .shapes = silhouettes(.{ .{ "stud", "Stud" }, .{ "hoop", "Hoop" }, .{ "drop", "Drop" }, .{ "chandelier", "Chandelier" }, .{ "cuff", "Ear Cuff" } }), .sizes = &four_sizes },
+    .{ .id = "hat", .name = "Hat", .kind = .hat, .mount = .face, .colour = .{ 0.24, 0.26, 0.3 }, .shapes = silhouettes(.{ .{ "cap", "Cap" }, .{ "beanie", "Beanie" }, .{ "fedora", "Fedora" }, .{ "wide-brim", "Wide Brim" }, .{ "beret", "Beret" }, .{ "crown", "Crown" }, .{ "bucket", "Bucket" }, .{ "visor", "Visor" } }), .sizes = &three_sizes },
+    .{ .id = "neck", .name = "Neckwear", .kind = .neckwear, .mount = .body, .colour = .{ 0.84, 0.76, 0.46 }, .shapes = silhouettes(.{ .{ "chain", "Chain" }, .{ "pearls", "Pearls" }, .{ "choker", "Choker" }, .{ "pendant", "Pendant" }, .{ "beads", "Beads" }, .{ "scarf", "Scarf" }, .{ "tie", "Tie" } }), .sizes = &four_sizes },
+    .{ .id = "band", .name = "Wristwear", .kind = .band, .mount = .{ .hand = 0 }, .colour = .{ 0.7, 0.72, 0.76 }, .shapes = silhouettes(.{ .{ "watch", "Watch" }, .{ "cuff", "Cuff" }, .{ "bangle", "Bangle" }, .{ "beaded", "Beaded" }, .{ "wide", "Wide Band" } }), .sizes = &four_sizes },
+    .{ .id = "nail", .name = "Nails", .kind = .nail, .mount = .{ .hand = 8 }, .colour = .{ 0.84, 0.3, 0.42 }, .shapes = silhouettes(.{ .{ "short", "Short" }, .{ "almond", "Almond" }, .{ "square", "Square" }, .{ "stiletto", "Stiletto" }, .{ "coffin", "Coffin" } }), .sizes = &four_sizes },
+    .{ .id = "shoe", .name = "Footwear", .kind = .shoe, .mount = .{ .joints = .{ 27, 28 } }, .colour = .{ 0.2, 0.2, 0.24 }, .shapes = silhouettes(.{ .{ "sneaker", "Sneaker" }, .{ "boot", "Boot" }, .{ "heel", "Heel" }, .{ "sandal", "Sandal" }, .{ "loafer", "Loafer" } }), .sizes = &four_sizes },
+    .{ .id = "bag", .name = "Bag", .kind = .bag, .mount = .{ .joints = .{ 11, 12 } }, .colour = .{ 0.36, 0.26, 0.2 }, .sway = .{ 70, 6, 0.4 }, .shapes = silhouettes(.{ .{ "tote", "Tote" }, .{ "backpack", "Backpack" }, .{ "crossbody", "Crossbody" }, .{ "clutch", "Clutch" }, .{ "duffel", "Duffel" } }), .sizes = &four_sizes },
+    .{ .id = "device", .name = "Worn Device", .kind = .device, .mount = .{ .joints = .{ 15, 16 } }, .colour = .{ 0.18, 0.2, 0.22 }, .shapes = silhouettes(.{ .{ "earpiece", "Earpiece" }, .{ "headset", "Headset" }, .{ "wrist", "Wrist Device" }, .{ "armband", "Armband" }, .{ "clip", "Clip" }, .{ "patch", "Patch" } }), .sizes = &four_sizes },
+};
+
+/// How many pieces the accessory table comes to, which is what the generated
+/// array has to be sized by.
+const accessory_count = blk: {
+    var total: usize = 0;
+    for (accessories) |held| total += held.shapes.len * held.sizes.len;
+    break :blk total;
+};
+
+/// Every accessory in every silhouette and size it is made in.
+const worn = blk: {
+    @setEvalBranchQuota(400_000);
+    var all: [accessory_count]Piece = undefined;
+    var at: usize = 0;
+    for (accessories) |held| {
+        for (held.shapes, 0..) |shape, index| {
+            for (held.sizes) |sizing| {
+                all[at] = .{
+                    .id = held.id ++ "-" ++ shape.id ++ "-" ++ sizing.id,
+                    .name = held.name ++ ", " ++ shape.name ++ ", " ++ sizing.name,
+                    .kind = held.kind,
+                    .mount = held.mount,
+                    .colour = held.colour,
+                    .sway = held.sway,
+                    .form = .{ .shape = @intCast(index), .size = sizing.size },
+                };
+                at += 1;
+            }
+        }
+    }
+    break :blk all;
+};
+
 /// Every family in every sleeve and hem it is cut in, as pieces the catalogue
 /// writes beside the hand and face pieces.
 const clothing = blk: {
@@ -470,7 +785,7 @@ const clothing = blk: {
 
 /// Everything the catalogue writes: the pieces worn on a face, a hand or a
 /// joint, and every garment the families are cut into.
-const pieces = hand_pieces ++ clothing;
+const pieces = hand_pieces ++ clothing ++ worn;
 
 /// What a garment recolour does: the clothes a person already wears, in another
 /// colour, inside the mask that names them.

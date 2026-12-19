@@ -244,6 +244,22 @@ pub fn build(b: *std.Build) void {
         environments_check.addArg("--check");
         b.step("environment-check", "Check every backdrop against the environment table").dependOn(&environments_check.step);
 
+        const voices = b.addExecutable(.{
+            .name = "gosslens-voice-catalogue",
+            .root_module = b.createModule(.{
+                .root_source_file = b.path("tools/voice_catalogue.zig"),
+                .target = target,
+                .optimize = optimize,
+            }),
+        });
+        const voices_run = b.addRunArtifact(voices);
+        voices_run.setCwd(b.path("."));
+        b.step("voice-catalogue", "Write every voice from the voice table").dependOn(&voices_run.step);
+        const voices_check = b.addRunArtifact(voices);
+        voices_check.setCwd(b.path("."));
+        voices_check.addArg("--check");
+        b.step("voice-check", "Check every voice against the voice table").dependOn(&voices_check.step);
+
         const wardrobe = b.addExecutable(.{
             .name = "gosslens-wardrobe-catalogue",
             .root_module = b.createModule(.{
