@@ -30,7 +30,32 @@ void main()
 	vec3 lw = vec3(0.299, 0.587, 0.114);
 	float off = 0.005;
 
-	if (u_retouch.x < 0.5) {
+	// mode 2 (age) lifts what is already creased: a high pass of the frame
+	// added back deepens a fold, with a touch of desaturation. mode 3
+	// (youth) is a stronger even than blemish, lifted a little.
+	if (u_retouch.x > 1.5) {
+		vec3 sum = color.rgb;
+		sum += texture2D(s_texColor, uv + vec2(off, 0.0)).rgb;
+		sum += texture2D(s_texColor, uv + vec2(-off, 0.0)).rgb;
+		sum += texture2D(s_texColor, uv + vec2(0.0, off)).rgb;
+		sum += texture2D(s_texColor, uv + vec2(0.0, -off)).rgb;
+		sum += texture2D(s_texColor, uv + vec2(2.0 * off, 0.0)).rgb;
+		sum += texture2D(s_texColor, uv + vec2(-2.0 * off, 0.0)).rgb;
+		sum += texture2D(s_texColor, uv + vec2(0.0, 2.0 * off)).rgb;
+		sum += texture2D(s_texColor, uv + vec2(0.0, -2.0 * off)).rgb;
+		vec3 mean = sum / 9.0;
+		if (u_retouch.x > 2.5) {
+			vec3 evened = mix(color.rgb, mean, 0.85);
+			vec3 lifted = clamp(evened * 1.04, 0.0, 1.0);
+			gl_FragColor = vec4(mix(color.rgb, lifted, amount), color.a);
+		} else {
+			vec3 high = color.rgb - mean;
+			vec3 creased = clamp(color.rgb + high * 2.6, 0.0, 1.0);
+			float grey = dot(creased, lw);
+			vec3 aged = mix(creased, vec3_splat(grey), 0.22) * 0.96;
+			gl_FragColor = vec4(mix(color.rgb, aged, amount), color.a);
+		}
+	} else if (u_retouch.x < 0.5) {
 		float clum = dot(color.rgb, lw);
 		vec4 acc = vec4(color.rgb, 1.0);
 		acc += skinTap(uv + vec2(off, 0.0), clum);

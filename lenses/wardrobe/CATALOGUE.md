@@ -135,3 +135,10 @@ single camera is not a size.
 | `avatar-child` | the tracked skeleton | avatar |
 | `avatar-curvy` | the tracked skeleton | avatar |
 | `avatar-broad` | the tracked skeleton | avatar |
+| `age-child` | the tracked face | age |
+| `age-teen` | the tracked face | age |
+| `age-young-adult` | the tracked face | age |
+| `age-adult` | the tracked face | age |
+| `age-mature` | the tracked face | age |
+| `age-senior` | the tracked face | age |
+| `age-elder` | the tracked face | age |

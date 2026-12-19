@@ -97,6 +97,11 @@ A `reshape.bank` node sculpts the upper lid as well as the rest of the face:
 `eye_fold` runs from a smooth lid to a deep crease, `eye_hood` draws the outer
 lid down over the lash line, and `eye_depth` sets the eye deep or prominent.
 
+A `retouch.pass` node carries four modes: `blemish` evens small spots inside
+its mask, `shine` mattes a highlight, `age` deepens what the skin already
+carries, and `youth` evens it further and lifts it, so ageing and rejuvenation
+are one control at either end.
+
 A `blend.pass` node may carry `blend` with a `min_confidence`: how much of the
 subject matte has to be decisive before the composite draws. Below it the pass
 keeps the camera frame, so an uncertain matte fails closed rather than cutting

@@ -21,9 +21,12 @@ vec2 pushRegion(vec2 coord, vec2 center, vec2 dir, float amt, float rad, float a
 
 vec2 scaleRegion(vec2 coord, vec2 center, float rad, float amt, float aspect)
 {
-	float w = distance(vec2(coord.x, coord.y / aspect), vec2(center.x, center.y / aspect)) / rad;
-	w = 1.0 - (1.0 - w * w) * amt;
-	w = clamp(w, 0.0, 1.0);
+	// The scale fades to none at the radius, so a region grows or shrinks
+	// inside its own circle. Without the fade a negative amount reached past
+	// the radius and dragged the whole frame toward one sample.
+	float d = distance(vec2(coord.x, coord.y / aspect), vec2(center.x, center.y / aspect)) / rad;
+	float fall = clamp(1.0 - d, 0.0, 1.0);
+	float w = clamp(1.0 - amt * fall, 0.05, 4.0);
 	return center + (coord - center) * w;
 }
 

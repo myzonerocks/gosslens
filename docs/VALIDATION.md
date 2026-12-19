@@ -560,6 +560,19 @@ measures each control changing its own region, and reads a patch of cheek
 across all ten tones to check the scale really darkens step by step rather
 than offering one tone under ten names.
 
+## Ageing and rejuvenation
+
+An age is a look a host dials on whoever is in frame: the sculpt that moves
+with the years, the skin filter that deepens what a face already carries or
+evens it away, and how far the hair has gone grey. The retouch pass carries
+the two skin directions, so ageing and rejuvenation are the same control at
+either end.
+
+The suite tracks a real face and draws the series from child to elder, reading
+how much fine detail the face itself carries at each step. The oldest has to
+carry more than the youngest, and the series has to run in order rather than
+wander.
+
 ## Two people, two identities
 
 With several people in frame, a host may hand them over in any order. The

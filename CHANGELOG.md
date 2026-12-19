@@ -5,6 +5,12 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- A retouch can age or rejuvenate skin, and the wardrobe carries an age series from child to elder
+  that moves the sculpt, the skin and the hair's grey together.
+
+- A region sculpt stays inside its own radius: a negative scale amount used to reach past it and
+  drag the whole frame toward one sample.
+
 - Smoothing follows the person rather than the slot they arrive in, so reordering several tracked
   faces no longer crosses their histories.
 

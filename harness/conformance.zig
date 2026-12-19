@@ -890,6 +890,127 @@ fn drawnPieces(gpa: std.mem.Allocator, shot: []const u8, drawn_out: *usize) !usi
     return found;
 }
 
+/// Ageing and rejuvenation on a tracked face: the series runs from a child to
+/// an elder, and what it does to the skin has to move with it. A face aged
+/// carries more fine detail than the same face left alone; a face made younger
+/// carries less.
+fn proveAgeSeries(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const corpus = try loadCorpusFrame(gpa, corpus_path);
+    defer corpus.deinit();
+    const planes = try rgbaToNv12(gpa, corpus.frame);
+    defer planes.deinit(gpa);
+    const half_w = (planes.width + 1) / 2;
+    const desc: abi.FrameDesc = .{
+        .width = planes.width,
+        .height = planes.height,
+        .pixel_format = 0,
+        .color_standard = 0,
+        .color_range = 1,
+        .flags = 0,
+        .timestamp_us = 1000,
+    };
+    const shot_bytes = @as(usize, width) * height * 4;
+    const shot = try gpa.alloc(u8, shot_bytes);
+    defer gpa.free(shot);
+
+    const session = try abi.createSession(engine, .{ .frame_budget_us = 0, .reserved = 0 });
+    defer abi.destroySession(session);
+    defer settle(engine);
+    const face_bytes = try std.Io.Dir.cwd().readFileAlloc(harness_io, face_bundle_path, gpa, .limited(16 << 20));
+    defer gpa.free(face_bytes);
+    if (abi.goss_session_enable_face_tracking(session, face_bytes.ptr, face_bytes.len, 2) != .ok) return error.EnableFaceTrackingFailed;
+    const segmentation_bytes = try std.Io.Dir.cwd().readFileAlloc(harness_io, multiclass_model_path, gpa, .limited(64 << 20));
+    defer gpa.free(segmentation_bytes);
+    if (abi.goss_session_enable_segmentation(session, segmentation_bytes.ptr, segmentation_bytes.len, 2) != .ok) return error.EnableSegmentationFailed;
+    if (abi.goss_session_track_frame(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.TrackFrameFailed;
+    var found: abi.FaceResult = undefined;
+    while (abi.goss_session_face_result(session, &found) == .again) {
+        std.Thread.yield() catch {};
+        if (g_watch) c.glfwPollEvents();
+    }
+
+    // The face's own box in the capture, because a skin filter changes a face
+    // and a frame-wide reading washes that out.
+    const to_column = @as(f64, @floatFromInt(width)) / @as(f64, @floatFromInt(planes.width));
+    const to_row = @as(f64, @floatFromInt(height)) / @as(f64, @floatFromInt(planes.height));
+    const brow_row: usize = @intFromFloat(@as(f64, found.landmarks[10 * 3 + 1]) * to_row);
+    const chin_row: usize = @intFromFloat(@as(f64, found.landmarks[152 * 3 + 1]) * to_row);
+    const left_column: usize = @intFromFloat(@as(f64, found.landmarks[234 * 3]) * to_column);
+    const right_column: usize = @intFromFloat(@as(f64, found.landmarks[454 * 3]) * to_column);
+    const top = @max(@min(brow_row, chin_row), 1);
+    const bottom = @min(@max(brow_row, chin_row), height - 2);
+    const left = @max(@min(left_column, right_column), 1);
+    const right = @min(@max(left_column, right_column), width - 2);
+
+    // How much fine detail the face carries, which is what a crease adds and a
+    // smoothing takes away.
+    const detail = struct {
+        fn of(pixels: []const u8, top_row: usize, bottom_row: usize, left_column_at: usize, right_column_at: usize) f64 {
+            var sum: f64 = 0;
+            var counted: f64 = 0;
+            for (top_row..bottom_row) |row| {
+                for (left_column_at..right_column_at) |column| {
+                    const at = (row * width + column) * 4;
+                    const right_at = (row * width + column + 1) * 4;
+                    const below = ((row + 1) * width + column) * 4;
+                    const dx = @abs(@as(i32, pixels[at]) - @as(i32, pixels[right_at]));
+                    const dy = @abs(@as(i32, pixels[at]) - @as(i32, pixels[below]));
+                    sum += @floatFromInt(dx + dy);
+                    counted += 1;
+                }
+            }
+            return sum / @max(counted, 1);
+        }
+    }.of;
+
+    const series = [_][]const u8{ "age-child", "age-teen", "age-young-adult", "age-adult", "age-mature", "age-senior", "age-elder" };
+    var carried: [series.len]f64 = @splat(0);
+    for (series, 0..) |id, at| {
+        const package = try std.fmt.allocPrint(gpa, ".lens-packages/{s}", .{id});
+        defer gpa.free(package);
+        if (abi.goss_session_activate_lens_from_directory(session, package.ptr, package.len) != .ok) {
+            std.debug.print("conformance: FAIL the age look '{s}' would not activate; run zig build wardrobe-package\n", .{id});
+            return false;
+        }
+        var waited: usize = 0;
+        while (waited < 16) : (waited += 1) {
+            if (abi.goss_session_submit_frame_copy(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.SubmitFailed;
+            _ = abi.goss_engine_render_frame(engine, session);
+            c.glfwPollEvents();
+        }
+        var out_w: u32 = 0;
+        var out_h: u32 = 0;
+        if (abi.goss_engine_capture_frame(engine, session, shot.ptr, shot_bytes, &out_w, &out_h) != .ok) return error.CaptureFailed;
+        carried[at] = detail(shot[0..shot_bytes], top, bottom, left, right);
+        if (at == series.len - 1 or at == 0) {
+            var png_bytes: std.ArrayList(u8) = .empty;
+            defer png_bytes.deinit(gpa);
+            try png.encodeRgba(gpa, &png_bytes, shot, width, height);
+            const path = try std.fmt.allocPrint(gpa, "zig-out/{s}.png", .{id});
+            defer gpa.free(path);
+            try std.Io.Dir.cwd().writeFile(harness_io, .{ .sub_path = path, .data = png_bytes.items });
+        }
+    }
+
+    // The child end evens the skin and the elder end deepens it, so the
+    // series has to carry more detail at the end than at the start.
+    if (carried[series.len - 1] <= carried[0] * 1.02) {
+        std.debug.print("conformance: FAIL the age series does not change the skin: {d:.2} {d:.2} {d:.2} {d:.2} {d:.2} {d:.2} {d:.2}\n", .{ carried[0], carried[1], carried[2], carried[3], carried[4], carried[5], carried[6] });
+        return false;
+    }
+    var rises: usize = 0;
+    for (1..series.len) |at| {
+        if (carried[at] > carried[at - 1]) rises += 1;
+    }
+    if (rises < 4) {
+        std.debug.print("conformance: FAIL the age series does not run in order: only {d} of six steps carried more\n", .{rises});
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF ageing and rejuvenation run in order on a tracked face: {d:.2} of fine detail at the youngest, {d:.2} at the oldest, rising at {d} of six steps\n", .{ carried[0], carried[series.len - 1], rises });
+    return true;
+}
+
 /// Two people in frame keep their own identity and their own smoothing when
 /// the submitted array reorders them. A tracker that keys a filter by slot
 /// crosses their histories, which reads as both faces jumping.
@@ -32843,6 +32964,7 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveBuildCatalogue(gpa, engine)) conformance_failures += 1;
             if (!try proveAvatarFollowsTheSkeleton(gpa, engine)) conformance_failures += 1;
             if (!try proveIdentityHoldsThroughASwap(gpa, engine)) conformance_failures += 1;
+            if (!try proveAgeSeries(gpa, engine)) conformance_failures += 1;
             if (!try proveSubmittedHeadCollider(gpa, engine)) conformance_failures += 1;
             if (!try proveWornSwing(gpa, engine)) conformance_failures += 1;
             if (!try proveGarmentReplacement(gpa, engine)) conformance_failures += 1;
@@ -33317,6 +33439,7 @@ pub fn main(init_args: std.process.Init) !u8 {
     if (!try proveBuildCatalogue(gpa, engine)) conformance_failures += 1;
     if (!try proveAvatarFollowsTheSkeleton(gpa, engine)) conformance_failures += 1;
     if (!try proveIdentityHoldsThroughASwap(gpa, engine)) conformance_failures += 1;
+    if (!try proveAgeSeries(gpa, engine)) conformance_failures += 1;
     if (!try proveSubmittedHeadCollider(gpa, engine)) conformance_failures += 1;
     if (!try proveWornSwing(gpa, engine)) conformance_failures += 1;
     if (!try proveGarmentReplacement(gpa, engine)) conformance_failures += 1;

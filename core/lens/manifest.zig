@@ -733,8 +733,10 @@ pub const RetouchField = struct {
     /// A retouch.pass node's selective skin filter over a masked region. blemish
     /// is a wider edge-aware smooth that evens small spots while keeping real
     /// edges and skin texture; shine pulls bright pixels back toward the local
-    /// mean to matte a specular highlight. amount (0..1) scales the effect.
-    mode: enum { blemish, shine } = .blemish,
+    /// mean to matte a specular highlight; age deepens what is already creased
+    /// and takes a little colour out of it; youth evens further and lifts.
+    /// amount (0..1) scales the effect.
+    mode: enum { blemish, shine, age, youth } = .blemish,
     amount: f32 = 0.5,
     /// The mask channel the retouch acts on; a retouch naming none is inert.
     mask_channel: ?u8 = null,
@@ -3637,7 +3639,7 @@ fn parseNodes(arena: std.mem.Allocator, diags: *Diagnostics, path: *PathStack, a
                 var field: RetouchField = .{};
                 if (getField(rv.object, "mode")) |v| {
                     if (try expectString(diags, path, v)) |name| {
-                        if (std.meta.stringToEnum(@TypeOf(field.mode), name)) |m| field.mode = m else try diags.add(path.slice(), "retouch mode must be blemish or shine", .{});
+                        if (std.meta.stringToEnum(@TypeOf(field.mode), name)) |m| field.mode = m else try diags.add(path.slice(), "retouch mode must be blemish, shine, age or youth", .{});
                     }
                 }
                 if (getField(rv.object, "amount")) |v| field.amount = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.amount)), 0.0, 1.0);

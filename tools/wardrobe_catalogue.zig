@@ -401,6 +401,28 @@ const avatars = [_]Avatar{
     .{ .id = "avatar-broad", .name = "Broad Avatar", .figure = .{ .shoulders = 0.54, .hips = 0.34, .torso = 0.64, .arm = 0.58, .leg = 0.86, .thickness = 0.12, .colour = .{ 0.68, 0.52, 0.4 } } },
 };
 
+/// An age a host dials on whoever is in frame: the skin filter that deepens or
+/// evens what the face already carries, the sculpt that moves with the years,
+/// and how far the hair has gone grey.
+const AgeLook = struct {
+    id: []const u8,
+    name: []const u8,
+    younger: bool,
+    sculpt: []const u8,
+    amount: f32,
+    grey: f32,
+};
+
+const ages = [_]AgeLook{
+    .{ .id = "age-child", .name = "Child", .younger = true, .sculpt = "\"cheek_fullness_l\": 0.16, \"cheek_fullness_r\": 0.16, \"eye_scale\": 0.12, \"nose_scale\": -0.12", .amount = 0.5, .grey = 0.00 },
+    .{ .id = "age-teen", .name = "Teen", .younger = true, .sculpt = "\"cheek_fullness_l\": 0.1, \"cheek_fullness_r\": 0.1, \"jaw_slim\": 0.07, \"eye_scale\": 0.06", .amount = 0.60, .grey = 0.00 },
+    .{ .id = "age-young-adult", .name = "Young Adult", .younger = true, .sculpt = "\"jaw_v_line\": 0.06, \"cheek_fullness_l\": 0.04, \"cheek_fullness_r\": 0.04", .amount = 0.35, .grey = 0.00 },
+    .{ .id = "age-adult", .name = "Adult", .younger = false, .sculpt = "\"cheek_lower_slim\": 0.1", .amount = 0.00, .grey = 0.00 },
+    .{ .id = "age-mature", .name = "Mature", .younger = false, .sculpt = "\"cheek_lower_slim\": 0.12, \"jaw_angle\": 0.07, \"brow_height_l\": -0.06, \"brow_height_r\": -0.06", .amount = 0.45, .grey = 0.25 },
+    .{ .id = "age-senior", .name = "Senior", .younger = false, .sculpt = "\"cheek_slim_l\": 0.14, \"cheek_slim_r\": 0.14, \"eye_lower\": 0.1, \"lip_size\": -0.08, \"brow_height_l\": -0.1, \"brow_height_r\": -0.1", .amount = 0.70, .grey = 0.55 },
+    .{ .id = "age-elder", .name = "Elder", .younger = false, .sculpt = "\"cheek_slim_l\": 0.2, \"cheek_slim_r\": 0.2, \"eye_lower\": 0.14, \"lip_size\": -0.12, \"brow_height_l\": -0.14, \"brow_height_r\": -0.14", .amount = 0.90, .grey = 0.85 },
+};
+
 const recolours = [_]Recolour{
     .{ .id = "garment-indigo", .name = "Indigo Garment", .colour = .{ 0.18, 0.24, 0.52 }, .channel = "clothes" },
     .{ .id = "garment-crimson", .name = "Crimson Garment", .colour = .{ 0.62, 0.14, 0.2 }, .channel = "clothes" },
@@ -626,6 +648,33 @@ pub fn main(init: std.process.Init) !u8 {
         try catalogue.writer.print("| `{s}` | the tracked skeleton | avatar |\n", .{avatar.id});
     }
 
+    for (ages) |look| {
+        const directory = try std.fmt.allocPrint(gpa, "{s}/{s}", .{ root, look.id });
+        if (!checking) try std.Io.Dir.cwd().createDirPath(init.io, directory);
+        var document: std.Io.Writer.Allocating = .init(gpa);
+        try document.writer.print(
+            \\{{
+            \\  "glf": "1.0",
+            \\  "id": "goss.wardrobe.{s}",
+            \\  "version": "1.0.0",
+            \\  "display_name": "{s}",
+            \\  "engine_compat": ">=0.5",
+            \\  "capabilities": ["face", "segmentation"],
+            \\  "parameters": [],
+            \\  "nodes": [
+            \\    {{"id": "shape", "type": "reshape.bank", "inputs": {{"frame": "camera"}}, "params": {{}}, "reshape": {{{s}}}}},
+            \\    {{"id": "skin", "type": "retouch.pass", "inputs": {{"frame": "shape"}}, "params": {{}}, "retouch": {{"mode": "{s}", "amount": {d}, "mask": "head"}}}},
+            \\    {{"id": "silver", "type": "tint.pass", "inputs": {{"frame": "skin"}}, "params": {{}}, "tint": {{"color": [0.82, 0.81, 0.79], "opacity": {d}, "mask": "hair"}}}}
+            \\  ],
+            \\  "triggers": []
+            \\}}
+            \\
+        , .{ look.id, look.name, look.sculpt, if (look.younger) "youth" else "age", look.amount, look.grey });
+        const manifest_path = try std.fmt.allocPrint(gpa, "{s}/manifest.json", .{directory});
+        if (!try settle(init.io, gpa, manifest_path, document.writer.buffered(), checking)) drifted += 1;
+        try catalogue.writer.print("| `{s}` | the tracked face | age |\n", .{look.id});
+    }
+
     const catalogue_path = try std.fmt.allocPrint(gpa, "{s}/CATALOGUE.md", .{root});
     if (!try settle(init.io, gpa, catalogue_path, catalogue.writer.buffered(), checking)) drifted += 1;
 
@@ -637,7 +686,7 @@ pub fn main(init: std.process.Init) !u8 {
         if (checking) "checked" else "wrote",
         pieces.len,
         recolours.len,
-        builds.len + avatars.len,
+        builds.len + avatars.len + ages.len,
     });
     return 0;
 }

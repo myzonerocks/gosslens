@@ -1,0 +1,15 @@
+{
+  "glf": "1.0",
+  "id": "goss.wardrobe.age-child",
+  "version": "1.0.0",
+  "display_name": "Child",
+  "engine_compat": ">=0.5",
+  "capabilities": ["face", "segmentation"],
+  "parameters": [],
+  "nodes": [
+    {"id": "shape", "type": "reshape.bank", "inputs": {"frame": "camera"}, "params": {}, "reshape": {"cheek_fullness_l": 0.16, "cheek_fullness_r": 0.16, "eye_scale": 0.12, "nose_scale": -0.12}},
+    {"id": "skin", "type": "retouch.pass", "inputs": {"frame": "shape"}, "params": {}, "retouch": {"mode": "youth", "amount": 0.5, "mask": "head"}},
+    {"id": "silver", "type": "tint.pass", "inputs": {"frame": "skin"}, "params": {}, "tint": {"color": [0.82, 0.81, 0.79], "opacity": 0, "mask": "hair"}}
+  ],
+  "triggers": []
+}
