@@ -1423,7 +1423,7 @@ pub const Lens = struct {
 
     /// Every blend.pass node's own confidence floor, in execution order, so a
     /// composite that cannot trust its matte holds the camera frame instead.
-    pub const BlendConfidenceNode = struct { graph_index: graph.NodeIndex, min_confidence: f32, covers: bool, matches_camera: bool, cast: [4]f32, relight: f32, look: f32, reflect: f32, parallax: f32 };
+    pub const BlendConfidenceNode = struct { graph_index: graph.NodeIndex, min_confidence: f32, covers: bool, matches_camera: bool, cast: [4]f32, relight: f32, look: f32, reflect: f32, parallax: f32, stand_at: f32 };
 
     pub fn blendConfidenceNodes(self: *const Lens, gpa: std.mem.Allocator, g: *graph.Graph) ![]BlendConfidenceNode {
         const order = try g.executionOrder();
@@ -1433,7 +1433,7 @@ pub const Lens = struct {
             const node = self.findNode(graph_index) orelse continue;
             if (node.node_type != .blend_pass) continue;
             const b = node.blend orelse manifest.BlendField{};
-            try out.append(gpa, .{ .graph_index = node.graph_index, .min_confidence = b.min_confidence, .covers = b.fallback == .cover, .matches_camera = b.match == .camera, .cast = .{ b.shadow_x, b.shadow_y, b.shadow_reach, b.shadow_strength }, .relight = b.relight, .look = b.look, .reflect = b.reflect, .parallax = b.parallax });
+            try out.append(gpa, .{ .graph_index = node.graph_index, .min_confidence = b.min_confidence, .covers = b.fallback == .cover, .matches_camera = b.match == .camera, .cast = .{ b.shadow_x, b.shadow_y, b.shadow_reach, b.shadow_strength }, .relight = b.relight, .look = b.look, .reflect = b.reflect, .parallax = b.parallax, .stand_at = b.stand_at });
         }
         return out.toOwnedSlice(gpa);
     }

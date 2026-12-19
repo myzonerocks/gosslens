@@ -5,6 +5,9 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- A replaced background can carry its own depth, so a composited person stands inside the scene
+  and walks behind what is nearer than they are rather than always in front of all of it.
+
 - A replaced background can answer the person in it: the scene slides against where the subject
   stands, so stepping one way opens up the room the other way.
 

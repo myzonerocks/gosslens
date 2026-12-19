@@ -141,6 +141,10 @@ from one side throws the shadow to the other. A `relight` amount states how
 far the scene's own light may shape the subject in front of it; an
 implementation MUST derive that light from the scene itself and MUST carry a
 confidence, so a scene that reads no direction leaves the subject untouched.
+A `stand_at` depth states where the subject stands in the scene's own depth,
+one at the front and zero at the back. A scene MAY ship a depth picture beside
+it, and an implementation that reads one MUST draw whatever stands nearer than
+`stand_at` over the subject, so a person walks behind what is in the room.
 A `parallax` amount states how far the scene answers the person standing in
 it: an implementation MUST slide the scene against the subject's own place
 across the frame, so stepping one way opens the room the other way.
@@ -162,8 +166,9 @@ footage does not read as the one sharp thing in the frame.
   fitted to the figure's own measurements.
 - A composite may state the matte confidence it refuses to draw below, which
   way it fails, and whether its scene is placed by the camera filming it.
-- A composite's scene may be an animated clip rather than a still picture, and
-  may answer the subject's own place across the frame.
+- A composite's scene may be an animated clip rather than a still picture, may
+  answer the subject's own place across the frame, and may carry a depth the
+  subject stands inside rather than always in front of.
 - A composite may state how far its scene is relit by the scene's own light,
   how far that scene reflects back onto the subject's edge, and how far it is
   drawn to the filming camera's softness and grain.

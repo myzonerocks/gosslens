@@ -102,8 +102,10 @@ its mask, `shine` mattes a highlight, `age` deepens what the skin already
 carries, and `youth` evens it further and lifts it, so ageing and rejuvenation
 are one control at either end.
 
-A `blend.pass` node's scene is `assets/<stem>.png`, or `assets/<stem>.gif` for
-a scene that moves: the clip plays on the lens clock at its own rate, so a
+A `blend.pass` node's scene may also ship `assets/<stem>-depth.png`, a
+greyscale depth where white is nearest; `stand_at` then says how deep into it
+the subject stands, and anything nearer draws over them. A node's scene is
+`assets/<stem>.png`, or `assets/<stem>.gif` for a scene that moves: the clip plays on the lens clock at its own rate, so a
 replaced background is a place rather than a photograph of one.
 
 A `blend.pass` node may carry `blend` with a `min_confidence`: how much of the

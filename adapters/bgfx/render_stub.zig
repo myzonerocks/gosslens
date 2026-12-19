@@ -384,20 +384,26 @@ pub const Renderer = struct {
         _ = lut_texture;
     }
 
-    pub fn submitBlendPass(r: *Renderer, view_id: u16, input_texture: TextureHandle, background_texture: TextureHandle, mask_texture: TextureHandle, strand_texture: ?TextureHandle, ground: bool, strength: f32, camera: [3]f32, cast: [4]f32, relight: [4]f32, look: [3]f32, reflect: f32) void {
-        _ = camera;
-        _ = cast;
-        _ = relight;
-        _ = reflect;
-        _ = look;
+    pub const BlendScene = struct {
+        background: TextureHandle,
+        depth: ?TextureHandle = null,
+        strands: ?TextureHandle = null,
+        ground: bool = false,
+        strength: f32 = 1,
+        camera: [3]f32 = .{ 1, 0, 0 },
+        cast: [4]f32 = .{ 0, 1, 6, 0.45 },
+        relight: [4]f32 = .{ 0, 0, 0, 0 },
+        look: [3]f32 = .{ 0, 0, 0 },
+        reflect: f32 = 0,
+        stand_at: f32 = 1,
+    };
+
+    pub fn submitBlendPass(r: *Renderer, view_id: u16, input_texture: TextureHandle, mask_texture: TextureHandle, scene: BlendScene) void {
         _ = r;
         _ = view_id;
         _ = input_texture;
-        _ = background_texture;
         _ = mask_texture;
-        _ = strand_texture;
-        _ = ground;
-        _ = strength;
+        _ = scene;
     }
 
     pub fn submitJoinPass(r: *Renderer, view_id: u16, from_texture: TextureHandle, to_texture: TextureHandle, recipe: [4]f32, flash_color: [3]f32, from_rect: [4]f32, to_rect: [4]f32, grade: [4]f32) void {

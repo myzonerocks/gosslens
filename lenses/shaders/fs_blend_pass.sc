@@ -6,6 +6,7 @@ SAMPLER2D(s_texColor, 0);
 SAMPLER2D(s_texBackground, 1);
 SAMPLER2D(s_texMask, 2);
 SAMPLER2D(s_texStrands, 3);
+SAMPLER2D(s_texSceneDepth, 4);
 
 uniform vec4 u_blendParams;
 // How the scene is placed by the camera filming it: .x zooms it by the focal
@@ -25,6 +26,9 @@ uniform vec4 u_blendRelight;
 uniform vec4 u_blendLook;
 // How far the scene behind the subject is thrown back onto them, in .x.
 uniform vec4 u_blendReflect;
+// Where the subject stands in the scene's own depth, in .x, with .y set when
+// the scene shipped a depth at all. Scene nearer than that draws over them.
+uniform vec4 u_blendDepth;
 
 // The mask's red channel is the subject's confidence, and at a soft edge the
 // camera pixel already mixes in whatever was behind it, so the subject's own
@@ -134,6 +138,13 @@ void main()
 		}
 	}
 	vec3 under = background.rgb * (1.0 - grounded * u_blendGround.w);
-	vec3 blended = mix(under, subject, mask);
+	float shown = mask;
+	if (u_blendDepth.y > 0.5) {
+		// The scene has its own depth, so what stands nearer than the subject
+		// covers them: a person walks behind the table rather than through it.
+		float scene_depth = texture2D(s_texSceneDepth, scene_at).r;
+		shown = mask * (1.0 - smoothstep(u_blendDepth.x - 0.03, u_blendDepth.x + 0.03, scene_depth));
+	}
+	vec3 blended = mix(under, subject, shown);
 	gl_FragColor = vec4(blended, frame.a);
 }

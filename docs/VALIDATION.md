@@ -463,6 +463,16 @@ once broad with the same torso, and measures how wide the garment drew. A
 garment that does not widen with the shoulders fails, because it is riding one
 uniform scale rather than following the body.
 
+## A subject standing inside the scene, not in front of it
+
+A composited person always drawn over the whole backdrop can only ever stand
+in front of it. A scene can ship its own depth, and the composite says how
+deep into it the subject stands; whatever is nearer draws over them.
+
+The suite composites a bright figure into a dark scene whose right half is
+nearer than the figure stands. The figure draws clear on the left and is
+covered on the right.
+
 ## A scene that answers the person in it
 
 A background that holds perfectly still while somebody walks across it reads

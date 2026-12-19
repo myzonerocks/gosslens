@@ -2421,6 +2421,11 @@ pub const Session = struct {
     blend_reflect: graph.NodeMap(f32) = .empty,
     /// How far each composite's scene slides against the subject's own move.
     blend_parallax: graph.NodeMap(f32) = .empty,
+    /// Where the subject stands in each scene's own depth, and the depth
+    /// picture the scene shipped for anything to stand in front of them.
+    blend_stand_at: graph.NodeMap(f32) = .empty,
+    blend_depth_textures: graph.NodeMap(render.TextureHandle) = .empty,
+    blend_depth_loaders: graph.NodeMap(*asset.ImageLoader) = .empty,
     matte_confidence: f32 = 1.0,
     /// occluder.pass nodes' revealed mask channel by graph index (head by
     /// default, else another landmark or class channel).
@@ -5929,7 +5934,18 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                         r.submitShaderPass(view_id, r.passthroughProgram(), input_texture, r.default_mask_texture);
                     }
                 } else {
-                    r.submitBlendPass(view_id, input_texture, background_texture, mask_texture, strand_texture, true, 1.0, sceneCameraPlacement(s, entry.graph_index, width), s.blend_shadow.get(entry.graph_index) orelse .{ 0, 1, 6, 0.45 }, sceneRelight(s, entry.graph_index), sceneLook(s, entry.graph_index), sceneReflect(s, entry.graph_index));
+                    r.submitBlendPass(view_id, input_texture, mask_texture, .{
+                        .background = background_texture,
+                        .depth = s.blend_depth_textures.get(entry.graph_index),
+                        .strands = strand_texture,
+                        .ground = true,
+                        .camera = sceneCameraPlacement(s, entry.graph_index, width),
+                        .cast = s.blend_shadow.get(entry.graph_index) orelse .{ 0, 1, 6, 0.45 },
+                        .relight = sceneRelight(s, entry.graph_index),
+                        .look = sceneLook(s, entry.graph_index),
+                        .reflect = sceneReflect(s, entry.graph_index),
+                        .stand_at = s.blend_stand_at.get(entry.graph_index) orelse 1,
+                    });
                 }
                 if (output) |target| {
                     input_texture = target.texture;
@@ -6063,7 +6079,7 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                             next_view_id += 1;
                             if (output) |target| render.Renderer.setViewTarget(blend_view, target, rect_w, rect_h) else render.Renderer.setViewTarget(blend_view, null, output_width, output_height);
                             const mask_tex = s.segmentation_texture orelse r.default_mask_texture;
-                            r.submitBlendPass(blend_view, input_texture, scene_target.texture, mask_tex, null, false, 1.0, .{ 1, 0, 0 }, .{ 0, 1, 6, 0.45 }, .{ 0, 0, 0, 0 }, .{ 0, 0, 0 }, 0);
+                            r.submitBlendPass(blend_view, input_texture, mask_tex, .{ .background = scene_target.texture });
                         },
                     }
                 } else if (mesh_draw) {
@@ -6308,9 +6324,9 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                                 if (lens.paramValue(pname)) |v| strength = std.math.clamp(v, 0, 1);
                             }
                         }
-                        r.submitBlendPass(view_id, sprite_texture, input_texture, mask_texture, null, false, strength, .{ 1, 0, 0 }, .{ 0, 1, 6, 0.45 }, .{ 0, 0, 0, 0 }, .{ 0, 0, 0 }, 0);
+                        r.submitBlendPass(view_id, sprite_texture, mask_texture, .{ .background = input_texture, .strength = strength });
                     } else {
-                        r.submitBlendPass(view_id, input_texture, sprite_texture, mask_texture, null, false, 1.0, .{ 1, 0, 0 }, .{ 0, 1, 6, 0.45 }, .{ 0, 0, 0, 0 }, .{ 0, 0, 0 }, 0);
+                        r.submitBlendPass(view_id, input_texture, mask_texture, .{ .background = sprite_texture });
                     }
                     if (output) |target| {
                         input_texture = target.texture;
@@ -7288,6 +7304,9 @@ pub fn destroySession(session: *Session) void {
     session.blend_look.deinit(session.engine.gpa);
     session.blend_reflect.deinit(session.engine.gpa);
     session.blend_parallax.deinit(session.engine.gpa);
+    session.blend_stand_at.deinit(session.engine.gpa);
+    session.blend_depth_textures.deinit(session.engine.gpa);
+    session.blend_depth_loaders.deinit(session.engine.gpa);
     session.occluder_masks.deinit(session.engine.gpa);
     session.cutout_params.deinit(session.engine.gpa);
     session.cutout_masks.deinit(session.engine.gpa);
@@ -16849,6 +16868,15 @@ fn destroyBlendState(session: *Session) void {
     }
     session.blend_scenes.clearRetainingCapacity();
 
+    var depth_loader_it = session.blend_depth_loaders.valueIterator();
+    while (depth_loader_it.next()) |loader| loader.*.deinit();
+    session.blend_depth_loaders.clearRetainingCapacity();
+    if (session.engine.renderer) |*r| {
+        var depth_texture_it = session.blend_depth_textures.valueIterator();
+        while (depth_texture_it.next()) |handle| r.destroyTexture(handle.*);
+    }
+    session.blend_depth_textures.clearRetainingCapacity();
+
     var env_loader_it = session.env_loaders.valueIterator();
     while (env_loader_it.next()) |loader| loader.*.deinit();
     session.env_loaders.clearRetainingCapacity();
@@ -16922,6 +16950,7 @@ fn destroyBlendState(session: *Session) void {
     session.blend_look.clearRetainingCapacity();
     session.blend_reflect.clearRetainingCapacity();
     session.blend_parallax.clearRetainingCapacity();
+    session.blend_stand_at.clearRetainingCapacity();
     session.occluder_masks.clearRetainingCapacity();
     session.cutout_params.clearRetainingCapacity();
     session.cutout_masks.clearRetainingCapacity();
@@ -21551,6 +21580,7 @@ fn createBlendConfidence(session: *Session, gpa: std.mem.Allocator) !void {
         if (b.look > 0) session.blend_look.put(gpa, b.graph_index, b.look) catch noteOom(session, b.graph_index);
         if (b.reflect > 0) session.blend_reflect.put(gpa, b.graph_index, b.reflect) catch noteOom(session, b.graph_index);
         if (b.parallax > 0) session.blend_parallax.put(gpa, b.graph_index, b.parallax) catch noteOom(session, b.graph_index);
+        if (b.stand_at < 1) session.blend_stand_at.put(gpa, b.graph_index, b.stand_at) catch noteOom(session, b.graph_index);
     }
 }
 
@@ -21859,6 +21889,9 @@ fn createBlendLoaders(session: *Session, gpa: std.mem.Allocator, bundle_path: []
     const blends = try lens.blendPassNodes(gpa, &session.lens_graph);
     defer gpa.free(blends);
     for (blends) |blend| {
+        if (startBundleAsset(asset.ImageLoader, session, gpa, bundle_path, "{s}-depth.png", .{blend.background_stem})) |depth| {
+            session.blend_depth_loaders.put(gpa, blend.graph_index, depth) catch depth.deinit();
+        }
         if (tryStartGifScene(session, gpa, bundle_path, blend)) continue;
         const loader = startBundleAsset(asset.ImageLoader, session, gpa, bundle_path, "{s}.png", .{blend.background_stem}) orelse continue;
         session.blend_loaders.put(gpa, blend.graph_index, loader) catch {
@@ -21893,6 +21926,25 @@ fn pollBlendLoaders(session: *Session, r: *render.Renderer, gpa: std.mem.Allocat
     }
     for (finished.items) |graph_index| {
         if (session.blend_loaders.fetchRemove(graph_index)) |kv| kv.value.deinit();
+    }
+
+    finished.clearRetainingCapacity();
+    var depth_it = session.blend_depth_loaders.iterator();
+    while (depth_it.next()) |entry| {
+        const loader = entry.value_ptr.*;
+        if (loader.take()) |decoded| {
+            const texture = render.Renderer.createStaticTexture(@intCast(decoded.width), @intCast(decoded.height), decoded.rgba);
+            gpa.free(decoded.rgba);
+            session.blend_depth_textures.put(gpa, entry.key_ptr.*, texture) catch {
+                r.destroyTexture(texture);
+            };
+            finished.append(gpa, entry.key_ptr.*) catch {}; // failure ignored: the next poll collects this key again
+        } else if (loader.hasFailed()) {
+            finished.append(gpa, entry.key_ptr.*) catch {}; // failure ignored: the next poll collects this key again
+        }
+    }
+    for (finished.items) |graph_index| {
+        if (session.blend_depth_loaders.fetchRemove(graph_index)) |kv| kv.value.deinit();
     }
 }
 
@@ -25329,7 +25381,9 @@ fn readBundleFile(s: *Session, gpa: std.mem.Allocator, bundle_path: []const u8, 
     const path = std.fmt.allocPrint(gpa, "{s}/{s}/{s}", .{ bundle_path, subdir, name }) catch return null;
     defer gpa.free(path);
     return std.Io.Dir.cwd().readFileAlloc(defaultIo(), path, gpa, .limited(limit)) catch |err| {
-        std.log.info("gosslens: bundle asset {s} unreadable ({t})", .{ name, err });
+        // A bundle that simply ships no optional asset is not a problem worth
+        // a line; anything else about the read is.
+        if (err != error.FileNotFound) std.log.info("gosslens: bundle asset {s} unreadable ({t})", .{ name, err });
         return null;
     };
 }

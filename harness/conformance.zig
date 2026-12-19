@@ -2322,6 +2322,127 @@ fn proveCompositeHoldsThroughMotion(gpa: std.mem.Allocator, engine: *abi.Engine)
 /// A scene is drawn to the camera's own look: softened by the footage's
 /// softness and carrying its grain, so a crisp backdrop does not sit inside
 /// soft footage out-resolving the camera it stands in.
+fn proveSubjectStandsBehindTheScene(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const side: u32 = 256;
+    const frame = try gpa.alloc(u8, @as(usize, side) * side * 4);
+    defer gpa.free(frame);
+    for (0..@as(usize, side) * side) |pixel| @memcpy(frame[pixel * 4 ..][0..4], &[_]u8{ 240, 240, 240, 255 });
+    const built: sampler.Frame = .{ .pixels = .{ .rgba8 = frame }, .width = side, .height = side };
+    const planes = try rgbaToNv12(gpa, built);
+    defer planes.deinit(gpa);
+    const half_w = (planes.width + 1) / 2;
+    const shot_bytes = @as(usize, width) * height * 4;
+    const into = try gpa.alloc(u8, shot_bytes);
+    defer gpa.free(into);
+
+    var subject: [256 * 256]f32 = undefined;
+    for (0..256) |row| {
+        for (0..256) |column| {
+            const inside = row >= 60 and row < 200 and column >= 40 and column < 216;
+            subject[row * 256 + column] = if (inside) 1 else 0;
+        }
+    }
+
+    // A dark scene with its own depth: the right half is a near pillar, the
+    // left half is the far wall, so the same figure is covered on one side.
+    const scene_side: u32 = 128;
+    const scene = try gpa.alloc(u8, @as(usize, scene_side) * scene_side * 4);
+    defer gpa.free(scene);
+    const depth = try gpa.alloc(u8, @as(usize, scene_side) * scene_side * 4);
+    defer gpa.free(depth);
+    for (0..scene_side) |row| {
+        for (0..scene_side) |column| {
+            const at = (row * scene_side + column) * 4;
+            const near = column * 2 >= scene_side;
+            @memcpy(scene[at..][0..4], &[_]u8{ 20, 20, 20, 255 });
+            const value: u8 = if (near) 255 else 0;
+            @memcpy(depth[at..][0..4], &[_]u8{ value, value, value, 255 });
+        }
+    }
+    const dir = "zig-out/conformance-scene-depth";
+    try std.Io.Dir.cwd().createDirPath(harness_io, dir ++ "/assets");
+    {
+        var png_bytes: std.ArrayList(u8) = .empty;
+        defer png_bytes.deinit(gpa);
+        try png.encodeRgba(gpa, &png_bytes, scene, scene_side, scene_side);
+        try std.Io.Dir.cwd().writeFile(harness_io, .{ .sub_path = dir ++ "/assets/scene.png", .data = png_bytes.items });
+    }
+    {
+        var png_bytes: std.ArrayList(u8) = .empty;
+        defer png_bytes.deinit(gpa);
+        try png.encodeRgba(gpa, &png_bytes, depth, scene_side, scene_side);
+        try std.Io.Dir.cwd().writeFile(harness_io, .{ .sub_path = dir ++ "/assets/scene-depth.png", .data = png_bytes.items });
+    }
+    const document =
+        \\{"glf":"1.0","id":"goss.proof.standat","version":"1.0.0","display_name":"Stand at","engine_compat":">=0.5","capabilities":["segmentation"],"parameters":[],
+        \\ "nodes":[{"id":"scene","type":"blend.pass","inputs":{"frame":"camera"},"params":{},"blend":{"stand_at":0.5}}],
+        \\ "triggers":[]}
+    ;
+    try std.Io.Dir.cwd().writeFile(harness_io, .{ .sub_path = dir ++ "/manifest.json", .data = document });
+
+    const session = try abi.createSession(engine, .{ .frame_budget_us = 1_000_000, .reserved = 0 });
+    defer abi.destroySession(session);
+    defer settle(engine);
+    if (abi.goss_session_activate_lens_from_directory(session, dir.ptr, dir.len) != .ok) {
+        std.debug.print("conformance: FAIL the standing-depth bundle would not activate\n", .{});
+        return false;
+    }
+    var waited: usize = 0;
+    var out_w: u32 = 0;
+    var out_h: u32 = 0;
+    while (waited < 90) : (waited += 1) {
+        abi.injectMaskChannel(session, 0, &subject);
+        const desc: abi.FrameDesc = .{
+            .width = planes.width,
+            .height = planes.height,
+            .pixel_format = 0,
+            .color_standard = 0,
+            .color_range = 1,
+            .flags = 0,
+            .timestamp_us = @intCast(1000 + waited * 33_000),
+        };
+        if (abi.goss_session_submit_frame_copy(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.SubmitFailed;
+        _ = abi.goss_engine_render_frame(engine, session);
+        c.glfwPollEvents();
+        if (waited < 16) continue;
+        if (abi.goss_engine_capture_frame(engine, session, into.ptr, shot_bytes, &out_w, &out_h) != .ok) return error.CaptureFailed;
+        break;
+    }
+
+    // How much of the figure shows on each side: the subject is bright, the
+    // scene is dark, so brightness is how much of them is left.
+    const showing = struct {
+        fn of(pixels: []const u8, left_half: bool) f64 {
+            var sum: f64 = 0;
+            var counted: f64 = 0;
+            const from = if (left_half) width / 4 else width / 2;
+            const to = if (left_half) width / 2 else width * 3 / 4;
+            for (height / 3..height * 2 / 3) |row| {
+                for (from..to) |column| {
+                    const at = (row * width + column) * 4;
+                    sum += @floatFromInt(@as(u32, pixels[at]) + pixels[at + 1] + pixels[at + 2]);
+                    counted += 1;
+                }
+            }
+            return sum / @max(counted, 1);
+        }
+    }.of;
+
+    const in_front = showing(into, true);
+    const behind = showing(into, false);
+    if (in_front <= 400) {
+        std.debug.print("conformance: FAIL the figure never drew where nothing stood in front of them: {d:.1}\n", .{in_front});
+        return false;
+    }
+    if (behind >= in_front * 0.5) {
+        std.debug.print("conformance: FAIL what stands nearer than the subject did not cover them: {d:.1} behind it, {d:.1} clear of it\n", .{ behind, in_front });
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF a subject stands behind what the scene puts in front of them: {d:.1} of the figure clear of it, {d:.1} behind it\n", .{ in_front, behind });
+    return true;
+}
+
 fn proveSceneAnswersTheSubject(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     const side: u32 = 256;
     const frame = try gpa.alloc(u8, @as(usize, side) * side * 4);
@@ -34351,11 +34472,13 @@ pub fn main(init_args: std.process.Init) !u8 {
     if (!try proveSceneReflectsOnTheSubject(gpa, engine)) conformance_failures += 1;
     if (!try proveSceneMoves(gpa, engine)) conformance_failures += 1;
     if (!try proveSceneAnswersTheSubject(gpa, engine)) conformance_failures += 1;
+    if (!try proveSubjectStandsBehindTheScene(gpa, engine)) conformance_failures += 1;
             if (!try proveSubjectLitByTheScene(gpa, engine)) conformance_failures += 1;
             if (!try proveSceneMatchesTheLook(gpa, engine)) conformance_failures += 1;
             if (!try proveSceneReflectsOnTheSubject(gpa, engine)) conformance_failures += 1;
             if (!try proveSceneMoves(gpa, engine)) conformance_failures += 1;
             if (!try proveSceneAnswersTheSubject(gpa, engine)) conformance_failures += 1;
+            if (!try proveSubjectStandsBehindTheScene(gpa, engine)) conformance_failures += 1;
             if (!try proveCompositeHoldsThroughMotion(gpa, engine)) conformance_failures += 1;
         }
         if (namesGroup(only, "creative-engine")) {
