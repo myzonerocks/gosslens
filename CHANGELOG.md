@@ -5,6 +5,10 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- A cloth garment can be worn: a body-anchored sheet hangs on the tracked figure, draped by the
+  simulation and ordered against the figure's own limbs, with capes, shawls, skirts, scarves and
+  veils in the wardrobe.
+
 - A retouch can age or rejuvenate skin, and the wardrobe carries an age series from child to elder
   that moves the sculpt, the skin and the hair's grey together.
 

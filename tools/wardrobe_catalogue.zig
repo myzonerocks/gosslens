@@ -423,6 +423,22 @@ const ages = [_]AgeLook{
     .{ .id = "age-elder", .name = "Elder", .younger = false, .sculpt = "\"cheek_slim_l\": 0.2, \"cheek_slim_r\": 0.2, \"eye_lower\": 0.14, \"lip_size\": -0.12, \"brow_height_l\": -0.14, \"brow_height_r\": -0.14", .amount = 0.90, .grey = 0.85 },
 };
 
+/// A garment that hangs rather than rides: a simulated sheet pinned on the
+/// tracked figure, so it drapes and settles instead of holding one shape.
+const Drape = struct {
+    id: []const u8,
+    name: []const u8,
+    cloth: []const u8,
+};
+
+const drapes = [_]Drape{
+    .{ .id = "drape-cape", .name = "Cape", .cloth = "\"cols\": 14, \"rows\": 10, \"width\": 1.6, \"height\": 1.3" },
+    .{ .id = "drape-shawl", .name = "Shawl", .cloth = "\"cols\": 12, \"rows\": 8, \"width\": 1.3, \"height\": 0.8" },
+    .{ .id = "drape-skirt", .name = "Skirt", .cloth = "\"cols\": 16, \"rows\": 8, \"width\": 1.2, \"height\": 0.9" },
+    .{ .id = "drape-scarf", .name = "Scarf", .cloth = "\"cols\": 8, \"rows\": 16, \"width\": 0.4, \"height\": 1.6" },
+    .{ .id = "drape-veil", .name = "Veil", .cloth = "\"cols\": 12, \"rows\": 12, \"width\": 1.0, \"height\": 1.2" },
+};
+
 const recolours = [_]Recolour{
     .{ .id = "garment-indigo", .name = "Indigo Garment", .colour = .{ 0.18, 0.24, 0.52 }, .channel = "clothes" },
     .{ .id = "garment-crimson", .name = "Crimson Garment", .colour = .{ 0.62, 0.14, 0.2 }, .channel = "clothes" },
@@ -675,6 +691,31 @@ pub fn main(init: std.process.Init) !u8 {
         try catalogue.writer.print("| `{s}` | the tracked face | age |\n", .{look.id});
     }
 
+    for (drapes) |drape| {
+        const directory = try std.fmt.allocPrint(gpa, "{s}/{s}", .{ root, drape.id });
+        if (!checking) try std.Io.Dir.cwd().createDirPath(init.io, directory);
+        var document: std.Io.Writer.Allocating = .init(gpa);
+        try document.writer.print(
+            \\{{
+            \\  "glf": "1.0",
+            \\  "id": "goss.wardrobe.{s}",
+            \\  "version": "1.0.0",
+            \\  "display_name": "{s}",
+            \\  "engine_compat": ">=0.5",
+            \\  "capabilities": [],
+            \\  "parameters": [],
+            \\  "nodes": [
+            \\    {{"id": "sheet", "type": "model.gltf", "inputs": {{"frame": "camera"}}, "params": {{}}, "anchor": "body", "cloth": {{{s}}}}}
+            \\  ],
+            \\  "triggers": []
+            \\}}
+            \\
+        , .{ drape.id, drape.name, drape.cloth });
+        const manifest_path = try std.fmt.allocPrint(gpa, "{s}/manifest.json", .{directory});
+        if (!try settle(init.io, gpa, manifest_path, document.writer.buffered(), checking)) drifted += 1;
+        try catalogue.writer.print("| `{s}` | the tracked figure | drape |\n", .{drape.id});
+    }
+
     const catalogue_path = try std.fmt.allocPrint(gpa, "{s}/CATALOGUE.md", .{root});
     if (!try settle(init.io, gpa, catalogue_path, catalogue.writer.buffered(), checking)) drifted += 1;
 
@@ -686,7 +727,7 @@ pub fn main(init: std.process.Init) !u8 {
         if (checking) "checked" else "wrote",
         pieces.len,
         recolours.len,
-        builds.len + avatars.len + ages.len,
+        builds.len + avatars.len + ages.len + drapes.len,
     });
     return 0;
 }

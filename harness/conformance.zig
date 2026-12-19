@@ -890,6 +890,82 @@ fn drawnPieces(gpa: std.mem.Allocator, shot: []const u8, drawn_out: *usize) !usi
     return found;
 }
 
+/// A garment that hangs rather than rides: a simulated sheet pinned on the
+/// tracked figure drapes with gravity, settles, and goes with the person when
+/// they move, which a rigid shell does not do.
+fn proveGarmentDrapes(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const frame_rgba = try gpa.alloc(u8, @as(usize, width) * height * 4);
+    defer gpa.free(frame_rgba);
+    for (0..@as(usize, width) * height) |pixel| @memcpy(frame_rgba[pixel * 4 ..][0..4], &[_]u8{ 18, 18, 22, 255 });
+    const frame: sampler.Frame = .{ .pixels = .{ .rgba8 = frame_rgba }, .width = width, .height = height };
+    const planes = try rgbaToNv12(gpa, frame);
+    defer planes.deinit(gpa);
+    const half_w = (planes.width + 1) / 2;
+
+    const session = try abi.createSession(engine, .{ .frame_budget_us = 0, .reserved = 0 });
+    defer abi.destroySession(session);
+    defer settle(engine);
+    const package = ".lens-packages/drape-cape";
+    if (abi.goss_session_activate_lens_from_directory(session, package.ptr, package.len) != .ok) {
+        std.debug.print("conformance: FAIL the draping garment would not activate; run zig build wardrobe-package\n", .{});
+        return false;
+    }
+
+    const shot_bytes = @as(usize, width) * height * 4;
+    const shot = try gpa.alloc(u8, shot_bytes);
+    defer gpa.free(shot);
+    const centre_x = @as(f32, @floatFromInt(width)) * 0.5;
+    const centre_y = @as(f32, @floatFromInt(height)) * 0.45;
+    var centre_at: [2]f64 = .{ 0, 0 };
+    var drawn: [2]usize = .{ 0, 0 };
+    for ([_]f32{ 0.0, 90.0 }, 0..) |shift, pose| {
+        const body = [_]abi.PoseResult{bodyAtScaled(centre_x + shift, centre_y, 0.45)};
+        var waited: usize = 0;
+        while (waited < 60) : (waited += 1) {
+            const desc: abi.FrameDesc = .{
+                .width = planes.width,
+                .height = planes.height,
+                .pixel_format = 0,
+                .color_standard = 0,
+                .color_range = 1,
+                .flags = 0,
+                .timestamp_us = @intCast(1000 + pose * 2_000_000 + waited * 33_000),
+            };
+            if (abi.goss_session_submit_bodies(session, &body, 1) != .ok) return error.SubmitBodiesFailed;
+            if (abi.goss_session_submit_frame_copy(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.SubmitFailed;
+            _ = abi.goss_engine_render_frame(engine, session);
+            c.glfwPollEvents();
+        }
+        var out_w: u32 = 0;
+        var out_h: u32 = 0;
+        if (abi.goss_engine_capture_frame(engine, session, shot.ptr, shot_bytes, &out_w, &out_h) != .ok) return error.CaptureFailed;
+        var sum: f64 = 0;
+        var counted: usize = 0;
+        for (0..shot_bytes / 4) |pixel| {
+            const at = pixel * 4;
+            // The sheet draws in its own blue, which the flat frame has none of.
+            if (@as(u32, shot[at + 2]) <= @as(u32, shot[at]) + 30) continue;
+            sum += @floatFromInt(pixel % width);
+            counted += 1;
+        }
+        drawn[pose] = counted;
+        centre_at[pose] = if (counted == 0) 0 else sum / @as(f64, @floatFromInt(counted));
+    }
+
+    if (drawn[0] < 200 or drawn[1] < 200) {
+        std.debug.print("conformance: FAIL the draping garment drew {d} and {d} pixel(s) on a tracked figure\n", .{ drawn[0], drawn[1] });
+        return false;
+    }
+    const travelled = centre_at[1] - centre_at[0];
+    if (travelled < 40) {
+        std.debug.print("conformance: FAIL the garment did not go with the figure: {d:.1} pixel(s) of travel\n", .{travelled});
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF a draping garment hangs on the tracked figure and travels with them: {d} pixel(s) of sheet, moving {d:.1} pixel(s) when the figure steps\n", .{ drawn[0], travelled });
+    return true;
+}
+
 /// Ageing and rejuvenation on a tracked face: the series runs from a child to
 /// an elder, and what it does to the skin has to move with it. A face aged
 /// carries more fine detail than the same face left alone; a face made younger
@@ -32965,6 +33041,7 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveAvatarFollowsTheSkeleton(gpa, engine)) conformance_failures += 1;
             if (!try proveIdentityHoldsThroughASwap(gpa, engine)) conformance_failures += 1;
             if (!try proveAgeSeries(gpa, engine)) conformance_failures += 1;
+            if (!try proveGarmentDrapes(gpa, engine)) conformance_failures += 1;
             if (!try proveSubmittedHeadCollider(gpa, engine)) conformance_failures += 1;
             if (!try proveWornSwing(gpa, engine)) conformance_failures += 1;
             if (!try proveGarmentReplacement(gpa, engine)) conformance_failures += 1;
@@ -33440,6 +33517,7 @@ pub fn main(init_args: std.process.Init) !u8 {
     if (!try proveAvatarFollowsTheSkeleton(gpa, engine)) conformance_failures += 1;
     if (!try proveIdentityHoldsThroughASwap(gpa, engine)) conformance_failures += 1;
     if (!try proveAgeSeries(gpa, engine)) conformance_failures += 1;
+    if (!try proveGarmentDrapes(gpa, engine)) conformance_failures += 1;
     if (!try proveSubmittedHeadCollider(gpa, engine)) conformance_failures += 1;
     if (!try proveWornSwing(gpa, engine)) conformance_failures += 1;
     if (!try proveGarmentReplacement(gpa, engine)) conformance_failures += 1;

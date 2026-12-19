@@ -6693,7 +6693,24 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                     }
                     const aspect_ratio: f32 = tiledAspect(s, rect_w, rect_h);
                     r.tile = if (is_final) s.capture_tile else null;
-                    r.submitCloth(blit_view, mesh_view, input_texture, cloth_mesh, .{ 0.4, 0.55, 0.85, 1.0 }, aspect_ratio);
+                    // A garment is worn: a body-anchored sheet hangs on the
+                    // tracked figure, and the figure's own limbs go into the
+                    // depth so the cloth is in front of or behind them.
+                    var worn_on: ?math.Mat4 = null;
+                    if (s.model_body_anchors.contains(entry.graph_index)) {
+                        const pixel_to_world = pixelToWorld(aspect_ratio, width, height);
+                        const landmarks: ?*const [pose.landmark_count * 3]f32 = if (s.body_count > 0) &s.body_results[0].landmarks else null;
+                        if (landmarks) |lm| {
+                            if (bodyFitPose(lm)) |fit| {
+                                worn_on = pixel_to_world.mul(fit);
+                                var bones: [render.Renderer.body_occluder_bound]math.Mat4 = undefined;
+                                const bone_count = bodyOccluderBones(lm, pixel_to_world, &bones);
+                                r.setBodyOccluder(bones[0..bone_count]);
+                            }
+                        }
+                    }
+                    defer r.clearBodyOccluder();
+                    r.submitCloth(blit_view, mesh_view, input_texture, cloth_mesh, .{ 0.4, 0.55, 0.85, 1.0 }, aspect_ratio, worn_on);
                     if (output) |target| {
                         input_texture = target.texture;
                         if (!is_final) next_slot += 1;

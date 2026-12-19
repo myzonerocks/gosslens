@@ -3905,14 +3905,17 @@ fn glesNamed() bool {
     /// Draws a cloth mesh through the model program and camera - the
     /// dynamic-buffer sibling of submitModel; vertices are already in
     /// world space so the model matrix is identity.
-    pub fn submitCloth(r: *Renderer, blit_view: c.bgfx_view_id_t, mesh_view: c.bgfx_view_id_t, input_texture: c.bgfx_texture_handle_t, mesh: ClothMesh, base_color: [4]f32, aspect_ratio: f32) void {
+    pub fn submitCloth(r: *Renderer, blit_view: c.bgfx_view_id_t, mesh_view: c.bgfx_view_id_t, input_texture: c.bgfx_texture_handle_t, mesh: ClothMesh, base_color: [4]f32, aspect_ratio: f32, worn_on: ?math.Mat4) void {
         r.submitShaderPass(blit_view, r.passthroughProgram(), input_texture, r.default_mask_texture);
 
         const eye: math.Vec3 = .{ 0.0, 0.0, 2.0 };
         const view = math.Mat4.lookAt(eye, .{ 0.0, 0.0, 0.0 }, .{ 0.0, 1.0, 0.0 });
         const proj = r.tiledProjection(math.Mat4.perspective(math.scalar.radians(45.0), aspect_ratio, 0.1, 10.0, .zero_to_one));
         c.bgfx_set_view_transform(mesh_view, &view.cols, &proj.cols);
-        const model = math.Mat4.identity;
+        r.clearMeshDepth(mesh_view);
+        // A sheet worn on a figure is placed by that figure; a sheet with
+        // nobody to hang on keeps its own world place.
+        var model = worn_on orelse math.Mat4.identity;
         _ = c.bgfx_set_transform(&model.cols, 1);
         c.bgfx_set_dynamic_vertex_buffer(0, mesh.position_buffer, 0, mesh.vertex_count);
         c.bgfx_set_index_buffer(mesh.index_buffer, 0, mesh.index_count);

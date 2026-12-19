@@ -1366,7 +1366,8 @@ pub const Renderer = struct {
         _ = aspect_ratio;
     }
 
-    pub fn submitCloth(r: *Renderer, blit_view: u8, mesh_view: u8, input_texture: TextureHandle, mesh: ClothMesh, base_color: [4]f32, aspect_ratio: f32) void {
+    pub fn submitCloth(r: *Renderer, blit_view: u8, mesh_view: u8, input_texture: TextureHandle, mesh: ClothMesh, base_color: [4]f32, aspect_ratio: f32, worn_on: ?math.Mat4) void {
+        _ = worn_on;
         _ = r;
         _ = blit_view;
         _ = mesh_view;

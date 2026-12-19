@@ -560,6 +560,17 @@ measures each control changing its own region, and reads a patch of cheek
 across all ten tones to check the scale really darkens step by step rather
 than offering one tone under ten names.
 
+## A garment that drapes
+
+An overlay garment holds its shape; a draping one does not. A cloth node with
+a body anchor is pinned on the tracked figure, simulated with gravity, and
+drawn against the figure's own limbs in depth, so a cape or a skirt settles
+and swings rather than riding rigidly.
+
+The suite hangs a cape on a tracked figure, lets it settle, steps the figure
+sideways and reads where the sheet is. A sheet that draws nothing is not
+hanging, and one that stays put when the figure moves is not worn.
+
 ## Ageing and rejuvenation
 
 An age is a look a host dials on whoever is in frame: the sculpt that moves

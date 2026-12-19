@@ -142,3 +142,8 @@ single camera is not a size.
 | `age-mature` | the tracked face | age |
 | `age-senior` | the tracked face | age |
 | `age-elder` | the tracked face | age |
+| `drape-cape` | the tracked figure | drape |
+| `drape-shawl` | the tracked figure | drape |
+| `drape-skirt` | the tracked figure | drape |
+| `drape-scarf` | the tracked figure | drape |
+| `drape-veil` | the tracked figure | drape |

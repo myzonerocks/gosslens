@@ -1,0 +1,13 @@
+{
+  "glf": "1.0",
+  "id": "goss.wardrobe.drape-veil",
+  "version": "1.0.0",
+  "display_name": "Veil",
+  "engine_compat": ">=0.5",
+  "capabilities": [],
+  "parameters": [],
+  "nodes": [
+    {"id": "sheet", "type": "model.gltf", "inputs": {"frame": "camera"}, "params": {}, "anchor": "body", "cloth": {"cols": 12, "rows": 12, "width": 1.0, "height": 1.2}}
+  ],
+  "triggers": []
+}
