@@ -2610,6 +2610,118 @@ fn proveSkinToneCoverage(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     return true;
 }
 
+/// Where a transformed region meets the frame it sits in there must be no
+/// seam: a sculpt that stops abruptly draws a line across a face. The measure
+/// is the frame's own relief at the boundary against its relief inside.
+fn proveTransformedRegionsBlendIn(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const corpus = try loadCorpusFrame(gpa, corpus_path);
+    defer corpus.deinit();
+    const planes = try rgbaToNv12(gpa, corpus.frame);
+    defer planes.deinit(gpa);
+    const half_w = (planes.width + 1) / 2;
+    const desc: abi.FrameDesc = .{
+        .width = planes.width,
+        .height = planes.height,
+        .pixel_format = 0,
+        .color_standard = 0,
+        .color_range = 1,
+        .flags = 0,
+        .timestamp_us = 1000,
+    };
+    const shot_bytes = @as(usize, width) * height * 4;
+    const plain = try gpa.alloc(u8, shot_bytes);
+    defer gpa.free(plain);
+    const sculpted = try gpa.alloc(u8, shot_bytes);
+    defer gpa.free(sculpted);
+
+    const session = try abi.createSession(engine, .{ .frame_budget_us = 0, .reserved = 0 });
+    defer abi.destroySession(session);
+    defer settle(engine);
+    const face_bytes = try std.Io.Dir.cwd().readFileAlloc(harness_io, face_bundle_path, gpa, .limited(16 << 20));
+    defer gpa.free(face_bytes);
+    if (abi.goss_session_enable_face_tracking(session, face_bytes.ptr, face_bytes.len, 2) != .ok) return error.EnableFaceTrackingFailed;
+    if (abi.goss_session_track_frame(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.TrackFrameFailed;
+    var found: abi.FaceResult = undefined;
+    while (abi.goss_session_face_result(session, &found) == .again) {
+        std.Thread.yield() catch {};
+        if (g_watch) c.glfwPollEvents();
+    }
+
+    const dir = "zig-out/conformance-seam";
+    try std.Io.Dir.cwd().createDirPath(harness_io, dir);
+    for (0..2) |pass| {
+        const document = if (pass == 0)
+            \\{"glf":"1.0","id":"goss.proof.seam","version":"1.0.0","display_name":"Seam","engine_compat":">=0.5","capabilities":["face"],"parameters":[],
+            \\ "nodes":[{"id":"sculpt","type":"reshape.bank","inputs":{"frame":"camera"},"params":{},"reshape":{}}],
+            \\ "triggers":[]}
+        else
+            \\{"glf":"1.0","id":"goss.proof.seam","version":"1.0.0","display_name":"Seam","engine_compat":">=0.5","capabilities":["face"],"parameters":[],
+            \\ "nodes":[{"id":"sculpt","type":"reshape.bank","inputs":{"frame":"camera"},"params":{},"reshape":{"jaw_width":0.9,"cheek_slim_l":0.9,"cheek_slim_r":0.9,"eye_size_l":0.8,"eye_size_r":0.8,"nose_width":0.8,"jaw_slack":0.6}}],
+            \\ "triggers":[]}
+        ;
+        try std.Io.Dir.cwd().writeFile(harness_io, .{ .sub_path = dir ++ "/manifest.json", .data = document });
+        if (abi.goss_session_activate_lens_from_directory(session, dir.ptr, dir.len) != .ok) {
+            std.debug.print("conformance: FAIL the seam bundle would not activate\n", .{});
+            return false;
+        }
+        var waited: usize = 0;
+        var out_w: u32 = 0;
+        var out_h: u32 = 0;
+        const into = if (pass == 0) plain else sculpted;
+        while (waited < 20) : (waited += 1) {
+            if (abi.goss_session_submit_frame_copy(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.SubmitFailed;
+            _ = abi.goss_engine_render_frame(engine, session);
+            c.glfwPollEvents();
+            if (waited < 12) continue;
+            if (abi.goss_engine_capture_frame(engine, session, into.ptr, shot_bytes, &out_w, &out_h) != .ok) return error.CaptureFailed;
+            break;
+        }
+    }
+
+    // Where the sculpt stops is where the two frames stop differing. A sculpt
+    // that blends in leaves that boundary as smooth as the frame already was;
+    // a seam is a step in the picture that was not there before.
+    var worst_step: f64 = 0;
+    var worst_plain: f64 = 0;
+    var boundary: usize = 0;
+    for (1..height - 1) |row| {
+        for (1..width - 1) |column| {
+            const at = (row * width + column) * 4;
+            const right = (row * width + column + 1) * 4;
+            var moved: f64 = 0;
+            var moved_right: f64 = 0;
+            for (0..3) |channel| {
+                moved += @abs(@as(f64, @floatFromInt(sculpted[at + channel])) - @as(f64, @floatFromInt(plain[at + channel])));
+                moved_right += @abs(@as(f64, @floatFromInt(sculpted[right + channel])) - @as(f64, @floatFromInt(plain[right + channel])));
+            }
+            // The edge of the sculpt: one side moved, the other did not.
+            if (!((moved > 20 and moved_right < 4) or (moved < 4 and moved_right > 20))) continue;
+            boundary += 1;
+            var step: f64 = 0;
+            var step_plain: f64 = 0;
+            for (0..3) |channel| {
+                step += @abs(@as(f64, @floatFromInt(sculpted[at + channel])) - @as(f64, @floatFromInt(sculpted[right + channel])));
+                step_plain += @abs(@as(f64, @floatFromInt(plain[at + channel])) - @as(f64, @floatFromInt(plain[right + channel])));
+            }
+            worst_step = @max(worst_step, step);
+            worst_plain = @max(worst_plain, step_plain);
+        }
+    }
+    if (boundary < 20) {
+        std.debug.print("conformance: FAIL the sculpt left no boundary to read: {d} pixel(s)\n", .{boundary});
+        return false;
+    }
+    // The frame's own texture steps as much as this at its edges; what must
+    // not happen is the sculpt adding a step the frame never had.
+    if (worst_step > worst_plain * 1.5 + 24) {
+        std.debug.print("conformance: FAIL the sculpt drew a seam where it stopped: {d:.0} against the frame's own {d:.0}\n", .{ worst_step, worst_plain });
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF a transformed region blends into the frame around it: {d} boundary pixel(s), stepping {d:.0} where the frame itself steps {d:.0}\n", .{ boundary, worst_step, worst_plain });
+    return true;
+}
+
 /// The upper lid is where faces differ most, so the bank has to sculpt it:
 /// a crease lifted or smoothed, an outer lid drawn down, an eye set deep.
 /// Each knob has to change the frame around the eyes, and differently.
@@ -36240,6 +36352,8 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveHairMeetsTheShoulder(gpa, engine)) conformance_failures += 1;
             if (!try proveHairShadesPerStrand(gpa, engine)) conformance_failures += 1;
             if (!try proveEyelidSculpt(gpa, engine)) conformance_failures += 1;
+    if (!try proveTransformedRegionsBlendIn(gpa, engine)) conformance_failures += 1;
+            if (!try proveTransformedRegionsBlendIn(gpa, engine)) conformance_failures += 1;
             if (!try proveSkinToneCoverage(gpa, engine)) conformance_failures += 1;
         }
         if (namesGroup(only, "age")) {

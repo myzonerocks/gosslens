@@ -5,6 +5,9 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- Where a sculpted region of a face stops is measured rather than assumed: a strong sculpt adds
+  no step to the picture that the frame did not already have.
+
 - Audio and video are measured against each other over half an hour of a call, so a mixer that
   swallowed or invented samples shows up as drift rather than as a mouth out of sync at the end.
 

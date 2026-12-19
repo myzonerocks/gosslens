@@ -615,6 +615,15 @@ look active and captures three times, a dozen frames apart.
 Once the tracker has settled, the captures are the same picture: a couple of
 pixels on a warp edge move and nothing else does.
 
+## A transformed region that blends into the frame
+
+A sculpt that stops abruptly draws a line across a face. The suite films the
+same tracked face with no sculpt and with a strong one, finds the pixels where
+one frame moved and the next did not, and reads the step across that boundary.
+
+The sculpted frame steps where the frame itself already stepped, so the
+transformation ends without a seam.
+
 ## A jaw that gives way to its own weight
 
 Slimming a face is not ageing it. A separate control lets the jawline fall and
