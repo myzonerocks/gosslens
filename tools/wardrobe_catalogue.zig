@@ -59,6 +59,9 @@ const Piece = struct {
     cut: ?Cut = null,
     /// Set on an accessory: the silhouette and size it is made in.
     form: Form = .{},
+    /// How the piece's surface answers the light around it. A watch face and a
+    /// chain carry the room; wool and hair do not.
+    finish: mesh.Finish = .{},
 };
 
 /// How a garment reaches the frame: a recolour works inside the mask, an
@@ -123,7 +126,7 @@ fn build(gpa: std.mem.Allocator, piece: Piece) ![]u8 {
     var out_positions: std.ArrayList(f32) = .empty;
     var out_indices: std.ArrayList(u16) = .empty;
     try buildInto(gpa, piece, &out_positions, &out_indices);
-    return mesh.pack(gpa, out_positions.items, out_indices.items, piece.colour, "worn");
+    return mesh.packFinished(gpa, out_positions.items, out_indices.items, piece.colour, piece.finish, "worn");
 }
 
 fn buildInto(gpa: std.mem.Allocator, piece: Piece, out_positions: *std.ArrayList(f32), out_indices: *std.ArrayList(u16)) !void {
@@ -503,7 +506,7 @@ fn buildMirrored(gpa: std.mem.Allocator, piece: Piece) ![]u8 {
         out_indices.items[triangle + 1] = out_indices.items[triangle + 2];
         out_indices.items[triangle + 2] = held;
     }
-    return mesh.pack(gpa, out_positions.items, out_indices.items, piece.colour, "worn");
+    return mesh.packFinished(gpa, out_positions.items, out_indices.items, piece.colour, piece.finish, "worn");
 }
 
 const hand_pieces = [_]Piece{
@@ -683,6 +686,7 @@ const Accessory = struct {
     mount: Mount,
     colour: [3]f32,
     sway: ?[3]f32 = null,
+    finish: mesh.Finish = .{},
     shapes: []const Silhouette,
     sizes: []const Sizing,
 };
@@ -713,15 +717,15 @@ const three_sizes = [_]Sizing{
 };
 
 const accessories = [_]Accessory{
-    .{ .id = "eyewear", .name = "Frames", .kind = .eyewear, .mount = .face, .colour = .{ 0.2, 0.22, 0.26 }, .shapes = silhouettes(.{ .{ "round", "Round" }, .{ "square", "Square" }, .{ "cat", "Cat Eye" }, .{ "aviator", "Aviator" }, .{ "wrap", "Wrap" }, .{ "oval", "Oval" } }), .sizes = &four_sizes },
-    .{ .id = "earring", .name = "Earrings", .kind = .earring, .mount = .face, .colour = .{ 0.86, 0.72, 0.3 }, .sway = .{ 90, 7, 0.5 }, .shapes = silhouettes(.{ .{ "stud", "Stud" }, .{ "hoop", "Hoop" }, .{ "drop", "Drop" }, .{ "chandelier", "Chandelier" }, .{ "cuff", "Ear Cuff" } }), .sizes = &four_sizes },
-    .{ .id = "hat", .name = "Hat", .kind = .hat, .mount = .face, .colour = .{ 0.24, 0.26, 0.3 }, .shapes = silhouettes(.{ .{ "cap", "Cap" }, .{ "beanie", "Beanie" }, .{ "fedora", "Fedora" }, .{ "wide-brim", "Wide Brim" }, .{ "beret", "Beret" }, .{ "crown", "Crown" }, .{ "bucket", "Bucket" }, .{ "visor", "Visor" } }), .sizes = &three_sizes },
-    .{ .id = "neck", .name = "Neckwear", .kind = .neckwear, .mount = .body, .colour = .{ 0.84, 0.76, 0.46 }, .shapes = silhouettes(.{ .{ "chain", "Chain" }, .{ "pearls", "Pearls" }, .{ "choker", "Choker" }, .{ "pendant", "Pendant" }, .{ "beads", "Beads" }, .{ "scarf", "Scarf" }, .{ "tie", "Tie" } }), .sizes = &four_sizes },
-    .{ .id = "band", .name = "Wristwear", .kind = .band, .mount = .{ .hand = 0 }, .colour = .{ 0.7, 0.72, 0.76 }, .shapes = silhouettes(.{ .{ "watch", "Watch" }, .{ "cuff", "Cuff" }, .{ "bangle", "Bangle" }, .{ "beaded", "Beaded" }, .{ "wide", "Wide Band" } }), .sizes = &four_sizes },
-    .{ .id = "nail", .name = "Nails", .kind = .nail, .mount = .{ .hand = 8 }, .colour = .{ 0.84, 0.3, 0.42 }, .shapes = silhouettes(.{ .{ "short", "Short" }, .{ "almond", "Almond" }, .{ "square", "Square" }, .{ "stiletto", "Stiletto" }, .{ "coffin", "Coffin" } }), .sizes = &four_sizes },
-    .{ .id = "shoe", .name = "Footwear", .kind = .shoe, .mount = .{ .joints = .{ 27, 28 } }, .colour = .{ 0.2, 0.2, 0.24 }, .shapes = silhouettes(.{ .{ "sneaker", "Sneaker" }, .{ "boot", "Boot" }, .{ "heel", "Heel" }, .{ "sandal", "Sandal" }, .{ "loafer", "Loafer" } }), .sizes = &four_sizes },
-    .{ .id = "bag", .name = "Bag", .kind = .bag, .mount = .{ .joints = .{ 11, 12 } }, .colour = .{ 0.36, 0.26, 0.2 }, .sway = .{ 70, 6, 0.4 }, .shapes = silhouettes(.{ .{ "tote", "Tote" }, .{ "backpack", "Backpack" }, .{ "crossbody", "Crossbody" }, .{ "clutch", "Clutch" }, .{ "duffel", "Duffel" } }), .sizes = &four_sizes },
-    .{ .id = "device", .name = "Worn Device", .kind = .device, .mount = .{ .joints = .{ 13, 14 } }, .colour = .{ 0.18, 0.2, 0.22 }, .shapes = silhouettes(.{ .{ "earpiece", "Earpiece" }, .{ "headset", "Headset" }, .{ "wrist", "Wrist Device" }, .{ "armband", "Armband" }, .{ "clip", "Clip" }, .{ "patch", "Patch" } }), .sizes = &four_sizes },
+    .{ .id = "eyewear", .name = "Frames", .kind = .eyewear, .mount = .face, .colour = .{ 0.2, 0.22, 0.26 }, .finish = .{ .metallic = 0.3, .roughness = 0.25 }, .shapes = silhouettes(.{ .{ "round", "Round" }, .{ "square", "Square" }, .{ "cat", "Cat Eye" }, .{ "aviator", "Aviator" }, .{ "wrap", "Wrap" }, .{ "oval", "Oval" } }), .sizes = &four_sizes },
+    .{ .id = "earring", .name = "Earrings", .kind = .earring, .mount = .face, .colour = .{ 0.86, 0.72, 0.3 }, .sway = .{ 90, 7, 0.5 }, .finish = .{ .metallic = 0.9, .roughness = 0.18 }, .shapes = silhouettes(.{ .{ "stud", "Stud" }, .{ "hoop", "Hoop" }, .{ "drop", "Drop" }, .{ "chandelier", "Chandelier" }, .{ "cuff", "Ear Cuff" } }), .sizes = &four_sizes },
+    .{ .id = "hat", .name = "Hat", .kind = .hat, .mount = .face, .colour = .{ 0.24, 0.26, 0.3 }, .finish = .{ .metallic = 0.0, .roughness = 0.85 }, .shapes = silhouettes(.{ .{ "cap", "Cap" }, .{ "beanie", "Beanie" }, .{ "fedora", "Fedora" }, .{ "wide-brim", "Wide Brim" }, .{ "beret", "Beret" }, .{ "crown", "Crown" }, .{ "bucket", "Bucket" }, .{ "visor", "Visor" } }), .sizes = &three_sizes },
+    .{ .id = "neck", .name = "Neckwear", .kind = .neckwear, .mount = .body, .colour = .{ 0.84, 0.76, 0.46 }, .finish = .{ .metallic = 0.85, .roughness = 0.2 }, .shapes = silhouettes(.{ .{ "chain", "Chain" }, .{ "pearls", "Pearls" }, .{ "choker", "Choker" }, .{ "pendant", "Pendant" }, .{ "beads", "Beads" }, .{ "scarf", "Scarf" }, .{ "tie", "Tie" } }), .sizes = &four_sizes },
+    .{ .id = "band", .name = "Wristwear", .kind = .band, .mount = .{ .hand = 0 }, .colour = .{ 0.7, 0.72, 0.76 }, .finish = .{ .metallic = 0.8, .roughness = 0.22 }, .shapes = silhouettes(.{ .{ "watch", "Watch" }, .{ "cuff", "Cuff" }, .{ "bangle", "Bangle" }, .{ "beaded", "Beaded" }, .{ "wide", "Wide Band" } }), .sizes = &four_sizes },
+    .{ .id = "nail", .name = "Nails", .kind = .nail, .mount = .{ .hand = 8 }, .colour = .{ 0.84, 0.3, 0.42 }, .finish = .{ .metallic = 0.2, .roughness = 0.2 }, .shapes = silhouettes(.{ .{ "short", "Short" }, .{ "almond", "Almond" }, .{ "square", "Square" }, .{ "stiletto", "Stiletto" }, .{ "coffin", "Coffin" } }), .sizes = &four_sizes },
+    .{ .id = "shoe", .name = "Footwear", .kind = .shoe, .mount = .{ .joints = .{ 27, 28 } }, .colour = .{ 0.2, 0.2, 0.24 }, .finish = .{ .metallic = 0.05, .roughness = 0.5 }, .shapes = silhouettes(.{ .{ "sneaker", "Sneaker" }, .{ "boot", "Boot" }, .{ "heel", "Heel" }, .{ "sandal", "Sandal" }, .{ "loafer", "Loafer" } }), .sizes = &four_sizes },
+    .{ .id = "bag", .name = "Bag", .kind = .bag, .mount = .{ .joints = .{ 11, 12 } }, .colour = .{ 0.36, 0.26, 0.2 }, .sway = .{ 70, 6, 0.4 }, .finish = .{ .metallic = 0.05, .roughness = 0.55 }, .shapes = silhouettes(.{ .{ "tote", "Tote" }, .{ "backpack", "Backpack" }, .{ "crossbody", "Crossbody" }, .{ "clutch", "Clutch" }, .{ "duffel", "Duffel" } }), .sizes = &four_sizes },
+    .{ .id = "device", .name = "Worn Device", .kind = .device, .mount = .{ .joints = .{ 13, 14 } }, .colour = .{ 0.18, 0.2, 0.22 }, .finish = .{ .metallic = 0.4, .roughness = 0.3 }, .shapes = silhouettes(.{ .{ "earpiece", "Earpiece" }, .{ "headset", "Headset" }, .{ "wrist", "Wrist Device" }, .{ "armband", "Armband" }, .{ "clip", "Clip" }, .{ "patch", "Patch" } }), .sizes = &four_sizes },
 };
 
 /// How many pieces the accessory table comes to, which is what the generated
@@ -748,6 +752,7 @@ const worn = blk: {
                     .colour = held.colour,
                     .sway = held.sway,
                     .form = .{ .shape = @intCast(index), .size = sizing.size },
+                    .finish = held.finish,
                 };
                 at += 1;
             }

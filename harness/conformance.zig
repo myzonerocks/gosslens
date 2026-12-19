@@ -4279,7 +4279,8 @@ fn proveSceneReflectsOnTheSubject(gpa: std.mem.Allocator, engine: *abi.Engine) !
 
 /// A room replaced behind somebody is the room they are standing in: the
 /// scene a composite drew is prepared as image-based lighting, so a lit worn
-/// piece carries that room rather than needing a second copy of it.
+/// piece carries that room, and a polished piece carries more of it than a
+/// woollen one, which is what a material answering its surroundings means.
 fn proveTheRoomReflectsOnTheSubject(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     const side: u32 = 256;
     const frame = try gpa.alloc(u8, @as(usize, side) * side * 4);
@@ -4307,9 +4308,7 @@ fn proveTheRoomReflectsOnTheSubject(gpa: std.mem.Allocator, engine: *abi.Engine)
         try png.encodeRgba(gpa, &png_bytes, scene, scene_side, scene_side);
         try std.Io.Dir.cwd().writeFile(harness_io, .{ .sub_path = dir ++ "/assets/scene.png", .data = png_bytes.items });
     }
-    const worn_glb = try std.Io.Dir.cwd().readFileAlloc(harness_io, "lenses/wardrobe/hat-fedora-wide/assets/worn.glb", gpa, .limited(32 << 20));
-    defer gpa.free(worn_glb);
-    try std.Io.Dir.cwd().writeFile(harness_io, .{ .sub_path = dir ++ "/assets/worn.glb", .data = worn_glb });
+    const pieces = [_][]const u8{ "lenses/wardrobe/hat-fedora-wide/assets/worn.glb", "lenses/wardrobe/earring-chandelier-oversize/assets/worn.glb" };
 
     var subject: [256 * 256]f32 = undefined;
     for (0..256) |row| {
@@ -4321,6 +4320,11 @@ fn proveTheRoomReflectsOnTheSubject(gpa: std.mem.Allocator, engine: *abi.Engine)
     const w: f32 = @floatFromInt(planes.width);
     const h: f32 = @floatFromInt(planes.height);
     const faces = [_]abi.FaceResult{faceAround(w * 0.5, h * 0.45, 15.0, 1000)};
+    var carried: [2]f64 = .{ 0, 0 };
+    for (pieces, 0..) |piece, which| {
+    const worn_glb = try std.Io.Dir.cwd().readFileAlloc(harness_io, piece, gpa, .limited(32 << 20));
+    defer gpa.free(worn_glb);
+    try std.Io.Dir.cwd().writeFile(harness_io, .{ .sub_path = dir ++ "/assets/worn.glb", .data = worn_glb });
     for (shots, 0..) |into, pass| {
         // The same worn piece under the same light, once with the room it is
         // standing in replaced and once without it.
@@ -4404,8 +4408,17 @@ fn proveTheRoomReflectsOnTheSubject(gpa: std.mem.Allocator, engine: *abi.Engine)
         std.debug.print("conformance: FAIL the room never reached the piece worn in it: {d:.1} against {d:.1} without the room\n", .{ reflecting, plain });
         return false;
     }
+    carried[which] = reflecting - plain;
+    }
 
-    std.debug.print("conformance: PROOF a worn piece reflects the room it is worn in: {d:.1} of the room on it against {d:.1} without the room\n", .{ reflecting, plain });
+    // The wool and the polished beads stand in the same room under the same
+    // light: what differs is what their surfaces do with it.
+    if (carried[1] <= carried[0]) {
+        std.debug.print("conformance: FAIL a polished piece carried no more of the room than a woollen one: {d:.1} against {d:.1}\n", .{ carried[1], carried[0] });
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF a worn piece reflects the room it is worn in, by what it is made of: {d:.1} of the room on a polished piece against {d:.1} on a woollen one\n", .{ carried[1], carried[0] });
     return true;
 }
 
@@ -36580,6 +36593,7 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveEnvironmentCatalogue(gpa, engine)) conformance_failures += 1;
             if (!try proveLongSession(gpa, engine)) conformance_failures += 1;
             if (!try proveLongSessionStaysInSync(gpa, engine)) conformance_failures += 1;
+    if (!try proveASpeedRampReadsThePicture(gpa, engine)) conformance_failures += 1;
         }
         if (namesGroup(only, "ensemble")) {
             // The whole look, alone: the proof a flagship experience is judged

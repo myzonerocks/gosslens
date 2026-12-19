@@ -214,7 +214,16 @@ pub fn appendBlade(positions: *std.ArrayList(f32), indices: *std.ArrayList(u16),
 }
 
 /// Packs positions, indices and one colour into a glb a lens can load.
+/// How a surface answers the light around it: metal carries the room's colour
+/// in its highlight, a rough surface spreads that highlight out. Both are the
+/// glTF factors the lit shader already reads.
+pub const Finish = struct { metallic: f32 = 0, roughness: f32 = 0.6 };
+
 pub fn pack(gpa: std.mem.Allocator, positions: []const f32, indices: []const u16, colour: [3]f32, name: []const u8) ![]u8 {
+    return packFinished(gpa, positions, indices, colour, .{}, name);
+}
+
+pub fn packFinished(gpa: std.mem.Allocator, positions: []const f32, indices: []const u16, colour: [3]f32, finish: Finish, name: []const u8) ![]u8 {
     var min: [3]f32 = .{ std.math.floatMax(f32), std.math.floatMax(f32), std.math.floatMax(f32) };
     var max: [3]f32 = .{ -std.math.floatMax(f32), -std.math.floatMax(f32), -std.math.floatMax(f32) };
     var at: usize = 0;
@@ -240,7 +249,7 @@ pub fn pack(gpa: std.mem.Allocator, positions: []const f32, indices: []const u16
         \\"accessors":[
         \\{{"bufferView":0,"componentType":5126,"count":{d},"type":"VEC3","min":[{d},{d},{d}],"max":[{d},{d},{d}]}},
         \\{{"bufferView":1,"componentType":5123,"count":{d},"type":"SCALAR"}}],
-        \\"materials":[{{"pbrMetallicRoughness":{{"baseColorFactor":[{d},{d},{d},1.0]}}}}],
+        \\"materials":[{{"pbrMetallicRoughness":{{"baseColorFactor":[{d},{d},{d},1.0],"metallicFactor":{d},"roughnessFactor":{d}}}}}],
         \\"meshes":[{{"primitives":[{{"attributes":{{"POSITION":0}},"indices":1,"material":0}}]}}],
         \\"nodes":[{{"mesh":0,"name":"{s}"}}],
         \\"scenes":[{{"nodes":[0]}}],"scene":0}}
@@ -252,7 +261,8 @@ pub fn pack(gpa: std.mem.Allocator, positions: []const f32, indices: []const u16
         max[0],                     max[1],
         max[2],                     indices.len,
         colour[0],                  colour[1],
-        colour[2],                  name,
+        colour[2],                  finish.metallic,
+        finish.roughness,           name,
     });
 
     var json_padded: std.ArrayList(u8) = .empty;
