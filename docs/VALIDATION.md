@@ -524,6 +524,17 @@ The suite dresses a tracked figure, drops the body for a blink and then for
 good: the garment is still drawn through the blink and nothing of it is left
 once the body has long gone.
 
+## Hair strands that push apart
+
+Strands that pass through one another collapse into a rope the moment a head
+moves. The solver carries the hair's density toward the density it was built
+with, so a strand that crowds its neighbour pushes it away, and a lens says
+how hard.
+
+The physics suite shakes the same clump twice, once with the strands allowed
+to pass through one another and once pushing apart, and reads how wide the
+clump is left: the clump that pushes keeps more of its own width.
+
 ## A jaw that gives way to its own weight
 
 Slimming a face is not ageing it. A separate control lets the jawline fall and

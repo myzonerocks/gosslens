@@ -727,7 +727,7 @@ extern "C" uint32_t goss_physics_cloth_read(void* handle, uint32_t body, float* 
 // long and `length` metres, rooted near the origin. Returns a hair id
 // (index) for this world, or UINT32_MAX. Simulated on the CPU compute
 // backend, deterministic.
-extern "C" uint32_t goss_physics_add_hair(void* handle, uint32_t strand_count, uint32_t verts, float length) {
+extern "C" uint32_t goss_physics_add_hair(void* handle, uint32_t strand_count, uint32_t verts, float length, float self_push) {
   auto* world = static_cast<World*>(handle);
   if (world == nullptr || strand_count < 1 || verts < 2 || !std::isfinite(length)) return UINT32_MAX;
   if (!g_hair_registered) { JPH::RegisterHair(); g_hair_registered = true; }
@@ -758,6 +758,10 @@ extern "C" uint32_t goss_physics_add_hair(void* handle, uint32_t strand_count, u
   m.mEnableLRA = false;
   m.mBendCompliance = 1e-8f;
   m.mStretchCompliance = 1e-10f;
+  // Strands that crowd each other push apart: the solver carries the hair's
+  // density toward the neutral density it was built with, which is how a
+  // strand stops passing through the strand beside it.
+  m.mGridDensityForceFactor = std::isfinite(self_push) && self_push > 0 ? self_push : 0.0f;
   settings->mMaterials.push_back(m);
   settings->mSimulationBoundsPadding = JPH::Vec3::sReplicate(1.0f);
   settings->InitRenderAndSimulationStrands(sverts, sstrands);

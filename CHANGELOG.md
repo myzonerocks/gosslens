@@ -5,6 +5,9 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- Simulated hair strands push apart from one another instead of passing through, so a shaken
+  head of hair keeps its width rather than collapsing into a rope, and a lens sets how hard.
+
 - A face can slacken as well as slim: the jawline gives way to its own weight, the corners and
   chin falling and spreading, and the ageing looks carry it. The hairline recedes in steps.
 

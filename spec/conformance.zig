@@ -452,6 +452,7 @@ test "the transition library is qualified file by file, and every refusal names 
 }
 
 test "the published field schema and the engine's own node structs agree" {
+    @setEvalBranchQuota(400_000);
     const gpa = t.allocator;
     var doc = try std.json.parseFromSlice(std.json.Value, gpa, glf_node_fields, .{});
     defer doc.deinit();

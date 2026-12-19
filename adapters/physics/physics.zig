@@ -46,7 +46,7 @@ extern fn goss_physics_body_move(handle: *anyopaque, body: u32, pos: *const [3]f
 extern fn goss_physics_add_cloth(handle: *anyopaque, cols: u32, rows: u32, width: f32, height: f32, pos: *const [3]f32) u32;
 extern fn goss_physics_add_softbody(handle: *anyopaque, verts: [*]const f32, vert_count: u32, faces: [*]const u32, face_count: u32, pressure: f32, pin_top: u32, pos: *const [3]f32) u32;
 extern fn goss_physics_cloth_read(handle: *anyopaque, body: u32, out: [*]f32, max_vertices: u32) u32;
-extern fn goss_physics_add_hair(handle: *anyopaque, strand_count: u32, verts: u32, length: f32) u32;
+extern fn goss_physics_add_hair(handle: *anyopaque, strand_count: u32, verts: u32, length: f32, self_push: f32) u32;
 extern fn goss_physics_remove_hair(handle: *anyopaque, hair_id: u32) u32;
 extern fn goss_physics_hair_update(handle: *anyopaque, hair_id: u32, head_transform: [*]const f32, dt: f32) void;
 extern fn goss_physics_hair_read(handle: *anyopaque, hair_id: u32, out: [*]f32, max_vertices: u32) u32;
@@ -193,8 +193,10 @@ pub const World = struct {
 
     /// Adds a clump of strand_count strands, each `verts` long and
     /// `length` metres, rooted near the head. Returns a hair id.
-    pub fn addHair(world: World, strand_count: u32, verts: u32, length: f32) !u32 {
-        const id = goss_physics_add_hair(world.handle, strand_count, verts, length);
+    /// self_push is how hard strands that crowd each other push apart; zero
+    /// lets them pass through one another.
+    pub fn addHair(world: World, strand_count: u32, verts: u32, length: f32, self_push: f32) !u32 {
+        const id = goss_physics_add_hair(world.handle, strand_count, verts, length, self_push);
         if (id == invalid_body) return error.BodyAddFailed;
         return id;
     }
@@ -623,7 +625,7 @@ test "a pinned cloth grid drapes and reads back deformed vertices" {
 test "a hair clump hangs and reads back strand vertices" {
     const world = try World.create(-9.81);
     defer world.destroy();
-    const hair = try world.addHair(2, 16, 0.5);
+    const hair = try world.addHair(2, 16, 0.5, 0);
     var i: usize = 0;
     const identity = [16]f32{ 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
     while (i < 60) : (i += 1) world.hairUpdate(hair, identity, 1.0 / 60.0);
@@ -636,6 +638,39 @@ test "a hair clump hangs and reads back strand vertices" {
     try t.expect(min_y < 0.4);
 }
 
+test "strands that crowd each other push apart" {
+    // The same clump shaken the same way twice, once with the strands allowed
+    // to pass through one another and once pushing apart: a clump that pushes
+    // keeps more of its own width instead of collapsing into a rope.
+    const shaken = struct {
+        fn of(self_push: f32) !f32 {
+            const world = try World.create(-9.81);
+            defer world.destroy();
+            const hair = try world.addHair(24, 16, 0.5, self_push);
+            var stamp = [16]f32{ 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
+            for (0..180) |step| {
+                const at = @as(f32, @floatFromInt(step)) / 60.0;
+                stamp[12] = @sin(at * 12.0) * 0.12;
+                world.hairUpdate(hair, stamp, 1.0 / 60.0);
+            }
+            var verts: [24 * 16 * 3]f32 = undefined;
+            const n = world.hairRead(hair, &verts);
+            var widest: f32 = 0;
+            for (0..n) |v| {
+                for (v + 1..n) |other| {
+                    const dx = verts[v * 3] - verts[other * 3];
+                    const dz = verts[v * 3 + 2] - verts[other * 3 + 2];
+                    widest = @max(widest, dx * dx + dz * dz);
+                }
+            }
+            return @sqrt(widest);
+        }
+    }.of;
+    const passing = try shaken(0);
+    const pushing = try shaken(0.9);
+    try t.expect(pushing > passing);
+}
+
 test "hair survives a second world lifecycle and removal tombstones the id" {
     const identity = [16]f32{ 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
     var verts: [64 * 3]f32 = undefined;
@@ -645,7 +680,7 @@ test "hair survives a second world lifecycle and removal tombstones the id" {
     while (pass < 2) : (pass += 1) {
         const world = try World.create(-9.81);
         defer world.destroy();
-        const hair = try world.addHair(1, 8, 0.4);
+        const hair = try world.addHair(1, 8, 0.4, 0);
         world.hairUpdate(hair, identity, 1.0 / 60.0);
         try t.expect(world.hairRead(hair, &verts) > 0);
         try t.expect(world.removeHair(hair));
@@ -655,7 +690,7 @@ test "hair survives a second world lifecycle and removal tombstones the id" {
         try t.expect(!world.removeHair(hair));
         world.hairUpdate(hair, identity, 1.0 / 60.0);
         // New hair after a removal still gets a fresh, working slot.
-        const again = try world.addHair(1, 8, 0.4);
+        const again = try world.addHair(1, 8, 0.4, 0);
         try t.expect(world.hairRead(again, &verts) > 0);
     }
 }

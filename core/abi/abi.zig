@@ -25873,7 +25873,7 @@ fn createModelLoaders(session: *Session, gpa: std.mem.Allocator, bundle_path: []
                     session.physics_last_us = 0;
                 }
                 if (session.physics_world) |world| {
-                    const hid = world.addHair(hair.strands, hair.verts, hair.length) catch physics.invalid_body;
+                    const hid = world.addHair(hair.strands, hair.verts, hair.length, hair.spread) catch physics.invalid_body;
                     if (hid != physics.invalid_body) {
                         // A solver hair that fails to register fully is removed
                         // again; a half-registered one would strand its mesh.

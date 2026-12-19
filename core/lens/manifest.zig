@@ -259,6 +259,10 @@ pub const HairField = struct {
     strands: u32,
     verts: u32,
     length: f32,
+    /// How hard strands that crowd each other push apart, zero to one. Zero
+    /// lets a strand pass through the strand beside it, which is what a head
+    /// of hair never does.
+    spread: f32 = 0.5,
 };
 
 pub const BalloonField = struct {
@@ -4395,6 +4399,7 @@ fn parseNodes(arena: std.mem.Allocator, diags: *Diagnostics, path: *PathStack, a
                         else => {},
                     }
                 }
+                if (getField(hair_value.object, "spread")) |v| field.spread = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.spread)), 0, 1);
                 hair_field = field;
             }
             path.pop(hair_mark);

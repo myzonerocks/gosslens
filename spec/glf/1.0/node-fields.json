@@ -540,7 +540,8 @@
     { "type": "model.gltf", "key": "hair", "fields": [
       { "name": "strands", "kind": "integer", "required": true, "default": null },
       { "name": "verts", "kind": "integer", "required": true, "default": null },
-      { "name": "length", "kind": "number", "required": true, "default": null }
+      { "name": "length", "kind": "number", "required": true, "default": null },
+      { "name": "spread", "kind": "number", "required": false, "default": 0.5 }
     ]},
     { "type": "model.gltf", "key": "sway", "fields": [
       { "name": "stiffness", "kind": "number", "required": false, "default": 6 },
