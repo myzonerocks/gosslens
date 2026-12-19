@@ -3073,6 +3073,157 @@ fn proveWalkingSubject(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     return true;
 }
 
+/// Hair is shaded per strand: a lit strand is brighter where it faces the
+/// light and darker where it turns away, which is what tells a head of hair
+/// from a flat patch of colour.
+fn proveHairShadesPerStrand(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const side: u32 = 256;
+    const frame = try gpa.alloc(u8, @as(usize, side) * side * 4);
+    defer gpa.free(frame);
+    for (0..@as(usize, side) * side) |pixel| @memcpy(frame[pixel * 4 ..][0..4], &[_]u8{ 16, 16, 20, 255 });
+    const built: sampler.Frame = .{ .pixels = .{ .rgba8 = frame }, .width = side, .height = side };
+    const planes = try rgbaToNv12(gpa, built);
+    defer planes.deinit(gpa);
+    const half_w = (planes.width + 1) / 2;
+    const shot = try gpa.alloc(u8, @as(usize, width) * height * 4);
+    defer gpa.free(shot);
+
+    const session = try abi.createSession(engine, .{ .frame_budget_us = 1_000_000, .reserved = 0 });
+    defer abi.destroySession(session);
+    defer settle(engine);
+    const bundle = ".lens-packages/hair-coily-afro";
+    if (abi.goss_session_activate_lens_from_directory(session, bundle.ptr, bundle.len) != .ok) {
+        std.debug.print("conformance: FAIL the coily hair would not activate; run zig build wardrobe-package\n", .{});
+        return false;
+    }
+    const faces = [_]abi.FaceResult{faceAround(@as(f32, @floatFromInt(planes.width)) * 0.5, @as(f32, @floatFromInt(planes.height)) * 0.55, 11.0, 1000)};
+    var waited: usize = 0;
+    while (waited < 30) : (waited += 1) {
+        const desc: abi.FrameDesc = .{
+            .width = planes.width,
+            .height = planes.height,
+            .pixel_format = 0,
+            .color_standard = 0,
+            .color_range = 1,
+            .flags = 0,
+            .timestamp_us = @intCast(1000 + waited * 33_000),
+        };
+        if (abi.goss_session_submit_faces(session, &faces, 1) != .ok) return error.SubmitFacesFailed;
+        if (abi.goss_session_submit_frame_copy(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.SubmitFailed;
+        _ = abi.goss_engine_render_frame(engine, session);
+        c.glfwPollEvents();
+    }
+    var out_w: u32 = 0;
+    var out_h: u32 = 0;
+    if (abi.goss_engine_capture_frame(engine, session, shot.ptr, shot.len, &out_w, &out_h) != .ok) return error.CaptureFailed;
+
+    // The hair's own pixels, and how far apart its brightest and darkest are:
+    // a flat fill reads one value, a shaded strand reads a range.
+    var lowest: u32 = 255 * 3;
+    var highest: u32 = 0;
+    var counted: usize = 0;
+    var sum: u64 = 0;
+    for (0..@as(usize, width) * height) |pixel| {
+        const at = pixel * 4;
+        const luma = @as(u32, shot[at]) + shot[at + 1] + shot[at + 2];
+        if (luma <= 60) continue;
+        counted += 1;
+        sum += luma;
+        lowest = @min(lowest, luma);
+        highest = @max(highest, luma);
+    }
+    if (counted < 300) {
+        std.debug.print("conformance: FAIL the hair drew {d} pixel(s) to read shading from\n", .{counted});
+        return false;
+    }
+    const spread = highest - lowest;
+    if (spread < 60) {
+        std.debug.print("conformance: FAIL the hair reads flat: {d} between its darkest and its brightest\n", .{spread});
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF hair is shaded strand by strand: {d} pixel(s) of hair running {d} to {d}, a spread of {d}\n", .{ counted, lowest, highest, spread });
+    return true;
+}
+
+/// Hair falls onto a shoulder rather than through it. A face-worn piece is
+/// ordered against the tracked body as well as the head, so raising a shoulder
+/// into the hair's path takes some of the hair away.
+fn proveHairMeetsTheShoulder(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const side: u32 = 256;
+    const frame = try gpa.alloc(u8, @as(usize, side) * side * 4);
+    defer gpa.free(frame);
+    for (0..@as(usize, side) * side) |pixel| @memcpy(frame[pixel * 4 ..][0..4], &[_]u8{ 18, 18, 22, 255 });
+    const built: sampler.Frame = .{ .pixels = .{ .rgba8 = frame }, .width = side, .height = side };
+    const planes = try rgbaToNv12(gpa, built);
+    defer planes.deinit(gpa);
+    const half_w = (planes.width + 1) / 2;
+    const shot = try gpa.alloc(u8, @as(usize, width) * height * 4);
+    defer gpa.free(shot);
+
+    const session = try abi.createSession(engine, .{ .frame_budget_us = 1_000_000, .reserved = 0 });
+    defer abi.destroySession(session);
+    defer settle(engine);
+    const bundle = ".lens-packages/hair-straight-long";
+    if (abi.goss_session_activate_lens_from_directory(session, bundle.ptr, bundle.len) != .ok) {
+        std.debug.print("conformance: FAIL the long hair would not activate; run zig build wardrobe-package\n", .{});
+        return false;
+    }
+
+    const centre_x = @as(f32, @floatFromInt(planes.width)) * 0.5;
+    const centre_y = @as(f32, @floatFromInt(planes.height)) * 0.5;
+    const faces = [_]abi.FaceResult{faceAround(centre_x, centre_y * 0.8, 11.0, 1000)};
+    var drawn: [2]usize = .{ 0, 0 };
+    for (0..2) |pass| {
+        // Shoulders low, then raised into where the hair falls.
+        var body = bodyAtScaled(centre_x, centre_y * 1.35, 0.5);
+        if (pass == 1) {
+            for ([_]usize{ 11, 12 }) |shoulder| {
+                body.landmarks[shoulder * 3 + 1] -= @as(f32, @floatFromInt(planes.height)) * 0.34;
+            }
+        }
+        const bodies = [_]abi.PoseResult{body};
+        var waited: usize = 0;
+        while (waited < 30) : (waited += 1) {
+            const desc: abi.FrameDesc = .{
+                .width = planes.width,
+                .height = planes.height,
+                .pixel_format = 0,
+                .color_standard = 0,
+                .color_range = 1,
+                .flags = 0,
+                .timestamp_us = @intCast(1000 + pass * 100_000 + waited * 33_000),
+            };
+            if (abi.goss_session_submit_faces(session, &faces, 1) != .ok) return error.SubmitFacesFailed;
+            if (abi.goss_session_submit_bodies(session, &bodies, 1) != .ok) return error.SubmitBodiesFailed;
+            if (abi.goss_session_submit_frame_copy(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.SubmitFailed;
+            _ = abi.goss_engine_render_frame(engine, session);
+            c.glfwPollEvents();
+        }
+        var out_w: u32 = 0;
+        var out_h: u32 = 0;
+        if (abi.goss_engine_capture_frame(engine, session, shot.ptr, shot.len, &out_w, &out_h) != .ok) return error.CaptureFailed;
+        var counted: usize = 0;
+        for (0..@as(usize, width) * height) |pixel| {
+            const at = pixel * 4;
+            if (@as(u32, shot[at]) + shot[at + 1] + shot[at + 2] > 90) counted += 1;
+        }
+        drawn[pass] = counted;
+    }
+
+    if (drawn[0] < 200) {
+        std.debug.print("conformance: FAIL the hair drew {d} pixel(s) over a tracked head\n", .{drawn[0]});
+        return false;
+    }
+    if (drawn[1] * 10 > drawn[0] * 9) {
+        std.debug.print("conformance: FAIL the hair passed through the shoulder: {d} pixel(s) with it low, {d} with it raised\n", .{ drawn[0], drawn[1] });
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF hair falls onto a shoulder rather than through it: {d} pixel(s) with the shoulder low, {d} with it raised into the hair\n", .{ drawn[0], drawn[1] });
+    return true;
+}
+
 /// Hair in front of a worn piece is in front of it. The strand matte keys the
 /// camera's own hair back over what the mesh drew, so a drop behind a curtain
 /// of hair goes with it while the other lobe keeps its own.
@@ -33550,6 +33701,10 @@ pub fn main(init_args: std.process.Init) !u8 {
         }
         if (namesGroup(only, "hair")) {
             if (!try proveHairCatalogue(gpa, engine)) conformance_failures += 1;
+    if (!try proveHairMeetsTheShoulder(gpa, engine)) conformance_failures += 1;
+    if (!try proveHairShadesPerStrand(gpa, engine)) conformance_failures += 1;
+            if (!try proveHairMeetsTheShoulder(gpa, engine)) conformance_failures += 1;
+            if (!try proveHairShadesPerStrand(gpa, engine)) conformance_failures += 1;
             if (!try proveEyelidSculpt(gpa, engine)) conformance_failures += 1;
             if (!try proveSkinToneCoverage(gpa, engine)) conformance_failures += 1;
         }

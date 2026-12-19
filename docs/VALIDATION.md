@@ -694,6 +694,18 @@ The suite submits a known standing figure over a gradient frame, draws every
 build, and measures what each moved. A build that moves nothing is not a build,
 and two builds that draw the same figure are one build under two names.
 
+## Hair that meets a shoulder, shaded strand by strand
+
+Hair that passes through a shoulder reads as paint. A face-worn piece is
+ordered against the tracked body as well as the head, so a raised shoulder
+takes the hair behind it away, and each strand is lit, so a head of hair
+carries a range of tone rather than one flat colour.
+
+The suite drops long hair on a tracked head and raises a shoulder into its
+path, requiring the drawn hair to lose ground; and reads a coily style's own
+pixels for the distance between its darkest and brightest, which a flat fill
+cannot have.
+
 ## The hairstyle catalogue
 
 A hairstyle is grown rather than painted: strands leave a scalp ring above the

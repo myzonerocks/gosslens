@@ -5,6 +5,9 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- Hair falls onto a shoulder rather than through it, and each strand is lit, so a head of hair
+  carries tone rather than one flat colour.
+
 - The conformance suite runs the groups a change touches, several at a time, skipping the
   reference replay and the pinned baseline unless they are asked for, so a feature is proven in a
   minute rather than behind the whole suite.

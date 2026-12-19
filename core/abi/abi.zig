@@ -6821,6 +6821,15 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                         // head is hidden by it.
                         if (face_geometry.estimateHeadPose(&s.face_results[0].landmarks)) |head| r.setHeadOccluder(pixel_to_world.mul(head));
                         defer r.clearHeadOccluder();
+                        // Hair falls onto shoulders rather than through them,
+                        // so a face-worn piece is ordered against the tracked
+                        // body as well as against the head.
+                        if (s.body_count > 0) {
+                            var bones: [render.Renderer.body_occluder_bound]math.Mat4 = undefined;
+                            const bone_count = bodyOccluderBones(&s.body_results[0].landmarks, pixel_to_world, &bones);
+                            r.setBodyOccluder(bones[0..bone_count]);
+                        }
+                        defer r.clearBodyOccluder();
                         var drawn_face = false;
                         for (s.face_results[0..s.face_count], 0..) |*fr, fi| {
                             // A node bound to one face index skips the others; the
