@@ -2319,6 +2319,132 @@ fn proveCompositeHoldsThroughMotion(gpa: std.mem.Allocator, engine: *abi.Engine)
     return true;
 }
 
+/// A scene placed by the camera filming it: the submitted focal length says
+/// how much of the scene fits in frame, and gravity says where its horizon
+/// sits, so a long lens and a tilted phone do not draw the same picture.
+fn proveSceneMatchesTheCamera(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const dir = "zig-out/conformance-camera-match";
+    try std.Io.Dir.cwd().createDirPath(harness_io, dir ++ "/assets");
+    // A painted scene rather than a flat colour, so a placement that moves it
+    // moves something the measurement can see.
+    const backdrop = std.Io.Dir.cwd().readFileAlloc(harness_io, ".lens-packages/scene-beach-day/assets/backdrop.png", gpa, .limited(32 << 20)) catch
+        try std.Io.Dir.cwd().readFileAlloc(harness_io, ".lens-packages/backdrop-flat/assets/backdrop.png", gpa, .limited(32 << 20));
+    defer gpa.free(backdrop);
+    try std.Io.Dir.cwd().writeFile(harness_io, .{ .sub_path = dir ++ "/assets/scene.png", .data = backdrop });
+    const document =
+        \\{"glf":"1.0","id":"goss.proof.cameramatch","version":"1.0.0","display_name":"Camera match","engine_compat":">=0.5","capabilities":["segmentation"],"parameters":[],
+        \\ "nodes":[{"id":"scene","type":"blend.pass","inputs":{"frame":"camera"},"params":{},"blend":{"match":"camera"}}],
+        \\ "triggers":[]}
+    ;
+    try std.Io.Dir.cwd().writeFile(harness_io, .{ .sub_path = dir ++ "/manifest.json", .data = document });
+
+    const side: u32 = 256;
+    const frame = try gpa.alloc(u8, @as(usize, side) * side * 4);
+    defer gpa.free(frame);
+    for (0..@as(usize, side) * side) |pixel| @memcpy(frame[pixel * 4 ..][0..4], &[_]u8{ 30, 160, 60, 255 });
+    const built: sampler.Frame = .{ .pixels = .{ .rgba8 = frame }, .width = side, .height = side };
+    const planes = try rgbaToNv12(gpa, built);
+    defer planes.deinit(gpa);
+    const half_w = (planes.width + 1) / 2;
+    const shot_bytes = @as(usize, width) * height * 4;
+    const wide = try gpa.alloc(u8, shot_bytes);
+    defer gpa.free(wide);
+    const long = try gpa.alloc(u8, shot_bytes);
+    defer gpa.free(long);
+    const tilted = try gpa.alloc(u8, shot_bytes);
+    defer gpa.free(tilted);
+
+    // Nobody in frame, so what is drawn is the scene and nothing else.
+    var empty: [256 * 256]f32 = @splat(0);
+
+    const session = try abi.createSession(engine, .{ .frame_budget_us = 1_000_000, .reserved = 0 });
+    defer abi.destroySession(session);
+    defer settle(engine);
+    if (abi.goss_session_activate_lens_from_directory(session, dir.ptr, dir.len) != .ok) {
+        std.debug.print("conformance: FAIL the camera-match bundle would not activate\n", .{});
+        return false;
+    }
+
+    const shots = [_][]u8{ wide, long, tilted };
+    for (shots, 0..) |into, pass| {
+        // A wide lens, then a long one, then the long one on a tilted phone.
+        const fx: f32 = if (pass == 0) 120.0 else 420.0;
+        var distortion = [_]f32{ 0, 0 };
+        if (abi.goss_session_submit_camera_intrinsics(session, fx, fx, 128, 128, &distortion, 2) != .ok) return error.IntrinsicsFailed;
+        const gravity: [3]f32 = if (pass == 2) .{ 0, 0.7, 0.7 } else .{ 0, 1, 0 };
+        if (abi.goss_session_submit_orientation(session, gravity[0], gravity[1], gravity[2], @intCast(1000 + pass * 100_000)) != .ok) return error.OrientationFailed;
+        // The scene is a loaded image, so the capture waits for it to arrive
+        // rather than reading whatever the first frames happened to hold.
+        var waited: usize = 0;
+        var out_w: u32 = 0;
+        var out_h: u32 = 0;
+        while (waited < 90) : (waited += 1) {
+            abi.injectMaskChannel(session, 0, &empty);
+            const desc: abi.FrameDesc = .{
+                .width = planes.width,
+                .height = planes.height,
+                .pixel_format = 0,
+                .color_standard = 0,
+                .color_range = 1,
+                .flags = 0,
+                .timestamp_us = @intCast(1000 + pass * 100_000 + waited * 33_000),
+            };
+            if (abi.goss_session_submit_frame_copy(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.SubmitFailed;
+            _ = abi.goss_engine_render_frame(engine, session);
+            c.glfwPollEvents();
+            if (waited < 8) continue;
+            if (abi.goss_engine_capture_frame(engine, session, into.ptr, shot_bytes, &out_w, &out_h) != .ok) return error.CaptureFailed;
+            var painted: usize = 0;
+            for (0..shot_bytes / 4) |pixel| {
+                const at = pixel * 4;
+                const red: i32 = into[at];
+                const grn: i32 = into[at + 1];
+                const blu: i32 = into[at + 2];
+                if (!(grn > red + 40 and grn > blu + 40)) painted += 1;
+            }
+            if (painted > shot_bytes / 8) break;
+        }
+    }
+
+    const apart = struct {
+        fn of(a: []const u8, b: []const u8) usize {
+            var counted: usize = 0;
+            for (0..a.len / 4) |pixel| {
+                const at = pixel * 4;
+                const away = @abs(@as(i32, a[at]) - @as(i32, b[at])) +
+                    @abs(@as(i32, a[at + 1]) - @as(i32, b[at + 1])) +
+                    @abs(@as(i32, a[at + 2]) - @as(i32, b[at + 2]));
+                if (away > 18) counted += 1;
+            }
+            return counted;
+        }
+    }.of;
+
+    // How much of the frame the scene took at all, which tells a placement
+    // that did not move from a scene that never drew.
+    var drawn_scene: usize = 0;
+    for (0..shot_bytes / 4) |pixel| {
+        const at = pixel * 4;
+        const red: i32 = wide[at];
+        const grn: i32 = wide[at + 1];
+        const blu: i32 = wide[at + 2];
+        if (!(grn > red + 40 and grn > blu + 40)) drawn_scene += 1;
+    }
+    const by_lens = apart(wide, long);
+    const by_tilt = apart(long, tilted);
+    if (by_lens < 500) {
+        std.debug.print("conformance: FAIL the focal length did not place the scene: {d} pixel(s) between a wide lens and a long one, with {d} pixel(s) of scene drawn at all\n", .{ by_lens, drawn_scene });
+        return false;
+    }
+    if (by_tilt < 500) {
+        std.debug.print("conformance: FAIL the horizon did not move with the camera: {d} pixel(s) between level and tilted\n", .{by_tilt});
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF a scene is placed by the camera filming it: {d} pixel(s) between a wide lens and a long one, {d} between level and tilted\n", .{ by_lens, by_tilt });
+    return true;
+}
+
 /// Several people in one frame come through the composite as several people:
 /// each keeps their own cut, nobody is merged into their neighbour, and the
 /// backdrop fills the space between them.
@@ -33291,6 +33417,7 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveUncertainMatteFailsClosed(gpa, engine)) conformance_failures += 1;
             if (!try proveUncertainMatteCoversTheRoom(gpa, engine)) conformance_failures += 1;
             if (!try proveTwoPeopleComposite(gpa, engine)) conformance_failures += 1;
+            if (!try proveSceneMatchesTheCamera(gpa, engine)) conformance_failures += 1;
             if (!try proveCompositeHoldsThroughMotion(gpa, engine)) conformance_failures += 1;
             if (!try proveBodyPartsRideAndTrail(gpa, engine)) conformance_failures += 1;
             if (!try proveFaceGeometryWhereItBelongs(gpa, engine)) conformance_failures += 1;
@@ -33777,6 +33904,7 @@ pub fn main(init_args: std.process.Init) !u8 {
     if (!try proveUncertainMatteFailsClosed(gpa, engine)) conformance_failures += 1;
     if (!try proveUncertainMatteCoversTheRoom(gpa, engine)) conformance_failures += 1;
     if (!try proveTwoPeopleComposite(gpa, engine)) conformance_failures += 1;
+    if (!try proveSceneMatchesTheCamera(gpa, engine)) conformance_failures += 1;
     if (!try proveCompositeHoldsThroughMotion(gpa, engine)) conformance_failures += 1;
     if (!try proveBodyPartsRideAndTrail(gpa, engine)) conformance_failures += 1;
     if (!try proveFaceGeometryWhereItBelongs(gpa, engine)) conformance_failures += 1;

@@ -630,6 +630,11 @@ pub const BlendField = struct {
     /// with the backdrop. Somebody hiding their room needs the second, because
     /// holding the frame hands the room back.
     fallback: enum { frame, cover } = .frame,
+    /// Whether the scene is placed by the camera that is filming: `camera`
+    /// reads the submitted focal length and gravity, so a long lens sees less
+    /// of the scene and a tilted phone moves its horizon. `none` draws the
+    /// scene as the flat picture it is.
+    match: enum { none, camera } = .none,
 };
 
 pub const CutoutField = struct {
@@ -3396,7 +3401,7 @@ fn parseNodes(arena: std.mem.Allocator, diags: *Diagnostics, path: *PathStack, a
             } else if (bv != .object) {
                 try diags.add(path.slice(), "blend must be an object", .{});
             } else {
-                try rejectUnknownKeys(diags, path, "blend", bv.object, &.{ "fallback", "min_confidence" });
+                try rejectUnknownKeys(diags, path, "blend", bv.object, &.{ "fallback", "match", "min_confidence" });
                 var field: BlendField = .{};
                 if (getField(bv.object, "min_confidence")) |v| {
                     field.min_confidence = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.min_confidence)), 0, 1);
@@ -3404,6 +3409,11 @@ fn parseNodes(arena: std.mem.Allocator, diags: *Diagnostics, path: *PathStack, a
                 if (getField(bv.object, "fallback")) |v| {
                     if (try expectString(diags, path, v)) |name| {
                         if (std.meta.stringToEnum(@TypeOf(field.fallback), name)) |held| field.fallback = held else try diags.add(path.slice(), "blend fallback must be frame or cover", .{});
+                    }
+                }
+                if (getField(bv.object, "match")) |v| {
+                    if (try expectString(diags, path, v)) |name| {
+                        if (std.meta.stringToEnum(@TypeOf(field.match), name)) |held| field.match = held else try diags.add(path.slice(), "blend match must be none or camera", .{});
                     }
                 }
                 blend_field = field;

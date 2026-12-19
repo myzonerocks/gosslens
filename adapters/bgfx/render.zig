@@ -201,6 +201,7 @@ pub const Renderer = struct {
     imported_knob_uniform: c.bgfx_uniform_handle_t,
     join_color_uniform: c.bgfx_uniform_handle_t,
     blend_params_uniform: c.bgfx_uniform_handle_t,
+    blend_camera_uniform: c.bgfx_uniform_handle_t,
     blur_program: c.bgfx_program_handle_t,
     dof_program: c.bgfx_program_handle_t,
     fog_program: c.bgfx_program_handle_t,
@@ -730,6 +731,7 @@ fn glesNamed() bool {
             .imported_knob_uniform = c.bgfx_create_uniform("u_softness", c.BGFX_UNIFORM_TYPE_VEC4, 1),
             .join_color_uniform = c.bgfx_create_uniform("u_joinColor", c.BGFX_UNIFORM_TYPE_VEC4, 1),
             .blend_params_uniform = c.bgfx_create_uniform("u_blendParams", c.BGFX_UNIFORM_TYPE_VEC4, 1),
+            .blend_camera_uniform = c.bgfx_create_uniform("u_blendCamera", c.BGFX_UNIFORM_TYPE_VEC4, 1),
             .blur_program = blur_program,
             .dof_program = dof_program,
             .fog_program = fog_program,
@@ -1803,6 +1805,7 @@ fn glesNamed() bool {
         c.bgfx_destroy_uniform(r.join_grade_uniform);
         c.bgfx_destroy_uniform(r.join_color_uniform);
         c.bgfx_destroy_uniform(r.blend_params_uniform);
+        c.bgfx_destroy_uniform(r.blend_camera_uniform);
         c.bgfx_destroy_program(r.blur_program);
         c.bgfx_destroy_program(r.dof_program);
         c.bgfx_destroy_program(r.fog_program);
@@ -2687,7 +2690,7 @@ fn glesNamed() bool {
     /// one fixed blend_program every blend.pass node shares.
     /// Composites a subject onto a background. A strand matte refines the
     /// subject's own edge; grounding casts its shape onto what it stands on.
-    pub fn submitBlendPass(r: *Renderer, view_id: c.bgfx_view_id_t, input_texture: c.bgfx_texture_handle_t, background_texture: c.bgfx_texture_handle_t, mask_texture: c.bgfx_texture_handle_t, strand_texture: ?c.bgfx_texture_handle_t, ground: bool, strength: f32) void {
+    pub fn submitBlendPass(r: *Renderer, view_id: c.bgfx_view_id_t, input_texture: c.bgfx_texture_handle_t, background_texture: c.bgfx_texture_handle_t, mask_texture: c.bgfx_texture_handle_t, strand_texture: ?c.bgfx_texture_handle_t, ground: bool, strength: f32, camera: [3]f32) void {
         if (!r.setupFullScreenQuad(view_id, 0, false)) return;
         c.bgfx_set_texture(0, r.tex_color, input_texture, std.math.maxInt(u32));
         c.bgfx_set_texture(1, r.tex_background, background_texture, std.math.maxInt(u32));
@@ -2702,6 +2705,10 @@ fn glesNamed() bool {
             @as(f32, if (strand_texture != null) 1 else 0) + @as(f32, if (ground) 2 else 0),
         };
         c.bgfx_set_uniform(r.blend_params_uniform, &params, 1);
+        // How the scene is placed by the camera filming it: a zoom from the
+        // focal length and a shift from where the horizon sits.
+        var placed = [4]f32{ camera[0], camera[1], camera[2], 0 };
+        c.bgfx_set_uniform(r.blend_camera_uniform, &placed, 1);
         c.bgfx_set_state(c.BGFX_STATE_WRITE_RGB | c.BGFX_STATE_WRITE_A, 0);
         c.bgfx_submit(view_id, r.blend_program, 0, c.BGFX_DISCARD_ALL);
     }

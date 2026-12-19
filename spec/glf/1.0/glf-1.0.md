@@ -127,7 +127,10 @@ draws. Below it the node MUST take its stated `fallback` rather than compose a
 cut it cannot support, because a guessed edge through a person is worse than no
 cut at all. The fallback is `frame`, which keeps the frame the node was given,
 or `cover`, which draws the backdrop whole: a document whose point is to hide a
-room MUST be able to say that holding the frame is the wrong answer.
+room MUST be able to say that holding the frame is the wrong answer. A node MAY
+also carry `match`: `camera` places its scene by the camera that is filming,
+reading the submitted focal length for how much of the scene fits and the
+submitted gravity for where its horizon sits.
 
 ## Errata
 
@@ -137,7 +140,7 @@ room MUST be able to say that holding the frame is the wrong answer.
 - A body-anchored model node may name the body joint it rides, so a piece worn
   on a limb is placed by that joint rather than by the torso, and may ask to be
   fitted to the figure's own measurements.
-- A composite may state the matte confidence it refuses to draw below, and
-  which way it fails: holding the frame, or covering it with the backdrop.
+- A composite may state the matte confidence it refuses to draw below, which
+  way it fails, and whether its scene is placed by the camera filming it.
 
 SPDX-License-Identifier: Apache-2.0

@@ -5,6 +5,9 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- A replaced background can be placed by the camera that is filming: the submitted focal length
+  sets how much of the scene fits in frame and gravity sets where its horizon sits.
+
 - Several people in one frame composite as several people, measured across the frame rather than
   assumed from one subject.
 

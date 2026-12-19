@@ -8,6 +8,9 @@ SAMPLER2D(s_texMask, 2);
 SAMPLER2D(s_texStrands, 3);
 
 uniform vec4 u_blendParams;
+// How the scene is placed by the camera filming it: .x zooms it by the focal
+// length, .yz shift it so a horizon lands where the camera's own does.
+uniform vec4 u_blendCamera;
 
 // The mask's red channel is the subject's confidence, and at a soft edge the
 // camera pixel already mixes in whatever was behind it, so the subject's own
@@ -16,7 +19,8 @@ uniform vec4 u_blendParams;
 void main()
 {
 	vec4 frame = texture2D(s_texColor, v_texcoord0);
-	vec4 background = texture2D(s_texBackground, v_texcoord0);
+	vec2 scene_uv = (v_texcoord0 - vec2(0.5, 0.5)) * u_blendCamera.x + vec2(0.5, 0.5) + u_blendCamera.yz;
+	vec4 background = texture2D(s_texBackground, clamp(scene_uv, vec2(0.0, 0.0), vec2(1.0, 1.0)));
 	float mask = texture2D(s_texMask, v_texcoord0).r * u_blendParams.x;
 	// .w says what this composite carries: 1 a strand matte, 2 a ground to
 	// cast onto, 3 both. Hair the subject matte is too coarse to hold belongs

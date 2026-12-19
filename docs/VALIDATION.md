@@ -463,6 +463,18 @@ once broad with the same torso, and measures how wide the garment drew. A
 garment that does not widen with the shoulders fails, because it is riding one
 uniform scale rather than following the body.
 
+## A scene placed by the camera
+
+A replaced background drawn as a flat picture ignores the camera it is
+standing in for. A composite can ask to be placed by that camera instead: the
+submitted focal length says how much of the scene fits in frame, and gravity
+says where its horizon sits.
+
+The suite composites the same scene three times, with a wide lens, a long one,
+and the long one on a tilted phone, and compares the frames. A focal length
+that changes nothing is a scene that is not placed, and a horizon that does
+not move with the phone is a scene that is not standing in the room.
+
 ## Several people in one composite
 
 A composite that merges two people into one subject has lost both of them. The
