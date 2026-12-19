@@ -503,6 +503,15 @@ The suite stands the same figure on the left of the frame and then on the
 right, and reads where the room's own stripe lands: it sits to the right when
 the figure is left and to the left when the figure is right.
 
+## A rig's fingers following the hand in frame
+
+A hand that moves as one block is a mitten. A rig whose joints are named for
+fingers has each of those joints ride the matching joint of the tracked hand,
+and a finger joint rotates toward the next one down its own finger.
+
+The suite draws a palm and a finger rigged that way, moves only the tracked
+index finger, and the finger moves while the palm the wrist places holds.
+
 ## Speech read into mouth shapes
 
 A mouth that only opens and closes on loudness mimes rather than speaks. The

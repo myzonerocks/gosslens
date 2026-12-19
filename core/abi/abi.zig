@@ -3125,6 +3125,27 @@ const JointTarget = union(enum) {
     none,
     point: u8,
     midpoint: [2]u8,
+    /// One joint of a tracked hand: which hand it belongs to and which of
+    /// that hand's own landmarks it rides, so a rig's fingers curl with the
+    /// fingers in frame rather than holding their bind pose.
+    finger: struct { right: bool, at: u8 },
+};
+
+/// Everything a skinned rig reads the frame by: the tracked body it stands
+/// on and the hands whose fingers its own fingers follow.
+const TrackedPose = struct {
+    body: *const [pose.landmark_count * 3]f32,
+    hands: ?hand.Result = null,
+
+    /// The hand of the asked-for side, by the tracker's own handedness score.
+    fn side(self: TrackedPose, right: bool) ?*const hand.Hand {
+        const held = if (self.hands) |*h| h else return null;
+        for (held.hands[0..@min(held.hand_count, hand.max_hands)]) |*one| {
+            if (one.presence < 0.5) continue;
+            if ((one.handedness >= 0.5) == right) return one;
+        }
+        return null;
+    }
 };
 
 /// The per-model state a skinned body mesh deforms against every frame:
@@ -6935,7 +6956,7 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                         if (rig_lm) |lm| skinned: {
                             const bp = bodyAnchorPose(lm) orelse break :skinned;
                             const anchor_full = bp.mul(base_model_matrix);
-                            buildBodySkinPalette(rig, lm, anchor_full);
+                            buildBodySkinPalette(rig, .{ .body = lm, .hands = currentHands(s) }, anchor_full);
                             // A skinned mesh that also morphs skins its morphed
                             // rest (the morph pass above wrote it into
                             // morph_scratch) instead of the bind rest, so a body
@@ -27267,6 +27288,35 @@ fn normalizeJointName(name: []const u8, buf: *[64]u8) []const u8 {
 /// tolerant of mixamo and vrm/gltf naming. Order matters: forearm
 /// before arm, upper-leg before leg. An unrecognized name gets .none
 /// and holds its bind pose.
+/// A rig's finger joint by its published name: the finger it belongs to and
+/// how far down it, mapped onto the tracked hand's own landmarks. Null for a
+/// name that is not a finger, which the body mapping then reads.
+fn fingerTarget(normalized: []const u8) ?JointTarget {
+    const fingers = [_]struct { []const u8, u8 }{
+        .{ "thumb", 1 },
+        .{ "index", 5 },
+        .{ "middle", 9 },
+        .{ "ring", 13 },
+        .{ "pinky", 17 },
+        .{ "little", 17 },
+    };
+    for (fingers) |finger| {
+        const at = std.mem.indexOf(u8, normalized, finger[0]) orelse continue;
+        var segment: u8 = 1;
+        for (normalized[at + finger[0].len ..]) |ch| {
+            if (ch >= '1' and ch <= '4') {
+                segment = ch - '0';
+                break;
+            }
+        }
+        return .{ .finger = .{
+            .right = std.mem.indexOf(u8, normalized, "right") != null,
+            .at = finger[1] + @min(segment, 4) - 1,
+        } };
+    }
+    return null;
+}
+
 fn mapJointTarget(name: []const u8) JointTarget {
     var buf: [64]u8 = undefined;
     const j = normalizeJointName(name, &buf);
@@ -27282,18 +27332,22 @@ fn mapJointTarget(name: []const u8) JointTarget {
     }.f;
     if (has(j, "hips") or std.mem.eql(u8, j, "hip")) return .{ .midpoint = .{ 23, 24 } };
     if (has(j, "forearm") or has(j, "lowerarm")) return side(j, 13, 14);
+    if (fingerTarget(j)) |held| return held;
     if (has(j, "hand") or has(j, "wrist")) return side(j, 15, 16);
     if (has(j, "shoulder")) return side(j, 11, 12);
     if (has(j, "arm")) return side(j, 11, 12);
     if (has(j, "upleg") or has(j, "upperleg") or has(j, "thigh")) return side(j, 23, 24);
     if (has(j, "leg") or has(j, "shin") or has(j, "calf")) return side(j, 25, 26);
-    if (has(j, "foot") or has(j, "ankle") or has(j, "toe")) return side(j, 27, 28);
+    if (has(j, "toe") or has(j, "ball")) return side(j, 31, 32);
+    if (has(j, "heel")) return side(j, 29, 30);
+    if (has(j, "foot") or has(j, "ankle")) return side(j, 27, 28);
     if (has(j, "head")) return .{ .point = 0 };
     if (has(j, "neck") or has(j, "chest") or has(j, "spine")) return .{ .midpoint = .{ 11, 12 } };
     return .none;
 }
 
-fn jointTargetPixel(landmarks: *const [pose.landmark_count * 3]f32, target: JointTarget) ?math.Vec3 {
+fn jointTargetPixel(tracked: TrackedPose, target: JointTarget) ?math.Vec3 {
+    const landmarks = tracked.body;
     return switch (target) {
         .none => null,
         .point => |i| .{ landmarks[@as(usize, i) * 3], landmarks[@as(usize, i) * 3 + 1], 0 },
@@ -27302,26 +27356,35 @@ fn jointTargetPixel(landmarks: *const [pose.landmark_count * 3]f32, target: Join
             (landmarks[@as(usize, ab[0]) * 3 + 1] + landmarks[@as(usize, ab[1]) * 3 + 1]) * 0.5,
             0,
         },
+        .finger => |held| blk: {
+            const one = tracked.side(held.right) orelse break :blk null;
+            break :blk .{ one.landmarks[@as(usize, held.at) * 3], one.landmarks[@as(usize, held.at) * 3 + 1], 0 };
+        },
     };
 }
 
 /// The landmark down-chain of a joint's own landmark: the next joint along the
 /// limb, so a bone's tracked direction can be measured. Null for a leaf (hand,
 /// foot, head) or a non-point target, which then rotates with its parent alone.
-fn childLandmark(target: JointTarget) ?u8 {
+fn childLandmark(target: JointTarget) ?JointTarget {
     const point = switch (target) {
         .point => |i| i,
+        // A finger joint's child is the next joint down the same finger; the
+        // tip, every fourth landmark, has none.
+        .finger => |held| return if (held.at % 4 == 0) null else JointTarget{ .finger = .{ .right = held.right, .at = held.at + 1 } },
         else => return null,
     };
     return switch (point) {
-        11 => 13, // left shoulder -> elbow
-        13 => 15, // left elbow -> wrist
-        12 => 14, // right shoulder -> elbow
-        14 => 16, // right elbow -> wrist
-        23 => 25, // left hip -> knee
-        25 => 27, // left knee -> ankle
-        24 => 26, // right hip -> knee
-        26 => 28, // right knee -> ankle
+        11 => .{ .point = 13 }, // left shoulder -> elbow
+        13 => .{ .point = 15 }, // left elbow -> wrist
+        12 => .{ .point = 14 }, // right shoulder -> elbow
+        14 => .{ .point = 16 }, // right elbow -> wrist
+        23 => .{ .point = 25 }, // left hip -> knee
+        25 => .{ .point = 27 }, // left knee -> ankle
+        24 => .{ .point = 26 }, // right hip -> knee
+        26 => .{ .point = 28 }, // right knee -> ankle
+        27 => .{ .point = 31 }, // left ankle -> toes
+        28 => .{ .point = 32 }, // right ankle -> toes
         else => null,
     };
 }
@@ -27329,13 +27392,20 @@ fn childLandmark(target: JointTarget) ?u8 {
 /// The bind (rest) mesh-space position of the joint whose target lands on
 /// `landmark`, read from the inverse of its inverse-bind matrix. Null when no
 /// joint drives that landmark, so a bone with no bound child skips rotation.
-fn childBindPosition(rig: *const SkinnedRig, landmark: u8) ?math.Vec3 {
+fn childBindPosition(rig: *const SkinnedRig, child: JointTarget) ?math.Vec3 {
     for (rig.joint_targets, rig.skin.inverse_bind) |target, ibm| {
-        const point = switch (target) {
-            .point => |i| i,
-            else => continue,
+        const same = switch (target) {
+            .point => |i| switch (child) {
+                .point => |want| i == want,
+                else => false,
+            },
+            .finger => |held| switch (child) {
+                .finger => |want| held.right == want.right and held.at == want.at,
+                else => false,
+            },
+            else => false,
         };
-        if (point != landmark) continue;
+        if (!same) continue;
         const world = math.Mat4.inverse(ibm) orelse return null;
         return .{ world.cols[3][0], world.cols[3][1], world.cols[3][2] };
     }
@@ -27346,18 +27416,18 @@ fn childBindPosition(rig: *const SkinnedRig, landmark: u8) ?math.Vec3 {
 /// to its landmark (the anchor inverse cancels the anchor the draw re-applies),
 /// and a joint with a tracked child bone also rotates in the image plane so a
 /// bent limb bends. Unmapped joints and a singular anchor hold the bind pose.
-fn buildBodySkinPalette(rig: *const SkinnedRig, landmarks: *const [pose.landmark_count * 3]f32, anchor_full: math.Mat4) void {
+fn buildBodySkinPalette(rig: *const SkinnedRig, tracked: TrackedPose, anchor_full: math.Mat4) void {
     const inv = math.Mat4.inverse(anchor_full) orelse {
         for (rig.palette) |*p| p.* = math.Mat4.identity;
         return;
     };
     for (rig.palette, rig.joint_targets, rig.skin.inverse_bind) |*p, target, ibm| {
-        const pixel = jointTargetPixel(landmarks, target) orelse {
+        const pixel = jointTargetPixel(tracked, target) orelse {
             p.* = math.Mat4.identity;
             continue;
         };
         const tracked_pos = inv.mulPoint(pixel);
-        p.* = boneRotatedPalette(rig, landmarks, inv, target, ibm, tracked_pos) orelse
+        p.* = boneRotatedPalette(rig, tracked, inv, target, ibm, tracked_pos) orelse
             math.Mat4.translation(tracked_pos).mul(ibm);
     }
 }
@@ -27366,9 +27436,9 @@ fn buildBodySkinPalette(rig: *const SkinnedRig, landmarks: *const [pose.landmark
 /// T(tracked) * Rz(theta) * T(-bind), theta the angle from the bind bone
 /// direction to the tracked one. Null (fall back to translation) when there is
 /// no bound child bone or a direction is degenerate, so noise never rotates it.
-fn boneRotatedPalette(rig: *const SkinnedRig, landmarks: *const [pose.landmark_count * 3]f32, inv: math.Mat4, target: JointTarget, ibm: math.Mat4, tracked_pos: math.Vec3) ?math.Mat4 {
+fn boneRotatedPalette(rig: *const SkinnedRig, tracked: TrackedPose, inv: math.Mat4, target: JointTarget, ibm: math.Mat4, tracked_pos: math.Vec3) ?math.Mat4 {
     const child = childLandmark(target) orelse return null;
-    const child_pixel = jointTargetPixel(landmarks, .{ .point = child }) orelse return null;
+    const child_pixel = jointTargetPixel(tracked, child) orelse return null;
     const tracked_child = inv.mulPoint(child_pixel);
     const bind_world = math.Mat4.inverse(ibm) orelse return null;
     const bind_pos: math.Vec3 = .{ bind_world.cols[3][0], bind_world.cols[3][1], bind_world.cols[3][2] };
@@ -27457,12 +27527,35 @@ test "buildBodySkinPalette lands a mapped joint on its landmark" {
     lm[0] = 200; // nose x
     lm[1] = 120; // nose y
     const anchor = math.Mat4.translation(.{ 10, 20, 0 });
-    buildBodySkinPalette(&rig, &lm, anchor);
+    buildBodySkinPalette(&rig, .{ .body = &lm }, anchor);
     // palette = translate(anchor^-1 * nose) with identity bind; anchor
     // re-applied puts the joint origin back at the nose pixel.
     const placed = anchor.mul(palette[0]).mulPoint(.{ 0, 0, 0 });
     try t.expectApproxEqAbs(@as(f32, 200), placed[0], 0.001);
     try t.expectApproxEqAbs(@as(f32, 120), placed[1], 0.001);
+}
+
+test "a rig's finger joint rides the tracked finger it is named for" {
+    const target = mapJointTarget("mixamorig:LeftHandIndex2");
+    try std.testing.expect(target == .finger);
+    try std.testing.expectEqual(@as(u8, 6), target.finger.at);
+    try std.testing.expect(!target.finger.right);
+
+    var hands: hand.Result = std.mem.zeroes(hand.Result);
+    hands.hand_count = 1;
+    hands.hands[0].presence = 1;
+    hands.hands[0].handedness = 0.1;
+    hands.hands[0].landmarks[6 * 3] = 120;
+    hands.hands[0].landmarks[6 * 3 + 1] = 240;
+    var body: [pose.landmark_count * 3]f32 = @splat(0);
+    const tracked: TrackedPose = .{ .body = &body, .hands = hands };
+    const at = jointTargetPixel(tracked, target) orelse return error.NoFingerPixel;
+    try std.testing.expectEqual(@as(f32, 120), at[0]);
+    try std.testing.expectEqual(@as(f32, 240), at[1]);
+
+    // The tip has no child to rotate toward; a joint above it does.
+    try std.testing.expect(childLandmark(.{ .finger = .{ .right = false, .at = 8 } }) == null);
+    try std.testing.expectEqual(@as(u8, 7), childLandmark(target).?.finger.at);
 }
 
 test "buildBodySkinPalette rotates a limb joint by its bent bone" {
@@ -27489,7 +27582,7 @@ test "buildBodySkinPalette rotates a limb joint by its bent bone" {
     lm[13 * 3 + 1] = 200;
     lm[15 * 3] = 300;
     lm[15 * 3 + 1] = 200;
-    buildBodySkinPalette(&rig, &lm, math.Mat4.identity);
+    buildBodySkinPalette(&rig, .{ .body = &lm }, math.Mat4.identity);
     // A bind point 10 units down the forearm (toward the wrist) rotates to 10
     // units along +x once the bone is bent, not straight down as translation
     // alone would leave it.

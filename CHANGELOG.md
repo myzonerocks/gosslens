@@ -5,6 +5,9 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- A rigged avatar's fingers follow the fingers in frame, and its ankles turn with the toes, so a
+  hand holds a shape rather than moving as one block.
+
 - A talking avatar's mouth follows the sounds being spoken rather than the loudness: each window
   of audio is read into the mouth shape it was spoken in, which a lens and a host can both read.
 

@@ -8344,6 +8344,86 @@ fn proveSkeletonRig(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     return true;
 }
 
+fn proveFingersCurlWithTheHand(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const side: u32 = 256;
+    const frame = try gpa.alloc(u8, @as(usize, side) * side * 4);
+    defer gpa.free(frame);
+    for (0..@as(usize, side) * side) |pixel| @memcpy(frame[pixel * 4 ..][0..4], &[_]u8{ 18, 18, 22, 255 });
+    const built: sampler.Frame = .{ .pixels = .{ .rgba8 = frame }, .width = side, .height = side };
+    const planes = try rgbaToNv12(gpa, built);
+    defer planes.deinit(gpa);
+    const half_w = (planes.width + 1) / 2;
+    const shot_bytes = @as(usize, width) * height * 4;
+    const shots = [_][]u8{ try gpa.alloc(u8, shot_bytes), try gpa.alloc(u8, shot_bytes) };
+    defer for (shots) |held| gpa.free(held);
+
+    const session = try abi.createSession(engine, .{ .frame_budget_us = 1_000_000, .reserved = 0 });
+    defer abi.destroySession(session);
+    defer settle(engine);
+    const bundle = ".lens-packages/hand-rig";
+    if (abi.goss_session_activate_lens_from_directory(session, bundle.ptr, bundle.len) != .ok) {
+        std.debug.print("conformance: FAIL the hand rig would not activate\n", .{});
+        return false;
+    }
+
+    const w: f32 = @floatFromInt(planes.width);
+    const h: f32 = @floatFromInt(planes.height);
+    for (shots, 0..) |into, pass| {
+        var hands = handAt(w * 0.5, h * 0.5);
+        hands.hands[0].handedness = 0.1;
+        if (pass == 1) {
+            // Only the index finger's own joints move, so the palm the wrist
+            // places stays put and anything that shifts is the finger.
+            for (5..9) |joint| {
+                hands.hands[0].landmarks[joint * 3] += w * 0.18;
+                hands.hands[0].landmarks[joint * 3 + 1] += h * 0.12;
+            }
+        }
+        const standing = [_]abi.PoseResult{bodyAtScaled(w * 0.5, h * 0.5, 0.4)};
+        var waited: usize = 0;
+        var out_w: u32 = 0;
+        var out_h: u32 = 0;
+        while (waited < 40) : (waited += 1) {
+            if (abi.goss_session_submit_bodies(session, &standing, 1) != .ok) return error.SubmitBodiesFailed;
+            if (abi.goss_session_submit_hands(session, &hands) != .ok) return error.SubmitHandsFailed;
+            const desc: abi.FrameDesc = .{
+                .width = planes.width,
+                .height = planes.height,
+                .pixel_format = 0,
+                .color_standard = 0,
+                .color_range = 1,
+                .flags = 0,
+                .timestamp_us = @intCast(1000 + pass * 400_000 + waited * 33_000),
+            };
+            if (abi.goss_session_submit_frame_copy(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.SubmitFailed;
+            _ = abi.goss_engine_render_frame(engine, session);
+            c.glfwPollEvents();
+            if (waited < 24) continue;
+            if (abi.goss_engine_capture_frame(engine, session, into.ptr, shot_bytes, &out_w, &out_h) != .ok) return error.CaptureFailed;
+            break;
+        }
+    }
+
+    var changed: usize = 0;
+    for (0..shot_bytes / 4) |pixel| {
+        const at = pixel * 4;
+        if (!std.mem.eql(u8, shots[0][at .. at + 3], shots[1][at .. at + 3])) changed += 1;
+    }
+    var painted: usize = 0;
+    _ = try drawnPieces(gpa, shots[0], &painted);
+    if (painted == 0) {
+        std.debug.print("conformance: FAIL the hand rig drew nothing to articulate\n", .{});
+        return false;
+    }
+    if (changed < 200) {
+        std.debug.print("conformance: FAIL moving one finger did not move the rig's own finger: {d} pixels\n", .{changed});
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF a rig's finger follows the finger in frame: {d} pixels moved with one finger while the palm held\n", .{changed});
+    return true;
+}
+
 fn proveSkinnedBodyMesh(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     const session = try abi.createSession(engine, .{ .frame_budget_us = 0, .reserved = 0 });
     defer abi.destroySession(session);
@@ -34723,6 +34803,7 @@ pub fn main(init_args: std.process.Init) !u8 {
             // The reference replay above is the whole of this group.
         }
         if (namesGroup(only, "anatomy")) {
+            if (!try proveFingersCurlWithTheHand(gpa, engine)) conformance_failures += 1;
             // Everything a character wears on a tracked body: the parts that
             // ride a joint, the face geometry, the figure behind them.
             if (!try proveAnchoredMeshLit(gpa, engine)) conformance_failures += 1;
@@ -35340,6 +35421,7 @@ pub fn main(init_args: std.process.Init) !u8 {
     if (!try proveSkeletonRig(gpa, engine)) conformance_failures += 1;
     watchHold("skeleton rig");
     if (!try proveSkinnedBodyMesh(gpa, engine)) conformance_failures += 1;
+    if (!try proveFingersCurlWithTheHand(gpa, engine)) conformance_failures += 1;
     watchHold("skinned body mesh");
     if (!try proveDepthOcclusion(gpa, engine)) conformance_failures += 1;
     watchHold("depth occlusion");

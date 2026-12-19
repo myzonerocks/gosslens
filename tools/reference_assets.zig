@@ -94,6 +94,7 @@ const assets = [_]Asset{
     .{ .name = "gif", .paths = &.{ "lenses/reference/gif-sprite/assets/clip.gif" }, .build = buildGif },
     .{ .name = "morph", .paths = &.{ "lenses/reference/morph-blend/assets/face.glb" }, .build = buildMorph },
     .{ .name = "reenact", .paths = &.{ "lenses/reference/face-reenact/assets/face.glb" }, .build = buildReenact },
+    .{ .name = "hand-rig", .paths = &.{"lenses/reference/hand-rig/assets/hand.glb"}, .build = buildHandRig },
     .{ .name = "skinned-body", .paths = &.{ "lenses/reference/skinned-body/assets/body.glb" }, .build = buildSkinnedBody },
     .{ .name = "trigger-anim", .paths = &.{ "lenses/reference/trigger-anim/assets/clip.glb" }, .build = buildTriggerAnim },
     .{ .name = "shadow", .paths = &.{ "lenses/reference/shadow-ground/assets/ground.glb", "lenses/reference/shadow-ground-flat/assets/ground.glb" }, .build = buildShadow },
@@ -213,30 +214,7 @@ fn buildAnimMixer(gpa: std.mem.Allocator) ![]u8 {
         \\"scenes":[{{"nodes":[0]}}],"scene":0}}
     , .{ bin.items.len, times_offset, rotations_offset, translations_offset });
 
-    var json_padded: std.ArrayList(u8) = .empty;
-    try json_padded.appendSlice(gpa, json);
-    while (json_padded.items.len % 4 != 0) try json_padded.append(gpa, ' ');
-
-    var glb: std.ArrayList(u8) = .empty;
-    const total: u32 = @intCast(12 + 8 + json_padded.items.len + 8 + bin.items.len);
-    var scratch: [4]u8 = undefined;
-    std.mem.writeInt(u32, &scratch, 0x46546C67, .little);
-    try glb.appendSlice(gpa, &scratch);
-    std.mem.writeInt(u32, &scratch, 2, .little);
-    try glb.appendSlice(gpa, &scratch);
-    std.mem.writeInt(u32, &scratch, total, .little);
-    try glb.appendSlice(gpa, &scratch);
-    std.mem.writeInt(u32, &scratch, @intCast(json_padded.items.len), .little);
-    try glb.appendSlice(gpa, &scratch);
-    std.mem.writeInt(u32, &scratch, 0x4E4F534A, .little);
-    try glb.appendSlice(gpa, &scratch);
-    try glb.appendSlice(gpa, json_padded.items);
-    std.mem.writeInt(u32, &scratch, @intCast(bin.items.len), .little);
-    try glb.appendSlice(gpa, &scratch);
-    std.mem.writeInt(u32, &scratch, 0x004E4942, .little);
-    try glb.appendSlice(gpa, &scratch);
-    try glb.appendSlice(gpa, bin.items);
-    return glb.items;
+    return packGlb(gpa, json, bin.items);
 }
 
 /// Generates lenses/reference/backdrop-flat/assets/backdrop.png: one flat
@@ -489,30 +467,7 @@ fn buildMorph(gpa: std.mem.Allocator) ![]u8 {
         \\"scenes":[{{"nodes":[0]}}],"scene":0}}
     , .{ bin.items.len, deltas_offset });
 
-    var json_padded: std.ArrayList(u8) = .empty;
-    try json_padded.appendSlice(gpa, json);
-    while (json_padded.items.len % 4 != 0) try json_padded.append(gpa, ' ');
-
-    var glb: std.ArrayList(u8) = .empty;
-    const total: u32 = @intCast(12 + 8 + json_padded.items.len + 8 + bin.items.len);
-    var scratch: [4]u8 = undefined;
-    std.mem.writeInt(u32, &scratch, 0x46546C67, .little);
-    try glb.appendSlice(gpa, &scratch);
-    std.mem.writeInt(u32, &scratch, 2, .little);
-    try glb.appendSlice(gpa, &scratch);
-    std.mem.writeInt(u32, &scratch, total, .little);
-    try glb.appendSlice(gpa, &scratch);
-    std.mem.writeInt(u32, &scratch, @intCast(json_padded.items.len), .little);
-    try glb.appendSlice(gpa, &scratch);
-    std.mem.writeInt(u32, &scratch, 0x4E4F534A, .little);
-    try glb.appendSlice(gpa, &scratch);
-    try glb.appendSlice(gpa, json_padded.items);
-    std.mem.writeInt(u32, &scratch, @intCast(bin.items.len), .little);
-    try glb.appendSlice(gpa, &scratch);
-    std.mem.writeInt(u32, &scratch, 0x004E4942, .little);
-    try glb.appendSlice(gpa, &scratch);
-    try glb.appendSlice(gpa, bin.items);
-    return glb.items;
+    return packGlb(gpa, json, bin.items);
 }
 
 /// Generates lenses/reference/face-reenact/assets/face.glb: the morph quad
@@ -560,12 +515,18 @@ fn buildReenact(gpa: std.mem.Allocator) ![]u8 {
         \\"scenes":[{{"nodes":[0]}}],"scene":0}}
     , .{ bin.items.len, deltas_offset });
 
+    return packGlb(gpa, json, bin.items);
+}
+
+/// Packs one glTF JSON document and its binary chunk into a .glb container,
+/// each chunk padded to four bytes the way the format asks.
+fn packGlb(gpa: std.mem.Allocator, json: []const u8, bin: []const u8) ![]u8 {
     var json_padded: std.ArrayList(u8) = .empty;
     try json_padded.appendSlice(gpa, json);
     while (json_padded.items.len % 4 != 0) try json_padded.append(gpa, ' ');
 
     var glb: std.ArrayList(u8) = .empty;
-    const total: u32 = @intCast(12 + 8 + json_padded.items.len + 8 + bin.items.len);
+    const total: u32 = @intCast(12 + 8 + json_padded.items.len + 8 + bin.len);
     var scratch: [4]u8 = undefined;
     std.mem.writeInt(u32, &scratch, 0x46546C67, .little);
     try glb.appendSlice(gpa, &scratch);
@@ -578,12 +539,71 @@ fn buildReenact(gpa: std.mem.Allocator) ![]u8 {
     std.mem.writeInt(u32, &scratch, 0x4E4F534A, .little);
     try glb.appendSlice(gpa, &scratch);
     try glb.appendSlice(gpa, json_padded.items);
-    std.mem.writeInt(u32, &scratch, @intCast(bin.items.len), .little);
+    std.mem.writeInt(u32, &scratch, @intCast(bin.len), .little);
     try glb.appendSlice(gpa, &scratch);
     std.mem.writeInt(u32, &scratch, 0x004E4942, .little);
     try glb.appendSlice(gpa, &scratch);
-    try glb.appendSlice(gpa, bin.items);
+    try glb.appendSlice(gpa, bin);
     return glb.items;
+}
+
+/// Generates lenses/reference/hand-rig/assets/hand.glb: a palm quad on a
+/// "LeftHand" joint and a finger quad on "LeftHandIndex1", so a tracked
+/// index finger moves the finger and leaves the palm where the wrist is.
+fn buildHandRig(gpa: std.mem.Allocator) ![]u8 {
+    const positions = [8][3]f32{
+        .{ -0.20, -0.20, 0.0 },
+        .{ 0.20, -0.20, 0.0 },
+        .{ 0.20, 0.10, 0.0 },
+        .{ -0.20, 0.10, 0.0 },
+        .{ -0.06, 0.12, 0.0 },
+        .{ 0.06, 0.12, 0.0 },
+        .{ 0.06, 0.40, 0.0 },
+        .{ -0.06, 0.40, 0.0 },
+    };
+    const indices = [12]u16{ 0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7 };
+    const joints = [8][4]u16{
+        .{ 0, 0, 0, 0 }, .{ 0, 0, 0, 0 }, .{ 0, 0, 0, 0 }, .{ 0, 0, 0, 0 },
+        .{ 1, 0, 0, 0 }, .{ 1, 0, 0, 0 }, .{ 1, 0, 0, 0 }, .{ 1, 0, 0, 0 },
+    };
+    const weights: [8][4]f32 = @splat(.{ 1, 0, 0, 0 });
+    // The palm binds at the origin and the finger a little above it, so each
+    // inverse bind is that joint's own position subtracted.
+    const inverse_bind = [2][16]f32{
+        .{ 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 },
+        .{ 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, -0.26, 0, 1 },
+    };
+
+    var bin: std.ArrayList(u8) = .empty;
+    try bin.appendSlice(gpa, std.mem.sliceAsBytes(&positions));
+    try bin.appendSlice(gpa, std.mem.sliceAsBytes(&indices));
+    try bin.appendSlice(gpa, std.mem.sliceAsBytes(&joints));
+    try bin.appendSlice(gpa, std.mem.sliceAsBytes(&weights));
+    try bin.appendSlice(gpa, std.mem.sliceAsBytes(&inverse_bind));
+    while (bin.items.len % 4 != 0) try bin.append(gpa, 0);
+
+    const json = try std.fmt.allocPrint(gpa,
+        \\{{"asset":{{"version":"2.0"}},
+        \\"buffers":[{{"byteLength":{d}}}],
+        \\"bufferViews":[
+        \\{{"buffer":0,"byteOffset":0,"byteLength":96}},
+        \\{{"buffer":0,"byteOffset":96,"byteLength":24}},
+        \\{{"buffer":0,"byteOffset":120,"byteLength":64}},
+        \\{{"buffer":0,"byteOffset":184,"byteLength":128}},
+        \\{{"buffer":0,"byteOffset":312,"byteLength":128}}],
+        \\"accessors":[
+        \\{{"bufferView":0,"componentType":5126,"count":8,"type":"VEC3","min":[-0.2,-0.2,0.0],"max":[0.2,0.4,0.0]}},
+        \\{{"bufferView":1,"componentType":5123,"count":12,"type":"SCALAR"}},
+        \\{{"bufferView":2,"componentType":5123,"count":8,"type":"VEC4"}},
+        \\{{"bufferView":3,"componentType":5126,"count":8,"type":"VEC4"}},
+        \\{{"bufferView":4,"componentType":5126,"count":2,"type":"MAT4"}}],
+        \\"materials":[{{"pbrMetallicRoughness":{{"baseColorFactor":[0.9,0.6,0.4,1.0]}}}}],
+        \\"meshes":[{{"primitives":[{{"attributes":{{"POSITION":0,"JOINTS_0":2,"WEIGHTS_0":3}},"indices":1,"material":0}}]}}],
+        \\"nodes":[{{"mesh":0,"skin":0,"name":"hand"}},{{"name":"LeftHand"}},{{"name":"LeftHandIndex1"}}],
+        \\"skins":[{{"joints":[1,2],"inverseBindMatrices":4}}],
+        \\"scenes":[{{"nodes":[0,1,2]}}],"scene":0}}
+    , .{bin.items.len});
+    return packGlb(gpa, json, bin.items);
 }
 
 /// Generates lenses/reference/skinned-body/assets/body.glb: a two-part
@@ -660,30 +680,7 @@ fn buildSkinnedBody(gpa: std.mem.Allocator) ![]u8 {
         \\"scenes":[{{"nodes":[0,1,2]}}],"scene":0}}
     , .{bin.items.len});
 
-    var json_padded: std.ArrayList(u8) = .empty;
-    try json_padded.appendSlice(gpa, json);
-    while (json_padded.items.len % 4 != 0) try json_padded.append(gpa, ' ');
-
-    var glb: std.ArrayList(u8) = .empty;
-    const total: u32 = @intCast(12 + 8 + json_padded.items.len + 8 + bin.items.len);
-    var scratch: [4]u8 = undefined;
-    std.mem.writeInt(u32, &scratch, 0x46546C67, .little);
-    try glb.appendSlice(gpa, &scratch);
-    std.mem.writeInt(u32, &scratch, 2, .little);
-    try glb.appendSlice(gpa, &scratch);
-    std.mem.writeInt(u32, &scratch, total, .little);
-    try glb.appendSlice(gpa, &scratch);
-    std.mem.writeInt(u32, &scratch, @intCast(json_padded.items.len), .little);
-    try glb.appendSlice(gpa, &scratch);
-    std.mem.writeInt(u32, &scratch, 0x4E4F534A, .little);
-    try glb.appendSlice(gpa, &scratch);
-    try glb.appendSlice(gpa, json_padded.items);
-    std.mem.writeInt(u32, &scratch, @intCast(bin.items.len), .little);
-    try glb.appendSlice(gpa, &scratch);
-    std.mem.writeInt(u32, &scratch, 0x004E4942, .little);
-    try glb.appendSlice(gpa, &scratch);
-    try glb.appendSlice(gpa, bin.items);
-    return glb.items;
+    return packGlb(gpa, json, bin.items);
 }
 
 /// Generates lenses/reference/trigger-anim/assets/clip.glb: a flat-
@@ -738,30 +735,7 @@ fn buildTriggerAnim(gpa: std.mem.Allocator) ![]u8 {
         \\"scenes":[{{"nodes":[0]}}],"scene":0}}
     , .{ bin.items.len, times_offset, rotations_offset });
 
-    var json_padded: std.ArrayList(u8) = .empty;
-    try json_padded.appendSlice(gpa, json);
-    while (json_padded.items.len % 4 != 0) try json_padded.append(gpa, ' ');
-
-    var glb: std.ArrayList(u8) = .empty;
-    const total: u32 = @intCast(12 + 8 + json_padded.items.len + 8 + bin.items.len);
-    var scratch: [4]u8 = undefined;
-    std.mem.writeInt(u32, &scratch, 0x46546C67, .little);
-    try glb.appendSlice(gpa, &scratch);
-    std.mem.writeInt(u32, &scratch, 2, .little);
-    try glb.appendSlice(gpa, &scratch);
-    std.mem.writeInt(u32, &scratch, total, .little);
-    try glb.appendSlice(gpa, &scratch);
-    std.mem.writeInt(u32, &scratch, @intCast(json_padded.items.len), .little);
-    try glb.appendSlice(gpa, &scratch);
-    std.mem.writeInt(u32, &scratch, 0x4E4F534A, .little);
-    try glb.appendSlice(gpa, &scratch);
-    try glb.appendSlice(gpa, json_padded.items);
-    std.mem.writeInt(u32, &scratch, @intCast(bin.items.len), .little);
-    try glb.appendSlice(gpa, &scratch);
-    std.mem.writeInt(u32, &scratch, 0x004E4942, .little);
-    try glb.appendSlice(gpa, &scratch);
-    try glb.appendSlice(gpa, bin.items);
-    return glb.items;
+    return packGlb(gpa, json, bin.items);
 }
 
 /// Generates lenses/reference/shadow-ground/assets/ground.glb: a flat lit
@@ -800,30 +774,7 @@ fn buildShadow(gpa: std.mem.Allocator) ![]u8 {
         \\"scenes":[{{"nodes":[0]}}],"scene":0}}
     , .{bin.items.len});
 
-    var json_padded: std.ArrayList(u8) = .empty;
-    try json_padded.appendSlice(gpa, json);
-    while (json_padded.items.len % 4 != 0) try json_padded.append(gpa, ' ');
-
-    var glb: std.ArrayList(u8) = .empty;
-    const total: u32 = @intCast(12 + 8 + json_padded.items.len + 8 + bin.items.len);
-    var scratch: [4]u8 = undefined;
-    std.mem.writeInt(u32, &scratch, 0x46546C67, .little);
-    try glb.appendSlice(gpa, &scratch);
-    std.mem.writeInt(u32, &scratch, 2, .little);
-    try glb.appendSlice(gpa, &scratch);
-    std.mem.writeInt(u32, &scratch, total, .little);
-    try glb.appendSlice(gpa, &scratch);
-    std.mem.writeInt(u32, &scratch, @intCast(json_padded.items.len), .little);
-    try glb.appendSlice(gpa, &scratch);
-    std.mem.writeInt(u32, &scratch, 0x4E4F534A, .little);
-    try glb.appendSlice(gpa, &scratch);
-    try glb.appendSlice(gpa, json_padded.items);
-    std.mem.writeInt(u32, &scratch, @intCast(bin.items.len), .little);
-    try glb.appendSlice(gpa, &scratch);
-    std.mem.writeInt(u32, &scratch, 0x004E4942, .little);
-    try glb.appendSlice(gpa, &scratch);
-    try glb.appendSlice(gpa, bin.items);
-    return glb.items;
+    return packGlb(gpa, json, bin.items);
 }
 
 /// A TrueType font of geometric capitals and digits built from straight
@@ -1005,22 +956,5 @@ fn buildVisemes(gpa: std.mem.Allocator) ![]u8 {
         \\"scenes":[{{"nodes":[0]}}],"scene":0}}
     , .{ bin.items.len, indices_offset, jaw_offset, funnel_offset, smile_offset });
 
-    var json_padded: std.ArrayList(u8) = .empty;
-    try json_padded.appendSlice(gpa, json);
-    while (json_padded.items.len % 4 != 0) try json_padded.append(gpa, ' ');
-
-    var glb: std.ArrayList(u8) = .empty;
-    const total: u32 = @intCast(12 + 8 + json_padded.items.len + 8 + bin.items.len);
-    var scratch: [4]u8 = undefined;
-    for ([_]u32{ 0x46546C67, 2, total, @intCast(json_padded.items.len), 0x4E4F534A }) |held| {
-        std.mem.writeInt(u32, &scratch, held, .little);
-        try glb.appendSlice(gpa, &scratch);
-    }
-    try glb.appendSlice(gpa, json_padded.items);
-    for ([_]u32{ @intCast(bin.items.len), 0x004E4942 }) |held| {
-        std.mem.writeInt(u32, &scratch, held, .little);
-        try glb.appendSlice(gpa, &scratch);
-    }
-    try glb.appendSlice(gpa, bin.items);
-    return glb.items;
+    return packGlb(gpa, json, bin.items);
 }
