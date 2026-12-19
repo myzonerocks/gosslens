@@ -2745,6 +2745,9 @@ fn glesNamed() bool {
         /// sticker on the lens.
         smear: [3]f32 = .{ 0, 0, 0 },
         stand_at: f32 = 1,
+        /// How shallow the scene is drawn: what is far from where the subject
+        /// stands goes soft, which is what a lens wide open does.
+        focus: f32 = 0,
         /// Which tracked person is keyed, or -1 for everybody, and where each
         /// of them stands in the frame as a point zero to one.
         person: i32 = -1,
@@ -2783,7 +2786,7 @@ fn glesNamed() bool {
         var reflect_params = [4]f32{ scene.reflect, 0, 0, 0 };
         // Where the subject stands in the scene's own depth, and whether the
         // scene shipped a depth at all for anything to stand behind.
-        var depth_params = [4]f32{ scene.stand_at, if (scene.depth != null) 1 else 0, 0, 0 };
+        var depth_params = [4]f32{ scene.stand_at, if (scene.depth != null) 1 else 0, scene.focus, 0 };
         c.bgfx_set_uniform(r.blend_depth_uniform, &depth_params, 1);
         var region_params = [4]f32{ if (scene.region != null) 1 else 0, 0, 0, 0 };
         c.bgfx_set_uniform(r.blend_region_uniform, &region_params, 1);

@@ -4165,6 +4165,141 @@ fn proveSceneReflectsOnTheSubject(gpa: std.mem.Allocator, engine: *abi.Engine) !
     return true;
 }
 
+/// A lens wide open leaves everything but its subject soft. With a depth
+/// beside the scene, the composite can draw that: what sits away from where
+/// the subject stands goes soft, and what sits with them stays sharp.
+fn proveTheSceneHasADepthOfField(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const side: u32 = 256;
+    const frame = try gpa.alloc(u8, @as(usize, side) * side * 4);
+    defer gpa.free(frame);
+    for (0..@as(usize, side) * side) |pixel| @memcpy(frame[pixel * 4 ..][0..4], &[_]u8{ 130, 130, 135, 255 });
+    const built: sampler.Frame = .{ .pixels = .{ .rgba8 = frame }, .width = side, .height = side };
+    const planes = try rgbaToNv12(gpa, built);
+    defer planes.deinit(gpa);
+    const half_w = (planes.width + 1) / 2;
+    const shot_bytes = @as(usize, width) * height * 4;
+    const shots = [_][]u8{ try gpa.alloc(u8, shot_bytes), try gpa.alloc(u8, shot_bytes) };
+    defer for (shots) |held| gpa.free(held);
+
+    // A scene of fine stripes with its own depth: the top half sits where the
+    // subject stands, the bottom half far behind them.
+    const scene_side: u32 = 128;
+    const scene = try gpa.alloc(u8, @as(usize, scene_side) * scene_side * 4);
+    defer gpa.free(scene);
+    const depth = try gpa.alloc(u8, @as(usize, scene_side) * scene_side * 4);
+    defer gpa.free(depth);
+    for (0..scene_side) |row| {
+        for (0..scene_side) |column| {
+            const at = (row * scene_side + column) * 4;
+            const value: u8 = if ((column / 2) % 2 == 0) 235 else 25;
+            @memcpy(scene[at..][0..4], &[_]u8{ value, value, value, 255 });
+            // White is nearest, so the far half of the room reads dark.
+            const held: u8 = if (row * 2 < scene_side) 128 else 10;
+            @memcpy(depth[at..][0..4], &[_]u8{ held, held, held, 255 });
+        }
+    }
+    const dir = "zig-out/conformance-scene-focus";
+    try std.Io.Dir.cwd().createDirPath(harness_io, dir ++ "/assets");
+    {
+        var png_bytes: std.ArrayList(u8) = .empty;
+        defer png_bytes.deinit(gpa);
+        try png.encodeRgba(gpa, &png_bytes, scene, scene_side, scene_side);
+        try std.Io.Dir.cwd().writeFile(harness_io, .{ .sub_path = dir ++ "/assets/scene.png", .data = png_bytes.items });
+    }
+    {
+        var png_bytes: std.ArrayList(u8) = .empty;
+        defer png_bytes.deinit(gpa);
+        try png.encodeRgba(gpa, &png_bytes, depth, scene_side, scene_side);
+        try std.Io.Dir.cwd().writeFile(harness_io, .{ .sub_path = dir ++ "/assets/scene-depth.png", .data = png_bytes.items });
+    }
+
+    var subject: [256 * 256]f32 = undefined;
+    for (0..256) |row| {
+        for (0..256) |column| {
+            subject[row * 256 + column] = if (row >= 100 and row < 150 and column >= 118 and column < 138) 1 else 0;
+        }
+    }
+
+    for (shots, 0..) |into, pass| {
+        const document = if (pass == 0)
+            \\{"glf":"1.0","id":"goss.proof.focus","version":"1.0.0","display_name":"Focus","engine_compat":">=0.5","capabilities":["segmentation"],"parameters":[],
+            \\ "nodes":[{"id":"scene","type":"blend.pass","inputs":{"frame":"camera"},"params":{},"blend":{"stand_at":0.5}}],
+            \\ "triggers":[]}
+        else
+            \\{"glf":"1.0","id":"goss.proof.focus","version":"1.0.0","display_name":"Focus","engine_compat":">=0.5","capabilities":["segmentation"],"parameters":[],
+            \\ "nodes":[{"id":"scene","type":"blend.pass","inputs":{"frame":"camera"},"params":{},"blend":{"stand_at":0.5,"focus":1.0}}],
+            \\ "triggers":[]}
+        ;
+        try std.Io.Dir.cwd().writeFile(harness_io, .{ .sub_path = dir ++ "/manifest.json", .data = document });
+        const session = try abi.createSession(engine, .{ .frame_budget_us = 1_000_000, .reserved = 0 });
+        defer abi.destroySession(session);
+        defer settle(engine);
+        if (abi.goss_session_activate_lens_from_directory(session, dir.ptr, dir.len) != .ok) {
+            std.debug.print("conformance: FAIL the focus bundle would not activate\n", .{});
+            return false;
+        }
+        var waited: usize = 0;
+        var out_w: u32 = 0;
+        var out_h: u32 = 0;
+        while (waited < 90) : (waited += 1) {
+            abi.injectMaskChannel(session, 0, &subject);
+            const desc: abi.FrameDesc = .{
+                .width = planes.width,
+                .height = planes.height,
+                .pixel_format = 0,
+                .color_standard = 0,
+                .color_range = 1,
+                .flags = 0,
+                .timestamp_us = @intCast(1000 + pass * 400_000 + waited * 33_000),
+            };
+            if (abi.goss_session_submit_frame_copy(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.SubmitFailed;
+            _ = abi.goss_engine_render_frame(engine, session);
+            c.glfwPollEvents();
+            if (waited < 20) continue;
+            if (abi.goss_engine_capture_frame(engine, session, into.ptr, shot_bytes, &out_w, &out_h) != .ok) return error.CaptureFailed;
+            break;
+        }
+    }
+
+    const detail = struct {
+        fn of(pixels: []const u8, from_y: f64, to_y: f64) f64 {
+            var sum: f64 = 0;
+            var counted: f64 = 0;
+            const from = @as(usize, @intFromFloat(@as(f64, @floatFromInt(height)) * from_y));
+            const to = @as(usize, @intFromFloat(@as(f64, @floatFromInt(height)) * to_y));
+            for (from..to) |row| {
+                for (0..width - 2) |column| {
+                    const here = (row * width + column) * 4;
+                    const next = (row * width + column + 2) * 4;
+                    sum += @abs(@as(f64, @floatFromInt(pixels[here])) - @as(f64, @floatFromInt(pixels[next])));
+                    counted += 1;
+                }
+            }
+            return sum / @max(counted, 1);
+        }
+    }.of;
+
+    const near_flat = detail(shots[0], 0.1, 0.4);
+    const far_flat = detail(shots[0], 0.6, 0.9);
+    const near_open = detail(shots[1], 0.1, 0.4);
+    const far_open = detail(shots[1], 0.6, 0.9);
+    if (near_flat <= 2 or far_flat <= 2) {
+        std.debug.print("conformance: FAIL the scene drew no detail to lose: {d:.1} near, {d:.1} far\n", .{ near_flat, far_flat });
+        return false;
+    }
+    if (far_open >= far_flat * 0.8) {
+        std.debug.print("conformance: FAIL the far half of the scene stayed sharp: {d:.1} against {d:.1} with the lens closed\n", .{ far_open, far_flat });
+        return false;
+    }
+    if (near_open <= far_open) {
+        std.debug.print("conformance: FAIL the scene went soft where the subject stands: {d:.1} near against {d:.1} far\n", .{ near_open, far_open });
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF a composited scene has a depth of field: {d:.1} of detail where the subject stands against {d:.1} far behind them, {d:.1} and {d:.1} with the lens closed\n", .{ near_open, far_open, near_flat, far_flat });
+    return true;
+}
+
 /// A scene composited into moving footage smears the way that footage does: a
 /// backdrop that stays sharp while the camera pans reads as a sticker on the
 /// lens rather than a place behind the subject.
@@ -6599,10 +6734,6 @@ fn proveWardrobeCatalogue(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     return true;
 }
 
-/// What a long session does to a renderer: a host that switches lens after lens
-/// for an hour must still be able to draw the next one. This activates a run of
-/// packages on one session and then asks the composite to draw, which is the
-/// draw that stops working first when a resource leaks per activation.
 /// Audio and video keep step over a long session: a mixer that drifts a frame
 /// every minute is a mouth out of sync by the end of a call, so what is
 /// measured is the drift between what was handed in and what came back.
@@ -6684,6 +6815,10 @@ fn proveLongSessionStaysInSync(gpa: std.mem.Allocator, engine: *abi.Engine) !boo
     return true;
 }
 
+/// What a long session does to a renderer: a host that switches lens after lens
+/// for an hour must still be able to draw the next one. This activates a run of
+/// packages on one session and then asks the composite to draw, which is the
+/// draw that stops working first when a resource leaks per activation.
 fn proveLongSession(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     var dir = std.Io.Dir.cwd().openDir(harness_io, "lenses/characters", .{ .iterate = true }) catch return true;
     defer dir.close(harness_io);
@@ -36141,6 +36276,8 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveSubjectLitByTheScene(gpa, engine)) conformance_failures += 1;
             if (!try proveSceneMatchesTheLook(gpa, engine)) conformance_failures += 1;
             if (!try proveSceneSmearsWithTheCamera(gpa, engine)) conformance_failures += 1;
+    if (!try proveTheSceneHasADepthOfField(gpa, engine)) conformance_failures += 1;
+            if (!try proveTheSceneHasADepthOfField(gpa, engine)) conformance_failures += 1;
             if (!try proveSceneReflectsOnTheSubject(gpa, engine)) conformance_failures += 1;
             if (!try proveSceneMoves(gpa, engine)) conformance_failures += 1;
             if (!try proveSceneAnswersTheSubject(gpa, engine)) conformance_failures += 1;

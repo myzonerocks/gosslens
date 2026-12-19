@@ -680,6 +680,10 @@ pub const BlendField = struct {
     /// so a document can put a new sky behind a room and leave the room
     /// alone. Zero, the default, replaces everything the subject is not.
     region: u8 = 0,
+    /// How shallow the scene is drawn: with a depth beside it, the parts of
+    /// the scene away from where the subject stands go soft, the way a lens
+    /// wide open leaves everything but its subject soft.
+    focus: f32 = 0,
 };
 
 pub const CutoutField = struct {
@@ -3473,7 +3477,7 @@ fn parseNodes(arena: std.mem.Allocator, diags: *Diagnostics, path: *PathStack, a
             } else if (bv != .object) {
                 try diags.add(path.slice(), "blend must be an object", .{});
             } else {
-                try rejectUnknownKeys(diags, path, "blend", bv.object, &.{ "fallback", "look", "match", "min_confidence", "parallax", "reflect", "person", "region", "relight", "shadow", "stand_at" });
+                try rejectUnknownKeys(diags, path, "blend", bv.object, &.{ "fallback", "focus", "look", "match", "min_confidence", "parallax", "reflect", "person", "region", "relight", "shadow", "stand_at" });
                 var field: BlendField = .{};
                 if (getField(bv.object, "min_confidence")) |v| {
                     field.min_confidence = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.min_confidence)), 0, 1);
@@ -3484,6 +3488,7 @@ fn parseNodes(arena: std.mem.Allocator, diags: *Diagnostics, path: *PathStack, a
                     }
                 }
                 if (getField(bv.object, "look")) |v| field.look = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.look)), 0, 1);
+                if (getField(bv.object, "focus")) |v| field.focus = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.focus)), 0, 1);
                 if (getField(bv.object, "region")) |v| {
                     if (try expectString(diags, path, v)) |name| {
                         if (maskChannelIndex(name)) |channel| field.region = channel else try diags.add(path.slice(), "blend region names an unknown channel '{s}'", .{name});

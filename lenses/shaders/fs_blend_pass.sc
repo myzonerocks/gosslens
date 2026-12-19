@@ -28,7 +28,7 @@ uniform vec4 u_blendLook;
 // How far the scene behind the subject is thrown back onto them, in .x.
 uniform vec4 u_blendReflect;
 // Where the subject stands in the scene's own depth, in .x, with .y set when
-// the scene shipped a depth at all. Scene nearer than that draws over them.
+// the scene shipped a depth at all, and how shallow the scene is drawn in .z.
 uniform vec4 u_blendDepth;
 // Which way the scene smears and how far, from the footage's own motion.
 uniform vec4 u_blendSmear;
@@ -64,6 +64,23 @@ void main()
 		soft += texture2D(s_texBackground, clamp(scene_at + vec2(step_by.x, -step_by.y), vec2(0.0, 0.0), vec2(1.0, 1.0))).rgb;
 		soft += texture2D(s_texBackground, clamp(scene_at + vec2(-step_by.x, step_by.y), vec2(0.0, 0.0), vec2(1.0, 1.0))).rgb;
 		background.rgb = mix(background.rgb, soft * 0.125, clamp(u_blendLook.x, 0.0, 1.0));
+	}
+	if (u_blendDepth.y > 0.5 && u_blendDepth.z > 0.0) {
+		// A lens wide open leaves everything but its subject soft: the scene
+		// goes soft by how far its own depth is from where the subject stands.
+		float scene_z = texture2D(s_texSceneDepth, scene_at).r;
+		float away = abs(scene_z - u_blendDepth.x) * u_blendDepth.z;
+		if (away > 0.01) {
+			vec2 blur_by = u_blendParams.yz * (1.0 + away * 18.0);
+			vec3 soft = vec3_splat(0.0);
+			soft += texture2D(s_texBackground, clamp(scene_at + vec2(blur_by.x, 0.0), vec2(0.0, 0.0), vec2(1.0, 1.0))).rgb;
+			soft += texture2D(s_texBackground, clamp(scene_at - vec2(blur_by.x, 0.0), vec2(0.0, 0.0), vec2(1.0, 1.0))).rgb;
+			soft += texture2D(s_texBackground, clamp(scene_at + vec2(0.0, blur_by.y), vec2(0.0, 0.0), vec2(1.0, 1.0))).rgb;
+			soft += texture2D(s_texBackground, clamp(scene_at - vec2(0.0, blur_by.y), vec2(0.0, 0.0), vec2(1.0, 1.0))).rgb;
+			soft += texture2D(s_texBackground, clamp(scene_at + blur_by, vec2(0.0, 0.0), vec2(1.0, 1.0))).rgb;
+			soft += texture2D(s_texBackground, clamp(scene_at - blur_by, vec2(0.0, 0.0), vec2(1.0, 1.0))).rgb;
+			background.rgb = mix(background.rgb, soft / 6.0, clamp(away * 2.0, 0.0, 1.0));
+		}
 	}
 	if (u_blendSmear.z > 0.0) {
 		// The camera moved, so the scene it is filming moves with it: a line

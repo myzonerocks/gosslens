@@ -397,6 +397,7 @@ pub const Renderer = struct {
         reflect: f32 = 0,
         smear: [3]f32 = .{ 0, 0, 0 },
         stand_at: f32 = 1,
+        focus: f32 = 0,
         person: i32 = -1,
         people: [4][2]f32 = @splat(.{ 0, 0 }),
         people_count: u32 = 0,
