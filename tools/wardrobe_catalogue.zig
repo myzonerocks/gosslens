@@ -454,7 +454,9 @@ fn buildInto(gpa: std.mem.Allocator, piece: Piece, out_positions: *std.ArrayList
         .device => {
             // A worn device: what it is decides where it sits and what hangs
             // off it.
-            const size = piece.form.size * piece.scale;
+            // A worn device rides a short bone, so it is built to read at that scale
+            // rather than at the scale a shoe gets from an ankle.
+            const size = piece.form.size * piece.scale * 2.2;
             switch (piece.form.shape) {
                 // An earpiece: a shell with a lead curling off it.
                 0 => {
@@ -719,7 +721,7 @@ const accessories = [_]Accessory{
     .{ .id = "nail", .name = "Nails", .kind = .nail, .mount = .{ .hand = 8 }, .colour = .{ 0.84, 0.3, 0.42 }, .shapes = silhouettes(.{ .{ "short", "Short" }, .{ "almond", "Almond" }, .{ "square", "Square" }, .{ "stiletto", "Stiletto" }, .{ "coffin", "Coffin" } }), .sizes = &four_sizes },
     .{ .id = "shoe", .name = "Footwear", .kind = .shoe, .mount = .{ .joints = .{ 27, 28 } }, .colour = .{ 0.2, 0.2, 0.24 }, .shapes = silhouettes(.{ .{ "sneaker", "Sneaker" }, .{ "boot", "Boot" }, .{ "heel", "Heel" }, .{ "sandal", "Sandal" }, .{ "loafer", "Loafer" } }), .sizes = &four_sizes },
     .{ .id = "bag", .name = "Bag", .kind = .bag, .mount = .{ .joints = .{ 11, 12 } }, .colour = .{ 0.36, 0.26, 0.2 }, .sway = .{ 70, 6, 0.4 }, .shapes = silhouettes(.{ .{ "tote", "Tote" }, .{ "backpack", "Backpack" }, .{ "crossbody", "Crossbody" }, .{ "clutch", "Clutch" }, .{ "duffel", "Duffel" } }), .sizes = &four_sizes },
-    .{ .id = "device", .name = "Worn Device", .kind = .device, .mount = .{ .joints = .{ 15, 16 } }, .colour = .{ 0.18, 0.2, 0.22 }, .shapes = silhouettes(.{ .{ "earpiece", "Earpiece" }, .{ "headset", "Headset" }, .{ "wrist", "Wrist Device" }, .{ "armband", "Armband" }, .{ "clip", "Clip" }, .{ "patch", "Patch" } }), .sizes = &four_sizes },
+    .{ .id = "device", .name = "Worn Device", .kind = .device, .mount = .{ .joints = .{ 13, 14 } }, .colour = .{ 0.18, 0.2, 0.22 }, .shapes = silhouettes(.{ .{ "earpiece", "Earpiece" }, .{ "headset", "Headset" }, .{ "wrist", "Wrist Device" }, .{ "armband", "Armband" }, .{ "clip", "Clip" }, .{ "patch", "Patch" } }), .sizes = &four_sizes },
 };
 
 /// How many pieces the accessory table comes to, which is what the generated
@@ -809,8 +811,8 @@ const Build = struct {
 };
 
 const builds = [_]Build{
-    .{ .id = "build-aged-upright", .name = "Aged, Upright", .body = "\"stoop\": 0.2, \"chest_size\": -0.1, \"shoulder_width\": -0.1" },
-    .{ .id = "build-aged-stooped", .name = "Aged, Stooped", .body = "\"stoop\": 0.55, \"chest_size\": -0.15, \"shoulder_width\": -0.2, \"height\": -0.1" },
+    .{ .id = "build-aged-upright", .name = "Aged, Upright", .body = "\"stoop\": 0.45, \"chest_size\": -0.18, \"shoulder_width\": -0.18" },
+    .{ .id = "build-aged-stooped", .name = "Aged, Stooped", .body = "\"stoop\": 0.9, \"chest_size\": -0.25, \"shoulder_width\": -0.3, \"height\": -0.2" },
     .{ .id = "build-slender", .name = "Slender", .body = "\"torso_slim\": 0.35, \"waist_slim\": 0.3, \"arm_slim\": 0.3, \"leg_slim\": 0.25" },
     .{ .id = "build-athletic", .name = "Athletic", .body = "\"shoulder_width\": 0.3, \"chest_size\": 0.25, \"waist_slim\": 0.25, \"arm_slim\": -0.1" },
     .{ .id = "build-full", .name = "Full", .body = "\"chest_size\": 0.3, \"waist_slim\": -0.35, \"hip_width\": 0.3, \"arm_slim\": -0.2" },

@@ -7,7 +7,7 @@
   "capabilities": ["segmentation"],
   "parameters": [],
   "nodes": [
-    {"id": "build", "type": "reshape.body", "inputs": {"frame": "camera"}, "params": {}, "body": {"stoop": 0.2, "chest_size": -0.1, "shoulder_width": -0.1}}
+    {"id": "build", "type": "reshape.body", "inputs": {"frame": "camera"}, "params": {}, "body": {"stoop": 0.45, "chest_size": -0.18, "shoulder_width": -0.18}}
   ],
   "triggers": []
 }

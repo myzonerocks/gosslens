@@ -100,9 +100,11 @@ void main()
 	// The upper back rounding forward: the shoulders and the head carry over
 	// and a little down, which is what a slimming band cannot draw.
 	if (abs(stoop) > 0.001) {
-		float above = clamp((waistY - uv.y) / max(torsoH, 1e-4), 0.0, 1.0);
-		uv.x += stoop * 0.06 * above * above;
-		uv.y -= stoop * 0.04 * above * above;
+		// Measured from the waist up, so the shoulders carry the whole lean
+		// and the hips carry none of it.
+		float above = clamp((waistY - uv.y) / max(torsoH * 0.5, 1e-4), 0.0, 1.0);
+		uv.x += stoop * 0.09 * above;
+		uv.y -= stoop * 0.05 * above;
 	}
 
 	// Only displace where the body mask says body, so the background stays put.

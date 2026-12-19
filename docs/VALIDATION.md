@@ -524,6 +524,16 @@ The suite dresses a tracked figure, drops the body for a blink and then for
 good: the garment is still drawn through the blink and nothing of it is left
 once the body has long gone.
 
+## Every try-on class, measured where it belongs
+
+A piece that draws somewhere is not a piece that is worn. Each try-on class
+has a representative package filmed on a tracked subject twice, with the
+subject standing in two places.
+
+Every class draws over the subject and carries with them when they step
+across the frame: frames, earrings, neckwear, bands, watches, nails, hats,
+makeup, clothing, footwear, bags and worn devices.
+
 ## Garments worn over one another
 
 Two garments on one figure are an order, not a pile. A piece drawn later goes

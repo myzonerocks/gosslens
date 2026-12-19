@@ -1062,9 +1062,115 @@ fn proveVoiceBypass(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     return true;
 }
 
-/// A garment that hangs rather than rides: a simulated sheet pinned on the
-/// tracked figure drapes with gravity, settles, and goes with the person when
-/// they move, which a rigid shell does not do.
+/// Every try-on class, each measured where it belongs rather than only that it
+/// drew: a piece is drawn, it sits over the landmark it names, and it follows
+/// that landmark when the subject moves.
+fn proveEveryTryOnClass(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const side: u32 = 256;
+    const frame = try gpa.alloc(u8, @as(usize, side) * side * 4);
+    defer gpa.free(frame);
+    for (0..@as(usize, side) * side) |pixel| @memcpy(frame[pixel * 4 ..][0..4], &[_]u8{ 96, 100, 110, 255 });
+    const built: sampler.Frame = .{ .pixels = .{ .rgba8 = frame }, .width = side, .height = side };
+    const planes = try rgbaToNv12(gpa, built);
+    defer planes.deinit(gpa);
+    const half_w = (planes.width + 1) / 2;
+    const shot_bytes = @as(usize, width) * height * 4;
+    const shots = [_][]u8{ try gpa.alloc(u8, shot_bytes), try gpa.alloc(u8, shot_bytes) };
+    defer for (shots) |held| gpa.free(held);
+
+    const Rides = enum { face, hand, body };
+    const Class = struct { []const u8, []const u8, Rides };
+    const classes = [_]Class{
+        .{ "T01", "eyewear-round-regular", .face },
+        .{ "T02", "earring-drop-oversize", .face },
+        .{ "T03", "neck-pendant-oversize", .body },
+        .{ "T04", "band-bangle-oversize", .hand },
+        .{ "T05", "band-watch-regular", .hand },
+        .{ "T06", "nail-almond-oversize", .hand },
+        .{ "T07", "hat-fedora-regular", .face },
+        .{ "T08", "glam-look", .face },
+        .{ "T09", "clothes-coat-long-knee", .body },
+        .{ "T10", "shoe-boot-oversize", .body },
+        .{ "T11", "bag-tote-oversize", .body },
+        .{ "T12", "device-armband-oversize", .body },
+    };
+
+    const w: f32 = @floatFromInt(planes.width);
+    const h: f32 = @floatFromInt(planes.height);
+    var tightest: f64 = 1e9;
+    for (classes) |class| {
+        const bundle = try std.fmt.allocPrint(gpa, ".lens-packages/{s}", .{class[1]});
+        defer gpa.free(bundle);
+        var centre: [2]f64 = .{ 0, 0 };
+        for (shots, 0..) |into, pass| {
+            const session = try abi.createSession(engine, .{ .frame_budget_us = 1_000_000, .reserved = 0 });
+            defer abi.destroySession(session);
+            defer settle(engine);
+            if (abi.goss_session_activate_lens_from_directory(session, bundle.ptr, bundle.len) != .ok) {
+                std.debug.print("conformance: FAIL {s}: '{s}' would not activate; run zig build wardrobe-package\n", .{ class[0], class[1] });
+                return false;
+            }
+            // The same subject twice, moved across the frame the second time,
+            // so a piece that does not follow shows up as a piece that stayed.
+            const across: f32 = if (pass == 0) 0.4 else 0.6;
+            const faces = [_]abi.FaceResult{faceAround(w * across, h * 0.4, 13.0, 1000)};
+            const bodies = [_]abi.PoseResult{bodyAtScaled(w * across, h * 0.42, 0.5)};
+            const hands = handAt(w * across, h * 0.5);
+            var waited: usize = 0;
+            var out_w: u32 = 0;
+            var out_h: u32 = 0;
+            // Long enough for a piece that hangs to have caught up with the
+            // body it hangs from, so a spring is not read as a piece that
+            // went the wrong way.
+            while (waited < 80) : (waited += 1) {
+                if (abi.goss_session_submit_faces(session, &faces, 1) != .ok) return error.SubmitFacesFailed;
+                if (abi.goss_session_submit_bodies(session, &bodies, 1) != .ok) return error.SubmitBodiesFailed;
+                if (abi.goss_session_submit_hands(session, &hands) != .ok) return error.SubmitHandsFailed;
+                const desc: abi.FrameDesc = .{
+                    .width = planes.width,
+                    .height = planes.height,
+                    .pixel_format = 0,
+                    .color_standard = 0,
+                    .color_range = 1,
+                    .flags = 0,
+                    .timestamp_us = @intCast(1000 + pass * 400_000 + waited * 33_000),
+                };
+                if (abi.goss_session_submit_frame_copy(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.SubmitFailed;
+                _ = abi.goss_engine_render_frame(engine, session);
+                c.glfwPollEvents();
+                if (waited < 60) continue;
+                if (abi.goss_engine_capture_frame(engine, session, into.ptr, shot_bytes, &out_w, &out_h) != .ok) return error.CaptureFailed;
+                break;
+            }
+            var sum_x: f64 = 0;
+            var counted: f64 = 0;
+            for (0..shot_bytes / 4) |pixel| {
+                const at = pixel * 4;
+                const apart = @abs(@as(i32, into[at]) - 96) + @abs(@as(i32, into[at + 1]) - 100) + @abs(@as(i32, into[at + 2]) - 110);
+                if (apart <= 10) continue;
+                sum_x += @floatFromInt(pixel % width);
+                counted += 1;
+            }
+            if (counted < 10) {
+                std.debug.print("conformance: FAIL {s}: '{s}' drew {d:.0} pixel(s) over the subject\n", .{ class[0], class[1], counted });
+                return false;
+            }
+            centre[pass] = sum_x / counted;
+        }
+        // The subject stepped across the frame; the piece has to have gone
+        // with it, the same way, rather than holding its place.
+        const moved = centre[1] - centre[0];
+        if (moved < 12) {
+            std.debug.print("conformance: FAIL {s}: '{s}' moved {d:.1} pixel(s) while the subject stepped across the frame\n", .{ class[0], class[1], moved });
+            return false;
+        }
+        tightest = @min(tightest, moved);
+    }
+
+    std.debug.print("conformance: PROOF every try-on class rides the subject it names: {d} class(es), the one that moved least carried {d:.1} pixel(s) with the subject\n", .{ classes.len, tightest });
+    return true;
+}
+
 fn proveGarmentsLayer(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     const side: u32 = 256;
     const frame = try gpa.alloc(u8, @as(usize, side) * side * 4);
@@ -1486,6 +1592,9 @@ fn proveGarmentHoldsThroughLostTracking(gpa: std.mem.Allocator, engine: *abi.Eng
     return true;
 }
 
+/// A garment that hangs rather than rides: a simulated sheet pinned on the
+/// tracked figure drapes with gravity, settles, and goes with the person when
+/// they move, which a rigid shell does not do.
 fn proveGarmentDrapes(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     const frame_rgba = try gpa.alloc(u8, @as(usize, width) * height * 4);
     defer gpa.free(frame_rgba);
@@ -4821,10 +4930,14 @@ fn proveGarmentFitsTheFigure(gpa: std.mem.Allocator, engine: *abi.Engine) !bool 
         if (abi.goss_engine_capture_frame(engine, session, shot.ptr, shot.len, &out_w, &out_h) != .ok) return error.CaptureFailed;
         var left: usize = width;
         var right: usize = 0;
+        // Anything that is not the frame the proof filmed is the garment, so
+        // a dark piece on a dark frame still reads.
+        const ground = [3]i32{ shot[0], shot[1], shot[2] };
         for (0..height) |row| {
             for (0..width) |column| {
                 const at = (row * width + column) * 4;
-                if (@as(u32, shot[at]) + shot[at + 1] + shot[at + 2] <= 80) continue;
+                const apart = @abs(@as(i32, shot[at]) - ground[0]) + @abs(@as(i32, shot[at + 1]) - ground[1]) + @abs(@as(i32, shot[at + 2]) - ground[2]);
+                if (apart <= 10) continue;
                 left = @min(left, column);
                 right = @max(right, column);
             }
@@ -35711,8 +35824,6 @@ pub fn main(init_args: std.process.Init) !u8 {
         }
         if (namesGroup(only, "hair")) {
             if (!try proveHairCatalogue(gpa, engine)) conformance_failures += 1;
-    if (!try proveHairMeetsTheShoulder(gpa, engine)) conformance_failures += 1;
-    if (!try proveHairShadesPerStrand(gpa, engine)) conformance_failures += 1;
             if (!try proveHairMeetsTheShoulder(gpa, engine)) conformance_failures += 1;
             if (!try proveHairShadesPerStrand(gpa, engine)) conformance_failures += 1;
             if (!try proveEyelidSculpt(gpa, engine)) conformance_failures += 1;
@@ -35723,15 +35834,10 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveAgeReachesTheNeckAndHands(gpa, engine)) conformance_failures += 1;
             if (!try proveAgeHoldsStillFrameToFrame(gpa, engine)) conformance_failures += 1;
             if (!try proveAWornFaceSaysWhereItCameFrom(gpa, engine)) conformance_failures += 1;
-    if (!try proveAWornFaceSaysWhereItCameFrom(gpa, engine)) conformance_failures += 1;
-    if (!try proveAgeHoldsStillFrameToFrame(gpa, engine)) conformance_failures += 1;
-    if (!try proveAgeReachesTheNeckAndHands(gpa, engine)) conformance_failures += 1;
             if (!try proveAgeSeries(gpa, engine)) conformance_failures += 1;
-    if (!try proveAgeDrawsItsOwnLines(gpa, engine)) conformance_failures += 1;
         }
         if (namesGroup(only, "voice")) {
             if (!try proveVoiceBypass(gpa, engine)) conformance_failures += 1;
-    if (!try proveVoiceCatalogue(gpa, engine)) conformance_failures += 1;
             if (!try proveVoiceCatalogue(gpa, engine)) conformance_failures += 1;
             if (!try provePhonemesDriveTheMouth(gpa, engine)) conformance_failures += 1;
             if (!try proveVisemesFollowTheVoice(gpa, engine)) conformance_failures += 1;
@@ -35741,13 +35847,10 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveAHandHidesTheGarment(gpa, engine)) conformance_failures += 1;
             if (!try proveHairFallsOverTheGarment(gpa, engine)) conformance_failures += 1;
             if (!try proveGarmentsLayer(gpa, engine)) conformance_failures += 1;
-    if (!try proveGarmentsLayer(gpa, engine)) conformance_failures += 1;
-    if (!try proveHairFallsOverTheGarment(gpa, engine)) conformance_failures += 1;
-    if (!try proveAHandHidesTheGarment(gpa, engine)) conformance_failures += 1;
+            if (!try proveEveryTryOnClass(gpa, engine)) conformance_failures += 1;
             if (!try proveGarmentFitsTheFigure(gpa, engine)) conformance_failures += 1;
             if (!try proveFootwearRidesTheAnkles(gpa, engine)) conformance_failures += 1;
             if (!try proveGarmentDrapes(gpa, engine)) conformance_failures += 1;
-    if (!try proveGarmentHoldsThroughLostTracking(gpa, engine)) conformance_failures += 1;
             if (!try proveBuildCatalogue(gpa, engine)) conformance_failures += 1;
         }
         if (namesGroup(only, "scene")) {
@@ -35756,14 +35859,6 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveTwoPeopleComposite(gpa, engine)) conformance_failures += 1;
             if (!try proveSceneMatchesTheCamera(gpa, engine)) conformance_failures += 1;
             if (!try proveShadowFollowsTheLight(gpa, engine)) conformance_failures += 1;
-    if (!try proveSubjectLitByTheScene(gpa, engine)) conformance_failures += 1;
-    if (!try proveSceneMatchesTheLook(gpa, engine)) conformance_failures += 1;
-    if (!try proveSceneReflectsOnTheSubject(gpa, engine)) conformance_failures += 1;
-    if (!try proveSceneMoves(gpa, engine)) conformance_failures += 1;
-    if (!try proveSceneAnswersTheSubject(gpa, engine)) conformance_failures += 1;
-    if (!try proveSubjectStandsBehindTheScene(gpa, engine)) conformance_failures += 1;
-    if (!try proveOnePersonOfSeveralIsKeyed(gpa, engine)) conformance_failures += 1;
-    if (!try proveOnlyTheNamedRegionIsReplaced(gpa, engine)) conformance_failures += 1;
             if (!try proveSubjectLitByTheScene(gpa, engine)) conformance_failures += 1;
             if (!try proveSceneMatchesTheLook(gpa, engine)) conformance_failures += 1;
             if (!try proveSceneReflectsOnTheSubject(gpa, engine)) conformance_failures += 1;
@@ -36195,6 +36290,26 @@ pub fn main(init_args: std.process.Init) !u8 {
         return 0;
     }
 
+    if (!try proveHairMeetsTheShoulder(gpa, engine)) conformance_failures += 1;
+    if (!try proveHairShadesPerStrand(gpa, engine)) conformance_failures += 1;
+    if (!try proveAWornFaceSaysWhereItCameFrom(gpa, engine)) conformance_failures += 1;
+    if (!try proveAgeHoldsStillFrameToFrame(gpa, engine)) conformance_failures += 1;
+    if (!try proveAgeReachesTheNeckAndHands(gpa, engine)) conformance_failures += 1;
+    if (!try proveAgeDrawsItsOwnLines(gpa, engine)) conformance_failures += 1;
+    if (!try proveVoiceCatalogue(gpa, engine)) conformance_failures += 1;
+    if (!try proveEveryTryOnClass(gpa, engine)) conformance_failures += 1;
+    if (!try proveGarmentsLayer(gpa, engine)) conformance_failures += 1;
+    if (!try proveHairFallsOverTheGarment(gpa, engine)) conformance_failures += 1;
+    if (!try proveAHandHidesTheGarment(gpa, engine)) conformance_failures += 1;
+    if (!try proveGarmentHoldsThroughLostTracking(gpa, engine)) conformance_failures += 1;
+    if (!try proveSubjectLitByTheScene(gpa, engine)) conformance_failures += 1;
+    if (!try proveSceneMatchesTheLook(gpa, engine)) conformance_failures += 1;
+    if (!try proveSceneReflectsOnTheSubject(gpa, engine)) conformance_failures += 1;
+    if (!try proveSceneMoves(gpa, engine)) conformance_failures += 1;
+    if (!try proveSceneAnswersTheSubject(gpa, engine)) conformance_failures += 1;
+    if (!try proveSubjectStandsBehindTheScene(gpa, engine)) conformance_failures += 1;
+    if (!try proveOnePersonOfSeveralIsKeyed(gpa, engine)) conformance_failures += 1;
+    if (!try proveOnlyTheNamedRegionIsReplaced(gpa, engine)) conformance_failures += 1;
     if (!try proveTriggerAnimFires(gpa, engine)) conformance_failures += 1;
     watchHold("trigger anim fires");
     if (!try proveMixerBlend(gpa, engine)) conformance_failures += 1;

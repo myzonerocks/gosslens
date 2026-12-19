@@ -5,6 +5,10 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- Every try-on class is measured where it belongs: each one draws over the subject it names and
+  carries with that subject when they step across the frame, and a worn device is built to read
+  at the joint it rides.
+
 - A lens that puts another face on somebody must say where that face came from, synthetic,
   original or consented; one that says nothing is refused, and a host can read it back to
   disclose the change.
