@@ -524,6 +524,17 @@ The suite dresses a tracked figure, drops the body for a blink and then for
 good: the garment is still drawn through the blink and nothing of it is left
 once the body has long gone.
 
+## Garments worn over one another
+
+Two garments on one figure are an order, not a pile. A piece drawn later goes
+over the piece drawn before it, and hair falling onto a shoulder covers the
+coat under it.
+
+The suite films a tee alone, a coat alone, and the two worn together, reading
+the chest band each time: the tee is gone under the coat. It then films a coat
+with and without long hair, and reads the shoulder band: the hair covers part
+of the coat and the rest of it is untouched.
+
 ## A hand in front of what somebody is wearing
 
 A garment drawn over the hand in front of it reads as a sticker. The tracked

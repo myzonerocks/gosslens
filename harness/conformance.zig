@@ -1065,6 +1065,239 @@ fn proveVoiceBypass(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
 /// A garment that hangs rather than rides: a simulated sheet pinned on the
 /// tracked figure drapes with gravity, settles, and goes with the person when
 /// they move, which a rigid shell does not do.
+fn proveGarmentsLayer(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const side: u32 = 256;
+    const frame = try gpa.alloc(u8, @as(usize, side) * side * 4);
+    defer gpa.free(frame);
+    for (0..@as(usize, side) * side) |pixel| @memcpy(frame[pixel * 4 ..][0..4], &[_]u8{ 18, 18, 22, 255 });
+    const built: sampler.Frame = .{ .pixels = .{ .rgba8 = frame }, .width = side, .height = side };
+    const planes = try rgbaToNv12(gpa, built);
+    defer planes.deinit(gpa);
+    const half_w = (planes.width + 1) / 2;
+    const shot_bytes = @as(usize, width) * height * 4;
+    const shots = [_][]u8{ try gpa.alloc(u8, shot_bytes), try gpa.alloc(u8, shot_bytes), try gpa.alloc(u8, shot_bytes) };
+    defer for (shots) |held| gpa.free(held);
+
+    const dir = "zig-out/conformance-layers";
+    try std.Io.Dir.cwd().createDirPath(harness_io, dir ++ "/assets");
+    const tee_glb = try std.Io.Dir.cwd().readFileAlloc(harness_io, "lenses/wardrobe/clothes-tee-short-hip/assets/worn.glb", gpa, .limited(32 << 20));
+    defer gpa.free(tee_glb);
+    const coat_glb = try std.Io.Dir.cwd().readFileAlloc(harness_io, "lenses/wardrobe/clothes-coat-long-knee/assets/worn.glb", gpa, .limited(32 << 20));
+    defer gpa.free(coat_glb);
+    try std.Io.Dir.cwd().writeFile(harness_io, .{ .sub_path = dir ++ "/assets/tee.glb", .data = tee_glb });
+    try std.Io.Dir.cwd().writeFile(harness_io, .{ .sub_path = dir ++ "/assets/coat.glb", .data = coat_glb });
+
+    const w: f32 = @floatFromInt(planes.width);
+    const h: f32 = @floatFromInt(planes.height);
+    const bodies = [_]abi.PoseResult{bodyAtScaled(w * 0.5, h * 0.5, 0.5)};
+    for (shots, 0..) |into, pass| {
+        // The tee alone, the coat alone, then both worn together.
+        const document = switch (pass) {
+            0 =>
+            \\{"glf":"1.0","id":"goss.proof.layers","version":"1.0.0","display_name":"Layers","engine_compat":">=0.5","capabilities":["segmentation"],"parameters":[],
+            \\ "light": {"direction": [0.0, -0.25, -1.0], "color": [1.0, 0.98, 0.94], "intensity": 0.85, "ambient": 0.3},
+            \\ "nodes":[{"id":"tee","type":"model.gltf","inputs":{"frame":"camera"},"params":{},"anchor":"body","fit":true}],
+            \\ "triggers":[]}
+            ,
+            1 =>
+            \\{"glf":"1.0","id":"goss.proof.layers","version":"1.0.0","display_name":"Layers","engine_compat":">=0.5","capabilities":["segmentation"],"parameters":[],
+            \\ "light": {"direction": [0.0, -0.25, -1.0], "color": [1.0, 0.98, 0.94], "intensity": 0.85, "ambient": 0.3},
+            \\ "nodes":[{"id":"coat","type":"model.gltf","inputs":{"frame":"camera"},"params":{},"anchor":"body","fit":true}],
+            \\ "triggers":[]}
+            ,
+            else =>
+            \\{"glf":"1.0","id":"goss.proof.layers","version":"1.0.0","display_name":"Layers","engine_compat":">=0.5","capabilities":["segmentation"],"parameters":[],
+            \\ "light": {"direction": [0.0, -0.25, -1.0], "color": [1.0, 0.98, 0.94], "intensity": 0.85, "ambient": 0.3},
+            \\ "nodes":[{"id":"tee","type":"model.gltf","inputs":{"frame":"camera"},"params":{},"anchor":"body","fit":true},
+            \\ {"id":"coat","type":"model.gltf","inputs":{"frame":"tee"},"params":{},"anchor":"body","fit":true}],
+            \\ "triggers":[]}
+            ,
+        };
+        try std.Io.Dir.cwd().writeFile(harness_io, .{ .sub_path = dir ++ "/manifest.json", .data = document });
+
+        const session = try abi.createSession(engine, .{ .frame_budget_us = 1_000_000, .reserved = 0 });
+        defer abi.destroySession(session);
+        defer settle(engine);
+        if (abi.goss_session_activate_lens_from_directory(session, dir.ptr, dir.len) != .ok) {
+            std.debug.print("conformance: FAIL the layered bundle would not activate\n", .{});
+            return false;
+        }
+        var waited: usize = 0;
+        var out_w: u32 = 0;
+        var out_h: u32 = 0;
+        while (waited < 50) : (waited += 1) {
+            if (abi.goss_session_submit_bodies(session, &bodies, 1) != .ok) return error.SubmitBodiesFailed;
+            const desc: abi.FrameDesc = .{
+                .width = planes.width,
+                .height = planes.height,
+                .pixel_format = 0,
+                .color_standard = 0,
+                .color_range = 1,
+                .flags = 0,
+                .timestamp_us = @intCast(1000 + pass * 400_000 + waited * 33_000),
+            };
+            if (abi.goss_session_submit_frame_copy(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.SubmitFailed;
+            _ = abi.goss_engine_render_frame(engine, session);
+            c.glfwPollEvents();
+            if (waited < 26) continue;
+            if (abi.goss_engine_capture_frame(engine, session, into.ptr, shot_bytes, &out_w, &out_h) != .ok) return error.CaptureFailed;
+            break;
+        }
+    }
+
+    // The tee is pale, the coat dark green: over the chest, which one is
+    // showing says which garment is on the outside.
+    const pale = struct {
+        fn of(pixels: []const u8) usize {
+            var counted: usize = 0;
+            for (height * 2 / 5..height * 3 / 5) |row| {
+                for (width * 2 / 5..width * 3 / 5) |column| {
+                    const at = (row * width + column) * 4;
+                    const lit = @as(u32, pixels[at]) + pixels[at + 1] + pixels[at + 2];
+                    if (lit > 150) counted += 1;
+                }
+            }
+            return counted;
+        }
+    }.of;
+
+    const tee_alone = pale(shots[0]);
+    const coat_alone = pale(shots[1]);
+    const both = pale(shots[2]);
+    if (tee_alone < 200) {
+        std.debug.print("conformance: FAIL the tee never drew: {d} pixel(s)\n", .{tee_alone});
+        return false;
+    }
+    if (coat_alone * 3 > tee_alone) {
+        std.debug.print("conformance: FAIL the coat is not darker than the tee: {d} against {d}\n", .{ coat_alone, tee_alone });
+        return false;
+    }
+    if (both * 2 > tee_alone) {
+        std.debug.print("conformance: FAIL the inner garment drew through the one over it: {d} of {d} still showing\n", .{ both, tee_alone });
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF a garment worn over another covers it: {d} pixel(s) of tee alone, {d} of coat alone, {d} left of the tee under the coat\n", .{ tee_alone, coat_alone, both });
+    return true;
+}
+
+fn proveHairFallsOverTheGarment(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const side: u32 = 256;
+    const frame = try gpa.alloc(u8, @as(usize, side) * side * 4);
+    defer gpa.free(frame);
+    for (0..@as(usize, side) * side) |pixel| @memcpy(frame[pixel * 4 ..][0..4], &[_]u8{ 18, 18, 22, 255 });
+    const built: sampler.Frame = .{ .pixels = .{ .rgba8 = frame }, .width = side, .height = side };
+    const planes = try rgbaToNv12(gpa, built);
+    defer planes.deinit(gpa);
+    const half_w = (planes.width + 1) / 2;
+    const shot_bytes = @as(usize, width) * height * 4;
+    const shots = [_][]u8{ try gpa.alloc(u8, shot_bytes), try gpa.alloc(u8, shot_bytes) };
+    defer for (shots) |held| gpa.free(held);
+
+    // One bundle wearing both: long hair off the head and a coat on the body.
+    const dir = "zig-out/conformance-hair-over-coat";
+    try std.Io.Dir.cwd().createDirPath(harness_io, dir ++ "/assets");
+    const hair_glb = try std.Io.Dir.cwd().readFileAlloc(harness_io, "lenses/wardrobe/hair-straight-long/assets/worn.glb", gpa, .limited(32 << 20));
+    defer gpa.free(hair_glb);
+    const coat_glb = try std.Io.Dir.cwd().readFileAlloc(harness_io, "lenses/wardrobe/clothes-coat-long-knee/assets/worn.glb", gpa, .limited(32 << 20));
+    defer gpa.free(coat_glb);
+    try std.Io.Dir.cwd().writeFile(harness_io, .{ .sub_path = dir ++ "/assets/hair.glb", .data = hair_glb });
+    try std.Io.Dir.cwd().writeFile(harness_io, .{ .sub_path = dir ++ "/assets/coat.glb", .data = coat_glb });
+
+    const w: f32 = @floatFromInt(planes.width);
+    const h: f32 = @floatFromInt(planes.height);
+    const faces = [_]abi.FaceResult{faceAround(w * 0.5, h * 0.3, 13.0, 1000)};
+    const bodies = [_]abi.PoseResult{bodyAtScaled(w * 0.5, h * 0.62, 0.42)};
+    for (shots, 0..) |into, pass| {
+        // The coat alone, then the coat with the hair falling over it.
+        const document = if (pass == 0)
+            \\{"glf":"1.0","id":"goss.proof.haircoat","version":"1.0.0","display_name":"Hair Coat","engine_compat":">=0.5","capabilities":["face","segmentation"],"parameters":[],
+            \\ "light": {"direction": [0.0, -0.25, -1.0], "color": [1.0, 0.98, 0.94], "intensity": 0.85, "ambient": 0.3},
+            \\ "nodes":[{"id":"coat","type":"model.gltf","inputs":{"frame":"camera"},"params":{},"anchor":"body","fit":true}],
+            \\ "triggers":[]}
+        else
+            \\{"glf":"1.0","id":"goss.proof.haircoat","version":"1.0.0","display_name":"Hair Coat","engine_compat":">=0.5","capabilities":["face","segmentation"],"parameters":[],
+            \\ "light": {"direction": [0.0, -0.25, -1.0], "color": [1.0, 0.98, 0.94], "intensity": 0.85, "ambient": 0.3},
+            \\ "nodes":[{"id":"coat","type":"model.gltf","inputs":{"frame":"camera"},"params":{},"anchor":"body","fit":true},
+            \\ {"id":"hair","type":"model.gltf","inputs":{"frame":"coat"},"params":{},"anchor":"face"}],
+            \\ "triggers":[]}
+        ;
+        try std.Io.Dir.cwd().writeFile(harness_io, .{ .sub_path = dir ++ "/manifest.json", .data = document });
+
+        const session = try abi.createSession(engine, .{ .frame_budget_us = 1_000_000, .reserved = 0 });
+        defer abi.destroySession(session);
+        defer settle(engine);
+        if (abi.goss_session_activate_lens_from_directory(session, dir.ptr, dir.len) != .ok) {
+            std.debug.print("conformance: FAIL the hair-and-coat bundle would not activate\n", .{});
+            return false;
+        }
+        var waited: usize = 0;
+        var out_w: u32 = 0;
+        var out_h: u32 = 0;
+        while (waited < 50) : (waited += 1) {
+            if (abi.goss_session_submit_faces(session, &faces, 1) != .ok) return error.SubmitFacesFailed;
+            if (abi.goss_session_submit_bodies(session, &bodies, 1) != .ok) return error.SubmitBodiesFailed;
+            const desc: abi.FrameDesc = .{
+                .width = planes.width,
+                .height = planes.height,
+                .pixel_format = 0,
+                .color_standard = 0,
+                .color_range = 1,
+                .flags = 0,
+                .timestamp_us = @intCast(1000 + pass * 400_000 + waited * 33_000),
+            };
+            if (abi.goss_session_submit_frame_copy(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.SubmitFailed;
+            _ = abi.goss_engine_render_frame(engine, session);
+            c.glfwPollEvents();
+            if (waited < 26) continue;
+            if (abi.goss_engine_capture_frame(engine, session, into.ptr, shot_bytes, &out_w, &out_h) != .ok) return error.CaptureFailed;
+            break;
+        }
+    }
+
+    // The shoulder band, where hair falls over a coat: how much of it reads as
+    // the coat's own colour, and how much as the hair over it.
+    const reads = struct {
+        fn of(pixels: []const u8, want_hair: bool) usize {
+            var counted: usize = 0;
+            for (height * 2 / 5..height * 3 / 5) |row| {
+                for (width / 4..width * 3 / 4) |column| {
+                    const at = (row * width + column) * 4;
+                    const r: i32 = pixels[at];
+                    const g: i32 = pixels[at + 1];
+                    const b: i32 = pixels[at + 2];
+                    if (r + g + b < 30) continue;
+                    // The coat is green, the hair brown: more red than green
+                    // is hair, more green than red is coat.
+                    if (want_hair) {
+                        if (r > g + 2) counted += 1;
+                    } else if (g >= r) counted += 1;
+                }
+            }
+            return counted;
+        }
+    }.of;
+
+    const coat_alone = reads(shots[0], false);
+    const coat_under_hair = reads(shots[1], false);
+    const hair_over_coat = reads(shots[1], true);
+    if (coat_alone < 200) {
+        std.debug.print("conformance: FAIL the coat never drew on the shoulders: {d} pixel(s)\n", .{coat_alone});
+        return false;
+    }
+    if (hair_over_coat < 100) {
+        std.debug.print("conformance: FAIL no hair drew over the coat: {d} pixel(s)\n", .{hair_over_coat});
+        return false;
+    }
+    if (coat_under_hair >= coat_alone) {
+        std.debug.print("conformance: FAIL hair drew without covering any of the coat: {d} of the coat left against {d} alone\n", .{ coat_under_hair, coat_alone });
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF hair falls over the garment under it: {d} pixel(s) of coat alone, {d} left under the hair, {d} of hair over it\n", .{ coat_alone, coat_under_hair, hair_over_coat });
+    return true;
+}
+
 fn proveAHandHidesTheGarment(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     const side: u32 = 256;
     const frame = try gpa.alloc(u8, @as(usize, side) * side * 4);
@@ -35365,6 +35598,10 @@ pub fn main(init_args: std.process.Init) !u8 {
         if (namesGroup(only, "garment")) {
             if (!try proveGarmentHoldsThroughLostTracking(gpa, engine)) conformance_failures += 1;
             if (!try proveAHandHidesTheGarment(gpa, engine)) conformance_failures += 1;
+            if (!try proveHairFallsOverTheGarment(gpa, engine)) conformance_failures += 1;
+            if (!try proveGarmentsLayer(gpa, engine)) conformance_failures += 1;
+    if (!try proveGarmentsLayer(gpa, engine)) conformance_failures += 1;
+    if (!try proveHairFallsOverTheGarment(gpa, engine)) conformance_failures += 1;
     if (!try proveAHandHidesTheGarment(gpa, engine)) conformance_failures += 1;
             if (!try proveGarmentFitsTheFigure(gpa, engine)) conformance_failures += 1;
             if (!try proveFootwearRidesTheAnkles(gpa, engine)) conformance_failures += 1;

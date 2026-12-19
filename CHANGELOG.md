@@ -5,6 +5,9 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- Worn pieces order against each other: hair falls over the garment under it and a garment worn
+  over another covers it rather than the two fighting over the same pixels.
+
 - A hand held in front of a worn garment hides the part of it behind the hand, the way an arm
   already did, so a sleeve or a coat does not draw straight over the fingers.
 
