@@ -2322,6 +2322,135 @@ fn proveCompositeHoldsThroughMotion(gpa: std.mem.Allocator, engine: *abi.Engine)
 /// A scene is drawn to the camera's own look: softened by the footage's
 /// softness and carrying its grain, so a crisp backdrop does not sit inside
 /// soft footage out-resolving the camera it stands in.
+fn proveOnePersonOfSeveralIsKeyed(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const side: u32 = 256;
+    const frame = try gpa.alloc(u8, @as(usize, side) * side * 4);
+    defer gpa.free(frame);
+    for (0..@as(usize, side) * side) |pixel| @memcpy(frame[pixel * 4 ..][0..4], &[_]u8{ 240, 240, 240, 255 });
+    const built: sampler.Frame = .{ .pixels = .{ .rgba8 = frame }, .width = side, .height = side };
+    const planes = try rgbaToNv12(gpa, built);
+    defer planes.deinit(gpa);
+    const half_w = (planes.width + 1) / 2;
+    const shot_bytes = @as(usize, width) * height * 4;
+    const shots = [_][]u8{ try gpa.alloc(u8, shot_bytes), try gpa.alloc(u8, shot_bytes) };
+    defer for (shots) |held| gpa.free(held);
+
+    // Two figures, one on each side of the frame.
+    var subject: [256 * 256]f32 = undefined;
+    for (0..256) |row| {
+        for (0..256) |column| {
+            const standing = row >= 60 and row < 200;
+            const left = column >= 40 and column < 100;
+            const right = column >= 156 and column < 216;
+            subject[row * 256 + column] = if (standing and (left or right)) 1 else 0;
+        }
+    }
+
+    const scene_side: u32 = 128;
+    const scene = try gpa.alloc(u8, @as(usize, scene_side) * scene_side * 4);
+    defer gpa.free(scene);
+    for (0..@as(usize, scene_side) * scene_side) |pixel| @memcpy(scene[pixel * 4 ..][0..4], &[_]u8{ 20, 20, 20, 255 });
+    var png_bytes: std.ArrayList(u8) = .empty;
+    defer png_bytes.deinit(gpa);
+    try png.encodeRgba(gpa, &png_bytes, scene, scene_side, scene_side);
+
+    for (shots, 0..) |into, pass| {
+        const dir = if (pass == 0) "zig-out/conformance-person-all" else "zig-out/conformance-person-one";
+        try std.Io.Dir.cwd().createDirPath(harness_io, dir);
+        const assets = try std.fmt.allocPrint(gpa, "{s}/assets", .{dir});
+        defer gpa.free(assets);
+        try std.Io.Dir.cwd().createDirPath(harness_io, assets);
+        const scene_path = try std.fmt.allocPrint(gpa, "{s}/assets/scene.png", .{dir});
+        defer gpa.free(scene_path);
+        try std.Io.Dir.cwd().writeFile(harness_io, .{ .sub_path = scene_path, .data = png_bytes.items });
+        const document = if (pass == 0)
+            \\{"glf":"1.0","id":"goss.proof.person","version":"1.0.0","display_name":"Person","engine_compat":">=0.5","capabilities":["segmentation"],"parameters":[],
+            \\ "nodes":[{"id":"scene","type":"blend.pass","inputs":{"frame":"camera"},"params":{}}],
+            \\ "triggers":[]}
+        else
+            \\{"glf":"1.0","id":"goss.proof.person","version":"1.0.0","display_name":"Person","engine_compat":">=0.5","capabilities":["segmentation"],"parameters":[],
+            \\ "nodes":[{"id":"scene","type":"blend.pass","inputs":{"frame":"camera"},"params":{},"blend":{"person":0}}],
+            \\ "triggers":[]}
+        ;
+        const manifest_path = try std.fmt.allocPrint(gpa, "{s}/manifest.json", .{dir});
+        defer gpa.free(manifest_path);
+        try std.Io.Dir.cwd().writeFile(harness_io, .{ .sub_path = manifest_path, .data = document });
+
+        const session = try abi.createSession(engine, .{ .frame_budget_us = 1_000_000, .reserved = 0 });
+        defer abi.destroySession(session);
+        defer settle(engine);
+        if (abi.goss_session_activate_lens_from_directory(session, dir.ptr, dir.len) != .ok) {
+            std.debug.print("conformance: FAIL the two-people bundle would not activate\n", .{});
+            return false;
+        }
+        var waited: usize = 0;
+        var out_w: u32 = 0;
+        var out_h: u32 = 0;
+        const w: f32 = @floatFromInt(planes.width);
+        const h: f32 = @floatFromInt(planes.height);
+        while (waited < 90) : (waited += 1) {
+            abi.injectMaskChannel(session, 0, &subject);
+            const standing = [_]abi.PoseResult{
+                bodyAtScaled(w * 0.27, h * 0.5, 0.4),
+                bodyAtScaled(w * 0.73, h * 0.5, 0.4),
+            };
+            if (abi.goss_session_submit_bodies(session, &standing, 2) != .ok) return error.SubmitBodiesFailed;
+            const desc: abi.FrameDesc = .{
+                .width = planes.width,
+                .height = planes.height,
+                .pixel_format = 0,
+                .color_standard = 0,
+                .color_range = 1,
+                .flags = 0,
+                .timestamp_us = @intCast(1000 + pass * 400_000 + waited * 33_000),
+            };
+            if (abi.goss_session_submit_frame_copy(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.SubmitFailed;
+            _ = abi.goss_engine_render_frame(engine, session);
+            c.glfwPollEvents();
+            if (waited < 16) continue;
+            if (abi.goss_engine_capture_frame(engine, session, into.ptr, shot_bytes, &out_w, &out_h) != .ok) return error.CaptureFailed;
+            break;
+        }
+    }
+
+    const showing = struct {
+        fn of(pixels: []const u8, left_half: bool) f64 {
+            var sum: f64 = 0;
+            var counted: f64 = 0;
+            const from = if (left_half) width / 8 else width * 5 / 8;
+            const to = if (left_half) width * 3 / 8 else width * 7 / 8;
+            for (height / 3..height * 2 / 3) |row| {
+                for (from..to) |column| {
+                    const at = (row * width + column) * 4;
+                    sum += @floatFromInt(@as(u32, pixels[at]) + pixels[at + 1] + pixels[at + 2]);
+                    counted += 1;
+                }
+            }
+            return sum / @max(counted, 1);
+        }
+    }.of;
+
+    const both_left = showing(shots[0], true);
+    const both_right = showing(shots[0], false);
+    const keyed_left = showing(shots[1], true);
+    const keyed_right = showing(shots[1], false);
+    if (both_left <= 200 or both_right <= 200) {
+        std.debug.print("conformance: FAIL two people did not both composite: {d:.1} left, {d:.1} right\n", .{ both_left, both_right });
+        return false;
+    }
+    if (keyed_right >= both_right * 0.5) {
+        std.debug.print("conformance: FAIL the person the composite did not key stayed in frame: {d:.1} against {d:.1} with everybody keyed\n", .{ keyed_right, both_right });
+        return false;
+    }
+    if (keyed_left <= both_left * 0.8) {
+        std.debug.print("conformance: FAIL keying one person took the other one with them: {d:.1} against {d:.1}\n", .{ keyed_left, both_left });
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF a composite keys one person of several: the keyed one holds at {d:.1} of {d:.1}, the other gives way to the scene at {d:.1} of {d:.1}\n", .{ keyed_left, both_left, keyed_right, both_right });
+    return true;
+}
+
 fn proveSubjectStandsBehindTheScene(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     const side: u32 = 256;
     const frame = try gpa.alloc(u8, @as(usize, side) * side * 4);
@@ -34473,12 +34602,14 @@ pub fn main(init_args: std.process.Init) !u8 {
     if (!try proveSceneMoves(gpa, engine)) conformance_failures += 1;
     if (!try proveSceneAnswersTheSubject(gpa, engine)) conformance_failures += 1;
     if (!try proveSubjectStandsBehindTheScene(gpa, engine)) conformance_failures += 1;
+    if (!try proveOnePersonOfSeveralIsKeyed(gpa, engine)) conformance_failures += 1;
             if (!try proveSubjectLitByTheScene(gpa, engine)) conformance_failures += 1;
             if (!try proveSceneMatchesTheLook(gpa, engine)) conformance_failures += 1;
             if (!try proveSceneReflectsOnTheSubject(gpa, engine)) conformance_failures += 1;
             if (!try proveSceneMoves(gpa, engine)) conformance_failures += 1;
             if (!try proveSceneAnswersTheSubject(gpa, engine)) conformance_failures += 1;
             if (!try proveSubjectStandsBehindTheScene(gpa, engine)) conformance_failures += 1;
+            if (!try proveOnePersonOfSeveralIsKeyed(gpa, engine)) conformance_failures += 1;
             if (!try proveCompositeHoldsThroughMotion(gpa, engine)) conformance_failures += 1;
         }
         if (namesGroup(only, "creative-engine")) {

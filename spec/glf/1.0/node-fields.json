@@ -137,7 +137,8 @@
       { "name": "look", "kind": "number", "required": false, "default": 0 },
       { "name": "reflect", "kind": "number", "required": false, "default": 0 },
       { "name": "parallax", "kind": "number", "required": false, "default": 0 },
-      { "name": "stand_at", "kind": "number", "required": false, "default": 1 }
+      { "name": "stand_at", "kind": "number", "required": false, "default": 1 },
+      { "name": "person", "kind": "integer", "required": false, "default": -1 }
     ]},
     { "type": "cutout.pass", "key": "cutout", "fields": [
       { "name": "r", "kind": "number", "required": false, "default": 0 },

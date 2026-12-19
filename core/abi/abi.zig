@@ -2426,6 +2426,8 @@ pub const Session = struct {
     blend_stand_at: graph.NodeMap(f32) = .empty,
     blend_depth_textures: graph.NodeMap(render.TextureHandle) = .empty,
     blend_depth_loaders: graph.NodeMap(*asset.ImageLoader) = .empty,
+    /// Which tracked person each composite keys, for the nodes that name one.
+    blend_person: graph.NodeMap(i32) = .empty,
     matte_confidence: f32 = 1.0,
     /// occluder.pass nodes' revealed mask channel by graph index (head by
     /// default, else another landmark or class channel).
@@ -5934,6 +5936,8 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                         r.submitShaderPass(view_id, r.passthroughProgram(), input_texture, r.default_mask_texture);
                     }
                 } else {
+                    var people_at: [4][2]f32 = @splat(.{ 0, 0 });
+                    const people_count = peopleInFrame(s, &people_at);
                     r.submitBlendPass(view_id, input_texture, mask_texture, .{
                         .background = background_texture,
                         .depth = s.blend_depth_textures.get(entry.graph_index),
@@ -5945,6 +5949,9 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                         .look = sceneLook(s, entry.graph_index),
                         .reflect = sceneReflect(s, entry.graph_index),
                         .stand_at = s.blend_stand_at.get(entry.graph_index) orelse 1,
+                        .person = s.blend_person.get(entry.graph_index) orelse -1,
+                        .people = people_at,
+                        .people_count = people_count,
                     });
                 }
                 if (output) |target| {
@@ -7305,6 +7312,7 @@ pub fn destroySession(session: *Session) void {
     session.blend_reflect.deinit(session.engine.gpa);
     session.blend_parallax.deinit(session.engine.gpa);
     session.blend_stand_at.deinit(session.engine.gpa);
+    session.blend_person.deinit(session.engine.gpa);
     session.blend_depth_textures.deinit(session.engine.gpa);
     session.blend_depth_loaders.deinit(session.engine.gpa);
     session.occluder_masks.deinit(session.engine.gpa);
@@ -16951,6 +16959,7 @@ fn destroyBlendState(session: *Session) void {
     session.blend_reflect.clearRetainingCapacity();
     session.blend_parallax.clearRetainingCapacity();
     session.blend_stand_at.clearRetainingCapacity();
+    session.blend_person.clearRetainingCapacity();
     session.occluder_masks.clearRetainingCapacity();
     session.cutout_params.clearRetainingCapacity();
     session.cutout_masks.clearRetainingCapacity();
@@ -21581,6 +21590,7 @@ fn createBlendConfidence(session: *Session, gpa: std.mem.Allocator) !void {
         if (b.reflect > 0) session.blend_reflect.put(gpa, b.graph_index, b.reflect) catch noteOom(session, b.graph_index);
         if (b.parallax > 0) session.blend_parallax.put(gpa, b.graph_index, b.parallax) catch noteOom(session, b.graph_index);
         if (b.stand_at < 1) session.blend_stand_at.put(gpa, b.graph_index, b.stand_at) catch noteOom(session, b.graph_index);
+        if (b.person >= 0) session.blend_person.put(gpa, b.graph_index, b.person) catch noteOom(session, b.graph_index);
     }
 }
 
@@ -26833,6 +26843,33 @@ fn sceneCameraPlacement(s: *Session, graph_index: graph.NodeIndex, frame_width: 
         lift = std.math.clamp(s.orientation_prev[2] * 0.5, -0.5, 0.5);
     }
     return .{ zoom, slide, lift };
+}
+
+/// Where each tracked person stands in the frame, as a point zero to one on
+/// both axes, so a composite can key one of several. Bodies first, since a
+/// body is the whole figure; faces stand in when no body was submitted.
+fn peopleInFrame(s: *Session, out: *[4][2]f32) u32 {
+    const frame_w: f32 = if (s.current) |cf| @floatFromInt(@max(cf.desc.width, 1)) else 1280.0;
+    const frame_h: f32 = if (s.current) |cf| @floatFromInt(@max(cf.desc.height, 1)) else 720.0;
+    var written: u32 = 0;
+    for (s.body_results[0..@min(s.body_count, 4)]) |body| {
+        if (written >= out.len) break;
+        const lm = &body.landmarks;
+        const x = (lm[11 * 3] + lm[12 * 3] + lm[23 * 3] + lm[24 * 3]) * 0.25;
+        const y = (lm[11 * 3 + 1] + lm[12 * 3 + 1] + lm[23 * 3 + 1] + lm[24 * 3 + 1]) * 0.25;
+        out[written] = .{ std.math.clamp(x / frame_w, 0, 1), std.math.clamp(y / frame_h, 0, 1) };
+        written += 1;
+    }
+    if (written > 0) return written;
+    for (s.face_results[0..@min(s.face_count, 4)]) |held| {
+        if (written >= out.len) break;
+        out[written] = .{
+            std.math.clamp(held.landmarks[1 * 3] / frame_w, 0, 1),
+            std.math.clamp(held.landmarks[1 * 3 + 1] / frame_h, 0, 1),
+        };
+        written += 1;
+    }
+    return written;
 }
 
 /// Where the tracked figure stands across the frame, zero at the left edge and

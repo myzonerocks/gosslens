@@ -210,6 +210,8 @@ pub const Renderer = struct {
     blend_relight_uniform: c.bgfx_uniform_handle_t,
     blend_reflect_uniform: c.bgfx_uniform_handle_t,
     blend_depth_uniform: c.bgfx_uniform_handle_t,
+    blend_who_uniform: c.bgfx_uniform_handle_t,
+    blend_people_uniform: c.bgfx_uniform_handle_t,
     tex_scene_depth: c.bgfx_uniform_handle_t,
     blend_look_uniform: c.bgfx_uniform_handle_t,
     blur_program: c.bgfx_program_handle_t,
@@ -746,6 +748,8 @@ fn glesNamed() bool {
             .blend_relight_uniform = c.bgfx_create_uniform("u_blendRelight", c.BGFX_UNIFORM_TYPE_VEC4, 1),
             .blend_reflect_uniform = c.bgfx_create_uniform("u_blendReflect", c.BGFX_UNIFORM_TYPE_VEC4, 1),
             .blend_depth_uniform = c.bgfx_create_uniform("u_blendDepth", c.BGFX_UNIFORM_TYPE_VEC4, 1),
+            .blend_who_uniform = c.bgfx_create_uniform("u_blendWho", c.BGFX_UNIFORM_TYPE_VEC4, 1),
+            .blend_people_uniform = c.bgfx_create_uniform("u_blendPeople", c.BGFX_UNIFORM_TYPE_VEC4, 4),
             .tex_scene_depth = c.bgfx_create_uniform("s_texSceneDepth", c.BGFX_UNIFORM_TYPE_SAMPLER, 1),
             .blend_look_uniform = c.bgfx_create_uniform("u_blendLook", c.BGFX_UNIFORM_TYPE_VEC4, 1),
             .blur_program = blur_program,
@@ -1826,6 +1830,8 @@ fn glesNamed() bool {
         c.bgfx_destroy_uniform(r.blend_relight_uniform);
         c.bgfx_destroy_uniform(r.blend_reflect_uniform);
         c.bgfx_destroy_uniform(r.blend_depth_uniform);
+        c.bgfx_destroy_uniform(r.blend_who_uniform);
+        c.bgfx_destroy_uniform(r.blend_people_uniform);
         c.bgfx_destroy_uniform(r.tex_scene_depth);
         c.bgfx_destroy_uniform(r.blend_look_uniform);
         c.bgfx_destroy_program(r.blur_program);
@@ -2726,6 +2732,11 @@ fn glesNamed() bool {
         look: [3]f32 = .{ 0, 0, 0 },
         reflect: f32 = 0,
         stand_at: f32 = 1,
+        /// Which tracked person is keyed, or -1 for everybody, and where each
+        /// of them stands in the frame as a point zero to one.
+        person: i32 = -1,
+        people: [4][2]f32 = @splat(.{ 0, 0 }),
+        people_count: u32 = 0,
     };
 
     pub fn submitBlendPass(r: *Renderer, view_id: c.bgfx_view_id_t, input_texture: c.bgfx_texture_handle_t, mask_texture: c.bgfx_texture_handle_t, scene: BlendScene) void {
@@ -2757,6 +2768,11 @@ fn glesNamed() bool {
         // scene shipped a depth at all for anything to stand behind.
         var depth_params = [4]f32{ scene.stand_at, if (scene.depth != null) 1 else 0, 0, 0 };
         c.bgfx_set_uniform(r.blend_depth_uniform, &depth_params, 1);
+        var who = [4]f32{ @floatFromInt(scene.person), @floatFromInt(scene.people_count), 0, 0 };
+        c.bgfx_set_uniform(r.blend_who_uniform, &who, 1);
+        var people: [4][4]f32 = @splat(.{ 0, 0, 0, 0 });
+        for (scene.people, 0..) |at, i| people[i] = .{ at[0], at[1], 0, 0 };
+        c.bgfx_set_uniform(r.blend_people_uniform, &people, 4);
         c.bgfx_set_uniform(r.blend_reflect_uniform, &reflect_params, 1);
         var look_params = [4]f32{ scene.look[0], scene.look[1], scene.look[2], 0 };
         c.bgfx_set_uniform(r.blend_look_uniform, &look_params, 1);

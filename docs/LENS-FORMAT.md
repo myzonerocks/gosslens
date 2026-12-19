@@ -118,7 +118,9 @@ phone moves its horizon, while `none` draws it as the flat picture it is. A
 `shadow` block says where the subject's contact shadow falls: a `direction`,
 how far it `reach`es and how dark it lands, so the ground under a subject
 matches the light in the scene behind them.
-A `relight` amount lets the scene's own light shape the subject in front of
+A `person` index keys one of several people in frame, counted from zero in
+submission order: a matte pixel belongs to whoever stands nearest it, and
+everybody else gives way to the scene. A `relight` amount lets the scene's own light shape the subject in front of
 it, a `reflect` amount throws the scene's colour back onto the side of the
 subject facing it, a `parallax` amount slides the scene against where the
 subject stands so the room answers them, and a `look` amount draws the scene to the softness and grain the engine

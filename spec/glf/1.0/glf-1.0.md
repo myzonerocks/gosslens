@@ -141,6 +141,10 @@ from one side throws the shadow to the other. A `relight` amount states how
 far the scene's own light may shape the subject in front of it; an
 implementation MUST derive that light from the scene itself and MUST carry a
 confidence, so a scene that reads no direction leaves the subject untouched.
+A `person` index states which tracked person the composite keys, counted from
+zero in submission order, with everybody keyed when the document says nothing.
+An implementation MUST give a matte pixel to whoever stands nearest it, so the
+people the document did not key give way to the scene.
 A `stand_at` depth states where the subject stands in the scene's own depth,
 one at the front and zero at the back. A scene MAY ship a depth picture beside
 it, and an implementation that reads one MUST draw whatever stands nearer than
@@ -167,8 +171,9 @@ footage does not read as the one sharp thing in the frame.
 - A composite may state the matte confidence it refuses to draw below, which
   way it fails, and whether its scene is placed by the camera filming it.
 - A composite's scene may be an animated clip rather than a still picture, may
-  answer the subject's own place across the frame, and may carry a depth the
-  subject stands inside rather than always in front of.
+  answer the subject's own place across the frame, may carry a depth the
+  subject stands inside rather than always in front of, and may key one named
+  person out of several in frame.
 - A composite may state how far its scene is relit by the scene's own light,
   how far that scene reflects back onto the subject's edge, and how far it is
   drawn to the filming camera's softness and grain.

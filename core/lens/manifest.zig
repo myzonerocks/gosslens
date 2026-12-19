@@ -663,6 +663,10 @@ pub const BlendField = struct {
     /// and zero at the back: a scene shipping a depth draws whatever is
     /// nearer than this over them, so a person walks behind what is there.
     stand_at: f32 = 1,
+    /// Which tracked person this composite keys, counted from zero in
+    /// submission order; -1 keys everybody, which is what a document that
+    /// says nothing gets. A scene replaces around the people it does not key.
+    person: i32 = -1,
 };
 
 pub const CutoutField = struct {
@@ -3429,7 +3433,7 @@ fn parseNodes(arena: std.mem.Allocator, diags: *Diagnostics, path: *PathStack, a
             } else if (bv != .object) {
                 try diags.add(path.slice(), "blend must be an object", .{});
             } else {
-                try rejectUnknownKeys(diags, path, "blend", bv.object, &.{ "fallback", "look", "match", "min_confidence", "parallax", "reflect", "relight", "shadow", "stand_at" });
+                try rejectUnknownKeys(diags, path, "blend", bv.object, &.{ "fallback", "look", "match", "min_confidence", "parallax", "reflect", "person", "relight", "shadow", "stand_at" });
                 var field: BlendField = .{};
                 if (getField(bv.object, "min_confidence")) |v| {
                     field.min_confidence = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.min_confidence)), 0, 1);
@@ -3440,6 +3444,7 @@ fn parseNodes(arena: std.mem.Allocator, diags: *Diagnostics, path: *PathStack, a
                     }
                 }
                 if (getField(bv.object, "look")) |v| field.look = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.look)), 0, 1);
+                if (getField(bv.object, "person")) |v| field.person = std.math.clamp(@as(i32, @intFromFloat(numberOf(v) orelse @as(f64, @floatFromInt(field.person)))), -1, 7);
                 if (getField(bv.object, "stand_at")) |v| field.stand_at = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.stand_at)), 0, 1);
                 if (getField(bv.object, "parallax")) |v| field.parallax = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.parallax)), 0, 1);
                 if (getField(bv.object, "reflect")) |v| field.reflect = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.reflect)), 0, 1);

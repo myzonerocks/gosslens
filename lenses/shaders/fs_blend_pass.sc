@@ -29,6 +29,11 @@ uniform vec4 u_blendReflect;
 // Where the subject stands in the scene's own depth, in .x, with .y set when
 // the scene shipped a depth at all. Scene nearer than that draws over them.
 uniform vec4 u_blendDepth;
+// Which tracked person this composite keys: .x the chosen one counted from
+// zero or -1 for everybody, .y how many are in frame. The people themselves
+// are u_blendPeople, each .xy where that person stands in the frame.
+uniform vec4 u_blendWho;
+uniform vec4 u_blendPeople[4];
 
 // The mask's red channel is the subject's confidence, and at a soft edge the
 // camera pixel already mixes in whatever was behind it, so the subject's own
@@ -62,6 +67,18 @@ void main()
 		background.rgb = clamp(background.rgb + (noise - 0.5) * u_blendLook.y * 0.25, 0.0, 1.0);
 	}
 	float mask = texture2D(s_texMask, v_texcoord0).r * u_blendParams.x;
+	if (u_blendWho.x >= 0.0 && u_blendWho.y > 1.0) {
+		// Several people in frame and only one of them keyed: a pixel belongs
+		// to whoever stands nearest it, and the rest give way to the scene.
+		int nearest = 0;
+		float best = 1e9;
+		for (int person = 0; person < 4; ++person) {
+			if (float(person) >= u_blendWho.y) break;
+			float d = distance(v_texcoord0, u_blendPeople[person].xy);
+			if (d < best) { best = d; nearest = person; }
+		}
+		if (float(nearest) != u_blendWho.x) mask = 0.0;
+	}
 	// .w says what this composite carries: 1 a strand matte, 2 a ground to
 	// cast onto, 3 both. Hair the subject matte is too coarse to hold belongs
 	// to the subject, so the two mattes are taken at whichever is more certain.

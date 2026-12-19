@@ -5,6 +5,9 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- A composite can key one person of several in frame, so a replaced background can keep one
+  subject and put the room where everybody else was.
+
 - A replaced background can carry its own depth, so a composited person stands inside the scene
   and walks behind what is nearer than they are rather than always in front of all of it.
 

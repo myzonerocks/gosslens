@@ -463,6 +463,16 @@ once broad with the same torso, and measures how wide the garment drew. A
 garment that does not widen with the shoulders fails, because it is riding one
 uniform scale rather than following the body.
 
+## One person of several keyed into the scene
+
+Two people in frame are two subjects, and a composite may want only one of
+them. A matte pixel belongs to whoever stands nearest it, so naming a person
+keeps them and lets the rest give way to the backdrop.
+
+The suite composites two figures, once with everybody keyed and once with the
+first of them named. The named figure holds its brightness and the other one
+is replaced by the scene.
+
 ## A subject standing inside the scene, not in front of it
 
 A composited person always drawn over the whole backdrop can only ever stand
