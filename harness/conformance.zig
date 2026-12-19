@@ -4277,6 +4277,138 @@ fn proveSceneReflectsOnTheSubject(gpa: std.mem.Allocator, engine: *abi.Engine) !
     return true;
 }
 
+/// A room replaced behind somebody is the room they are standing in: the
+/// scene a composite drew is prepared as image-based lighting, so a lit worn
+/// piece carries that room rather than needing a second copy of it.
+fn proveTheRoomReflectsOnTheSubject(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const side: u32 = 256;
+    const frame = try gpa.alloc(u8, @as(usize, side) * side * 4);
+    defer gpa.free(frame);
+    for (0..@as(usize, side) * side) |pixel| @memcpy(frame[pixel * 4 ..][0..4], &[_]u8{ 40, 40, 44, 255 });
+    const built: sampler.Frame = .{ .pixels = .{ .rgba8 = frame }, .width = side, .height = side };
+    const planes = try rgbaToNv12(gpa, built);
+    defer planes.deinit(gpa);
+    const half_w = (planes.width + 1) / 2;
+    const shot_bytes = @as(usize, width) * height * 4;
+    const shots = [_][]u8{ try gpa.alloc(u8, shot_bytes), try gpa.alloc(u8, shot_bytes) };
+    defer for (shots) |held| gpa.free(held);
+
+    // A room that is nothing but green, so green on a worn piece came off the
+    // room rather than out of the camera or the piece's own colour.
+    const scene_side: u32 = 128;
+    const scene = try gpa.alloc(u8, @as(usize, scene_side) * scene_side * 4);
+    defer gpa.free(scene);
+    for (0..@as(usize, scene_side) * scene_side) |pixel| @memcpy(scene[pixel * 4 ..][0..4], &[_]u8{ 10, 240, 30, 255 });
+    const dir = "zig-out/conformance-room-reflects";
+    try std.Io.Dir.cwd().createDirPath(harness_io, dir ++ "/assets");
+    {
+        var png_bytes: std.ArrayList(u8) = .empty;
+        defer png_bytes.deinit(gpa);
+        try png.encodeRgba(gpa, &png_bytes, scene, scene_side, scene_side);
+        try std.Io.Dir.cwd().writeFile(harness_io, .{ .sub_path = dir ++ "/assets/scene.png", .data = png_bytes.items });
+    }
+    const worn_glb = try std.Io.Dir.cwd().readFileAlloc(harness_io, "lenses/wardrobe/hat-fedora-wide/assets/worn.glb", gpa, .limited(32 << 20));
+    defer gpa.free(worn_glb);
+    try std.Io.Dir.cwd().writeFile(harness_io, .{ .sub_path = dir ++ "/assets/worn.glb", .data = worn_glb });
+
+    var subject: [256 * 256]f32 = undefined;
+    for (0..256) |row| {
+        for (0..256) |column| {
+            subject[row * 256 + column] = if (row >= 70 and row < 190 and column >= 80 and column < 176) 1 else 0;
+        }
+    }
+
+    const w: f32 = @floatFromInt(planes.width);
+    const h: f32 = @floatFromInt(planes.height);
+    const faces = [_]abi.FaceResult{faceAround(w * 0.5, h * 0.45, 15.0, 1000)};
+    for (shots, 0..) |into, pass| {
+        // The same worn piece under the same light, once with the room it is
+        // standing in replaced and once without it.
+        const document = if (pass == 0)
+            \\{"glf":"1.0","id":"goss.proof.roomref","version":"1.0.0","display_name":"Room","engine_compat":">=0.5","capabilities":["face","segmentation"],"parameters":[],
+            \\ "light": {"direction": [0.0, -0.25, -1.0], "color": [1.0, 1.0, 1.0], "intensity": 0.5, "ambient": 0.2, "ibl": true, "ibl_strength": 1.0},
+            \\ "nodes":[{"id":"worn","type":"model.gltf","inputs":{"frame":"camera"},"params":{},"anchor":"face"}],
+            \\ "triggers":[]}
+        else
+            \\{"glf":"1.0","id":"goss.proof.roomref","version":"1.0.0","display_name":"Room","engine_compat":">=0.5","capabilities":["face","segmentation"],"parameters":[],
+            \\ "light": {"direction": [0.0, -0.25, -1.0], "color": [1.0, 1.0, 1.0], "intensity": 0.5, "ambient": 0.2, "ibl": true, "ibl_strength": 1.0},
+            \\ "nodes":[{"id":"scene","type":"blend.pass","inputs":{"frame":"camera"},"params":{}},
+            \\ {"id":"worn","type":"model.gltf","inputs":{"frame":"scene"},"params":{},"anchor":"face"}],
+            \\ "triggers":[]}
+        ;
+        try std.Io.Dir.cwd().writeFile(harness_io, .{ .sub_path = dir ++ "/manifest.json", .data = document });
+        const session = try abi.createSession(engine, .{ .frame_budget_us = 1_000_000, .reserved = 0 });
+        defer abi.destroySession(session);
+        defer settle(engine);
+        if (abi.goss_session_activate_lens_from_directory(session, dir.ptr, dir.len) != .ok) {
+            std.debug.print("conformance: FAIL the room-reflection bundle would not activate\n", .{});
+            return false;
+        }
+        var waited: usize = 0;
+        var out_w: u32 = 0;
+        var out_h: u32 = 0;
+        while (waited < 90) : (waited += 1) {
+            abi.injectMaskChannel(session, 0, &subject);
+            if (abi.goss_session_submit_faces(session, &faces, 1) != .ok) return error.SubmitFacesFailed;
+            const desc: abi.FrameDesc = .{
+                .width = planes.width,
+                .height = planes.height,
+                .pixel_format = 0,
+                .color_standard = 0,
+                .color_range = 1,
+                .flags = 0,
+                .timestamp_us = @intCast(1000 + pass * 400_000 + waited * 33_000),
+            };
+            if (abi.goss_session_submit_frame_copy(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.SubmitFailed;
+            _ = abi.goss_engine_render_frame(engine, session);
+            c.glfwPollEvents();
+            if (waited < 30) continue;
+            if (abi.goss_engine_capture_frame(engine, session, into.ptr, shot_bytes, &out_w, &out_h) != .ok) return error.CaptureFailed;
+            break;
+        }
+    }
+
+    // The worn piece's own pixels: dark grey where no room reaches it, and
+    // greener where the room does. The scene itself is excluded by taking
+    // only pixels that are neither the room's green nor the camera's grey.
+    const roomTint = struct {
+        fn of(pixels: []const u8) f64 {
+            var sum: f64 = 0;
+            var counted: f64 = 0;
+            for (0..height) |row| {
+                for (0..width) |column| {
+                    const at = (row * width + column) * 4;
+                    const r: i32 = pixels[at];
+                    const g: i32 = pixels[at + 1];
+                    const b: i32 = pixels[at + 2];
+                    // The room itself is overwhelmingly green; the piece is not.
+                    if (g > 180 and r < 80) continue;
+                    // The camera frame is the flat grey the proof filmed.
+                    if (@abs(r - 40) < 6 and @abs(g - 40) < 6 and @abs(b - 44) < 6) continue;
+                    sum += @as(f64, @floatFromInt(g)) - @as(f64, @floatFromInt(r));
+                    counted += 1;
+                }
+            }
+            if (counted < 40) return -1000;
+            return sum / counted;
+        }
+    }.of;
+
+    const plain = roomTint(shots[0]);
+    const reflecting = roomTint(shots[1]);
+    if (plain <= -999 or reflecting <= -999) {
+        std.debug.print("conformance: FAIL the worn piece never drew to read a reflection off\n", .{});
+        return false;
+    }
+    if (reflecting <= plain + 2) {
+        std.debug.print("conformance: FAIL the room never reached the piece worn in it: {d:.1} against {d:.1} without the room\n", .{ reflecting, plain });
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF a worn piece reflects the room it is worn in: {d:.1} of the room on it against {d:.1} without the room\n", .{ reflecting, plain });
+    return true;
+}
+
 /// A lens wide open leaves everything but its subject soft. With a depth
 /// beside the scene, the composite can draw that: what sits away from where
 /// the subject stands goes soft, and what sits with them stays sharp.
@@ -36391,7 +36523,9 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveSceneMatchesTheLook(gpa, engine)) conformance_failures += 1;
             if (!try proveSceneSmearsWithTheCamera(gpa, engine)) conformance_failures += 1;
     if (!try proveTheSceneHasADepthOfField(gpa, engine)) conformance_failures += 1;
+    if (!try proveTheRoomReflectsOnTheSubject(gpa, engine)) conformance_failures += 1;
             if (!try proveTheSceneHasADepthOfField(gpa, engine)) conformance_failures += 1;
+            if (!try proveTheRoomReflectsOnTheSubject(gpa, engine)) conformance_failures += 1;
             if (!try proveSceneReflectsOnTheSubject(gpa, engine)) conformance_failures += 1;
             if (!try proveSceneMoves(gpa, engine)) conformance_failures += 1;
             if (!try proveSceneAnswersTheSubject(gpa, engine)) conformance_failures += 1;

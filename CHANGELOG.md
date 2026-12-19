@@ -5,6 +5,9 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- A piece worn in a replaced room reflects that room: the scene a composite drew is prepared as
+  image-based lighting, so a lens that replaced a background needs no second copy of the place.
+
 - Where a sculpted region of a face stops is measured rather than assumed: a strong sculpt adds
   no step to the picture that the frame did not already have.
 

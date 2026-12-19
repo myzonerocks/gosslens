@@ -5855,7 +5855,10 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                 const output = if (is_final) finalTarget(e, s) else targets[next_slot % 2];
                 r.tile = if (is_final) s.capture_tile else null;
                 if (output) |target| render.Renderer.setViewTarget(view_id, target, if (is_final) output_width else width, if (is_final) output_height else height) else render.Renderer.setViewTarget(view_id, null, output_width, output_height);
-                if (s.env_textures.get(entry.graph_index)) |env_tex| {
+                // A lens that replaced the room can reflect that room rather
+                // than an image of its own: the scene the composite drew is
+                // the environment the subject is standing in.
+                if (s.env_textures.get(entry.graph_index) orelse sceneTexture(s)) |env_tex| {
                     // With an equirect image loaded, sample it by the pose. Its
                     // basis rows turn each pixel's view ray into world space, so
                     // the environment pans with the device; the upper 3x3 of the
@@ -22034,6 +22037,19 @@ fn pollBlendLoaders(session: *Session, r: *render.Renderer, gpa: std.mem.Allocat
             // The scene's own light, read once from the picture it is: which
             // way it is brighter, how sure that is, and how warm it reads.
             session.blend_light.put(gpa, entry.key_ptr.*, sceneLight(decoded.rgba, decoded.width, decoded.height)) catch {}; // failure ignored: a scene with no reading leaves the subject as filmed
+            // A lit piece worn in this room can reflect the room: the scene is
+            // prepared as image-based lighting the same way an env.pass image
+            // is, so a lens that replaced a background needs no second copy.
+            const wants_ibl = if (session.active_lens) |*l| (if (l.manifest.light) |lt| lt.ibl else false) else false;
+            if (wants_ibl and !session.env_lighting.contains(entry.key_ptr.*)) {
+                const step: usize = @max(1, decoded.width / 128);
+                const sh = color.ibl.project(decoded.rgba, decoded.width, decoded.height, step);
+                if (render.Renderer.createEnvTexture(gpa, @intCast(decoded.width), @intCast(decoded.height), decoded.rgba)) |room| {
+                    session.env_lighting.put(gpa, entry.key_ptr.*, .{ .texture = room.texture, .mips = room.mips, .sh = color.ibl.pack(sh) }) catch {
+                        r.destroyTexture(room.texture);
+                    };
+                } else |_| {}
+            }
             gpa.free(decoded.rgba);
             session.blend_textures.put(gpa, entry.key_ptr.*, texture) catch {
                 r.destroyTexture(texture);
@@ -27060,6 +27076,18 @@ pub export fn goss_session_worn_fit(session: ?*Session, joint: u32, out_metres: 
     if (out_sigma) |held| held.* = sigma;
     if (out_known) |held| held.* = 1;
     return .ok;
+}
+
+/// The scene a composite in this lens is drawing, which is the room a subject
+/// is standing in. Null when the lens replaces no background.
+fn sceneTexture(s: *Session) ?render.TextureHandle {
+    var scenes = s.blend_scenes.iterator();
+    while (scenes.next()) |entry| {
+        return entry.value_ptr.textureAt(if (s.active_lens) |*lens| lens.elapsedUs() else 0);
+    }
+    var textures = s.blend_textures.valueIterator();
+    while (textures.next()) |held| return held.*;
+    return null;
 }
 
 /// Where the face the active lens wears came from: 0 none, 1 synthetic, 2 an
