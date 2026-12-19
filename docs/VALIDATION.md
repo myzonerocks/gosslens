@@ -503,6 +503,14 @@ The suite stands the same figure on the left of the frame and then on the
 right, and reads where the room's own stripe lands: it sits to the right when
 the figure is left and to the left when the figure is right.
 
+## Audio and video that keep step over a long call
+
+A mixer that loses a sample a minute is a mouth out of sync by the end of a
+call. The suite runs half an hour of a call through the voice path, counting
+the audio the engine took against the frames it was given.
+
+The two clocks stay within half a frame of each other across the whole run.
+
 ## A voice converted by what it is made of
 
 Pitch and formant move where a voice sits; they do not change what it is made

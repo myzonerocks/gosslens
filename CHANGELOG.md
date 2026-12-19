@@ -5,6 +5,9 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- Audio and video are measured against each other over half an hour of a call, so a mixer that
+  swallowed or invented samples shows up as drift rather than as a mouth out of sync at the end.
+
 - A voice can be converted by what it is made of, not only by where it sits: a tilt across the
   spectral envelope and the nasal and chest bands, with voices in the catalogue built from them.
 

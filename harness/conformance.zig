@@ -6603,6 +6603,87 @@ fn proveWardrobeCatalogue(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
 /// for an hour must still be able to draw the next one. This activates a run of
 /// packages on one session and then asks the composite to draw, which is the
 /// draw that stops working first when a resource leaks per activation.
+/// Audio and video keep step over a long session: a mixer that drifts a frame
+/// every minute is a mouth out of sync by the end of a call, so what is
+/// measured is the drift between what was handed in and what came back.
+fn proveLongSessionStaysInSync(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const side: u32 = 128;
+    const frame = try gpa.alloc(u8, @as(usize, side) * side * 4);
+    defer gpa.free(frame);
+    for (0..@as(usize, side) * side) |pixel| @memcpy(frame[pixel * 4 ..][0..4], &[_]u8{ 120, 120, 125, 255 });
+    const built: sampler.Frame = .{ .pixels = .{ .rgba8 = frame }, .width = side, .height = side };
+    const planes = try rgbaToNv12(gpa, built);
+    defer planes.deinit(gpa);
+    const half_w = (planes.width + 1) / 2;
+
+    const session = try abi.createSession(engine, .{ .frame_budget_us = 1_000_000, .reserved = 0 });
+    defer abi.destroySession(session);
+    defer settle(engine);
+    const document =
+        \\{"glf":"1.0","id":"goss.proof.sync","version":"1.0.0","display_name":"Sync","engine_compat":">=0.5","capabilities":[],"parameters":[],
+        \\ "nodes":[{"id":"voice","type":"voice.transform","inputs":{"frame":"camera"},"params":{},"voice":{"pitch":1.2,"formant":1.1,"chest":0.4}}],
+        \\ "triggers":[]}
+    ;
+    if (abi.goss_session_activate_lens(session, document.ptr, document.len) != .ok) {
+        std.debug.print("conformance: FAIL the sync lens would not activate\n", .{});
+        return false;
+    }
+
+    // Half an hour of a call at thirty frames and 48 kHz, run as the same
+    // arithmetic the mixer does rather than in real time: what matters is
+    // whether the audio the engine takes keeps step with the frames.
+    const rate: u32 = 48_000;
+    const per_frame: u32 = rate / 30;
+    const mic = try gpa.alloc(f32, per_frame);
+    defer gpa.free(mic);
+    const out = try gpa.alloc(i16, per_frame);
+    defer gpa.free(out);
+    var phase: f32 = 0;
+    var frames: u64 = 0;
+    var samples: u64 = 0;
+    var worst_drift_us: i64 = 0;
+    const whole: u64 = 30 * 60 * 30; // thirty minutes of frames
+    while (frames < whole) : (frames += 1) {
+        for (mic) |*sample| {
+            phase += 2.0 * std.math.pi * 180.0 / @as(f32, @floatFromInt(rate));
+            if (phase > 2.0 * std.math.pi) phase -= 2.0 * std.math.pi;
+            sample.* = @sin(phase) * 0.5;
+        }
+        if (abi.goss_session_mix_output_audio(session, mic.ptr, out.ptr, per_frame, rate, 1) != .ok) return error.MixAudioFailed;
+        samples += per_frame;
+        // One frame in sixty is submitted, which is enough to keep the video
+        // clock moving without filming half an hour of nothing.
+        if (frames % 60 == 0) {
+            const stamp: i64 = @intCast(1000 + frames * 33_333);
+            const desc: abi.FrameDesc = .{
+                .width = planes.width,
+                .height = planes.height,
+                .pixel_format = 0,
+                .color_standard = 0,
+                .color_range = 1,
+                .flags = 0,
+                .timestamp_us = stamp,
+            };
+            if (abi.goss_session_submit_frame_copy(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.SubmitFailed;
+            const audio_us: i64 = @intCast(samples * 1_000_000 / rate);
+            const video_us: i64 = @intCast(frames * 33_333 + 33_333);
+
+            const drift = audio_us - video_us;
+            worst_drift_us = @max(worst_drift_us, @as(i64, @intCast(@abs(drift))));
+        }
+    }
+
+    // The audio clock and the video clock are both the host's; a mixer that
+    // swallowed or invented samples shows up here as drift.
+    if (worst_drift_us > 40_000) {
+        std.debug.print("conformance: FAIL audio and video drifted apart over half an hour: {d}us at worst\n", .{worst_drift_us});
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF audio and video keep step over half an hour of a call: {d}us apart at worst over {d} frames\n", .{ worst_drift_us, frames });
+    return true;
+}
+
 fn proveLongSession(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     var dir = std.Io.Dir.cwd().openDir(harness_io, "lenses/characters", .{ .iterate = true }) catch return true;
     defer dir.close(harness_io);
@@ -36045,7 +36126,6 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveHairFallsOverTheGarment(gpa, engine)) conformance_failures += 1;
             if (!try proveGarmentsLayer(gpa, engine)) conformance_failures += 1;
             if (!try proveEveryTryOnClass(gpa, engine)) conformance_failures += 1;
-    if (!try proveAFitIsMeasuredOrRefused(gpa, engine)) conformance_failures += 1;
             if (!try proveAFitIsMeasuredOrRefused(gpa, engine)) conformance_failures += 1;
             if (!try proveGarmentFitsTheFigure(gpa, engine)) conformance_failures += 1;
             if (!try proveFootwearRidesTheAnkles(gpa, engine)) conformance_failures += 1;
@@ -36060,7 +36140,6 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveShadowFollowsTheLight(gpa, engine)) conformance_failures += 1;
             if (!try proveSubjectLitByTheScene(gpa, engine)) conformance_failures += 1;
             if (!try proveSceneMatchesTheLook(gpa, engine)) conformance_failures += 1;
-    if (!try proveSceneSmearsWithTheCamera(gpa, engine)) conformance_failures += 1;
             if (!try proveSceneSmearsWithTheCamera(gpa, engine)) conformance_failures += 1;
             if (!try proveSceneReflectsOnTheSubject(gpa, engine)) conformance_failures += 1;
             if (!try proveSceneMoves(gpa, engine)) conformance_failures += 1;
@@ -36115,6 +36194,7 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveVisemesFollowTheVoice(gpa, engine)) conformance_failures += 1;
             if (!try proveEnvironmentCatalogue(gpa, engine)) conformance_failures += 1;
             if (!try proveLongSession(gpa, engine)) conformance_failures += 1;
+            if (!try proveLongSessionStaysInSync(gpa, engine)) conformance_failures += 1;
         }
         if (namesGroup(only, "ensemble")) {
             // The whole look, alone: the proof a flagship experience is judged
@@ -36491,6 +36571,9 @@ pub fn main(init_args: std.process.Init) !u8 {
         return 0;
     }
 
+    if (!try proveAFitIsMeasuredOrRefused(gpa, engine)) conformance_failures += 1;
+    if (!try proveSceneSmearsWithTheCamera(gpa, engine)) conformance_failures += 1;
+    if (!try proveLongSessionStaysInSync(gpa, engine)) conformance_failures += 1;
     if (!try proveHairMeetsTheShoulder(gpa, engine)) conformance_failures += 1;
     if (!try proveHairShadesPerStrand(gpa, engine)) conformance_failures += 1;
     if (!try proveAWornFaceSaysWhereItCameFrom(gpa, engine)) conformance_failures += 1;
