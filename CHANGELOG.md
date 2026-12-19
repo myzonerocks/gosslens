@@ -5,6 +5,13 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- The conformance suite runs the groups a change touches, several at a time, skipping the
+  reference replay and the pinned baseline unless they are asked for, so a feature is proven in a
+  minute rather than behind the whole suite.
+
+- A contact shadow falls the way the scene's light throws it, with its own reach and depth, rather
+  than always straight down.
+
 - A replaced background can be placed by the camera that is filming: the submitted focal length
   sets how much of the scene fits in frame and gravity sets where its horizon sits.
 

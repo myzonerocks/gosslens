@@ -130,7 +130,9 @@ or `cover`, which draws the backdrop whole: a document whose point is to hide a
 room MUST be able to say that holding the frame is the wrong answer. A node MAY
 also carry `match`: `camera` places its scene by the camera that is filming,
 reading the submitted focal length for how much of the scene fits and the
-submitted gravity for where its horizon sits.
+submitted gravity for where its horizon sits. A `shadow` block states the
+direction, reach and strength of the subject's contact shadow, so a scene lit
+from one side throws the shadow to the other.
 
 ## Errata
 

@@ -128,7 +128,11 @@
     { "type": "blend.pass", "key": "blend", "fields": [
       { "name": "min_confidence", "kind": "number", "required": false, "default": 0 },
       { "name": "fallback", "kind": "string", "required": false, "default": null },
-      { "name": "match", "kind": "string", "required": false, "default": null }
+      { "name": "match", "kind": "string", "required": false, "default": null },
+      { "name": "shadow_x", "kind": "number", "required": false, "default": 0 },
+      { "name": "shadow_y", "kind": "number", "required": false, "default": 1 },
+      { "name": "shadow_reach", "kind": "number", "required": false, "default": 6 },
+      { "name": "shadow_strength", "kind": "number", "required": false, "default": 0.45 }
     ]},
     { "type": "cutout.pass", "key": "cutout", "fields": [
       { "name": "r", "kind": "number", "required": false, "default": 0 },

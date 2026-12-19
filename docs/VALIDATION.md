@@ -463,6 +463,17 @@ once broad with the same torso, and measures how wide the garment drew. A
 garment that does not widen with the shoulders fails, because it is riding one
 uniform scale rather than following the body.
 
+## A shadow thrown by the scene's light
+
+A subject dropped on a backdrop with its shadow always straight down reads as
+a sticker in any scene lit from the side. A composite says where its shadow
+falls, how far it reaches and how dark it lands, so the ground under a subject
+matches the light in the picture behind them.
+
+The suite composites the same subject twice, with the shadow thrown one way
+and then the other, and counts the ground each darkened. A shadow that lands
+in the same place either way is one that is not following the light.
+
 ## A scene placed by the camera
 
 A replaced background drawn as a flat picture ignores the camera it is
@@ -550,6 +561,24 @@ The suite draws a winged character square on and then with the shoulders
 turned away from the camera, and counts what is left. Keeping nearly all of it
 through the turn is a part drawing through the body; losing all of it is a
 part that went with the wrong shoulder.
+
+## Running only what a change touches
+
+The suite is large, so a change is proven against the groups it touches rather
+than behind everything:
+
+```
+zig build conformance -- --only anatomy,hair     # several groups at once
+zig build conformance -- --only garment*         # a family of groups
+zig build conformance                            # everything, for a release
+```
+
+A focused run skips the reference-lens replay and the pinned baseline, which
+are the `reference` group and cost minutes; name that group to include them.
+Groups are named in the suite beside the proofs they hold: `anatomy`, `hair`,
+`age`, `voice`, `garment`, `scene`, `wardrobe`, `composite`, `auto-edit`,
+`creative-engine` and the rest. The whole suite still runs before a release,
+and nothing is proven by a focused run that the whole run does not also prove.
 
 ## Wings, a tail and claws
 

@@ -11,6 +11,11 @@ uniform vec4 u_blendParams;
 // How the scene is placed by the camera filming it: .x zooms it by the focal
 // length, .yz shift it so a horizon lands where the camera's own does.
 uniform vec4 u_blendCamera;
+// The light the scene itself carries: .xy is the direction a shadow falls in,
+// .z how far it reaches, .w how dark it lands. A scene lit from the left
+// throws its shadow to the right, which is what tells a cut-out from a
+// subject standing in the picture.
+uniform vec4 u_blendGround;
 
 // The mask's red channel is the subject's confidence, and at a soft edge the
 // camera pixel already mixes in whatever was behind it, so the subject's own
@@ -59,13 +64,15 @@ void main()
 	float grounded = 0.0;
 	if (grounds) {
 		vec2 texel = u_blendParams.yz;
+		vec2 fall = vec2(u_blendGround.x, u_blendGround.y);
+		float reach = max(u_blendGround.z, 0.5);
 		for (int step = 1; step <= 6; ++step) {
-			vec2 at = v_texcoord0 - vec2(0.0, texel.y * float(step) * 6.0);
+			vec2 at = v_texcoord0 - fall * texel * float(step) * reach;
 			grounded += texture2D(s_texMask, at).r;
 		}
 		grounded = clamp(grounded / 6.0 - mask, 0.0, 1.0);
 	}
-	vec3 under = background.rgb * (1.0 - grounded * 0.45);
+	vec3 under = background.rgb * (1.0 - grounded * u_blendGround.w);
 	vec3 blended = mix(under, subject, mask);
 	gl_FragColor = vec4(blended, frame.a);
 }

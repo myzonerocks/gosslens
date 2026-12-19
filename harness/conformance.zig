@@ -2319,6 +2319,113 @@ fn proveCompositeHoldsThroughMotion(gpa: std.mem.Allocator, engine: *abi.Engine)
     return true;
 }
 
+/// A contact shadow falls the way the scene's own light throws it. The same
+/// subject on the same backdrop with the shadow cast to one side and then the
+/// other has to darken different ground, which is what stops a composite
+/// reading as a sticker.
+fn proveShadowFollowsTheLight(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const side: u32 = 256;
+    const frame = try gpa.alloc(u8, @as(usize, side) * side * 4);
+    defer gpa.free(frame);
+    for (0..@as(usize, side) * side) |pixel| @memcpy(frame[pixel * 4 ..][0..4], &[_]u8{ 30, 160, 60, 255 });
+    const built: sampler.Frame = .{ .pixels = .{ .rgba8 = frame }, .width = side, .height = side };
+    const planes = try rgbaToNv12(gpa, built);
+    defer planes.deinit(gpa);
+    const half_w = (planes.width + 1) / 2;
+    const shot_bytes = @as(usize, width) * height * 4;
+    const left_cast = try gpa.alloc(u8, shot_bytes);
+    defer gpa.free(left_cast);
+    const right_cast = try gpa.alloc(u8, shot_bytes);
+    defer gpa.free(right_cast);
+
+    var subject: [256 * 256]f32 = undefined;
+    for (0..256) |row| {
+        for (0..256) |column| {
+            const inside = row >= 80 and row < 170 and column >= 100 and column < 156;
+            subject[row * 256 + column] = if (inside) 1 else 0;
+        }
+    }
+
+    const backdrop = try std.Io.Dir.cwd().readFileAlloc(harness_io, ".lens-packages/backdrop-flat/assets/backdrop.png", gpa, .limited(32 << 20));
+    defer gpa.free(backdrop);
+    const shots = [_][]u8{ left_cast, right_cast };
+    for (shots, 0..) |into, pass| {
+        const dir = if (pass == 0) "zig-out/conformance-shadow-left" else "zig-out/conformance-shadow-right";
+        try std.Io.Dir.cwd().createDirPath(harness_io, dir);
+        try std.Io.Dir.cwd().createDirPath(harness_io, try std.fmt.allocPrint(gpa, "{s}/assets", .{dir}));
+        const scene_path = try std.fmt.allocPrint(gpa, "{s}/assets/scene.png", .{dir});
+        defer gpa.free(scene_path);
+        try std.Io.Dir.cwd().writeFile(harness_io, .{ .sub_path = scene_path, .data = backdrop });
+        const document = try std.fmt.allocPrint(gpa,
+            \\{{"glf":"1.0","id":"goss.proof.shadow","version":"1.0.0","display_name":"Shadow","engine_compat":">=0.5","capabilities":["segmentation"],"parameters":[],
+            \\ "nodes":[{{"id":"scene","type":"blend.pass","inputs":{{"frame":"camera"}},"params":{{}},"blend":{{"shadow":{{"direction":[{d}, 0.35, 0.0],"reach":9.0,"strength":0.6}}}}}}],
+            \\ "triggers":[]}}
+        , .{if (pass == 0) @as(f32, -1.0) else @as(f32, 1.0)});
+        defer gpa.free(document);
+        const manifest_path = try std.fmt.allocPrint(gpa, "{s}/manifest.json", .{dir});
+        defer gpa.free(manifest_path);
+        try std.Io.Dir.cwd().writeFile(harness_io, .{ .sub_path = manifest_path, .data = document });
+
+        const session = try abi.createSession(engine, .{ .frame_budget_us = 1_000_000, .reserved = 0 });
+        defer abi.destroySession(session);
+        defer settle(engine);
+        if (abi.goss_session_activate_lens_from_directory(session, dir.ptr, dir.len) != .ok) {
+            std.debug.print("conformance: FAIL the shadow bundle would not activate\n", .{});
+            return false;
+        }
+        var waited: usize = 0;
+        var out_w: u32 = 0;
+        var out_h: u32 = 0;
+        while (waited < 60) : (waited += 1) {
+            abi.injectMaskChannel(session, 0, &subject);
+            const desc: abi.FrameDesc = .{
+                .width = planes.width,
+                .height = planes.height,
+                .pixel_format = 0,
+                .color_standard = 0,
+                .color_range = 1,
+                .flags = 0,
+                .timestamp_us = @intCast(1000 + pass * 100_000 + waited * 33_000),
+            };
+            if (abi.goss_session_submit_frame_copy(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.SubmitFailed;
+            _ = abi.goss_engine_render_frame(engine, session);
+            c.glfwPollEvents();
+            if (waited < 10) continue;
+            if (abi.goss_engine_capture_frame(engine, session, into.ptr, shot_bytes, &out_w, &out_h) != .ok) return error.CaptureFailed;
+            var painted: usize = 0;
+            for (0..shot_bytes / 4) |pixel| {
+                const at = pixel * 4;
+                const red: i32 = into[at];
+                const grn: i32 = into[at + 1];
+                const blu: i32 = into[at + 2];
+                if (!(grn > red + 40 and grn > blu + 40)) painted += 1;
+            }
+            if (painted > shot_bytes / 8) break;
+        }
+    }
+
+    // Where the backdrop is darker than its own flat colour is where a shadow
+    // landed, read either side of the subject.
+    var left_dark: usize = 0;
+    var right_dark: usize = 0;
+    for (0..height) |row| {
+        for (0..width) |column| {
+            const at = (row * width + column) * 4;
+            const a: i32 = @as(i32, left_cast[at]) + left_cast[at + 1] + left_cast[at + 2];
+            const b: i32 = @as(i32, right_cast[at]) + right_cast[at + 1] + right_cast[at + 2];
+            if (a + 20 < b) left_dark += 1;
+            if (b + 20 < a) right_dark += 1;
+        }
+    }
+    if (left_dark < 100 or right_dark < 100) {
+        std.debug.print("conformance: FAIL the shadow did not move with the light: {d} and {d} pixel(s) of difference\n", .{ left_dark, right_dark });
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF a contact shadow falls the way the scene's light throws it: {d} pixel(s) darkened one side, {d} the other\n", .{ left_dark, right_dark });
+    return true;
+}
+
 /// A scene placed by the camera filming it: the submitted focal length says
 /// how much of the scene fits in frame, and gravity says where its horizon
 /// sits, so a long lens and a tilted phone do not draw the same picture.
@@ -28727,7 +28834,7 @@ fn proveAgeAssurance(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     // Camera cadence: the age model takes most of a second per inference on a
     // host CPU beside the passive model, so the window fills over tens of
     // seconds, and a loaded runner gets two minutes before this is a failure.
-    while (frames < 4000) : (frames += 1) {
+    while (frames < 16000) : (frames += 1) {
         desc.timestamp_us = 1000 + @as(i64, frames) * 33_333;
         if (abi.goss_session_track_frame(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.TrackFrameFailed;
         var polls: usize = 0;
@@ -28743,7 +28850,7 @@ fn proveAgeAssurance(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
             flags_seen |= state.quality;
         }
         if (state.phase == 4) break;
-        std.Io.sleep(harness_io, std.Io.Duration.fromMilliseconds(30), .awake) catch {};
+        std.Io.sleep(harness_io, std.Io.Duration.fromMilliseconds(8), .awake) catch {};
     }
     var result: abi.AssuranceResult = .{};
     if (abi.goss_session_assurance_result(session, &result) != .ok) {
@@ -29735,7 +29842,7 @@ fn proveSafetyWeights(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
             if (abi.goss_session_track_frame(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.TrackFrameFailed;
             if (abi.goss_session_safety_verdicts(session, &own_verdicts, own_verdicts.len, &own_count) != .ok) return error.SafetyVerdictsFailed;
             if (own_count > 0) break;
-            std.Io.sleep(harness_io, std.Io.Duration.fromMilliseconds(33), .awake) catch {};
+            std.Io.sleep(harness_io, std.Io.Duration.fromMilliseconds(8), .awake) catch {};
         }
         if (own_count == 0) {
             var own_answers: u32 = 0;
@@ -29829,12 +29936,12 @@ fn proveSafetyWeights(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
         var prompted_verdicts: [32]abi.SafetyVerdict = undefined;
         var prompted_found: u32 = 0;
         var prompt_frames: u32 = 0;
-        while (prompt_frames < 4000) : (prompt_frames += 1) {
+        while (prompt_frames < 16000) : (prompt_frames += 1) {
             desc.timestamp_us = 500_000 + @as(i64, prompt_frames) * 33_333;
             if (abi.goss_session_track_frame(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.TrackFrameFailed;
             _ = abi.goss_session_safety_verdicts(session, &prompted_verdicts, prompted_verdicts.len, &prompted_found);
             if (prompted_found >= prompted_count) break;
-            std.Io.sleep(harness_io, std.Io.Duration.fromMilliseconds(33), .awake) catch {};
+            std.Io.sleep(harness_io, std.Io.Duration.fromMilliseconds(8), .awake) catch {};
         }
         if (prompted_found < prompted_count) {
             var answered: u32 = 0;
@@ -29980,12 +30087,12 @@ fn proveSafetyClassifier(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     // most of a second per inference, a feeder spinning faster starves the
     // thread doing the work, and a suite beside it starves it further.
     var frames: u32 = 0;
-    while (frames < 4000) : (frames += 1) {
+    while (frames < 16000) : (frames += 1) {
         desc.timestamp_us = 1000 + @as(i64, frames) * 33_333;
         if (abi.goss_session_track_frame(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.TrackFrameFailed;
         if (abi.goss_session_safety_verdicts(session, &verdicts, verdicts.len, &count) != .ok) return error.SafetyVerdictsFailed;
         if (count > 0) break;
-        std.Io.sleep(harness_io, std.Io.Duration.fromMilliseconds(33), .awake) catch {};
+        std.Io.sleep(harness_io, std.Io.Duration.fromMilliseconds(8), .awake) catch {};
     }
     var read_frames: u32 = 0;
     var answers: u32 = 0;
@@ -30316,7 +30423,7 @@ fn proveAssuranceEvidence(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     var tracked: abi.FaceResult = undefined;
     var state: abi.AssuranceState = .{};
     var frames: u32 = 0;
-    while (frames < 4000) : (frames += 1) {
+    while (frames < 16000) : (frames += 1) {
         desc.timestamp_us = 1000 + @as(i64, frames) * 33_333;
         if (abi.goss_session_track_frame(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.TrackFrameFailed;
         var polls: usize = 0;
@@ -30328,7 +30435,7 @@ fn proveAssuranceEvidence(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
         }
         _ = abi.goss_session_assurance_state(session, &state);
         if (state.phase == 4) break;
-        std.Io.sleep(harness_io, std.Io.Duration.fromMilliseconds(30), .awake) catch {};
+        std.Io.sleep(harness_io, std.Io.Duration.fromMilliseconds(8), .awake) catch {};
     }
     var result: abi.AssuranceResult = .{};
     if (abi.goss_session_assurance_result(session, &result) != .ok) return error.ResultFailed;
@@ -30361,7 +30468,7 @@ fn proveAssuranceEvidence(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     defer gpa.free(live_bytes);
     if (abi.goss_session_assurance_attach_model(session, 1, live_bytes.ptr, live_bytes.len, &live_binding) != .ok) return error.AttachFailed;
     frames = 0;
-    while (frames < 4000) : (frames += 1) {
+    while (frames < 16000) : (frames += 1) {
         desc.timestamp_us = 200_000_000 + @as(i64, frames) * 33_333;
         if (abi.goss_session_track_frame(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.TrackFrameFailed;
         var polls: usize = 0;
@@ -30372,7 +30479,7 @@ fn proveAssuranceEvidence(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
         }
         _ = abi.goss_session_assurance_state(session, &state);
         if (state.phase == 4) break;
-        std.Io.sleep(harness_io, std.Io.Duration.fromMilliseconds(30), .awake) catch {};
+        std.Io.sleep(harness_io, std.Io.Duration.fromMilliseconds(8), .awake) catch {};
     }
     _ = abi.goss_session_assurance_result(session, &result);
     if (result.final == 0 or result.liveness != 1 or result.reason != 9 or result.outcomes[0] != 1) {
@@ -30386,13 +30493,13 @@ fn proveAssuranceEvidence(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     frames = 0;
     // The model takes about a second an inference and reads every few frames,
     // so a loaded runner needs the same budget the rest of the proof gets.
-    while (frames < 4000) : (frames += 1) {
+    while (frames < 16000) : (frames += 1) {
         desc.timestamp_us = 400_000_000 + @as(i64, frames) * 33_333;
         if (abi.goss_session_track_frame(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.TrackFrameFailed;
         while (abi.goss_session_face_result(session, &tracked) == .again) std.Thread.yield() catch {};
         _ = abi.goss_session_assurance_result(session, &result);
         if (result.estimate_count > 0) break;
-        std.Io.sleep(harness_io, std.Io.Duration.fromMilliseconds(30), .awake) catch {};
+        std.Io.sleep(harness_io, std.Io.Duration.fromMilliseconds(8), .awake) catch {};
     }
     if (result.estimate_count == 0) {
         std.debug.print("conformance: FAIL the run read nothing before the model was swapped\n", .{});
@@ -33218,6 +33325,29 @@ fn goldenBlocks(pixels: []const u8, w: u32, h: u32, out: *[golden_blocks * golde
 /// a stale expectation behind a slow model.
 var conformance_failures: usize = 0;
 
+/// Whether a comma-separated focus names this group. A focused run can name
+/// several at once, so a change that touches two areas is proven in one pass
+/// instead of behind the whole suite.
+var g_group_matched = false;
+
+fn namesGroup(focus: []const u8, group: []const u8) bool {
+    var it = std.mem.splitAny(u8, focus, ", \n\r\t");
+    while (it.next()) |raw| {
+        const named = std.mem.trim(u8, raw, " \n\r\t");
+        if (named.len == 0) continue;
+        if (std.mem.eql(u8, named, group)) {
+            g_group_matched = true;
+            return true;
+        }
+        // A trailing star names a family: "hair*" takes every hair group.
+        if (named.len > 1 and named[named.len - 1] == '*' and std.mem.startsWith(u8, group, named[0 .. named.len - 1])) {
+            g_group_matched = true;
+            return true;
+        }
+    }
+    return false;
+}
+
 pub fn main(init_args: std.process.Init) !u8 {
     const gpa = init_args.gpa;
     harness_io = init_args.io;
@@ -33243,6 +33373,9 @@ pub fn main(init_args: std.process.Init) !u8 {
     const mode_bundle = if (preview_mode or replay_mode) arg_it.next() else null;
     const mode_out = if (preview_mode) arg_it.next() else null;
     const memory_mode = if (first_arg) |arg| std.mem.eql(u8, arg, "--memory") else false;
+    // --only <groups> names what to run from the command line, the same
+    // comma-separated list zig-out/conf-only.txt holds.
+    const only_arg: ?[]const u8 = if (first_arg) |arg| (if (std.mem.eql(u8, arg, "--only")) arg_it.next() else null) else null;
     const screen_mode = if (first_arg) |arg| std.mem.eql(u8, arg, "--screen") else false;
 
     if (c.glfwInit() == c.GLFW_FALSE) return error.GlfwInit;
@@ -33323,9 +33456,26 @@ pub fn main(init_args: std.process.Init) !u8 {
         return 0;
     }
 
+    // A focused run names the groups it wants, comma separated, in
+    // zig-out/conf-only.txt or after --only. It skips the reference-lens
+    // replay and the pinned baseline, which cost minutes and belong to the
+    // "reference" group, so a feature is iterated at its own price.
+    var focus_buf: ?[]u8 = null;
+    defer if (focus_buf) |held| gpa.free(held);
+    var focus: []const u8 = "";
+    if (only_arg) |arg| {
+        focus = arg;
+    } else if (std.Io.Dir.cwd().readFileAlloc(harness_io, "zig-out/conf-only.txt", gpa, .limited(256)) catch null) |raw| {
+        focus_buf = raw;
+        focus = std.mem.trim(u8, raw, " \n\r\t");
+    }
+    const focused = focus.len > 0;
+    const wants_reference = !focused or namesGroup(focus, "reference");
+
     var current: std.Io.Writer.Allocating = .init(gpa);
     defer current.deinit();
     for (reference_lenses) |lens| {
+        if (!wants_reference) break;
         const hash = try checkDeterminism(gpa, engine, lens.name, lens.segmentation_model) orelse return 1;
         // The flag settles during this lens's own renders, so re-check
         // after: an un-beautified hash never enters the compare buffer.
@@ -33363,14 +33513,16 @@ pub fn main(init_args: std.process.Init) !u8 {
         if (g_beauty_unsupported and std.mem.startsWith(u8, line, beauty_lens_name ++ " ")) continue;
         try expected.writer.print("{s}\n", .{line});
     }
-    if (!std.mem.eql(u8, expected.writer.buffered(), current.writer.buffered())) {
+    if (wants_reference and !std.mem.eql(u8, expected.writer.buffered(), current.writer.buffered())) {
         std.debug.print(
             "conformance: output differs from {s}\n---- current ----\n{s}---- baseline ----\n{s}An intended change must update the baseline (zig build conformance -- --print > {s}).\n",
             .{ baseline_path, current.writer.buffered(), expected.writer.buffered(), baseline_path },
         );
         return 1;
     }
-    if (g_beauty_unsupported) {
+    if (!wants_reference) {
+        std.debug.print("conformance: focused on {s}; the reference replay and the pinned baseline are the \"reference\" group\n", .{focus});
+    } else if (g_beauty_unsupported) {
         std.debug.print("conformance: PROOF all reference lenses but {s} match the pinned baseline - beauty chain unsupported on this host\n", .{beauty_lens_name});
     } else {
         std.debug.print("conformance: PROOF all reference lenses match the pinned baseline\n", .{});
@@ -33379,10 +33531,49 @@ pub fn main(init_args: std.process.Init) !u8 {
     // A focused run exercises one proof (or a small group) without the full
     // suite, so a single proof can be iterated at its own cost. It reads its
     // selector from zig-out/conf-only.txt; absent that file the suite runs.
-    if (std.Io.Dir.cwd().readFileAlloc(harness_io, "zig-out/conf-only.txt", gpa, .limited(64)) catch null) |raw| {
-        defer gpa.free(raw);
-        const only = std.mem.trim(u8, raw, " \n\r\t");
-        if (std.mem.eql(u8, only, "creative-engine")) {
+    if (focused) {
+        const only = focus;
+        if (namesGroup(only, "reference")) {
+            // The reference replay above is the whole of this group.
+        }
+        if (namesGroup(only, "anatomy")) {
+            // Everything a character wears on a tracked body: the parts that
+            // ride a joint, the face geometry, the figure behind them.
+            if (!try proveAnchoredMeshLit(gpa, engine)) conformance_failures += 1;
+            if (!try proveWornPieceBehindHead(gpa, engine)) conformance_failures += 1;
+            if (!try proveHairOverWornPiece(gpa, engine)) conformance_failures += 1;
+            if (!try proveBodyPartsRideAndTrail(gpa, engine)) conformance_failures += 1;
+            if (!try proveFaceGeometryWhereItBelongs(gpa, engine)) conformance_failures += 1;
+            if (!try proveWingBehindTheBody(gpa, engine)) conformance_failures += 1;
+            if (!try proveAvatarFollowsTheSkeleton(gpa, engine)) conformance_failures += 1;
+            if (!try proveIdentityHoldsThroughASwap(gpa, engine)) conformance_failures += 1;
+        }
+        if (namesGroup(only, "hair")) {
+            if (!try proveHairCatalogue(gpa, engine)) conformance_failures += 1;
+            if (!try proveEyelidSculpt(gpa, engine)) conformance_failures += 1;
+            if (!try proveSkinToneCoverage(gpa, engine)) conformance_failures += 1;
+        }
+        if (namesGroup(only, "age")) {
+            if (!try proveAgeSeries(gpa, engine)) conformance_failures += 1;
+        }
+        if (namesGroup(only, "voice")) {
+            if (!try proveVoiceBypass(gpa, engine)) conformance_failures += 1;
+        }
+        if (namesGroup(only, "garment")) {
+            if (!try proveGarmentFitsTheFigure(gpa, engine)) conformance_failures += 1;
+            if (!try proveFootwearRidesTheAnkles(gpa, engine)) conformance_failures += 1;
+            if (!try proveGarmentDrapes(gpa, engine)) conformance_failures += 1;
+            if (!try proveBuildCatalogue(gpa, engine)) conformance_failures += 1;
+        }
+        if (namesGroup(only, "scene")) {
+            if (!try proveUncertainMatteFailsClosed(gpa, engine)) conformance_failures += 1;
+            if (!try proveUncertainMatteCoversTheRoom(gpa, engine)) conformance_failures += 1;
+            if (!try proveTwoPeopleComposite(gpa, engine)) conformance_failures += 1;
+            if (!try proveSceneMatchesTheCamera(gpa, engine)) conformance_failures += 1;
+            if (!try proveShadowFollowsTheLight(gpa, engine)) conformance_failures += 1;
+            if (!try proveCompositeHoldsThroughMotion(gpa, engine)) conformance_failures += 1;
+        }
+        if (namesGroup(only, "creative-engine")) {
             // The creative-engine branch's proofs in one run: the tracking filter,
             // the audio signals, the mic processing and the meter draw.
             if (!try proveTrackingFilter(gpa, engine)) conformance_failures += 1;
@@ -33398,7 +33589,8 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveShadowMap(gpa, engine)) conformance_failures += 1;
             if (!try proveRawAndCube(gpa, engine)) conformance_failures += 1;
             if (!try proveComponents(gpa, engine)) conformance_failures += 1;
-        } else if (std.mem.eql(u8, only, "composite")) {
+        }
+        if (namesGroup(only, "composite")) {
             // The composite's own edge, alone, which is the loop a matting
             // change is iterated on.
             if (!try proveSubjectEdge(gpa, engine)) conformance_failures += 1;
@@ -33418,6 +33610,7 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveUncertainMatteCoversTheRoom(gpa, engine)) conformance_failures += 1;
             if (!try proveTwoPeopleComposite(gpa, engine)) conformance_failures += 1;
             if (!try proveSceneMatchesTheCamera(gpa, engine)) conformance_failures += 1;
+            if (!try proveShadowFollowsTheLight(gpa, engine)) conformance_failures += 1;
             if (!try proveCompositeHoldsThroughMotion(gpa, engine)) conformance_failures += 1;
             if (!try proveBodyPartsRideAndTrail(gpa, engine)) conformance_failures += 1;
             if (!try proveFaceGeometryWhereItBelongs(gpa, engine)) conformance_failures += 1;
@@ -33425,11 +33618,13 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveVisemesFollowTheVoice(gpa, engine)) conformance_failures += 1;
             if (!try proveEnvironmentCatalogue(gpa, engine)) conformance_failures += 1;
             if (!try proveLongSession(gpa, engine)) conformance_failures += 1;
-        } else if (std.mem.eql(u8, only, "ensemble")) {
+        }
+        if (namesGroup(only, "ensemble")) {
             // The whole look, alone: the proof a flagship experience is judged
             // by rather than its parts.
             if (!try proveEnsembleCatalogue(gpa, engine)) conformance_failures += 1;
-        } else if (std.mem.eql(u8, only, "wardrobe")) {
+        }
+        if (namesGroup(only, "wardrobe")) {
             // The worn pieces alone, which is the loop a fit or an anchor is
             // iterated on.
             if (!try proveWardrobeCatalogue(gpa, engine)) conformance_failures += 1;
@@ -33445,7 +33640,8 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveSubmittedHeadCollider(gpa, engine)) conformance_failures += 1;
             if (!try proveWornSwing(gpa, engine)) conformance_failures += 1;
             if (!try proveGarmentReplacement(gpa, engine)) conformance_failures += 1;
-        } else if (std.mem.eql(u8, only, "clothing-debug")) {
+        }
+        if (namesGroup(only, "clothing-debug")) {
             // What the clothing segmenter does over forty seconds on the
             // standing-person frame: the events it emits and whether the
             // upper_body channel texture ever appears.
@@ -33479,7 +33675,8 @@ pub fn main(init_args: std.process.Init) !u8 {
                     for (events[0..count]) |ev| std.debug.print("conformance: clothing-debug event kind {d} a {d} b {d} value {d:.2}\n", .{ ev.kind, ev.a, ev.b, ev.value });
                 }
             }
-        } else if (std.mem.eql(u8, only, "shadow-repeat")) {
+        }
+        if (namesGroup(only, "shadow-repeat")) {
             // The one cell the matrix proof caught differing: the lit shadow
             // lens at a portrait frame, mirrored, captured three times to
             // disk so the difference can be looked at.
@@ -33495,14 +33692,16 @@ pub fn main(init_args: std.process.Init) !u8 {
             }
             std.debug.print("conformance: shadow-repeat diffs: a-b {d}, b-c {d}, a-c {d}\n", .{ countDiff(shots[0], shots[1]), countDiff(shots[1], shots[2]), countDiff(shots[0], shots[2]) });
             for (shots) |sh| gpa.free(sh);
-        } else if (std.mem.eql(u8, only, "engine-gaps")) {
+        }
+        if (namesGroup(only, "engine-gaps")) {
             if (!try proveAntialiasing(gpa, engine)) conformance_failures += 1;
             if (!try proveIbl(gpa, engine)) conformance_failures += 1;
             if (!try proveCompatibilityMatrix(gpa, engine)) conformance_failures += 1;
             if (!try proveObjectTracking(gpa, engine)) conformance_failures += 1;
             if (!try provePetFace(gpa, engine)) conformance_failures += 1;
             if (!try proveClothing(gpa, engine)) conformance_failures += 1;
-        } else if (std.mem.eql(u8, only, "auto-edit")) {
+        }
+        if (namesGroup(only, "auto-edit")) {
             if (!try proveAutoCut(gpa, engine)) conformance_failures += 1;
             if (!try proveAutoCutModel(gpa, engine)) conformance_failures += 1;
             if (!try proveSourceSprite(gpa, engine)) conformance_failures += 1;
@@ -33526,38 +33725,48 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveThirdPartyExperience(gpa, engine)) conformance_failures += 1;
             if (!try proveAutoCutBuildsAReel(gpa, engine)) conformance_failures += 1;
             if (!try proveAutoCutHearsAClip(gpa, engine)) conformance_failures += 1;
-        } else if (std.mem.eql(u8, only, "safety")) {
+        }
+        if (namesGroup(only, "safety")) {
             if (!try proveSafetyEvidence(gpa, engine)) conformance_failures += 1;
             if (!try proveSafetyClassifier(gpa, engine)) conformance_failures += 1;
             if (!try proveSafetyWeights(gpa, engine)) conformance_failures += 1;
             if (!try proveSafetyMatching(gpa, engine)) conformance_failures += 1;
             if (!try proveSafetyRedaction(gpa, engine)) conformance_failures += 1;
-        } else if (std.mem.eql(u8, only, "mono")) {
+        }
+        if (namesGroup(only, "mono")) {
             if (!try proveMonoFrame(gpa, engine)) conformance_failures += 1;
-        } else if (std.mem.eql(u8, only, "site")) {
+        }
+        if (namesGroup(only, "site")) {
             if (!try proveSiteReference(gpa, engine)) conformance_failures += 1;
-        } else if (std.mem.eql(u8, only, "clothing")) {
+        }
+        if (namesGroup(only, "clothing")) {
             if (!try proveClothing(gpa, engine)) conformance_failures += 1;
-        } else if (std.mem.eql(u8, only, "age-assurance")) {
+        }
+        if (namesGroup(only, "age-assurance")) {
             if (!try proveAgeAssurance(gpa, engine)) conformance_failures += 1;
             if (!try proveAssuranceEvidence(gpa, engine)) conformance_failures += 1;
-        } else if (std.mem.eql(u8, only, "pet-tracking")) {
+        }
+        if (namesGroup(only, "pet-tracking")) {
             if (!try provePetTracking(gpa, engine)) conformance_failures += 1;
-        } else if (std.mem.eql(u8, only, "ml-host-rail")) {
+        }
+        if (namesGroup(only, "ml-host-rail")) {
             if (!try proveMlInputContract(gpa, engine)) conformance_failures += 1;
             if (!try proveMlHostRail(gpa, engine)) conformance_failures += 1;
             if (!try proveMlMaskEgress(gpa, engine)) conformance_failures += 1;
-        } else if (std.mem.eql(u8, only, "recording-rail")) {
+        }
+        if (namesGroup(only, "recording-rail")) {
             // The recording area in one run: the clip that drives the graph, the colour
             // on both paths, and the pause that must leave no gap. A fault in any of them
             // cost a whole suite to see.
             if (!try proveClipDrivesTheGraph(gpa, engine)) conformance_failures += 1;
             if (!try proveColorMatchesOnBothPaths(gpa, engine)) conformance_failures += 1;
             if (!try provePauseLeavesNoGap(gpa, engine)) conformance_failures += 1;
-        } else if (std.mem.eql(u8, only, "gpu-forces")) {
+        }
+        if (namesGroup(only, "gpu-forces")) {
             if (!try proveGpuParticles(gpa, engine)) conformance_failures += 1;
             if (!try proveGpuForces(gpa, engine)) conformance_failures += 1;
-        } else if (std.mem.eql(u8, only, "model-rail")) {
+        }
+        if (namesGroup(only, "model-rail")) {
             // The model area in one focused run: what a detector finds, the published
             // zoo, the onnx slot and the sizing reads. This wave changed all of them and
             // every answer cost a full suite, which is most of the cost of finding a
@@ -33566,145 +33775,214 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveModelZoo(gpa, engine)) conformance_failures += 1;
             if (!try proveMlInferOnnx(gpa, engine)) conformance_failures += 1;
             if (!try proveMlMaskEgress(gpa, engine)) conformance_failures += 1;
-        } else if (std.mem.eql(u8, only, "2d-world")) {
+        }
+        if (namesGroup(only, "2d-world")) {
             if (!try provePhysics2dWorld(gpa, engine)) conformance_failures += 1;
-        } else if (std.mem.eql(u8, only, "world-mesh")) {
+        }
+        if (namesGroup(only, "world-mesh")) {
             if (!try provePhysicsWorldMesh(gpa, engine)) conformance_failures += 1;
-        } else if (std.mem.eql(u8, only, "glb-collider")) {
+        }
+        if (namesGroup(only, "glb-collider")) {
             if (!try provePhysicsGlbCollider(gpa, engine)) conformance_failures += 1;
-        } else if (std.mem.eql(u8, only, "grab-throw")) {
+        }
+        if (namesGroup(only, "grab-throw")) {
             if (!try proveGrabThrow(gpa, engine)) conformance_failures += 1;
-        } else if (std.mem.eql(u8, only, "sph-fluid")) {
+        }
+        if (namesGroup(only, "sph-fluid")) {
             if (!try proveSphFluid(gpa, engine)) conformance_failures += 1;
-        } else if (std.mem.eql(u8, only, "dof")) {
+        }
+        if (namesGroup(only, "dof")) {
             if (!try proveDofPass(gpa, engine)) conformance_failures += 1;
-        } else if (std.mem.eql(u8, only, "head-collider")) {
+        }
+        if (namesGroup(only, "head-collider")) {
             if (!try proveHeadCollider(gpa, engine)) conformance_failures += 1;
-        } else if (std.mem.eql(u8, only, "live-collider")) {
+        }
+        if (namesGroup(only, "live-collider")) {
             if (!try proveLiveCollider(gpa, engine)) conformance_failures += 1;
-        } else if (std.mem.eql(u8, only, "mesh-instancing")) {
+        }
+        if (namesGroup(only, "mesh-instancing")) {
             if (!try proveMeshInstancing(gpa, engine)) conformance_failures += 1;
-        } else if (std.mem.eql(u8, only, "rich-text")) {
+        }
+        if (namesGroup(only, "rich-text")) {
             if (!try proveRichText(gpa, engine)) conformance_failures += 1;
-        } else if (std.mem.eql(u8, only, "extruded-text")) {
+        }
+        if (namesGroup(only, "extruded-text")) {
             if (!try proveExtrudedText(gpa, engine)) conformance_failures += 1;
-        } else if (std.mem.eql(u8, only, "video-texture")) {
+        }
+        if (namesGroup(only, "video-texture")) {
             if (!try proveVideoTexture(gpa, engine)) conformance_failures += 1;
-        } else if (std.mem.eql(u8, only, "class-outline")) {
+        }
+        if (namesGroup(only, "class-outline")) {
             if (!try proveClassOutline(gpa, engine)) conformance_failures += 1;
-        } else if (std.mem.eql(u8, only, "head-matte")) {
+        }
+        if (namesGroup(only, "head-matte")) {
             if (!try proveHeadMatte(gpa, engine)) conformance_failures += 1;
-        } else if (std.mem.eql(u8, only, "head-occluder")) {
+        }
+        if (namesGroup(only, "head-occluder")) {
             if (!try proveHeadOccluder(gpa, engine)) conformance_failures += 1;
-        } else if (std.mem.eql(u8, only, "hand-matte")) {
+        }
+        if (namesGroup(only, "hand-matte")) {
             if (!try proveHandMatte(gpa, engine)) conformance_failures += 1;
-        } else if (std.mem.eql(u8, only, "lips-matte")) {
+        }
+        if (namesGroup(only, "lips-matte")) {
             if (!try proveLipsMatte(gpa, engine)) conformance_failures += 1;
-        } else if (std.mem.eql(u8, only, "eyes-matte")) {
+        }
+        if (namesGroup(only, "eyes-matte")) {
             if (!try proveEyesMatte(gpa, engine)) conformance_failures += 1;
-        } else if (std.mem.eql(u8, only, "brows-matte")) {
+        }
+        if (namesGroup(only, "brows-matte")) {
             if (!try proveBrowsMatte(gpa, engine)) conformance_failures += 1;
-        } else if (std.mem.eql(u8, only, "tint")) {
+        }
+        if (namesGroup(only, "tint")) {
             if (!try proveTint(gpa, engine)) conformance_failures += 1;
-        } else if (std.mem.eql(u8, only, "makeup")) {
+        }
+        if (namesGroup(only, "makeup")) {
             if (!try proveMakeup(gpa, engine)) conformance_failures += 1;
-        } else if (std.mem.eql(u8, only, "iris")) {
+        }
+        if (namesGroup(only, "iris")) {
             if (!try proveIris(gpa, engine)) conformance_failures += 1;
-        } else if (std.mem.eql(u8, only, "foundation")) {
+        }
+        if (namesGroup(only, "foundation")) {
             if (!try proveFoundation(gpa, engine)) conformance_failures += 1;
-        } else if (std.mem.eql(u8, only, "paint-face")) {
+        }
+        if (namesGroup(only, "paint-face")) {
             if (!try proveFaceMaterial(gpa, engine)) conformance_failures += 1;
-        } else if (std.mem.eql(u8, only, "face-swap")) {
+        }
+        if (namesGroup(only, "face-swap")) {
             if (!try proveFaceSwap(gpa, engine)) conformance_failures += 1;
-        } else if (std.mem.eql(u8, only, "glam")) {
+        }
+        if (namesGroup(only, "glam")) {
             if (!try proveGlam(gpa, engine)) conformance_failures += 1;
-        } else if (std.mem.eql(u8, only, "contour-highlight")) {
+        }
+        if (namesGroup(only, "contour-highlight")) {
             if (!try proveContourHighlight(gpa, engine)) conformance_failures += 1;
-        } else if (std.mem.eql(u8, only, "eye-makeup")) {
+        }
+        if (namesGroup(only, "eye-makeup")) {
             if (!try proveEyeMakeup(gpa, engine)) conformance_failures += 1;
-        } else if (std.mem.eql(u8, only, "lash-mesh")) {
+        }
+        if (namesGroup(only, "lash-mesh")) {
             if (!try proveLashMesh(gpa, engine)) conformance_failures += 1;
-        } else if (std.mem.eql(u8, only, "makeup-finish")) {
+        }
+        if (namesGroup(only, "makeup-finish")) {
             if (!try proveMakeupFinish(gpa, engine)) conformance_failures += 1;
-        } else if (std.mem.eql(u8, only, "depth-matting")) {
+        }
+        if (namesGroup(only, "depth-matting")) {
             if (!try proveDepthMatting(gpa, engine)) conformance_failures += 1;
-        } else if (std.mem.eql(u8, only, "smooth")) {
+        }
+        if (namesGroup(only, "smooth")) {
             if (!try proveSmooth(gpa, engine)) conformance_failures += 1;
-        } else if (std.mem.eql(u8, only, "retouch-breadth")) {
+        }
+        if (namesGroup(only, "retouch-breadth")) {
             if (!try proveRetouchBreadth(gpa, engine)) conformance_failures += 1;
-        } else if (std.mem.eql(u8, only, "matte-refine")) {
+        }
+        if (namesGroup(only, "matte-refine")) {
             if (!try proveMatteRefine(gpa, engine)) conformance_failures += 1;
-        } else if (std.mem.eql(u8, only, "hair-matte")) {
+        }
+        if (namesGroup(only, "hair-matte")) {
             if (!try proveHairMatte(gpa, engine)) conformance_failures += 1;
-        } else if (std.mem.eql(u8, only, "scene-classes")) {
+        }
+        if (namesGroup(only, "scene-classes")) {
             if (!try proveSceneClasses(gpa, engine)) conformance_failures += 1;
-        } else if (std.mem.eql(u8, only, "teeth")) {
+        }
+        if (namesGroup(only, "teeth")) {
             if (!try proveTeeth(gpa, engine)) conformance_failures += 1;
-        } else if (std.mem.eql(u8, only, "sharpen")) {
+        }
+        if (namesGroup(only, "sharpen")) {
             if (!try proveSharpen(gpa, engine)) conformance_failures += 1;
-        } else if (std.mem.eql(u8, only, "user-media-seg")) {
+        }
+        if (namesGroup(only, "user-media-seg")) {
             if (!try proveUserMediaSeg(gpa, engine)) conformance_failures += 1;
-        } else if (std.mem.eql(u8, only, "makeup-transfer")) {
+        }
+        if (namesGroup(only, "makeup-transfer")) {
             if (!try proveMakeupTransfer(gpa, engine)) conformance_failures += 1;
-        } else if (std.mem.eql(u8, only, "foundation-shade-match")) {
+        }
+        if (namesGroup(only, "foundation-shade-match")) {
             if (!try proveFoundationShadeMatch(gpa, engine)) conformance_failures += 1;
-        } else if (std.mem.eql(u8, only, "color-adjust")) {
+        }
+        if (namesGroup(only, "color-adjust")) {
             if (!try proveColorAdjust(gpa, engine)) conformance_failures += 1;
-        } else if (std.mem.eql(u8, only, "stylize")) {
+        }
+        if (namesGroup(only, "stylize")) {
             if (!try proveStylize(gpa, engine)) conformance_failures += 1;
-        } else if (std.mem.eql(u8, only, "edge")) {
+        }
+        if (namesGroup(only, "edge")) {
             if (!try proveEdge(gpa, engine)) conformance_failures += 1;
-        } else if (std.mem.eql(u8, only, "warp")) {
+        }
+        if (namesGroup(only, "warp")) {
             if (!try proveWarp(gpa, engine)) conformance_failures += 1;
-        } else if (std.mem.eql(u8, only, "liquify-symmetry")) {
+        }
+        if (namesGroup(only, "liquify-symmetry")) {
             if (!try proveLiquifySymmetry(gpa, engine)) conformance_failures += 1;
-        } else if (std.mem.eql(u8, only, "body-reshape")) {
+        }
+        if (namesGroup(only, "body-reshape")) {
             if (!try proveBodyReshapeMasked(gpa, engine)) conformance_failures += 1;
             if (!try proveReshapeBody(gpa, engine)) conformance_failures += 1;
-        } else if (std.mem.eql(u8, only, "reshape")) {
+        }
+        if (namesGroup(only, "reshape")) {
             if (!try proveReshapeBank(gpa, engine)) conformance_failures += 1;
-        } else if (std.mem.eql(u8, only, "face-transform")) {
+        }
+        if (namesGroup(only, "face-transform")) {
             if (!try proveFaceTransform(gpa, engine)) conformance_failures += 1;
-        } else if (std.mem.eql(u8, only, "material-ops")) {
+        }
+        if (namesGroup(only, "material-ops")) {
             if (!try proveMaterialOps(gpa, engine)) conformance_failures += 1;
-        } else if (std.mem.eql(u8, only, "second-lifecycle")) {
+        }
+        if (namesGroup(only, "second-lifecycle")) {
             if (!try proveSecondLifecycle(gpa, engine, &frame_counter)) conformance_failures += 1;
-        } else if (std.mem.eql(u8, only, "per-frame-alloc")) {
+        }
+        if (namesGroup(only, "per-frame-alloc")) {
             if (!try provePerFrameAllocCalls(gpa, engine, &frame_counter)) conformance_failures += 1;
-        } else if (std.mem.eql(u8, only, "face-sticker")) {
+        }
+        if (namesGroup(only, "face-sticker")) {
             if (!try proveFaceSticker(gpa, engine)) conformance_failures += 1;
-        } else if (std.mem.eql(u8, only, "face-text")) {
+        }
+        if (namesGroup(only, "face-text")) {
             if (!try proveFaceText(gpa, engine)) conformance_failures += 1;
-        } else if (std.mem.eql(u8, only, "info-sticker")) {
+        }
+        if (namesGroup(only, "info-sticker")) {
             if (!try proveInfoSticker(gpa, engine)) conformance_failures += 1;
-        } else if (std.mem.eql(u8, only, "cutout-sticker")) {
+        }
+        if (namesGroup(only, "cutout-sticker")) {
             if (!try proveCutoutSticker(gpa, engine)) conformance_failures += 1;
-        } else if (std.mem.eql(u8, only, "object-move")) {
+        }
+        if (namesGroup(only, "object-move")) {
             if (!try proveObjectMove(gpa, engine)) conformance_failures += 1;
-        } else if (std.mem.eql(u8, only, "inpaint-coherence")) {
+        }
+        if (namesGroup(only, "inpaint-coherence")) {
             if (!try proveInpaintCoherence(gpa, engine)) conformance_failures += 1;
-        } else if (std.mem.eql(u8, only, "outpaint")) {
+        }
+        if (namesGroup(only, "outpaint")) {
             if (!try proveOutpaint(gpa, engine)) conformance_failures += 1;
-        } else if (std.mem.eql(u8, only, "generate-song")) {
+        }
+        if (namesGroup(only, "generate-song")) {
             if (!try proveGenerateSong(gpa, engine)) conformance_failures += 1;
-        } else if (std.mem.eql(u8, only, "scan-barcode")) {
+        }
+        if (namesGroup(only, "scan-barcode")) {
             if (!try proveScanBarcode(gpa, engine)) conformance_failures += 1;
-        } else if (std.mem.eql(u8, only, "scan-qr")) {
+        }
+        if (namesGroup(only, "scan-qr")) {
             if (!try proveScanQr(gpa, engine)) conformance_failures += 1;
-        } else if (std.mem.eql(u8, only, "provenance")) {
+        }
+        if (namesGroup(only, "provenance")) {
             if (!try proveProvenance(gpa, engine)) conformance_failures += 1;
-        } else if (std.mem.eql(u8, only, "media-library")) {
+        }
+        if (namesGroup(only, "media-library")) {
             if (!try proveMediaLibrary(gpa, engine)) conformance_failures += 1;
-        } else if (std.mem.eql(u8, only, "world-mesh-anchor")) {
+        }
+        if (namesGroup(only, "world-mesh-anchor")) {
             if (!try proveWorldMeshAnchor(gpa, engine)) conformance_failures += 1;
-        } else if (std.mem.eql(u8, only, "hostile-manifest")) {
+        }
+        if (namesGroup(only, "hostile-manifest")) {
             if (!try proveHostileManifest(gpa, engine)) conformance_failures += 1;
-        } else if (std.mem.eql(u8, only, "manifest-fuzz")) {
+        }
+        if (namesGroup(only, "manifest-fuzz")) {
             if (!try proveManifestFuzz(gpa, engine)) conformance_failures += 1;
-        } else if (std.mem.eql(u8, only, "live-frame-egress")) {
+        }
+        if (namesGroup(only, "live-frame-egress")) {
             if (!try proveLiveFrameEgress(gpa, engine)) conformance_failures += 1;
-        } else {
-            std.debug.print("conformance: unknown conf-only selector {s}\n", .{only});
+        }
+        if (!g_group_matched) {
+            std.debug.print("conformance: no group in {s} is known to this suite\n", .{only});
             return 1;
         }
         // A focused run answers on the same count: it runs proofs, so it can fail.
@@ -33905,6 +34183,7 @@ pub fn main(init_args: std.process.Init) !u8 {
     if (!try proveUncertainMatteCoversTheRoom(gpa, engine)) conformance_failures += 1;
     if (!try proveTwoPeopleComposite(gpa, engine)) conformance_failures += 1;
     if (!try proveSceneMatchesTheCamera(gpa, engine)) conformance_failures += 1;
+    if (!try proveShadowFollowsTheLight(gpa, engine)) conformance_failures += 1;
     if (!try proveCompositeHoldsThroughMotion(gpa, engine)) conformance_failures += 1;
     if (!try proveBodyPartsRideAndTrail(gpa, engine)) conformance_failures += 1;
     if (!try proveFaceGeometryWhereItBelongs(gpa, engine)) conformance_failures += 1;

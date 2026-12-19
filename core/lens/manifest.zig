@@ -635,6 +635,14 @@ pub const BlendField = struct {
     /// of the scene and a tilted phone moves its horizon. `none` draws the
     /// scene as the flat picture it is.
     match: enum { none, camera } = .none,
+    /// Where the subject's contact shadow falls and how it lands: the
+    /// direction in frame fractions (down by default), how far it reaches,
+    /// and how dark it is where it does. A scene lit from one side wants its
+    /// shadow thrown to the other.
+    shadow_x: f32 = 0,
+    shadow_y: f32 = 1,
+    shadow_reach: f32 = 6,
+    shadow_strength: f32 = 0.45,
 };
 
 pub const CutoutField = struct {
@@ -3401,7 +3409,7 @@ fn parseNodes(arena: std.mem.Allocator, diags: *Diagnostics, path: *PathStack, a
             } else if (bv != .object) {
                 try diags.add(path.slice(), "blend must be an object", .{});
             } else {
-                try rejectUnknownKeys(diags, path, "blend", bv.object, &.{ "fallback", "match", "min_confidence" });
+                try rejectUnknownKeys(diags, path, "blend", bv.object, &.{ "fallback", "match", "min_confidence", "shadow" });
                 var field: BlendField = .{};
                 if (getField(bv.object, "min_confidence")) |v| {
                     field.min_confidence = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.min_confidence)), 0, 1);
@@ -3410,6 +3418,24 @@ fn parseNodes(arena: std.mem.Allocator, diags: *Diagnostics, path: *PathStack, a
                     if (try expectString(diags, path, v)) |name| {
                         if (std.meta.stringToEnum(@TypeOf(field.fallback), name)) |held| field.fallback = held else try diags.add(path.slice(), "blend fallback must be frame or cover", .{});
                     }
+                }
+                if (getField(bv.object, "shadow")) |v| {
+                    const smark = path.push("shadow");
+                    if (v != .object) {
+                        try diags.add(path.slice(), "blend shadow must be an object", .{});
+                    } else {
+                        try rejectUnknownKeys(diags, path, "shadow", v.object, &.{ "direction", "reach", "strength" });
+                        if (getField(v.object, "direction")) |dv| {
+                            var fall: [3]f32 = undefined;
+                            if (readVec3(dv, &fall)) {
+                                field.shadow_x = std.math.clamp(fall[0], -1, 1);
+                                field.shadow_y = std.math.clamp(fall[1], -1, 1);
+                            } else try diags.add(path.slice(), "blend shadow direction must be three numbers", .{});
+                        }
+                        if (getField(v.object, "reach")) |rv2| field.shadow_reach = std.math.clamp(@as(f32, @floatCast(numberOf(rv2) orelse field.shadow_reach)), 0.5, 32);
+                        if (getField(v.object, "strength")) |sv| field.shadow_strength = std.math.clamp(@as(f32, @floatCast(numberOf(sv) orelse field.shadow_strength)), 0, 1);
+                    }
+                    path.pop(smark);
                 }
                 if (getField(bv.object, "match")) |v| {
                     if (try expectString(diags, path, v)) |name| {

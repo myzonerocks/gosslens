@@ -80,6 +80,8 @@ zig build conformance -Doptimize=ReleaseFast   # iterate here: the model proofs 
 zig build conformance          # run a reference lens through the ABI twice, proving bit-stable output
 zig build conformance -- --watch  # the same run, holding and labelling each proof's render on screen
 zig build conformance -- --golden # print the cross-target golden signature for lenses/cross-target-golden.txt
+zig build conformance -- --only anatomy,hair   # only the groups a change touches, about a minute each
+zig build conformance -- --only garment*       # a family of groups by prefix
 zig build bench                # every built-in tracker over the pinned dataset subsets, scored against floors
 ```
 
@@ -90,10 +92,16 @@ still follows the build mode, so the landmarker and segmenter proofs are faster 
 `ReleaseFast`. Stay in one mode while iterating, because the build cache is per mode
 and switching rebuilds every vendored library.
 
-One area at a time: write a selector name into `zig-out/conf-only.txt` and the suite runs
-only that group. `model-rail` covers what a detector finds, the published model zoo, the
-ONNX slot and the sizing reads; the others are named in `harness/conformance.zig` beside
-the selector. A failing proof no longer stops the run, so one pass reports every fault.
+Only what a change touches: `--only` takes a comma-separated group list, and so does
+`zig-out/conf-only.txt` for a selector that outlives one command. Several groups run in
+one pass, a trailing star takes a family, and a focused run skips the reference-lens
+replay and the pinned baseline, which are the `reference` group and cost minutes on their
+own. `anatomy`, `hair`, `age`, `voice`, `garment` and `scene` hold the transformation
+work; `model-rail` covers what a detector finds, the published model zoo, the ONNX slot
+and the sizing reads; the rest are named in `harness/conformance.zig` beside the
+selector. The whole suite still runs before a release, and a focused run proves nothing
+the whole run does not. A failing proof no longer stops the run, so one pass reports
+every fault.
 
 The harness runs a lens through the real graph and draws it on screen, the same
 pipeline the SDKs drive, the fastest way to see an effect move before a device

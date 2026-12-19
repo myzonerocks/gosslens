@@ -108,7 +108,10 @@ takes its `fallback`, which is `frame` to keep the camera frame or `cover` to
 draw the backdrop whole, so a room somebody is hiding stays hidden when the
 matte goes soft. It may also carry `match`: `camera` places the scene by the
 submitted focal length and gravity, so a long lens sees less of it and a tilted
-phone moves its horizon, while `none` draws it as the flat picture it is.
+phone moves its horizon, while `none` draws it as the flat picture it is. A
+`shadow` block says where the subject's contact shadow falls: a `direction`,
+how far it `reach`es and how dark it lands, so the ground under a subject
+matches the light in the scene behind them.
 
 An anchored model that hangs rather than rides carries `sway`: a spring with a
 `stiffness`, a `damping` and a `reach`, so an earring trails the head, catches

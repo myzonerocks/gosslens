@@ -176,6 +176,10 @@ pub const Renderer = struct {
     /// this rather than per upload, which is what makes a slot outlive the two
     /// frames bgfx may still read it over however many uploads a frame makes.
     frame_counter: u64 = 0,
+    /// Which chain this is: a capture renders the same chain again inside one
+    /// bgfx frame, and each run has to clear its own depth rather than inherit
+    /// what the run before it left.
+    chain_pass: u64 = 0,
     /// Persistent CPU rings the camera-upload paths reference through
     /// bgfx_make_ref rather than a per-frame bgfx_alloc; each slot outlives
     /// the frames bgfx needs it, grown on a size change, freed in deinit.
@@ -202,6 +206,7 @@ pub const Renderer = struct {
     join_color_uniform: c.bgfx_uniform_handle_t,
     blend_params_uniform: c.bgfx_uniform_handle_t,
     blend_camera_uniform: c.bgfx_uniform_handle_t,
+    blend_ground_uniform: c.bgfx_uniform_handle_t,
     blur_program: c.bgfx_program_handle_t,
     dof_program: c.bgfx_program_handle_t,
     fog_program: c.bgfx_program_handle_t,
@@ -342,7 +347,7 @@ pub const Renderer = struct {
     tex_strands: c.bgfx_uniform_handle_t,
     /// Whether this node's mesh view has had its depth cleared yet.
     mesh_depth_view: ?c.bgfx_view_id_t = null,
-    mesh_depth_frame: u64 = 0,
+    mesh_depth_pass: u64 = 0,
     head_occluder: ?math.Mat4 = null,
     /// The tracked body's own bones, as the transforms that place one unit
     /// limb on each, so geometry behind a torso or an arm is hidden by it.
@@ -732,6 +737,7 @@ fn glesNamed() bool {
             .join_color_uniform = c.bgfx_create_uniform("u_joinColor", c.BGFX_UNIFORM_TYPE_VEC4, 1),
             .blend_params_uniform = c.bgfx_create_uniform("u_blendParams", c.BGFX_UNIFORM_TYPE_VEC4, 1),
             .blend_camera_uniform = c.bgfx_create_uniform("u_blendCamera", c.BGFX_UNIFORM_TYPE_VEC4, 1),
+            .blend_ground_uniform = c.bgfx_create_uniform("u_blendGround", c.BGFX_UNIFORM_TYPE_VEC4, 1),
             .blur_program = blur_program,
             .dof_program = dof_program,
             .fog_program = fog_program,
@@ -1806,6 +1812,7 @@ fn glesNamed() bool {
         c.bgfx_destroy_uniform(r.join_color_uniform);
         c.bgfx_destroy_uniform(r.blend_params_uniform);
         c.bgfx_destroy_uniform(r.blend_camera_uniform);
+        c.bgfx_destroy_uniform(r.blend_ground_uniform);
         c.bgfx_destroy_program(r.blur_program);
         c.bgfx_destroy_program(r.dof_program);
         c.bgfx_destroy_program(r.fog_program);
@@ -2690,7 +2697,7 @@ fn glesNamed() bool {
     /// one fixed blend_program every blend.pass node shares.
     /// Composites a subject onto a background. A strand matte refines the
     /// subject's own edge; grounding casts its shape onto what it stands on.
-    pub fn submitBlendPass(r: *Renderer, view_id: c.bgfx_view_id_t, input_texture: c.bgfx_texture_handle_t, background_texture: c.bgfx_texture_handle_t, mask_texture: c.bgfx_texture_handle_t, strand_texture: ?c.bgfx_texture_handle_t, ground: bool, strength: f32, camera: [3]f32) void {
+    pub fn submitBlendPass(r: *Renderer, view_id: c.bgfx_view_id_t, input_texture: c.bgfx_texture_handle_t, background_texture: c.bgfx_texture_handle_t, mask_texture: c.bgfx_texture_handle_t, strand_texture: ?c.bgfx_texture_handle_t, ground: bool, strength: f32, camera: [3]f32, cast: [4]f32) void {
         if (!r.setupFullScreenQuad(view_id, 0, false)) return;
         c.bgfx_set_texture(0, r.tex_color, input_texture, std.math.maxInt(u32));
         c.bgfx_set_texture(1, r.tex_background, background_texture, std.math.maxInt(u32));
@@ -2709,6 +2716,8 @@ fn glesNamed() bool {
         // focal length and a shift from where the horizon sits.
         var placed = [4]f32{ camera[0], camera[1], camera[2], 0 };
         c.bgfx_set_uniform(r.blend_camera_uniform, &placed, 1);
+        var cast_params = cast;
+        c.bgfx_set_uniform(r.blend_ground_uniform, &cast_params, 1);
         c.bgfx_set_state(c.BGFX_STATE_WRITE_RGB | c.BGFX_STATE_WRITE_A, 0);
         c.bgfx_submit(view_id, r.blend_program, 0, c.BGFX_DISCARD_ALL);
     }
@@ -4211,17 +4220,24 @@ fn glesNamed() bool {
         c.bgfx_submit(mesh_view, r.model_program, 0, c.BGFX_DISCARD_ALL);
     }
 
+    /// Starts a chain: every mesh view it uses clears depth once, however many
+    /// chains a frame carries.
+    pub fn beginChain(r: *Renderer) void {
+        r.chain_pass +%= 1;
+        r.mesh_depth_view = null;
+    }
+
     /// A node's mesh view clears depth before its first draw and keeps the
     /// frame the blit already painted. The tracked head goes in with that
     /// clear, so geometry behind a face is hidden by it.
     fn clearMeshDepth(r: *Renderer, mesh_view: c.bgfx_view_id_t) void {
-        if (r.mesh_depth_frame == r.frame_counter and r.mesh_depth_view == mesh_view) return;
+        if (r.mesh_depth_pass == r.chain_pass and r.mesh_depth_view == mesh_view) return;
         c.bgfx_set_view_clear(mesh_view, c.BGFX_CLEAR_DEPTH, 0, 1.0, 0);
         // The occluder has to reach the depth buffer before the meshes test
         // against it, so the view keeps the order it was submitted in.
         c.bgfx_set_view_mode(mesh_view, c.BGFX_VIEW_MODE_SEQUENTIAL);
         r.mesh_depth_view = mesh_view;
-        r.mesh_depth_frame = r.frame_counter;
+        r.mesh_depth_pass = r.chain_pass;
         r.submitBodyOccluder(mesh_view);
         const head = r.head_occluder orelse return;
         const count = face_mesh_topology.vertex_count;

@@ -2405,6 +2405,8 @@ pub const Session = struct {
     blend_covers: graph.NodeMap(void) = .empty,
     /// Which composites place their scene by the camera that is filming.
     blend_camera_match: graph.NodeMap(void) = .empty,
+    /// Where each composite throws its contact shadow and how dark it lands.
+    blend_shadow: graph.NodeMap([4]f32) = .empty,
     matte_confidence: f32 = 1.0,
     /// occluder.pass nodes' revealed mask channel by graph index (head by
     /// default, else another landmark or class channel).
@@ -4854,6 +4856,9 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
 
     var drawn: usize = 0;
     var next_slot: usize = 1;
+    // A capture renders this chain again inside the same frame, so each run
+    // says so and clears its own depth rather than inheriting the last one's.
+    r.beginChain();
     for (chain_order) |entry| {
         // Skip a node a hide/swap_subgraph action hid, matching the ready-count
         // pass above so drawn stays in step with ready_count for is_final.
@@ -5904,7 +5909,7 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                         r.submitShaderPass(view_id, r.passthroughProgram(), input_texture, r.default_mask_texture);
                     }
                 } else {
-                    r.submitBlendPass(view_id, input_texture, background_texture, mask_texture, strand_texture, true, 1.0, sceneCameraPlacement(s, entry.graph_index, width));
+                    r.submitBlendPass(view_id, input_texture, background_texture, mask_texture, strand_texture, true, 1.0, sceneCameraPlacement(s, entry.graph_index, width), s.blend_shadow.get(entry.graph_index) orelse .{ 0, 1, 6, 0.45 });
                 }
                 if (output) |target| {
                     input_texture = target.texture;
@@ -6038,7 +6043,7 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                             next_view_id += 1;
                             if (output) |target| render.Renderer.setViewTarget(blend_view, target, rect_w, rect_h) else render.Renderer.setViewTarget(blend_view, null, output_width, output_height);
                             const mask_tex = s.segmentation_texture orelse r.default_mask_texture;
-                            r.submitBlendPass(blend_view, input_texture, scene_target.texture, mask_tex, null, false, 1.0, .{ 1, 0, 0 });
+                            r.submitBlendPass(blend_view, input_texture, scene_target.texture, mask_tex, null, false, 1.0, .{ 1, 0, 0 }, .{ 0, 1, 6, 0.45 });
                         },
                     }
                 } else if (mesh_draw) {
@@ -6283,9 +6288,9 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                                 if (lens.paramValue(pname)) |v| strength = std.math.clamp(v, 0, 1);
                             }
                         }
-                        r.submitBlendPass(view_id, sprite_texture, input_texture, mask_texture, null, false, strength, .{ 1, 0, 0 });
+                        r.submitBlendPass(view_id, sprite_texture, input_texture, mask_texture, null, false, strength, .{ 1, 0, 0 }, .{ 0, 1, 6, 0.45 });
                     } else {
-                        r.submitBlendPass(view_id, input_texture, sprite_texture, mask_texture, null, false, 1.0, .{ 1, 0, 0 });
+                        r.submitBlendPass(view_id, input_texture, sprite_texture, mask_texture, null, false, 1.0, .{ 1, 0, 0 }, .{ 0, 1, 6, 0.45 });
                     }
                     if (output) |target| {
                         input_texture = target.texture;
@@ -7247,6 +7252,7 @@ pub fn destroySession(session: *Session) void {
     session.blend_min_confidence.deinit(session.engine.gpa);
     session.blend_covers.deinit(session.engine.gpa);
     session.blend_camera_match.deinit(session.engine.gpa);
+    session.blend_shadow.deinit(session.engine.gpa);
     session.occluder_masks.deinit(session.engine.gpa);
     session.cutout_params.deinit(session.engine.gpa);
     session.cutout_masks.deinit(session.engine.gpa);
@@ -16866,6 +16872,7 @@ fn destroyBlendState(session: *Session) void {
     session.blend_min_confidence.clearRetainingCapacity();
     session.blend_covers.clearRetainingCapacity();
     session.blend_camera_match.clearRetainingCapacity();
+    session.blend_shadow.clearRetainingCapacity();
     session.occluder_masks.clearRetainingCapacity();
     session.cutout_params.clearRetainingCapacity();
     session.cutout_masks.clearRetainingCapacity();
@@ -21490,6 +21497,7 @@ fn createBlendConfidence(session: *Session, gpa: std.mem.Allocator) !void {
         if (b.min_confidence > 0) session.blend_min_confidence.put(gpa, b.graph_index, b.min_confidence) catch noteOom(session, b.graph_index);
         if (b.covers) session.blend_covers.put(gpa, b.graph_index, {}) catch noteOom(session, b.graph_index);
         if (b.matches_camera) session.blend_camera_match.put(gpa, b.graph_index, {}) catch noteOom(session, b.graph_index);
+        session.blend_shadow.put(gpa, b.graph_index, b.cast) catch noteOom(session, b.graph_index);
     }
 }
 
