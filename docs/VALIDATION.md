@@ -463,6 +463,17 @@ once broad with the same torso, and measures how wide the garment drew. A
 garment that does not widen with the shoulders fails, because it is riding one
 uniform scale rather than following the body.
 
+## A scene reflected on the subject standing in it
+
+A person standing in a red room carries red down the side facing it. A
+composite can say how far the scene behind the subject is thrown back onto
+their edge, read from the scene's own pixels rather than guessed.
+
+The suite composites a grey subject into a red scene twice, once asking for
+no reflection and once for all of it. The subject's edge reads the room only
+when the composite asked for it, and the subject's middle stays grey either
+way, so the reflection lands on the edge rather than washing the figure.
+
 ## A scene drawn to the camera's own look
 
 Footage from a phone is never perfectly sharp, and a scene pasted into it at

@@ -136,7 +136,10 @@ from one side throws the shadow to the other. A `relight` amount states how
 far the scene's own light may shape the subject in front of it; an
 implementation MUST derive that light from the scene itself and MUST carry a
 confidence, so a scene that reads no direction leaves the subject untouched.
-A `look` amount states how far the scene is drawn to the camera that is
+A `reflect` amount states how far the scene behind the subject is thrown
+back onto the side of them facing it; an implementation MUST read that colour
+from the scene itself rather than from a guess, and MUST confine it to the
+subject's own edge. A `look` amount states how far the scene is drawn to the camera that is
 filming: an implementation MUST read the softness and grain of the submitted
 footage and MUST carry them into the scene, so a scene pasted into soft
 footage does not read as the one sharp thing in the frame.
@@ -151,7 +154,8 @@ footage does not read as the one sharp thing in the frame.
   fitted to the figure's own measurements.
 - A composite may state the matte confidence it refuses to draw below, which
   way it fails, and whether its scene is placed by the camera filming it.
-- A composite may state how far its scene is relit by the scene's own light
-  and how far it is drawn to the filming camera's softness and grain.
+- A composite may state how far its scene is relit by the scene's own light,
+  how far that scene reflects back onto the subject's edge, and how far it is
+  drawn to the filming camera's softness and grain.
 
 SPDX-License-Identifier: Apache-2.0

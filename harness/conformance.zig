@@ -2322,6 +2322,134 @@ fn proveCompositeHoldsThroughMotion(gpa: std.mem.Allocator, engine: *abi.Engine)
 /// A scene is drawn to the camera's own look: softened by the footage's
 /// softness and carrying its grain, so a crisp backdrop does not sit inside
 /// soft footage out-resolving the camera it stands in.
+fn proveSceneReflectsOnTheSubject(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const side: u32 = 256;
+    const frame = try gpa.alloc(u8, @as(usize, side) * side * 4);
+    defer gpa.free(frame);
+    for (0..@as(usize, side) * side) |pixel| @memcpy(frame[pixel * 4 ..][0..4], &[_]u8{ 140, 140, 140, 255 });
+    const built: sampler.Frame = .{ .pixels = .{ .rgba8 = frame }, .width = side, .height = side };
+    const planes = try rgbaToNv12(gpa, built);
+    defer planes.deinit(gpa);
+    const half_w = (planes.width + 1) / 2;
+    const shot_bytes = @as(usize, width) * height * 4;
+    const shots = [_][]u8{ try gpa.alloc(u8, shot_bytes), try gpa.alloc(u8, shot_bytes) };
+    defer for (shots) |held| gpa.free(held);
+
+    var subject: [256 * 256]f32 = undefined;
+    for (0..256) |row| {
+        for (0..256) |column| {
+            const inside = row >= 60 and row < 200 and column >= 70 and column < 186;
+            subject[row * 256 + column] = if (inside) 1 else 0;
+        }
+    }
+
+    // A scene that is nothing but red, so any red the grey subject picks up
+    // came from the room it is standing in.
+    const scene_side: u32 = 128;
+    const scene = try gpa.alloc(u8, @as(usize, scene_side) * scene_side * 4);
+    defer gpa.free(scene);
+    for (0..@as(usize, scene_side) * scene_side) |pixel| @memcpy(scene[pixel * 4 ..][0..4], &[_]u8{ 235, 20, 20, 255 });
+    var png_bytes: std.ArrayList(u8) = .empty;
+    defer png_bytes.deinit(gpa);
+    try png.encodeRgba(gpa, &png_bytes, scene, scene_side, scene_side);
+
+    for (shots, 0..) |into, pass| {
+        const dir = if (pass == 0) "zig-out/conformance-reflect-off" else "zig-out/conformance-reflect-on";
+        try std.Io.Dir.cwd().createDirPath(harness_io, dir);
+        const assets = try std.fmt.allocPrint(gpa, "{s}/assets", .{dir});
+        defer gpa.free(assets);
+        try std.Io.Dir.cwd().createDirPath(harness_io, assets);
+        const scene_path = try std.fmt.allocPrint(gpa, "{s}/assets/scene.png", .{dir});
+        defer gpa.free(scene_path);
+        try std.Io.Dir.cwd().writeFile(harness_io, .{ .sub_path = scene_path, .data = png_bytes.items });
+        const document = if (pass == 0)
+            \\{"glf":"1.0","id":"goss.proof.reflect","version":"1.0.0","display_name":"Reflect","engine_compat":">=0.5","capabilities":["segmentation"],"parameters":[],
+            \\ "nodes":[{"id":"scene","type":"blend.pass","inputs":{"frame":"camera"},"params":{},"blend":{"reflect":0.0}}],
+            \\ "triggers":[]}
+        else
+            \\{"glf":"1.0","id":"goss.proof.reflect","version":"1.0.0","display_name":"Reflect","engine_compat":">=0.5","capabilities":["segmentation"],"parameters":[],
+            \\ "nodes":[{"id":"scene","type":"blend.pass","inputs":{"frame":"camera"},"params":{},"blend":{"reflect":1.0}}],
+            \\ "triggers":[]}
+        ;
+        const manifest_path = try std.fmt.allocPrint(gpa, "{s}/manifest.json", .{dir});
+        defer gpa.free(manifest_path);
+        try std.Io.Dir.cwd().writeFile(harness_io, .{ .sub_path = manifest_path, .data = document });
+
+        const session = try abi.createSession(engine, .{ .frame_budget_us = 1_000_000, .reserved = 0 });
+        defer abi.destroySession(session);
+        defer settle(engine);
+        if (abi.goss_session_activate_lens_from_directory(session, dir.ptr, dir.len) != .ok) {
+            std.debug.print("conformance: FAIL the reflection bundle would not activate\n", .{});
+            return false;
+        }
+        var waited: usize = 0;
+        var out_w: u32 = 0;
+        var out_h: u32 = 0;
+        while (waited < 90) : (waited += 1) {
+            abi.injectMaskChannel(session, 0, &subject);
+            const desc: abi.FrameDesc = .{
+                .width = planes.width,
+                .height = planes.height,
+                .pixel_format = 0,
+                .color_standard = 0,
+                .color_range = 1,
+                .flags = 0,
+                .timestamp_us = @intCast(1000 + pass * 100_000 + waited * 33_000),
+            };
+            if (abi.goss_session_submit_frame_copy(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.SubmitFailed;
+            _ = abi.goss_engine_render_frame(engine, session);
+            c.glfwPollEvents();
+            if (waited < 12) continue;
+            if (abi.goss_engine_capture_frame(engine, session, into.ptr, shot_bytes, &out_w, &out_h) != .ok) return error.CaptureFailed;
+            var red: usize = 0;
+            for (0..shot_bytes / 4) |pixel| {
+                const at = pixel * 4;
+                if (@as(u32, into[at]) > @as(u32, into[at + 2]) + 60) red += 1;
+            }
+            if (red < shot_bytes / 32) continue;
+            break;
+        }
+    }
+
+    // How red the subject reads, over the band just inside its own edge where
+    // a reflection lands, and over its middle where it must not.
+    const tint = struct {
+        fn of(pixels: []const u8, from_x: f64, to_x: f64) f64 {
+            var sum: f64 = 0;
+            var counted: f64 = 0;
+            const from = @as(usize, @intFromFloat(@as(f64, @floatFromInt(width)) * from_x));
+            const to = @as(usize, @intFromFloat(@as(f64, @floatFromInt(width)) * to_x));
+            for (height * 2 / 5..height * 3 / 5) |row| {
+                for (from..to) |column| {
+                    const at = (row * width + column) * 4;
+                    sum += @as(f64, @floatFromInt(pixels[at])) - @as(f64, @floatFromInt(pixels[at + 2]));
+                    counted += 1;
+                }
+            }
+            return sum / @max(counted, 1);
+        }
+    }.of;
+
+    const edge_off = tint(shots[0], 0.275, 0.30);
+    const edge_on = tint(shots[1], 0.275, 0.30);
+    const middle_on = tint(shots[1], 0.46, 0.54);
+    if (edge_off > 2) {
+        std.debug.print("conformance: FAIL a subject with no reflection asked for already reads the room: {d:.1}\n", .{edge_off});
+        return false;
+    }
+    if (edge_on <= edge_off + 6) {
+        std.debug.print("conformance: FAIL the scene never reached the subject's edge: {d:.1} against {d:.1} with none asked for\n", .{ edge_on, edge_off });
+        return false;
+    }
+    if (middle_on >= edge_on) {
+        std.debug.print("conformance: FAIL the reflection washed the whole subject rather than its edge: {d:.1} in the middle, {d:.1} at the edge\n", .{ middle_on, edge_on });
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF a scene reflects on the subject standing in it: {d:.1} of the room at the edge against {d:.1} without it, {d:.1} through the middle\n", .{ edge_on, edge_off, middle_on });
+    return true;
+}
+
 fn proveSceneMatchesTheLook(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     const side: u32 = 256;
     const sharp = try gpa.alloc(u8, @as(usize, side) * side * 4);
@@ -33994,8 +34122,10 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveShadowFollowsTheLight(gpa, engine)) conformance_failures += 1;
     if (!try proveSubjectLitByTheScene(gpa, engine)) conformance_failures += 1;
     if (!try proveSceneMatchesTheLook(gpa, engine)) conformance_failures += 1;
+    if (!try proveSceneReflectsOnTheSubject(gpa, engine)) conformance_failures += 1;
             if (!try proveSubjectLitByTheScene(gpa, engine)) conformance_failures += 1;
             if (!try proveSceneMatchesTheLook(gpa, engine)) conformance_failures += 1;
+            if (!try proveSceneReflectsOnTheSubject(gpa, engine)) conformance_failures += 1;
             if (!try proveCompositeHoldsThroughMotion(gpa, engine)) conformance_failures += 1;
         }
         if (namesGroup(only, "creative-engine")) {

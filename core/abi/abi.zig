@@ -2417,6 +2417,8 @@ pub const Session = struct {
     blend_relight: graph.NodeMap(f32) = .empty,
     /// How far each composite draws its scene to the camera's own look.
     blend_look: graph.NodeMap(f32) = .empty,
+    /// How far each composite throws its scene back onto the subject's edge.
+    blend_reflect: graph.NodeMap(f32) = .empty,
     matte_confidence: f32 = 1.0,
     /// occluder.pass nodes' revealed mask channel by graph index (head by
     /// default, else another landmark or class channel).
@@ -5919,7 +5921,7 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                         r.submitShaderPass(view_id, r.passthroughProgram(), input_texture, r.default_mask_texture);
                     }
                 } else {
-                    r.submitBlendPass(view_id, input_texture, background_texture, mask_texture, strand_texture, true, 1.0, sceneCameraPlacement(s, entry.graph_index, width), s.blend_shadow.get(entry.graph_index) orelse .{ 0, 1, 6, 0.45 }, sceneRelight(s, entry.graph_index), sceneLook(s, entry.graph_index));
+                    r.submitBlendPass(view_id, input_texture, background_texture, mask_texture, strand_texture, true, 1.0, sceneCameraPlacement(s, entry.graph_index, width), s.blend_shadow.get(entry.graph_index) orelse .{ 0, 1, 6, 0.45 }, sceneRelight(s, entry.graph_index), sceneLook(s, entry.graph_index), sceneReflect(s, entry.graph_index));
                 }
                 if (output) |target| {
                     input_texture = target.texture;
@@ -6053,7 +6055,7 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                             next_view_id += 1;
                             if (output) |target| render.Renderer.setViewTarget(blend_view, target, rect_w, rect_h) else render.Renderer.setViewTarget(blend_view, null, output_width, output_height);
                             const mask_tex = s.segmentation_texture orelse r.default_mask_texture;
-                            r.submitBlendPass(blend_view, input_texture, scene_target.texture, mask_tex, null, false, 1.0, .{ 1, 0, 0 }, .{ 0, 1, 6, 0.45 }, .{ 0, 0, 0, 0 }, .{ 0, 0, 0 });
+                            r.submitBlendPass(blend_view, input_texture, scene_target.texture, mask_tex, null, false, 1.0, .{ 1, 0, 0 }, .{ 0, 1, 6, 0.45 }, .{ 0, 0, 0, 0 }, .{ 0, 0, 0 }, 0);
                         },
                     }
                 } else if (mesh_draw) {
@@ -6298,9 +6300,9 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                                 if (lens.paramValue(pname)) |v| strength = std.math.clamp(v, 0, 1);
                             }
                         }
-                        r.submitBlendPass(view_id, sprite_texture, input_texture, mask_texture, null, false, strength, .{ 1, 0, 0 }, .{ 0, 1, 6, 0.45 }, .{ 0, 0, 0, 0 }, .{ 0, 0, 0 });
+                        r.submitBlendPass(view_id, sprite_texture, input_texture, mask_texture, null, false, strength, .{ 1, 0, 0 }, .{ 0, 1, 6, 0.45 }, .{ 0, 0, 0, 0 }, .{ 0, 0, 0 }, 0);
                     } else {
-                        r.submitBlendPass(view_id, input_texture, sprite_texture, mask_texture, null, false, 1.0, .{ 1, 0, 0 }, .{ 0, 1, 6, 0.45 }, .{ 0, 0, 0, 0 }, .{ 0, 0, 0 });
+                        r.submitBlendPass(view_id, input_texture, sprite_texture, mask_texture, null, false, 1.0, .{ 1, 0, 0 }, .{ 0, 1, 6, 0.45 }, .{ 0, 0, 0, 0 }, .{ 0, 0, 0 }, 0);
                     }
                     if (output) |target| {
                         input_texture = target.texture;
@@ -7275,6 +7277,7 @@ pub fn destroySession(session: *Session) void {
     session.blend_light.deinit(session.engine.gpa);
     session.blend_relight.deinit(session.engine.gpa);
     session.blend_look.deinit(session.engine.gpa);
+    session.blend_reflect.deinit(session.engine.gpa);
     session.occluder_masks.deinit(session.engine.gpa);
     session.cutout_params.deinit(session.engine.gpa);
     session.cutout_masks.deinit(session.engine.gpa);
@@ -16899,6 +16902,7 @@ fn destroyBlendState(session: *Session) void {
     session.blend_light.clearRetainingCapacity();
     session.blend_relight.clearRetainingCapacity();
     session.blend_look.clearRetainingCapacity();
+    session.blend_reflect.clearRetainingCapacity();
     session.occluder_masks.clearRetainingCapacity();
     session.cutout_params.clearRetainingCapacity();
     session.cutout_masks.clearRetainingCapacity();
@@ -21526,6 +21530,7 @@ fn createBlendConfidence(session: *Session, gpa: std.mem.Allocator) !void {
         session.blend_shadow.put(gpa, b.graph_index, b.cast) catch noteOom(session, b.graph_index);
         if (b.relight > 0) session.blend_relight.put(gpa, b.graph_index, b.relight) catch noteOom(session, b.graph_index);
         if (b.look > 0) session.blend_look.put(gpa, b.graph_index, b.look) catch noteOom(session, b.graph_index);
+        if (b.reflect > 0) session.blend_reflect.put(gpa, b.graph_index, b.reflect) catch noteOom(session, b.graph_index);
     }
 }
 
@@ -26658,6 +26663,12 @@ pub export fn goss_session_frame_look(session: ?*Session, out_sharpness: ?*f32, 
     if (out_sharpness) |out| out.* = s.frame_look[0];
     if (out_grain) |out| out.* = s.frame_look[1];
     return .ok;
+}
+
+/// How far the scene behind the subject is thrown back onto their edge. The
+/// colour itself is read per pixel from the scene, so nothing else is needed.
+fn sceneReflect(s: *Session, graph_index: graph.NodeIndex) f32 {
+    return s.blend_reflect.get(graph_index) orelse 0;
 }
 
 /// How far a scene is drawn to the camera's own look: the softness to add,

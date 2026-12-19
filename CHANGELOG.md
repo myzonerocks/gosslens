@@ -5,6 +5,9 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- A composited subject carries the colour of the scene behind them down the edge facing it, as far
+  as the composite asks for, so a person standing in a red room is not the one neutral thing in it.
+
 - A composited scene is drawn to the camera that is filming: the engine reads the softness and
   grain of the submitted footage and carries them into the scene, and a lens can read that
   measurement back.

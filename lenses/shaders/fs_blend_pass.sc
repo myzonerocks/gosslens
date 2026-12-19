@@ -23,6 +23,8 @@ uniform vec4 u_blendRelight;
 // match the footage, .y how much grain to carry, .z a seed that moves with
 // the frame so the grain is not a fixed pattern.
 uniform vec4 u_blendLook;
+// How far the scene behind the subject is thrown back onto them, in .x.
+uniform vec4 u_blendReflect;
 
 // The mask's red channel is the subject's confidence, and at a soft edge the
 // camera pixel already mixes in whatever was behind it, so the subject's own
@@ -35,8 +37,6 @@ void main()
 	vec2 scene_at = clamp(scene_uv, vec2(0.0, 0.0), vec2(1.0, 1.0));
 	vec4 background = texture2D(s_texBackground, scene_at);
 	if (u_blendLook.x > 0.0) {
-		// Softened by the footage's own softness: four taps a step out, so a
-		// crisp scene stops out-resolving the camera it is standing in.
 		// Eight taps a step out, the step as wide as the footage is soft, so
 		// a crisp scene stops out-resolving the camera it stands in.
 		vec2 step_by = u_blendParams.yz * (1.0 + u_blendLook.x * 26.0);
@@ -112,6 +112,26 @@ void main()
 		subject = clamp(subject * lit, 0.0, 1.0);
 		subject.r = clamp(subject.r + u_blendRelight.w * 0.12, 0.0, 1.0);
 		subject.b = clamp(subject.b - u_blendRelight.w * 0.12, 0.0, 1.0);
+	}
+	if (u_blendReflect.x > 0.0 && mask > 0.02) {
+		// The scene behind the subject, thrown back onto the side of them
+		// facing it: the matte read wide says where the edge is and which way
+		// it faces, and the scene is sampled out past that edge.
+		vec2 wide = u_blendParams.yz * 7.0;
+		float wl = texture2D(s_texMask, v_texcoord0 - vec2(wide.x, 0.0)).r * u_blendParams.x;
+		float wr = texture2D(s_texMask, v_texcoord0 + vec2(wide.x, 0.0)).r * u_blendParams.x;
+		float wu = texture2D(s_texMask, v_texcoord0 - vec2(0.0, wide.y)).r * u_blendParams.x;
+		float wd = texture2D(s_texMask, v_texcoord0 + vec2(0.0, wide.y)).r * u_blendParams.x;
+		float rim = clamp(mask - min(min(wl, wr), min(wu, wd)), 0.0, 1.0);
+		if (rim > 0.0) {
+			vec2 inward = vec2(wr - wl, wd - wu);
+			float span = length(inward);
+			if (span > 0.0001) {
+				vec2 outward = -inward / span;
+				vec3 around = texture2D(s_texBackground, clamp(scene_at + outward * wide * 2.0, vec2(0.0, 0.0), vec2(1.0, 1.0))).rgb;
+				subject = clamp(subject + around * rim * u_blendReflect.x * 0.45, 0.0, 1.0);
+			}
+		}
 	}
 	vec3 under = background.rgb * (1.0 - grounded * u_blendGround.w);
 	vec3 blended = mix(under, subject, mask);
