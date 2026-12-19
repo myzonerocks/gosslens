@@ -655,6 +655,10 @@ pub const BlendField = struct {
     /// leaves the edge as the camera saw it, one gives a figure standing in a
     /// lit room that room's colour down the side facing it.
     reflect: f32 = 0,
+    /// How far the scene answers the person in it: the scene slides against
+    /// their own movement across the frame, so stepping one way opens up the
+    /// room the other way instead of carrying it along.
+    parallax: f32 = 0,
 };
 
 pub const CutoutField = struct {
@@ -3421,7 +3425,7 @@ fn parseNodes(arena: std.mem.Allocator, diags: *Diagnostics, path: *PathStack, a
             } else if (bv != .object) {
                 try diags.add(path.slice(), "blend must be an object", .{});
             } else {
-                try rejectUnknownKeys(diags, path, "blend", bv.object, &.{ "fallback", "look", "match", "min_confidence", "reflect", "relight", "shadow" });
+                try rejectUnknownKeys(diags, path, "blend", bv.object, &.{ "fallback", "look", "match", "min_confidence", "parallax", "reflect", "relight", "shadow" });
                 var field: BlendField = .{};
                 if (getField(bv.object, "min_confidence")) |v| {
                     field.min_confidence = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.min_confidence)), 0, 1);
@@ -3432,6 +3436,7 @@ fn parseNodes(arena: std.mem.Allocator, diags: *Diagnostics, path: *PathStack, a
                     }
                 }
                 if (getField(bv.object, "look")) |v| field.look = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.look)), 0, 1);
+                if (getField(bv.object, "parallax")) |v| field.parallax = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.parallax)), 0, 1);
                 if (getField(bv.object, "reflect")) |v| field.reflect = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.reflect)), 0, 1);
                 if (getField(bv.object, "relight")) |v| field.relight = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.relight)), 0, 1);
                 if (getField(bv.object, "shadow")) |v| {

@@ -118,7 +118,8 @@ how far it `reach`es and how dark it lands, so the ground under a subject
 matches the light in the scene behind them.
 A `relight` amount lets the scene's own light shape the subject in front of
 it, a `reflect` amount throws the scene's colour back onto the side of the
-subject facing it, and a `look` amount draws the scene to the softness and grain the engine
+subject facing it, a `parallax` amount slides the scene against where the
+subject stands so the room answers them, and a `look` amount draws the scene to the softness and grain the engine
 reads off the submitted footage, so a composite belongs to one camera.
 
 An anchored model that hangs rather than rides carries `sway`: a spring with a

@@ -463,6 +463,16 @@ once broad with the same torso, and measures how wide the garment drew. A
 garment that does not widen with the shoulders fails, because it is riding one
 uniform scale rather than following the body.
 
+## A scene that answers the person in it
+
+A background that holds perfectly still while somebody walks across it reads
+as a backdrop. A composite can slide its scene against where the subject
+stands, so stepping one way opens the room the other way.
+
+The suite stands the same figure on the left of the frame and then on the
+right, and reads where the room's own stripe lands: it sits to the right when
+the figure is left and to the left when the figure is right.
+
 ## A replaced background that moves
 
 A still photograph behind a moving person reads as a sticker. A composite's

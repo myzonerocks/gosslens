@@ -2419,6 +2419,8 @@ pub const Session = struct {
     blend_look: graph.NodeMap(f32) = .empty,
     /// How far each composite throws its scene back onto the subject's edge.
     blend_reflect: graph.NodeMap(f32) = .empty,
+    /// How far each composite's scene slides against the subject's own move.
+    blend_parallax: graph.NodeMap(f32) = .empty,
     matte_confidence: f32 = 1.0,
     /// occluder.pass nodes' revealed mask channel by graph index (head by
     /// default, else another landmark or class channel).
@@ -7285,6 +7287,7 @@ pub fn destroySession(session: *Session) void {
     session.blend_relight.deinit(session.engine.gpa);
     session.blend_look.deinit(session.engine.gpa);
     session.blend_reflect.deinit(session.engine.gpa);
+    session.blend_parallax.deinit(session.engine.gpa);
     session.occluder_masks.deinit(session.engine.gpa);
     session.cutout_params.deinit(session.engine.gpa);
     session.cutout_masks.deinit(session.engine.gpa);
@@ -16918,6 +16921,7 @@ fn destroyBlendState(session: *Session) void {
     session.blend_relight.clearRetainingCapacity();
     session.blend_look.clearRetainingCapacity();
     session.blend_reflect.clearRetainingCapacity();
+    session.blend_parallax.clearRetainingCapacity();
     session.occluder_masks.clearRetainingCapacity();
     session.cutout_params.clearRetainingCapacity();
     session.cutout_masks.clearRetainingCapacity();
@@ -21546,6 +21550,7 @@ fn createBlendConfidence(session: *Session, gpa: std.mem.Allocator) !void {
         if (b.relight > 0) session.blend_relight.put(gpa, b.graph_index, b.relight) catch noteOom(session, b.graph_index);
         if (b.look > 0) session.blend_look.put(gpa, b.graph_index, b.look) catch noteOom(session, b.graph_index);
         if (b.reflect > 0) session.blend_reflect.put(gpa, b.graph_index, b.reflect) catch noteOom(session, b.graph_index);
+        if (b.parallax > 0) session.blend_parallax.put(gpa, b.graph_index, b.parallax) catch noteOom(session, b.graph_index);
     }
 }
 
@@ -21944,9 +21949,6 @@ fn pollEnvLoaders(session: *Session, r: *render.Renderer, gpa: std.mem.Allocator
     }
 }
 
-/// An animated sprite's frame state: the per-frame loads in flight, the
-/// textures they resolve into (in frame order), and the count landed so
-/// far, plus the rate the draw cycles them at.
 /// A composite's moving backdrop: every frame of the clip as a texture, and
 /// the rate the clip itself asked to play at.
 const SceneAnim = struct {
@@ -21963,6 +21965,9 @@ const SceneAnim = struct {
     }
 };
 
+/// An animated sprite's frame state: the per-frame loads in flight, the
+/// textures they resolve into (in frame order), and the count landed so
+/// far, plus the rate the draw cycles them at.
 const SpriteAnim = struct {
     frames: u32,
     fps: f32,
@@ -26751,22 +26756,45 @@ fn sceneLook(s: *Session, graph_index: graph.NodeIndex) [3]f32 {
 /// shift from where gravity puts the horizon. The identity placement when the
 /// node did not ask for it or the host submitted neither.
 fn sceneCameraPlacement(s: *Session, graph_index: graph.NodeIndex, frame_width: u16) [3]f32 {
-    if (!s.blend_camera_match.contains(graph_index)) return .{ 1, 0, 0 };
+    const matches = s.blend_camera_match.contains(graph_index);
+    if (!matches and !s.blend_parallax.contains(graph_index)) return .{ 1, 0, 0 };
     var zoom: f32 = 1;
-    if (s.intrinsics_set and s.intrinsics_fx > 0 and frame_width > 0) {
+    if (matches and s.intrinsics_set and s.intrinsics_fx > 0 and frame_width > 0) {
         // A backdrop is painted for a sixty-degree horizontal view; a longer
         // lens sees less of it, a wider one more.
         const painted_for: f32 = 0.5773503;
         const half_view = @as(f32, @floatFromInt(frame_width)) * 0.5 / s.intrinsics_fx;
         zoom = std.math.clamp(half_view / painted_for, 0.25, 4.0);
     }
+    var slide: f32 = 0;
+    if (s.blend_parallax.get(graph_index)) |reach| {
+        // The scene answers the person in it: they step one way, the room
+        // opens the other, which is what a flat picture behind them never does.
+        if (subjectCentre(s)) |centre| slide = (centre - 0.5) * reach * 0.6;
+    }
     var lift: f32 = 0;
-    if (s.orientation_set) {
+    if (matches and s.orientation_set) {
         // Gravity's own tilt against the frame: a phone pitched up puts the
         // horizon lower in the picture, so the scene rides with it.
         lift = std.math.clamp(s.orientation_prev[2] * 0.5, -0.5, 0.5);
     }
-    return .{ zoom, 0, lift };
+    return .{ zoom, slide, lift };
+}
+
+/// Where the tracked figure stands across the frame, zero at the left edge and
+/// one at the right, from the body when there is one and the face otherwise.
+fn subjectCentre(s: *Session) ?f32 {
+    const frame_w: f32 = if (s.current) |cf| @floatFromInt(@max(cf.desc.width, 1)) else 1280.0;
+    if (s.body_count > 0) {
+        const lm = &s.body_results[0].landmarks;
+        const mid = (lm[11 * 3] + lm[12 * 3] + lm[23 * 3] + lm[24 * 3]) * 0.25;
+        if (mid > 0) return std.math.clamp(mid / frame_w, 0, 1);
+    }
+    if (s.face_count > 0) {
+        const nose = s.face_results[0].landmarks[1 * 3];
+        if (nose > 0) return std.math.clamp(nose / frame_w, 0, 1);
+    }
+    return null;
 }
 
 /// The tracked figure's own limbs as the transforms that place one unit limb

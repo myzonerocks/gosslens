@@ -5,6 +5,9 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- A replaced background can answer the person in it: the scene slides against where the subject
+  stands, so stepping one way opens up the room the other way.
+
 - A replaced background can be a moving clip rather than a still picture, played on the lens
   clock at the rate the clip asks for.
 
