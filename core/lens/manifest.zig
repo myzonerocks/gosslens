@@ -983,6 +983,10 @@ pub const ReshapeField = struct {
     eye_fold: f32 = 0,
     eye_hood: f32 = 0,
     eye_depth: f32 = 0,
+    /// How far the jawline gives way to its own weight: the jaw corners and
+    /// the chin fall and spread, which is what a face does with age and what
+    /// slimming it cannot stand in for.
+    jaw_slack: f32 = 0,
 };
 
 /// A reshape.body node's per-region body sculpt: each in [-1,1] with 0 the

@@ -140,6 +140,14 @@ void main()
 	uv = pushRegion(uv, leftBrow, pY * 0.5, u_reshapeBank[17].x * 0.5, foreRad * 0.6, aspect);
 	uv = pushRegion(uv, rightBrow, pY * 0.5, u_reshapeBank[17].x * 0.5, foreRad * 0.6, aspect);
 
+	// The jawline giving way to its own weight: the corners and the chin
+	// fall and spread, which is what slimming cannot stand in for.
+	uv = pushRegion(uv, leftJawMid, -pY * 1.1, u_reshapeBank[17].y, jawRad, aspect);
+	uv = pushRegion(uv, rightJawMid, -pY * 1.1, u_reshapeBank[17].y, jawRad, aspect);
+	uv = pushRegion(uv, leftJawMid, -pX * 0.5, u_reshapeBank[17].y, jawRad * 0.9, aspect);
+	uv = pushRegion(uv, rightJawMid, pX * 0.5, u_reshapeBank[17].y, jawRad * 0.9, aspect);
+	uv = pushRegion(uv, chin, -pY * 0.8, u_reshapeBank[17].y, jawRad * 0.8, aspect);
+
 	// Nose.
 	uv = pushRegion(uv, leftNostril, pX * 0.8, u_reshapeBank[0].x, noseRad * 0.7, aspect);
 	uv = pushRegion(uv, rightNostril, -pX * 0.8, u_reshapeBank[0].x, noseRad * 0.7, aspect);

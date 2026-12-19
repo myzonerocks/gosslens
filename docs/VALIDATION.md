@@ -524,6 +524,12 @@ The suite dresses a tracked figure, drops the body for a blink and then for
 good: the garment is still drawn through the blink and nothing of it is left
 once the body has long gone.
 
+## A jaw that gives way to its own weight
+
+Slimming a face is not ageing it. A separate control lets the jawline fall and
+spread, and the suite draws it alongside the lid controls on a tracked face:
+each setting changes its own pixels and no two settings draw the same frame.
+
 ## Ageing that reaches the neck and the hands
 
 A face mesh stops at the chin, so ageing that only follows the face stops

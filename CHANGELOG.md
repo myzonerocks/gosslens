@@ -5,6 +5,9 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- A face can slacken as well as slim: the jawline gives way to its own weight, the corners and
+  chin falling and spreading, and the ageing looks carry it. The hairline recedes in steps.
+
 - Ageing reaches the neck under the jaw and the hands, not just the face: the engine derives a
   neck region from the jaw line and fills the hand region from a host's own submitted hands.
 

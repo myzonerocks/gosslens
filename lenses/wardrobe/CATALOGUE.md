@@ -63,6 +63,9 @@ single camera is not a size.
 | `hair-mohawk` | the tracked face | hair |
 | `hair-silver-long` | the tracked face | hair |
 | `hair-receding` | the tracked face | hair |
+| `hair-hairline-early` | the tracked face | hair |
+| `hair-hairline-high` | the tracked face | hair |
+| `hair-thinning-crown` | the tracked face | hair |
 | `hair-thinning` | the tracked face | hair |
 | `hair-bald-crown` | the tracked face | hair |
 | `hair-peak` | the tracked face | hair |

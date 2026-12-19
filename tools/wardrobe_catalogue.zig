@@ -556,6 +556,9 @@ const hand_pieces = [_]Piece{
     .{ .id = "hair-mohawk", .name = "Mohawk", .kind = .hair, .mount = .face, .colour = .{ 0.10, 0.08, 0.09 }, .hair = .{ .length = 6.5, .curl = 0.5, .kink = 0.04, .strands = 16, .thickness = 0.3, .gather = .crest, .back = 0.08 }, .sway = .{ 5.0, 0.3, 0.5 } },
     .{ .id = "hair-silver-long", .name = "Long Silver", .kind = .hair, .mount = .face, .colour = .{ 0.78, 0.76, 0.74 }, .hair = .{ .length = 14.0, .curl = 0.8, .kink = 0.05, .strands = 30, .thickness = 0.22 }, .sway = .{ 5.0, 0.3, 0.5 } },
     .{ .id = "hair-receding", .name = "Receding Hairline", .kind = .hair, .mount = .face, .colour = .{ 0.20, 0.16, 0.13 }, .hair = .{ .length = 5.0, .curl = 0.5, .kink = 0.04, .strands = 24, .thickness = 0.24, .back = 0.42 }, .sway = .{ 5.0, 0.3, 0.5 } },
+    .{ .id = "hair-hairline-early", .name = "Hairline, Early", .kind = .hair, .mount = .face, .colour = .{ 0.20, 0.16, 0.13 }, .hair = .{ .length = 5.4, .curl = 0.5, .kink = 0.04, .strands = 26, .thickness = 0.24, .back = 0.28 }, .sway = .{ 5.0, 0.3, 0.5 } },
+    .{ .id = "hair-hairline-high", .name = "Hairline, High", .kind = .hair, .mount = .face, .colour = .{ 0.24, 0.2, 0.17 }, .hair = .{ .length = 4.4, .curl = 0.5, .kink = 0.04, .strands = 20, .thickness = 0.22, .back = 0.56 }, .sway = .{ 5.0, 0.3, 0.5 } },
+    .{ .id = "hair-thinning-crown", .name = "Thinning Crown", .kind = .hair, .mount = .face, .colour = .{ 0.3, 0.27, 0.24 }, .hair = .{ .length = 4.0, .curl = 0.45, .kink = 0.03, .strands = 14, .thickness = 0.18, .back = 0.34 }, .sway = .{ 5.0, 0.3, 0.5 } },
     .{ .id = "hair-thinning", .name = "Thinning", .kind = .hair, .mount = .face, .colour = .{ 0.30, 0.24, 0.20 }, .hair = .{ .length = 4.0, .curl = 0.6, .kink = 0.05, .strands = 16, .thickness = 0.18, .back = 0.2 }, .sway = .{ 5.0, 0.3, 0.5 } },
     .{ .id = "hair-bald-crown", .name = "Bald Crown", .kind = .hair, .mount = .face, .colour = .{ 0.24, 0.20, 0.17 }, .hair = .{ .length = 3.0, .curl = 0.4, .kink = 0.03, .strands = 18, .thickness = 0.22, .back = 0.55 }, .sway = .{ 5.0, 0.3, 0.5 } },
     .{ .id = "hair-peak", .name = "Peaked Hairline", .kind = .hair, .mount = .face, .colour = .{ 0.14, 0.11, 0.10 }, .hair = .{ .length = 7.0, .curl = 0.5, .kink = 0.04, .strands = 28, .thickness = 0.22 }, .sway = .{ 5.0, 0.3, 0.5 } },
@@ -857,9 +860,9 @@ const ages = [_]AgeLook{
     .{ .id = "age-teen", .name = "Teen", .younger = true, .sculpt = "\"cheek_fullness_l\": 0.1, \"cheek_fullness_r\": 0.1, \"jaw_slim\": 0.07, \"eye_scale\": 0.06", .amount = 0.60, .grey = 0.00 },
     .{ .id = "age-young-adult", .name = "Young Adult", .younger = true, .sculpt = "\"jaw_v_line\": 0.06, \"cheek_fullness_l\": 0.04, \"cheek_fullness_r\": 0.04", .amount = 0.35, .grey = 0.00 },
     .{ .id = "age-adult", .name = "Adult", .younger = false, .sculpt = "\"cheek_lower_slim\": 0.1", .amount = 0.00, .grey = 0.00 },
-    .{ .id = "age-mature", .name = "Mature", .younger = false, .sculpt = "\"cheek_lower_slim\": 0.12, \"jaw_angle\": 0.07, \"brow_height_l\": -0.06, \"brow_height_r\": -0.06", .amount = 0.45, .grey = 0.25 },
-    .{ .id = "age-senior", .name = "Senior", .younger = false, .sculpt = "\"cheek_slim_l\": 0.14, \"cheek_slim_r\": 0.14, \"eye_lower\": 0.1, \"lip_size\": -0.08, \"brow_height_l\": -0.1, \"brow_height_r\": -0.1", .amount = 0.70, .grey = 0.55 },
-    .{ .id = "age-elder", .name = "Elder", .younger = false, .sculpt = "\"cheek_slim_l\": 0.2, \"cheek_slim_r\": 0.2, \"eye_lower\": 0.14, \"lip_size\": -0.12, \"brow_height_l\": -0.14, \"brow_height_r\": -0.14", .amount = 0.90, .grey = 0.85 },
+    .{ .id = "age-mature", .name = "Mature", .younger = false, .sculpt = "\"cheek_lower_slim\": 0.12, \"jaw_angle\": 0.07, \"jaw_slack\": 0.18, \"brow_height_l\": -0.06, \"brow_height_r\": -0.06", .amount = 0.45, .grey = 0.25 },
+    .{ .id = "age-senior", .name = "Senior", .younger = false, .sculpt = "\"jaw_slack\": 0.42, \"cheek_slim_l\": 0.14, \"cheek_slim_r\": 0.14, \"eye_lower\": 0.1, \"lip_size\": -0.08, \"brow_height_l\": -0.1, \"brow_height_r\": -0.1", .amount = 0.70, .grey = 0.55 },
+    .{ .id = "age-elder", .name = "Elder", .younger = false, .sculpt = "\"jaw_slack\": 0.7, \"cheek_slim_l\": 0.2, \"cheek_slim_r\": 0.2, \"eye_lower\": 0.14, \"lip_size\": -0.12, \"brow_height_l\": -0.14, \"brow_height_r\": -0.14", .amount = 0.90, .grey = 0.85 },
 };
 
 /// A garment that hangs rather than rides: a simulated sheet pinned on the

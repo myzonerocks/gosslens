@@ -276,7 +276,8 @@
       { "name": "face_overall", "kind": "number", "required": false, "default": 0 },
       { "name": "eye_fold", "kind": "number", "required": false, "default": 0 },
       { "name": "eye_hood", "kind": "number", "required": false, "default": 0 },
-      { "name": "eye_depth", "kind": "number", "required": false, "default": 0 }
+      { "name": "eye_depth", "kind": "number", "required": false, "default": 0 },
+      { "name": "jaw_slack", "kind": "number", "required": false, "default": 0 }
     ]},
     { "type": "reshape.body", "key": "body", "fields": [
       { "name": "height", "kind": "number", "required": false, "default": 0 },

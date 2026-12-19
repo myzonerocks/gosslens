@@ -2006,8 +2006,8 @@ fn proveEyelidSculpt(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
 
     const dir = "zig-out/conformance-eyelid";
     try std.Io.Dir.cwd().createDirPath(harness_io, dir);
-    const knobs = [_][]const u8{ "eye_fold", "eye_hood", "eye_depth" };
-    var changed: [knobs.len]usize = .{ 0, 0, 0 };
+    const knobs = [_][]const u8{ "eye_fold", "eye_hood", "eye_depth", "jaw_slack" };
+    var changed: [knobs.len]usize = .{ 0, 0, 0, 0 };
     var hashes: [knobs.len + 1][32]u8 = undefined;
     for (0..knobs.len + 1) |pass| {
         const document = if (pass == 0)
@@ -2065,7 +2065,7 @@ fn proveEyelidSculpt(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
         }
     }
 
-    std.debug.print("conformance: PROOF the bank sculpts the upper lid: a fold changed {d} pixel(s), a hood {d}, a deep-set eye {d}, each its own frame\n", .{ changed[0], changed[1], changed[2] });
+    std.debug.print("conformance: PROOF the bank sculpts the upper lid and the slackening jaw: a fold changed {d} pixel(s), a hood {d}, a deep-set eye {d}, a jaw giving way {d}, each its own frame\n", .{ changed[0], changed[1], changed[2], changed[3] });
     return true;
 }
 

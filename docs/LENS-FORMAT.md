@@ -96,6 +96,9 @@ person it is worn by. A model with no anchor draws where its own pose puts it.
 A `reshape.bank` node sculpts the upper lid as well as the rest of the face:
 `eye_fold` runs from a smooth lid to a deep crease, `eye_hood` draws the outer
 lid down over the lash line, and `eye_depth` sets the eye deep or prominent.
+`jaw_slack` lets the jawline give way to its own weight, the corners and chin
+falling and spreading, which is the part of ageing slimming cannot stand in
+for.
 
 A `retouch.pass` node carries four modes: `blemish` evens small spots inside
 its mask, `shine` mattes a highlight, `age` deepens what the skin already
