@@ -4335,9 +4335,9 @@ fn glesNamed() bool {
         r.submitHeadProxy(mesh_view, head);
     }
 
-    /// How many bones a body occluder carries, which is the skeleton's own
-    /// bone count with room for the torso block.
-    pub const body_occluder_bound = 16;
+    /// How many bones a body occluder carries: the skeleton's own bones with
+    /// room for the torso block, and for both tracked hands behind them.
+    pub const body_occluder_bound = 32;
 
     /// One limb: a six-sided tube along y from the joint to the one it
     /// reaches, built once because every bone is the same tube under its own

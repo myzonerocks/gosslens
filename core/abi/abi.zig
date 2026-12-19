@@ -6825,7 +6825,7 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                             if (bodyFitPose(lm)) |fit| {
                                 worn_on = pixel_to_world.mul(fit);
                                 var bones: [render.Renderer.body_occluder_bound]math.Mat4 = undefined;
-                                const bone_count = bodyOccluderBones(lm, pixel_to_world, &bones);
+                                const bone_count = handOccluderBones(s, pixel_to_world, &bones, bodyOccluderBones(lm, pixel_to_world, &bones));
                                 r.setBodyOccluder(bones[0..bone_count]);
                             }
                         }
@@ -6920,7 +6920,7 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                         // body as well as against the head.
                         if (s.body_count > 0) {
                             var bones: [render.Renderer.body_occluder_bound]math.Mat4 = undefined;
-                            const bone_count = bodyOccluderBones(&s.body_results[0].landmarks, pixel_to_world, &bones);
+                            const bone_count = handOccluderBones(s, pixel_to_world, &bones, bodyOccluderBones(&s.body_results[0].landmarks, pixel_to_world, &bones));
                             r.setBodyOccluder(bones[0..bone_count]);
                         }
                         defer r.clearBodyOccluder();
@@ -7019,7 +7019,7 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                         // The figure's own limbs go into the depth first, so a
                         // wing or a tail behind the body is hidden by it.
                         var bones: [render.Renderer.body_occluder_bound]math.Mat4 = undefined;
-                        const bone_count = bodyOccluderBones(&s.body_results[0].landmarks, pixel_to_world, &bones);
+                        const bone_count = handOccluderBones(s, pixel_to_world, &bones, bodyOccluderBones(&s.body_results[0].landmarks, pixel_to_world, &bones));
                         r.setBodyOccluder(bones[0..bone_count]);
                         defer r.clearBodyOccluder();
                         for (s.body_results[0..s.body_count]) |*br| {
@@ -27015,6 +27015,40 @@ fn subjectCentre(s: *Session) ?f32 {
         if (nose > 0) return std.math.clamp(nose / frame_w, 0, 1);
     }
     return null;
+}
+
+/// The tracked hands as the same limb transforms the body occluder uses: a
+/// tube down each finger and one across the palm, so a hand in front of a
+/// worn piece hides it the way an arm already does.
+fn handOccluderBones(s: *Session, pixel_to_world: math.Mat4, out: []math.Mat4, written_in: usize) usize {
+    var written = written_in;
+    const held = currentHands(s) orelse return written;
+    const fingers = [_][2]u8{ .{ 0, 4 }, .{ 0, 8 }, .{ 0, 12 }, .{ 0, 16 }, .{ 0, 20 }, .{ 5, 17 } };
+    for (held.hands[0..@min(held.hand_count, hand.max_hands)]) |one| {
+        if (one.presence < 0.5) continue;
+        for (fingers) |pair| {
+            if (written >= out.len) return written;
+            const from: [2]f32 = .{ one.landmarks[@as(usize, pair[0]) * 3], one.landmarks[@as(usize, pair[0]) * 3 + 1] };
+            const to: [2]f32 = .{ one.landmarks[@as(usize, pair[1]) * 3], one.landmarks[@as(usize, pair[1]) * 3 + 1] };
+            const dx = to[0] - from[0];
+            const dy = to[1] - from[1];
+            const len = @sqrt(dx * dx + dy * dy);
+            if (!(len > 1e-3)) continue;
+            const scale = len * 0.5;
+            const mid: [2]f32 = .{ (from[0] + to[0]) * 0.5, (from[1] + to[1]) * 0.5 };
+            const sp: math.Mat4 = .{ .cols = .{
+                .{ (dy / len) * scale * 0.8, -(dx / len) * scale * 0.8, 0, 0 },
+                .{ (dx / len) * scale, (dy / len) * scale, 0, 0 },
+                .{ 0, 0, scale * 0.8, 0 },
+                // A raised hand is in front of the chest, so the tube sits a
+                // little nearer the camera than the garment it covers.
+                .{ mid[0], mid[1], -scale, 1 },
+            } };
+            out[written] = pixel_to_world.mul(sp);
+            written += 1;
+        }
+    }
+    return written;
 }
 
 /// The tracked figure's own limbs as the transforms that place one unit limb

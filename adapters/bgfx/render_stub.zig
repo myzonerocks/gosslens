@@ -1028,7 +1028,7 @@ pub const Renderer = struct {
         _ = model_matrix;
     }
 
-    pub const body_occluder_bound = 16;
+    pub const body_occluder_bound = 32;
 
     pub fn beginChain(r: *Renderer) void {
         _ = r;

@@ -524,6 +524,16 @@ The suite dresses a tracked figure, drops the body for a blink and then for
 good: the garment is still drawn through the blink and nothing of it is left
 once the body has long gone.
 
+## A hand in front of what somebody is wearing
+
+A garment drawn over the hand in front of it reads as a sticker. The tracked
+hand goes into the depth the worn pieces test against, a tube down each finger
+and one across the palm, so what is behind the hand stays behind it.
+
+The suite dresses a tracked figure in a coat, captures it with nothing in
+front, then holds a hand over the chest: the coat drawn in that band falls by
+a fifth and the rest of it is untouched.
+
 ## Hair strands that push apart
 
 Strands that pass through one another collapse into a rope the moment a head
