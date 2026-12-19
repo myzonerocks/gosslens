@@ -503,6 +503,16 @@ The suite stands the same figure on the left of the frame and then on the
 right, and reads where the room's own stripe lands: it sits to the right when
 the figure is left and to the left when the figure is right.
 
+## A voice converted by what it is made of
+
+Pitch and formant move where a voice sits; they do not change what it is made
+of. The envelope itself can be tilted bright or dark and pushed into the nasal
+or the chest band, which is what tells two voices apart at one pitch.
+
+The audio suite runs a harmonic buzz through the shaper and reads the balance
+of low against high energy: a bright tilt moves it up the spectrum, a chesty
+one moves it down, with the pitch left where it was.
+
 ## Every voice in the catalogue, and no two alike
 
 A catalogue of names over one setting is not a catalogue. Every voice is run

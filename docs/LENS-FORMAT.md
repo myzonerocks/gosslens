@@ -100,6 +100,11 @@ lid down over the lash line, and `eye_depth` sets the eye deep or prominent.
 falling and spreading, which is the part of ageing slimming cannot stand in
 for.
 
+A `voice.transform` node carries `pitch`, `formant` and `robot`, and past
+those a timbre: `tilt` runs the voice bright or dark across its whole
+envelope, `nasal` and `chest` move what sits in those two bands. A voice at
+the same pitch with another timbre is another voice.
+
 A `face.swap` node says whose face it wears: `identity` is `synthetic`,
 `original` or `consented`, and `disclose` says whether the change should be
 shown to whoever sees it. A swap that names no identity is refused, and a host

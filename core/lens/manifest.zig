@@ -1627,6 +1627,12 @@ pub const VoiceTransformField = struct {
     pitch: f32 = 1,
     formant: f32 = 1,
     robot: f32 = 0,
+    /// What the voice is made of past its pitch: the tilt of its spectral
+    /// envelope, and how much of it sits in the nasal and the chest bands.
+    /// Each runs minus one to one, and zero leaves the envelope alone.
+    tilt: f32 = 0,
+    nasal: f32 = 0,
+    chest: f32 = 0,
     /// Pitch correction: `tune` (0..1) is how far the detected note is pulled to
     /// the nearest note of `scale` (0 chromatic, 1 major, 2 minor) rooted at
     /// `key` (0 C to 11 B). Zero leaves the pitch where it is.
@@ -4946,7 +4952,10 @@ fn parseNodes(arena: std.mem.Allocator, diags: *Diagnostics, path: *PathStack, a
             var field: VoiceTransformField = .{};
             if (getField(object, "voice")) |vv| {
                 if (vv == .object) {
-                    try rejectUnknownKeys(diags, path, "voice", vv.object, &.{ "formant", "key", "pitch", "robot", "scale", "separate", "separate_strength", "tune" });
+                    try rejectUnknownKeys(diags, path, "voice", vv.object, &.{ "chest", "formant", "key", "nasal", "pitch", "robot", "scale", "separate", "separate_strength", "tilt", "tune" });
+                    if (getField(vv.object, "tilt")) |v| field.tilt = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.tilt)), -1, 1);
+                    if (getField(vv.object, "nasal")) |v| field.nasal = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.nasal)), -1, 1);
+                    if (getField(vv.object, "chest")) |v| field.chest = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.chest)), -1, 1);
                     if (getField(vv.object, "tune")) |v| field.tune = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.tune)), 0, 1);
                     if (getField(vv.object, "key")) |v| field.key = @intFromFloat(std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse 0)), 0, 11));
                     if (getField(vv.object, "scale")) |v| {

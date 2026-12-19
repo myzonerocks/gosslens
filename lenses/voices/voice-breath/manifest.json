@@ -7,7 +7,7 @@
   "capabilities": [],
   "parameters": [],
   "nodes": [
-    {"id": "voice", "type": "voice.transform", "inputs": {"frame": "camera"}, "params": {}, "voice": {"pitch": 1, "formant": 1, "robot": 0, "tune": 0, "scale": "chromatic", "key": 0, "separate": "percussive", "separate_strength": 0.8}}
+    {"id": "voice", "type": "voice.transform", "inputs": {"frame": "camera"}, "params": {}, "voice": {"pitch": 1, "formant": 1, "robot": 0, "tilt": 0, "nasal": 0, "chest": 0, "tune": 0, "scale": "chromatic", "key": 0, "separate": "percussive", "separate_strength": 0.8}}
   ],
   "triggers": []
 }

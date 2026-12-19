@@ -2215,6 +2215,9 @@ pub const Session = struct {
     voice_scale: pitch_mod.Scale = .chromatic,
     voice_key: u8 = 0,
     voice_tuner: pitch_mod.Tuner = .{},
+    /// What the voice is made of past its pitch: the tilt of its envelope and
+    /// how much of it sits in the nasal and chest bands.
+    voice_timbre: formant.Timbre = .{},
     /// Harmonic/percussive separation of the outgoing mic, with the per-channel
     /// spectrogram state allocated on first use and freed at teardown.
     voice_separate: separate.Part = .off,
@@ -21288,7 +21291,7 @@ pub export fn goss_session_mix_output_audio(session: ?*Session, mic: ?[*]const f
             const raw = if (mic_slice) |m| m[base .. base + span] else break :blk null;
             const wanted: f32 = if (s.voice_bypass) 0 else 1;
             if (s.voice_mix == 0 and wanted == 0) break :blk raw;
-            if (s.audio_enhance_strength <= 0 and s.voice_pitch == 1 and s.voice_formant == 1 and s.voice_robot == 0 and s.audio_echo_strength <= 0 and s.audio_dereverb_strength <= 0 and s.audio_agc_target <= 0 and s.voice_tune <= 0 and s.voice_separate == .off) break :blk raw;
+            if (s.audio_enhance_strength <= 0 and s.voice_pitch == 1 and s.voice_formant == 1 and s.voice_timbre.silent() and s.voice_robot == 0 and s.audio_echo_strength <= 0 and s.audio_dereverb_strength <= 0 and s.audio_agc_target <= 0 and s.voice_tune <= 0 and s.voice_separate == .off) break :blk raw;
             @memcpy(enhanced_buf[0..span], raw);
             if (s.audio_enhance_strength > 0) enhanceMic(s, enhanced_buf[0..span], n, channels);
             if (s.audio_dereverb_strength > 0) dereverbMic(s, enhanced_buf[0..span], n, channels, sample_rate);
@@ -21302,7 +21305,7 @@ pub export fn goss_session_mix_output_audio(session: ?*Session, mic: ?[*]const f
             // Formant first: it warps the vocal-tract envelope on the clean mic, then
             // the pitch shift rides on top, so formant alone stays pure and pairing
             // it with 1/pitch yields a natural, character-preserving pitch change.
-            if (s.voice_formant != 1) formantShiftMic(s, enhanced_buf[0..span], n, channels);
+            if (s.voice_formant != 1 or !s.voice_timbre.silent()) formantShiftMic(s, enhanced_buf[0..span], n, channels, sample_rate);
             if (s.voice_pitch != 1 or s.voice_tune > 0) voiceTransformMic(s, enhanced_buf[0..span], n, channels);
             // Robot last: ring-modulating the shaped voice overlays the metallic
             // carrier for a full character conversion.
@@ -23959,6 +23962,7 @@ fn resolveAudioEnhance(session: *Session) void {
     session.audio_agc_target = 0;
     session.audio_agc_gain = 1;
     session.voice_tune = 0;
+    session.voice_timbre = .{};
     session.voice_scale = .chromatic;
     session.voice_key = 0;
     session.voice_tuner.reset();
@@ -23983,6 +23987,7 @@ fn resolveAudioEnhance(session: *Session) void {
             session.voice_pitch = vt.pitch;
             session.voice_formant = vt.formant;
             session.voice_robot = vt.robot;
+            session.voice_timbre = .{ .tilt = vt.tilt, .nasal = vt.nasal, .chest = vt.chest };
             session.voice_tune = vt.tune;
             session.voice_scale = switch (vt.scale) {
                 1 => .major,
@@ -24190,9 +24195,10 @@ fn voiceTransformMic(session: *Session, mic: []f32, frame_count: u32, channels: 
 /// spectral envelope by the session's formant ratio without moving the pitch. The
 /// per-channel STFT state is allocated once on first use and freed at teardown; a
 /// failed allocation leaves the mic untouched rather than dropping the chunk.
-fn formantShiftMic(session: *Session, mic: []f32, frame_count: u32, channels: u32) void {
+fn formantShiftMic(session: *Session, mic: []f32, frame_count: u32, channels: u32, rate: u32) void {
     const ratio = session.voice_formant;
-    if (ratio == 1) return;
+    const timbre = session.voice_timbre;
+    if (ratio == 1 and timbre.silent()) return;
     const want = @min(channels, @as(u32, 8));
     if (session.voice_formant_chans.len != want) {
         const gpa = session.engine.gpa;
@@ -24207,7 +24213,7 @@ fn formantShiftMic(session: *Session, mic: []f32, frame_count: u32, channels: u3
         for (0..channels) |c| {
             const ci = @min(c, session.voice_formant_chans.len - 1);
             const idx = f * channels + c;
-            mic[idx] = formant.processSample(&session.voice_formant_chans[ci], mic[idx], ratio);
+            mic[idx] = formant.processSampleShaped(&session.voice_formant_chans[ci], mic[idx], ratio, timbre, @floatFromInt(rate));
         }
     }
 }

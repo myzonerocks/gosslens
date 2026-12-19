@@ -61,6 +61,14 @@ None of these is a recording of a person, and none imitates one.
 | `voice-tone-deep` | 0.70 | 0.80 | 0.00 | no |
 | `voice-whisper` | 1.00 | 1.10 | 0.00 | no |
 | `voice-rasp` | 0.86 | 1.00 | 0.20 | no |
+| `voice-bright-edge` | 1.00 | 1.00 | 0.00 | no |
+| `voice-dark-wood` | 1.00 | 1.00 | 0.00 | no |
+| `voice-nasal` | 1.00 | 1.00 | 0.00 | no |
+| `voice-clear-of-nose` | 1.00 | 1.00 | 0.00 | no |
+| `voice-chesty` | 1.00 | 1.00 | 0.00 | no |
+| `voice-light-chest` | 1.00 | 1.00 | 0.00 | no |
+| `voice-warm-broadcast` | 0.92 | 1.00 | 0.00 | no |
+| `voice-crisp-presenter` | 1.04 | 1.00 | 0.00 | no |
 | `voice-creature-low` | 0.58 | 0.68 | 0.18 | no |
 | `voice-creature-high` | 1.46 | 1.52 | 0.18 | no |
 | `voice-dragon` | 0.50 | 0.64 | 0.30 | no |

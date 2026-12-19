@@ -14,6 +14,11 @@ const Voice = struct {
     pitch: f32 = 1,
     formant: f32 = 1,
     robot: f32 = 0,
+    /// What the voice is made of past its pitch: the tilt of its envelope and
+    /// how much of it sits in the nasal and chest bands.
+    tilt: f32 = 0,
+    nasal: f32 = 0,
+    chest: f32 = 0,
     tune: f32 = 0,
     /// The scale a tuned voice is pulled to, and the part of the signal a
     /// separated voice keeps, by the names the lens edition publishes.
@@ -81,6 +86,15 @@ const voices = [_]Voice{
     .{ .id = "voice-whisper", .name = "Whisper", .formant = 1.1, .separate = "percussive", .separate_strength = 0.95 },
     .{ .id = "voice-rasp", .name = "Rasp", .pitch = 0.86, .robot = 0.2, .separate = "percussive", .separate_strength = 0.5 },
 
+    .{ .id = "voice-bright-edge", .name = "Bright Edge", .tilt = 0.8 },
+    .{ .id = "voice-dark-wood", .name = "Dark Wood", .tilt = -0.8 },
+    .{ .id = "voice-nasal", .name = "Nasal", .nasal = 0.85 },
+    .{ .id = "voice-clear-of-nose", .name = "Clear Of Nose", .nasal = -0.7 },
+    .{ .id = "voice-chesty", .name = "Chesty", .chest = 0.9 },
+    .{ .id = "voice-light-chest", .name = "Light Chest", .chest = -0.7 },
+    .{ .id = "voice-warm-broadcast", .name = "Warm Broadcast", .pitch = 0.92, .tilt = -0.4, .chest = 0.6 },
+    .{ .id = "voice-crisp-presenter", .name = "Crisp Presenter", .pitch = 1.04, .tilt = 0.5, .nasal = 0.2 },
+
     .{ .id = "voice-creature-low", .name = "Creature, Low", .pitch = 0.58, .formant = 0.68, .robot = 0.18 },
     .{ .id = "voice-creature-high", .name = "Creature, High", .pitch = 1.46, .formant = 1.52, .robot = 0.18 },
     .{ .id = "voice-dragon", .name = "Dragon", .pitch = 0.5, .formant = 0.64, .robot = 0.3 },
@@ -146,12 +160,12 @@ pub fn main(init: std.process.Init) !u8 {
             \\  "capabilities": [],
             \\  "parameters": [],
             \\  "nodes": [
-            \\    {{"id": "voice", "type": "voice.transform", "inputs": {{"frame": "camera"}}, "params": {{}}, "voice": {{"pitch": {d}, "formant": {d}, "robot": {d}, "tune": {d}, "scale": "{s}", "key": {d}, "separate": "{s}", "separate_strength": {d}}}}}
+            \\    {{"id": "voice", "type": "voice.transform", "inputs": {{"frame": "camera"}}, "params": {{}}, "voice": {{"pitch": {d}, "formant": {d}, "robot": {d}, "tilt": {d}, "nasal": {d}, "chest": {d}, "tune": {d}, "scale": "{s}", "key": {d}, "separate": "{s}", "separate_strength": {d}}}}}
             \\  ],
             \\  "triggers": []
             \\}}
             \\
-        , .{ voice.id, voice.name, voice.pitch, voice.formant, voice.robot, voice.tune, voice.scale, voice.key, voice.separate, voice.separate_strength });
+        , .{ voice.id, voice.name, voice.pitch, voice.formant, voice.robot, voice.tilt, voice.nasal, voice.chest, voice.tune, voice.scale, voice.key, voice.separate, voice.separate_strength });
         const manifest_path = try std.fmt.allocPrint(gpa, "{s}/manifest.json", .{directory});
         if (!try settle(init.io, gpa, manifest_path, document.writer.buffered(), checking)) drifted += 1;
 

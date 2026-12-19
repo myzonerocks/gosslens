@@ -5,6 +5,9 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- A voice can be converted by what it is made of, not only by where it sits: a tilt across the
+  spectral envelope and the nasal and chest bands, with voices in the catalogue built from them.
+
 - A composited scene smears the way the footage around it does: the engine measures how far the
   picture moved since the last frame and carries that motion into the scene.
 
