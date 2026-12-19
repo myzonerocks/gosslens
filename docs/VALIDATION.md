@@ -556,6 +556,17 @@ The physics suite shakes the same clump twice, once with the strands allowed
 to pass through one another and once pushing apart, and reads how wide the
 clump is left: the clump that pushes keeps more of its own width.
 
+## A worn face that says where it came from
+
+A face somebody could take for a real person is the one change this engine
+will not draw in silence. A swap declares its source and whether the change is
+to be disclosed, the engine refuses one that declares neither, and the host
+reads back what was declared.
+
+The suite tries to activate a swap with no source and is refused, activates
+one that names a consented likeness and reads it back, and confirms a lens
+wearing no face claims nothing.
+
 ## An aged face that holds still
 
 An ageing that wanders frame to frame reads as a face that cannot decide how

@@ -2701,6 +2701,11 @@ object Gosslens {
         capacity: Int,
     ): Int
 
+    internal external fun nativeIdentityChange(
+        session: Long,
+        outBuffer: ByteBuffer,
+    ): Int
+
     internal external fun nativeSubmitBodies(
         session: Long,
         bodies: ByteBuffer,
@@ -7269,6 +7274,17 @@ class GossSession private constructor(
         if (count <= 0) return FloatArray(0)
         visemeBuffer.rewind()
         return FloatArray(count) { visemeBuffer.getFloat(it * 4) }
+    }
+
+    private val identityBuffer: ByteBuffer =
+        ByteBuffer.allocateDirect(2 * 4).order(java.nio.ByteOrder.nativeOrder())
+
+    /** Where the face the active lens wears came from (0 none, 1 synthetic,
+     * 2 original, 3 consented) and whether to disclose the change. */
+    fun identityChange(): Pair<Int, Boolean> {
+        if (Gosslens.nativeIdentityChange(handle, identityBuffer) != 0) return Pair(0, true)
+        identityBuffer.rewind()
+        return Pair(identityBuffer.getInt(0), identityBuffer.getInt(4) != 0)
     }
 
     /** Submits the bodies tracked this frame for the multi-person path, so a

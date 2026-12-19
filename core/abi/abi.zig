@@ -701,6 +701,7 @@ pub const abi_functions = [_][]const u8{
     "goss_status goss_session_face_track_id(goss_session *session, uint32_t index, uint32_t *out_id)",
     "goss_status goss_session_frame_look(goss_session *session, float *out_sharpness, float *out_grain)",
     "goss_status goss_session_visemes(goss_session *session, float *out, size_t capacity, size_t *out_count)",
+    "goss_status goss_session_identity_change(goss_session *session, uint32_t *out_source, uint32_t *out_disclose)",
     "goss_status goss_session_set_voice_bypass(goss_session *session, uint32_t bypass)",
     "goss_status goss_session_voice_bypassed(goss_session *session, uint32_t *out_bypass)",
     "goss_status goss_session_submit_bodies(goss_session *session, const goss_pose_result *bodies, uint32_t count)",
@@ -3009,6 +3010,10 @@ pub const Session = struct {
     face_swap_textures: graph.NodeMap(render.TextureHandle) = .empty,
     face_swap_masks: graph.NodeMap(u8) = .empty,
     face_swap_params: graph.NodeMap([2]f32) = .empty,
+    /// Where the face the active lens wears came from, zero when it wears
+    /// none, and whether the lens asks for the change to be disclosed.
+    identity_source: u32 = 0,
+    identity_disclose: bool = true,
     /// sprite.2d nodes: the image load in flight, its resolved texture, and
     /// the normalized rect+opacity {x,y,w,h,opacity} the node draws at.
     sprite_loaders: graph.NodeMap(*asset.ImageLoader) = .empty,
@@ -17058,6 +17063,8 @@ fn destroyBlendState(session: *Session) void {
     session.paint_face_params.clearRetainingCapacity();
     session.face_swap_masks.clearRetainingCapacity();
     session.face_swap_params.clearRetainingCapacity();
+    session.identity_source = 0;
+    session.identity_disclose = true;
     session.retouch_params.clearRetainingCapacity();
     session.retouch_masks.clearRetainingCapacity();
     session.matte_params.clearRetainingCapacity();
@@ -23408,6 +23415,16 @@ fn createFaceSwapParams(session: *Session, gpa: std.mem.Allocator) !void {
     defer gpa.free(swaps);
     for (swaps) |swap| {
         session.face_swap_params.put(gpa, swap.graph_index, .{ swap.opacity, swap.feather }) catch noteOom(session, swap.graph_index);
+        // The strongest claim a lens makes about a person is the face it puts
+        // on them, so the session carries where that face came from.
+        if (swap.identity) |held| {
+            session.identity_source = switch (held) {
+                .synthetic => 1,
+                .original => 2,
+                .consented => 3,
+            };
+            session.identity_disclose = swap.disclose;
+        }
         if (swap.mask_channel) |channel| session.face_swap_masks.put(gpa, swap.graph_index, channel) catch noteOom(session, swap.graph_index);
     }
 }
@@ -26908,6 +26925,17 @@ pub export fn goss_session_frame_look(session: ?*Session, out_sharpness: ?*f32, 
 /// colour itself is read per pixel from the scene, so nothing else is needed.
 fn sceneReflect(s: *Session, graph_index: graph.NodeIndex) f32 {
     return s.blend_reflect.get(graph_index) orelse 0;
+}
+
+/// Where the face the active lens wears came from: 0 none, 1 synthetic, 2 an
+/// original creation, 3 a consented likeness, and whether the lens asks for
+/// the change to be disclosed. A host shows that disclosure; the engine
+/// refuses to draw a worn face that names no source at all.
+pub export fn goss_session_identity_change(session: ?*Session, out_source: ?*u32, out_disclose: ?*u32) Status {
+    const s = session orelse return .invalid_argument;
+    if (out_source) |held| held.* = s.identity_source;
+    if (out_disclose) |held| held.* = if (s.identity_disclose) 1 else 0;
+    return .ok;
 }
 
 /// How much of each mouth shape the submitted audio is speaking, in the

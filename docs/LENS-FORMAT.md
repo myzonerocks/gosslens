@@ -100,6 +100,11 @@ lid down over the lash line, and `eye_depth` sets the eye deep or prominent.
 falling and spreading, which is the part of ageing slimming cannot stand in
 for.
 
+A `face.swap` node says whose face it wears: `identity` is `synthetic`,
+`original` or `consented`, and `disclose` says whether the change should be
+shown to whoever sees it. A swap that names no identity is refused, and a host
+reads back what the lens declared.
+
 A `retouch.pass` node carries four modes: `blemish` evens small spots inside
 its mask, `shine` mattes a highlight, `age` deepens what the skin already
 carries, and `youth` evens it further and lifts it, so ageing and rejuvenation

@@ -597,6 +597,16 @@ public final class GossSession: @unchecked Sendable {
         return out
     }
 
+    /// Where the face the active lens wears came from: 0 none, 1 synthetic,
+    /// 2 an original creation, 3 a consented likeness, and whether the lens
+    /// asks for the change to be disclosed.
+    public func identityChange() -> (source: UInt32, disclose: Bool) {
+        var source: UInt32 = 0
+        var disclose: UInt32 = 0
+        guard goss_session_identity_change(handle, &source, &disclose) == GOSS_OK else { return (0, true) }
+        return (source, disclose != 0)
+    }
+
     /// Stands the segmentation worker up from a raw selfie or hair segmenter
     /// .tflite model (not bundled the way a face_landmarker.task is). The
     /// bytes are copied; the caller may release them on return. Throws

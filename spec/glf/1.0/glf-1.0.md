@@ -164,6 +164,12 @@ filming: an implementation MUST read the softness and grain of the submitted
 footage and MUST carry them into the scene, so a scene pasted into soft
 footage does not read as the one sharp thing in the frame.
 
+A `face.swap` node wears a face a viewer could take for a real person. Such a
+node MUST say where that face came from: `synthetic`, `original`, or
+`consented`. A document that wears a face and names none MUST be refused
+rather than drawn, and an implementation MUST publish what it was told so a
+host can disclose it. `disclose` is true unless the document says otherwise.
+
 ## Errata
 
 - An unknown node member is refused for a document of this minor, and the
@@ -174,6 +180,8 @@ footage does not read as the one sharp thing in the frame.
   fitted to the figure's own measurements.
 - A composite may state the matte confidence it refuses to draw below, which
   way it fails, and whether its scene is placed by the camera filming it.
+- A face a document wears says where it came from, and a document that wears
+  one and says nothing is refused.
 - A composite's scene may be an animated clip rather than a still picture, may
   answer the subject's own place across the frame, may carry a depth the
   subject stands inside rather than always in front of, and may key one named

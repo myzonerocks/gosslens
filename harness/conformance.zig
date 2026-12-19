@@ -1559,10 +1559,58 @@ fn proveGarmentDrapes(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     return true;
 }
 
-/// Ageing and rejuvenation on a tracked face: the series runs from a child to
-/// an elder, and what it does to the skin has to move with it. A face aged
-/// carries more fine detail than the same face left alone; a face made younger
-/// carries less.
+/// A face a viewer could take for a real person is the one change this engine
+/// will not draw silently: a swap says where its face came from, the engine
+/// refuses one that does not, and a host can read it back to disclose it.
+fn proveAWornFaceSaysWhereItCameFrom(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    _ = gpa;
+    const session = try abi.createSession(engine, .{ .frame_budget_us = 1_000_000, .reserved = 0 });
+    defer abi.destroySession(session);
+    defer settle(engine);
+
+    const silent =
+        \\{"glf":"1.0","id":"goss.proof.identity","version":"1.0.0","display_name":"Identity","engine_compat":">=0.5","capabilities":["face"],"parameters":[],
+        \\ "nodes":[{"id":"donor","type":"face.swap","inputs":{"frame":"camera"},"params":{},"swap":{"opacity":1.0,"feather":0.5}}],
+        \\ "triggers":[]}
+    ;
+    if (abi.goss_session_activate_lens(session, silent.ptr, silent.len) == .ok) {
+        std.debug.print("conformance: FAIL a worn face with no source given was drawn anyway\n", .{});
+        return false;
+    }
+
+    const named =
+        \\{"glf":"1.0","id":"goss.proof.identity","version":"1.0.0","display_name":"Identity","engine_compat":">=0.5","capabilities":["face"],"parameters":[],
+        \\ "nodes":[{"id":"donor","type":"face.swap","inputs":{"frame":"camera"},"params":{},"swap":{"opacity":1.0,"feather":0.5,"identity":"consented","disclose":true}}],
+        \\ "triggers":[]}
+    ;
+    if (abi.goss_session_activate_lens(session, named.ptr, named.len) != .ok) {
+        std.debug.print("conformance: FAIL a worn face that named its source would not activate\n", .{});
+        return false;
+    }
+    var source: u32 = 0;
+    var disclose: u32 = 0;
+    if (abi.goss_session_identity_change(session, &source, &disclose) != .ok) return error.IdentityReadFailed;
+    if (source != 3 or disclose != 1) {
+        std.debug.print("conformance: FAIL the worn face read back as source {d}, disclose {d}\n", .{ source, disclose });
+        return false;
+    }
+
+    const plain =
+        \\{"glf":"1.0","id":"goss.proof.identity","version":"1.0.0","display_name":"Identity","engine_compat":">=0.5","capabilities":[],"parameters":[],
+        \\ "nodes":[{"id":"grade","type":"grade.pass","inputs":{"frame":"camera"},"params":{},"grade":{"saturation":1.1}}],
+        \\ "triggers":[]}
+    ;
+    if (abi.goss_session_activate_lens(session, plain.ptr, plain.len) != .ok) return error.ActivateFailed;
+    if (abi.goss_session_identity_change(session, &source, &disclose) != .ok) return error.IdentityReadFailed;
+    if (source != 0) {
+        std.debug.print("conformance: FAIL a lens wearing no face still claimed an identity change: {d}\n", .{source});
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF a worn face says where it came from: one with no source refused, a consented one read back and disclosed, a lens wearing none claiming nothing\n", .{});
+    return true;
+}
+
 fn proveAgeHoldsStillFrameToFrame(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     const corpus = try loadCorpusFrame(gpa, corpus_path);
     defer corpus.deinit();
@@ -1891,6 +1939,10 @@ fn proveAgeDrawsItsOwnLines(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     return true;
 }
 
+/// Ageing and rejuvenation on a tracked face: the series runs from a child to
+/// an elder, and what it does to the skin has to move with it. A face aged
+/// carries more fine detail than the same face left alone; a face made younger
+/// carries less.
 fn proveAgeSeries(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     const corpus = try loadCorpusFrame(gpa, corpus_path);
     defer corpus.deinit();
@@ -35670,6 +35722,8 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveAgeDrawsItsOwnLines(gpa, engine)) conformance_failures += 1;
             if (!try proveAgeReachesTheNeckAndHands(gpa, engine)) conformance_failures += 1;
             if (!try proveAgeHoldsStillFrameToFrame(gpa, engine)) conformance_failures += 1;
+            if (!try proveAWornFaceSaysWhereItCameFrom(gpa, engine)) conformance_failures += 1;
+    if (!try proveAWornFaceSaysWhereItCameFrom(gpa, engine)) conformance_failures += 1;
     if (!try proveAgeHoldsStillFrameToFrame(gpa, engine)) conformance_failures += 1;
     if (!try proveAgeReachesTheNeckAndHands(gpa, engine)) conformance_failures += 1;
             if (!try proveAgeSeries(gpa, engine)) conformance_failures += 1;

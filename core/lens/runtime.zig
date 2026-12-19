@@ -438,6 +438,10 @@ pub const FaceSwapNode = struct {
     mask_channel: ?u8,
     opacity: f32,
     feather: f32,
+    /// Where the worn face came from, and whether the document asks for the
+    /// change to be disclosed to whoever sees it.
+    identity: ?manifest.IdentitySource,
+    disclose: bool,
 };
 
 /// One sprite.2d node ready for the caller to load and draw - which graph
@@ -1759,7 +1763,7 @@ pub const Lens = struct {
             const node = self.findNode(graph_index) orelse continue;
             if (node.node_type != .face_swap) continue;
             const sf = node.swap orelse manifest.SwapField{};
-            try out.append(gpa, .{ .graph_index = node.graph_index, .donor_stem = node.asset_stem.?, .mask_channel = sf.mask_channel, .opacity = sf.opacity, .feather = sf.feather });
+            try out.append(gpa, .{ .graph_index = node.graph_index, .donor_stem = node.asset_stem.?, .mask_channel = sf.mask_channel, .opacity = sf.opacity, .feather = sf.feather, .identity = sf.identity, .disclose = sf.disclose });
         }
         return out.toOwnedSlice(gpa);
     }

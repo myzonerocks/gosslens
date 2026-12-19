@@ -757,6 +757,11 @@ pub const PaintField = struct {
     blend: TintBlend = .normal,
 };
 
+/// Where the face a swap wears came from. A photorealistic identity is the
+/// one transformation that can be mistaken for a person, so a document that
+/// wears one says which of these it is and nothing may be assumed.
+pub const IdentitySource = enum { synthetic, original, consented };
+
 pub const SwapField = struct {
     /// A face.swap node warps a donor face (assets/<id>.png, baked in the
     /// canonical face-mesh UVs) onto the live tracked mesh, blending it inside
@@ -768,6 +773,11 @@ pub const SwapField = struct {
     /// An optional face region the swap is further confined to within the mesh;
     /// null lets the face mesh and its feather define the region.
     mask_channel: ?u8 = null,
+    /// Where the worn face came from, and whether the document asks for the
+    /// change to be disclosed to whoever sees it. A swap that names neither is
+    /// refused rather than drawn.
+    identity: ?IdentitySource = null,
+    disclose: bool = true,
 };
 
 pub const LashField = struct {
@@ -3695,11 +3705,22 @@ fn parseNodes(arena: std.mem.Allocator, diags: *Diagnostics, path: *PathStack, a
                 var field: SwapField = .{};
                 if (getField(sv.object, "opacity")) |v| field.opacity = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.opacity)), 0.0, 1.0);
                 if (getField(sv.object, "feather")) |v| field.feather = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.feather)), 0.02, 1.0);
+                if (getField(sv.object, "identity")) |v| {
+                    if (try expectString(diags, path, v)) |name| {
+                        if (std.meta.stringToEnum(IdentitySource, name)) |held| field.identity = held else try diags.add(path.slice(), "swap identity must be synthetic, original or consented", .{});
+                    }
+                }
+                if (getField(sv.object, "disclose")) |v| {
+                    if (v == .bool) field.disclose = v.bool else try diags.add(path.slice(), "swap disclose must be true or false", .{});
+                }
                 if (getField(sv.object, "mask")) |v| {
                     if (try expectString(diags, path, v)) |name| {
                         if (maskChannelIndex(name)) |channel| field.mask_channel = channel else try diags.add(path.slice(), "swap mask names an unknown channel '{s}'", .{name});
                     }
                 }
+                // A face a viewer could take for a real person is the one
+                // change that must say where it came from.
+                if (field.identity == null) try diags.add(path.slice(), "swap must say whose face it wears: identity synthetic, original or consented", .{});
                 swap_field = field;
             }
             path.pop(swapmark);

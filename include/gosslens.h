@@ -33,7 +33,7 @@ extern "C" {
 #endif
 
 #define GOSS_ABI_MAJOR 0u
-#define GOSS_ABI_MINOR 726u
+#define GOSS_ABI_MINOR 727u
 /* Advances with every approved incompatible change, which the pre-1.0 migration
  * permits. The major alone cannot separate two incompatible surfaces in one
  * pre-1.0 line, so a caller built against another revision is refused. */
@@ -935,6 +935,12 @@ goss_status goss_session_frame_look(goss_session *session, float *out_sharpness,
  * speaking, in the order aa, ee, oo, ss, mm, as far as capacity allows.
  * out_count is always the engine's own count, so a caller can size by it. */
 goss_status goss_session_visemes(goss_session *session, float *out, size_t capacity, size_t *out_count);
+
+/* Graph thread. Writes where the face the active lens wears came from: 0 none,
+ * 1 synthetic, 2 an original creation, 3 a consented likeness, and 1 in
+ * out_disclose when the lens asks for the change to be disclosed. A lens that
+ * wears a face and names no source is refused rather than drawn. */
+goss_status goss_session_identity_change(goss_session *session, uint32_t *out_source, uint32_t *out_disclose);
 
 /* Graph thread. Reads the stable track id of the index-th face, an integer
  * that stays with the same person across frames as the submission order

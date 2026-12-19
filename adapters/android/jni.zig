@@ -1229,6 +1229,14 @@ export fn Java_com_gosslens_Gosslens_nativeVoiceBypassed(env: *JniEnv, cls: jobj
     return @intCast(on);
 }
 
+export fn Java_com_gosslens_Gosslens_nativeIdentityChange(env: *JniEnv, cls: jobject, session: i64, out_buffer: jobject) i32 {
+    _ = cls;
+    const bytes = getDirectBufferAddress(env, out_buffer) orelse return -1;
+    const out: *[2]u32 = @ptrCast(@alignCast(bytes));
+    if (abi.goss_session_identity_change(sessionFromHandle(session), &out[0], &out[1]) != .ok) return -1;
+    return 0;
+}
+
 export fn Java_com_gosslens_Gosslens_nativeVisemes(env: *JniEnv, cls: jobject, session: i64, out_buffer: jobject, capacity: i32) i32 {
     _ = cls;
     const bytes = getDirectBufferAddress(env, out_buffer) orelse return -1;

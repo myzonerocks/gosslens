@@ -5,6 +5,10 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- A lens that puts another face on somebody must say where that face came from, synthetic,
+  original or consented; one that says nothing is refused, and a host can read it back to
+  disclose the change.
+
 - A body can stoop as well as slim, and the catalogue carries aged builds that use it.
 
 - Worn pieces order against each other: hair falls over the garment under it and a garment worn

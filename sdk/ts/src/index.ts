@@ -5774,6 +5774,15 @@ export class GossSession {
 
   /// How much of each mouth shape the audio is speaking, in the order
   /// aa, ee, oo, ss, mm.
+identityChange(): { source: number; disclose: boolean } {
+    const ptr = this.scratch(8);
+    const status = this.mod.ccall("goss_session_identity_change", "number", ["number", "number", "number"], [this.handle, ptr, ptr + 4]) as number;
+    if (status !== 0) return { source: 0, disclose: true };
+    return { source: this.mod.HEAPU32[ptr >> 2], disclose: this.mod.HEAPU32[(ptr + 4) >> 2] !== 0 };
+  }
+
+  /// How much of each mouth shape the audio is speaking, in the order
+  /// aa, ee, oo, ss, mm.
   visemes(): Float32Array {
     const count_ptr = this.scratch(4);
     const out_ptr = this.scratch(16 * 4);
