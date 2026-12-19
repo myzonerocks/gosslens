@@ -463,6 +463,17 @@ once broad with the same torso, and measures how wide the garment drew. A
 garment that does not widen with the shoulders fails, because it is riding one
 uniform scale rather than following the body.
 
+## A scene drawn to the camera's own look
+
+Footage from a phone is never perfectly sharp, and a scene pasted into it at
+full resolution reads as the one crisp thing in the frame. The engine measures
+how sharp the submitted footage is and how much grain rides on it, and a
+composite asking for the camera's look is softened and grained to match.
+
+The suite films the same scene into soft footage and into sharp footage. The
+scene softened to the soft footage keeps less shape than the scene left alone,
+and the scene drawn into sharp footage keeps all of it.
+
 ## A subject lit by the scene it stands in
 
 A cut-out keeps the light it was filmed under, which is why it reads as pasted

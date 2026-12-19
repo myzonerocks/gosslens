@@ -2319,6 +2319,146 @@ fn proveCompositeHoldsThroughMotion(gpa: std.mem.Allocator, engine: *abi.Engine)
     return true;
 }
 
+/// A scene is drawn to the camera's own look: softened by the footage's
+/// softness and carrying its grain, so a crisp backdrop does not sit inside
+/// soft footage out-resolving the camera it stands in.
+fn proveSceneMatchesTheLook(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const side: u32 = 256;
+    const sharp = try gpa.alloc(u8, @as(usize, side) * side * 4);
+    defer gpa.free(sharp);
+    const soft = try gpa.alloc(u8, @as(usize, side) * side * 4);
+    defer gpa.free(soft);
+    for (0..side) |row| {
+        for (0..side) |column| {
+            const at = (row * side + column) * 4;
+            // A sharp camera frame carries hard edges; a soft one carries a
+            // slow ramp, which is what the look reads.
+            const hard: u8 = if ((column / 3) % 2 == 0) 220 else 40;
+            const ramp: u8 = @intCast(40 + (column * 180) / side);
+            @memcpy(sharp[at..][0..4], &[_]u8{ hard, hard, hard, 255 });
+            @memcpy(soft[at..][0..4], &[_]u8{ ramp, ramp, ramp, 255 });
+        }
+    }
+
+    // Nobody in frame, so what is drawn is the scene the look is applied to.
+    var empty: [256 * 256]f32 = @splat(0);
+    const dir = "zig-out/conformance-look-match";
+    try std.Io.Dir.cwd().createDirPath(harness_io, dir ++ "/assets");
+    const backdrop = try std.Io.Dir.cwd().readFileAlloc(harness_io, ".lens-packages/scene-beach-day/assets/backdrop.png", gpa, .limited(32 << 20));
+    defer gpa.free(backdrop);
+    try std.Io.Dir.cwd().writeFile(harness_io, .{ .sub_path = dir ++ "/assets/scene.png", .data = backdrop });
+    var read_sharpness: [3]f32 = .{ 0, 0, 0 };
+    const shot_bytes = @as(usize, width) * height * 4;
+    const shots = [_][]u8{ try gpa.alloc(u8, shot_bytes), try gpa.alloc(u8, shot_bytes), try gpa.alloc(u8, shot_bytes) };
+    defer for (shots) |held| gpa.free(held);
+    for (shots, 0..) |into, pass| {
+        const document = if (pass == 0)
+            \\{"glf":"1.0","id":"goss.proof.look","version":"1.0.0","display_name":"Look","engine_compat":">=0.5","capabilities":["segmentation"],"parameters":[],
+            \\ "nodes":[{"id":"scene","type":"blend.pass","inputs":{"frame":"camera"},"params":{}}],
+            \\ "triggers":[]}
+        else
+            \\{"glf":"1.0","id":"goss.proof.look","version":"1.0.0","display_name":"Look","engine_compat":">=0.5","capabilities":["segmentation"],"parameters":[],
+            \\ "nodes":[{"id":"scene","type":"blend.pass","inputs":{"frame":"camera"},"params":{},"blend":{"look":1.0}}],
+            \\ "triggers":[]}
+        ;
+        try std.Io.Dir.cwd().writeFile(harness_io, .{ .sub_path = dir ++ "/manifest.json", .data = document });
+        const pixels = if (pass == 2) sharp else soft;
+        const built: sampler.Frame = .{ .pixels = .{ .rgba8 = pixels }, .width = side, .height = side };
+        const planes = try rgbaToNv12(gpa, built);
+        defer planes.deinit(gpa);
+        const half_w = (planes.width + 1) / 2;
+        const session = try abi.createSession(engine, .{ .frame_budget_us = 1_000_000, .reserved = 0 });
+        defer abi.destroySession(session);
+        defer settle(engine);
+        if (abi.goss_session_activate_lens_from_directory(session, dir.ptr, dir.len) != .ok) {
+            std.debug.print("conformance: FAIL the look bundle would not activate\n", .{});
+            return false;
+        }
+        var waited: usize = 0;
+        var out_w: u32 = 0;
+        var out_h: u32 = 0;
+        while (waited < 60) : (waited += 1) {
+            abi.injectMaskChannel(session, 0, &empty);
+            const desc: abi.FrameDesc = .{
+                .width = planes.width,
+                .height = planes.height,
+                .pixel_format = 0,
+                .color_standard = 0,
+                .color_range = 1,
+                .flags = 0,
+                .timestamp_us = @intCast(1000 + pass * 100_000 + waited * 33_000),
+            };
+            if (abi.goss_session_submit_frame_copy(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.SubmitFailed;
+            _ = abi.goss_engine_render_frame(engine, session);
+            c.glfwPollEvents();
+            if (waited < 12) continue;
+            if (abi.goss_engine_capture_frame(engine, session, into.ptr, shot_bytes, &out_w, &out_h) != .ok) return error.CaptureFailed;
+            // The scene is a loaded picture: the capture waits for its own
+            // blue sky rather than reading the grey camera frame.
+            var sky: usize = 0;
+            for (0..shot_bytes / 4) |pixel| {
+                const at = pixel * 4;
+                if (@as(u32, into[at + 2]) > @as(u32, into[at]) + 20) sky += 1;
+            }
+            if (sky < shot_bytes / 32) continue;
+            var sharpness: f32 = 0;
+            var grain: f32 = 0;
+            _ = abi.goss_session_frame_look(session, &sharpness, &grain);
+            read_sharpness[pass] = sharpness;
+            break;
+        }
+    }
+
+    // How much shape the drawn scene keeps, read over four-pixel blocks so a
+    // grain that rides on top does not read as detail: a softened scene keeps
+    // less of it than a scene left alone.
+    const detail = struct {
+        fn of(pixels: []const u8) f64 {
+            const block = 8;
+            var sum: f64 = 0;
+            var counted: f64 = 0;
+            var row: usize = 0;
+            while (row + block * 2 < height) : (row += block) {
+                var column: usize = 0;
+                while (column + block * 2 < width) : (column += block) {
+                    var here: f64 = 0;
+                    var right: f64 = 0;
+                    for (0..block) |dy| {
+                        for (0..block) |dx| {
+                            const a = ((row + dy) * width + column + dx) * 4;
+                            const b = ((row + dy) * width + column + block + dx) * 4;
+                            here += @floatFromInt(@as(u32, pixels[a]) + pixels[a + 1] + pixels[a + 2]);
+                            right += @floatFromInt(@as(u32, pixels[b]) + pixels[b + 1] + pixels[b + 2]);
+                        }
+                    }
+                    sum += @abs(here - right) / @as(f64, block * block);
+                    counted += 1;
+                }
+            }
+            return sum / @max(counted, 1);
+        }
+    }.of;
+
+    const untouched = detail(shots[0]);
+    const matched_soft = detail(shots[1]);
+    const matched_sharp = detail(shots[2]);
+    if (untouched <= 0.2) {
+        std.debug.print("conformance: FAIL the scene drew nothing to read a look from: {d:.3}\n", .{untouched});
+        return false;
+    }
+    if (matched_soft >= untouched * 0.9) {
+        std.debug.print("conformance: FAIL asking for the camera's look changed nothing: {d:.3} against {d:.3} untouched, the footage reading {d:.3} and {d:.3} sharp\n", .{ matched_soft, untouched, read_sharpness[1], read_sharpness[2] });
+        return false;
+    }
+    if (matched_sharp <= matched_soft) {
+        std.debug.print("conformance: FAIL the look did not follow the footage: {d:.3} inside sharp footage, {d:.3} inside soft\n", .{ matched_sharp, matched_soft });
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF a scene is drawn to the camera's own look: {d:.3} of shape untouched, {d:.3} matched to soft footage, {d:.3} matched to sharp\n", .{ untouched, matched_soft, matched_sharp });
+    return true;
+}
+
 /// A subject standing in a scene is lit by that scene: the engine reads which
 /// way the picture is brighter and shapes the subject to match, as far as the
 /// node allows and the reading is trusted.
@@ -33853,7 +33993,9 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveSceneMatchesTheCamera(gpa, engine)) conformance_failures += 1;
             if (!try proveShadowFollowsTheLight(gpa, engine)) conformance_failures += 1;
     if (!try proveSubjectLitByTheScene(gpa, engine)) conformance_failures += 1;
+    if (!try proveSceneMatchesTheLook(gpa, engine)) conformance_failures += 1;
             if (!try proveSubjectLitByTheScene(gpa, engine)) conformance_failures += 1;
+            if (!try proveSceneMatchesTheLook(gpa, engine)) conformance_failures += 1;
             if (!try proveCompositeHoldsThroughMotion(gpa, engine)) conformance_failures += 1;
         }
         if (namesGroup(only, "creative-engine")) {

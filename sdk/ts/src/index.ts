@@ -5763,6 +5763,15 @@ export class GossSession {
     return this.mod.HEAPU32[ptr >> 2] !== 0;
   }
 
+  /// How the submitted footage looks: sharpness 0 to 1 and the grain riding
+  /// on it. A composited scene is drawn to these.
+  frameLook(): { sharpness: number; grain: number } {
+    const ptr = this.scratch(8);
+    const status = this.mod.ccall("goss_session_frame_look", "number", ["number", "number", "number"], [this.handle, ptr, ptr + 4]) as number;
+    if (status !== 0) return { sharpness: 0, grain: 0 };
+    return { sharpness: this.mod.HEAPF32[ptr >> 2], grain: this.mod.HEAPF32[(ptr + 4) >> 2] };
+  }
+
   /// Submits the bodies tracked this frame for the multi-person path, so a
   /// lens can instance effects across every body. An empty array clears the
   /// path; bodies past GOSS_BODY_MAX are ignored.

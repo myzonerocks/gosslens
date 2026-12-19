@@ -2690,6 +2690,11 @@ object Gosslens {
         session: Long,
     ): Int
 
+    internal external fun nativeFrameLook(
+        session: Long,
+        outBuffer: ByteBuffer,
+    ): Int
+
     internal external fun nativeSubmitBodies(
         session: Long,
         bodies: ByteBuffer,
@@ -7236,6 +7241,17 @@ class GossSession private constructor(
 
     /** Whether the lens's voice is bypassed right now. */
     fun voiceBypassed(): Boolean = Gosslens.nativeVoiceBypassed(handle) == 1
+
+    private val frameLookBuffer: ByteBuffer =
+        ByteBuffer.allocateDirect(2 * 4).order(java.nio.ByteOrder.nativeOrder())
+
+    /** How the submitted footage looks: sharpness 0 to 1 and the grain riding
+     * on it. A composited scene is drawn to these. */
+    fun frameLook(): FloatArray {
+        if (Gosslens.nativeFrameLook(handle, frameLookBuffer) != 0) return floatArrayOf(0f, 0f)
+        frameLookBuffer.rewind()
+        return FloatArray(2) { frameLookBuffer.getFloat(it * 4) }
+    }
 
     /** Submits the bodies tracked this frame for the multi-person path, so a
      * lens can instance effects across every body. An empty list clears the

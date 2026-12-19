@@ -699,6 +699,7 @@ pub const abi_functions = [_][]const u8{
     "goss_status goss_session_face_count(goss_session *session, uint32_t *out_count)",
     "goss_status goss_session_face_result_at(goss_session *session, uint32_t index, goss_face_result *out_result)",
     "goss_status goss_session_face_track_id(goss_session *session, uint32_t index, uint32_t *out_id)",
+    "goss_status goss_session_frame_look(goss_session *session, float *out_sharpness, float *out_grain)",
     "goss_status goss_session_set_voice_bypass(goss_session *session, uint32_t bypass)",
     "goss_status goss_session_voice_bypassed(goss_session *session, uint32_t *out_bypass)",
     "goss_status goss_session_submit_bodies(goss_session *session, const goss_pose_result *bodies, uint32_t count)",
@@ -2407,10 +2408,15 @@ pub const Session = struct {
     blend_camera_match: graph.NodeMap(void) = .empty,
     /// Where each composite throws its contact shadow and how dark it lands.
     blend_shadow: graph.NodeMap([4]f32) = .empty,
+    /// How the camera's own picture reads this frame: its sharpness and the
+    /// grain in its flat places, which a composited scene is matched to.
+    frame_look: [2]f32 = .{ 1, 0 },
     /// The light each scene carries, read from the picture when it loads,
     /// and how far each composite lets it shape the subject standing in it.
     blend_light: graph.NodeMap([4]f32) = .empty,
     blend_relight: graph.NodeMap(f32) = .empty,
+    /// How far each composite draws its scene to the camera's own look.
+    blend_look: graph.NodeMap(f32) = .empty,
     matte_confidence: f32 = 1.0,
     /// occluder.pass nodes' revealed mask channel by graph index (head by
     /// default, else another landmark or class channel).
@@ -5913,7 +5919,7 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                         r.submitShaderPass(view_id, r.passthroughProgram(), input_texture, r.default_mask_texture);
                     }
                 } else {
-                    r.submitBlendPass(view_id, input_texture, background_texture, mask_texture, strand_texture, true, 1.0, sceneCameraPlacement(s, entry.graph_index, width), s.blend_shadow.get(entry.graph_index) orelse .{ 0, 1, 6, 0.45 }, sceneRelight(s, entry.graph_index));
+                    r.submitBlendPass(view_id, input_texture, background_texture, mask_texture, strand_texture, true, 1.0, sceneCameraPlacement(s, entry.graph_index, width), s.blend_shadow.get(entry.graph_index) orelse .{ 0, 1, 6, 0.45 }, sceneRelight(s, entry.graph_index), sceneLook(s, entry.graph_index));
                 }
                 if (output) |target| {
                     input_texture = target.texture;
@@ -6047,7 +6053,7 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                             next_view_id += 1;
                             if (output) |target| render.Renderer.setViewTarget(blend_view, target, rect_w, rect_h) else render.Renderer.setViewTarget(blend_view, null, output_width, output_height);
                             const mask_tex = s.segmentation_texture orelse r.default_mask_texture;
-                            r.submitBlendPass(blend_view, input_texture, scene_target.texture, mask_tex, null, false, 1.0, .{ 1, 0, 0 }, .{ 0, 1, 6, 0.45 }, .{ 0, 0, 0, 0 });
+                            r.submitBlendPass(blend_view, input_texture, scene_target.texture, mask_tex, null, false, 1.0, .{ 1, 0, 0 }, .{ 0, 1, 6, 0.45 }, .{ 0, 0, 0, 0 }, .{ 0, 0, 0 });
                         },
                     }
                 } else if (mesh_draw) {
@@ -6292,9 +6298,9 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                                 if (lens.paramValue(pname)) |v| strength = std.math.clamp(v, 0, 1);
                             }
                         }
-                        r.submitBlendPass(view_id, sprite_texture, input_texture, mask_texture, null, false, strength, .{ 1, 0, 0 }, .{ 0, 1, 6, 0.45 }, .{ 0, 0, 0, 0 });
+                        r.submitBlendPass(view_id, sprite_texture, input_texture, mask_texture, null, false, strength, .{ 1, 0, 0 }, .{ 0, 1, 6, 0.45 }, .{ 0, 0, 0, 0 }, .{ 0, 0, 0 });
                     } else {
-                        r.submitBlendPass(view_id, input_texture, sprite_texture, mask_texture, null, false, 1.0, .{ 1, 0, 0 }, .{ 0, 1, 6, 0.45 }, .{ 0, 0, 0, 0 });
+                        r.submitBlendPass(view_id, input_texture, sprite_texture, mask_texture, null, false, 1.0, .{ 1, 0, 0 }, .{ 0, 1, 6, 0.45 }, .{ 0, 0, 0, 0 }, .{ 0, 0, 0 });
                     }
                     if (output) |target| {
                         input_texture = target.texture;
@@ -7268,6 +7274,7 @@ pub fn destroySession(session: *Session) void {
     session.blend_shadow.deinit(session.engine.gpa);
     session.blend_light.deinit(session.engine.gpa);
     session.blend_relight.deinit(session.engine.gpa);
+    session.blend_look.deinit(session.engine.gpa);
     session.occluder_masks.deinit(session.engine.gpa);
     session.cutout_params.deinit(session.engine.gpa);
     session.cutout_masks.deinit(session.engine.gpa);
@@ -10531,6 +10538,7 @@ pub export fn goss_session_submit_frame_copy(session: ?*Session, desc: ?*const F
     } } };
     fillFrameThumbNv12(s, y_ptr, y_stride, uv_ptr, uv_stride, d.width, d.height, math.color.yuvToRgb(standard, range));
     s.flash_risk = feedFlashDetector(s, y_ptr, y_stride, d.width, d.height, d.timestamp_us);
+    s.frame_look = frameLook(y_ptr, y_stride, d.width, d.height);
     updateStabilization(s);
     s.copied_frames += 1;
     return .ok;
@@ -16890,6 +16898,7 @@ fn destroyBlendState(session: *Session) void {
     session.blend_shadow.clearRetainingCapacity();
     session.blend_light.clearRetainingCapacity();
     session.blend_relight.clearRetainingCapacity();
+    session.blend_look.clearRetainingCapacity();
     session.occluder_masks.clearRetainingCapacity();
     session.cutout_params.clearRetainingCapacity();
     session.cutout_masks.clearRetainingCapacity();
@@ -21516,6 +21525,7 @@ fn createBlendConfidence(session: *Session, gpa: std.mem.Allocator) !void {
         if (b.matches_camera) session.blend_camera_match.put(gpa, b.graph_index, {}) catch noteOom(session, b.graph_index);
         session.blend_shadow.put(gpa, b.graph_index, b.cast) catch noteOom(session, b.graph_index);
         if (b.relight > 0) session.blend_relight.put(gpa, b.graph_index, b.relight) catch noteOom(session, b.graph_index);
+        if (b.look > 0) session.blend_look.put(gpa, b.graph_index, b.look) catch noteOom(session, b.graph_index);
     }
 }
 
@@ -26555,12 +26565,45 @@ fn bodyJointPose(landmarks: *const [pose.landmark_count * 3]f32, joint: u32) ?ma
     } };
 }
 
-/// The tracked figure's own frame, measured rather than assumed: the across
-/// axis spans the shoulders, the up axis the torso. A garment drawn with it is
-/// as wide as the person wearing it and as long as their back.
-/// The tracked figure's own limbs as the transforms that place one unit limb
-/// on each bone, for the depth a body-anchored draw tests against. The torso
-/// rides its own block between the shoulders and the hips.
+/// How a camera's own picture reads: how sharp its edges are and how much
+/// grain sits in its flat places, both from the luma plane the host handed in.
+/// A scene composited into that picture is matched to these, so a crisp
+/// backdrop does not sit inside soft, grainy footage looking pasted on.
+fn frameLook(y: [*]const u8, y_stride: u32, frame_width: u32, frame_height: u32) [2]f32 {
+    if (frame_width < 8 or frame_height < 8) return .{ 1, 0 };
+    var edges: f64 = 0;
+    var flats: f64 = 0;
+    var edge_count: f64 = 0;
+    var flat_count: f64 = 0;
+    // An odd stride, and each step read against both its neighbour and the
+    // one past it: a sampling that lands inside every stripe of a finely
+    // patterned frame reads it as flat and softens a scene that should stay
+    // crisp.
+    var row: usize = 1;
+    while (row + 2 < frame_height) : (row += 3) {
+        var column: usize = 1;
+        while (column + 2 < frame_width) : (column += 3) {
+            const at = row * y_stride + column;
+            const here = @as(i32, y[at]);
+            const dx = @max(@abs(here - @as(i32, y[at + 1])), @abs(here - @as(i32, y[at + 2])));
+            const dy = @max(@abs(here - @as(i32, y[at + y_stride])), @abs(here - @as(i32, y[at + 2 * y_stride])));
+            const step = @as(f64, @floatFromInt(dx + dy));
+            edges += step;
+            edge_count += 1;
+            // A flat place is where neighbours agree; what is left there is
+            // the sensor's own grain rather than the scene's detail.
+            if (dx + dy < 6) {
+                flats += step;
+                flat_count += 1;
+            }
+        }
+    }
+    if (edge_count <= 0) return .{ 1, 0 };
+    const sharpness = @min(edges / edge_count / 24.0, 1.0);
+    const grain = if (flat_count > 0) @min(flats / flat_count / 6.0, 1.0) else 0;
+    return .{ @floatCast(sharpness), @floatCast(grain) };
+}
+
 /// What a scene's own light looks like, measured from the picture: the
 /// direction it falls from as the brightness imbalance across the frame, how
 /// sure that reading is, and how warm the light is. A flat picture reads no
@@ -26608,6 +26651,26 @@ fn sceneRelight(s: *Session, graph_index: graph.NodeIndex) [4]f32 {
     return .{ light[0], light[1], reach * light[2], light[3] * reach };
 }
 
+/// What the engine made of the camera's own picture this frame: how sharp it
+/// read and how much grain sat in its flat places, both zero to one.
+pub export fn goss_session_frame_look(session: ?*Session, out_sharpness: ?*f32, out_grain: ?*f32) Status {
+    const s = session orelse return .invalid_argument;
+    if (out_sharpness) |out| out.* = s.frame_look[0];
+    if (out_grain) |out| out.* = s.frame_look[1];
+    return .ok;
+}
+
+/// How far a scene is drawn to the camera's own look: the softness to add,
+/// the grain to carry, and a seed that moves with the frame so the grain is
+/// not a fixed pattern. All zero when the node did not ask.
+fn sceneLook(s: *Session, graph_index: graph.NodeIndex) [3]f32 {
+    const reach = s.blend_look.get(graph_index) orelse return .{ 0, 0, 0 };
+    const softness = @max(0.0, 1.0 - s.frame_look[0]) * reach;
+    const grain = s.frame_look[1] * reach;
+    const seed = @as(f32, @floatFromInt(@mod(s.copied_frames, 97))) * 0.0103;
+    return .{ softness, grain, seed };
+}
+
 /// How a scene is placed by the camera filming it: a zoom from the submitted
 /// focal length against the field of view a backdrop is painted for, and a
 /// shift from where gravity puts the horizon. The identity placement when the
@@ -26631,6 +26694,9 @@ fn sceneCameraPlacement(s: *Session, graph_index: graph.NodeIndex, frame_width: 
     return .{ zoom, 0, lift };
 }
 
+/// The tracked figure's own limbs as the transforms that place one unit limb
+/// on each bone, for the depth a body-anchored draw tests against. The torso
+/// rides its own block between the shoulders and the hips.
 fn bodyOccluderBones(landmarks: *const [pose.landmark_count * 3]f32, pixel_to_world: math.Mat4, out: []math.Mat4) usize {
     var written: usize = 0;
     for (bone_segments) |seg| {
@@ -26642,6 +26708,9 @@ fn bodyOccluderBones(landmarks: *const [pose.landmark_count * 3]f32, pixel_to_wo
     return written;
 }
 
+/// The tracked figure's own frame, measured rather than assumed: the across
+/// axis spans the shoulders, the up axis the torso. A garment drawn with it is
+/// as wide as the person wearing it and as long as their back.
 fn bodyFitPose(landmarks: *const [pose.landmark_count * 3]f32) ?math.Mat4 {
     const lsh = [2]f32{ landmarks[11 * 3], landmarks[11 * 3 + 1] };
     const rsh = [2]f32{ landmarks[12 * 3], landmarks[12 * 3 + 1] };

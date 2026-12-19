@@ -19,6 +19,10 @@ uniform vec4 u_blendGround;
 // The scene's own light on the subject standing in it: .xy the direction it
 // falls from, .z how far the node lets it reach, .w the warmth it carries.
 uniform vec4 u_blendRelight;
+// The camera's own look this frame: .x how soft the scene should be drawn to
+// match the footage, .y how much grain to carry, .z a seed that moves with
+// the frame so the grain is not a fixed pattern.
+uniform vec4 u_blendLook;
 
 // The mask's red channel is the subject's confidence, and at a soft edge the
 // camera pixel already mixes in whatever was behind it, so the subject's own
@@ -28,7 +32,31 @@ void main()
 {
 	vec4 frame = texture2D(s_texColor, v_texcoord0);
 	vec2 scene_uv = (v_texcoord0 - vec2(0.5, 0.5)) * u_blendCamera.x + vec2(0.5, 0.5) + u_blendCamera.yz;
-	vec4 background = texture2D(s_texBackground, clamp(scene_uv, vec2(0.0, 0.0), vec2(1.0, 1.0)));
+	vec2 scene_at = clamp(scene_uv, vec2(0.0, 0.0), vec2(1.0, 1.0));
+	vec4 background = texture2D(s_texBackground, scene_at);
+	if (u_blendLook.x > 0.0) {
+		// Softened by the footage's own softness: four taps a step out, so a
+		// crisp scene stops out-resolving the camera it is standing in.
+		// Eight taps a step out, the step as wide as the footage is soft, so
+		// a crisp scene stops out-resolving the camera it stands in.
+		vec2 step_by = u_blendParams.yz * (1.0 + u_blendLook.x * 26.0);
+		vec3 soft = vec3_splat(0.0);
+		soft += texture2D(s_texBackground, clamp(scene_at + vec2(step_by.x, 0.0), vec2(0.0, 0.0), vec2(1.0, 1.0))).rgb;
+		soft += texture2D(s_texBackground, clamp(scene_at - vec2(step_by.x, 0.0), vec2(0.0, 0.0), vec2(1.0, 1.0))).rgb;
+		soft += texture2D(s_texBackground, clamp(scene_at + vec2(0.0, step_by.y), vec2(0.0, 0.0), vec2(1.0, 1.0))).rgb;
+		soft += texture2D(s_texBackground, clamp(scene_at - vec2(0.0, step_by.y), vec2(0.0, 0.0), vec2(1.0, 1.0))).rgb;
+		soft += texture2D(s_texBackground, clamp(scene_at + step_by, vec2(0.0, 0.0), vec2(1.0, 1.0))).rgb;
+		soft += texture2D(s_texBackground, clamp(scene_at - step_by, vec2(0.0, 0.0), vec2(1.0, 1.0))).rgb;
+		soft += texture2D(s_texBackground, clamp(scene_at + vec2(step_by.x, -step_by.y), vec2(0.0, 0.0), vec2(1.0, 1.0))).rgb;
+		soft += texture2D(s_texBackground, clamp(scene_at + vec2(-step_by.x, step_by.y), vec2(0.0, 0.0), vec2(1.0, 1.0))).rgb;
+		background.rgb = mix(background.rgb, soft * 0.125, clamp(u_blendLook.x, 0.0, 1.0));
+	}
+	if (u_blendLook.y > 0.0) {
+		// The footage's own grain, carried onto the scene so one side of the
+		// join is not cleaner than the other.
+		float noise = fract(sin(dot(v_texcoord0 + vec2(u_blendLook.z, u_blendLook.z), vec2(12.9898, 78.233))) * 43758.5453);
+		background.rgb = clamp(background.rgb + (noise - 0.5) * u_blendLook.y * 0.25, 0.0, 1.0);
+	}
 	float mask = texture2D(s_texMask, v_texcoord0).r * u_blendParams.x;
 	// .w says what this composite carries: 1 a strand matte, 2 a ground to
 	// cast onto, 3 both. Hair the subject matte is too coarse to hold belongs

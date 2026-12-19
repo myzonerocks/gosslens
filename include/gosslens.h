@@ -33,7 +33,7 @@ extern "C" {
 #endif
 
 #define GOSS_ABI_MAJOR 0u
-#define GOSS_ABI_MINOR 724u
+#define GOSS_ABI_MINOR 725u
 /* Advances with every approved incompatible change, which the pre-1.0 migration
  * permits. The major alone cannot separate two incompatible surfaces in one
  * pre-1.0 line, so a caller built against another revision is refused. */
@@ -925,6 +925,11 @@ goss_status goss_session_set_voice_bypass(goss_session *session, uint32_t bypass
 
 /* Audio thread. Writes 1 when the lens's voice is bypassed, else 0. */
 goss_status goss_session_voice_bypassed(goss_session *session, uint32_t *out_bypass);
+
+/* Graph thread. Reads how the submitted footage looks: sharpness 0 to 1,
+ * where 1 is a crisp frame and 0 a soft one, and the grain riding on it.
+ * A composited scene is drawn to these so it belongs to the same camera. */
+goss_status goss_session_frame_look(goss_session *session, float *out_sharpness, float *out_grain);
 
 /* Graph thread. Reads the stable track id of the index-th face, an integer
  * that stays with the same person across frames as the submission order

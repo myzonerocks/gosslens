@@ -578,6 +578,15 @@ public final class GossSession: @unchecked Sendable {
         return out != 0
     }
 
+    /// How the submitted footage looks: sharpness 0 to 1 and the grain
+    /// riding on it. A composited scene is drawn to these.
+    public func frameLook() -> (sharpness: Float, grain: Float) {
+        var sharpness: Float = 0
+        var grain: Float = 0
+        guard goss_session_frame_look(handle, &sharpness, &grain) == GOSS_OK else { return (0, 0) }
+        return (sharpness, grain)
+    }
+
     /// Stands the segmentation worker up from a raw selfie or hair segmenter
     /// .tflite model (not bundled the way a face_landmarker.task is). The
     /// bytes are copied; the caller may release them on return. Throws

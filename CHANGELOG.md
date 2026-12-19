@@ -5,6 +5,10 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- A composited scene is drawn to the camera that is filming: the engine reads the softness and
+  grain of the submitted footage and carries them into the scene, and a lens can read that
+  measurement back.
+
 - A subject can be lit by the scene behind them: the engine reads the scene's own light from the
   picture, with a confidence, and a composite says how far it may shape the subject.
 

@@ -112,6 +112,9 @@ phone moves its horizon, while `none` draws it as the flat picture it is. A
 `shadow` block says where the subject's contact shadow falls: a `direction`,
 how far it `reach`es and how dark it lands, so the ground under a subject
 matches the light in the scene behind them.
+A `relight` amount lets the scene's own light shape the subject in front of
+it, and a `look` amount draws the scene to the softness and grain the engine
+reads off the submitted footage, so a composite belongs to one camera.
 
 An anchored model that hangs rather than rides carries `sway`: a spring with a
 `stiffness`, a `damping` and a `reach`, so an earring trails the head, catches

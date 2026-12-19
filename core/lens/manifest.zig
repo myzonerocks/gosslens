@@ -647,6 +647,10 @@ pub const BlendField = struct {
     /// in it: zero leaves the subject as the camera saw them, one lets the
     /// scene's brighter side light them as far as the reading is trusted.
     relight: f32 = 0,
+    /// How far the scene is drawn to match the camera's own look: softened by
+    /// the footage's softness and carrying its grain, so one side of the join
+    /// is not cleaner than the other.
+    look: f32 = 0,
 };
 
 pub const CutoutField = struct {
@@ -3413,7 +3417,7 @@ fn parseNodes(arena: std.mem.Allocator, diags: *Diagnostics, path: *PathStack, a
             } else if (bv != .object) {
                 try diags.add(path.slice(), "blend must be an object", .{});
             } else {
-                try rejectUnknownKeys(diags, path, "blend", bv.object, &.{ "fallback", "match", "min_confidence", "relight", "shadow" });
+                try rejectUnknownKeys(diags, path, "blend", bv.object, &.{ "fallback", "look", "match", "min_confidence", "relight", "shadow" });
                 var field: BlendField = .{};
                 if (getField(bv.object, "min_confidence")) |v| {
                     field.min_confidence = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.min_confidence)), 0, 1);
@@ -3423,6 +3427,7 @@ fn parseNodes(arena: std.mem.Allocator, diags: *Diagnostics, path: *PathStack, a
                         if (std.meta.stringToEnum(@TypeOf(field.fallback), name)) |held| field.fallback = held else try diags.add(path.slice(), "blend fallback must be frame or cover", .{});
                     }
                 }
+                if (getField(bv.object, "look")) |v| field.look = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.look)), 0, 1);
                 if (getField(bv.object, "relight")) |v| field.relight = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.relight)), 0, 1);
                 if (getField(bv.object, "shadow")) |v| {
                     const smark = path.push("shadow");
