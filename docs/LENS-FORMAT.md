@@ -100,7 +100,8 @@ lid down over the lash line, and `eye_depth` sets the eye deep or prominent.
 A `retouch.pass` node carries four modes: `blemish` evens small spots inside
 its mask, `shine` mattes a highlight, `age` deepens what the skin already
 carries, and `youth` evens it further and lifts it, so ageing and rejuvenation
-are one control at either end. An `age` retouch also takes `lines`: how deeply
+are one control at either end, and both reach the `neck` under the jaw as
+well as the face above it. An `age` retouch also takes `lines`: how deeply
 it draws the creases the named region folds into, running the way that
 region's own lines run, so a cheek fold and a forehead crease each read right.
 

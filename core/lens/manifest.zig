@@ -84,6 +84,7 @@ pub const mask_channels = [_][]const u8{
     "t_zone",    "hair_matte", "sky",        "ground",     "building",
     "ear",       "lid_inner",  "lid_center", "lid_outer",  "lid_crease",
     "saliency",  "upper_body", "lower_body", "dress",
+    "neck",
 };
 
 /// mask_channels[1..model_class_end] are the selfie_multiclass model outputs
@@ -151,6 +152,10 @@ pub const saliency_channel = 30;
 pub const upper_body_channel = 31;
 pub const lower_body_channel = 32;
 pub const dress_channel = 33;
+/// The neck under the jaw, filled from the jaw line and the same line carried
+/// down by a share of the face's own height. A face mesh stops at the chin, so
+/// without this an aged face stops at the chin too. Rides the face landmarks.
+pub const neck_channel = 34;
 
 pub fn maskChannelIndex(name: []const u8) ?u8 {
     for (mask_channels, 0..) |candidate, i| {
@@ -7008,7 +7013,10 @@ test "scene classes append at the frozen mask-channel tail" {
     try t.expectEqual(upper_body_channel, maskChannelIndex("upper_body").?);
     try t.expectEqual(lower_body_channel, maskChannelIndex("lower_body").?);
     try t.expectEqual(dress_channel, maskChannelIndex("dress").?);
-    try t.expectEqual(@as(usize, 34), mask_channels.len);
+    // The neck appends after the garment channels; nothing before it moves.
+    try t.expectEqual(@as(?u8, 34), maskChannelIndex("neck"));
+    try t.expectEqual(neck_channel, maskChannelIndex("neck").?);
+    try t.expectEqual(@as(usize, 35), mask_channels.len);
 }
 
 /// The on-device prompt-to-lens compiler: it turns a short text prompt into a

@@ -1237,6 +1237,152 @@ fn proveGarmentDrapes(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
 /// an elder, and what it does to the skin has to move with it. A face aged
 /// carries more fine detail than the same face left alone; a face made younger
 /// carries less.
+fn proveAgeReachesTheNeckAndHands(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const side: u32 = 256;
+    const frame = try gpa.alloc(u8, @as(usize, side) * side * 4);
+    defer gpa.free(frame);
+    for (0..@as(usize, side) * side) |pixel| @memcpy(frame[pixel * 4 ..][0..4], &[_]u8{ 170, 150, 140, 255 });
+    const built: sampler.Frame = .{ .pixels = .{ .rgba8 = frame }, .width = side, .height = side };
+    const planes = try rgbaToNv12(gpa, built);
+    defer planes.deinit(gpa);
+    const half_w = (planes.width + 1) / 2;
+    const shot_bytes = @as(usize, width) * height * 4;
+    const shots = [_][]u8{ try gpa.alloc(u8, shot_bytes), try gpa.alloc(u8, shot_bytes) };
+    defer for (shots) |held| gpa.free(held);
+
+    const w: f32 = @floatFromInt(planes.width);
+    const h: f32 = @floatFromInt(planes.height);
+    const faces = [_]abi.FaceResult{faceAround(w * 0.5, h * 0.36, 20.0, 1000)};
+    for (shots, 0..) |into, pass| {
+        const dir = if (pass == 0) "zig-out/conformance-neck-smooth" else "zig-out/conformance-neck-aged";
+        try std.Io.Dir.cwd().createDirPath(harness_io, dir);
+        const document = if (pass == 0)
+            \\{"glf":"1.0","id":"goss.proof.neck","version":"1.0.0","display_name":"Neck","engine_compat":">=0.5","capabilities":["face","segmentation"],"parameters":[],
+            \\ "nodes":[{"id":"older","type":"retouch.pass","inputs":{"frame":"camera"},"params":{},"retouch":{"mode":"age","amount":1.0,"mask":"neck"}}],
+            \\ "triggers":[]}
+        else
+            \\{"glf":"1.0","id":"goss.proof.neck","version":"1.0.0","display_name":"Neck","engine_compat":">=0.5","capabilities":["face","segmentation"],"parameters":[],
+            \\ "nodes":[{"id":"older","type":"retouch.pass","inputs":{"frame":"camera"},"params":{},"retouch":{"mode":"age","amount":1.0,"lines":1.0,"mask":"neck"}}],
+            \\ "triggers":[]}
+        ;
+        const manifest_path = try std.fmt.allocPrint(gpa, "{s}/manifest.json", .{dir});
+        defer gpa.free(manifest_path);
+        try std.Io.Dir.cwd().writeFile(harness_io, .{ .sub_path = manifest_path, .data = document });
+
+        const session = try abi.createSession(engine, .{ .frame_budget_us = 1_000_000, .reserved = 0 });
+        defer abi.destroySession(session);
+        defer settle(engine);
+        if (abi.goss_session_activate_lens_from_directory(session, dir.ptr, dir.len) != .ok) {
+            std.debug.print("conformance: FAIL the neck bundle would not activate\n", .{});
+            return false;
+        }
+        var waited: usize = 0;
+        var out_w: u32 = 0;
+        var out_h: u32 = 0;
+        while (waited < 40) : (waited += 1) {
+            if (abi.goss_session_submit_faces(session, &faces, 1) != .ok) return error.SubmitFacesFailed;
+            const desc: abi.FrameDesc = .{
+                .width = planes.width,
+                .height = planes.height,
+                .pixel_format = 0,
+                .color_standard = 0,
+                .color_range = 1,
+                .flags = 0,
+                .timestamp_us = @intCast(1000 + pass * 400_000 + waited * 33_000),
+            };
+            if (abi.goss_session_submit_frame_copy(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.SubmitFailed;
+            _ = abi.goss_engine_render_frame(engine, session);
+            c.glfwPollEvents();
+            if (waited < 14) continue;
+            if (abi.goss_engine_capture_frame(engine, session, into.ptr, shot_bytes, &out_w, &out_h) != .ok) return error.CaptureFailed;
+            break;
+        }
+    }
+
+    // The relief in the band under the jaw, which is where a neck ages, and in
+    // the band above the brow, which the neck channel never reaches.
+    const relief = struct {
+        fn of(pixels: []const u8, from_y: f64, to_y: f64) f64 {
+            var sum: f64 = 0;
+            var counted: f64 = 0;
+            const from = @as(usize, @intFromFloat(@as(f64, @floatFromInt(height)) * from_y));
+            const to = @as(usize, @intFromFloat(@as(f64, @floatFromInt(height)) * to_y));
+            for (from..to) |row| {
+                for (width / 3..width * 2 / 3) |column| {
+                    const here = (row * width + column) * 4;
+                    const below = ((row + 1) * width + column) * 4;
+                    sum += @abs(@as(f64, @floatFromInt(pixels[here])) - @as(f64, @floatFromInt(pixels[below])));
+                    counted += 1;
+                }
+            }
+            return sum / @max(counted, 1);
+        }
+    }.of;
+
+    const smooth_neck = relief(shots[0], 0.62, 0.86);
+    const aged_neck = relief(shots[1], 0.62, 0.86);
+    const aged_brow = relief(shots[1], 0.05, 0.18);
+    if (aged_neck <= @max(smooth_neck * 2.0, 0.05)) {
+        std.debug.print("conformance: FAIL ageing stopped at the chin: {d:.2} under the jaw against {d:.2} without the lines\n", .{ aged_neck, smooth_neck });
+        return false;
+    }
+    if (aged_brow >= aged_neck * 0.5) {
+        std.debug.print("conformance: FAIL the neck's own ageing reached the face above it: {d:.2} at the brow, {d:.2} under the jaw\n", .{ aged_brow, aged_neck });
+        return false;
+    }
+
+    // The same ageing on the hands, where the engine derives its own matte
+    // from the tracked hand rather than from the face.
+    const hand_dir = "zig-out/conformance-hand-aged";
+    try std.Io.Dir.cwd().createDirPath(harness_io, hand_dir);
+    const hand_document =
+        \\{"glf":"1.0","id":"goss.proof.hands","version":"1.0.0","display_name":"Hands","engine_compat":">=0.5","capabilities":["hands","segmentation"],"parameters":[],
+        \\ "nodes":[{"id":"older","type":"retouch.pass","inputs":{"frame":"camera"},"params":{},"retouch":{"mode":"age","amount":1.0,"lines":1.0,"mask":"hand"}}],
+        \\ "triggers":[]}
+    ;
+    try std.Io.Dir.cwd().writeFile(harness_io, .{ .sub_path = hand_dir ++ "/manifest.json", .data = hand_document });
+    {
+        const session = try abi.createSession(engine, .{ .frame_budget_us = 1_000_000, .reserved = 0 });
+        defer abi.destroySession(session);
+        defer settle(engine);
+        if (abi.goss_session_activate_lens_from_directory(session, hand_dir.ptr, hand_dir.len) != .ok) {
+            std.debug.print("conformance: FAIL the hand bundle would not activate\n", .{});
+            return false;
+        }
+        const hands = handAt(w * 0.5, h * 0.55);
+        var waited: usize = 0;
+        var out_w: u32 = 0;
+        var out_h: u32 = 0;
+        while (waited < 40) : (waited += 1) {
+            if (abi.goss_session_submit_hands(session, &hands) != .ok) return error.SubmitHandsFailed;
+            const desc: abi.FrameDesc = .{
+                .width = planes.width,
+                .height = planes.height,
+                .pixel_format = 0,
+                .color_standard = 0,
+                .color_range = 1,
+                .flags = 0,
+                .timestamp_us = @intCast(900_000 + waited * 33_000),
+            };
+            if (abi.goss_session_submit_frame_copy(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.SubmitFailed;
+            _ = abi.goss_engine_render_frame(engine, session);
+            c.glfwPollEvents();
+            if (waited < 14) continue;
+            if (abi.goss_engine_capture_frame(engine, session, shots[1].ptr, shot_bytes, &out_w, &out_h) != .ok) return error.CaptureFailed;
+            break;
+        }
+    }
+    const aged_hand = relief(shots[1], 0.3, 0.6);
+    const clear_of_hand = relief(shots[1], 0.02, 0.12);
+    if (aged_hand <= @max(clear_of_hand * 2.0, 0.05)) {
+        std.debug.print("conformance: FAIL ageing never reached the hands: {d:.2} on them, {d:.2} clear of them\n", .{ aged_hand, clear_of_hand });
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF ageing reaches the neck and the hands: {d:.2} of relief under the jaw against {d:.2} without it, {d:.2} above the brow, {d:.2} on the hands\n", .{ aged_neck, smooth_neck, aged_brow, aged_hand });
+    return true;
+}
+
 fn proveAgeDrawsItsOwnLines(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     const side: u32 = 256;
     const frame = try gpa.alloc(u8, @as(usize, side) * side * 4);
@@ -35111,6 +35257,8 @@ pub fn main(init_args: std.process.Init) !u8 {
         }
         if (namesGroup(only, "age")) {
             if (!try proveAgeDrawsItsOwnLines(gpa, engine)) conformance_failures += 1;
+            if (!try proveAgeReachesTheNeckAndHands(gpa, engine)) conformance_failures += 1;
+    if (!try proveAgeReachesTheNeckAndHands(gpa, engine)) conformance_failures += 1;
             if (!try proveAgeSeries(gpa, engine)) conformance_failures += 1;
     if (!try proveAgeDrawsItsOwnLines(gpa, engine)) conformance_failures += 1;
         }

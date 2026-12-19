@@ -5,6 +5,9 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- Ageing reaches the neck under the jaw and the hands, not just the face: the engine derives a
+  neck region from the jaw line and fills the hand region from a host's own submitted hands.
+
 - A voice catalogue: what a person sounds like while they wear a look, each a package over the
   engine's own voice transform, and the suite proves no two of them shape a voice the same way.
 

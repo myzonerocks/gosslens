@@ -524,6 +524,17 @@ The suite dresses a tracked figure, drops the body for a blink and then for
 good: the garment is still drawn through the blink and nothing of it is left
 once the body has long gone.
 
+## Ageing that reaches the neck and the hands
+
+A face mesh stops at the chin, so ageing that only follows the face stops
+there too and leaves a young neck under an old face. The engine derives the
+neck from the jaw line carried down, and the hands from the tracked hand.
+
+The suite ages the neck channel and reads the relief under the jaw against
+the same frame without the lines, and against the brow the channel never
+reaches; then it ages the hand channel with a submitted hand and reads the
+relief on the hand against the frame clear of it.
+
 ## The lines a face creases into
 
 Ageing a face by deepening what the frame already carries leaves smooth skin

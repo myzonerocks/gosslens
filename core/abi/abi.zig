@@ -16754,6 +16754,7 @@ fn pollLandmarkMattes(session: *Session) void {
     pollFaceHullMatte(session, manifest.highlight_channel, &face.highlight_regions);
     pollFaceHullMatte(session, manifest.under_eye_channel, &face.under_eye_regions);
     pollFaceHullMatte(session, manifest.nasolabial_channel, &face.nasolabial_regions);
+    pollNeckMatte(session, manifest.neck_channel);
     pollFaceHullMatte(session, manifest.t_zone_channel, &face.t_zone_regions);
     pollScleraMatte(session, manifest.sclera_channel);
     pollLashLineMatte(session, manifest.lash_line_channel);
@@ -16812,6 +16813,27 @@ fn pollLashLineMatte(session: *Session, channel: u8) void {
 /// region's convex hull fills into the mask and unions, so a tint keying the
 /// channel darkens or lightens those planes. No face this frame leaves the
 /// channel on the zero mask, so the makeup degrades to nothing.
+/// The neck under the jaw: the jaw line itself and the same line carried down
+/// by a share of the face's own height, filled as one hull. A face mesh ends
+/// at the chin, so ageing or tinting without this ends at the chin too.
+fn pollNeckMatte(session: *Session, channel: u8) void {
+    if (!maskChannelNeeded(session, channel)) return;
+    var points: [face.landmark_count][2]f32 = undefined;
+    if (!faceMattePoints(session, &points)) return clearClassTexture(session, channel);
+    const jaw = [_]u16{ 172, 136, 150, 149, 176, 148, 152, 377, 400, 378, 379, 365, 397 };
+    const drop = @max(points[152][1] - points[10][1], 0.0) * 0.8;
+    var cluster: [jaw.len * 2][2]f32 = undefined;
+    for (jaw, 0..) |held, i| {
+        cluster[i] = points[held];
+        cluster[jaw.len + i] = .{ points[held][0], points[held][1] + drop };
+    }
+    const mask: *[segmentation.mask_len]f32 = &session.mask_scratch[0];
+    @memset(mask, 0);
+    fillLandmarkHull(&cluster, mask);
+    clearClassTexture(session, channel);
+    session.segmentation_class_textures[channel] = uploadMaskFromF32(sessionRenderer(session) orelse return, &session.class_tex[channel], mask);
+}
+
 fn pollFaceHullMatte(session: *Session, channel: u8, regions: []const []const u16) void {
     if (!maskChannelNeeded(session, channel)) return;
     var points: [face.landmark_count][2]f32 = undefined;
@@ -16861,14 +16883,13 @@ fn pollHeadMatte(session: *Session) void {
 fn pollHandMatte(session: *Session) void {
     const chan: u8 = manifest.hand_channel;
     if (!maskChannelNeeded(session, chan)) return;
-    const worker = session.hand_tracking orelse return clearClassTexture(session, chan);
     const desc = (session.current orelse return clearClassTexture(session, chan)).desc;
     const w: f32 = @floatFromInt(desc.width);
     const h: f32 = @floatFromInt(desc.height);
-    var result: hand.Result = undefined;
-    if (w <= 0 or h <= 0 or !tracking.hand_worker.readResult(worker, &result) or result.hand_count == 0) {
-        return clearClassTexture(session, chan);
-    }
+    // Host-submitted hands first, then the worker, the way every other hand
+    // signal reads them: a host doing its own tracking gets this matte too.
+    const result = currentHands(session) orelse return clearClassTexture(session, chan);
+    if (w <= 0 or h <= 0 or result.hand_count == 0) return clearClassTexture(session, chan);
     const mask: *[segmentation.mask_len]f32 = &session.mask_scratch[0];
     @memset(mask, 0);
     var any = false;
@@ -26947,6 +26968,7 @@ fn sceneCameraPlacement(s: *Session, graph_index: graph.NodeIndex, frame_width: 
 fn creaseAngle(channel: u8) f32 {
     const name = if (channel < manifest.mask_channels.len) manifest.mask_channels[channel] else "";
     if (std.mem.eql(u8, name, "nasolabial")) return 0.17;
+    if (std.mem.eql(u8, name, "neck")) return 0;
     if (std.mem.eql(u8, name, "contour")) return 0.25;
     if (std.mem.eql(u8, name, "hand")) return 0.25;
     return 0;

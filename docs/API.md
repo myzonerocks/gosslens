@@ -537,9 +537,9 @@ bitmask over (`mask_channels` in
 [core/lens/manifest.zig](../core/lens/manifest.zig)), are `person`,
 `background`, `hair`, `body_skin`, `face_skin`, `clothes`, `others`, `head`,
 `hand`, `lips`, `eyes`, `brows`, `iris`, `teeth`, `contour`, `highlight`,
-`lash_line`, `under_eye`, `nasolabial`, `sclera`, and `t_zone`. The person and
-multiclass channels ride the segmenter; the rest ride the face and hand
-landmarks instead.
+`lash_line`, `under_eye`, `nasolabial`, `sclera`, `t_zone`, and `neck`. The
+person and multiclass channels ride the segmenter; the rest ride the face and
+hand landmarks instead, from the worker or from the host's own submissions.
 
 ## Web tracking module
 
