@@ -5,6 +5,8 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- A body can stoop as well as slim, and the catalogue carries aged builds that use it.
+
 - Worn pieces order against each other: hair falls over the garment under it and a garment worn
   over another covers it rather than the two fighting over the same pixels.
 

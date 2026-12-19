@@ -1009,6 +1009,9 @@ pub const BodyReshapeField = struct {
     arm_slim: f32 = 0,
     leg_length: f32 = 0,
     leg_slim: f32 = 0,
+    /// How far the upper back rounds forward and the head carries with it,
+    /// which is what a body does with age and no slimming reads as.
+    stoop: f32 = 0,
 };
 
 pub const TrailField = struct {

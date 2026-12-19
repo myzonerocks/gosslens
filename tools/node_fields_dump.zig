@@ -48,6 +48,7 @@ pub fn main(init: std.process.Init) !u8 {
         \\  "settings": [
         \\
     );
+    @setEvalBranchQuota(400_000);
     inline for (manifest.node_field_sets, 0..) |set, index| {
         try w.print("    {{ \"type\": \"{s}\", \"key\": \"{s}\", \"fields\": [", .{ set.type, set.key });
         const info = @typeInfo(set.Schema).@"struct";

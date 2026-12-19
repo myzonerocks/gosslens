@@ -624,6 +624,8 @@ single camera is not a size.
 | `replace-olive-coat` | what is already worn | replacement |
 | `replace-ink-dress` | what is already worn | replacement |
 | `replace-sand-dress` | what is already worn | replacement |
+| `build-aged-upright` | the tracked figure | build |
+| `build-aged-stooped` | the tracked figure | build |
 | `build-slender` | the tracked figure | build |
 | `build-athletic` | the tracked figure | build |
 | `build-full` | the tracked figure | build |

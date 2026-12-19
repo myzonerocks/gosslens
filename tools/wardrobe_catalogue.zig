@@ -809,6 +809,8 @@ const Build = struct {
 };
 
 const builds = [_]Build{
+    .{ .id = "build-aged-upright", .name = "Aged, Upright", .body = "\"stoop\": 0.2, \"chest_size\": -0.1, \"shoulder_width\": -0.1" },
+    .{ .id = "build-aged-stooped", .name = "Aged, Stooped", .body = "\"stoop\": 0.55, \"chest_size\": -0.15, \"shoulder_width\": -0.2, \"height\": -0.1" },
     .{ .id = "build-slender", .name = "Slender", .body = "\"torso_slim\": 0.35, \"waist_slim\": 0.3, \"arm_slim\": 0.3, \"leg_slim\": 0.25" },
     .{ .id = "build-athletic", .name = "Athletic", .body = "\"shoulder_width\": 0.3, \"chest_size\": 0.25, \"waist_slim\": 0.25, \"arm_slim\": -0.1" },
     .{ .id = "build-full", .name = "Full", .body = "\"chest_size\": 0.3, \"waist_slim\": -0.35, \"hip_width\": 0.3, \"arm_slim\": -0.2" },

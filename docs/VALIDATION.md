@@ -556,6 +556,15 @@ The physics suite shakes the same clump twice, once with the strands allowed
 to pass through one another and once pushing apart, and reads how wide the
 clump is left: the clump that pushes keeps more of its own width.
 
+## An aged face that holds still
+
+An ageing that wanders frame to frame reads as a face that cannot decide how
+old it is. The suite films one still photograph over and over with the elder
+look active and captures three times, a dozen frames apart.
+
+Once the tracker has settled, the captures are the same picture: a couple of
+pixels on a warp edge move and nothing else does.
+
 ## A jaw that gives way to its own weight
 
 Slimming a face is not ageing it. A separate control lets the jawline fall and

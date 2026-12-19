@@ -290,7 +290,8 @@
       { "name": "hip_width", "kind": "number", "required": false, "default": 0 },
       { "name": "arm_slim", "kind": "number", "required": false, "default": 0 },
       { "name": "leg_length", "kind": "number", "required": false, "default": 0 },
-      { "name": "leg_slim", "kind": "number", "required": false, "default": 0 }
+      { "name": "leg_slim", "kind": "number", "required": false, "default": 0 },
+      { "name": "stoop", "kind": "number", "required": false, "default": 0 }
     ]},
     { "type": "trail.pass", "key": "trail", "fields": [
       { "name": "amount", "kind": "number", "required": false, "default": 0.6 }

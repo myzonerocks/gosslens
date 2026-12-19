@@ -1563,6 +1563,91 @@ fn proveGarmentDrapes(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
 /// an elder, and what it does to the skin has to move with it. A face aged
 /// carries more fine detail than the same face left alone; a face made younger
 /// carries less.
+fn proveAgeHoldsStillFrameToFrame(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const corpus = try loadCorpusFrame(gpa, corpus_path);
+    defer corpus.deinit();
+    const planes = try rgbaToNv12(gpa, corpus.frame);
+    defer planes.deinit(gpa);
+    const half_w = (planes.width + 1) / 2;
+    const shot_bytes = @as(usize, width) * height * 4;
+    const held = [_][]u8{ try gpa.alloc(u8, shot_bytes), try gpa.alloc(u8, shot_bytes), try gpa.alloc(u8, shot_bytes) };
+    defer for (held) |shot| gpa.free(shot);
+
+    const session = try abi.createSession(engine, .{ .frame_budget_us = 0, .reserved = 0 });
+    defer abi.destroySession(session);
+    defer settle(engine);
+    const face_bytes = try std.Io.Dir.cwd().readFileAlloc(harness_io, face_bundle_path, gpa, .limited(16 << 20));
+    defer gpa.free(face_bytes);
+    if (abi.goss_session_enable_face_tracking(session, face_bytes.ptr, face_bytes.len, 2) != .ok) return error.EnableFaceTrackingFailed;
+    const bundle = ".lens-packages/age-elder";
+    if (abi.goss_session_activate_lens_from_directory(session, bundle.ptr, bundle.len) != .ok) {
+        std.debug.print("conformance: FAIL the elder look would not activate; run zig build wardrobe-package\n", .{});
+        return false;
+    }
+
+    // The same still photograph for every frame, so anything that moves
+    // between captures is the ageing itself wandering.
+    var taken: usize = 0;
+    var waited: usize = 0;
+    while (waited < 140 and taken < held.len) : (waited += 1) {
+        const desc: abi.FrameDesc = .{
+            .width = planes.width,
+            .height = planes.height,
+            .pixel_format = 0,
+            .color_standard = 0,
+            .color_range = 1,
+            .flags = 0,
+            .timestamp_us = @intCast(1000 + waited * 33_000),
+        };
+        if (abi.goss_session_track_frame(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.TrackFrameFailed;
+        if (abi.goss_session_submit_frame_copy(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.SubmitFailed;
+        _ = abi.goss_engine_render_frame(engine, session);
+        c.glfwPollEvents();
+        if (waited < 48 or waited % 12 != 0) continue;
+        var out_w: u32 = 0;
+        var out_h: u32 = 0;
+        if (abi.goss_engine_capture_frame(engine, session, held[taken].ptr, shot_bytes, &out_w, &out_h) != .ok) return error.CaptureFailed;
+        taken += 1;
+    }
+    if (taken < held.len) {
+        std.debug.print("conformance: FAIL the elder look never settled enough to read: {d} capture(s)\n", .{taken});
+        return false;
+    }
+
+    // How many pixels move at all between captures of the same photograph,
+    // and how far the worst of them moves: an ageing that wanders shows up as
+    // a share of the frame, not as one pixel on a warp edge.
+    var worst: f64 = 0;
+    var moved: usize = 0;
+    var drew: usize = 0;
+    for (0..shot_bytes / 4) |pixel| {
+        const at = pixel * 4;
+        if (@as(u32, held[0][at]) + held[0][at + 1] + held[0][at + 2] > 40) drew += 1;
+        for (1..held.len) |later| {
+            var apart: f64 = 0;
+            for (0..3) |channel| {
+                apart += @abs(@as(f64, @floatFromInt(held[later][at + channel])) - @as(f64, @floatFromInt(held[0][at + channel])));
+            }
+            worst = @max(worst, apart);
+            if (apart > 24) {
+                moved += 1;
+                break;
+            }
+        }
+    }
+    if (drew < 1000) {
+        std.debug.print("conformance: FAIL the elder look drew nothing to hold still: {d} pixel(s)\n", .{drew});
+        return false;
+    }
+    if (moved * 1000 > drew) {
+        std.debug.print("conformance: FAIL the ageing wandered between frames of the same photograph: {d} pixel(s) of {d} moved, {d:.0} apart at worst\n", .{ moved, drew, worst });
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF an aged face holds still over a still photograph: {d} pixel(s) of {d} moved across captures a dozen frames apart, {d:.0} apart at worst\n", .{ moved, drew, worst });
+    return true;
+}
+
 fn proveAgeReachesTheNeckAndHands(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     const side: u32 = 256;
     const frame = try gpa.alloc(u8, @as(usize, side) * side * 4);
@@ -35584,6 +35669,8 @@ pub fn main(init_args: std.process.Init) !u8 {
         if (namesGroup(only, "age")) {
             if (!try proveAgeDrawsItsOwnLines(gpa, engine)) conformance_failures += 1;
             if (!try proveAgeReachesTheNeckAndHands(gpa, engine)) conformance_failures += 1;
+            if (!try proveAgeHoldsStillFrameToFrame(gpa, engine)) conformance_failures += 1;
+    if (!try proveAgeHoldsStillFrameToFrame(gpa, engine)) conformance_failures += 1;
     if (!try proveAgeReachesTheNeckAndHands(gpa, engine)) conformance_failures += 1;
             if (!try proveAgeSeries(gpa, engine)) conformance_failures += 1;
     if (!try proveAgeDrawsItsOwnLines(gpa, engine)) conformance_failures += 1;

@@ -886,7 +886,7 @@ pub const Renderer = struct {
         _ = aspect_ratio;
     }
 
-    pub fn submitReshapeBody(r: *Renderer, view_id: u16, input_texture: TextureHandle, mask_texture: TextureHandle, points: *const [body_reshape_points_vec4_count * 4]f32, bank: *const [11]f32, aspect_ratio: f32) void {
+    pub fn submitReshapeBody(r: *Renderer, view_id: u16, input_texture: TextureHandle, mask_texture: TextureHandle, points: *const [body_reshape_points_vec4_count * 4]f32, bank: *const [12]f32, aspect_ratio: f32) void {
         _ = r;
         _ = view_id;
         _ = input_texture;

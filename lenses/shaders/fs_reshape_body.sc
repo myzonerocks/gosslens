@@ -77,6 +77,7 @@ void main()
 	float arm_slim = u_bodyBank[2].x;
 	float leg_length = u_bodyBank[2].y;
 	float leg_slim = u_bodyBank[2].z;
+	float stoop = u_bodyBank[2].w;
 
 	vec2 uv = v_texcoord0;
 
@@ -95,6 +96,14 @@ void main()
 	uv = stretchBelow(uv, shoulderY, height * 0.5);
 	uv = stretchBelow(uv, head.y, neck_length * 0.4);
 	uv = scaleRegion(uv, head, torsoH * 0.45, head_size * 0.4, aspect);
+
+	// The upper back rounding forward: the shoulders and the head carry over
+	// and a little down, which is what a slimming band cannot draw.
+	if (abs(stoop) > 0.001) {
+		float above = clamp((waistY - uv.y) / max(torsoH, 1e-4), 0.0, 1.0);
+		uv.x += stoop * 0.06 * above * above;
+		uv.y -= stoop * 0.04 * above * above;
+	}
 
 	// Only displace where the body mask says body, so the background stays put.
 	float m = texture2D(s_texMask, v_texcoord0).r;

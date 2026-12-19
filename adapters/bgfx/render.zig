@@ -3479,7 +3479,7 @@ fn glesNamed() bool {
     /// Draws one reshape.body node: a full-screen warp that sculpts the figure
     /// along the pose axis inside the body mask, so the background stays put.
     /// points holds six pose points (two per vec4), bank the eleven amounts.
-    pub fn submitReshapeBody(r: *Renderer, view_id: c.bgfx_view_id_t, input_texture: c.bgfx_texture_handle_t, mask_texture: c.bgfx_texture_handle_t, points: *const [body_reshape_points_vec4_count * 4]f32, bank: *const [11]f32, aspect_ratio: f32) void {
+    pub fn submitReshapeBody(r: *Renderer, view_id: c.bgfx_view_id_t, input_texture: c.bgfx_texture_handle_t, mask_texture: c.bgfx_texture_handle_t, points: *const [body_reshape_points_vec4_count * 4]f32, bank: *const [12]f32, aspect_ratio: f32) void {
         if (!r.setupFullScreenQuad(view_id, 0, false)) return;
         c.bgfx_set_texture(0, r.tex_color, input_texture, std.math.maxInt(u32));
         c.bgfx_set_texture(1, r.tex_mask, mask_texture, std.math.maxInt(u32));
@@ -3487,7 +3487,7 @@ fn glesNamed() bool {
         c.bgfx_set_uniform(r.body_params_uniform, &header, 1);
         c.bgfx_set_uniform(r.body_points_uniform, points, body_reshape_points_vec4_count);
         var slots: [body_reshape_bank_vec4_count * 4]f32 = @splat(0);
-        @memcpy(slots[0..11], bank);
+        @memcpy(slots[0..12], bank);
         c.bgfx_set_uniform(r.body_bank_uniform, &slots, body_reshape_bank_vec4_count);
         c.bgfx_set_state(c.BGFX_STATE_WRITE_RGB | c.BGFX_STATE_WRITE_A, 0);
         c.bgfx_submit(view_id, r.reshape_body_program, 0, c.BGFX_DISCARD_ALL);
