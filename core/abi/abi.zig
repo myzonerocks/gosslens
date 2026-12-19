@@ -2369,6 +2369,11 @@ pub const Session = struct {
     next_face_track_id: u32 = 0,
     body_results: [pose.max_bodies]pose.Result = @splat(std.mem.zeroes(pose.Result)),
     body_count: u32 = 0,
+    /// The body a worn piece last rode and the frame it was seen on, so a
+    /// blink of lost tracking does not uncover what a lens replaced.
+    held_body: pose.Result = std.mem.zeroes(pose.Result),
+    held_body_at_us: i64 = 0,
+    has_held_body: bool = false,
     /// The most recent host-submitted depth map (metres per pixel, row
     /// major) with its plane size and near/far range, kept for depth
     /// occlusion. Empty until a frame arrives.
@@ -6800,7 +6805,22 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                     var worn_on: ?math.Mat4 = null;
                     if (s.model_body_anchors.contains(entry.graph_index)) {
                         const pixel_to_world = pixelToWorld(aspect_ratio, width, height);
-                        const landmarks: ?*const [pose.landmark_count * 3]f32 = if (s.body_count > 0) &s.body_results[0].landmarks else null;
+                        var kept: ?pose.Result = null;
+                        const landmarks: ?*const [pose.landmark_count * 3]f32 = if (s.body_count > 0) &s.body_results[0].landmarks else blk: {
+                            kept = currentPose(s);
+                            break :blk if (kept) |*held| &held.landmarks else null;
+                        };
+                        // Nobody to wear it, past any hold: the frame passes
+                        // through rather than a garment hanging where a
+                        // person was.
+                        if (landmarks == null) {
+                            r.submitShaderPass(blit_view, r.passthroughProgram(), input_texture, r.default_mask_texture);
+                            if (output) |target| {
+                                input_texture = target.texture;
+                                if (!is_final) next_slot += 1;
+                            }
+                            continue;
+                        }
                         if (landmarks) |lm| {
                             if (bodyFitPose(lm)) |fit| {
                                 worn_on = pixel_to_world.mul(fit);
@@ -14584,6 +14604,9 @@ pub export fn goss_session_face_track_id(session: ?*Session, index: u32, out_id:
 /// no landmarks are dropped; count zero clears the path.
 pub export fn goss_session_submit_bodies(session: ?*Session, bodies: ?[*]const pose.Result, count: u32) Status {
     const s = session orelse return .invalid_argument;
+    if (count > 0) {
+        if (bodies) |held| rememberBody(s, held[0]);
+    }
     if (count == 0) {
         if (s.body_count > 0) {
             if (s.body_hold.step(s, s.body_results[0].presence)) |presence| {
@@ -26703,12 +26726,33 @@ fn trackedPetMatrix(s: *Session, pixel_to_world: math.Mat4, base: math.Mat4) ?ma
 }
 
 fn currentPose(s: *Session) ?pose.Result {
-    const worker = s.pose_tracking orelse return null;
+    const worker = s.pose_tracking orelse return heldBody(s);
     var result: pose.Result = undefined;
-    if (!tracking.pose_worker.readResult(worker, &result)) return null;
-    if (result.landmark_count == 0 or result.presence < 0.5) return null;
+    if (!tracking.pose_worker.readResult(worker, &result)) return heldBody(s);
+    if (result.landmark_count == 0 or result.presence < 0.5) return heldBody(s);
     applyPoseMode(s, &result);
+    rememberBody(s, result);
     return result;
+}
+
+/// Keeps the body a worn piece last rode, with the frame it was seen on.
+fn rememberBody(s: *Session, body: pose.Result) void {
+    s.held_body = body;
+    s.held_body_at_us = if (s.current) |cf| cf.desc.timestamp_us else s.held_body_at_us;
+    s.has_held_body = true;
+}
+
+/// The body a worn piece keeps riding through a blink of lost tracking, for
+/// the same hold a submitted subject gets, so clothing a lens replaced does
+/// not flash what is underneath it. Null once that hold has run out.
+fn heldBody(s: *Session) ?pose.Result {
+    if (!s.has_held_body) return null;
+    const now = if (s.current) |cf| cf.desc.timestamp_us else return null;
+    // Its own window, not the smoothing filter's: covering what a lens
+    // replaced is a promise to the person wearing it, not a smoothing choice.
+    const window_us: i64 = 500_000;
+    if (now < s.held_body_at_us or now - s.held_body_at_us > window_us) return null;
+    return s.held_body;
 }
 
 /// A source-frame-pixel anchor transform for a tracked body: positioned at the

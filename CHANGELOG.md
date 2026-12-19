@@ -5,6 +5,9 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- A garment a lens replaced keeps covering through a blink of lost tracking and lets go once the
+  body has gone, rather than uncovering at the first dropped frame or hanging in the air after.
+
 - Ageing a face draws the creases a region folds into rather than only deepening what the frame
   already carries, and the regions a lens masks by now work for a host that submits its own face
   landmarks instead of running the built-in tracker.

@@ -972,6 +972,101 @@ fn proveVoiceBypass(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
 /// A garment that hangs rather than rides: a simulated sheet pinned on the
 /// tracked figure drapes with gravity, settles, and goes with the person when
 /// they move, which a rigid shell does not do.
+fn proveGarmentHoldsThroughLostTracking(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const side: u32 = 256;
+    const frame = try gpa.alloc(u8, @as(usize, side) * side * 4);
+    defer gpa.free(frame);
+    for (0..@as(usize, side) * side) |pixel| @memcpy(frame[pixel * 4 ..][0..4], &[_]u8{ 16, 16, 20, 255 });
+    const built: sampler.Frame = .{ .pixels = .{ .rgba8 = frame }, .width = side, .height = side };
+    const planes = try rgbaToNv12(gpa, built);
+    defer planes.deinit(gpa);
+    const half_w = (planes.width + 1) / 2;
+    const shot_bytes = @as(usize, width) * height * 4;
+    const into = try gpa.alloc(u8, shot_bytes);
+    defer gpa.free(into);
+
+    const session = try abi.createSession(engine, .{ .frame_budget_us = 1_000_000, .reserved = 0 });
+    defer abi.destroySession(session);
+    defer settle(engine);
+    const bundle = ".lens-packages/drape-cape";
+    if (abi.goss_session_activate_lens_from_directory(session, bundle.ptr, bundle.len) != .ok) {
+        std.debug.print("conformance: FAIL the cape would not activate; run zig build wardrobe-package\n", .{});
+        return false;
+    }
+
+    const centre_x = @as(f32, @floatFromInt(planes.width)) * 0.5;
+    const centre_y = @as(f32, @floatFromInt(planes.height)) * 0.5;
+    const bodies = [_]abi.PoseResult{bodyAtScaled(centre_x, centre_y, 0.5)};
+    var drawn: [3]usize = .{ 0, 0, 0 };
+    var stamp: i64 = 1000;
+    for (0..3) |stage| {
+        // Worn, then one blink of lost tracking, then long enough gone that
+        // nothing should still be hanging on a body that left.
+        const steps: usize = if (stage == 0) 30 else 6;
+        for (0..steps) |_| {
+            stamp += 33_000;
+            if (stage == 0) {
+                if (abi.goss_session_submit_bodies(session, &bodies, 1) != .ok) return error.SubmitBodiesFailed;
+            } else {
+                if (abi.goss_session_submit_bodies(session, null, 0) != .ok) return error.SubmitBodiesFailed;
+            }
+            const desc: abi.FrameDesc = .{
+                .width = planes.width,
+                .height = planes.height,
+                .pixel_format = 0,
+                .color_standard = 0,
+                .color_range = 1,
+                .flags = 0,
+                .timestamp_us = stamp,
+            };
+            if (abi.goss_session_submit_frame_copy(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.SubmitFailed;
+            _ = abi.goss_engine_render_frame(engine, session);
+            c.glfwPollEvents();
+        }
+        if (stage == 2) {
+            // Past any hold a lens is allowed, with the clock moving on.
+            for (0..40) |_| {
+                stamp += 33_000;
+                if (abi.goss_session_submit_bodies(session, null, 0) != .ok) return error.SubmitBodiesFailed;
+                const desc: abi.FrameDesc = .{
+                    .width = planes.width,
+                    .height = planes.height,
+                    .pixel_format = 0,
+                    .color_standard = 0,
+                    .color_range = 1,
+                    .flags = 0,
+                    .timestamp_us = stamp,
+                };
+                if (abi.goss_session_submit_frame_copy(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.SubmitFailed;
+                _ = abi.goss_engine_render_frame(engine, session);
+                c.glfwPollEvents();
+            }
+        }
+        var out_w: u32 = 0;
+        var out_h: u32 = 0;
+        if (abi.goss_engine_capture_frame(engine, session, into.ptr, shot_bytes, &out_w, &out_h) != .ok) return error.CaptureFailed;
+        var painted: usize = 0;
+        _ = try drawnPieces(gpa, into, &painted);
+        drawn[stage] = painted;
+    }
+
+    if (drawn[0] == 0) {
+        std.debug.print("conformance: FAIL the cape never drew on the body it was given\n", .{});
+        return false;
+    }
+    if (drawn[1] * 2 < drawn[0]) {
+        std.debug.print("conformance: FAIL a blink of lost tracking uncovered what the lens replaced: {d} of {d} pixels left\n", .{ drawn[1], drawn[0] });
+        return false;
+    }
+    if (drawn[2] * 4 > drawn[0]) {
+        std.debug.print("conformance: FAIL the cape hung on a body that had long gone: {d} of {d} pixels still drawn\n", .{ drawn[2], drawn[0] });
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF a replaced garment covers through a blink of lost tracking and lets go after it: {d} pixels worn, {d} through the blink, {d} once the body has gone\n", .{ drawn[0], drawn[1], drawn[2] });
+    return true;
+}
+
 fn proveGarmentDrapes(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     const frame_rgba = try gpa.alloc(u8, @as(usize, width) * height * 4);
     defer gpa.free(frame_rgba);
@@ -34932,9 +35027,11 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveVisemesFollowTheVoice(gpa, engine)) conformance_failures += 1;
         }
         if (namesGroup(only, "garment")) {
+            if (!try proveGarmentHoldsThroughLostTracking(gpa, engine)) conformance_failures += 1;
             if (!try proveGarmentFitsTheFigure(gpa, engine)) conformance_failures += 1;
             if (!try proveFootwearRidesTheAnkles(gpa, engine)) conformance_failures += 1;
             if (!try proveGarmentDrapes(gpa, engine)) conformance_failures += 1;
+    if (!try proveGarmentHoldsThroughLostTracking(gpa, engine)) conformance_failures += 1;
             if (!try proveBuildCatalogue(gpa, engine)) conformance_failures += 1;
         }
         if (namesGroup(only, "scene")) {

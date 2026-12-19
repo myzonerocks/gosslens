@@ -503,6 +503,17 @@ The suite stands the same figure on the left of the frame and then on the
 right, and reads where the room's own stripe lands: it sits to the right when
 the figure is left and to the left when the figure is right.
 
+## A replaced garment through lost tracking
+
+A lens that replaces what somebody is wearing must not uncover them the
+moment tracking blinks, and must not leave clothes hanging in the air once
+they have gone. A worn piece keeps its last placement for a short hold and
+then lets go, and the frame passes through untouched after that.
+
+The suite dresses a tracked figure, drops the body for a blink and then for
+good: the garment is still drawn through the blink and nothing of it is left
+once the body has long gone.
+
 ## The lines a face creases into
 
 Ageing a face by deepening what the frame already carries leaves smooth skin
