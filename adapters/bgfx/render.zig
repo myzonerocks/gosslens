@@ -211,6 +211,8 @@ pub const Renderer = struct {
     blend_reflect_uniform: c.bgfx_uniform_handle_t,
     blend_depth_uniform: c.bgfx_uniform_handle_t,
     blend_who_uniform: c.bgfx_uniform_handle_t,
+    blend_region_uniform: c.bgfx_uniform_handle_t,
+    tex_region: c.bgfx_uniform_handle_t,
     blend_people_uniform: c.bgfx_uniform_handle_t,
     tex_scene_depth: c.bgfx_uniform_handle_t,
     blend_look_uniform: c.bgfx_uniform_handle_t,
@@ -749,6 +751,8 @@ fn glesNamed() bool {
             .blend_reflect_uniform = c.bgfx_create_uniform("u_blendReflect", c.BGFX_UNIFORM_TYPE_VEC4, 1),
             .blend_depth_uniform = c.bgfx_create_uniform("u_blendDepth", c.BGFX_UNIFORM_TYPE_VEC4, 1),
             .blend_who_uniform = c.bgfx_create_uniform("u_blendWho", c.BGFX_UNIFORM_TYPE_VEC4, 1),
+            .blend_region_uniform = c.bgfx_create_uniform("u_blendRegion", c.BGFX_UNIFORM_TYPE_VEC4, 1),
+            .tex_region = c.bgfx_create_uniform("s_texRegion", c.BGFX_UNIFORM_TYPE_SAMPLER, 1),
             .blend_people_uniform = c.bgfx_create_uniform("u_blendPeople", c.BGFX_UNIFORM_TYPE_VEC4, 4),
             .tex_scene_depth = c.bgfx_create_uniform("s_texSceneDepth", c.BGFX_UNIFORM_TYPE_SAMPLER, 1),
             .blend_look_uniform = c.bgfx_create_uniform("u_blendLook", c.BGFX_UNIFORM_TYPE_VEC4, 1),
@@ -1831,6 +1835,8 @@ fn glesNamed() bool {
         c.bgfx_destroy_uniform(r.blend_reflect_uniform);
         c.bgfx_destroy_uniform(r.blend_depth_uniform);
         c.bgfx_destroy_uniform(r.blend_who_uniform);
+        c.bgfx_destroy_uniform(r.blend_region_uniform);
+        c.bgfx_destroy_uniform(r.tex_region);
         c.bgfx_destroy_uniform(r.blend_people_uniform);
         c.bgfx_destroy_uniform(r.tex_scene_depth);
         c.bgfx_destroy_uniform(r.blend_look_uniform);
@@ -2737,6 +2743,9 @@ fn glesNamed() bool {
         person: i32 = -1,
         people: [4][2]f32 = @splat(.{ 0, 0 }),
         people_count: u32 = 0,
+        /// The part of the frame the scene may replace, when the composite
+        /// named one; null replaces everything the subject is not.
+        region: ?c.bgfx_texture_handle_t = null,
     };
 
     pub fn submitBlendPass(r: *Renderer, view_id: c.bgfx_view_id_t, input_texture: c.bgfx_texture_handle_t, mask_texture: c.bgfx_texture_handle_t, scene: BlendScene) void {
@@ -2746,6 +2755,7 @@ fn glesNamed() bool {
         c.bgfx_set_texture(2, r.tex_mask, mask_texture, std.math.maxInt(u32));
         c.bgfx_set_texture(3, r.tex_strands, scene.strands orelse mask_texture, std.math.maxInt(u32));
         c.bgfx_set_texture(4, r.tex_scene_depth, scene.depth orelse mask_texture, std.math.maxInt(u32));
+        c.bgfx_set_texture(5, r.tex_region, scene.region orelse mask_texture, std.math.maxInt(u32));
         // The texel the pass steps by when it looks outside the subject for
         // the frame behind it: without it the fringe keeps the old background.
         var params = [4]f32{
@@ -2768,6 +2778,8 @@ fn glesNamed() bool {
         // scene shipped a depth at all for anything to stand behind.
         var depth_params = [4]f32{ scene.stand_at, if (scene.depth != null) 1 else 0, 0, 0 };
         c.bgfx_set_uniform(r.blend_depth_uniform, &depth_params, 1);
+        var region_params = [4]f32{ if (scene.region != null) 1 else 0, 0, 0, 0 };
+        c.bgfx_set_uniform(r.blend_region_uniform, &region_params, 1);
         var who = [4]f32{ @floatFromInt(scene.person), @floatFromInt(scene.people_count), 0, 0 };
         c.bgfx_set_uniform(r.blend_who_uniform, &who, 1);
         var people: [4][4]f32 = @splat(.{ 0, 0, 0, 0 });

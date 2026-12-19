@@ -141,6 +141,10 @@ from one side throws the shadow to the other. A `relight` amount states how
 far the scene's own light may shape the subject in front of it; an
 implementation MUST derive that light from the scene itself and MUST carry a
 confidence, so a scene that reads no direction leaves the subject untouched.
+A `region` names the matte channel the scene may replace, so a document can
+put a new sky behind a street and leave the street as the camera saw it. A
+document that names none replaces everything the subject is not, and a name
+the edition does not carry MUST be refused.
 A `person` index states which tracked person the composite keys, counted from
 zero in submission order, with everybody keyed when the document says nothing.
 An implementation MUST give a matte pixel to whoever stands nearest it, so the
@@ -173,7 +177,8 @@ footage does not read as the one sharp thing in the frame.
 - A composite's scene may be an animated clip rather than a still picture, may
   answer the subject's own place across the frame, may carry a depth the
   subject stands inside rather than always in front of, and may key one named
-  person out of several in frame.
+  person out of several in frame, and may replace one named region of the room
+  rather than all of it.
 - A composite may state how far its scene is relit by the scene's own light,
   how far that scene reflects back onto the subject's edge, and how far it is
   drawn to the filming camera's softness and grain.

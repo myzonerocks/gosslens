@@ -463,6 +463,16 @@ once broad with the same torso, and measures how wide the garment drew. A
 garment that does not widen with the shoulders fails, because it is riding one
 uniform scale rather than following the body.
 
+## Only the named part of the room replaced
+
+Replacing a whole background is one thing a composite does; putting a new sky
+over the same street is another. A composite can name the matte channel the
+scene is allowed to replace.
+
+The suite films a subject under a sky channel, composites with the sky named,
+and reads two bands: the sky band has given way to the scene and the band
+below it is still the camera's own frame.
+
 ## One person of several keyed into the scene
 
 Two people in frame are two subjects, and a composite may want only one of

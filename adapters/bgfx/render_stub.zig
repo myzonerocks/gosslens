@@ -399,6 +399,7 @@ pub const Renderer = struct {
         person: i32 = -1,
         people: [4][2]f32 = @splat(.{ 0, 0 }),
         people_count: u32 = 0,
+        region: ?TextureHandle = null,
     };
 
     pub fn submitBlendPass(r: *Renderer, view_id: u16, input_texture: TextureHandle, mask_texture: TextureHandle, scene: BlendScene) void {

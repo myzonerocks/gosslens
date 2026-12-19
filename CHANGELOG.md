@@ -5,6 +5,9 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- A composite can replace one named part of the room, a sky or a ground, and leave the rest of
+  the frame as the camera saw it.
+
 - A composite can key one person of several in frame, so a replaced background can keep one
   subject and put the room where everybody else was.
 

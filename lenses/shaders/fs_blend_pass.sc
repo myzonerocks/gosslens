@@ -7,6 +7,7 @@ SAMPLER2D(s_texBackground, 1);
 SAMPLER2D(s_texMask, 2);
 SAMPLER2D(s_texStrands, 3);
 SAMPLER2D(s_texSceneDepth, 4);
+SAMPLER2D(s_texRegion, 5);
 
 uniform vec4 u_blendParams;
 // How the scene is placed by the camera filming it: .x zooms it by the focal
@@ -29,9 +30,11 @@ uniform vec4 u_blendReflect;
 // Where the subject stands in the scene's own depth, in .x, with .y set when
 // the scene shipped a depth at all. Scene nearer than that draws over them.
 uniform vec4 u_blendDepth;
-// Which tracked person this composite keys: .x the chosen one counted from
-// zero or -1 for everybody, .y how many are in frame. The people themselves
-// are u_blendPeople, each .xy where that person stands in the frame.
+// .x is set when the scene may only replace a named region of the frame,
+// which s_texRegion carries, rather than everything the subject is not.
+uniform vec4 u_blendRegion;
+// Which person is keyed: .x the chosen one or -1 for all, .y how many are in
+// frame. u_blendPeople holds where each of them stands.
 uniform vec4 u_blendWho;
 uniform vec4 u_blendPeople[4];
 
@@ -155,6 +158,12 @@ void main()
 		}
 	}
 	vec3 under = background.rgb * (1.0 - grounded * u_blendGround.w);
+	if (u_blendRegion.x > 0.5) {
+		// Only a named part of the room gives way: a new sky behind the same
+		// building, with the building left as the camera saw it.
+		float region = texture2D(s_texRegion, v_texcoord0).r;
+		under = mix(frame.rgb, under, clamp(region, 0.0, 1.0));
+	}
 	float shown = mask;
 	if (u_blendDepth.y > 0.5) {
 		// The scene has its own depth, so what stands nearer than the subject

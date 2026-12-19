@@ -2428,6 +2428,9 @@ pub const Session = struct {
     blend_depth_loaders: graph.NodeMap(*asset.ImageLoader) = .empty,
     /// Which tracked person each composite keys, for the nodes that name one.
     blend_person: graph.NodeMap(i32) = .empty,
+    /// Which matte channel each composite may replace, for the nodes that
+    /// replace a named region of the room rather than all of it.
+    blend_region: graph.NodeMap(u8) = .empty,
     matte_confidence: f32 = 1.0,
     /// occluder.pass nodes' revealed mask channel by graph index (head by
     /// default, else another landmark or class channel).
@@ -5950,6 +5953,7 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                         .reflect = sceneReflect(s, entry.graph_index),
                         .stand_at = s.blend_stand_at.get(entry.graph_index) orelse 1,
                         .person = s.blend_person.get(entry.graph_index) orelse -1,
+                        .region = if (s.blend_region.get(entry.graph_index)) |channel| s.segmentation_class_textures[channel] else null,
                         .people = people_at,
                         .people_count = people_count,
                     });
@@ -7313,6 +7317,7 @@ pub fn destroySession(session: *Session) void {
     session.blend_parallax.deinit(session.engine.gpa);
     session.blend_stand_at.deinit(session.engine.gpa);
     session.blend_person.deinit(session.engine.gpa);
+    session.blend_region.deinit(session.engine.gpa);
     session.blend_depth_textures.deinit(session.engine.gpa);
     session.blend_depth_loaders.deinit(session.engine.gpa);
     session.occluder_masks.deinit(session.engine.gpa);
@@ -16960,6 +16965,7 @@ fn destroyBlendState(session: *Session) void {
     session.blend_parallax.clearRetainingCapacity();
     session.blend_stand_at.clearRetainingCapacity();
     session.blend_person.clearRetainingCapacity();
+    session.blend_region.clearRetainingCapacity();
     session.occluder_masks.clearRetainingCapacity();
     session.cutout_params.clearRetainingCapacity();
     session.cutout_masks.clearRetainingCapacity();
@@ -21591,6 +21597,7 @@ fn createBlendConfidence(session: *Session, gpa: std.mem.Allocator) !void {
         if (b.parallax > 0) session.blend_parallax.put(gpa, b.graph_index, b.parallax) catch noteOom(session, b.graph_index);
         if (b.stand_at < 1) session.blend_stand_at.put(gpa, b.graph_index, b.stand_at) catch noteOom(session, b.graph_index);
         if (b.person >= 0) session.blend_person.put(gpa, b.graph_index, b.person) catch noteOom(session, b.graph_index);
+        if (b.region > 0) session.blend_region.put(gpa, b.graph_index, b.region) catch noteOom(session, b.graph_index);
     }
 }
 

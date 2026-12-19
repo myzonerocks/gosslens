@@ -118,7 +118,8 @@ phone moves its horizon, while `none` draws it as the flat picture it is. A
 `shadow` block says where the subject's contact shadow falls: a `direction`,
 how far it `reach`es and how dark it lands, so the ground under a subject
 matches the light in the scene behind them.
-A `person` index keys one of several people in frame, counted from zero in
+A `region` names the matte channel the scene replaces, `sky` or `ground` or
+any other channel, leaving the rest of the frame as filmed. A `person` index keys one of several people in frame, counted from zero in
 submission order: a matte pixel belongs to whoever stands nearest it, and
 everybody else gives way to the scene. A `relight` amount lets the scene's own light shape the subject in front of
 it, a `reflect` amount throws the scene's colour back onto the side of the

@@ -2322,6 +2322,109 @@ fn proveCompositeHoldsThroughMotion(gpa: std.mem.Allocator, engine: *abi.Engine)
 /// A scene is drawn to the camera's own look: softened by the footage's
 /// softness and carrying its grain, so a crisp backdrop does not sit inside
 /// soft footage out-resolving the camera it stands in.
+fn proveOnlyTheNamedRegionIsReplaced(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const side: u32 = 256;
+    const frame = try gpa.alloc(u8, @as(usize, side) * side * 4);
+    defer gpa.free(frame);
+    for (0..@as(usize, side) * side) |pixel| @memcpy(frame[pixel * 4 ..][0..4], &[_]u8{ 240, 240, 240, 255 });
+    const built: sampler.Frame = .{ .pixels = .{ .rgba8 = frame }, .width = side, .height = side };
+    const planes = try rgbaToNv12(gpa, built);
+    defer planes.deinit(gpa);
+    const half_w = (planes.width + 1) / 2;
+    const shot_bytes = @as(usize, width) * height * 4;
+    const into = try gpa.alloc(u8, shot_bytes);
+    defer gpa.free(into);
+
+    // A subject in the middle, and a sky over the top third of the frame.
+    var subject: [256 * 256]f32 = undefined;
+    var sky: [256 * 256]f32 = undefined;
+    for (0..256) |row| {
+        for (0..256) |column| {
+            const inside = row >= 100 and row < 200 and column >= 100 and column < 156;
+            subject[row * 256 + column] = if (inside) 1 else 0;
+            sky[row * 256 + column] = if (row < 80) 1 else 0;
+        }
+    }
+
+    const scene_side: u32 = 128;
+    const scene = try gpa.alloc(u8, @as(usize, scene_side) * scene_side * 4);
+    defer gpa.free(scene);
+    for (0..@as(usize, scene_side) * scene_side) |pixel| @memcpy(scene[pixel * 4 ..][0..4], &[_]u8{ 20, 20, 20, 255 });
+    var png_bytes: std.ArrayList(u8) = .empty;
+    defer png_bytes.deinit(gpa);
+    try png.encodeRgba(gpa, &png_bytes, scene, scene_side, scene_side);
+    const dir = "zig-out/conformance-region-sky";
+    try std.Io.Dir.cwd().createDirPath(harness_io, dir ++ "/assets");
+    try std.Io.Dir.cwd().writeFile(harness_io, .{ .sub_path = dir ++ "/assets/scene.png", .data = png_bytes.items });
+    const document =
+        \\{"glf":"1.0","id":"goss.proof.region","version":"1.0.0","display_name":"Region","engine_compat":">=0.5","capabilities":["segmentation"],"parameters":[],
+        \\ "nodes":[{"id":"scene","type":"blend.pass","inputs":{"frame":"camera"},"params":{},"blend":{"region":"sky"}}],
+        \\ "triggers":[]}
+    ;
+    try std.Io.Dir.cwd().writeFile(harness_io, .{ .sub_path = dir ++ "/manifest.json", .data = document });
+
+    const session = try abi.createSession(engine, .{ .frame_budget_us = 1_000_000, .reserved = 0 });
+    defer abi.destroySession(session);
+    defer settle(engine);
+    if (abi.goss_session_activate_lens_from_directory(session, dir.ptr, dir.len) != .ok) {
+        std.debug.print("conformance: FAIL the region bundle would not activate\n", .{});
+        return false;
+    }
+    var waited: usize = 0;
+    var out_w: u32 = 0;
+    var out_h: u32 = 0;
+    while (waited < 90) : (waited += 1) {
+        abi.injectMaskChannel(session, 0, &subject);
+        abi.injectMaskChannel(session, 22, &sky);
+        const desc: abi.FrameDesc = .{
+            .width = planes.width,
+            .height = planes.height,
+            .pixel_format = 0,
+            .color_standard = 0,
+            .color_range = 1,
+            .flags = 0,
+            .timestamp_us = @intCast(1000 + waited * 33_000),
+        };
+        if (abi.goss_session_submit_frame_copy(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.SubmitFailed;
+        _ = abi.goss_engine_render_frame(engine, session);
+        c.glfwPollEvents();
+        if (waited < 16) continue;
+        if (abi.goss_engine_capture_frame(engine, session, into.ptr, shot_bytes, &out_w, &out_h) != .ok) return error.CaptureFailed;
+        break;
+    }
+
+    const band = struct {
+        fn of(pixels: []const u8, from_y: f64, to_y: f64) f64 {
+            var sum: f64 = 0;
+            var counted: f64 = 0;
+            const from = @as(usize, @intFromFloat(@as(f64, @floatFromInt(height)) * from_y));
+            const to = @as(usize, @intFromFloat(@as(f64, @floatFromInt(height)) * to_y));
+            for (from..to) |row| {
+                for (0..width / 4) |column| {
+                    const at = (row * width + column) * 4;
+                    sum += @floatFromInt(@as(u32, pixels[at]) + pixels[at + 1] + pixels[at + 2]);
+                    counted += 1;
+                }
+            }
+            return sum / @max(counted, 1);
+        }
+    }.of;
+
+    const replaced = band(into, 0.05, 0.2);
+    const kept = band(into, 0.55, 0.9);
+    if (replaced >= 200) {
+        std.debug.print("conformance: FAIL the named region kept the room it was asked to replace: {d:.1}\n", .{replaced});
+        return false;
+    }
+    if (kept <= 500) {
+        std.debug.print("conformance: FAIL replacing one region replaced the whole frame: {d:.1} outside it\n", .{kept});
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF only the named region gives way to the scene: {d:.1} inside it, {d:.1} left as the camera saw it\n", .{ replaced, kept });
+    return true;
+}
+
 fn proveOnePersonOfSeveralIsKeyed(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     const side: u32 = 256;
     const frame = try gpa.alloc(u8, @as(usize, side) * side * 4);
@@ -34603,6 +34706,7 @@ pub fn main(init_args: std.process.Init) !u8 {
     if (!try proveSceneAnswersTheSubject(gpa, engine)) conformance_failures += 1;
     if (!try proveSubjectStandsBehindTheScene(gpa, engine)) conformance_failures += 1;
     if (!try proveOnePersonOfSeveralIsKeyed(gpa, engine)) conformance_failures += 1;
+    if (!try proveOnlyTheNamedRegionIsReplaced(gpa, engine)) conformance_failures += 1;
             if (!try proveSubjectLitByTheScene(gpa, engine)) conformance_failures += 1;
             if (!try proveSceneMatchesTheLook(gpa, engine)) conformance_failures += 1;
             if (!try proveSceneReflectsOnTheSubject(gpa, engine)) conformance_failures += 1;
@@ -34610,6 +34714,7 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveSceneAnswersTheSubject(gpa, engine)) conformance_failures += 1;
             if (!try proveSubjectStandsBehindTheScene(gpa, engine)) conformance_failures += 1;
             if (!try proveOnePersonOfSeveralIsKeyed(gpa, engine)) conformance_failures += 1;
+            if (!try proveOnlyTheNamedRegionIsReplaced(gpa, engine)) conformance_failures += 1;
             if (!try proveCompositeHoldsThroughMotion(gpa, engine)) conformance_failures += 1;
         }
         if (namesGroup(only, "creative-engine")) {
