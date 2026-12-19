@@ -21,6 +21,19 @@ const Mount = union(enum) {
     joints: [2]u32,
 };
 
+/// How a garment is cut: how far the sleeve runs and how wide it hangs, where
+/// the hem falls and how far it opens out, how close the body it sits, and how
+/// far the neck opening drops. Two garments with different cuts are two
+/// garments; the same cut in another colour is one garment in another colour.
+const Cut = struct {
+    sleeve: f32 = 0.7,
+    sleeve_wide: f32 = 0.12,
+    hem: f32 = 0.95,
+    flare: f32 = 0,
+    close: f32 = 0.52,
+    neck: f32 = 0.45,
+};
+
 /// How a piece is built: the shape, the colour, and the size it holds.
 const Piece = struct {
     id: []const u8,
@@ -34,6 +47,8 @@ const Piece = struct {
     /// A piece that hangs trails its anchor and catches up afterwards, which
     /// is what tells an earring from a sticker.
     sway: ?[3]f32 = null,
+    /// Set on a garment: the cut it is made to.
+    cut: ?Cut = null,
 };
 
 /// How a garment reaches the frame: a recolour works inside the mask, an
@@ -188,21 +203,25 @@ fn buildInto(gpa: std.mem.Allocator, piece: Piece, out_positions: *std.ArrayList
             try mesh.appendBall(out_positions, out_indices, gpa, .{ 0, 0.42 * piece.scale, 0.2 * piece.scale }, 0.08 * piece.scale, 7, 10);
         },
         .garment => {
-            // A shell around the torso: rings from the shoulders down to the
-            // hem, wider at the chest and drawn in at the waist, with a sleeve
-            // off each shoulder.
-            const rings = 7;
-            for (0..rings - 1) |ring| {
+            // A shell around the torso, cut as its own garment says: rings
+            // from the shoulders to wherever the hem falls, drawn in at the
+            // waist and opened out again by the flare, with a sleeve off each
+            // shoulder as long and as wide as the cut asks for.
+            const cut = piece.cut orelse Cut{};
+            const rings: usize = @intFromFloat(@max(5, @round(cut.hem * 9)));
+            for (0..rings) |ring| {
                 const along = @as(f32, @floatFromInt(ring)) / @as(f32, @floatFromInt(rings - 1));
-                const next = @as(f32, @floatFromInt(ring + 1)) / @as(f32, @floatFromInt(rings - 1));
-                const width_at = (0.52 - 0.14 * @sin(along * std.math.pi)) * piece.scale;
-                const next_width = (0.52 - 0.14 * @sin(next * std.math.pi)) * piece.scale;
-                _ = next_width;
-                try mesh.appendTorus(out_positions, out_indices, gpa, .{ 0, 0.45 - along * 0.95, 0 }, .{ 0, 1, 0 }, width_at, 0.06 * piece.scale, 18, 7);
+                const waisted = cut.close - 0.14 * @sin(along * std.math.pi) * (1 - cut.flare);
+                const opened = waisted + cut.flare * along * along * 0.5;
+                try mesh.appendTorus(out_positions, out_indices, gpa, .{ 0, 0.45 - along * cut.hem, 0 }, .{ 0, 1, 0 }, opened * piece.scale, 0.06 * piece.scale, 18, 7);
             }
-            for ([_]f32{ -1, 1 }) |side| {
-                try mesh.appendHorn(out_positions, out_indices, gpa, .{ side * 0.5 * piece.scale, 0.42, 0 }, .{ side * 0.6, -0.8, 0 }, 0.7 * piece.scale, 0.12 * piece.scale, .{ 0, -0.1, 0 }, 6, 10);
+            if (cut.sleeve > 0.05) {
+                for ([_]f32{ -1, 1 }) |side| {
+                    try mesh.appendHorn(out_positions, out_indices, gpa, .{ side * cut.close * piece.scale, 0.42, 0 }, .{ side * 0.6, -0.8, 0 }, cut.sleeve * piece.scale, cut.sleeve_wide * piece.scale, .{ 0, -0.1, 0 }, 6, 10);
+                }
             }
+            // The neck opening, as the ring the shell is cut away at.
+            try mesh.appendTorus(out_positions, out_indices, gpa, .{ 0, 0.45 + (0.5 - cut.neck) * 0.2, 0 }, .{ 0, 1, 0 }, cut.neck * 0.4 * piece.scale, 0.04 * piece.scale, 16, 6);
         },
         // A hand piece is built around the origin, because the joint it rides
         // is where the engine puts it.
@@ -253,7 +272,7 @@ fn buildMirrored(gpa: std.mem.Allocator, piece: Piece) ![]u8 {
     return mesh.pack(gpa, out_positions.items, out_indices.items, piece.colour, "worn");
 }
 
-const pieces = [_]Piece{
+const hand_pieces = [_]Piece{
     .{ .id = "eyewear-clear", .name = "Clear Frames", .kind = .eyewear, .mount = .face, .colour = .{ 0.2, 0.22, 0.26 } },
     .{ .id = "eyewear-tortoise", .name = "Tortoise Frames", .kind = .eyewear, .mount = .face, .colour = .{ 0.38, 0.24, 0.12 } },
     .{ .id = "eyewear-gold", .name = "Gold Rims", .kind = .eyewear, .mount = .face, .colour = .{ 0.82, 0.68, 0.28 }, .scale = 0.9 },
@@ -353,6 +372,105 @@ const pieces = [_]Piece{
     .{ .id = "neck-pendant", .name = "Stone Pendant", .kind = .neckwear, .mount = .body, .colour = .{ 0.34, 0.56, 0.6 }, .scale = 1.05 },
     .{ .id = "neck-beads", .name = "Wooden Beads", .kind = .neckwear, .mount = .body, .colour = .{ 0.46, 0.3, 0.18 }, .scale = 1.1 },
 };
+
+/// A sleeve, by how far down the arm it runs and how wide it hangs there.
+const Sleeve = struct { id: []const u8, name: []const u8, length: f32, wide: f32 };
+
+/// A hem, by where it falls and how far it opens out below the waist.
+const Hem = struct { id: []const u8, name: []const u8, falls: f32, flare: f32 };
+
+/// A family of clothing: the garment everybody would name it by, and the
+/// sleeves and hems it is actually cut in. The catalogue is the cross of the
+/// two, because a sleeveless crop and a long-sleeved coat are not one garment.
+const Family = struct {
+    id: []const u8,
+    name: []const u8,
+    colour: [3]f32,
+    close: f32 = 0.52,
+    neck: f32 = 0.45,
+    scale: f32 = 1,
+    sleeves: []const Sleeve,
+    hems: []const Hem,
+};
+
+const top_sleeves = [_]Sleeve{
+    .{ .id = "sleeveless", .name = "Sleeveless", .length = 0, .wide = 0 },
+    .{ .id = "cap", .name = "Cap Sleeve", .length = 0.22, .wide = 0.13 },
+    .{ .id = "short", .name = "Short Sleeve", .length = 0.42, .wide = 0.12 },
+    .{ .id = "long", .name = "Long Sleeve", .length = 0.8, .wide = 0.1 },
+    .{ .id = "bell", .name = "Bell Sleeve", .length = 0.78, .wide = 0.2 },
+};
+
+const top_hems = [_]Hem{
+    .{ .id = "crop", .name = "Cropped", .falls = 0.6, .flare = 0 },
+    .{ .id = "hip", .name = "Hip", .falls = 0.95, .flare = 0.04 },
+    .{ .id = "tunic", .name = "Tunic", .falls = 1.25, .flare = 0.1 },
+};
+
+const long_hems = [_]Hem{
+    .{ .id = "knee", .name = "Knee", .falls = 1.5, .flare = 0.18 },
+    .{ .id = "calf", .name = "Calf", .falls = 1.85, .flare = 0.26 },
+    .{ .id = "full", .name = "Full Length", .falls = 2.2, .flare = 0.34 },
+};
+
+const families = [_]Family{
+    .{ .id = "tee", .name = "Tee", .colour = .{ 0.84, 0.84, 0.86 }, .close = 0.5, .sleeves = &top_sleeves, .hems = &top_hems },
+    .{ .id = "shirt", .name = "Shirt", .colour = .{ 0.7, 0.78, 0.88 }, .neck = 0.52, .sleeves = &top_sleeves, .hems = &top_hems },
+    .{ .id = "blouse", .name = "Blouse", .colour = .{ 0.9, 0.84, 0.78 }, .close = 0.48, .neck = 0.56, .sleeves = &top_sleeves, .hems = &top_hems },
+    .{ .id = "jumper", .name = "Jumper", .colour = .{ 0.62, 0.3, 0.28 }, .close = 0.56, .neck = 0.38, .sleeves = &top_sleeves, .hems = &top_hems },
+    .{ .id = "hoodie", .name = "Hoodie", .colour = .{ 0.3, 0.33, 0.38 }, .close = 0.6, .neck = 0.6, .sleeves = &top_sleeves, .hems = &top_hems },
+    .{ .id = "jacket", .name = "Jacket", .colour = .{ 0.24, 0.32, 0.46 }, .close = 0.58, .sleeves = &top_sleeves, .hems = &top_hems },
+    .{ .id = "blazer", .name = "Blazer", .colour = .{ 0.18, 0.2, 0.26 }, .close = 0.55, .neck = 0.6, .sleeves = &top_sleeves, .hems = &top_hems },
+    .{ .id = "vest", .name = "Vest", .colour = .{ 0.4, 0.36, 0.3 }, .close = 0.5, .neck = 0.5, .sleeves = &top_sleeves, .hems = &top_hems },
+    .{ .id = "tunic-top", .name = "Tunic", .colour = .{ 0.76, 0.66, 0.44 }, .close = 0.54, .sleeves = &top_sleeves, .hems = &top_hems },
+    .{ .id = "track-top", .name = "Track Top", .colour = .{ 0.12, 0.16, 0.2 }, .close = 0.54, .sleeves = &top_sleeves, .hems = &top_hems },
+    .{ .id = "dress", .name = "Dress", .colour = .{ 0.8, 0.6, 0.68 }, .close = 0.5, .sleeves = &top_sleeves, .hems = &long_hems },
+    .{ .id = "gown", .name = "Gown", .colour = .{ 0.3, 0.16, 0.32 }, .close = 0.48, .neck = 0.6, .sleeves = &top_sleeves, .hems = &long_hems },
+    .{ .id = "coat", .name = "Coat", .colour = .{ 0.3, 0.34, 0.22 }, .close = 0.6, .scale = 1.05, .sleeves = &top_sleeves, .hems = &long_hems },
+    .{ .id = "parka", .name = "Parka", .colour = .{ 0.22, 0.28, 0.3 }, .close = 0.64, .scale = 1.08, .sleeves = &top_sleeves, .hems = &long_hems },
+    .{ .id = "robe", .name = "Robe", .colour = .{ 0.56, 0.2, 0.22 }, .close = 0.58, .neck = 0.6, .sleeves = &top_sleeves, .hems = &long_hems },
+    .{ .id = "kaftan", .name = "Kaftan", .colour = .{ 0.86, 0.72, 0.4 }, .close = 0.62, .sleeves = &top_sleeves, .hems = &long_hems },
+    .{ .id = "wrap-dress", .name = "Wrap Dress", .colour = .{ 0.24, 0.42, 0.44 }, .close = 0.5, .neck = 0.58, .sleeves = &top_sleeves, .hems = &long_hems },
+    .{ .id = "overall", .name = "Overall", .colour = .{ 0.3, 0.36, 0.5 }, .close = 0.56, .neck = 0.34, .sleeves = &top_sleeves, .hems = &long_hems },
+    .{ .id = "uniform", .name = "Uniform", .colour = .{ 0.2, 0.3, 0.4 }, .close = 0.54, .neck = 0.5, .sleeves = &top_sleeves, .hems = &long_hems },
+    .{ .id = "cloak", .name = "Cloak", .colour = .{ 0.16, 0.18, 0.24 }, .close = 0.66, .scale = 1.1, .sleeves = &top_sleeves, .hems = &long_hems },
+};
+
+/// Every family in every sleeve and hem it is cut in, as pieces the catalogue
+/// writes beside the hand and face pieces.
+const clothing = blk: {
+    @setEvalBranchQuota(400_000);
+    var all: [families.len * top_sleeves.len * 3]Piece = undefined;
+    var at: usize = 0;
+    for (families) |family| {
+        for (family.sleeves) |sleeve| {
+            for (family.hems) |hem| {
+                all[at] = .{
+                    .id = "clothes-" ++ family.id ++ "-" ++ sleeve.id ++ "-" ++ hem.id,
+                    .name = family.name ++ ", " ++ sleeve.name ++ ", " ++ hem.name,
+                    .kind = .garment,
+                    .mount = .body,
+                    .colour = family.colour,
+                    .scale = family.scale,
+                    .cut = .{
+                        .sleeve = sleeve.length,
+                        .sleeve_wide = sleeve.wide,
+                        .hem = hem.falls,
+                        .flare = hem.flare,
+                        .close = family.close,
+                        .neck = family.neck,
+                    },
+                };
+                at += 1;
+            }
+        }
+    }
+    break :blk all;
+};
+
+/// Everything the catalogue writes: the pieces worn on a face, a hand or a
+/// joint, and every garment the families are cut into.
+const pieces = hand_pieces ++ clothing;
 
 /// What a garment recolour does: the clothes a person already wears, in another
 /// colour, inside the mask that names them.
