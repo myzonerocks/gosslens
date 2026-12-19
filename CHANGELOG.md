@@ -5,6 +5,10 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- The environment catalogue carries every place under the conditions the air takes: overcast,
+  rain, downpour, fog, snowfall, storm, golden hour, blue hour and night, each drawn rather than
+  labelled, so a backdrop can match the weather a lens is used in.
+
 - A garment a lens replaced keeps covering through a blink of lost tracking and lets go once the
   body has gone, rather than uncovering at the first dropped frame or hanging in the air after.
 

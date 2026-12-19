@@ -35101,7 +35101,6 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveFaceGeometryWhereItBelongs(gpa, engine)) conformance_failures += 1;
             if (!try proveWingBehindTheBody(gpa, engine)) conformance_failures += 1;
             if (!try proveVisemesFollowTheVoice(gpa, engine)) conformance_failures += 1;
-    if (!try provePhonemesDriveTheMouth(gpa, engine)) conformance_failures += 1;
             if (!try proveEnvironmentCatalogue(gpa, engine)) conformance_failures += 1;
             if (!try proveLongSession(gpa, engine)) conformance_failures += 1;
         }

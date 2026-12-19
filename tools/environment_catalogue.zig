@@ -30,6 +30,40 @@ const Scene = struct {
     light_at: f32 = 0.3,
     /// Whether the light reads as night, which is what turns windows on.
     night: bool = false,
+    /// What the weather is doing over the place, drawn after it.
+    weather: Weather = .clear,
+};
+
+/// What the air is doing in a scene. Each one is drawn, not labelled: fog
+/// swallows distance, rain streaks and darkens, snow flecks and lifts, a storm
+/// bruises the sky and throws one sheet of light across it.
+const Weather = enum { clear, overcast, rain, downpour, fog, snow, storm };
+
+/// How a place is lit and weathered in one of the conditions the catalogue
+/// carries it in. The base scene is the place at its own best hour; each of
+/// these is that place under different air.
+const Condition = struct {
+    suffix: []const u8,
+    name: []const u8,
+    weather: Weather = .clear,
+    night: ?bool = null,
+    /// What the condition does to the key light and the palette: the light
+    /// scales, the sky and ground move toward a tint by this much.
+    light: f32 = 1,
+    toward: [3]f32 = .{ 0.5, 0.5, 0.5 },
+    by: f32 = 0,
+};
+
+const conditions = [_]Condition{
+    .{ .suffix = "overcast", .name = "Overcast", .weather = .overcast, .light = 0.45, .toward = .{ 0.62, 0.64, 0.68 }, .by = 0.42 },
+    .{ .suffix = "rain", .name = "Rain", .weather = .rain, .light = 0.4, .toward = .{ 0.42, 0.46, 0.52 }, .by = 0.45 },
+    .{ .suffix = "downpour", .name = "Downpour", .weather = .downpour, .light = 0.3, .toward = .{ 0.3, 0.34, 0.4 }, .by = 0.55 },
+    .{ .suffix = "fog", .name = "Fog", .weather = .fog, .light = 0.5, .toward = .{ 0.74, 0.76, 0.78 }, .by = 0.5 },
+    .{ .suffix = "snow", .name = "Snowfall", .weather = .snow, .light = 0.6, .toward = .{ 0.82, 0.85, 0.9 }, .by = 0.42 },
+    .{ .suffix = "storm", .name = "Storm", .weather = .storm, .light = 0.35, .toward = .{ 0.24, 0.24, 0.3 }, .by = 0.5 },
+    .{ .suffix = "golden", .name = "Golden Hour", .light = 1.1, .toward = .{ 0.95, 0.66, 0.34 }, .by = 0.38 },
+    .{ .suffix = "blue", .name = "Blue Hour", .light = 0.5, .toward = .{ 0.26, 0.34, 0.56 }, .by = 0.5 },
+    .{ .suffix = "night", .name = "Night", .night = true, .light = 0.3, .toward = .{ 0.06, 0.07, 0.14 }, .by = 0.62 },
 };
 
 const Place = enum {
@@ -51,7 +85,7 @@ const Place = enum {
     orbit,
 };
 
-const scenes = [_]Scene{
+const places = [_]Scene{
     .{ .id = "scene-city-day", .name = "City, Day", .place = .city_street, .sky_high = .{ 0.33, 0.52, 0.8 }, .sky_low = .{ 0.76, 0.84, 0.9 }, .ground_near = .{ 0.33, 0.33, 0.35 }, .ground_far = .{ 0.46, 0.46, 0.48 }, .horizon = 0.62, .light = 0.7, .light_at = 0.3 },
     .{ .id = "scene-city-dusk", .name = "City, Dusk", .place = .city_street, .sky_high = .{ 0.16, 0.17, 0.33 }, .sky_low = .{ 0.86, 0.47, 0.28 }, .ground_near = .{ 0.19, 0.18, 0.21 }, .ground_far = .{ 0.3, 0.26, 0.28 }, .horizon = 0.62, .light = 0.45, .light_at = 0.72 },
     .{ .id = "scene-city-night", .name = "City, Night", .place = .city_street, .sky_high = .{ 0.03, 0.04, 0.1 }, .sky_low = .{ 0.12, 0.13, 0.22 }, .ground_near = .{ 0.09, 0.09, 0.12 }, .ground_far = .{ 0.16, 0.16, 0.2 }, .horizon = 0.6, .light = 0.25, .light_at = 0.5, .night = true },
@@ -72,6 +106,35 @@ const scenes = [_]Scene{
     .{ .id = "scene-snowfield", .name = "Snowfield", .place = .snowfield, .sky_high = .{ 0.54, 0.68, 0.86 }, .sky_low = .{ 0.88, 0.92, 0.95 }, .ground_near = .{ 0.92, 0.94, 0.96 }, .ground_far = .{ 0.8, 0.86, 0.92 }, .horizon = 0.5, .light = 0.7, .light_at = 0.66 },
     .{ .id = "scene-polar", .name = "Polar Ice", .place = .polar, .sky_high = .{ 0.26, 0.4, 0.6 }, .sky_low = .{ 0.68, 0.8, 0.9 }, .ground_near = .{ 0.84, 0.9, 0.95 }, .ground_far = .{ 0.62, 0.76, 0.88 }, .horizon = 0.46, .light = 0.5, .light_at = 0.3 },
     .{ .id = "scene-space", .name = "Orbit", .place = .orbit, .sky_high = .{ 0.01, 0.01, 0.04 }, .sky_low = .{ 0.03, 0.03, 0.08 }, .ground_near = .{ 0.1, 0.22, 0.42 }, .ground_far = .{ 0.04, 0.1, 0.24 }, .horizon = 0.74, .light = 0.4, .light_at = 0.7, .night = true },
+};
+
+/// Every place at its own hour, then every place under each condition: the
+/// catalogue is the cross of the two, and a scene's id says which it is.
+const scenes = blk: {
+    @setEvalBranchQuota(200_000);
+    var all: [places.len * (1 + conditions.len)]Scene = undefined;
+    var at: usize = 0;
+    for (places) |place| {
+        all[at] = place;
+        at += 1;
+    }
+    for (places) |place| {
+        for (conditions) |condition| {
+            var held = place;
+            held.id = place.id ++ "-" ++ condition.suffix;
+            held.name = place.name ++ ", " ++ condition.name;
+            held.weather = condition.weather;
+            if (condition.night) |held_night| held.night = held_night;
+            held.light = @min(1, place.light * condition.light);
+            held.sky_high = mix3(place.sky_high, condition.toward, condition.by);
+            held.sky_low = mix3(place.sky_low, condition.toward, condition.by);
+            held.ground_near = mix3(place.ground_near, condition.toward, condition.by * 0.7);
+            held.ground_far = mix3(place.ground_far, condition.toward, condition.by * 0.8);
+            all[at] = held;
+            at += 1;
+        }
+    }
+    break :blk all;
 };
 
 /// A value hashed from a lattice point, which is where every grain, speckle and
@@ -833,6 +896,101 @@ fn paintOrbit(canvas: Canvas, scene: Scene, seed: u32) void {
     }
 }
 
+/// The air over a place, drawn after it: fog swallows distance toward the
+/// horizon, rain streaks across, snow flecks down, a storm throws one sheet of
+/// light. Clear weather draws nothing, so a place keeps its own picture.
+fn paintWeather(canvas: Canvas, scene: Scene, seed: u32) void {
+    if (scene.weather == .clear) return;
+    const frame_w = @as(f32, @floatFromInt(width));
+    const frame_h = @as(f32, @floatFromInt(height));
+    const horizon_row = scene.horizon * frame_h;
+    const air: [3]f32 = switch (scene.weather) {
+        .fog => .{ 0.78, 0.8, 0.82 },
+        .snow => .{ 0.86, 0.89, 0.93 },
+        .storm => .{ 0.2, 0.2, 0.26 },
+        else => .{ 0.5, 0.54, 0.6 },
+    };
+    const thickness: f32 = switch (scene.weather) {
+        .overcast => 0.1,
+        .rain => 0.2,
+        .downpour => 0.34,
+        .fog => 0.72,
+        .snow => 0.26,
+        .storm => 0.3,
+        .clear => 0,
+    };
+    for (0..height) |row| {
+        const y = @as(f32, @floatFromInt(row));
+        // Distance does the work: the far ground and the horizon go first,
+        // what is underfoot keeps its own colour.
+        const away = 1.0 - @abs(y - horizon_row) / @max(frame_h, 1);
+        const veil = std.math.clamp(thickness * (0.35 + away * 0.9), 0, 0.95);
+        for (0..width) |column| {
+            const index = row * width + column;
+            var colour: [3]f32 = .{
+                @as(f32, @floatFromInt(canvas.pixels[index * 4])) / 255.0,
+                @as(f32, @floatFromInt(canvas.pixels[index * 4 + 1])) / 255.0,
+                @as(f32, @floatFromInt(canvas.pixels[index * 4 + 2])) / 255.0,
+            };
+            colour = mix3(colour, air, veil);
+            canvas.pixels[index * 4] = byteOf(colour[0]);
+            canvas.pixels[index * 4 + 1] = byteOf(colour[1]);
+            canvas.pixels[index * 4 + 2] = byteOf(colour[2]);
+        }
+    }
+    if (scene.weather == .storm) {
+        // One sheet of light across the sky, and the bruise it leaves under it.
+        const at = 0.18 + lattice(seed, 7, 3) * 0.6;
+        for (0..height) |row| {
+            const y = @as(f32, @floatFromInt(row));
+            if (y > horizon_row) break;
+            const spread = 0.004 + y / frame_h * 0.03;
+            const wander = (octaves(seed, y * 0.02, 3.0, 3) - 0.5) * 0.12;
+            for (0..width) |column| {
+                const u = @as(f32, @floatFromInt(column)) / frame_w;
+                const near = @abs(u - (at + wander));
+                if (near > spread) continue;
+                const index = row * width + column;
+                const lit = 1.0 - near / spread;
+                for (0..3) |channel| {
+                    const held = @as(f32, @floatFromInt(canvas.pixels[index * 4 + channel])) / 255.0;
+                    canvas.pixels[index * 4 + channel] = byteOf(held + lit * 0.9);
+                }
+            }
+        }
+    }
+    const falling: usize = switch (scene.weather) {
+        .rain => 2600,
+        .downpour => 7000,
+        .snow => 2200,
+        .storm => 4200,
+        else => 0,
+    };
+    for (0..falling) |drop| {
+        const seeded: u32 = @intCast(drop);
+        const x = lattice(seed +% 11, @intCast(seeded % 977), @intCast(seeded / 977)) * frame_w;
+        const y = lattice(seed +% 29, @intCast(seeded % 701), @intCast(seeded / 701)) * frame_h;
+        if (scene.weather == .snow) {
+            const flake = 1.0 + lattice(seed +% 41, @intCast(seeded), 5) * 1.8;
+            canvas.disc(x, y, flake, .{ 0.97, 0.98, 1.0 }, 0.01);
+            continue;
+        }
+        const length = frame_h * (0.015 + lattice(seed +% 53, @intCast(seeded), 9) * 0.03);
+        const lean = length * 0.22;
+        var step: f32 = 0;
+        while (step < length) : (step += 1) {
+            const sx: usize = @intFromFloat(@max(0, x + step * lean / length));
+            const sy: usize = @intFromFloat(@max(0, y + step));
+            if (sx >= width or sy >= height) break;
+            const index = sy * width + sx;
+            for (0..3) |channel| {
+                const held = @as(f32, @floatFromInt(canvas.pixels[index * 4 + channel])) / 255.0;
+                canvas.pixels[index * 4 + channel] = byteOf(held + 0.16);
+            }
+        }
+    }
+}
+
 fn paint(canvas: Canvas, scene: Scene, seed: u32) void {
     canvas.clear();
     if (scene.place != .orbit) paintSky(canvas, scene, seed);
@@ -860,6 +1018,7 @@ fn paint(canvas: Canvas, scene: Scene, seed: u32) void {
         .polar => paintPolar(canvas, scene, seed),
         .orbit => paintOrbit(canvas, scene, seed),
     }
+    paintWeather(canvas, scene, seed);
 }
 
 fn settle(io: std.Io, gpa: std.mem.Allocator, path: []const u8, data: []const u8, checking: bool) !bool {
@@ -901,8 +1060,13 @@ pub fn main(init: std.process.Init) !u8 {
         \\they arrive they carry their provenance beside them, and a generated scene
         \\stays marked as generated.
         \\
-        \\| Scene | Place | Horizon | Light |
-        \\|---|---|---|---|
+        \\Each place is carried at its own hour and under every condition the air
+        \\takes: overcast, rain, downpour, fog, snowfall, storm, golden hour, blue
+        \\hour and night. A condition is drawn, not labelled, so two rows of the
+        \\same place are two different pictures.
+        \\
+        \\| Scene | Place | Weather | Horizon | Light |
+        \\|---|---|---|---|---|
         \\
     );
 
@@ -936,7 +1100,7 @@ pub fn main(init: std.process.Init) !u8 {
         const asset_path = try std.fmt.allocPrint(gpa, "{s}/assets/backdrop.png", .{directory});
         if (!try settle(init.io, gpa, asset_path, encoded.items, checking)) drifted += 1;
 
-        try catalogue.writer.print("| `{s}` | {s} | {d:.2} | {s} |\n", .{ scene.id, @tagName(scene.place), scene.horizon, if (scene.night) "night" else "day" });
+        try catalogue.writer.print("| `{s}` | {s} | {s} | {d:.2} | {s} |\n", .{ scene.id, @tagName(scene.place), @tagName(scene.weather), scene.horizon, if (scene.night) "night" else "day" });
     }
 
     const catalogue_path = try std.fmt.allocPrint(gpa, "{s}/CATALOGUE.md", .{root});
