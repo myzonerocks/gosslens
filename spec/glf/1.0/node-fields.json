@@ -165,7 +165,8 @@
     { "type": "retouch.pass", "key": "retouch", "fields": [
       { "name": "mode", "kind": "string", "required": false, "default": null },
       { "name": "amount", "kind": "number", "required": false, "default": 0.5 },
-      { "name": "mask_channel", "kind": "integer", "required": false, "default": null }
+      { "name": "mask_channel", "kind": "integer", "required": false, "default": null },
+      { "name": "lines", "kind": "number", "required": false, "default": 0 }
     ]},
     { "type": "matte.refine", "key": "matte", "fields": [
       { "name": "radius", "kind": "number", "required": false, "default": 2 },

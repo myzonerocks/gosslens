@@ -515,13 +515,15 @@ pub const Renderer = struct {
         _ = softness;
     }
 
-    pub fn submitRetouchPass(r: *Renderer, view_id: u16, input_texture: TextureHandle, mask_texture: TextureHandle, mode: f32, amount: f32) void {
+    pub fn submitRetouchPass(r: *Renderer, view_id: u16, input_texture: TextureHandle, mask_texture: TextureHandle, mode: f32, amount: f32, lines: f32, angle: f32) void {
         _ = r;
         _ = view_id;
         _ = input_texture;
         _ = mask_texture;
         _ = mode;
         _ = amount;
+        _ = lines;
+        _ = angle;
     }
 
     pub fn submitMatteRefinePass(r: *Renderer, view_id: u16, input_texture: TextureHandle, matte_texture: TextureHandle, params: [3]f32) void {

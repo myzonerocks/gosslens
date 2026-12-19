@@ -2965,11 +2965,11 @@ fn glesNamed() bool {
     /// Runs one selective skin filter over view_id: the frame on unit 0 and the
     /// mask on unit 1, scaled by amount. mode 0 is a wider edge-aware smooth that
     /// evens spots, mode 1 pulls bright pixels back toward the local mean.
-    pub fn submitRetouchPass(r: *Renderer, view_id: c.bgfx_view_id_t, input_texture: c.bgfx_texture_handle_t, mask_texture: c.bgfx_texture_handle_t, mode: f32, amount: f32) void {
+    pub fn submitRetouchPass(r: *Renderer, view_id: c.bgfx_view_id_t, input_texture: c.bgfx_texture_handle_t, mask_texture: c.bgfx_texture_handle_t, mode: f32, amount: f32, lines: f32, angle: f32) void {
         if (!r.setupFullScreenQuad(view_id, 0, false)) return;
         c.bgfx_set_texture(0, r.tex_color, input_texture, std.math.maxInt(u32));
         c.bgfx_set_texture(1, r.tex_depth, mask_texture, std.math.maxInt(u32));
-        const params = [4]f32{ mode, amount, 0, 0 };
+        const params = [4]f32{ mode, amount, lines, angle };
         c.bgfx_set_uniform(r.retouch_uniform, &params, 1);
         c.bgfx_set_state(c.BGFX_STATE_WRITE_RGB | c.BGFX_STATE_WRITE_A, 0);
         c.bgfx_submit(view_id, r.retouch_program, 0, c.BGFX_DISCARD_ALL);

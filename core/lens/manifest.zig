@@ -785,6 +785,10 @@ pub const RetouchField = struct {
     amount: f32 = 0.5,
     /// The mask channel the retouch acts on; a retouch naming none is inert.
     mask_channel: ?u8 = null,
+    /// How deeply an age retouch draws the lines a face creases into, which
+    /// run the way the named region's own lines run. Zero draws none and only
+    /// deepens what the frame already has.
+    lines: f32 = 0,
 };
 
 pub const MatteField = struct {
@@ -3727,6 +3731,7 @@ fn parseNodes(arena: std.mem.Allocator, diags: *Diagnostics, path: *PathStack, a
                     }
                 }
                 if (getField(rv.object, "amount")) |v| field.amount = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.amount)), 0.0, 1.0);
+                if (getField(rv.object, "lines")) |v| field.lines = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.lines)), 0.0, 1.0);
                 if (getField(rv.object, "mask")) |v| {
                     if (try expectString(diags, path, v)) |name| {
                         if (maskChannelIndex(name)) |channel| field.mask_channel = channel else try diags.add(path.slice(), "retouch mask names an unknown channel '{s}'", .{name});

@@ -2500,7 +2500,7 @@ pub const Session = struct {
     /// smooth.pass nodes' mask channel by graph index (0 person, else a class).
     smooth_masks: graph.NodeMap(u8) = .empty,
     /// retouch.pass nodes by graph index: their filter packed as (mode, amount).
-    retouch_params: graph.NodeMap([2]f32) = .empty,
+    retouch_params: graph.NodeMap([3]f32) = .empty,
     /// retouch.pass nodes' mask channel by graph index (0 person, else a class).
     retouch_masks: graph.NodeMap(u8) = .empty,
     /// matte.refine nodes by graph index: their guided-filter parameters
@@ -5743,7 +5743,7 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                 const output = if (is_final) finalTarget(e, s) else targets[next_slot % 2];
                 r.tile = if (is_final) s.capture_tile else null;
                 if (output) |target| render.Renderer.setViewTarget(view_id, target, if (is_final) output_width else width, if (is_final) output_height else height) else render.Renderer.setViewTarget(view_id, null, output_width, output_height);
-                r.submitRetouchPass(view_id, input_texture, mask_tex, params[0], params[1]);
+                r.submitRetouchPass(view_id, input_texture, mask_tex, params[0], params[1], params[2], creaseAngle(channel));
                 if (output) |target| {
                     input_texture = target.texture;
                     if (!is_final) next_slot += 1;
@@ -16632,6 +16632,13 @@ fn faceMattePoints(session: *Session, out: *[face.landmark_count][2]f32) bool {
         for (0..face.landmark_count) |i| out[i] = .{ landmarks[i].x / w, landmarks[i].y / h };
         return true;
     }
+    // A host doing its own face tracking submits faces rather than running the
+    // worker, and its landmarks place these mattes just as well.
+    if (session.face_count > 0 and session.face_results[0].presence >= 0.5) {
+        const held = &session.face_results[0];
+        for (0..face.landmark_count) |i| out[i] = .{ held.landmarks[i * 3] / w, held.landmarks[i * 3 + 1] / h };
+        return true;
+    }
     return false;
 }
 
@@ -26889,6 +26896,16 @@ fn sceneCameraPlacement(s: *Session, graph_index: graph.NodeIndex, frame_width: 
         lift = std.math.clamp(s.orientation_prev[2] * 0.5, -0.5, 0.5);
     }
     return .{ zoom, slide, lift };
+}
+
+/// Which way the lines of a named region run, in turns of a full circle, so
+/// a forehead creases across and a cheek fold runs down and out.
+fn creaseAngle(channel: u8) f32 {
+    const name = if (channel < manifest.mask_channels.len) manifest.mask_channels[channel] else "";
+    if (std.mem.eql(u8, name, "nasolabial")) return 0.17;
+    if (std.mem.eql(u8, name, "contour")) return 0.25;
+    if (std.mem.eql(u8, name, "hand")) return 0.25;
+    return 0;
 }
 
 /// Where each tracked person stands in the frame, as a point zero to one on

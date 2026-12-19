@@ -4,7 +4,7 @@ $input v_texcoord0
 
 SAMPLER2D(s_texColor, 0);
 SAMPLER2D(s_texDepth, 1);
-uniform vec4 u_retouch; // mode, amount, unused, unused
+uniform vec4 u_retouch; // mode, amount, line depth, line angle in turns
 
 // One color tap weighted by how close its luma is to the center's, so a wide
 // average evens flat skin while a real edge (a lid, a brow) keeps its own tone.
@@ -51,6 +51,15 @@ void main()
 		} else {
 			vec3 high = color.rgb - mean;
 			vec3 creased = clamp(color.rgb + high * 2.6, 0.0, 1.0);
+			if (u_retouch.z > 0.0) {
+				// The lines a face creases into, running the way the named
+				// region's own lines run and deepest where the mask is whole.
+				float turn = u_retouch.w * 6.28318;
+				float along = uv.x * sin(turn) + uv.y * cos(turn);
+				float ridge = sin(along * 420.0) * 0.5 + 0.5;
+				float deep = pow(ridge, 3.0) * u_retouch.z * m;
+				creased = clamp(creased * (1.0 - deep * 0.55), 0.0, 1.0);
+			}
 			float grey = dot(creased, lw);
 			vec3 aged = mix(creased, vec3_splat(grey), 0.22) * 0.96;
 			gl_FragColor = vec4(mix(color.rgb, aged, amount), color.a);

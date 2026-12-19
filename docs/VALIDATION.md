@@ -503,6 +503,16 @@ The suite stands the same figure on the left of the frame and then on the
 right, and reads where the room's own stripe lands: it sits to the right when
 the figure is left and to the left when the figure is right.
 
+## The lines a face creases into
+
+Ageing a face by deepening what the frame already carries leaves smooth skin
+smooth. An age retouch draws the creases its named region folds into, running
+the way that region's own lines run and only inside the region.
+
+The suite films flat skin with a tracked face, retouches the cheek fold once
+without lines and once with them, and reads the fine relief in each: the fold
+gains it and the rest of the frame does not.
+
 ## A rig's fingers following the hand in frame
 
 A hand that moves as one block is a mitten. A rig whose joints are named for
