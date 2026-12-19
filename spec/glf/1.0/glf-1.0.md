@@ -132,7 +132,10 @@ also carry `match`: `camera` places its scene by the camera that is filming,
 reading the submitted focal length for how much of the scene fits and the
 submitted gravity for where its horizon sits. A `shadow` block states the
 direction, reach and strength of the subject's contact shadow, so a scene lit
-from one side throws the shadow to the other.
+from one side throws the shadow to the other. A `relight` amount states how
+far the scene's own light may shape the subject in front of it; an
+implementation MUST derive that light from the scene itself and MUST carry a
+confidence, so a scene that reads no direction leaves the subject untouched.
 
 ## Errata
 

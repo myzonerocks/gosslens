@@ -384,9 +384,10 @@ pub const Renderer = struct {
         _ = lut_texture;
     }
 
-    pub fn submitBlendPass(r: *Renderer, view_id: u16, input_texture: TextureHandle, background_texture: TextureHandle, mask_texture: TextureHandle, strand_texture: ?TextureHandle, ground: bool, strength: f32, camera: [3]f32, cast: [4]f32) void {
+    pub fn submitBlendPass(r: *Renderer, view_id: u16, input_texture: TextureHandle, background_texture: TextureHandle, mask_texture: TextureHandle, strand_texture: ?TextureHandle, ground: bool, strength: f32, camera: [3]f32, cast: [4]f32, relight: [4]f32) void {
         _ = camera;
         _ = cast;
+        _ = relight;
         _ = r;
         _ = view_id;
         _ = input_texture;

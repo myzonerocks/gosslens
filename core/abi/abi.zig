@@ -2407,6 +2407,10 @@ pub const Session = struct {
     blend_camera_match: graph.NodeMap(void) = .empty,
     /// Where each composite throws its contact shadow and how dark it lands.
     blend_shadow: graph.NodeMap([4]f32) = .empty,
+    /// The light each scene carries, read from the picture when it loads,
+    /// and how far each composite lets it shape the subject standing in it.
+    blend_light: graph.NodeMap([4]f32) = .empty,
+    blend_relight: graph.NodeMap(f32) = .empty,
     matte_confidence: f32 = 1.0,
     /// occluder.pass nodes' revealed mask channel by graph index (head by
     /// default, else another landmark or class channel).
@@ -5909,7 +5913,7 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                         r.submitShaderPass(view_id, r.passthroughProgram(), input_texture, r.default_mask_texture);
                     }
                 } else {
-                    r.submitBlendPass(view_id, input_texture, background_texture, mask_texture, strand_texture, true, 1.0, sceneCameraPlacement(s, entry.graph_index, width), s.blend_shadow.get(entry.graph_index) orelse .{ 0, 1, 6, 0.45 });
+                    r.submitBlendPass(view_id, input_texture, background_texture, mask_texture, strand_texture, true, 1.0, sceneCameraPlacement(s, entry.graph_index, width), s.blend_shadow.get(entry.graph_index) orelse .{ 0, 1, 6, 0.45 }, sceneRelight(s, entry.graph_index));
                 }
                 if (output) |target| {
                     input_texture = target.texture;
@@ -6043,7 +6047,7 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                             next_view_id += 1;
                             if (output) |target| render.Renderer.setViewTarget(blend_view, target, rect_w, rect_h) else render.Renderer.setViewTarget(blend_view, null, output_width, output_height);
                             const mask_tex = s.segmentation_texture orelse r.default_mask_texture;
-                            r.submitBlendPass(blend_view, input_texture, scene_target.texture, mask_tex, null, false, 1.0, .{ 1, 0, 0 }, .{ 0, 1, 6, 0.45 });
+                            r.submitBlendPass(blend_view, input_texture, scene_target.texture, mask_tex, null, false, 1.0, .{ 1, 0, 0 }, .{ 0, 1, 6, 0.45 }, .{ 0, 0, 0, 0 });
                         },
                     }
                 } else if (mesh_draw) {
@@ -6288,9 +6292,9 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                                 if (lens.paramValue(pname)) |v| strength = std.math.clamp(v, 0, 1);
                             }
                         }
-                        r.submitBlendPass(view_id, sprite_texture, input_texture, mask_texture, null, false, strength, .{ 1, 0, 0 }, .{ 0, 1, 6, 0.45 });
+                        r.submitBlendPass(view_id, sprite_texture, input_texture, mask_texture, null, false, strength, .{ 1, 0, 0 }, .{ 0, 1, 6, 0.45 }, .{ 0, 0, 0, 0 });
                     } else {
-                        r.submitBlendPass(view_id, input_texture, sprite_texture, mask_texture, null, false, 1.0, .{ 1, 0, 0 }, .{ 0, 1, 6, 0.45 });
+                        r.submitBlendPass(view_id, input_texture, sprite_texture, mask_texture, null, false, 1.0, .{ 1, 0, 0 }, .{ 0, 1, 6, 0.45 }, .{ 0, 0, 0, 0 });
                     }
                     if (output) |target| {
                         input_texture = target.texture;
@@ -7262,6 +7266,8 @@ pub fn destroySession(session: *Session) void {
     session.blend_covers.deinit(session.engine.gpa);
     session.blend_camera_match.deinit(session.engine.gpa);
     session.blend_shadow.deinit(session.engine.gpa);
+    session.blend_light.deinit(session.engine.gpa);
+    session.blend_relight.deinit(session.engine.gpa);
     session.occluder_masks.deinit(session.engine.gpa);
     session.cutout_params.deinit(session.engine.gpa);
     session.cutout_masks.deinit(session.engine.gpa);
@@ -16882,6 +16888,8 @@ fn destroyBlendState(session: *Session) void {
     session.blend_covers.clearRetainingCapacity();
     session.blend_camera_match.clearRetainingCapacity();
     session.blend_shadow.clearRetainingCapacity();
+    session.blend_light.clearRetainingCapacity();
+    session.blend_relight.clearRetainingCapacity();
     session.occluder_masks.clearRetainingCapacity();
     session.cutout_params.clearRetainingCapacity();
     session.cutout_masks.clearRetainingCapacity();
@@ -21507,6 +21515,7 @@ fn createBlendConfidence(session: *Session, gpa: std.mem.Allocator) !void {
         if (b.covers) session.blend_covers.put(gpa, b.graph_index, {}) catch noteOom(session, b.graph_index);
         if (b.matches_camera) session.blend_camera_match.put(gpa, b.graph_index, {}) catch noteOom(session, b.graph_index);
         session.blend_shadow.put(gpa, b.graph_index, b.cast) catch noteOom(session, b.graph_index);
+        if (b.relight > 0) session.blend_relight.put(gpa, b.graph_index, b.relight) catch noteOom(session, b.graph_index);
     }
 }
 
@@ -21802,6 +21811,9 @@ fn pollBlendLoaders(session: *Session, r: *render.Renderer, gpa: std.mem.Allocat
         const loader = entry.value_ptr.*;
         if (loader.take()) |decoded| {
             const texture = render.Renderer.createStaticTexture(@intCast(decoded.width), @intCast(decoded.height), decoded.rgba);
+            // The scene's own light, read once from the picture it is: which
+            // way it is brighter, how sure that is, and how warm it reads.
+            session.blend_light.put(gpa, entry.key_ptr.*, sceneLight(decoded.rgba, decoded.width, decoded.height)) catch {}; // failure ignored: a scene with no reading leaves the subject as filmed
             gpa.free(decoded.rgba);
             session.blend_textures.put(gpa, entry.key_ptr.*, texture) catch {
                 r.destroyTexture(texture);
@@ -26549,6 +26561,53 @@ fn bodyJointPose(landmarks: *const [pose.landmark_count * 3]f32, joint: u32) ?ma
 /// The tracked figure's own limbs as the transforms that place one unit limb
 /// on each bone, for the depth a body-anchored draw tests against. The torso
 /// rides its own block between the shoulders and the hips.
+/// What a scene's own light looks like, measured from the picture: the
+/// direction it falls from as the brightness imbalance across the frame, how
+/// sure that reading is, and how warm the light is. A flat picture reads no
+/// direction and no confidence, which leaves a subject alone.
+fn sceneLight(rgba: []const u8, image_width: u32, image_height: u32) [4]f32 {
+    if (image_width < 4 or image_height < 4) return .{ 0, 0, 0, 0 };
+    var left: f64 = 0;
+    var right: f64 = 0;
+    var top: f64 = 0;
+    var bottom: f64 = 0;
+    var warm: f64 = 0;
+    var counted: f64 = 0;
+    var row: usize = 0;
+    while (row < image_height) : (row += 2) {
+        var column: usize = 0;
+        while (column < image_width) : (column += 2) {
+            const at = (@as(usize, row) * image_width + column) * 4;
+            if (at + 3 >= rgba.len) continue;
+            const luma = (@as(f64, @floatFromInt(rgba[at])) * 0.299 + @as(f64, @floatFromInt(rgba[at + 1])) * 0.587 + @as(f64, @floatFromInt(rgba[at + 2])) * 0.114) / 255.0;
+            if (column * 2 < image_width) left += luma else right += luma;
+            if (row * 2 < image_height) top += luma else bottom += luma;
+            warm += (@as(f64, @floatFromInt(rgba[at])) - @as(f64, @floatFromInt(rgba[at + 2]))) / 255.0;
+            counted += 1;
+        }
+    }
+    if (counted <= 0) return .{ 0, 0, 0, 0 };
+    const across = (right - left) / counted * 2.0;
+    const down = (bottom - top) / counted * 2.0;
+    const reach = @sqrt(across * across + down * down);
+    if (reach < 1e-4) return .{ 0, 0, 0, @floatCast(warm / counted) };
+    return .{
+        @floatCast(across / reach),
+        @floatCast(down / reach),
+        @floatCast(@min(reach * 2.5, 1.0)),
+        @floatCast(warm / counted),
+    };
+}
+
+/// How the scene's light shapes the subject in front of it: the direction it
+/// falls from, how far the node lets it reach, and the warmth it carries. All
+/// zero when the node did not ask, or when the scene reads no direction.
+fn sceneRelight(s: *Session, graph_index: graph.NodeIndex) [4]f32 {
+    const reach = s.blend_relight.get(graph_index) orelse return .{ 0, 0, 0, 0 };
+    const light = s.blend_light.get(graph_index) orelse return .{ 0, 0, 0, 0 };
+    return .{ light[0], light[1], reach * light[2], light[3] * reach };
+}
+
 /// How a scene is placed by the camera filming it: a zoom from the submitted
 /// focal length against the field of view a backdrop is painted for, and a
 /// shift from where gravity puts the horizon. The identity placement when the

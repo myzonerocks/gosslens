@@ -2319,6 +2319,132 @@ fn proveCompositeHoldsThroughMotion(gpa: std.mem.Allocator, engine: *abi.Engine)
     return true;
 }
 
+/// A subject standing in a scene is lit by that scene: the engine reads which
+/// way the picture is brighter and shapes the subject to match, as far as the
+/// node allows and the reading is trusted.
+fn proveSubjectLitByTheScene(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const side: u32 = 256;
+    const frame = try gpa.alloc(u8, @as(usize, side) * side * 4);
+    defer gpa.free(frame);
+    for (0..@as(usize, side) * side) |pixel| @memcpy(frame[pixel * 4 ..][0..4], &[_]u8{ 150, 150, 150, 255 });
+    const built: sampler.Frame = .{ .pixels = .{ .rgba8 = frame }, .width = side, .height = side };
+    const planes = try rgbaToNv12(gpa, built);
+    defer planes.deinit(gpa);
+    const half_w = (planes.width + 1) / 2;
+    const shot_bytes = @as(usize, width) * height * 4;
+    const shots = [_][]u8{ try gpa.alloc(u8, shot_bytes), try gpa.alloc(u8, shot_bytes) };
+    defer for (shots) |held| gpa.free(held);
+
+    // A subject across the middle, so both of its sides are in frame.
+    var subject: [256 * 256]f32 = undefined;
+    for (0..256) |row| {
+        for (0..256) |column| {
+            const inside = row >= 60 and row < 200 and column >= 60 and column < 196;
+            subject[row * 256 + column] = if (inside) 1 else 0;
+        }
+    }
+
+    // Two scenes: one bright on the left, one bright on the right.
+    const scene_side: u32 = 128;
+    const scene = try gpa.alloc(u8, @as(usize, scene_side) * scene_side * 4);
+    defer gpa.free(scene);
+    for (shots, 0..) |into, pass| {
+        for (0..scene_side) |row| {
+            for (0..scene_side) |column| {
+                const at = (row * scene_side + column) * 4;
+                const left_bright = column * 2 < scene_side;
+                const bright = if (pass == 0) left_bright else !left_bright;
+                const value: u8 = if (bright) 230 else 40;
+                scene[at] = value;
+                scene[at + 1] = value;
+                scene[at + 2] = value;
+                scene[at + 3] = 255;
+            }
+        }
+        var png_bytes: std.ArrayList(u8) = .empty;
+        defer png_bytes.deinit(gpa);
+        try png.encodeRgba(gpa, &png_bytes, scene, scene_side, scene_side);
+        const dir = if (pass == 0) "zig-out/conformance-relight-left" else "zig-out/conformance-relight-right";
+        try std.Io.Dir.cwd().createDirPath(harness_io, dir);
+        const assets = try std.fmt.allocPrint(gpa, "{s}/assets", .{dir});
+        defer gpa.free(assets);
+        try std.Io.Dir.cwd().createDirPath(harness_io, assets);
+        const scene_path = try std.fmt.allocPrint(gpa, "{s}/assets/scene.png", .{dir});
+        defer gpa.free(scene_path);
+        try std.Io.Dir.cwd().writeFile(harness_io, .{ .sub_path = scene_path, .data = png_bytes.items });
+        const document =
+            \\{"glf":"1.0","id":"goss.proof.relight","version":"1.0.0","display_name":"Relight","engine_compat":">=0.5","capabilities":["segmentation"],"parameters":[],
+            \\ "nodes":[{"id":"scene","type":"blend.pass","inputs":{"frame":"camera"},"params":{},"blend":{"relight":1.0}}],
+            \\ "triggers":[]}
+        ;
+        const manifest_path = try std.fmt.allocPrint(gpa, "{s}/manifest.json", .{dir});
+        defer gpa.free(manifest_path);
+        try std.Io.Dir.cwd().writeFile(harness_io, .{ .sub_path = manifest_path, .data = document });
+
+        const session = try abi.createSession(engine, .{ .frame_budget_us = 1_000_000, .reserved = 0 });
+        defer abi.destroySession(session);
+        defer settle(engine);
+        if (abi.goss_session_activate_lens_from_directory(session, dir.ptr, dir.len) != .ok) {
+            std.debug.print("conformance: FAIL the relight bundle would not activate\n", .{});
+            return false;
+        }
+        var waited: usize = 0;
+        var out_w: u32 = 0;
+        var out_h: u32 = 0;
+        while (waited < 60) : (waited += 1) {
+            abi.injectMaskChannel(session, 0, &subject);
+            const desc: abi.FrameDesc = .{
+                .width = planes.width,
+                .height = planes.height,
+                .pixel_format = 0,
+                .color_standard = 0,
+                .color_range = 1,
+                .flags = 0,
+                .timestamp_us = @intCast(1000 + pass * 100_000 + waited * 33_000),
+            };
+            if (abi.goss_session_submit_frame_copy(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.SubmitFailed;
+            _ = abi.goss_engine_render_frame(engine, session);
+            c.glfwPollEvents();
+            if (waited < 12) continue;
+            if (abi.goss_engine_capture_frame(engine, session, into.ptr, shot_bytes, &out_w, &out_h) != .ok) return error.CaptureFailed;
+            break;
+        }
+    }
+
+    // The subject's own halves: a scene bright on one side has to leave the
+    // subject brighter on that side than the other scene does.
+    const half = struct {
+        fn of(pixels: []const u8, left_half: bool) f64 {
+            var sum: f64 = 0;
+            var counted: f64 = 0;
+            for (height / 4..height * 3 / 4) |row| {
+                const from = if (left_half) width * 7 / 20 else width / 2;
+                const to = if (left_half) width / 2 else width * 13 / 20;
+                for (from..to) |column| {
+                    const at = (row * width + column) * 4;
+                    sum += @floatFromInt(@as(u32, pixels[at]) + pixels[at + 1] + pixels[at + 2]);
+                    counted += 1;
+                }
+            }
+            return sum / @max(counted, 1);
+        }
+    }.of;
+
+    const left_scene_left = half(shots[0], true);
+    const left_scene_right = half(shots[0], false);
+    const right_scene_left = half(shots[1], true);
+    const right_scene_right = half(shots[1], false);
+    const leaned_left = left_scene_left - left_scene_right;
+    const leaned_right = right_scene_right - right_scene_left;
+    if (leaned_left <= 8 or leaned_right <= 8) {
+        std.debug.print("conformance: FAIL the scene's light did not reach the subject: {d:.1} leaning one way, {d:.1} the other\n", .{ leaned_left, leaned_right });
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF a subject is lit by the scene it stands in: {d:.1} brighter towards a left-lit scene, {d:.1} towards a right-lit one\n", .{ leaned_left, leaned_right });
+    return true;
+}
+
 /// A contact shadow falls the way the scene's own light throws it. The same
 /// subject on the same backdrop with the shadow cast to one side and then the
 /// other has to darken different ground, which is what stops a composite
@@ -33726,6 +33852,8 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveTwoPeopleComposite(gpa, engine)) conformance_failures += 1;
             if (!try proveSceneMatchesTheCamera(gpa, engine)) conformance_failures += 1;
             if (!try proveShadowFollowsTheLight(gpa, engine)) conformance_failures += 1;
+    if (!try proveSubjectLitByTheScene(gpa, engine)) conformance_failures += 1;
+            if (!try proveSubjectLitByTheScene(gpa, engine)) conformance_failures += 1;
             if (!try proveCompositeHoldsThroughMotion(gpa, engine)) conformance_failures += 1;
         }
         if (namesGroup(only, "creative-engine")) {

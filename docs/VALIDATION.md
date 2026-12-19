@@ -463,6 +463,18 @@ once broad with the same torso, and measures how wide the garment drew. A
 garment that does not widen with the shoulders fails, because it is riding one
 uniform scale rather than following the body.
 
+## A subject lit by the scene it stands in
+
+A cut-out keeps the light it was filmed under, which is why it reads as pasted
+on. The engine reads the scene's own light once from the picture: which way it
+is brighter, how pronounced that is, and how warm it is. A composite says how
+far that reading may shape the subject, and a flat scene with no direction
+leaves the subject alone.
+
+The suite composites the same subject into a scene bright on the left and then
+one bright on the right, and compares the subject's own halves. A subject that
+leans the same way in both is one the scene's light never reached.
+
 ## A shadow thrown by the scene's light
 
 A subject dropped on a backdrop with its shadow always straight down reads as

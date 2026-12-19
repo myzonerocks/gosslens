@@ -5,6 +5,9 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- A subject can be lit by the scene behind them: the engine reads the scene's own light from the
+  picture, with a confidence, and a composite says how far it may shape the subject.
+
 - Hair falls onto a shoulder rather than through it, and each strand is lit, so a head of hair
   carries tone rather than one flat colour.
 

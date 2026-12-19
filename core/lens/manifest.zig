@@ -643,6 +643,10 @@ pub const BlendField = struct {
     shadow_y: f32 = 1,
     shadow_reach: f32 = 6,
     shadow_strength: f32 = 0.45,
+    /// How far the scene's own light is allowed to shape the subject standing
+    /// in it: zero leaves the subject as the camera saw them, one lets the
+    /// scene's brighter side light them as far as the reading is trusted.
+    relight: f32 = 0,
 };
 
 pub const CutoutField = struct {
@@ -3409,7 +3413,7 @@ fn parseNodes(arena: std.mem.Allocator, diags: *Diagnostics, path: *PathStack, a
             } else if (bv != .object) {
                 try diags.add(path.slice(), "blend must be an object", .{});
             } else {
-                try rejectUnknownKeys(diags, path, "blend", bv.object, &.{ "fallback", "match", "min_confidence", "shadow" });
+                try rejectUnknownKeys(diags, path, "blend", bv.object, &.{ "fallback", "match", "min_confidence", "relight", "shadow" });
                 var field: BlendField = .{};
                 if (getField(bv.object, "min_confidence")) |v| {
                     field.min_confidence = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.min_confidence)), 0, 1);
@@ -3419,6 +3423,7 @@ fn parseNodes(arena: std.mem.Allocator, diags: *Diagnostics, path: *PathStack, a
                         if (std.meta.stringToEnum(@TypeOf(field.fallback), name)) |held| field.fallback = held else try diags.add(path.slice(), "blend fallback must be frame or cover", .{});
                     }
                 }
+                if (getField(bv.object, "relight")) |v| field.relight = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.relight)), 0, 1);
                 if (getField(bv.object, "shadow")) |v| {
                     const smark = path.push("shadow");
                     if (v != .object) {

@@ -16,6 +16,9 @@ uniform vec4 u_blendCamera;
 // throws its shadow to the right, which is what tells a cut-out from a
 // subject standing in the picture.
 uniform vec4 u_blendGround;
+// The scene's own light on the subject standing in it: .xy the direction it
+// falls from, .z how far the node lets it reach, .w the warmth it carries.
+uniform vec4 u_blendRelight;
 
 // The mask's red channel is the subject's confidence, and at a soft edge the
 // camera pixel already mixes in whatever was behind it, so the subject's own
@@ -71,6 +74,16 @@ void main()
 			grounded += texture2D(s_texMask, at).r;
 		}
 		grounded = clamp(grounded / 6.0 - mask, 0.0, 1.0);
+	}
+	if (u_blendRelight.z > 0.0) {
+		// Brighter where the subject faces the scene's light, darker away
+		// from it, and carrying a little of the light's own warmth.
+		vec2 from_centre = v_texcoord0 - vec2(0.5, 0.5);
+		float facing = dot(normalize(vec2(u_blendRelight.x, u_blendRelight.y) + vec2(1e-6, 0.0)), from_centre) * 2.0;
+		float lit = clamp(1.0 + facing * u_blendRelight.z, 0.55, 1.6);
+		subject = clamp(subject * lit, 0.0, 1.0);
+		subject.r = clamp(subject.r + u_blendRelight.w * 0.12, 0.0, 1.0);
+		subject.b = clamp(subject.b - u_blendRelight.w * 0.12, 0.0, 1.0);
 	}
 	vec3 under = background.rgb * (1.0 - grounded * u_blendGround.w);
 	vec3 blended = mix(under, subject, mask);
