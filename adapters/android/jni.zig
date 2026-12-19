@@ -1215,6 +1215,20 @@ export fn Java_com_gosslens_Gosslens_nativeFaceTrackId(env: *JniEnv, cls: jobjec
     return @intCast(id);
 }
 
+export fn Java_com_gosslens_Gosslens_nativeSetVoiceBypass(env: *JniEnv, cls: jobject, session: i64, bypass: i32) i32 {
+    _ = env;
+    _ = cls;
+    return @backingInt(abi.goss_session_set_voice_bypass(sessionFromHandle(session), @intCast(@max(bypass, 0))));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeVoiceBypassed(env: *JniEnv, cls: jobject, session: i64) i32 {
+    _ = env;
+    _ = cls;
+    var on: u32 = 0;
+    if (abi.goss_session_voice_bypassed(sessionFromHandle(session), &on) != .ok) return -1;
+    return @intCast(on);
+}
+
 export fn Java_com_gosslens_Gosslens_nativeSubmitBodies(env: *JniEnv, cls: jobject, session: i64, bodies_buffer: jobject, count: i32) i32 {
     _ = cls;
     if (count == 0) return @backingInt(abi.goss_session_submit_bodies(sessionFromHandle(session), null, 0));

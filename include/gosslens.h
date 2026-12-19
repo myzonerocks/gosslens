@@ -33,7 +33,7 @@ extern "C" {
 #endif
 
 #define GOSS_ABI_MAJOR 0u
-#define GOSS_ABI_MINOR 722u
+#define GOSS_ABI_MINOR 724u
 /* Advances with every approved incompatible change, which the pre-1.0 migration
  * permits. The major alone cannot separate two incompatible surfaces in one
  * pre-1.0 line, so a caller built against another revision is refused. */
@@ -916,6 +916,15 @@ goss_status goss_session_face_count(goss_session *session, uint32_t *out_count);
  * GOSS_ERROR_INVALID_ARGUMENT once index reaches the face count, so a
  * caller loops zero to the count to visit every face. */
 goss_status goss_session_face_result_at(goss_session *session, uint32_t index, goss_face_result *out_result);
+
+/* Audio thread. Turns the active lens's voice transform off or back on
+ * without touching anything it draws, so a person keeps their own voice
+ * while wearing a character. Nonzero bypasses. The change crossfades over
+ * about ten milliseconds, so a switch mid-word does not click. */
+goss_status goss_session_set_voice_bypass(goss_session *session, uint32_t bypass);
+
+/* Audio thread. Writes 1 when the lens's voice is bypassed, else 0. */
+goss_status goss_session_voice_bypassed(goss_session *session, uint32_t *out_bypass);
 
 /* Graph thread. Reads the stable track id of the index-th face, an integer
  * that stays with the same person across frames as the submission order

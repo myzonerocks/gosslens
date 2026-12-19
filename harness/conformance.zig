@@ -890,6 +890,85 @@ fn drawnPieces(gpa: std.mem.Allocator, shot: []const u8, drawn_out: *usize) !usi
     return found;
 }
 
+/// A person keeps their own voice when they want it: the bypass turns the
+/// lens's voice transform off without touching what it draws, and the change
+/// is carried over a few milliseconds so a switch mid-word is a slide rather
+/// than a click.
+fn proveVoiceBypass(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const session = try abi.createSession(engine, .{ .frame_budget_us = 1_000_000, .reserved = 0 });
+    defer abi.destroySession(session);
+    defer settle(engine);
+    const document =
+        \\{"glf":"1.0","id":"goss.proof.voice","version":"1.0.0","display_name":"Voice","engine_compat":">=0.5","capabilities":[],"parameters":[],
+        \\ "nodes":[{"id":"voice","type":"voice.transform","inputs":{"frame":"camera"},"params":{},"voice":{"pitch":1.5,"formant":1.2,"robot":0.0}}],
+        \\ "triggers":[]}
+    ;
+    if (abi.goss_session_activate_lens(session, document.ptr, document.len) != .ok) {
+        std.debug.print("conformance: FAIL the voice bundle would not activate\n", .{});
+        return false;
+    }
+
+    const rate: u32 = 48_000;
+    const frames: u32 = 480;
+    const mic = try gpa.alloc(f32, frames);
+    defer gpa.free(mic);
+    const out = try gpa.alloc(i16, frames);
+    defer gpa.free(out);
+
+    // A steady tone, so anything the shaping does shows up as a changed signal
+    // and anything a switch does shows up as a step between samples.
+    var phase: f32 = 0;
+    var shaped_apart: f64 = 0;
+    var bypassed_apart: f64 = 0;
+    var worst_step: f32 = 0;
+    var last: f32 = 0;
+    var chunk: usize = 0;
+    while (chunk < 30) : (chunk += 1) {
+        for (mic) |*sample| {
+            phase += 2.0 * std.math.pi * 220.0 / @as(f32, @floatFromInt(rate));
+            if (phase > 2.0 * std.math.pi) phase -= 2.0 * std.math.pi;
+            sample.* = @sin(phase) * 0.6;
+        }
+        // The bypass goes on halfway, mid-tone.
+        if (chunk == 15 and abi.goss_session_set_voice_bypass(session, 1) != .ok) return error.VoiceBypassFailed;
+        if (abi.goss_session_mix_output_audio(session, mic.ptr, out.ptr, frames, rate, 1) != .ok) return error.MixAudioFailed;
+        var apart: f64 = 0;
+        for (0..frames) |at| {
+            // The mix hands back signed 16-bit, which is what a host plays.
+            const held = @as(f32, @floatFromInt(out[at])) / 32768.0;
+            apart += @abs(@as(f64, held) - @as(f64, mic[at]));
+            const step = @abs(held - last);
+            // The tone's own slope between samples is small; a click is not.
+            if (chunk >= 14 and chunk <= 17) worst_step = @max(worst_step, step);
+            last = held;
+        }
+        apart /= @as(f64, @floatFromInt(frames));
+        if (chunk >= 10 and chunk < 15) shaped_apart = @max(shaped_apart, apart);
+        if (chunk >= 25) bypassed_apart = @max(bypassed_apart, apart);
+    }
+
+    var reads: u32 = 1;
+    if (abi.goss_session_voice_bypassed(session, &reads) != .ok or reads != 1) {
+        std.debug.print("conformance: FAIL the session does not report the bypass it was given\n", .{});
+        return false;
+    }
+    if (shaped_apart < 0.02) {
+        std.debug.print("conformance: FAIL the voice transform changed nothing to bypass: {d:.4}\n", .{shaped_apart});
+        return false;
+    }
+    if (bypassed_apart > 0.004) {
+        std.debug.print("conformance: FAIL the bypass did not hand the voice back: {d:.4} away from the microphone\n", .{bypassed_apart});
+        return false;
+    }
+    if (worst_step > 0.2) {
+        std.debug.print("conformance: FAIL the switch clicked: {d:.3} between two samples\n", .{worst_step});
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF a lens voice can be handed back mid-word without a click: {d:.3} of shaping before the switch, {d:.4} after it, the worst step across it {d:.3}\n", .{ shaped_apart, bypassed_apart, worst_step });
+    return true;
+}
+
 /// A garment that hangs rather than rides: a simulated sheet pinned on the
 /// tracked figure drapes with gravity, settles, and goes with the person when
 /// they move, which a rigid shell does not do.
@@ -33042,6 +33121,7 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveIdentityHoldsThroughASwap(gpa, engine)) conformance_failures += 1;
             if (!try proveAgeSeries(gpa, engine)) conformance_failures += 1;
             if (!try proveGarmentDrapes(gpa, engine)) conformance_failures += 1;
+            if (!try proveVoiceBypass(gpa, engine)) conformance_failures += 1;
             if (!try proveSubmittedHeadCollider(gpa, engine)) conformance_failures += 1;
             if (!try proveWornSwing(gpa, engine)) conformance_failures += 1;
             if (!try proveGarmentReplacement(gpa, engine)) conformance_failures += 1;
@@ -33518,6 +33598,7 @@ pub fn main(init_args: std.process.Init) !u8 {
     if (!try proveIdentityHoldsThroughASwap(gpa, engine)) conformance_failures += 1;
     if (!try proveAgeSeries(gpa, engine)) conformance_failures += 1;
     if (!try proveGarmentDrapes(gpa, engine)) conformance_failures += 1;
+    if (!try proveVoiceBypass(gpa, engine)) conformance_failures += 1;
     if (!try proveSubmittedHeadCollider(gpa, engine)) conformance_failures += 1;
     if (!try proveWornSwing(gpa, engine)) conformance_failures += 1;
     if (!try proveGarmentReplacement(gpa, engine)) conformance_failures += 1;

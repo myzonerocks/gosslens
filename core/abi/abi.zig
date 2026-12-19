@@ -699,6 +699,8 @@ pub const abi_functions = [_][]const u8{
     "goss_status goss_session_face_count(goss_session *session, uint32_t *out_count)",
     "goss_status goss_session_face_result_at(goss_session *session, uint32_t index, goss_face_result *out_result)",
     "goss_status goss_session_face_track_id(goss_session *session, uint32_t index, uint32_t *out_id)",
+    "goss_status goss_session_set_voice_bypass(goss_session *session, uint32_t bypass)",
+    "goss_status goss_session_voice_bypassed(goss_session *session, uint32_t *out_bypass)",
     "goss_status goss_session_submit_bodies(goss_session *session, const goss_pose_result *bodies, uint32_t count)",
     "goss_status goss_session_submit_hands(goss_session *session, const goss_hand_result *hands)",
     "goss_status goss_session_body_count(goss_session *session, uint32_t *out_count)",
@@ -2179,6 +2181,11 @@ pub const Session = struct {
     /// An active voice.transform node's pitch-shift ratio (1 when none), and the
     /// per-channel delay line the output mix pitch-shifts the microphone through,
     /// a two-tap crossfade sweep carried across chunks. Resolved at activation.
+    /// A host's own say over the voice: when the bypass is on the microphone
+    /// passes through whatever the lens asks for, and the crossfade carries
+    /// the change over a few milliseconds so a switch mid-word has no click.
+    voice_bypass: bool = false,
+    voice_mix: f32 = 1,
     voice_pitch: f32 = 1,
     voice_delay: [8][voice_delay_len]f32 = @splat(@splat(0)),
     voice_wpos: usize = 0,
@@ -21066,6 +21073,8 @@ pub export fn goss_session_mix_output_audio(session: ?*Session, mic: ?[*]const f
         // neither the raw mic passes straight through.
         const mic_chunk: ?[]const f32 = blk: {
             const raw = if (mic_slice) |m| m[base .. base + span] else break :blk null;
+            const wanted: f32 = if (s.voice_bypass) 0 else 1;
+            if (s.voice_mix == 0 and wanted == 0) break :blk raw;
             if (s.audio_enhance_strength <= 0 and s.voice_pitch == 1 and s.voice_formant == 1 and s.voice_robot == 0 and s.audio_echo_strength <= 0 and s.audio_dereverb_strength <= 0 and s.audio_agc_target <= 0 and s.voice_tune <= 0 and s.voice_separate == .off) break :blk raw;
             @memcpy(enhanced_buf[0..span], raw);
             if (s.audio_enhance_strength > 0) enhanceMic(s, enhanced_buf[0..span], n, channels);
@@ -21085,11 +21094,42 @@ pub export fn goss_session_mix_output_audio(session: ?*Session, mic: ?[*]const f
             // Robot last: ring-modulating the shaped voice overlays the metallic
             // carrier for a full character conversion.
             if (s.voice_robot > 0) robotizeMic(s, enhanced_buf[0..span], n, channels, sample_rate);
+            // The shaped voice is faded in or out against the raw mic rather
+            // than swapped, so turning a character voice off mid-word is a
+            // slide rather than a step.
+            const wanted_mix: f32 = if (s.voice_bypass) 0 else 1;
+            const step: f32 = 1.0 / @max(@as(f32, @floatFromInt(sample_rate)) * 0.01, 1.0);
+            for (0..n) |frame| {
+                if (s.voice_mix < wanted_mix) s.voice_mix = @min(wanted_mix, s.voice_mix + step);
+                if (s.voice_mix > wanted_mix) s.voice_mix = @max(wanted_mix, s.voice_mix - step);
+                for (0..channels) |channel| {
+                    const at = frame * channels + channel;
+                    enhanced_buf[at] = raw[at] + (enhanced_buf[at] - raw[at]) * s.voice_mix;
+                }
+            }
             break :blk enhanced_buf[0..span];
         };
         audio_mix.combineStereo(lens_stereo, mic_chunk, out_slice[base .. base + span], n, channels);
         done += n;
     }
+    return .ok;
+}
+
+/// Turns the lens's voice off or back on without touching anything it draws,
+/// so a person keeps their own voice while wearing a character. The change
+/// crossfades over about ten milliseconds, which is what makes a switch
+/// mid-word a slide rather than a click.
+pub export fn goss_session_set_voice_bypass(session: ?*Session, bypass: u32) Status {
+    const s = session orelse return .invalid_argument;
+    s.voice_bypass = bypass != 0;
+    return .ok;
+}
+
+/// Whether the lens's voice is bypassed right now.
+pub export fn goss_session_voice_bypassed(session: ?*Session, out_bypass: ?*u32) Status {
+    const s = session orelse return .invalid_argument;
+    const out = out_bypass orelse return .invalid_argument;
+    out.* = if (s.voice_bypass) 1 else 0;
     return .ok;
 }
 

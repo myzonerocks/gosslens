@@ -5748,6 +5748,21 @@ export class GossSession {
     return this.mod.HEAPU32[ptr >> 2]!;
   }
 
+  /// Turns the active lens's voice transform off or back on without touching
+  /// anything it draws, so a person keeps their own voice while wearing a
+  /// character. The change crossfades, so a switch mid-word does not click.
+  setVoiceBypass(bypass: boolean): void {
+    this.mod.ccall("goss_session_set_voice_bypass", "number", ["number", "number"], [this.handle, bypass ? 1 : 0]);
+  }
+
+  /// Whether the lens's voice is bypassed right now.
+  voiceBypassed(): boolean {
+    const ptr = this.scratch(4);
+    const status = this.mod.ccall("goss_session_voice_bypassed", "number", ["number", "number"], [this.handle, ptr]) as number;
+    if (status !== 0) return false;
+    return this.mod.HEAPU32[ptr >> 2] !== 0;
+  }
+
   /// Submits the bodies tracked this frame for the multi-person path, so a
   /// lens can instance effects across every body. An empty array clears the
   /// path; bodies past GOSS_BODY_MAX are ignored.

@@ -2681,6 +2681,15 @@ object Gosslens {
         index: Int,
     ): Int
 
+    internal external fun nativeSetVoiceBypass(
+        session: Long,
+        bypass: Int,
+    ): Int
+
+    internal external fun nativeVoiceBypassed(
+        session: Long,
+    ): Int
+
     internal external fun nativeSubmitBodies(
         session: Long,
         bodies: ByteBuffer,
@@ -7219,6 +7228,14 @@ class GossSession private constructor(
         val id = Gosslens.nativeFaceTrackId(handle, index)
         return if (id < 0) null else id
     }
+
+    /** Turns the active lens's voice transform off or back on without touching
+     * anything it draws, so a person keeps their own voice while wearing a
+     * character. The change crossfades, so a switch mid-word does not click. */
+    fun setVoiceBypass(bypass: Boolean): Boolean = Gosslens.nativeSetVoiceBypass(handle, if (bypass) 1 else 0) == 0
+
+    /** Whether the lens's voice is bypassed right now. */
+    fun voiceBypassed(): Boolean = Gosslens.nativeVoiceBypassed(handle) == 1
 
     /** Submits the bodies tracked this frame for the multi-person path, so a
      * lens can instance effects across every body. An empty list clears the

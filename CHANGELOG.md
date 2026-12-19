@@ -5,6 +5,11 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- A host can hand a person their own voice back while they keep wearing a character, and the
+  switch crossfades so it does not click mid-word.
+
+- The wardrobe carries receding, thinning and greying hairlines alongside the rest of the styles.
+
 - A cloth garment can be worn: a body-anchored sheet hangs on the tracked figure, draped by the
   simulation and ordered against the figure's own limbs, with capes, shawls, skirts, scarves and
   veils in the wardrobe.

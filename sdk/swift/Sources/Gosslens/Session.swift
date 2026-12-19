@@ -564,6 +564,20 @@ public final class GossSession: @unchecked Sendable {
         return ok ? out : nil
     }
 
+    /// Turns the active lens's voice transform off or back on without touching
+    /// anything it draws, so a person keeps their own voice while wearing a
+    /// character. The change crossfades, so a switch mid-word does not click.
+    public func setVoiceBypass(_ bypass: Bool) throws {
+        try checked(goss_session_set_voice_bypass(handle, bypass ? 1 : 0))
+    }
+
+    /// Whether the lens's voice is bypassed right now.
+    public func voiceBypassed() -> Bool {
+        var out: UInt32 = 0
+        guard goss_session_voice_bypassed(handle, &out) == GOSS_OK else { return false }
+        return out != 0
+    }
+
     /// Stands the segmentation worker up from a raw selfie or hair segmenter
     /// .tflite model (not bundled the way a face_landmarker.task is). The
     /// bytes are copied; the caller may release them on return. Throws

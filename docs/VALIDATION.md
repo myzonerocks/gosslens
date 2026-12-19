@@ -560,6 +560,19 @@ measures each control changing its own region, and reads a patch of cheek
 across all ten tones to check the scale really darkens step by step rather
 than offering one tone under ten names.
 
+## Handing a voice back
+
+A character's voice and a character's face are chosen apart. The bypass turns
+the lens's voice transform off without touching anything it draws, and the
+change is carried over about ten milliseconds so a switch mid-word is a slide
+rather than a click.
+
+The suite speaks a steady tone through a pitch-and-formant lens, turns the
+bypass on halfway, and reads three things: that the transform was doing
+something before the switch, that the microphone comes back untouched after
+it, and that no two samples across the switch jump further than a tone's own
+slope.
+
 ## A garment that drapes
 
 An overlay garment holds its shape; a draping one does not. A cloth node with

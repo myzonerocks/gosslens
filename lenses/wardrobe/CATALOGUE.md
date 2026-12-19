@@ -62,6 +62,12 @@ single camera is not a size.
 | `hair-half-up` | the tracked face | hair |
 | `hair-mohawk` | the tracked face | hair |
 | `hair-silver-long` | the tracked face | hair |
+| `hair-receding` | the tracked face | hair |
+| `hair-thinning` | the tracked face | hair |
+| `hair-bald-crown` | the tracked face | hair |
+| `hair-peak` | the tracked face | hair |
+| `hair-grey-streak` | the tracked face | hair |
+| `hair-salt-pepper` | the tracked face | hair |
 | `shoe-trainer` | body joints 27 and 28 | shoe |
 | `shoe-boot` | body joints 27 and 28 | shoe |
 | `shoe-sandal` | body joints 27 and 28 | shoe |
