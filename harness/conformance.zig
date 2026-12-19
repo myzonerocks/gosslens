@@ -2322,6 +2322,117 @@ fn proveCompositeHoldsThroughMotion(gpa: std.mem.Allocator, engine: *abi.Engine)
 /// A scene is drawn to the camera's own look: softened by the footage's
 /// softness and carrying its grain, so a crisp backdrop does not sit inside
 /// soft footage out-resolving the camera it stands in.
+fn proveSceneMoves(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const side: u32 = 256;
+    const frame = try gpa.alloc(u8, @as(usize, side) * side * 4);
+    defer gpa.free(frame);
+    for (0..@as(usize, side) * side) |pixel| @memcpy(frame[pixel * 4 ..][0..4], &[_]u8{ 140, 140, 140, 255 });
+    const built: sampler.Frame = .{ .pixels = .{ .rgba8 = frame }, .width = side, .height = side };
+    const planes = try rgbaToNv12(gpa, built);
+    defer planes.deinit(gpa);
+    const half_w = (planes.width + 1) / 2;
+    const shot_bytes = @as(usize, width) * height * 4;
+    const shots = [_][]u8{ try gpa.alloc(u8, shot_bytes), try gpa.alloc(u8, shot_bytes) };
+    defer for (shots) |held| gpa.free(held);
+
+    var subject: [256 * 256]f32 = undefined;
+    for (0..256) |row| {
+        for (0..256) |column| {
+            const inside = row >= 60 and row < 200 and column >= 100 and column < 160;
+            subject[row * 256 + column] = if (inside) 1 else 0;
+        }
+    }
+
+    // A scene that moves: the reference clip, a bar sweeping over six frames.
+    const clip = try std.Io.Dir.cwd().readFileAlloc(harness_io, "lenses/reference/gif-sprite/assets/clip.gif", gpa, .limited(8 << 20));
+    defer gpa.free(clip);
+    const dir = "zig-out/conformance-scene-moves";
+    try std.Io.Dir.cwd().createDirPath(harness_io, dir ++ "/assets");
+    try std.Io.Dir.cwd().writeFile(harness_io, .{ .sub_path = dir ++ "/assets/scene.gif", .data = clip });
+    const document =
+        \\{"glf":"1.0","id":"goss.proof.moving","version":"1.0.0","display_name":"Moving","engine_compat":">=0.5","capabilities":["segmentation"],"parameters":[],
+        \\ "nodes":[{"id":"scene","type":"blend.pass","inputs":{"frame":"camera"},"params":{}}],
+        \\ "triggers":[]}
+    ;
+    try std.Io.Dir.cwd().writeFile(harness_io, .{ .sub_path = dir ++ "/manifest.json", .data = document });
+
+    const session = try abi.createSession(engine, .{ .frame_budget_us = 1_000_000, .reserved = 0 });
+    defer abi.destroySession(session);
+    defer settle(engine);
+    if (abi.goss_session_activate_lens_from_directory(session, dir.ptr, dir.len) != .ok) {
+        std.debug.print("conformance: FAIL the moving-scene bundle would not activate\n", .{});
+        return false;
+    }
+
+    var signals = std.mem.zeroes(abi.LensSignals);
+    for (shots, 0..) |into, pass| {
+        if (pass == 1) {
+            // Three of the clip's own frames on, so the backdrop has moved.
+            var elapsed_us: u64 = 0;
+            while (elapsed_us < 240_000) : (elapsed_us += 16_666) {
+                if (abi.goss_session_tick_lens(session, 16_666, &signals) != .ok) return error.TickRefused;
+            }
+        }
+        var waited: usize = 0;
+        var out_w: u32 = 0;
+        var out_h: u32 = 0;
+        while (waited < 90) : (waited += 1) {
+            abi.injectMaskChannel(session, 0, &subject);
+            const desc: abi.FrameDesc = .{
+                .width = planes.width,
+                .height = planes.height,
+                .pixel_format = 0,
+                .color_standard = 0,
+                .color_range = 1,
+                .flags = 0,
+                .timestamp_us = @intCast(1000 + pass * 400_000 + waited * 33_000),
+            };
+            if (abi.goss_session_submit_frame_copy(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.SubmitFailed;
+            _ = abi.goss_engine_render_frame(engine, session);
+            c.glfwPollEvents();
+            if (waited < 14) continue;
+            if (abi.goss_engine_capture_frame(engine, session, into.ptr, shot_bytes, &out_w, &out_h) != .ok) return error.CaptureFailed;
+            break;
+        }
+    }
+
+    // How far two captures differ over a band of the frame.
+    const moved = struct {
+        fn of(first: []const u8, second: []const u8, from_x: f64, to_x: f64) f64 {
+            var sum: f64 = 0;
+            var counted: f64 = 0;
+            const from = @as(usize, @intFromFloat(@as(f64, @floatFromInt(width)) * from_x));
+            const to = @as(usize, @intFromFloat(@as(f64, @floatFromInt(width)) * to_x));
+            for (height / 4..height * 3 / 4) |row| {
+                for (from..to) |column| {
+                    const at = (row * width + column) * 4;
+                    for (0..3) |channel| {
+                        const a: f64 = @floatFromInt(first[at + channel]);
+                        const b: f64 = @floatFromInt(second[at + channel]);
+                        sum += @abs(a - b);
+                    }
+                    counted += 1;
+                }
+            }
+            return sum / @max(counted, 1);
+        }
+    }.of;
+
+    const background_moved = moved(shots[0], shots[1], 0.02, 0.3);
+    const subject_moved = moved(shots[0], shots[1], 0.44, 0.56);
+    if (background_moved <= 6) {
+        std.debug.print("conformance: FAIL the scene behind the subject never moved: {d:.1}\n", .{background_moved});
+        return false;
+    }
+    if (subject_moved >= background_moved) {
+        std.debug.print("conformance: FAIL a moving scene moved the subject with it: {d:.1} across the subject, {d:.1} across the scene\n", .{ subject_moved, background_moved });
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF a replaced background plays as a clip: {d:.1} of the scene changed over three of its frames, {d:.1} of the subject\n", .{ background_moved, subject_moved });
+    return true;
+}
+
 fn proveSceneReflectsOnTheSubject(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     const side: u32 = 256;
     const frame = try gpa.alloc(u8, @as(usize, side) * side * 4);
@@ -34123,9 +34234,11 @@ pub fn main(init_args: std.process.Init) !u8 {
     if (!try proveSubjectLitByTheScene(gpa, engine)) conformance_failures += 1;
     if (!try proveSceneMatchesTheLook(gpa, engine)) conformance_failures += 1;
     if (!try proveSceneReflectsOnTheSubject(gpa, engine)) conformance_failures += 1;
+    if (!try proveSceneMoves(gpa, engine)) conformance_failures += 1;
             if (!try proveSubjectLitByTheScene(gpa, engine)) conformance_failures += 1;
             if (!try proveSceneMatchesTheLook(gpa, engine)) conformance_failures += 1;
             if (!try proveSceneReflectsOnTheSubject(gpa, engine)) conformance_failures += 1;
+            if (!try proveSceneMoves(gpa, engine)) conformance_failures += 1;
             if (!try proveCompositeHoldsThroughMotion(gpa, engine)) conformance_failures += 1;
         }
         if (namesGroup(only, "creative-engine")) {

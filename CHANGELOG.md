@@ -5,6 +5,9 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- A replaced background can be a moving clip rather than a still picture, played on the lens
+  clock at the rate the clip asks for.
+
 - A composited subject carries the colour of the scene behind them down the edge facing it, as far
   as the composite asks for, so a person standing in a red room is not the one neutral thing in it.
 

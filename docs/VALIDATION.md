@@ -463,6 +463,16 @@ once broad with the same torso, and measures how wide the garment drew. A
 garment that does not widen with the shoulders fails, because it is riding one
 uniform scale rather than following the body.
 
+## A replaced background that moves
+
+A still photograph behind a moving person reads as a sticker. A composite's
+scene may be an animated clip, played on the lens clock at the rate the clip
+itself asks for.
+
+The suite composites a subject over a clip, captures, advances the lens clock
+by three of the clip's frames and captures again. The scene behind the subject
+has changed and the subject has not.
+
 ## A scene reflected on the subject standing in it
 
 A person standing in a red room carries red down the side facing it. A

@@ -121,6 +121,11 @@ reads back the field values that vector states, and refuses every vector marked
 `refuse`. The reason text in a refusal vector is informative; the refusal is
 normative.
 
+A `blend.pass` node's scene is the asset named by its stem. An implementation
+MUST accept a still picture there, and MAY accept an animated clip, which it
+then plays on the lens's own clock so a replaced background moves rather than
+standing still. The scene's light is read from the clip's first frame.
+
 A `blend.pass` node MAY carry `blend` with a `min_confidence`: the share of the
 subject matte that must be decisive rather than halfway before the composite
 draws. Below it the node MUST take its stated `fallback` rather than compose a
@@ -154,6 +159,7 @@ footage does not read as the one sharp thing in the frame.
   fitted to the figure's own measurements.
 - A composite may state the matte confidence it refuses to draw below, which
   way it fails, and whether its scene is placed by the camera filming it.
+- A composite's scene may be an animated clip rather than a still picture.
 - A composite may state how far its scene is relit by the scene's own light,
   how far that scene reflects back onto the subject's edge, and how far it is
   drawn to the filming camera's softness and grain.

@@ -2829,6 +2829,9 @@ pub const Session = struct {
     /// One bgfx texture per blend.pass node whose background finished
     /// loading.
     blend_textures: graph.NodeMap(render.TextureHandle) = .empty,
+    /// Scenes that move: a composite whose backdrop is an animated clip holds
+    /// every frame of it, and the render loop picks the one the clock is on.
+    blend_scenes: graph.NodeMap(SceneAnim) = .empty,
     /// One equirect loader per env.pass node that ships an environment image,
     /// still in flight - mirrors blend_loaders. A node with no image (or a
     /// load that fails) simply falls back to the gradient sky.
@@ -4671,7 +4674,7 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
             // when segmentation is unavailable (SPEC's rule: a node
             // consuming an unavailable capability's data holds its
             // default state, not blocks the chain).
-            .blend => s.blend_textures.contains(entry.graph_index),
+            .blend => s.blend_textures.contains(entry.graph_index) or s.blend_scenes.contains(entry.graph_index),
             // Like blend's mask: the face is a capability input whose
             // absence degrades (no draw), never blocks the chain.
             .mesh => s.mesh_face_textures.contains(entry.graph_index) or s.ml_style_textures.contains(entry.graph_index),
@@ -5896,7 +5899,10 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                 }
             },
             .blend => {
-                const background_texture = s.blend_textures.get(entry.graph_index) orelse continue;
+                const background_texture = if (s.blend_scenes.get(entry.graph_index)) |anim|
+                    anim.textureAt(if (s.active_lens) |*lens| lens.elapsedUs() else 0)
+                else
+                    s.blend_textures.get(entry.graph_index) orelse continue;
                 // A matte nobody can trust fails closed: the camera frame goes
                 // through whole rather than a guessed cut of it.
                 const refused = if (s.blend_min_confidence.get(entry.graph_index)) |floor| s.matte_confidence < floor else false;
@@ -7195,6 +7201,7 @@ pub fn destroySession(session: *Session) void {
     destroyMeshFaceState(session);
     session.blend_loaders.deinit(session.engine.gpa);
     session.blend_textures.deinit(session.engine.gpa);
+    session.blend_scenes.deinit(session.engine.gpa);
     session.env_loaders.deinit(session.engine.gpa);
     session.env_textures.deinit(session.engine.gpa);
     session.sprite_loaders.deinit(session.engine.gpa);
@@ -16830,6 +16837,14 @@ fn destroyBlendState(session: *Session) void {
         while (texture_it.next()) |handle| r.destroyTexture(handle.*);
     }
     session.blend_textures.clearRetainingCapacity();
+    if (session.engine.renderer) |*r| {
+        var scene_it = session.blend_scenes.valueIterator();
+        while (scene_it.next()) |anim| {
+            for (anim.textures) |tex| if (tex.idx != render.invalid_handle) r.destroyTexture(tex);
+            session.engine.gpa.free(anim.textures);
+        }
+    }
+    session.blend_scenes.clearRetainingCapacity();
 
     var env_loader_it = session.env_loaders.valueIterator();
     while (env_loader_it.next()) |loader| loader.*.deinit();
@@ -21799,6 +21814,38 @@ fn pollLutLoaders(session: *Session, r: *render.Renderer, gpa: std.mem.Allocator
     }
 }
 
+/// Loads a composite's backdrop as an animated clip (assets/<stem>.gif) so a
+/// replaced background moves rather than standing still. Every frame decodes
+/// to a texture up front; the scene's own light is read from the first.
+/// Returns false when the node ships no clip, so the caller falls back.
+fn tryStartGifScene(session: *Session, gpa: std.mem.Allocator, bundle_path: []const u8, blend: runtime.BlendPassNode) bool {
+    if (session.engine.renderer == null) return false;
+    var name_buf: [512]u8 = undefined;
+    const name = std.fmt.bufPrint(&name_buf, "{s}.gif", .{blend.background_stem}) catch return false;
+    const bytes = readBundleAsset(session, gpa, bundle_path, name, 64 << 20) orelse return false;
+    defer gpa.free(bytes);
+    const decoded = gif.decode(gpa, bytes) catch return false;
+    defer decoded.deinit(gpa);
+    const n: u32 = @intCast(decoded.frames.len);
+    if (n == 0) return false;
+
+    const textures = gpa.alloc(render.TextureHandle, n) catch return false;
+    for (decoded.frames, 0..) |frame, i| {
+        textures[i] = render.Renderer.createStaticTexture(@intCast(decoded.width), @intCast(decoded.height), frame);
+    }
+    var total_cs: u32 = 0;
+    for (decoded.delays_cs) |d| total_cs += d;
+    const avg_cs: f32 = @as(f32, @floatFromInt(total_cs)) / @as(f32, @floatFromInt(n));
+    const fps: f32 = if (avg_cs > 0) 100.0 / avg_cs else 12.0;
+    session.blend_light.put(gpa, blend.graph_index, sceneLight(decoded.frames[0], decoded.width, decoded.height)) catch {}; // failure ignored: a scene with no reading leaves the subject as filmed
+    session.blend_scenes.put(gpa, blend.graph_index, .{ .frames = n, .fps = fps, .textures = textures }) catch {
+        if (session.engine.renderer) |*r| for (textures) |tex| r.destroyTexture(tex);
+        gpa.free(textures);
+        return false;
+    };
+    return true;
+}
+
 /// Starts a background load for every spliced blend.pass node's
 /// background image (assets/<stem>.png) - mirrors createLutLoaders
 /// exactly, one node type over.
@@ -21807,6 +21854,7 @@ fn createBlendLoaders(session: *Session, gpa: std.mem.Allocator, bundle_path: []
     const blends = try lens.blendPassNodes(gpa, &session.lens_graph);
     defer gpa.free(blends);
     for (blends) |blend| {
+        if (tryStartGifScene(session, gpa, bundle_path, blend)) continue;
         const loader = startBundleAsset(asset.ImageLoader, session, gpa, bundle_path, "{s}.png", .{blend.background_stem}) orelse continue;
         session.blend_loaders.put(gpa, blend.graph_index, loader) catch {
             loader.deinit();
@@ -21899,6 +21947,22 @@ fn pollEnvLoaders(session: *Session, r: *render.Renderer, gpa: std.mem.Allocator
 /// An animated sprite's frame state: the per-frame loads in flight, the
 /// textures they resolve into (in frame order), and the count landed so
 /// far, plus the rate the draw cycles them at.
+/// A composite's moving backdrop: every frame of the clip as a texture, and
+/// the rate the clip itself asked to play at.
+const SceneAnim = struct {
+    frames: u32,
+    fps: f32,
+    textures: []render.TextureHandle,
+
+    fn textureAt(self: SceneAnim, active_us: u64) render.TextureHandle {
+        if (self.frames <= 1) return self.textures[0];
+        const frames_f = @as(f64, @floatFromInt(active_us)) / 1_000_000.0 * @as(f64, self.fps);
+        if (!(frames_f >= 0 and frames_f <= 1e15)) return self.textures[0];
+        const n: u64 = @intFromFloat(frames_f);
+        return self.textures[@intCast(n % self.frames)];
+    }
+};
+
 const SpriteAnim = struct {
     frames: u32,
     fps: f32,
