@@ -623,9 +623,13 @@ pub const OccluderField = struct {
 pub const BlendField = struct {
     /// How sure the subject matte has to be before the composite draws at all.
     /// The share of matte pixels that are decisive rather than halfway; below
-    /// it the pass holds the camera frame, because a guessed cut is worse than
-    /// no cut. Zero composites whatever the matte says.
+    /// it the pass takes its fallback, because a guessed cut is worse than no
+    /// cut. Zero composites whatever the matte says.
     min_confidence: f32 = 0.0,
+    /// What the pass does when it refuses: hold the camera frame, or cover it
+    /// with the backdrop. Somebody hiding their room needs the second, because
+    /// holding the frame hands the room back.
+    fallback: enum { frame, cover } = .frame,
 };
 
 pub const CutoutField = struct {
@@ -3392,10 +3396,15 @@ fn parseNodes(arena: std.mem.Allocator, diags: *Diagnostics, path: *PathStack, a
             } else if (bv != .object) {
                 try diags.add(path.slice(), "blend must be an object", .{});
             } else {
-                try rejectUnknownKeys(diags, path, "blend", bv.object, &.{"min_confidence"});
+                try rejectUnknownKeys(diags, path, "blend", bv.object, &.{ "fallback", "min_confidence" });
                 var field: BlendField = .{};
                 if (getField(bv.object, "min_confidence")) |v| {
                     field.min_confidence = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.min_confidence)), 0, 1);
+                }
+                if (getField(bv.object, "fallback")) |v| {
+                    if (try expectString(diags, path, v)) |name| {
+                        if (std.meta.stringToEnum(@TypeOf(field.fallback), name)) |held| field.fallback = held else try diags.add(path.slice(), "blend fallback must be frame or cover", .{});
+                    }
                 }
                 blend_field = field;
             }

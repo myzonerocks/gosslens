@@ -126,7 +126,8 @@
       { "name": "mask_channel", "kind": "integer", "required": false, "default": 7 }
     ]},
     { "type": "blend.pass", "key": "blend", "fields": [
-      { "name": "min_confidence", "kind": "number", "required": false, "default": 0 }
+      { "name": "min_confidence", "kind": "number", "required": false, "default": 0 },
+      { "name": "fallback", "kind": "string", "required": false, "default": null }
     ]},
     { "type": "cutout.pass", "key": "cutout", "fields": [
       { "name": "r", "kind": "number", "required": false, "default": 0 },

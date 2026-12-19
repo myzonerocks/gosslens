@@ -123,9 +123,11 @@ normative.
 
 A `blend.pass` node MAY carry `blend` with a `min_confidence`: the share of the
 subject matte that must be decisive rather than halfway before the composite
-draws. Below it the node MUST hold the frame it was given rather than compose a
+draws. Below it the node MUST take its stated `fallback` rather than compose a
 cut it cannot support, because a guessed edge through a person is worse than no
-cut at all.
+cut at all. The fallback is `frame`, which keeps the frame the node was given,
+or `cover`, which draws the backdrop whole: a document whose point is to hide a
+room MUST be able to say that holding the frame is the wrong answer.
 
 ## Errata
 
@@ -135,7 +137,7 @@ cut at all.
 - A body-anchored model node may name the body joint it rides, so a piece worn
   on a limb is placed by that joint rather than by the torso, and may ask to be
   fitted to the figure's own measurements.
-- A composite may state the matte confidence it refuses to draw below, and then
-  holds the frame instead of cutting on a guess.
+- A composite may state the matte confidence it refuses to draw below, and
+  which way it fails: holding the frame, or covering it with the backdrop.
 
 SPDX-License-Identifier: Apache-2.0

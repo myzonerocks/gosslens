@@ -104,8 +104,9 @@ are one control at either end.
 
 A `blend.pass` node may carry `blend` with a `min_confidence`: how much of the
 subject matte has to be decisive before the composite draws. Below it the pass
-keeps the camera frame, so an uncertain matte fails closed rather than cutting
-a guessed edge through the subject.
+takes its `fallback`, which is `frame` to keep the camera frame or `cover` to
+draw the backdrop whole, so a room somebody is hiding stays hidden when the
+matte goes soft.
 
 An anchored model that hangs rather than rides carries `sway`: a spring with a
 `stiffness`, a `damping` and a `reach`, so an earring trails the head, catches

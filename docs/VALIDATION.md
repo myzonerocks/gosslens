@@ -463,6 +463,17 @@ once broad with the same torso, and measures how wide the garment drew. A
 garment that does not widen with the shoulders fails, because it is riding one
 uniform scale rather than following the body.
 
+## A room that stays hidden
+
+Failing closed means different things to different people. Somebody using a
+backdrop for privacy is not helped by a composite that hands their room back
+when the matte goes soft, so the node says which way it fails: hold the camera
+frame, or cover it with the backdrop.
+
+The suite composites over a decisive matte and then a halfway one with the
+covering policy, and counts how much of the camera frame survives. With a sure
+matte the subject comes through; with an unsure one the room does not.
+
 ## A composite that fails closed
 
 A matte the segmenter is unsure of is a matte that should not be cut along. A

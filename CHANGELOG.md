@@ -5,6 +5,9 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- A composite says which way it fails: holding the camera frame, or covering it with the backdrop
+  so a room somebody is hiding stays hidden when the matte goes soft.
+
 - A host can hand a person their own voice back while they keep wearing a character, and the
   switch crossfades so it does not click mid-word.
 

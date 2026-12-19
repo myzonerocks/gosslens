@@ -2400,6 +2400,9 @@ pub const Session = struct {
     /// Each blend.pass node's confidence floor, and how sure the subject matte
     /// most recently was, so a composite can refuse to cut on a guess.
     blend_min_confidence: graph.NodeMap(f32) = .empty,
+    /// Which refusing composites cover the frame with their backdrop rather
+    /// than handing the camera's own room back.
+    blend_covers: graph.NodeMap(void) = .empty,
     matte_confidence: f32 = 1.0,
     /// occluder.pass nodes' revealed mask channel by graph index (head by
     /// default, else another landmark or class channel).
@@ -5887,7 +5890,14 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                 r.tile = if (is_final) s.capture_tile else null;
                 if (output) |target| render.Renderer.setViewTarget(view_id, target, if (is_final) output_width else width, if (is_final) output_height else height) else render.Renderer.setViewTarget(view_id, null, output_width, output_height);
                 if (refused) {
-                    r.submitShaderPass(view_id, r.passthroughProgram(), input_texture, r.default_mask_texture);
+                    // Somebody hiding their room is hidden either way: a
+                    // covering fallback draws the backdrop whole rather than
+                    // handing the camera's own frame back.
+                    if (s.blend_covers.contains(entry.graph_index)) {
+                        r.submitShaderPass(view_id, r.passthroughProgram(), background_texture, r.default_mask_texture);
+                    } else {
+                        r.submitShaderPass(view_id, r.passthroughProgram(), input_texture, r.default_mask_texture);
+                    }
                 } else {
                     r.submitBlendPass(view_id, input_texture, background_texture, mask_texture, strand_texture, true, 1.0);
                 }
@@ -7230,6 +7240,7 @@ pub fn destroySession(session: *Session) void {
     session.outline_masks.deinit(session.engine.gpa);
     session.occluder_params.deinit(session.engine.gpa);
     session.blend_min_confidence.deinit(session.engine.gpa);
+    session.blend_covers.deinit(session.engine.gpa);
     session.occluder_masks.deinit(session.engine.gpa);
     session.cutout_params.deinit(session.engine.gpa);
     session.cutout_masks.deinit(session.engine.gpa);
@@ -16846,6 +16857,7 @@ fn destroyBlendState(session: *Session) void {
     session.outline_masks.clearRetainingCapacity();
     session.occluder_params.clearRetainingCapacity();
     session.blend_min_confidence.clearRetainingCapacity();
+    session.blend_covers.clearRetainingCapacity();
     session.occluder_masks.clearRetainingCapacity();
     session.cutout_params.clearRetainingCapacity();
     session.cutout_masks.clearRetainingCapacity();
@@ -21468,6 +21480,7 @@ fn createBlendConfidence(session: *Session, gpa: std.mem.Allocator) !void {
     defer gpa.free(blends);
     for (blends) |b| {
         if (b.min_confidence > 0) session.blend_min_confidence.put(gpa, b.graph_index, b.min_confidence) catch noteOom(session, b.graph_index);
+        if (b.covers) session.blend_covers.put(gpa, b.graph_index, {}) catch noteOom(session, b.graph_index);
     }
 }
 
