@@ -1795,6 +1795,68 @@ fn proveHairCatalogue(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
 /// A talking avatar mouths more than an open jaw: a vowel rounds the mouth and
 /// a fricative widens it. The voiced and unvoiced bands the engine already
 /// measures drive the funnel and stretch visemes apart.
+fn provePhonemesDriveTheMouth(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const session = try abi.createSession(engine, .{ .frame_budget_us = 1_000_000, .reserved = 0 });
+    defer abi.destroySession(session);
+    defer settle(engine);
+
+    // Three vowels by their published first and second formants, and a hiss.
+    const spoken = [_][2]f32{ .{ 730, 1090 }, .{ 270, 2290 }, .{ 300, 870 }, .{ 0, 0 } };
+    const rate: u32 = 48_000;
+    const per_frame: u32 = rate / 30;
+    const pcm = try gpa.alloc(f32, per_frame);
+    defer gpa.free(pcm);
+    var winner: [spoken.len]usize = @splat(0);
+    var strength: [spoken.len]f32 = @splat(0);
+    var seed: u32 = 2463534;
+    for (spoken, 0..) |formants, sound| {
+        var at: usize = 0;
+        var waited: usize = 0;
+        while (waited < 24) : (waited += 1) {
+            for (pcm) |*sample| {
+                const moment = @as(f32, @floatFromInt(at)) / @as(f32, @floatFromInt(rate));
+                at += 1;
+                if (formants[0] > 0) {
+                    const turn = 2.0 * std.math.pi * moment;
+                    sample.* = 0.4 * @sin(turn * formants[0]) + 0.3 * @sin(turn * formants[1]);
+                } else {
+                    seed = seed *% 1664525 +% 1013904223;
+                    sample.* = (@as(f32, @floatFromInt(seed >> 16)) / 32768.0 - 1.0) * 0.6;
+                }
+            }
+            if (formants[0] == 0) {
+                var back: usize = pcm.len - 1;
+                while (back > 0) : (back -= 1) pcm[back] = (pcm[back] - pcm[back - 1]) * 0.5;
+            }
+            const stamp: i64 = @intCast(1000 + sound * 2_000_000 + waited * 33_333);
+            if (abi.goss_session_submit_audio(session, pcm.ptr, per_frame, rate, 1, stamp) != .ok) return error.SubmitAudioFailed;
+        }
+        var read: [8]f32 = @splat(0);
+        var count: usize = 0;
+        if (abi.goss_session_visemes(session, &read, read.len, &count) != .ok) return error.VisemesFailed;
+        if (count != 5) {
+            std.debug.print("conformance: FAIL the engine knows {d} mouth shapes, not the five it publishes\n", .{count});
+            return false;
+        }
+        for (read[0..count], 0..) |weight, i| if (weight > strength[sound]) {
+            strength[sound] = weight;
+            winner[sound] = i;
+        };
+    }
+
+    const names = [_][]const u8{ "aa", "ee", "oo", "ss", "mm" };
+    for (winner, 0..) |held, sound| {
+        const want = if (sound == 3) @as(usize, 3) else sound;
+        if (held != want or strength[sound] < 0.2) {
+            std.debug.print("conformance: FAIL speech read as the wrong mouth shape: {s} at {d:.2} where {s} belongs\n", .{ names[held], strength[sound], names[want] });
+            return false;
+        }
+    }
+
+    std.debug.print("conformance: PROOF speech drives the mouth by its own sounds: {s} {d:.2}, {s} {d:.2}, {s} {d:.2}, {s} {d:.2}\n", .{ names[winner[0]], strength[0], names[winner[1]], strength[1], names[winner[2]], strength[2], names[winner[3]], strength[3] });
+    return true;
+}
+
 fn proveVisemesFollowTheVoice(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     const side: u32 = 256;
     const frame = try gpa.alloc(u8, @as(usize, side) * side * 4);
@@ -34686,6 +34748,8 @@ pub fn main(init_args: std.process.Init) !u8 {
         }
         if (namesGroup(only, "voice")) {
             if (!try proveVoiceBypass(gpa, engine)) conformance_failures += 1;
+            if (!try provePhonemesDriveTheMouth(gpa, engine)) conformance_failures += 1;
+            if (!try proveVisemesFollowTheVoice(gpa, engine)) conformance_failures += 1;
         }
         if (namesGroup(only, "garment")) {
             if (!try proveGarmentFitsTheFigure(gpa, engine)) conformance_failures += 1;
@@ -34760,6 +34824,7 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveFaceGeometryWhereItBelongs(gpa, engine)) conformance_failures += 1;
             if (!try proveWingBehindTheBody(gpa, engine)) conformance_failures += 1;
             if (!try proveVisemesFollowTheVoice(gpa, engine)) conformance_failures += 1;
+    if (!try provePhonemesDriveTheMouth(gpa, engine)) conformance_failures += 1;
             if (!try proveEnvironmentCatalogue(gpa, engine)) conformance_failures += 1;
             if (!try proveLongSession(gpa, engine)) conformance_failures += 1;
         }

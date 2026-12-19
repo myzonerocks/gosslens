@@ -33,7 +33,7 @@ extern "C" {
 #endif
 
 #define GOSS_ABI_MAJOR 0u
-#define GOSS_ABI_MINOR 725u
+#define GOSS_ABI_MINOR 726u
 /* Advances with every approved incompatible change, which the pre-1.0 migration
  * permits. The major alone cannot separate two incompatible surfaces in one
  * pre-1.0 line, so a caller built against another revision is refused. */
@@ -930,6 +930,11 @@ goss_status goss_session_voice_bypassed(goss_session *session, uint32_t *out_byp
  * where 1 is a crisp frame and 0 a soft one, and the grain riding on it.
  * A composited scene is drawn to these so it belongs to the same camera. */
 goss_status goss_session_frame_look(goss_session *session, float *out_sharpness, float *out_grain);
+
+/* Audio thread. Writes how much of each mouth shape the submitted audio is
+ * speaking, in the order aa, ee, oo, ss, mm, as far as capacity allows.
+ * out_count is always the engine's own count, so a caller can size by it. */
+goss_status goss_session_visemes(goss_session *session, float *out, size_t capacity, size_t *out_count);
 
 /* Graph thread. Reads the stable track id of the index-th face, an integer
  * that stays with the same person across frames as the submission order

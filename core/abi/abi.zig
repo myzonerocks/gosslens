@@ -700,6 +700,7 @@ pub const abi_functions = [_][]const u8{
     "goss_status goss_session_face_result_at(goss_session *session, uint32_t index, goss_face_result *out_result)",
     "goss_status goss_session_face_track_id(goss_session *session, uint32_t index, uint32_t *out_id)",
     "goss_status goss_session_frame_look(goss_session *session, float *out_sharpness, float *out_grain)",
+    "goss_status goss_session_visemes(goss_session *session, float *out, size_t capacity, size_t *out_count)",
     "goss_status goss_session_set_voice_bypass(goss_session *session, uint32_t bypass)",
     "goss_status goss_session_voice_bypassed(goss_session *session, uint32_t *out_bypass)",
     "goss_status goss_session_submit_bodies(goss_session *session, const goss_pose_result *bodies, uint32_t count)",
@@ -4070,11 +4071,13 @@ fn updateMorphs(r: *render.Renderer, s: *Session, graph_index: graph.NodeIndex, 
             const talk = loaded.audio_talk;
             if (auto or talk or lens.bindsMorphWeights(graph_index)) {
                 const jaw_bs: i8 = if (face.blendshapeIndex("jawOpen")) |i| @intCast(i) else -1;
-                // A mouth does more than open: a vowel rounds it and a
-                // fricative widens it, which the voiced and unvoiced bands
-                // already tell apart, so a talking avatar reads both.
-                const round = @min(1.0, @max(0.0, s.audio.band_low - s.audio.band_high) * 1.6) * s.audio.jaw;
-                const wide = @min(1.0, @max(0.0, s.audio.band_high - s.audio.band_low) * 1.6) * s.audio.jaw;
+                // A mouth does more than open: the hop is read into the mouth
+                // shape it was spoken in, and each shape drives the targets a
+                // face rig draws it with.
+                const spoken = s.audio.visemes;
+                const round = spoken[2];
+                const wide = @min(1.0, spoken[1] + spoken[3] * 0.5);
+                const shut = spoken[4];
                 const visemes = [_]struct { i8, f32 }{
                     .{ if (face.blendshapeIndex("mouthFunnel")) |i| @intCast(i) else -1, round },
                     .{ if (face.blendshapeIndex("mouthPucker")) |i| @intCast(i) else -1, round },
@@ -4082,6 +4085,9 @@ fn updateMorphs(r: *render.Renderer, s: *Session, graph_index: graph.NodeIndex, 
                     .{ if (face.blendshapeIndex("mouthStretchRight")) |i| @intCast(i) else -1, wide },
                     .{ if (face.blendshapeIndex("mouthSmileLeft")) |i| @intCast(i) else -1, wide },
                     .{ if (face.blendshapeIndex("mouthSmileRight")) |i| @intCast(i) else -1, wide },
+                    .{ if (face.blendshapeIndex("mouthClose")) |i| @intCast(i) else -1, shut },
+                    .{ if (face.blendshapeIndex("mouthPressLeft")) |i| @intCast(i) else -1, shut },
+                    .{ if (face.blendshapeIndex("mouthPressRight")) |i| @intCast(i) else -1, shut },
                 };
                 var weights: [max_morph_targets]f32 = undefined;
                 const n = @min(loaded.morph_targets.len, max_morph_targets);
@@ -4094,7 +4100,7 @@ fn updateMorphs(r: *render.Renderer, s: *Session, graph_index: graph.NodeIndex, 
                         break :blk null;
                     };
                     if (talk and bs >= 0 and bs == jaw_bs) {
-                        weights[ti] = s.audio.jaw;
+                        weights[ti] = @max(s.audio.jaw * (1.0 - shut), spoken[0]);
                     } else if (viseme) |held| {
                         weights[ti] = held;
                     } else if (auto and bs >= 0) {
@@ -26809,6 +26815,18 @@ pub export fn goss_session_frame_look(session: ?*Session, out_sharpness: ?*f32, 
 /// colour itself is read per pixel from the scene, so nothing else is needed.
 fn sceneReflect(s: *Session, graph_index: graph.NodeIndex) f32 {
     return s.blend_reflect.get(graph_index) orelse 0;
+}
+
+/// How much of each mouth shape the submitted audio is speaking, in the
+/// published viseme order, written as far as the capacity allows. The count
+/// is always what the engine has, so a caller can size its buffer from it.
+pub export fn goss_session_visemes(session: ?*Session, out: ?[*]f32, capacity: usize, out_count: ?*usize) Status {
+    const s = session orelse return .invalid_argument;
+    if (out_count) |held| held.* = audio_analysis.viseme_count;
+    if (out) |into| {
+        for (0..@min(capacity, audio_analysis.viseme_count)) |i| into[i] = s.audio.visemes[i];
+    }
+    return .ok;
 }
 
 /// How far a scene is drawn to the camera's own look: the softness to add,

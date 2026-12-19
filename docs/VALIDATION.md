@@ -503,6 +503,17 @@ The suite stands the same figure on the left of the frame and then on the
 right, and reads where the room's own stripe lands: it sits to the right when
 the figure is left and to the left when the figure is right.
 
+## Speech read into mouth shapes
+
+A mouth that only opens and closes on loudness mimes rather than speaks. The
+engine reads each window of audio into the mouth shape it was spoken in, from
+the first two formants of the voiced part and the voiced-to-unvoiced split,
+and a talking rig draws that shape.
+
+The suite speaks vowels at their published formants and a hiss, and
+reads back what the engine made of each: every one lands on its own shape at
+full weight.
+
 ## A replaced background that moves
 
 A still photograph behind a moving person reads as a sticker. A composite's

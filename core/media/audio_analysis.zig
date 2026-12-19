@@ -16,6 +16,21 @@ pub const hop_size = 512;
 pub const band_count = 8;
 pub const band_edges_hz = [band_count - 1]f32{ 150, 300, 600, 1200, 2400, 4800, 9600 };
 
+/// The mouth shapes speech is read into, in the order a lens and the ABI see
+/// them. Each is a vowel or consonant class a mouth draws differently: an open
+/// jaw, a spread smile, a rounded funnel, a fricative narrowing, lips closed.
+pub const viseme_count = 5;
+pub const viseme_names = [viseme_count][]const u8{ "aa", "ee", "oo", "ss", "mm" };
+
+/// Where each voiced mouth shape sits in the first two formants, in hertz,
+/// from the published vowel formant tables. The two unvoiced shapes are
+/// decided by the voicing split rather than by a formant pair.
+const viseme_formants = [3][2]f32{
+    .{ 730, 1090 },
+    .{ 270, 2290 },
+    .{ 300, 870 },
+};
+
 /// A short history of the mono signal, decimated, for a waveform display.
 pub const wave_len = 256;
 const wave_decimation = 8;
@@ -48,6 +63,10 @@ pub const Analysis = struct {
     /// A gated jaw-open envelope in [0, 1] for a talking avatar: it opens on
     /// voiced energy and closes on silence, so a mesh mouths the audio.
     jaw: f32 = 0,
+    /// How much each mouth shape is being spoken, in [0, 1], in viseme_names
+    /// order, from the formants of the voiced part of the hop and the voicing
+    /// split. Silence relaxes every one of them toward closed.
+    visemes: [viseme_count]f32 = @splat(0),
     /// The band levels in [0, 1], sub-bass first, following the overall level's
     /// attack and release so an audio-reactive effect moves the way the meter does.
     spectrum: [band_count]f32 = @splat(0),
@@ -140,6 +159,7 @@ pub const Analysis = struct {
         analysis.level += (rms - analysis.level) * coefficient;
         analysis.level = std.math.clamp(analysis.level, 0.0, 1.0);
         analysis.updateSpectrum(energy > 0);
+        analysis.updateVisemes(rms);
 
         // Onset: this hop's energy against the recent average, only
         // once the history holds real data and the signal is audible.
@@ -184,6 +204,60 @@ pub const Analysis = struct {
         }
     }
 
+    /// The mouth shape speech is in, read off the hop just taken: the two
+    /// strongest peaks under and over 1.2 kHz are the formants a vowel is
+    /// recognized by, and the voiced-to-unvoiced split names the rest.
+    fn updateVisemes(analysis: *Analysis, rms: f32) void {
+        var targets: [viseme_count]f32 = @splat(0);
+        if (rms > silence_gate) {
+            var re: [hop_size]f32 = undefined;
+            var im: [hop_size]f32 = @splat(0);
+            for (0..hop_size) |i| re[i] = analysis.carry[i] * hann[i];
+            fft.transform(hop_size, &re, &im, false);
+            const bin_hz = @as(f32, @floatFromInt(analysis.sample_rate)) / @as(f32, @floatFromInt(hop_size));
+            var first: [2]f32 = .{ 0, 0 };
+            var second: [2]f32 = .{ 0, 0 };
+            for (1..hop_size / 2 + 1) |k| {
+                const hz = @as(f32, @floatFromInt(k)) * bin_hz;
+                if (hz < 90 or hz > 3200) continue;
+                const power = re[k] * re[k] + im[k] * im[k];
+                if (hz < 1200) {
+                    if (power > first[1]) first = .{ hz, power };
+                } else {
+                    if (power > second[1]) second = .{ hz, power };
+                }
+            }
+            const voiced = analysis.band_low;
+            const unvoiced = analysis.band_high;
+            const fricative = unvoiced / @max(voiced + unvoiced, 1e-6);
+            targets[3] = std.math.clamp((fricative - 0.45) * 2.5, 0, 1);
+            // A voiced hop with next to no formant energy above the floor is a
+            // closed mouth humming rather than any open vowel.
+            const open = std.math.clamp(@sqrt(first[1] + second[1]) * 0.02, 0, 1);
+            targets[4] = std.math.clamp((1.0 - open) * (1.0 - targets[3]), 0, 1);
+            const vowel = std.math.clamp(1.0 - targets[3] - targets[4], 0, 1);
+            if (vowel > 0 and first[0] > 0) {
+                var best: usize = 0;
+                var closest: f32 = std.math.floatMax(f32);
+                for (viseme_formants, 0..) |reference, i| {
+                    const d1 = @log2(@max(first[0], 1) / reference[0]);
+                    const d2 = @log2(@max(second[0], 1) / reference[1]);
+                    const d = d1 * d1 + d2 * d2;
+                    if (d < closest) {
+                        closest = d;
+                        best = i;
+                    }
+                }
+                targets[best] = vowel;
+            }
+        }
+        for (&analysis.visemes, targets) |*held, tgt| {
+            const c: f32 = if (tgt > held.*) attack else release;
+            held.* += (tgt - held.*) * c;
+            held.* = std.math.clamp(held.*, 0.0, 1.0);
+        }
+    }
+
     /// The waveform history oldest first, for a display, into `out`.
     pub fn waveform(analysis: *const Analysis, out: *[wave_len]f32) void {
         for (0..wave_len) |i| out[i] = analysis.wave[(analysis.wave_at + i) % wave_len];
@@ -191,6 +265,32 @@ pub const Analysis = struct {
 };
 
 const t = std.testing;
+
+test "a vowel is read as the mouth shape its formants belong to" {
+    const rate: u32 = 48000;
+    const sound = struct {
+        fn speak(analysis: *Analysis, f1: f32, f2: f32) void {
+            var block: [hop_size * 8]f32 = undefined;
+            for (&block, 0..) |*sample, i| {
+                const at = @as(f32, @floatFromInt(i)) / @as(f32, @floatFromInt(rate));
+                const turn = 2.0 * std.math.pi * at;
+                sample.* = 0.4 * @sin(turn * f1) + 0.3 * @sin(turn * f2);
+            }
+            analysis.sample_rate = rate;
+            analysis.feed(&block, 1);
+        }
+    }.speak;
+
+    for (viseme_formants, 0..) |reference, spoken| {
+        var analysis: Analysis = .{};
+        sound(&analysis, reference[0], reference[1]);
+        var best: usize = 0;
+        for (analysis.visemes, 0..) |weight, i| if (weight > analysis.visemes[best]) {
+            best = i;
+        };
+        try t.expectEqual(spoken, best);
+    }
+}
 
 test "silence stays at zero with no beats" {
     var analysis: Analysis = .{};

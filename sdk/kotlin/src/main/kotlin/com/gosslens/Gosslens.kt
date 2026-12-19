@@ -2695,6 +2695,12 @@ object Gosslens {
         outBuffer: ByteBuffer,
     ): Int
 
+    internal external fun nativeVisemes(
+        session: Long,
+        outBuffer: ByteBuffer,
+        capacity: Int,
+    ): Int
+
     internal external fun nativeSubmitBodies(
         session: Long,
         bodies: ByteBuffer,
@@ -7251,6 +7257,18 @@ class GossSession private constructor(
         if (Gosslens.nativeFrameLook(handle, frameLookBuffer) != 0) return floatArrayOf(0f, 0f)
         frameLookBuffer.rewind()
         return FloatArray(2) { frameLookBuffer.getFloat(it * 4) }
+    }
+
+    private val visemeBuffer: ByteBuffer =
+        ByteBuffer.allocateDirect(16 * 4).order(java.nio.ByteOrder.nativeOrder())
+
+    /** How much of each mouth shape the audio is speaking, in the order
+     * aa, ee, oo, ss, mm. */
+    fun visemes(): FloatArray {
+        val count = Gosslens.nativeVisemes(handle, visemeBuffer, 16)
+        if (count <= 0) return FloatArray(0)
+        visemeBuffer.rewind()
+        return FloatArray(count) { visemeBuffer.getFloat(it * 4) }
     }
 
     /** Submits the bodies tracked this frame for the multi-person path, so a

@@ -5772,6 +5772,17 @@ export class GossSession {
     return { sharpness: this.mod.HEAPF32[ptr >> 2], grain: this.mod.HEAPF32[(ptr + 4) >> 2] };
   }
 
+  /// How much of each mouth shape the audio is speaking, in the order
+  /// aa, ee, oo, ss, mm.
+  visemes(): Float32Array {
+    const count_ptr = this.scratch(4);
+    const out_ptr = this.scratch(16 * 4);
+    const status = this.mod.ccall("goss_session_visemes", "number", ["number", "number", "number", "number"], [this.handle, out_ptr, 16, count_ptr]) as number;
+    if (status !== 0) return new Float32Array(0);
+    const count = Math.min(this.mod.HEAPU32[count_ptr >> 2], 16);
+    return this.mod.HEAPF32.slice(out_ptr >> 2, (out_ptr >> 2) + count);
+  }
+
   /// Submits the bodies tracked this frame for the multi-person path, so a
   /// lens can instance effects across every body. An empty array clears the
   /// path; bodies past GOSS_BODY_MAX are ignored.

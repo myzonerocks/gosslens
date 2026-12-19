@@ -367,6 +367,7 @@ TS; only the underlying worker differs by build.
 | `goss_session_set_voice_bypass` | `setVoiceBypass(on)`, turns the lens's voice transform off or back on without touching what it draws, crossfaded so a switch mid-word does not click | audio path |
 | `goss_session_voice_bypassed` | `voiceBypassed()`, whether the lens's voice is bypassed right now | audio path |
 | `goss_session_frame_look` | `frameLook()`, how sharp and grainy the submitted footage reads | graph |
+| `goss_session_visemes` | `visemes()`, how much of each mouth shape the audio is speaking | audio path |
 | `goss_session_face_track_id` | `faceTrackId(index)`, the stable id of the index-th face, kept with the same person across frames as the submission order shuffles | native tracking path |
 | `goss_session_submit_bodies` | `submitBodies(bodies, count)`, submits the bodies tracked this frame for the multi-person path; count past `GOSS_BODY_MAX` clamps, zero clears the path, and a body below the tracked presence or with no landmarks drops | native tracking path |
 | `goss_session_submit_hands` | `submitHands(hands)`, submits the hands the host's own tracker found so hand signals, gestures, and joints work with no built-in worker; submitted hands win over the worker while set, and null clears the path | all SDKs |

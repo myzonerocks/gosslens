@@ -587,6 +587,16 @@ public final class GossSession: @unchecked Sendable {
         return (sharpness, grain)
     }
 
+    /// How much of each mouth shape the audio is speaking, in the order
+    /// aa, ee, oo, ss, mm.
+    public func visemes() -> [Float] {
+        var count = 0
+        guard goss_session_visemes(handle, nil, 0, &count) == GOSS_OK, count > 0 else { return [] }
+        var out = [Float](repeating: 0, count: count)
+        guard goss_session_visemes(handle, &out, count, &count) == GOSS_OK else { return [] }
+        return out
+    }
+
     /// Stands the segmentation worker up from a raw selfie or hair segmenter
     /// .tflite model (not bundled the way a face_landmarker.task is). The
     /// bytes are copied; the caller may release them on return. Throws

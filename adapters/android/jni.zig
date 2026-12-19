@@ -1229,6 +1229,15 @@ export fn Java_com_gosslens_Gosslens_nativeVoiceBypassed(env: *JniEnv, cls: jobj
     return @intCast(on);
 }
 
+export fn Java_com_gosslens_Gosslens_nativeVisemes(env: *JniEnv, cls: jobject, session: i64, out_buffer: jobject, capacity: i32) i32 {
+    _ = cls;
+    const bytes = getDirectBufferAddress(env, out_buffer) orelse return -1;
+    const out: [*]f32 = @ptrCast(@alignCast(bytes));
+    var count: usize = 0;
+    if (abi.goss_session_visemes(sessionFromHandle(session), out, @intCast(@max(capacity, 0)), &count) != .ok) return -1;
+    return @intCast(count);
+}
+
 export fn Java_com_gosslens_Gosslens_nativeFrameLook(env: *JniEnv, cls: jobject, session: i64, out_buffer: jobject) i32 {
     _ = cls;
     const bytes = getDirectBufferAddress(env, out_buffer) orelse return @backingInt(abi.Status.invalid_argument);
