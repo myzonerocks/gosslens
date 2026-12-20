@@ -116,7 +116,9 @@ carries, and `youth` evens it further and lifts it, so ageing and rejuvenation
 are one control at either end, and both reach the `neck` under the jaw as
 well as the face above it. An `age` retouch also takes `lines`: how deeply
 it draws the creases the named region folds into, running the way that
-region's own lines run, so a cheek fold and a forehead crease each read right.
+region's own lines run, and `texture`: how much of the skin's own fine grain
+it carries, drawn from each pixel's place so it holds still rather than
+crawling frame to frame.
 
 A `blend.pass` node's scene may also ship `assets/<stem>-depth.png`, a
 greyscale depth where white is nearest; `stand_at` then says how deep into it

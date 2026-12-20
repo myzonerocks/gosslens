@@ -5,6 +5,7 @@ $input v_texcoord0
 SAMPLER2D(s_texColor, 0);
 SAMPLER2D(s_texDepth, 1);
 uniform vec4 u_retouch; // mode, amount, line depth, line angle in turns
+uniform vec4 u_retouchSkin; // .x how much skin texture an age retouch carries
 
 // One color tap weighted by how close its luma is to the center's, so a wide
 // average evens flat skin while a real edge (a lid, a brow) keeps its own tone.
@@ -51,6 +52,14 @@ void main()
 		} else {
 			vec3 high = color.rgb - mean;
 			vec3 creased = clamp(color.rgb + high * 2.6, 0.0, 1.0);
+			if (u_retouchSkin.x > 0.0) {
+				// The fine grain skin gains with age, drawn from the pixel's
+				// own place so it holds still rather than crawling.
+				float grain = fract(sin(dot(uv, vec2(91.7, 47.3))) * 24631.7);
+				float pore = fract(sin(dot(uv, vec2(31.1, 73.9))) * 11827.3);
+				float skin = (grain * 0.65 + pore * 0.35 - 0.5) * u_retouchSkin.x * m;
+				creased = clamp(creased + vec3_splat(skin * 0.22), 0.0, 1.0);
+			}
 			if (u_retouch.z > 0.0) {
 				// The lines a face creases into, running the way the named
 				// region's own lines run and deepest where the mask is whole.

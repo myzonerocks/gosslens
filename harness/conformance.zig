@@ -2047,7 +2047,7 @@ fn proveAgeDrawsItsOwnLines(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
             \\ "triggers":[]}
         else
             \\{"glf":"1.0","id":"goss.proof.lines","version":"1.0.0","display_name":"Lines","engine_compat":">=0.5","capabilities":["segmentation"],"parameters":[],
-            \\ "nodes":[{"id":"older","type":"retouch.pass","inputs":{"frame":"camera"},"params":{},"retouch":{"mode":"age","amount":1.0,"lines":1.0,"mask":"nasolabial"}}],
+            \\ "nodes":[{"id":"older","type":"retouch.pass","inputs":{"frame":"camera"},"params":{},"retouch":{"mode":"age","amount":1.0,"lines":1.0,"texture":0.8,"mask":"nasolabial"}}],
             \\ "triggers":[]}
         ;
         const manifest_path = try std.fmt.allocPrint(gpa, "{s}/manifest.json", .{dir});
@@ -2115,7 +2115,7 @@ fn proveAgeDrawsItsOwnLines(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
         return false;
     }
 
-    std.debug.print("conformance: PROOF age draws the lines a face creases into: {d:.2} of relief in the fold against {d:.2} without them and {d:.2} clear of it\n", .{ lined_fold, smooth_fold, lined_clear });
+    std.debug.print("conformance: PROOF age draws the lines a face creases into, with the skin's own grain: {d:.2} of relief in the fold against {d:.2} without them and {d:.2} clear of it\n", .{ lined_fold, smooth_fold, lined_clear });
     return true;
 }
 

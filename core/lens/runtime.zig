@@ -797,7 +797,7 @@ pub const SmoothPassNode = struct {
 /// suppression).
 pub const RetouchPassNode = struct {
     graph_index: graph.NodeIndex,
-    params: [3]f32,
+    params: [4]f32,
     mask_channel: ?u8,
 };
 
@@ -1497,7 +1497,7 @@ pub const Lens = struct {
             const node = self.findNode(graph_index) orelse continue;
             if (node.node_type != .retouch_pass) continue;
             const rf = node.retouch orelse manifest.RetouchField{};
-            try out.append(gpa, .{ .graph_index = node.graph_index, .params = .{ @floatFromInt(@backingInt(rf.mode)), rf.amount, rf.lines }, .mask_channel = rf.mask_channel });
+            try out.append(gpa, .{ .graph_index = node.graph_index, .params = .{ @floatFromInt(@backingInt(rf.mode)), rf.amount, rf.lines, rf.texture }, .mask_channel = rf.mask_channel });
         }
         return out.toOwnedSlice(gpa);
     }

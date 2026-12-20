@@ -8,7 +8,7 @@
   "parameters": [],
   "nodes": [
     {"id": "shape", "type": "reshape.bank", "inputs": {"frame": "camera"}, "params": {}, "reshape": {"cheek_lower_slim": 0.12, "jaw_angle": 0.07, "jaw_slack": 0.18, "brow_height_l": -0.06, "brow_height_r": -0.06}},
-    {"id": "skin", "type": "retouch.pass", "inputs": {"frame": "shape"}, "params": {}, "retouch": {"mode": "age", "amount": 0.45, "mask": "head"}},
+    {"id": "skin", "type": "retouch.pass", "inputs": {"frame": "shape"}, "params": {}, "retouch": {"mode": "age", "amount": 0.45, "lines": 0.3, "texture": 0.25, "mask": "head"}},
     {"id": "silver", "type": "tint.pass", "inputs": {"frame": "skin"}, "params": {}, "tint": {"color": [0.82, 0.81, 0.79], "opacity": 0.25, "mask": "hair"}}
   ],
   "triggers": []

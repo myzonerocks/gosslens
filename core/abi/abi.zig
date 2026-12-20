@@ -2521,7 +2521,7 @@ pub const Session = struct {
     /// smooth.pass nodes' mask channel by graph index (0 person, else a class).
     smooth_masks: graph.NodeMap(u8) = .empty,
     /// retouch.pass nodes by graph index: their filter packed as (mode, amount).
-    retouch_params: graph.NodeMap([3]f32) = .empty,
+    retouch_params: graph.NodeMap([4]f32) = .empty,
     /// retouch.pass nodes' mask channel by graph index (0 person, else a class).
     retouch_masks: graph.NodeMap(u8) = .empty,
     /// matte.refine nodes by graph index: their guided-filter parameters
@@ -5768,7 +5768,7 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                 const output = if (is_final) finalTarget(e, s) else targets[next_slot % 2];
                 r.tile = if (is_final) s.capture_tile else null;
                 if (output) |target| render.Renderer.setViewTarget(view_id, target, if (is_final) output_width else width, if (is_final) output_height else height) else render.Renderer.setViewTarget(view_id, null, output_width, output_height);
-                r.submitRetouchPass(view_id, input_texture, mask_tex, params[0], params[1], params[2], creaseAngle(channel));
+                r.submitRetouchPass(view_id, input_texture, mask_tex, params[0], params[1], params[2], creaseAngle(channel), params[3]);
                 if (output) |target| {
                     input_texture = target.texture;
                     if (!is_final) next_slot += 1;

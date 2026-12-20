@@ -5,6 +5,9 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- Ageing carries the skin's own fine grain as well as its creases, drawn from each pixel's place
+  so it holds still, and the ageing looks carry both.
+
 - A composite carries the matte's confidence through rather than switching at the line a
   document sets, so a reading that wanders across that line no longer flickers the frame.
 

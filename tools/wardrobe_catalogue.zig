@@ -861,6 +861,10 @@ const AgeLook = struct {
     younger: bool,
     sculpt: []const u8,
     amount: f32,
+    /// How far an older look draws the creases a face folds into, and how much
+    /// of the skin's own grain it carries. Both zero on a younger look.
+    lines: f32 = 0,
+    texture: f32 = 0,
     grey: f32,
 };
 
@@ -869,9 +873,9 @@ const ages = [_]AgeLook{
     .{ .id = "age-teen", .name = "Teen", .younger = true, .sculpt = "\"cheek_fullness_l\": 0.1, \"cheek_fullness_r\": 0.1, \"jaw_slim\": 0.07, \"eye_scale\": 0.06", .amount = 0.60, .grey = 0.00 },
     .{ .id = "age-young-adult", .name = "Young Adult", .younger = true, .sculpt = "\"jaw_v_line\": 0.06, \"cheek_fullness_l\": 0.04, \"cheek_fullness_r\": 0.04", .amount = 0.35, .grey = 0.00 },
     .{ .id = "age-adult", .name = "Adult", .younger = false, .sculpt = "\"cheek_lower_slim\": 0.1", .amount = 0.00, .grey = 0.00 },
-    .{ .id = "age-mature", .name = "Mature", .younger = false, .sculpt = "\"cheek_lower_slim\": 0.12, \"jaw_angle\": 0.07, \"jaw_slack\": 0.18, \"brow_height_l\": -0.06, \"brow_height_r\": -0.06", .amount = 0.45, .grey = 0.25 },
-    .{ .id = "age-senior", .name = "Senior", .younger = false, .sculpt = "\"jaw_slack\": 0.42, \"cheek_slim_l\": 0.14, \"cheek_slim_r\": 0.14, \"eye_lower\": 0.1, \"lip_size\": -0.08, \"brow_height_l\": -0.1, \"brow_height_r\": -0.1", .amount = 0.70, .grey = 0.55 },
-    .{ .id = "age-elder", .name = "Elder", .younger = false, .sculpt = "\"jaw_slack\": 0.7, \"cheek_slim_l\": 0.2, \"cheek_slim_r\": 0.2, \"eye_lower\": 0.14, \"lip_size\": -0.12, \"brow_height_l\": -0.14, \"brow_height_r\": -0.14", .amount = 0.90, .grey = 0.85 },
+    .{ .id = "age-mature", .name = "Mature", .younger = false, .sculpt = "\"cheek_lower_slim\": 0.12, \"jaw_angle\": 0.07, \"jaw_slack\": 0.18, \"brow_height_l\": -0.06, \"brow_height_r\": -0.06", .amount = 0.45, .lines = 0.3, .texture = 0.25, .grey = 0.25 },
+    .{ .id = "age-senior", .name = "Senior", .younger = false, .sculpt = "\"jaw_slack\": 0.42, \"cheek_slim_l\": 0.14, \"cheek_slim_r\": 0.14, \"eye_lower\": 0.1, \"lip_size\": -0.08, \"brow_height_l\": -0.1, \"brow_height_r\": -0.1", .amount = 0.70, .lines = 0.6, .texture = 0.5, .grey = 0.55 },
+    .{ .id = "age-elder", .name = "Elder", .younger = false, .sculpt = "\"jaw_slack\": 0.7, \"cheek_slim_l\": 0.2, \"cheek_slim_r\": 0.2, \"eye_lower\": 0.14, \"lip_size\": -0.12, \"brow_height_l\": -0.14, \"brow_height_r\": -0.14", .amount = 0.90, .lines = 0.9, .texture = 0.75, .grey = 0.85 },
 };
 
 /// A garment that hangs rather than rides: a simulated sheet pinned on the
@@ -1130,13 +1134,13 @@ pub fn main(init: std.process.Init) !u8 {
             \\  "parameters": [],
             \\  "nodes": [
             \\    {{"id": "shape", "type": "reshape.bank", "inputs": {{"frame": "camera"}}, "params": {{}}, "reshape": {{{s}}}}},
-            \\    {{"id": "skin", "type": "retouch.pass", "inputs": {{"frame": "shape"}}, "params": {{}}, "retouch": {{"mode": "{s}", "amount": {d}, "mask": "head"}}}},
+            \\    {{"id": "skin", "type": "retouch.pass", "inputs": {{"frame": "shape"}}, "params": {{}}, "retouch": {{"mode": "{s}", "amount": {d}, "lines": {d}, "texture": {d}, "mask": "head"}}}},
             \\    {{"id": "silver", "type": "tint.pass", "inputs": {{"frame": "skin"}}, "params": {{}}, "tint": {{"color": [0.82, 0.81, 0.79], "opacity": {d}, "mask": "hair"}}}}
             \\  ],
             \\  "triggers": []
             \\}}
             \\
-        , .{ look.id, look.name, look.sculpt, if (look.younger) "youth" else "age", look.amount, look.grey });
+        , .{ look.id, look.name, look.sculpt, if (look.younger) "youth" else "age", look.amount, look.lines, look.texture, look.grey });
         const manifest_path = try std.fmt.allocPrint(gpa, "{s}/manifest.json", .{directory});
         if (!try settle(init.io, gpa, manifest_path, document.writer.buffered(), checking)) drifted += 1;
         try catalogue.writer.print("| `{s}` | the tracked face | age |\n", .{look.id});

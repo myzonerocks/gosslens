@@ -384,6 +384,7 @@ pub const Renderer = struct {
     cutout_uniform: c.bgfx_uniform_handle_t,
     smooth_uniform: c.bgfx_uniform_handle_t,
     retouch_uniform: c.bgfx_uniform_handle_t,
+    retouch_skin_uniform: c.bgfx_uniform_handle_t,
     matte_refine_uniform: c.bgfx_uniform_handle_t,
     stylize_uniform: c.bgfx_uniform_handle_t,
     edge_uniform: c.bgfx_uniform_handle_t,
@@ -897,6 +898,7 @@ fn glesNamed() bool {
             .cutout_uniform = c.bgfx_create_uniform("u_cutout", c.BGFX_UNIFORM_TYPE_VEC4, 1),
             .smooth_uniform = c.bgfx_create_uniform("u_smooth", c.BGFX_UNIFORM_TYPE_VEC4, 1),
             .retouch_uniform = c.bgfx_create_uniform("u_retouch", c.BGFX_UNIFORM_TYPE_VEC4, 1),
+            .retouch_skin_uniform = c.bgfx_create_uniform("u_retouchSkin", c.BGFX_UNIFORM_TYPE_VEC4, 1),
             .matte_refine_uniform = c.bgfx_create_uniform("u_matteRefine", c.BGFX_UNIFORM_TYPE_VEC4, 1),
             .stylize_uniform = c.bgfx_create_uniform("u_stylize", c.BGFX_UNIFORM_TYPE_VEC4, 1),
             .edge_uniform = c.bgfx_create_uniform("u_edge", c.BGFX_UNIFORM_TYPE_VEC4, 1),
@@ -1815,6 +1817,7 @@ fn glesNamed() bool {
         c.bgfx_destroy_uniform(r.tint_uniform);
         c.bgfx_destroy_uniform(r.smooth_uniform);
         c.bgfx_destroy_uniform(r.retouch_uniform);
+        c.bgfx_destroy_uniform(r.retouch_skin_uniform);
         c.bgfx_destroy_uniform(r.sim_params_uniform);
         c.bgfx_destroy_uniform(r.sim_params2_uniform);
         c.bgfx_destroy_uniform(r.sim_params3_uniform);
@@ -2996,12 +2999,14 @@ fn glesNamed() bool {
     /// Runs one selective skin filter over view_id: the frame on unit 0 and the
     /// mask on unit 1, scaled by amount. mode 0 is a wider edge-aware smooth that
     /// evens spots, mode 1 pulls bright pixels back toward the local mean.
-    pub fn submitRetouchPass(r: *Renderer, view_id: c.bgfx_view_id_t, input_texture: c.bgfx_texture_handle_t, mask_texture: c.bgfx_texture_handle_t, mode: f32, amount: f32, lines: f32, angle: f32) void {
+    pub fn submitRetouchPass(r: *Renderer, view_id: c.bgfx_view_id_t, input_texture: c.bgfx_texture_handle_t, mask_texture: c.bgfx_texture_handle_t, mode: f32, amount: f32, lines: f32, angle: f32, texture: f32) void {
         if (!r.setupFullScreenQuad(view_id, 0, false)) return;
         c.bgfx_set_texture(0, r.tex_color, input_texture, std.math.maxInt(u32));
         c.bgfx_set_texture(1, r.tex_depth, mask_texture, std.math.maxInt(u32));
         const params = [4]f32{ mode, amount, lines, angle };
         c.bgfx_set_uniform(r.retouch_uniform, &params, 1);
+        const skin = [4]f32{ texture, 0, 0, 0 };
+        c.bgfx_set_uniform(r.retouch_skin_uniform, &skin, 1);
         c.bgfx_set_state(c.BGFX_STATE_WRITE_RGB | c.BGFX_STATE_WRITE_A, 0);
         c.bgfx_submit(view_id, r.retouch_program, 0, c.BGFX_DISCARD_ALL);
     }
