@@ -1226,7 +1226,23 @@ pub const Renderer = struct {
         index_buffer: TextureHandle = .{},
         vertex_count: u32 = 0,
         index_count: u32 = 0,
+        lit: bool = false,
     };
+
+    pub fn createLitClothMesh(r: *Renderer, cols: u32, rows: u32) !ClothMesh {
+        _ = r;
+        _ = cols;
+        _ = rows;
+        return .{};
+    }
+
+    pub fn updateLitClothMesh(r: *Renderer, mesh: ClothMesh, positions: []const f32, cols: u32, rows: u32) void {
+        _ = r;
+        _ = mesh;
+        _ = positions;
+        _ = cols;
+        _ = rows;
+    }
 
     pub fn createClothMesh(r: *Renderer, cols: u32, rows: u32) !ClothMesh {
         _ = r;
@@ -1393,7 +1409,7 @@ pub const Renderer = struct {
         _ = aspect_ratio;
     }
 
-    pub fn submitCloth(r: *Renderer, blit_view: u8, mesh_view: u8, input_texture: TextureHandle, mesh: ClothMesh, base_color: [4]f32, aspect_ratio: f32, worn_on: ?math.Mat4) void {
+    pub fn submitCloth(r: *Renderer, blit_view: u8, mesh_view: u8, input_texture: TextureHandle, mesh: ClothMesh, base_color: [4]f32, aspect_ratio: f32, worn_on: ?math.Mat4, light: [16]f32) void {
         _ = worn_on;
         _ = r;
         _ = blit_view;
@@ -1402,6 +1418,7 @@ pub const Renderer = struct {
         _ = mesh;
         _ = base_color;
         _ = aspect_ratio;
+        _ = light;
     }
 
     pub fn submitModelWithCamera(r: *Renderer, blit_view: u8, mesh_view: u8, input_texture: TextureHandle, mesh: ModelMesh, model_matrix: math.Mat4, view: math.Mat4, projection: math.Mat4, base_color: [4]f32) void {

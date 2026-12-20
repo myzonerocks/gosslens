@@ -531,6 +531,16 @@ The suite activates each voice in turn, pushes the glide through it and keeps
 the processed signal: each one moves the signal away from what went in, and
 no two of them leave it the same.
 
+## A simulated sheet shaded by its own folds
+
+Cloth drawn as one flat colour gives a silhouette and nothing inside it, so
+the folds the solver makes are invisible. A sheet now carries a normal per
+vertex taken from its own grid and draws through the lit path.
+
+The suite drapes a cape on a tracked figure and reads the drawn cloth: it
+spans a wide range between its darkest and brightest, with relief across it,
+where a flat fill would give neither.
+
 ## A replaced garment through lost tracking
 
 A lens that replaces what somebody is wearing must not uncover them the

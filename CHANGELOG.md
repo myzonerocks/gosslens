@@ -5,6 +5,9 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- A simulated garment is shaded by its own folds rather than drawn as one flat silhouette: the
+  sheet carries a normal per vertex taken from its own grid, and draping packages carry a light.
+
 - A character's skin carries past the face onto the body and the hands the camera can see, so a
   transformed face no longer sits over untransformed hands.
 

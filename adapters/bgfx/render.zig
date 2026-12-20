@@ -3706,6 +3706,9 @@ fn glesNamed() bool {
         index_buffer: c.bgfx_index_buffer_handle_t,
         vertex_count: u32,
         index_count: u32,
+        /// A lit sheet carries a normal per vertex and draws through the lit
+        /// program, so the folds the solver makes are shaded.
+        lit: bool = false,
     };
 
     /// Strand hair drawn as line segments: a dynamic position buffer
@@ -3929,8 +3932,14 @@ fn glesNamed() bool {
     /// the shared POSITION+TEXCOORD0 layout, texcoord zero) and a
     /// static index buffer of the grid's two-triangles-per-cell.
     pub fn createClothMesh(r: *Renderer, cols: u32, rows: u32) !ClothMesh {
+        return r.createClothMeshIn(cols, rows, &r.layout, false);
+    }
+
+    /// The same sheet in whichever vertex layout the caller draws it with: a
+    /// flat sheet carries positions alone, a lit one a normal beside them.
+    fn createClothMeshIn(r: *Renderer, cols: u32, rows: u32, vlayout: *const c.bgfx_vertex_layout_t, lit: bool) !ClothMesh {
         const vertex_count = cols * rows;
-        const position_buffer = c.bgfx_create_dynamic_vertex_buffer(vertex_count, &r.layout, c.BGFX_BUFFER_ALLOW_RESIZE);
+        const position_buffer = c.bgfx_create_dynamic_vertex_buffer(vertex_count, vlayout, c.BGFX_BUFFER_ALLOW_RESIZE);
         var indices: std.ArrayList(u32) = .empty;
         defer indices.deinit(r.gpa);
         var y: u32 = 0;
@@ -3945,7 +3954,7 @@ fn glesNamed() bool {
             }
         }
         const index_buffer = c.bgfx_create_index_buffer(c.bgfx_copy(indices.items.ptr, @intCast(indices.items.len * @sizeOf(u32))), c.BGFX_BUFFER_INDEX32);
-        return .{ .position_buffer = position_buffer, .index_buffer = index_buffer, .vertex_count = vertex_count, .index_count = @intCast(indices.items.len) };
+        return .{ .position_buffer = position_buffer, .index_buffer = index_buffer, .vertex_count = vertex_count, .index_count = @intCast(indices.items.len), .lit = lit };
     }
 
     /// Like createClothMesh but for an arbitrary closed surface: a dynamic
@@ -3955,6 +3964,51 @@ fn glesNamed() bool {
         const position_buffer = c.bgfx_create_dynamic_vertex_buffer(vertex_count, &r.layout, c.BGFX_BUFFER_ALLOW_RESIZE);
         const index_buffer = c.bgfx_create_index_buffer(c.bgfx_copy(indices.ptr, @intCast(indices.len * @sizeOf(u32))), c.BGFX_BUFFER_INDEX32);
         return .{ .position_buffer = position_buffer, .index_buffer = index_buffer, .vertex_count = vertex_count, .index_count = @intCast(indices.len) };
+    }
+
+    /// A cloth mesh that carries its own normals, so the folds the solver
+    /// makes are shaded rather than drawn as one flat silhouette.
+    pub fn createLitClothMesh(r: *Renderer, cols: u32, rows: u32) !ClothMesh {
+        return r.createClothMeshIn(cols, rows, &r.lit_model_layout, true);
+    }
+
+    /// Uploads the solver's vertices with a normal per vertex, taken from the
+    /// grid's own neighbours, which is what makes a fold read as a fold.
+    pub fn updateLitClothMesh(r: *Renderer, mesh: ClothMesh, positions: []const f32, cols: u32, rows: u32) void {
+        const count = @min(positions.len / 3, mesh.vertex_count);
+        if (cols < 2 or rows < 2) return;
+        const interleaved = r.uploadFloats(mesh.position_buffer, count * 8) orelse return;
+        for (0..count) |i| {
+            const x = i % cols;
+            const y = i / cols;
+            const right = if (x + 1 < cols) i + 1 else i - 1;
+            const down = if (y + 1 < rows) i + cols else i -| cols;
+            if (right >= count or down >= count) {
+                interleaved[i * 8 ..][0..8].* = .{ positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2], 0, 0, 1, 0, 0 };
+                continue;
+            }
+            const ax = positions[right * 3] - positions[i * 3];
+            const ay = positions[right * 3 + 1] - positions[i * 3 + 1];
+            const az = positions[right * 3 + 2] - positions[i * 3 + 2];
+            const bx = positions[down * 3] - positions[i * 3];
+            const by = positions[down * 3 + 1] - positions[i * 3 + 1];
+            const bz = positions[down * 3 + 2] - positions[i * 3 + 2];
+            var nx = ay * bz - az * by;
+            var ny = az * bx - ax * bz;
+            var nz = ax * by - ay * bx;
+            const length = @sqrt(nx * nx + ny * ny + nz * nz);
+            if (length > 1e-6) {
+                nx /= length;
+                ny /= length;
+                nz /= length;
+            } else {
+                nx = 0;
+                ny = 0;
+                nz = 1;
+            }
+            interleaved[i * 8 ..][0..8].* = .{ positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2], nx, ny, nz, 0, 0 };
+        }
+        commitFloats(mesh.position_buffer, interleaved);
     }
 
     /// Uploads the solver's world-space vertices (three floats each)
@@ -4027,7 +4081,7 @@ fn glesNamed() bool {
     /// Draws a cloth mesh through the model program and camera - the
     /// dynamic-buffer sibling of submitModel; vertices are already in
     /// world space so the model matrix is identity.
-    pub fn submitCloth(r: *Renderer, blit_view: c.bgfx_view_id_t, mesh_view: c.bgfx_view_id_t, input_texture: c.bgfx_texture_handle_t, mesh: ClothMesh, base_color: [4]f32, aspect_ratio: f32, worn_on: ?math.Mat4) void {
+    pub fn submitCloth(r: *Renderer, blit_view: c.bgfx_view_id_t, mesh_view: c.bgfx_view_id_t, input_texture: c.bgfx_texture_handle_t, mesh: ClothMesh, base_color: [4]f32, aspect_ratio: f32, worn_on: ?math.Mat4, light: [16]f32) void {
         r.submitShaderPass(blit_view, r.passthroughProgram(), input_texture, r.default_mask_texture);
 
         const eye: math.Vec3 = .{ 0.0, 0.0, 2.0 };
@@ -4042,6 +4096,19 @@ fn glesNamed() bool {
         c.bgfx_set_dynamic_vertex_buffer(0, mesh.position_buffer, 0, mesh.vertex_count);
         c.bgfx_set_index_buffer(mesh.index_buffer, 0, mesh.index_count);
         c.bgfx_set_uniform(r.model_color_uniform, &base_color, 1);
+        if (mesh.lit) {
+            // Lit cloth shades its own folds through the same uniforms a lit
+            // model draws with, so a crease reads as a crease.
+            var light_params = light;
+            c.bgfx_set_uniform(r.light_uniform, &light_params, 4);
+            var material_params = [8]f32{ 0, 0, 0, 0, 0.9, 0, 0, 0 };
+            c.bgfx_set_uniform(r.material_uniform, &material_params, 2);
+            r.bindShadow(null);
+            r.bindEnv(null);
+            c.bgfx_set_state(c.BGFX_STATE_WRITE_RGB | c.BGFX_STATE_WRITE_A | c.BGFX_STATE_WRITE_Z | c.BGFX_STATE_DEPTH_TEST_LESS, 0);
+            c.bgfx_submit(mesh_view, r.model_lit_program, 0, c.BGFX_DISCARD_ALL);
+            return;
+        }
         c.bgfx_set_state(c.BGFX_STATE_WRITE_RGB | c.BGFX_STATE_WRITE_A, 0);
         c.bgfx_submit(mesh_view, r.model_program, 0, c.BGFX_DISCARD_ALL);
     }

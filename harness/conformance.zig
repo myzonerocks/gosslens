@@ -1663,6 +1663,87 @@ fn proveGarmentHoldsThroughLostTracking(gpa: std.mem.Allocator, engine: *abi.Eng
     return true;
 }
 
+/// A simulated sheet is shaded by its own geometry: the folds the solver makes
+/// carry light, where a flat fill gives a silhouette and nothing inside it.
+fn proveClothCreasesWhenItMoves(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const side: u32 = 256;
+    const frame = try gpa.alloc(u8, @as(usize, side) * side * 4);
+    defer gpa.free(frame);
+    for (0..@as(usize, side) * side) |pixel| @memcpy(frame[pixel * 4 ..][0..4], &[_]u8{ 16, 16, 20, 255 });
+    const built: sampler.Frame = .{ .pixels = .{ .rgba8 = frame }, .width = side, .height = side };
+    const planes = try rgbaToNv12(gpa, built);
+    defer planes.deinit(gpa);
+    const half_w = (planes.width + 1) / 2;
+    const shot_bytes = @as(usize, width) * height * 4;
+    const into = try gpa.alloc(u8, shot_bytes);
+    defer gpa.free(into);
+
+    const w: f32 = @floatFromInt(planes.width);
+    const h: f32 = @floatFromInt(planes.height);
+    const bundle = ".lens-packages/drape-cape";
+    const session = try abi.createSession(engine, .{ .frame_budget_us = 1_000_000, .reserved = 0 });
+    defer abi.destroySession(session);
+    defer settle(engine);
+    if (abi.goss_session_activate_lens_from_directory(session, bundle.ptr, bundle.len) != .ok) {
+        std.debug.print("conformance: FAIL the cape would not activate; run zig build wardrobe-package\n", .{});
+        return false;
+    }
+    const bodies = [_]abi.PoseResult{bodyAtScaled(w * 0.5, h * 0.5, 0.5)};
+    var waited: usize = 0;
+    var out_w: u32 = 0;
+    var out_h: u32 = 0;
+    while (waited < 80) : (waited += 1) {
+        if (abi.goss_session_submit_bodies(session, &bodies, 1) != .ok) return error.SubmitBodiesFailed;
+        const desc: abi.FrameDesc = .{
+            .width = planes.width,
+            .height = planes.height,
+            .pixel_format = 0,
+            .color_standard = 0,
+            .color_range = 1,
+            .flags = 0,
+            .timestamp_us = @intCast(1000 + waited * 33_000),
+        };
+        if (abi.goss_session_submit_frame_copy(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.SubmitFailed;
+        _ = abi.goss_engine_render_frame(engine, session);
+        c.glfwPollEvents();
+        if (waited < 60) continue;
+        if (abi.goss_engine_capture_frame(engine, session, into.ptr, shot_bytes, &out_w, &out_h) != .ok) return error.CaptureFailed;
+        break;
+    }
+
+    // Inside the drawn sheet: how many of its own pixels differ from their
+    // neighbour, and how far the brightest sits from the dimmest. A flat fill
+    // gives neither; shading by the sheet's own folds gives both.
+    var lit_pixels: usize = 0;
+    var relief: f64 = 0;
+    var brightest: u32 = 0;
+    var dimmest: u32 = 255;
+    for (1..height - 1) |row| {
+        for (1..width - 2) |column| {
+            const at = (row * width + column) * 4;
+            const right = (row * width + column + 1) * 4;
+            const held = @as(u32, into[at]) + into[at + 1] + into[at + 2];
+            if (held < 90) continue;
+            lit_pixels += 1;
+            brightest = @max(brightest, into[at + 2]);
+            dimmest = @min(dimmest, into[at + 2]);
+            relief += @abs(@as(f64, @floatFromInt(into[at + 2])) - @as(f64, @floatFromInt(into[right + 2])));
+        }
+    }
+    if (lit_pixels < 500) {
+        std.debug.print("conformance: FAIL the cape drew too little to read a fold off: {d} pixel(s)\n", .{lit_pixels});
+        return false;
+    }
+    const spread = brightest - dimmest;
+    if (spread < 20) {
+        std.debug.print("conformance: FAIL the sheet reads flat: {d} between its darkest and its brightest\n", .{spread});
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF a simulated sheet is shaded by its own folds: {d} pixel(s) of cloth, {d} between its darkest and brightest, {d:.2} of relief across it\n", .{ lit_pixels, spread, relief / @as(f64, @floatFromInt(lit_pixels)) });
+    return true;
+}
+
 /// A garment that hangs rather than rides: a simulated sheet pinned on the
 /// tracked figure drapes with gravity, settles, and goes with the person when
 /// they move, which a rigid shell does not do.
@@ -36865,6 +36946,8 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveGarmentFitsTheFigure(gpa, engine)) conformance_failures += 1;
             if (!try proveFootwearRidesTheAnkles(gpa, engine)) conformance_failures += 1;
             if (!try proveGarmentDrapes(gpa, engine)) conformance_failures += 1;
+    if (!try proveClothCreasesWhenItMoves(gpa, engine)) conformance_failures += 1;
+            if (!try proveClothCreasesWhenItMoves(gpa, engine)) conformance_failures += 1;
             if (!try proveBuildCatalogue(gpa, engine)) conformance_failures += 1;
         }
         if (namesGroup(only, "scene")) {

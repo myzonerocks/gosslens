@@ -1158,6 +1158,7 @@ pub fn main(init: std.process.Init) !u8 {
             \\  "display_name": "{s}",
             \\  "engine_compat": ">=0.5",
             \\  "capabilities": [],
+            \\  "light": {{"direction": [0.2, -0.5, -1.0], "color": [1.0, 0.98, 0.94], "intensity": 0.9, "ambient": 0.35}},
             \\  "parameters": [],
             \\  "nodes": [
             \\    {{"id": "sheet", "type": "model.gltf", "inputs": {{"frame": "camera"}}, "params": {{}}, "anchor": "body", "cloth": {{{s}}}}}

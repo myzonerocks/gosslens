@@ -1991,6 +1991,9 @@ pub const Session = struct {
     cloth_bodies: graph.NodeMap(u32) = .empty,
     cloth_meshes: graph.NodeMap(render.Renderer.ClothMesh) = .empty,
     cloth_cols: graph.NodeMap(u32) = .empty,
+    /// The grid a cloth sheet was built on, which a lit sheet needs to take
+    /// its own normals from.
+    cloth_grid: graph.NodeMap([2]u32) = .empty,
     /// Hair nodes: the solver hair id and its strand render mesh, by
     /// graph index. Hair is driven by the tracked head pose.
     hair_ids: graph.NodeMap(u32) = .empty,
@@ -6823,7 +6826,12 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                             if (vcount > 0) {
                                 if (frameStage(s, vcount * 3)) |positions| {
                                     _ = world.clothRead(body, positions);
-                                    r.updateClothMesh(cloth_mesh, positions);
+                                    const grid = s.cloth_grid.get(entry.graph_index) orelse [2]u32{ 0, 0 };
+                                    if (cloth_mesh.lit and grid[0] > 1) {
+                                        r.updateLitClothMesh(cloth_mesh, positions, grid[0], grid[1]);
+                                    } else {
+                                        r.updateClothMesh(cloth_mesh, positions);
+                                    }
                                 }
                             }
                         }
@@ -6862,7 +6870,8 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                         }
                     }
                     defer r.clearBodyOccluder();
-                    r.submitCloth(blit_view, mesh_view, input_texture, cloth_mesh, .{ 0.4, 0.55, 0.85, 1.0 }, aspect_ratio, worn_on);
+                    const cloth_light = if (s.active_lens) |*l| l.manifest.light orelse manifest.Light{} else manifest.Light{};
+                    r.submitCloth(blit_view, mesh_view, input_texture, cloth_mesh, .{ 0.4, 0.55, 0.85, 1.0 }, aspect_ratio, worn_on, lightParams(cloth_light));
                     if (output) |target| {
                         input_texture = target.texture;
                         if (!is_final) next_slot += 1;
@@ -7464,6 +7473,7 @@ pub fn destroySession(session: *Session) void {
     session.cloth_bodies.deinit(session.engine.gpa);
     session.cloth_meshes.deinit(session.engine.gpa);
     session.cloth_cols.deinit(session.engine.gpa);
+    session.cloth_grid.deinit(session.engine.gpa);
     session.hair_ids.deinit(session.engine.gpa);
     session.hair_meshes.deinit(session.engine.gpa);
     session.hair_vcount.deinit(session.engine.gpa);
@@ -17232,6 +17242,7 @@ fn destroyMeshFaceState(session: *Session) void {
     session.cloth_meshes.clearRetainingCapacity();
     session.cloth_bodies.clearRetainingCapacity();
     session.cloth_cols.clearRetainingCapacity();
+    session.cloth_grid.clearRetainingCapacity();
     if (session.physics_world) |world| world.destroy();
     session.physics_world = null;
     session.physics_bodies.clearRetainingCapacity();
@@ -25978,7 +25989,7 @@ fn createModelLoaders(session: *Session, gpa: std.mem.Allocator, bundle_path: []
                         // comes back out rather than simulating unrendered.
                         var registered = false;
                         if (session.engine.renderer) |*r| {
-                            if (r.createClothMesh(cloth.cols, cloth.rows)) |mesh| {
+                            if (r.createLitClothMesh(cloth.cols, cloth.rows)) |mesh| {
                                 registered = register: {
                                     session.cloth_bodies.put(gpa, model.graph_index, body) catch break :register false;
                                     session.cloth_meshes.put(gpa, model.graph_index, mesh) catch {
@@ -25986,6 +25997,7 @@ fn createModelLoaders(session: *Session, gpa: std.mem.Allocator, bundle_path: []
                                         break :register false;
                                     };
                                     session.cloth_cols.put(gpa, model.graph_index, cloth.cols * cloth.rows) catch noteOom(session, model.graph_index);
+                                    session.cloth_grid.put(gpa, model.graph_index, .{ cloth.cols, cloth.rows }) catch noteOom(session, model.graph_index);
                                     reserveFrameStage(session, model.graph_index, @as(usize, cloth.cols) * cloth.rows * 3);
                                     break :register true;
                                 };
