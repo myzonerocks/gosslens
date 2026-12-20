@@ -703,6 +703,7 @@ pub const abi_functions = [_][]const u8{
     "goss_status goss_session_visemes(goss_session *session, float *out, size_t capacity, size_t *out_count)",
     "goss_status goss_session_identity_change(goss_session *session, uint32_t *out_source, uint32_t *out_disclose)",
     "goss_status goss_session_worn_fit(goss_session *session, uint32_t joint, float *out_metres, float *out_sigma, uint32_t *out_known)",
+    "goss_status goss_session_worn_size(goss_session *session, const uint8_t *node_id, size_t node_id_len, float *out_mm)",
     "goss_status goss_session_set_voice_bypass(goss_session *session, uint32_t bypass)",
     "goss_status goss_session_voice_bypassed(goss_session *session, uint32_t *out_bypass)",
     "goss_status goss_session_submit_bodies(goss_session *session, const goss_pose_result *bodies, uint32_t count)",
@@ -27170,6 +27171,23 @@ fn sceneTexture(s: *Session) ?render.TextureHandle {
     var textures = s.blend_textures.valueIterator();
     while (textures.next()) |held| return held.*;
     return null;
+}
+
+/// How wide the real piece a node draws is, in millimetres, as the document
+/// stated it. Zero when the piece states no size, which is what a host reads
+/// against the measured fit before it says anything about how a thing fits.
+pub export fn goss_session_worn_size(session: ?*Session, node_id: ?[*]const u8, node_id_len: usize, out_mm: ?*f32) Status {
+    const s = session orelse return .invalid_argument;
+    const held = out_mm orelse return .invalid_argument;
+    held.* = 0;
+    const name = (node_id orelse return .invalid_argument)[0..node_id_len];
+    const lens = if (s.active_lens) |*l| l else return .ok;
+    for (lens.manifest.nodes) |node| {
+        if (!std.mem.eql(u8, node.id, name)) continue;
+        held.* = node.size_mm;
+        return .ok;
+    }
+    return .ok;
 }
 
 /// Where the face the active lens wears came from: 0 none, 1 synthetic, 2 an

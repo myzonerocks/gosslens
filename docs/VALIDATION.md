@@ -597,7 +597,8 @@ sigma of that measurement with it.
 
 The suite asks for a fit with nothing calibrated and is told the engine does
 not know; it then submits a focal length and a depth and gets a positive size
-with a sigma beside it.
+with a sigma beside it. It then reads what a catalogue piece states about its
+own real width, and confirms a node nobody declared states nothing.
 
 ## Every try-on class, measured where it belongs
 

@@ -105,6 +105,12 @@ those a timbre: `tilt` runs the voice bright or dark across its whole
 envelope, `nasal` and `chest` move what sits in those two bands. A voice at
 the same pitch with another timbre is another voice.
 
+A worn `model.gltf` node may carry `size_mm`: how wide the real piece is
+across the part it is sized by, a frame's lens width or a watch case. The
+engine publishes what the document stated and measures the body part the piece
+rides separately, so a host has both halves of a fit and the engine invents
+neither.
+
 A `face.swap` node says whose face it wears: `identity` is `synthetic`,
 `original` or `consented`, and `disclose` says whether the change should be
 shown to whoever sees it. A swap that names no identity is refused, and a host

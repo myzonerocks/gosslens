@@ -1209,7 +1209,29 @@ fn proveAFitIsMeasuredOrRefused(gpa: std.mem.Allocator, engine: *abi.Engine) !bo
         return false;
     }
 
-    std.debug.print("conformance: PROOF a try-on fit is measured or refused: unknown with nothing calibrated, {d:.3} m with a sigma of {d:.3} once a focal length and a depth arrived\n", .{ metres, sigma });
+    // A piece that knows its own real size says so, so a host has both halves
+    // of a fit: what the piece is and what the body measures.
+    const worn = ".lens-packages/eyewear-round-regular";
+    if (abi.goss_session_activate_lens_from_directory(session, worn.ptr, worn.len) != .ok) {
+        std.debug.print("conformance: FAIL the frames would not activate; run zig build wardrobe-package\n", .{});
+        return false;
+    }
+    var stated: f32 = 0;
+    const node = "worn";
+    if (abi.goss_session_worn_size(session, node.ptr, node.len, &stated) != .ok) return error.WornSizeFailed;
+    if (!(stated > 20) or !(stated < 200)) {
+        std.debug.print("conformance: FAIL the frames state no real size: {d:.1} mm\n", .{stated});
+        return false;
+    }
+    var unstated: f32 = 1;
+    const missing = "nothing";
+    if (abi.goss_session_worn_size(session, missing.ptr, missing.len, &unstated) != .ok) return error.WornSizeFailed;
+    if (unstated != 0) {
+        std.debug.print("conformance: FAIL a node nobody declared came back with a size: {d:.1} mm\n", .{unstated});
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF a try-on fit is measured or refused, against a size the piece states: unknown with nothing calibrated, {d:.3} m with a sigma of {d:.3} once a focal length and a depth arrived, the piece itself stating {d:.0} mm\n", .{ metres, sigma, stated });
     return true;
 }
 

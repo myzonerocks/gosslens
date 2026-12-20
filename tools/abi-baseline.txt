@@ -1,4 +1,4 @@
-abi 0.728
+abi 0.729
 type abi.FrameDesc size=32 align=8
   field width offset=0 size=4
   field height offset=4 size=4
@@ -818,6 +818,7 @@ fn goss_status goss_session_frame_look(goss_session *session, float *out_sharpne
 fn goss_status goss_session_visemes(goss_session *session, float *out, size_t capacity, size_t *out_count)
 fn goss_status goss_session_identity_change(goss_session *session, uint32_t *out_source, uint32_t *out_disclose)
 fn goss_status goss_session_worn_fit(goss_session *session, uint32_t joint, float *out_metres, float *out_sigma, uint32_t *out_known)
+fn goss_status goss_session_worn_size(goss_session *session, const uint8_t *node_id, size_t node_id_len, float *out_mm)
 fn goss_status goss_session_set_voice_bypass(goss_session *session, uint32_t bypass)
 fn goss_status goss_session_voice_bypassed(goss_session *session, uint32_t *out_bypass)
 fn goss_status goss_session_submit_bodies(goss_session *session, const goss_pose_result *bodies, uint32_t count)

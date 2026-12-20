@@ -1770,6 +1770,10 @@ pub const Node = struct {
     /// own landmark order, or -1 for the torso the body anchor places by
     /// default. This is how a shoe rides an ankle and a bag a shoulder.
     body_joint: i32 = -1,
+    /// How wide the real piece is, in millimetres, across the part it is sized
+    /// by: a frame's lens width, a watch case, a ring. Zero when the piece
+    /// states no size, and the engine then states no fit for it.
+    size_mm: f32 = 0,
     /// True when a model.gltf node draws once per bone of every tracked body.
     skeleton_anchor: bool = false,
     /// True when a model.gltf node anchors to the tracked world.
@@ -2669,6 +2673,7 @@ const node_members = [_][]const u8{
     "blend",
     "body_joint",
     "fit",
+    "size_mm",
     "hand_joint",
     "anchor",
     "audio",
@@ -2868,6 +2873,7 @@ fn parseNodes(arena: std.mem.Allocator, diags: *Diagnostics, path: *PathStack, a
         var hand_joint: i32 = 0;
         var body_joint: i32 = -1;
         var fit = false;
+        var size_mm: f32 = 0;
         var skeleton_anchor = false;
         var world_anchor = false;
         var model_control: ?ModelControl = null;
@@ -4817,6 +4823,9 @@ fn parseNodes(arena: std.mem.Allocator, diags: *Diagnostics, path: *PathStack, a
                 } else body_joint = @intFromFloat(@round(n));
             } else try diags.add(path.slice(), "body_joint must be a number", .{});
         }
+        if (getField(object, "size_mm")) |sv| {
+            if (numberOf(sv)) |held| size_mm = @floatCast(std.math.clamp(held, 0, 10_000)) else try diags.add(path.slice(), "size_mm must be a number", .{});
+        }
         if (getField(object, "fit")) |fv| {
             if (!body_anchor) {
                 try diags.add(path.slice(), "fit needs a body anchor", .{});
@@ -5135,6 +5144,7 @@ fn parseNodes(arena: std.mem.Allocator, diags: *Diagnostics, path: *PathStack, a
             .hand_joint = hand_joint,
             .body_joint = body_joint,
             .fit = fit,
+            .size_mm = size_mm,
             .skeleton_anchor = skeleton_anchor,
             .world_anchor = world_anchor,
             .physics = physics_body,

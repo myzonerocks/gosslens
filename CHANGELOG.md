@@ -5,6 +5,9 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- Catalogue pieces state how wide they really are, in millimetres, and a host reads that against
+  the measured body part, so a fit has both halves and the engine invents neither.
+
 - The acceptance test a character is judged by is measured end to end: somebody wearing one turns
   their head and speaks, and the worn geometry answers the turn while the mouth answers the sound.
 

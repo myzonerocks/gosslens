@@ -597,10 +597,18 @@ public final class GossSession: @unchecked Sendable {
         return out
     }
 
-    /// Where the face the active lens wears came from: 0 none, 1 synthetic,
-    /// 2 an original creation, 3 a consented likeness, and whether the lens
-    /// asks for the change to be disclosed.
-public func wornFit(joint: UInt32) -> (metres: Float, sigma: Float, known: Bool) {
+    /// How wide the real piece a node draws is, in millimetres, as the
+    /// document stated it, or zero when it states none.
+    public func wornSize(node: String) -> Float {
+        var mm: Float = 0
+        let bytes = Array(node.utf8)
+        guard goss_session_worn_size(handle, bytes, bytes.count, &mm) == GOSS_OK else { return 0 }
+        return mm
+    }
+
+    /// How long the body part a worn piece rides measures, with its sigma;
+    /// known is false where the engine will not state a size from pixels.
+    public func wornFit(joint: UInt32) -> (metres: Float, sigma: Float, known: Bool) {
         var metres: Float = 0
         var sigma: Float = 0
         var known: UInt32 = 0

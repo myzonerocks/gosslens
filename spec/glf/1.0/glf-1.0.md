@@ -184,6 +184,8 @@ host can disclose it. `disclose` is true unless the document says otherwise.
 - A body-anchored model node may name the body joint it rides, so a piece worn
   on a limb is placed by that joint rather than by the torso, and may ask to be
   fitted to the figure's own measurements.
+- A worn model node may state how wide the real piece is, in millimetres, and
+  an implementation MUST publish that statement rather than infer a size.
 - A composite may state the matte confidence it refuses to draw below, which
   way it fails, and whether its scene is placed by the camera filming it.
 - A face a document wears says where it came from, and a document that wears

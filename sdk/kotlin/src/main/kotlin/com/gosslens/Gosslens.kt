@@ -2712,6 +2712,13 @@ object Gosslens {
         outBuffer: ByteBuffer,
     ): Int
 
+    internal external fun nativeWornSize(
+        session: Long,
+        nodeIdBuffer: ByteBuffer,
+        nodeIdLen: Int,
+        outBuffer: ByteBuffer,
+    ): Int
+
     internal external fun nativeSubmitBodies(
         session: Long,
         bodies: ByteBuffer,
@@ -7292,6 +7299,20 @@ private val wornFitBuffer: ByteBuffer =
 
     /** How long the body part a worn piece rides measures, with its sigma, or
      * null where the engine will not state a size from pixels alone. */
+private val wornSizeBuffer: ByteBuffer =
+        ByteBuffer.allocateDirect(4).order(java.nio.ByteOrder.nativeOrder())
+
+    /** How wide the real piece a node draws is, in millimetres, as the document
+     * stated it, or zero when it states none. */
+    fun wornSize(node: String): Float {
+        val name = node.toByteArray(Charsets.UTF_8)
+        val held = ByteBuffer.allocateDirect(name.size.coerceAtLeast(1)).order(java.nio.ByteOrder.nativeOrder())
+        held.put(name)
+        if (Gosslens.nativeWornSize(handle, held, name.size, wornSizeBuffer) != 0) return 0f
+        wornSizeBuffer.rewind()
+        return wornSizeBuffer.getFloat(0)
+    }
+
     fun wornFit(joint: Int): FloatArray? {
         if (Gosslens.nativeWornFit(handle, joint, wornFitBuffer) != 1) return null
         wornFitBuffer.rewind()
