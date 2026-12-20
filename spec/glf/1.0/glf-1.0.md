@@ -129,7 +129,9 @@ standing still. The scene's light is read from the clip's first frame.
 A `blend.pass` node MAY carry `blend` with a `min_confidence`: the share of the
 subject matte that must be decisive rather than halfway before the composite
 draws. Below it the node MUST take its stated `fallback` rather than compose a
-cut it cannot support, because a guessed edge through a person is worse than no
+cut it cannot support, and an implementation MUST carry that confidence
+through rather than switch at the line: a reading just above the floor
+composes proportionally, so a matte wandering across it does not flicker, because a guessed edge through a person is worse than no
 cut at all. The fallback is `frame`, which keeps the frame the node was given,
 or `cover`, which draws the backdrop whole: a document whose point is to hide a
 room MUST be able to say that holding the frame is the wrong answer. A node MAY

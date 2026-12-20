@@ -125,8 +125,9 @@ the subject stands, and anything nearer draws over them. A node's scene is
 replaced background is a place rather than a photograph of one.
 
 A `blend.pass` node may carry `blend` with a `min_confidence`: how much of the
-subject matte has to be decisive before the composite draws. Below it the pass
-takes its `fallback`, which is `frame` to keep the camera frame or `cover` to
+subject matte has to be decisive before the composite draws. A reading just above it composes
+proportionally rather than snapping on, so a matte wandering across the floor
+does not flicker the frame. Below it the pass takes its `fallback`, which is `frame` to keep the camera frame or `cover` to
 draw the backdrop whole, so a room somebody is hiding stays hidden when the
 matte goes soft. It may also carry `match`: `camera` places the scene by the
 submitted focal length and gravity, so a long lens sees less of it and a tilted

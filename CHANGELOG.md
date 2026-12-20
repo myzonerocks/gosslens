@@ -5,6 +5,9 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- A composite carries the matte's confidence through rather than switching at the line a
+  document sets, so a reading that wanders across that line no longer flickers the frame.
+
 - A composited scene takes the tone of the footage it lands in: the engine reads the average
   colour of both and carries the scene toward the camera's own.
 

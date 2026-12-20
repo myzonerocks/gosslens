@@ -6008,6 +6008,11 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                         .reflect = sceneReflect(s, entry.graph_index),
                         .smear = sceneSmear(s, entry.graph_index),
                         .tone = sceneTone(s, entry.graph_index),
+                        .certainty = if (s.blend_min_confidence.get(entry.graph_index)) |floor|
+                            std.math.clamp((s.matte_confidence - floor) / 0.15, 0, 1)
+                        else
+                            1,
+                        .covers = s.blend_covers.contains(entry.graph_index),
                         .stand_at = s.blend_stand_at.get(entry.graph_index) orelse 1,
                         .focus = s.blend_focus.get(entry.graph_index) orelse 0,
                         .person = s.blend_person.get(entry.graph_index) orelse -1,

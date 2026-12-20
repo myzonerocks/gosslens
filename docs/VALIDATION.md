@@ -692,6 +692,16 @@ no reflection and once for all of it. The subject's edge reads the room only
 when the composite asked for it, and the subject's middle stays grey either
 way, so the reflection lands on the edge rather than washing the figure.
 
+## A composite that eases in with the matte
+
+A composite that switches on at a confidence line flickers whenever the
+reading wanders across it. The confidence is carried through instead: just
+above the floor the composite draws proportionally.
+
+The suite composites the same subject with three mattes, one certain, one just
+over the floor and one under it, and reads how much of the scene each drew:
+the borderline one lands between the other two.
+
 ## A scene that takes the footage's own tone
 
 A room shot in daylight composited into lamplit footage is the wrong colour

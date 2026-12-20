@@ -4557,6 +4557,119 @@ fn proveTheSceneHasADepthOfField(gpa: std.mem.Allocator, engine: *abi.Engine) !b
     return true;
 }
 
+/// A matte is trusted by degrees, not at a line. Between the floor a document
+/// sets and a little above it, the composite eases in rather than snapping on,
+/// so a reading that wanders across the floor does not flicker the frame.
+fn proveTheCompositeEasesInWithTheMatte(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const side: u32 = 256;
+    const frame = try gpa.alloc(u8, @as(usize, side) * side * 4);
+    defer gpa.free(frame);
+    for (0..@as(usize, side) * side) |pixel| @memcpy(frame[pixel * 4 ..][0..4], &[_]u8{ 220, 220, 225, 255 });
+    const built: sampler.Frame = .{ .pixels = .{ .rgba8 = frame }, .width = side, .height = side };
+    const planes = try rgbaToNv12(gpa, built);
+    defer planes.deinit(gpa);
+    const half_w = (planes.width + 1) / 2;
+    const shot_bytes = @as(usize, width) * height * 4;
+    const shots = [_][]u8{ try gpa.alloc(u8, shot_bytes), try gpa.alloc(u8, shot_bytes), try gpa.alloc(u8, shot_bytes) };
+    defer for (shots) |held| gpa.free(held);
+
+    const scene_side: u32 = 128;
+    const scene = try gpa.alloc(u8, @as(usize, scene_side) * scene_side * 4);
+    defer gpa.free(scene);
+    for (0..@as(usize, scene_side) * scene_side) |pixel| @memcpy(scene[pixel * 4 ..][0..4], &[_]u8{ 20, 20, 26, 255 });
+    var png_bytes: std.ArrayList(u8) = .empty;
+    defer png_bytes.deinit(gpa);
+    try png.encodeRgba(gpa, &png_bytes, scene, scene_side, scene_side);
+    const dir = "zig-out/conformance-matte-trust";
+    try std.Io.Dir.cwd().createDirPath(harness_io, dir ++ "/assets");
+    try std.Io.Dir.cwd().writeFile(harness_io, .{ .sub_path = dir ++ "/assets/scene.png", .data = png_bytes.items });
+    const document =
+        \\{"glf":"1.0","id":"goss.proof.trust","version":"1.0.0","display_name":"Trust","engine_compat":">=0.5","capabilities":["segmentation"],"parameters":[],
+        \\ "nodes":[{"id":"scene","type":"blend.pass","inputs":{"frame":"camera"},"params":{},"blend":{"min_confidence":0.5}}],
+        \\ "triggers":[]}
+    ;
+    try std.Io.Dir.cwd().writeFile(harness_io, .{ .sub_path = dir ++ "/manifest.json", .data = document });
+
+    // Three mattes with the same subject in them and more or less of the
+    // frame left undecided around it: a matte's confidence is the share of it
+    // that reads as clearly subject or clearly not.
+    const undecided = [_]f32{ 0.0, 0.42, 0.75 };
+    for (shots, undecided) |into, vague| {
+        var subject: [256 * 256]f32 = undefined;
+        const vague_rows: usize = @intFromFloat(@as(f32, 256) * vague);
+        for (0..256) |row| {
+            for (0..256) |column| {
+                const inside = row >= 60 and row < 200 and column >= 70 and column < 186;
+                // The rows at the bottom are the ones nobody can call either
+                // way, which is what an uncertain reading looks like.
+                subject[row * 256 + column] = if (row >= 256 - vague_rows) 0.5 else if (inside) 1 else 0;
+            }
+        }
+        const session = try abi.createSession(engine, .{ .frame_budget_us = 1_000_000, .reserved = 0 });
+        defer abi.destroySession(session);
+        defer settle(engine);
+        if (abi.goss_session_activate_lens_from_directory(session, dir.ptr, dir.len) != .ok) {
+            std.debug.print("conformance: FAIL the matte-trust bundle would not activate\n", .{});
+            return false;
+        }
+        var waited: usize = 0;
+        var out_w: u32 = 0;
+        var out_h: u32 = 0;
+        while (waited < 60) : (waited += 1) {
+            abi.injectMaskChannel(session, 0, &subject);
+            const desc: abi.FrameDesc = .{
+                .width = planes.width,
+                .height = planes.height,
+                .pixel_format = 0,
+                .color_standard = 0,
+                .color_range = 1,
+                .flags = 0,
+                .timestamp_us = @intCast(1000 + waited * 33_000),
+            };
+            if (abi.goss_session_submit_frame_copy(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.SubmitFailed;
+            _ = abi.goss_engine_render_frame(engine, session);
+            c.glfwPollEvents();
+            if (waited < 20) continue;
+            if (abi.goss_engine_capture_frame(engine, session, into.ptr, shot_bytes, &out_w, &out_h) != .ok) return error.CaptureFailed;
+            break;
+        }
+    }
+
+    // How much of the frame the scene took: the scene is dark, the camera
+    // frame pale, so the mean says how far the composite drew.
+    const drawn = struct {
+        fn of(pixels: []const u8) f64 {
+            var sum: f64 = 0;
+            var counted: f64 = 0;
+            for (0..height) |row| {
+                for (0..width) |column| {
+                    const at = (row * width + column) * 4;
+                    sum += @floatFromInt(pixels[at]);
+                    counted += 1;
+                }
+            }
+            return 255.0 - sum / @max(counted, 1);
+        }
+    }.of;
+
+    const sure = drawn(shots[0]);
+    const borderline = drawn(shots[1]);
+    const refused = drawn(shots[2]);
+    // The refused capture is the camera frame handed back whole, which is the
+    // floor every other reading is measured against.
+    if (sure <= refused + 20) {
+        std.debug.print("conformance: FAIL a certain matte drew no more scene than a refused one: {d:.1} against {d:.1}\n", .{ sure, refused });
+        return false;
+    }
+    if (!(borderline > refused + 2) or !(borderline < sure - 2)) {
+        std.debug.print("conformance: FAIL the composite snapped on rather than easing in: {d:.1} between {d:.1} and {d:.1}\n", .{ borderline, refused, sure });
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF a composite eases in with the matte it trusts: {d:.1} of the scene drawn on a certain matte, {d:.1} on a borderline one, {d:.1} under the floor\n", .{ sure, borderline, refused });
+    return true;
+}
+
 /// A room shot under one light composited into footage shot under another is
 /// the wrong colour for it. A composite matching the camera carries the
 /// scene's own average toward the footage's.
@@ -36645,7 +36758,9 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveSceneMatchesTheLook(gpa, engine)) conformance_failures += 1;
             if (!try proveSceneSmearsWithTheCamera(gpa, engine)) conformance_failures += 1;
     if (!try proveTheSceneTakesTheFootagesTone(gpa, engine)) conformance_failures += 1;
+    if (!try proveTheCompositeEasesInWithTheMatte(gpa, engine)) conformance_failures += 1;
             if (!try proveTheSceneTakesTheFootagesTone(gpa, engine)) conformance_failures += 1;
+            if (!try proveTheCompositeEasesInWithTheMatte(gpa, engine)) conformance_failures += 1;
     if (!try proveTheSceneHasADepthOfField(gpa, engine)) conformance_failures += 1;
     if (!try proveTheRoomReflectsOnTheSubject(gpa, engine)) conformance_failures += 1;
             if (!try proveTheSceneHasADepthOfField(gpa, engine)) conformance_failures += 1;

@@ -212,6 +212,7 @@ pub const Renderer = struct {
     blend_depth_uniform: c.bgfx_uniform_handle_t,
     blend_smear_uniform: c.bgfx_uniform_handle_t,
     blend_tone_uniform: c.bgfx_uniform_handle_t,
+    blend_trust_uniform: c.bgfx_uniform_handle_t,
     blend_who_uniform: c.bgfx_uniform_handle_t,
     blend_region_uniform: c.bgfx_uniform_handle_t,
     tex_region: c.bgfx_uniform_handle_t,
@@ -754,6 +755,7 @@ fn glesNamed() bool {
             .blend_depth_uniform = c.bgfx_create_uniform("u_blendDepth", c.BGFX_UNIFORM_TYPE_VEC4, 1),
             .blend_smear_uniform = c.bgfx_create_uniform("u_blendSmear", c.BGFX_UNIFORM_TYPE_VEC4, 1),
             .blend_tone_uniform = c.bgfx_create_uniform("u_blendTone", c.BGFX_UNIFORM_TYPE_VEC4, 1),
+            .blend_trust_uniform = c.bgfx_create_uniform("u_blendTrust", c.BGFX_UNIFORM_TYPE_VEC4, 1),
             .blend_who_uniform = c.bgfx_create_uniform("u_blendWho", c.BGFX_UNIFORM_TYPE_VEC4, 1),
             .blend_region_uniform = c.bgfx_create_uniform("u_blendRegion", c.BGFX_UNIFORM_TYPE_VEC4, 1),
             .tex_region = c.bgfx_create_uniform("s_texRegion", c.BGFX_UNIFORM_TYPE_SAMPLER, 1),
@@ -1840,6 +1842,7 @@ fn glesNamed() bool {
         c.bgfx_destroy_uniform(r.blend_depth_uniform);
         c.bgfx_destroy_uniform(r.blend_smear_uniform);
         c.bgfx_destroy_uniform(r.blend_tone_uniform);
+        c.bgfx_destroy_uniform(r.blend_trust_uniform);
         c.bgfx_destroy_uniform(r.blend_who_uniform);
         c.bgfx_destroy_uniform(r.blend_region_uniform);
         c.bgfx_destroy_uniform(r.tex_region);
@@ -2750,6 +2753,12 @@ fn glesNamed() bool {
         /// How far the scene's own colour is moved toward the footage's, as
         /// the difference between the two averages with the reach in .w.
         tone: [4]f32 = .{ 0, 0, 0, 0 },
+        /// How far the matte is trusted, from the floor the node set: a
+        /// composite does not snap on at that floor, it eases in across it.
+        certainty: f32 = 1,
+        /// What an untrusted matte gives way to: the backdrop whole for a
+        /// composite that covers, the camera's own frame otherwise.
+        covers: bool = false,
         stand_at: f32 = 1,
         /// How shallow the scene is drawn: what is far from where the subject
         /// stands goes soft, which is what a lens wide open does.
@@ -2807,6 +2816,8 @@ fn glesNamed() bool {
         c.bgfx_set_uniform(r.blend_smear_uniform, &smear_params, 1);
         var tone_params = scene.tone;
         c.bgfx_set_uniform(r.blend_tone_uniform, &tone_params, 1);
+        var trust = [4]f32{ scene.certainty, if (scene.covers) 1 else 0, 0, 0 };
+        c.bgfx_set_uniform(r.blend_trust_uniform, &trust, 1);
         c.bgfx_set_uniform(r.blend_look_uniform, &look_params, 1);
         c.bgfx_set_state(c.BGFX_STATE_WRITE_RGB | c.BGFX_STATE_WRITE_A, 0);
         c.bgfx_submit(view_id, r.blend_program, 0, c.BGFX_DISCARD_ALL);

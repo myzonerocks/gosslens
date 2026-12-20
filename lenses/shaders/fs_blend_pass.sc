@@ -35,6 +35,9 @@ uniform vec4 u_blendSmear;
 // How far the scene's own colour is carried toward the footage's: .xyz is the
 // difference between the two averages, .w how far the node asked to match.
 uniform vec4 u_blendTone;
+// How far the matte is trusted in .x, and what an untrusted one gives way to
+// in .y: the backdrop whole when set, the camera's own frame when not.
+uniform vec4 u_blendTrust;
 // .x is set when the scene may only replace a named region of the frame,
 // which s_texRegion carries, rather than everything the subject is not.
 uniform vec4 u_blendRegion;
@@ -209,5 +212,11 @@ void main()
 		shown = mask * (1.0 - smoothstep(u_blendDepth.x - 0.03, u_blendDepth.x + 0.03, scene_depth));
 	}
 	vec3 blended = mix(under, subject, shown);
+	// A matte is trusted by degrees, not at a line: as the reading falls the
+	// composite gives way to what the document said it fails to.
+	if (u_blendTrust.x < 1.0) {
+		vec3 fallback = u_blendTrust.y > 0.5 ? background.rgb : frame.rgb;
+		blended = mix(fallback, blended, clamp(u_blendTrust.x, 0.0, 1.0));
+	}
 	gl_FragColor = vec4(blended, frame.a);
 }
