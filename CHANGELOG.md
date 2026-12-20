@@ -5,6 +5,9 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- A lens keeps drawing across a camera switch: landscape, square and tall frames in one session,
+  each accepted and each drawn through the active lens.
+
 - A simulated garment is shaded by its own folds rather than drawn as one flat silhouette: the
   sheet carries a normal per vertex taken from its own grid, and draping packages carry a light.
 

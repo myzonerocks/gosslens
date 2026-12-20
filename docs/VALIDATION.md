@@ -503,6 +503,14 @@ The suite stands the same figure on the left of the frame and then on the
 right, and reads where the room's own stripe lands: it sits to the right when
 the figure is left and to the left when the figure is right.
 
+## A lens across a camera switch
+
+Switching camera hands the engine another frame size and another shape. The
+suite feeds one session a landscape frame, then a square one, then a tall one,
+and reads what the lens drew on each.
+
+Every switch is accepted and the lens keeps drawing its own work throughout.
+
 ## Audio and video that keep step over a long call
 
 A mixer that loses a sample a minute is a mouth out of sync by the end of a

@@ -7411,6 +7411,95 @@ fn proveWardrobeCatalogue(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     return true;
 }
 
+/// Switching camera hands the engine a different frame: another size, another
+/// shape, often another way up. The lens has to keep drawing across that
+/// switch rather than dropping what it was doing.
+fn proveALensSurvivesACameraSwitch(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const sizes = [_][2]u32{ .{ 320, 240 }, .{ 480, 480 }, .{ 256, 448 } };
+    const shot_bytes = @as(usize, width) * height * 4;
+    const into = try gpa.alloc(u8, shot_bytes);
+    defer gpa.free(into);
+
+    const session = try abi.createSession(engine, .{ .frame_budget_us = 1_000_000, .reserved = 0 });
+    defer abi.destroySession(session);
+    defer settle(engine);
+    const document =
+        \\{"glf":"1.0","id":"goss.proof.switch","version":"1.0.0","display_name":"Switch","engine_compat":">=0.5","capabilities":["segmentation"],"parameters":[],
+        \\ "nodes":[{"id":"grade","type":"grade.pass","inputs":{"frame":"camera"},"params":{},"grade":{"saturation":0.0}}],
+        \\ "triggers":[]}
+    ;
+    if (abi.goss_session_activate_lens(session, document.ptr, document.len) != .ok) {
+        std.debug.print("conformance: FAIL the camera-switch lens would not activate\n", .{});
+        return false;
+    }
+
+    var drew: [sizes.len]usize = @splat(0);
+    var stamp: i64 = 1000;
+    for (sizes, 0..) |size, which| {
+        const frame = try gpa.alloc(u8, @as(usize, size[0]) * size[1] * 4);
+        defer gpa.free(frame);
+        // A frame with colour in it, so a lens that drains the colour out
+        // leaves something to measure.
+        for (0..size[1]) |row| {
+            for (0..size[0]) |column| {
+                const at = (row * size[0] + column) * 4;
+                frame[at] = @intCast(40 + (column * 180) / size[0]);
+                frame[at + 1] = 60;
+                frame[at + 2] = @intCast(200 - (row * 150) / size[1]);
+                frame[at + 3] = 255;
+            }
+        }
+        const built: sampler.Frame = .{ .pixels = .{ .rgba8 = frame }, .width = size[0], .height = size[1] };
+        const planes = try rgbaToNv12(gpa, built);
+        defer planes.deinit(gpa);
+        const half_w = (planes.width + 1) / 2;
+        var waited: usize = 0;
+        while (waited < 20) : (waited += 1) {
+            stamp += 33_000;
+            const desc: abi.FrameDesc = .{
+                .width = planes.width,
+                .height = planes.height,
+                .pixel_format = 0,
+                .color_standard = 0,
+                .color_range = 1,
+                .flags = 0,
+                .timestamp_us = stamp,
+            };
+            if (abi.goss_session_submit_frame_copy(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) {
+                std.debug.print("conformance: FAIL a {d}x{d} frame was refused after a switch\n", .{ size[0], size[1] });
+                return false;
+            }
+            _ = abi.goss_engine_render_frame(engine, session);
+            c.glfwPollEvents();
+        }
+        var out_w: u32 = 0;
+        var out_h: u32 = 0;
+        if (abi.goss_engine_capture_frame(engine, session, into.ptr, shot_bytes, &out_w, &out_h) != .ok) return error.CaptureFailed;
+        // The lens drains the colour: what is left is grey, and how much of
+        // the frame is grey says the lens is still drawing after the switch.
+        var grey: usize = 0;
+        for (0..shot_bytes / 4) |pixel| {
+            const at = pixel * 4;
+            const r: i32 = into[at];
+            const g: i32 = into[at + 1];
+            const b: i32 = into[at + 2];
+            if (r + g + b < 30) continue;
+            if (@abs(r - g) <= 4 and @abs(g - b) <= 4) grey += 1;
+        }
+        drew[which] = grey;
+    }
+
+    for (drew, sizes) |held, size| {
+        if (held < 1000) {
+            std.debug.print("conformance: FAIL the lens stopped drawing on a {d}x{d} camera: {d} pixel(s)\n", .{ size[0], size[1], held });
+            return false;
+        }
+    }
+
+    std.debug.print("conformance: PROOF a lens keeps drawing across a camera switch: {d}, {d} and {d} pixel(s) of its own work on three camera shapes in one session\n", .{ drew[0], drew[1], drew[2] });
+    return true;
+}
+
 /// Audio and video keep step over a long session: a mixer that drifts a frame
 /// every minute is a mouth out of sync by the end of a call, so what is
 /// measured is the drift between what was handed in and what came back.
@@ -37021,6 +37110,8 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveEnvironmentCatalogue(gpa, engine)) conformance_failures += 1;
             if (!try proveLongSession(gpa, engine)) conformance_failures += 1;
             if (!try proveLongSessionStaysInSync(gpa, engine)) conformance_failures += 1;
+            if (!try proveALensSurvivesACameraSwitch(gpa, engine)) conformance_failures += 1;
+    if (!try proveALensSurvivesACameraSwitch(gpa, engine)) conformance_failures += 1;
         }
         if (namesGroup(only, "ensemble")) {
             // The whole look, alone: the proof a flagship experience is judged
