@@ -5,6 +5,9 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- Changing voice mid-call while the frame path is drawing is measured and stays click-free, so a
+  crossfade that only held in a quiet session cannot pass.
+
 - A lens keeps drawing across a camera switch: landscape, square and tall frames in one session,
   each accepted and each drawn through the active lens.
 

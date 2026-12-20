@@ -983,6 +983,86 @@ fn proveVoiceCatalogue(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     return true;
 }
 
+/// Changing voice mid-call, with the frame path busy, must not click: a
+/// switch under load is where a crossfade that only works in a quiet session
+/// gives itself away.
+fn proveAVoiceSwitchHoldsUnderLoad(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const side: u32 = 256;
+    const frame = try gpa.alloc(u8, @as(usize, side) * side * 4);
+    defer gpa.free(frame);
+    for (0..@as(usize, side) * side) |pixel| @memcpy(frame[pixel * 4 ..][0..4], &[_]u8{ 120, 130, 140, 255 });
+    const built: sampler.Frame = .{ .pixels = .{ .rgba8 = frame }, .width = side, .height = side };
+    const planes = try rgbaToNv12(gpa, built);
+    defer planes.deinit(gpa);
+    const half_w = (planes.width + 1) / 2;
+
+    const session = try abi.createSession(engine, .{ .frame_budget_us = 1_000_000, .reserved = 0 });
+    defer abi.destroySession(session);
+    defer settle(engine);
+
+    const rate: u32 = 48_000;
+    const per_frame: u32 = rate / 30;
+    const mic = try gpa.alloc(f32, per_frame);
+    defer gpa.free(mic);
+    const out = try gpa.alloc(i16, per_frame);
+    defer gpa.free(out);
+
+    const voices = [_][]const u8{ "lenses/voices/voice-deep-well", "lenses/voices/voice-bright-edge", "lenses/voices/voice-robot-half", "lenses/voices/voice-chesty" };
+    var phase: f32 = 0;
+    var last: f32 = 0;
+    var worst_step: f32 = 0;
+    var switched: usize = 0;
+    var chunk: usize = 0;
+    while (chunk < 48) : (chunk += 1) {
+        // A voice change every dozen chunks, with the frame path drawing all
+        // the while, which is what a host does mid-call.
+        if (chunk % 12 == 0) {
+            const bundle = voices[switched % voices.len];
+            if (abi.goss_session_activate_lens_from_directory(session, bundle.ptr, bundle.len) != .ok) {
+                std.debug.print("conformance: FAIL the voice '{s}' would not activate\n", .{bundle});
+                return false;
+            }
+            switched += 1;
+        }
+        for (mic) |*sample| {
+            phase += 2.0 * std.math.pi * 190.0 / @as(f32, @floatFromInt(rate));
+            if (phase > 2.0 * std.math.pi) phase -= 2.0 * std.math.pi;
+            sample.* = @sin(phase) * 0.6;
+        }
+        const desc: abi.FrameDesc = .{
+            .width = planes.width,
+            .height = planes.height,
+            .pixel_format = 0,
+            .color_standard = 0,
+            .color_range = 1,
+            .flags = 0,
+            .timestamp_us = @intCast(1000 + chunk * 33_333),
+        };
+        if (abi.goss_session_submit_frame_copy(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.SubmitFailed;
+        _ = abi.goss_engine_render_frame(engine, session);
+        c.glfwPollEvents();
+        if (abi.goss_session_mix_output_audio(session, mic.ptr, out.ptr, per_frame, rate, 1) != .ok) return error.MixAudioFailed;
+        for (0..per_frame) |at| {
+            const held = @as(f32, @floatFromInt(out[at])) / 32768.0;
+            // The tone's own slope between samples is small; a click is not.
+            if (chunk > 0 or at > 0) worst_step = @max(worst_step, @abs(held - last));
+            last = held;
+        }
+    }
+
+    if (switched < voices.len) {
+        std.debug.print("conformance: FAIL the call never changed voice: {d} switch(es)\n", .{switched});
+        return false;
+    }
+    if (worst_step > 0.2) {
+        std.debug.print("conformance: FAIL a voice switch under load clicked: {d:.3} between samples\n", .{worst_step});
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF a voice changes mid-call without a click while the frame path draws: {d} switch(es), the worst step between samples {d:.3}\n", .{ switched, worst_step });
+    return true;
+}
+
 /// A person keeps their own voice when they want it: the bypass turns the
 /// lens's voice transform off without touching what it draws, and the change
 /// is carried over a few milliseconds so a switch mid-word is a slide rather
@@ -37022,6 +37102,8 @@ pub fn main(init_args: std.process.Init) !u8 {
         if (namesGroup(only, "voice")) {
             if (!try proveVoiceBypass(gpa, engine)) conformance_failures += 1;
             if (!try proveVoiceCatalogue(gpa, engine)) conformance_failures += 1;
+    if (!try proveAVoiceSwitchHoldsUnderLoad(gpa, engine)) conformance_failures += 1;
+            if (!try proveAVoiceSwitchHoldsUnderLoad(gpa, engine)) conformance_failures += 1;
             if (!try provePhonemesDriveTheMouth(gpa, engine)) conformance_failures += 1;
             if (!try proveVisemesFollowTheVoice(gpa, engine)) conformance_failures += 1;
         }

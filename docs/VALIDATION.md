@@ -519,6 +519,15 @@ the audio the engine took against the frames it was given.
 
 The two clocks stay within half a frame of each other across the whole run.
 
+## A voice changed mid-call, with the picture drawing
+
+A crossfade that holds in a quiet session can still click when the engine is
+busy. The suite runs a call with the frame path drawing every frame and
+changes voice several times through it, watching the samples across each
+change.
+
+The worst step between samples stays far below the step a click makes.
+
 ## A voice converted by what it is made of
 
 Pitch and formant move where a voice sits; they do not change what it is made
