@@ -461,44 +461,44 @@ object Gosslens {
         System.loadLibrary("gosslens")
     }
 
-    internal external fun nativeAbiVersion(): Int
+    @PublishedApi internal external fun nativeAbiVersion(): Int
 
-    internal external fun nativeAbiCheck(callerVersion: Int): Int
+    @PublishedApi internal external fun nativeAbiCheck(callerVersion: Int): Int
 
-    internal external fun nativeLensCapabilitiesMissing(
+    @PublishedApi internal external fun nativeLensCapabilitiesMissing(
         manifestBuffer: ByteBuffer,
         manifestLen: Int,
     ): Long
 
-    internal external fun nativeCapabilities(): Long
+    @PublishedApi internal external fun nativeCapabilities(): Long
 
-    internal external fun nativeEngineCreate(
+    @PublishedApi internal external fun nativeEngineCreate(
         texturePoolCapacity: Int,
         stagingPoolCapacity: Int,
     ): Long
 
-    internal external fun nativeEngineDestroy(engine: Long)
+    @PublishedApi internal external fun nativeEngineDestroy(engine: Long)
 
-    internal external fun nativeInitRenderer(
+    @PublishedApi internal external fun nativeInitRenderer(
         engine: Long,
         surface: Surface,
         width: Int,
         height: Int,
     ): Int
 
-    internal external fun nativeResize(
+    @PublishedApi internal external fun nativeResize(
         engine: Long,
         width: Int,
         height: Int,
     )
 
-    internal external fun nativeRequestScreenshot(
+    @PublishedApi internal external fun nativeRequestScreenshot(
         engine: Long,
         pathBuffer: ByteBuffer,
         pathLen: Int,
     ): Int
 
-    internal external fun nativeCapturePhoto(
+    @PublishedApi internal external fun nativeCapturePhoto(
         engine: Long,
         session: Long,
         dataBuffer: ByteBuffer,
@@ -506,7 +506,7 @@ object Gosslens {
         infoBuffer: ByteBuffer,
     ): Int
 
-    internal external fun nativeCaptureLiveFrame(
+    @PublishedApi internal external fun nativeCaptureLiveFrame(
         engine: Long,
         session: Long,
         format: Int,
@@ -515,7 +515,7 @@ object Gosslens {
         infoBuffer: ByteBuffer,
     ): Int
 
-    internal external fun nativeCaptureStill(
+    @PublishedApi internal external fun nativeCaptureStill(
         engine: Long,
         session: Long,
         width: Int,
@@ -530,7 +530,7 @@ object Gosslens {
         infoBuffer: ByteBuffer,
     ): Int
 
-    internal external fun nativeRecordingStart(
+    @PublishedApi internal external fun nativeRecordingStart(
         engine: Long,
         session: Long,
         pathBuffer: ByteBuffer,
@@ -542,117 +542,117 @@ object Gosslens {
         realtime: Int,
     ): Int
 
-    internal external fun nativeRecordingStop(engine: Long): Int
+    @PublishedApi internal external fun nativeRecordingStop(engine: Long): Int
 
-    internal external fun nativeOpenClip(
+    @PublishedApi internal external fun nativeOpenClip(
         session: Long,
         path: ByteBuffer,
         pathLen: Int,
     ): Int
 
-    internal external fun nativeClipSubmitFrame(
+    @PublishedApi internal external fun nativeClipSubmitFrame(
         session: Long,
         clip: Int,
         timestampUs: Long,
     ): Int
 
-    internal external fun nativeClipSeek(
+    @PublishedApi internal external fun nativeClipSeek(
         session: Long,
         clip: Int,
         targetUs: Long,
     ): Int
 
-    internal external fun nativeClipInfo(
+    @PublishedApi internal external fun nativeClipInfo(
         session: Long,
         clip: Int,
         out: ByteBuffer,
     ): Int
 
-    internal external fun nativeCloseClip(
+    @PublishedApi internal external fun nativeCloseClip(
         session: Long,
         clip: Int,
     ): Int
 
-    internal external fun nativeClipStep(
+    @PublishedApi internal external fun nativeClipStep(
         session: Long,
         clip: Int,
         frames: Int,
     ): Int
 
-    internal external fun nativeMediaCapabilities(
+    @PublishedApi internal external fun nativeMediaCapabilities(
         engine: Long,
         out: ByteBuffer,
     ): Int
 
-    internal external fun nativePerceptionSelectAll(): Int
+    @PublishedApi internal external fun nativePerceptionSelectAll(): Int
 
-    internal external fun nativePerceptionSnapshot(
+    @PublishedApi internal external fun nativePerceptionSnapshot(
         session: Long,
         select: Int,
         out: ByteBuffer,
         capacity: Int,
     ): Int
 
-    internal external fun nativePerceptionJson(
+    @PublishedApi internal external fun nativePerceptionJson(
         session: Long,
         select: Int,
         out: ByteBuffer,
         capacity: Int,
     ): Int
 
-    internal external fun nativePollEvents(
+    @PublishedApi internal external fun nativePollEvents(
         session: Long,
         out: ByteBuffer,
         capacity: Int,
         dropped: ByteBuffer,
     ): Int
 
-    internal external fun nativeAnnotate(
+    @PublishedApi internal external fun nativeAnnotate(
         session: Long,
         desc: ByteBuffer,
         text: ByteBuffer?,
         textLen: Int,
     ): Int
 
-    internal external fun nativeAnnotationRemove(
+    @PublishedApi internal external fun nativeAnnotationRemove(
         session: Long,
         id: Int,
     ): Int
 
-    internal external fun nativeAnnotationClear(session: Long): Int
+    @PublishedApi internal external fun nativeAnnotationClear(session: Long): Int
 
-    internal external fun nativeAnnotationCount(
+    @PublishedApi internal external fun nativeAnnotationCount(
         session: Long,
         out: ByteBuffer,
     ): Int
 
-    internal external fun nativeEgressConfigure(
+    @PublishedApi internal external fun nativeEgressConfigure(
         session: Long,
         config: ByteBuffer,
     ): Int
 
-    internal external fun nativeEgressRequest(session: Long): Int
+    @PublishedApi internal external fun nativeEgressRequest(session: Long): Int
 
-    internal external fun nativeEgressDecide(
+    @PublishedApi internal external fun nativeEgressDecide(
         session: Long,
         out: ByteBuffer,
     ): Int
 
-    internal external fun nativeRecordingPause(engine: Long): Int
+    @PublishedApi internal external fun nativeRecordingPause(engine: Long): Int
 
-    internal external fun nativeRecordingResume(engine: Long): Int
+    @PublishedApi internal external fun nativeRecordingResume(engine: Long): Int
 
-    internal external fun nativeReportInterruption(
+    @PublishedApi internal external fun nativeReportInterruption(
         session: Long,
         kind: Int,
     ): Int
 
-    internal external fun nativeRecordingReport(
+    @PublishedApi internal external fun nativeRecordingReport(
         engine: Long,
         out: ByteBuffer,
     ): Int
 
-    internal external fun nativeSubmitWorld(
+    @PublishedApi internal external fun nativeSubmitWorld(
         session: Long,
         stateBuffer: ByteBuffer,
         planesBuffer: ByteBuffer,
@@ -662,14 +662,14 @@ object Gosslens {
         lightBuffer: ByteBuffer,
     ): Int
 
-    internal external fun nativeCaptureView(
+    @PublishedApi internal external fun nativeCaptureView(
         session: Long,
         guidanceBuffer: ByteBuffer,
     ): Int
 
-    internal external fun nativeResetCapture(session: Long): Int
+    @PublishedApi internal external fun nativeResetCapture(session: Long): Int
 
-    internal external fun nativeSubmitAudio(
+    @PublishedApi internal external fun nativeSubmitAudio(
         session: Long,
         samplesBuffer: ByteBuffer,
         frameCount: Int,
@@ -678,12 +678,12 @@ object Gosslens {
         timestampUs: Long,
     ): Int
 
-    internal external fun nativeRenderFrame(
+    @PublishedApi internal external fun nativeRenderFrame(
         engine: Long,
         session: Long,
     ): Int
 
-    internal external fun nativeCompilePrompt(
+    @PublishedApi internal external fun nativeCompilePrompt(
         engine: Long,
         promptBuffer: ByteBuffer,
         promptLen: Int,
@@ -692,7 +692,7 @@ object Gosslens {
         lenBuffer: ByteBuffer,
     ): Int
 
-    internal external fun nativeGenerateSong(
+    @PublishedApi internal external fun nativeGenerateSong(
         engine: Long,
         promptBuffer: ByteBuffer,
         promptLen: Int,
@@ -704,7 +704,7 @@ object Gosslens {
         lenBuffer: ByteBuffer,
     ): Int
 
-    internal external fun nativeScanBarcode(
+    @PublishedApi internal external fun nativeScanBarcode(
         engine: Long,
         lumBuffer: ByteBuffer,
         width: Int,
@@ -712,7 +712,7 @@ object Gosslens {
         outBuffer: ByteBuffer,
     ): Int
 
-    internal external fun nativeScanQr(
+    @PublishedApi internal external fun nativeScanQr(
         engine: Long,
         lumBuffer: ByteBuffer,
         width: Int,
@@ -722,7 +722,7 @@ object Gosslens {
         lenBuffer: ByteBuffer,
     ): Int
 
-    internal external fun nativeGenerateQr(
+    @PublishedApi internal external fun nativeGenerateQr(
         engine: Long,
         payloadBuffer: ByteBuffer,
         payloadLen: Int,
@@ -733,7 +733,7 @@ object Gosslens {
         dimBuffer: ByteBuffer,
     ): Int
 
-    internal external fun nativeMediaSearch(
+    @PublishedApi internal external fun nativeMediaSearch(
         engine: Long,
         corpusBuffer: ByteBuffer,
         count: Int,
@@ -745,7 +745,7 @@ object Gosslens {
         countBuffer: ByteBuffer,
     ): Int
 
-    internal external fun nativeSealMedia(
+    @PublishedApi internal external fun nativeSealMedia(
         keyBuffer: ByteBuffer,
         nonceBuffer: ByteBuffer,
         plaintextBuffer: ByteBuffer,
@@ -757,7 +757,7 @@ object Gosslens {
         lenBuffer: ByteBuffer,
     ): Int
 
-    internal external fun nativeOpenMedia(
+    @PublishedApi internal external fun nativeOpenMedia(
         keyBuffer: ByteBuffer,
         nonceBuffer: ByteBuffer,
         sealedBuffer: ByteBuffer,
@@ -769,7 +769,7 @@ object Gosslens {
         lenBuffer: ByteBuffer,
     ): Int
 
-    internal external fun nativeBestTake(
+    @PublishedApi internal external fun nativeBestTake(
         engine: Long,
         framesBuffer: ByteBuffer,
         frameStride: Long,
@@ -781,7 +781,7 @@ object Gosslens {
         indexBuffer: ByteBuffer,
     ): Int
 
-    internal external fun nativeMusicAddReference(
+    @PublishedApi internal external fun nativeMusicAddReference(
         engine: Long,
         trackId: Int,
         samplesBuffer: ByteBuffer,
@@ -790,9 +790,9 @@ object Gosslens {
         channels: Int,
     ): Int
 
-    internal external fun nativeMusicClearReferences(engine: Long)
+    @PublishedApi internal external fun nativeMusicClearReferences(engine: Long)
 
-    internal external fun nativeMusicIdentify(
+    @PublishedApi internal external fun nativeMusicIdentify(
         engine: Long,
         samplesBuffer: ByteBuffer,
         frameCount: Int,
@@ -802,7 +802,7 @@ object Gosslens {
         outBuffer: ByteBuffer,
     ): Int
 
-    internal external fun nativeBeatMap(
+    @PublishedApi internal external fun nativeBeatMap(
         engine: Long,
         samplesBuffer: ByteBuffer,
         frameCount: Int,
@@ -813,32 +813,32 @@ object Gosslens {
         countBuffer: ByteBuffer,
     ): Int
 
-    internal external fun nativeChainReport(
+    @PublishedApi internal external fun nativeChainReport(
         session: Long,
         outBuffer: ByteBuffer,
     ): Int
 
-    internal external fun nativeReadReconstruction(
+    @PublishedApi internal external fun nativeReadReconstruction(
         session: Long,
         outBuffer: ByteBuffer,
         capacity: Int,
         countBuffer: ByteBuffer,
     ): Int
 
-    internal external fun nativeWriteReconstruction(
+    @PublishedApi internal external fun nativeWriteReconstruction(
         session: Long,
         buffer: ByteBuffer,
         count: Int,
     ): Int
 
-    internal external fun nativeMlOpSupport(
+    @PublishedApi internal external fun nativeMlOpSupport(
         model: ByteBuffer,
         modelLen: Int,
         out: ByteBuffer,
         capacity: Int,
     ): Int
 
-    internal external fun nativeScreenGrant(
+    @PublishedApi internal external fun nativeScreenGrant(
         width: Float,
         height: Float,
         density: Float,
@@ -846,9 +846,9 @@ object Gosslens {
         labelLen: Int,
     ): Int
 
-    internal external fun nativeScreenRevoke(): Int
+    @PublishedApi internal external fun nativeScreenRevoke(): Int
 
-    internal external fun nativeScreenFrame(
+    @PublishedApi internal external fun nativeScreenFrame(
         pixels: ByteBuffer,
         width: Int,
         height: Int,
@@ -856,40 +856,40 @@ object Gosslens {
         timestampUs: Long,
     ): Int
 
-    internal external fun nativeScreenCount(engine: Long): Int
+    @PublishedApi internal external fun nativeScreenCount(engine: Long): Int
 
-    internal external fun nativeScreenAt(
+    @PublishedApi internal external fun nativeScreenAt(
         engine: Long,
         index: Int,
         out: ByteBuffer,
     ): Int
 
-    internal external fun nativeScreenTitle(
+    @PublishedApi internal external fun nativeScreenTitle(
         engine: Long,
         index: Int,
         out: ByteBuffer,
         capacity: Int,
     ): Int
 
-    internal external fun nativeOpenScreen(
+    @PublishedApi internal external fun nativeOpenScreen(
         session: Long,
         surfaceId: Long,
         scale: Float,
     ): Int
 
-    internal external fun nativeCloseScreen(
+    @PublishedApi internal external fun nativeCloseScreen(
         session: Long,
         screen: Int,
     ): Int
 
-    internal external fun nativeStepScreen(
+    @PublishedApi internal external fun nativeStepScreen(
         session: Long,
         screen: Int,
         name: ByteBuffer?,
         nameLen: Int,
     ): Int
 
-    internal external fun nativeScreenPoint(
+    @PublishedApi internal external fun nativeScreenPoint(
         session: Long,
         screen: Int,
         x: Float,
@@ -897,35 +897,35 @@ object Gosslens {
         out: ByteBuffer,
     ): Int
 
-    internal external fun nativeSetScope(
+    @PublishedApi internal external fun nativeSetScope(
         session: Long,
         sections: Int,
         verbs: Int,
     ): Int
 
-    internal external fun nativeScope(session: Long): Long
+    @PublishedApi internal external fun nativeScope(session: Long): Long
 
-    internal external fun nativeMemoryOpen(
+    @PublishedApi internal external fun nativeMemoryOpen(
         session: Long,
         dim: Int,
         maxEntries: Int,
     ): Int
 
-    internal external fun nativeMemoryClose(session: Long): Int
+    @PublishedApi internal external fun nativeMemoryClose(session: Long): Int
 
-    internal external fun nativeMemoryRemember(
+    @PublishedApi internal external fun nativeMemoryRemember(
         session: Long,
         id: Long,
         embedding: ByteBuffer,
         dim: Int,
     ): Int
 
-    internal external fun nativeMemoryForget(
+    @PublishedApi internal external fun nativeMemoryForget(
         session: Long,
         id: Long,
     ): Int
 
-    internal external fun nativeMemorySearch(
+    @PublishedApi internal external fun nativeMemorySearch(
         session: Long,
         query: ByteBuffer,
         dim: Int,
@@ -933,15 +933,15 @@ object Gosslens {
         out: ByteBuffer,
     ): Int
 
-    internal external fun nativeMemoryStats(session: Long): Long
+    @PublishedApi internal external fun nativeMemoryStats(session: Long): Long
 
-    internal external fun nativeMemorySave(
+    @PublishedApi internal external fun nativeMemorySave(
         session: Long,
         out: ByteBuffer,
         capacity: Int,
     ): Int
 
-    internal external fun nativeMemorySaveSealed(
+    @PublishedApi internal external fun nativeMemorySaveSealed(
         session: Long,
         key: ByteBuffer,
         nonce: ByteBuffer,
@@ -949,20 +949,20 @@ object Gosslens {
         capacity: Int,
     ): Int
 
-    internal external fun nativeMemoryLoadSealed(
+    @PublishedApi internal external fun nativeMemoryLoadSealed(
         session: Long,
         key: ByteBuffer,
         bytes: ByteBuffer,
         len: Int,
     ): Int
 
-    internal external fun nativeMemoryLoad(
+    @PublishedApi internal external fun nativeMemoryLoad(
         session: Long,
         bytes: ByteBuffer,
         len: Int,
     ): Int
 
-    internal external fun nativeEnableText(
+    @PublishedApi internal external fun nativeEnableText(
         session: Long,
         detector: ByteBuffer,
         detectorLen: Int,
@@ -973,40 +973,40 @@ object Gosslens {
         detectSide: Int,
     ): Int
 
-    internal external fun nativeDisableText(session: Long): Int
+    @PublishedApi internal external fun nativeDisableText(session: Long): Int
 
-    internal external fun nativeTextCount(session: Long): Long
+    @PublishedApi internal external fun nativeTextCount(session: Long): Long
 
-    internal external fun nativeTextAt(
+    @PublishedApi internal external fun nativeTextAt(
         session: Long,
         index: Int,
         out: ByteBuffer,
     ): Int
 
-    internal external fun nativeTextString(
+    @PublishedApi internal external fun nativeTextString(
         session: Long,
         index: Int,
         out: ByteBuffer,
         capacity: Int,
     ): Int
 
-    internal external fun nativeEngineReport(
+    @PublishedApi internal external fun nativeEngineReport(
         engine: Long,
         out: ByteBuffer,
     ): Int
 
-    internal external fun nativeSessionReport(
+    @PublishedApi internal external fun nativeSessionReport(
         session: Long,
         out: ByteBuffer,
     ): Int
 
-    internal external fun nativeNodeReports(
+    @PublishedApi internal external fun nativeNodeReports(
         session: Long,
         out: ByteBuffer,
         capacityU32: Int,
     ): Int
 
-    internal external fun nativeNodeReportId(
+    @PublishedApi internal external fun nativeNodeReportId(
         session: Long,
         index: Int,
         out: ByteBuffer,
@@ -1014,14 +1014,14 @@ object Gosslens {
         outLen: ByteBuffer,
     ): Int
 
-    internal external fun nativeSessionCreate(
+    @PublishedApi internal external fun nativeSessionCreate(
         engine: Long,
         frameBudgetUs: Int,
     ): Long
 
-    internal external fun nativeSessionDestroy(session: Long)
+    @PublishedApi internal external fun nativeSessionDestroy(session: Long)
 
-    internal external fun nativeSubmitFrameCopy(
+    @PublishedApi internal external fun nativeSubmitFrameCopy(
         session: Long,
         yBuffer: ByteBuffer,
         yStride: Int,
@@ -1035,7 +1035,7 @@ object Gosslens {
         timestampUs: Long,
     ): Int
 
-    internal external fun nativeSubmitFrameBracket(
+    @PublishedApi internal external fun nativeSubmitFrameBracket(
         session: Long,
         yBuffer: ByteBuffer,
         yStride: Int,
@@ -1048,62 +1048,62 @@ object Gosslens {
         timestampUs: Long,
     ): Int
 
-    internal external fun nativeSubmitFrameBracketRgba(
+    @PublishedApi internal external fun nativeSubmitFrameBracketRgba(
         session: Long,
         rgba: ByteBuffer,
         width: Int,
         height: Int,
     ): Int
 
-    internal external fun nativeReportFrame(
+    @PublishedApi internal external fun nativeReportFrame(
         session: Long,
         frameTimeUs: Int,
         thermal: Int,
     ): Int
 
-    internal external fun nativeEnableFaceTracking(
+    @PublishedApi internal external fun nativeEnableFaceTracking(
         session: Long,
         taskBuffer: ByteBuffer,
         taskLen: Int,
         threads: Int,
     ): Int
 
-    internal external fun nativeDisableFaceTracking(session: Long)
+    @PublishedApi internal external fun nativeDisableFaceTracking(session: Long)
 
-    internal external fun nativeEnableHandTracking(
+    @PublishedApi internal external fun nativeEnableHandTracking(
         session: Long,
         taskBuffer: ByteBuffer,
         taskLen: Int,
         threads: Int,
     ): Int
 
-    internal external fun nativeDisableHandTracking(session: Long)
+    @PublishedApi internal external fun nativeDisableHandTracking(session: Long)
 
-    internal external fun nativeHandResult(
+    @PublishedApi internal external fun nativeHandResult(
         session: Long,
         resultBuffer: ByteBuffer,
     ): Int
 
-    internal external fun nativeEnablePoseTracking(
+    @PublishedApi internal external fun nativeEnablePoseTracking(
         session: Long,
         taskBuffer: ByteBuffer,
         taskLen: Int,
         threads: Int,
     ): Int
 
-    internal external fun nativeDisablePoseTracking(session: Long)
+    @PublishedApi internal external fun nativeDisablePoseTracking(session: Long)
 
-    internal external fun nativeSetPoseUpperBody(
+    @PublishedApi internal external fun nativeSetPoseUpperBody(
         session: Long,
         enabled: Int,
     ): Int
 
-    internal external fun nativePoseResult(
+    @PublishedApi internal external fun nativePoseResult(
         session: Long,
         resultBuffer: ByteBuffer,
     ): Int
 
-    internal external fun nativeEnablePetTracking(
+    @PublishedApi internal external fun nativeEnablePetTracking(
         session: Long,
         detectorBuffer: ByteBuffer,
         detectorLen: Int,
@@ -1112,14 +1112,14 @@ object Gosslens {
         threads: Int,
     ): Int
 
-    internal external fun nativeDisablePetTracking(session: Long)
+    @PublishedApi internal external fun nativeDisablePetTracking(session: Long)
 
-    internal external fun nativePetResult(
+    @PublishedApi internal external fun nativePetResult(
         session: Long,
         resultBuffer: ByteBuffer,
     ): Int
 
-    internal external fun nativeEnablePetFace(
+    @PublishedApi internal external fun nativeEnablePetFace(
         session: Long,
         dogBuffer: ByteBuffer,
         dogLen: Int,
@@ -1128,27 +1128,27 @@ object Gosslens {
         threads: Int,
     ): Int
 
-    internal external fun nativeDisablePetFace(session: Long)
+    @PublishedApi internal external fun nativeDisablePetFace(session: Long)
 
-    internal external fun nativePetFaceResult(
+    @PublishedApi internal external fun nativePetFaceResult(
         session: Long,
         resultBuffer: ByteBuffer,
     ): Int
 
-    internal external fun nativePetJoint(
+    @PublishedApi internal external fun nativePetJoint(
         session: Long,
         joint: Int,
         outBuffer: ByteBuffer,
     ): Int
 
-    internal external fun nativeEnableObjectTracking(
+    @PublishedApi internal external fun nativeEnableObjectTracking(
         session: Long,
         modelBuffer: ByteBuffer,
         modelLen: Int,
         threads: Int,
     ): Int
 
-    internal external fun nativeAnalyzeSound(
+    @PublishedApi internal external fun nativeAnalyzeSound(
         engine: Long,
         samples: java.nio.FloatBuffer,
         frameCount: Int,
@@ -1160,7 +1160,7 @@ object Gosslens {
         capacity: Int,
     ): Int
 
-    internal external fun nativeMeasurePhoto(
+    @PublishedApi internal external fun nativeMeasurePhoto(
         engine: Long,
         rgba: ByteBuffer,
         width: Int,
@@ -1168,28 +1168,28 @@ object Gosslens {
         itemBuffer: ByteBuffer,
     ): Int
 
-    internal external fun nativeTemplateCount(engine: Long): Int
+    @PublishedApi internal external fun nativeTemplateCount(engine: Long): Int
 
-    internal external fun nativeTemplateAt(
+    @PublishedApi internal external fun nativeTemplateAt(
         engine: Long,
         index: Int,
         templateBuffer: ByteBuffer,
     ): Int
 
-    internal external fun nativeTemplateRegister(
+    @PublishedApi internal external fun nativeTemplateRegister(
         engine: Long,
         json: ByteBuffer,
         jsonLen: Int,
     ): Int
 
-    internal external fun nativeAutoCutOpen(engine: Long): Int
+    @PublishedApi internal external fun nativeAutoCutOpen(engine: Long): Int
 
-    internal external fun nativeAutoCutClose(
+    @PublishedApi internal external fun nativeAutoCutClose(
         engine: Long,
         autocut: Int,
     )
 
-    internal external fun nativeAutoCutAddPhoto(
+    @PublishedApi internal external fun nativeAutoCutAddPhoto(
         engine: Long,
         autocut: Int,
         rgba: ByteBuffer,
@@ -1197,12 +1197,12 @@ object Gosslens {
         height: Int,
     ): Int
 
-    internal external fun nativeAutoCutAddClip(
+    @PublishedApi internal external fun nativeAutoCutAddClip(
         engine: Long,
         autocut: Int,
     ): Int
 
-    internal external fun nativeAutoCutClipFrame(
+    @PublishedApi internal external fun nativeAutoCutClipFrame(
         engine: Long,
         autocut: Int,
         item: Int,
@@ -1212,7 +1212,7 @@ object Gosslens {
         timestampUs: Long,
     ): Int
 
-    internal external fun nativeAutoCutSetHint(
+    @PublishedApi internal external fun nativeAutoCutSetHint(
         engine: Long,
         autocut: Int,
         item: Int,
@@ -1222,7 +1222,7 @@ object Gosslens {
         look: ByteBuffer?,
     ): Int
 
-    internal external fun nativeAutoCutAddSound(
+    @PublishedApi internal external fun nativeAutoCutAddSound(
         engine: Long,
         autocut: Int,
         id: Int,
@@ -1232,33 +1232,33 @@ object Gosslens {
         channels: Int,
     ): Int
 
-    internal external fun nativeAutoCutAddSoundDescriptor(
+    @PublishedApi internal external fun nativeAutoCutAddSoundDescriptor(
         engine: Long,
         autocut: Int,
         sound: ByteBuffer,
     ): Int
 
-    internal external fun nativeAutoCutSoundAt(
+    @PublishedApi internal external fun nativeAutoCutSoundAt(
         engine: Long,
         autocut: Int,
         index: Int,
         soundBuffer: ByteBuffer,
     ): Int
 
-    internal external fun nativeAutoCutItemAt(
+    @PublishedApi internal external fun nativeAutoCutItemAt(
         engine: Long,
         autocut: Int,
         index: Int,
         itemBuffer: ByteBuffer,
     ): Int
 
-    internal external fun nativeAutoCutShotCount(
+    @PublishedApi internal external fun nativeAutoCutShotCount(
         engine: Long,
         autocut: Int,
         item: Int,
     ): Int
 
-    internal external fun nativeAutoCutShotAt(
+    @PublishedApi internal external fun nativeAutoCutShotAt(
         engine: Long,
         autocut: Int,
         item: Int,
@@ -1266,7 +1266,7 @@ object Gosslens {
         shotBuffer: ByteBuffer,
     ): Int
 
-    internal external fun nativeAutoCutPlan(
+    @PublishedApi internal external fun nativeAutoCutPlan(
         engine: Long,
         autocut: Int,
         templateId: ByteBuffer,
@@ -1276,7 +1276,7 @@ object Gosslens {
         planBuffer: ByteBuffer,
     ): Int
 
-    internal external fun nativeAutoCutAttachModel(
+    @PublishedApi internal external fun nativeAutoCutAttachModel(
         engine: Long,
         autocut: Int,
         model: ByteBuffer,
@@ -1284,7 +1284,7 @@ object Gosslens {
         binding: ByteBuffer,
     ): Int
 
-    internal external fun nativeAutoCutAttachRecognizer(
+    @PublishedApi internal external fun nativeAutoCutAttachRecognizer(
         engine: Long,
         autocut: Int,
         model: ByteBuffer,
@@ -1294,14 +1294,14 @@ object Gosslens {
         binding: ByteBuffer,
     ): Int
 
-    internal external fun nativeAutoCutAttachRecognizerHead(
+    @PublishedApi internal external fun nativeAutoCutAttachRecognizerHead(
         engine: Long,
         autocut: Int,
         model: ByteBuffer,
         modelLen: Int,
     ): Int
 
-    internal external fun nativeAutoCutAttachTranslator(
+    @PublishedApi internal external fun nativeAutoCutAttachTranslator(
         engine: Long,
         autocut: Int,
         model: ByteBuffer,
@@ -1311,7 +1311,7 @@ object Gosslens {
         binding: ByteBuffer,
     ): Int
 
-    internal external fun nativeAutoCutClipAudio(
+    @PublishedApi internal external fun nativeAutoCutClipAudio(
         engine: Long,
         autocut: Int,
         item: Int,
@@ -1321,14 +1321,14 @@ object Gosslens {
         channels: Int,
     ): Int
 
-    internal external fun nativeAutoCutSetShotHint(
+    @PublishedApi internal external fun nativeAutoCutSetShotHint(
         engine: Long,
         autocut: Int,
         item: Int,
         hint: ByteBuffer,
     ): Int
 
-    internal external fun nativeAutoCutRequireCaption(
+    @PublishedApi internal external fun nativeAutoCutRequireCaption(
         engine: Long,
         autocut: Int,
         floor: Float,
@@ -1336,20 +1336,20 @@ object Gosslens {
         languagesLen: Int,
     ): Int
 
-    internal external fun nativeAutoCutAddCaption(
+    @PublishedApi internal external fun nativeAutoCutAddCaption(
         engine: Long,
         autocut: Int,
         caption: ByteBuffer,
     ): Int
 
-    internal external fun nativeAutoCutCaptions(
+    @PublishedApi internal external fun nativeAutoCutCaptions(
         engine: Long,
         autocut: Int,
         out: ByteBuffer?,
         capacity: Int,
     ): Int
 
-    internal external fun nativeAutoCutToLens(
+    @PublishedApi internal external fun nativeAutoCutToLens(
         engine: Long,
         autocut: Int,
         prefix: ByteBuffer,
@@ -1358,58 +1358,58 @@ object Gosslens {
         capacity: Int,
     ): Int
 
-    internal external fun nativeAutoCutCutAt(
+    @PublishedApi internal external fun nativeAutoCutCutAt(
         engine: Long,
         autocut: Int,
         index: Int,
         cutBuffer: ByteBuffer,
     ): Int
 
-    internal external fun nativeDisableObjectTracking(session: Long)
+    @PublishedApi internal external fun nativeDisableObjectTracking(session: Long)
 
-    internal external fun nativeObjectResult(
+    @PublishedApi internal external fun nativeObjectResult(
         session: Long,
         resultBuffer: ByteBuffer,
     ): Int
 
-    internal external fun nativeObjectClassName(
+    @PublishedApi internal external fun nativeObjectClassName(
         classIndex: Int,
         outBuffer: ByteBuffer,
         capacity: Int,
     ): Int
 
-    internal external fun nativeEnableClothingSegmentation(
+    @PublishedApi internal external fun nativeEnableClothingSegmentation(
         session: Long,
         modelBuffer: ByteBuffer,
         modelLen: Int,
         threads: Int,
     ): Int
 
-    internal external fun nativeDisableClothingSegmentation(session: Long)
+    @PublishedApi internal external fun nativeDisableClothingSegmentation(session: Long)
 
-    internal external fun nativeSetUpscaler(
+    @PublishedApi internal external fun nativeSetUpscaler(
         session: Long,
         mode: Int,
         sharpness: Float,
     ): Int
 
-    internal external fun nativeFacePose(
+    @PublishedApi internal external fun nativeFacePose(
         session: Long,
         matrixBuffer: ByteBuffer,
     ): Int
 
-    internal external fun nativeFaceRegion(
+    @PublishedApi internal external fun nativeFaceRegion(
         session: Long,
         region: Int,
         outBuffer: ByteBuffer,
     ): Int
 
-    internal external fun nativeAssuranceBegin(
+    @PublishedApi internal external fun nativeAssuranceBegin(
         session: Long,
         config: ByteBuffer,
     ): Int
 
-    internal external fun nativeAssuranceAttachModel(
+    @PublishedApi internal external fun nativeAssuranceAttachModel(
         session: Long,
         kind: Int,
         model: ByteBuffer,
@@ -1417,89 +1417,89 @@ object Gosslens {
         binding: ByteBuffer,
     ): Int
 
-    internal external fun nativeAssuranceState(
+    @PublishedApi internal external fun nativeAssuranceState(
         session: Long,
         outBuffer: ByteBuffer,
     ): Int
 
-    internal external fun nativeAssuranceResult(
+    @PublishedApi internal external fun nativeAssuranceResult(
         session: Long,
         outBuffer: ByteBuffer,
     ): Int
 
-    internal external fun nativeAssuranceEnd(session: Long): Int
+    @PublishedApi internal external fun nativeAssuranceEnd(session: Long): Int
 
-    internal external fun nativeAssuranceAgeBinding(outBuffer: ByteBuffer): Int
+    @PublishedApi internal external fun nativeAssuranceAgeBinding(outBuffer: ByteBuffer): Int
 
-    internal external fun nativeAssuranceLivenessBinding(outBuffer: ByteBuffer): Int
+    @PublishedApi internal external fun nativeAssuranceLivenessBinding(outBuffer: ByteBuffer): Int
 
-    internal external fun nativeAssuranceModelDigest(
+    @PublishedApi internal external fun nativeAssuranceModelDigest(
         session: Long,
         kind: Int,
         outBuffer: ByteBuffer,
     ): Int
 
-    internal external fun nativeSafetyBegin(
+    @PublishedApi internal external fun nativeSafetyBegin(
         session: Long,
         config: ByteBuffer,
     ): Int
 
-    internal external fun nativeSafetySubmit(
+    @PublishedApi internal external fun nativeSafetySubmit(
         session: Long,
         observations: ByteBuffer,
         count: Int,
     ): Int
 
-    internal external fun nativeSafetyVerdicts(
+    @PublishedApi internal external fun nativeSafetyVerdicts(
         session: Long,
         outBuffer: ByteBuffer,
         capacity: Int,
     ): Int
 
-    internal external fun nativeSafetyEnd(session: Long): Int
+    @PublishedApi internal external fun nativeSafetyEnd(session: Long): Int
 
-    internal external fun nativeSafetyAttachModel(
+    @PublishedApi internal external fun nativeSafetyAttachModel(
         session: Long,
         model: ByteBuffer,
         length: Int,
         binding: ByteBuffer,
     ): Int
 
-    internal external fun nativeSafetyModelDigest(
+    @PublishedApi internal external fun nativeSafetyModelDigest(
         session: Long,
         outBuffer: ByteBuffer,
     ): Int
 
-    internal external fun nativeSafetyProgress(
+    @PublishedApi internal external fun nativeSafetyProgress(
         session: Long,
         outBuffer: ByteBuffer,
     ): Int
 
-    internal external fun nativeSafetySkipped(
+    @PublishedApi internal external fun nativeSafetySkipped(
         session: Long,
         outBuffer: ByteBuffer,
     ): Int
 
-    internal external fun nativeSafetyMotion(
+    @PublishedApi internal external fun nativeSafetyMotion(
         session: Long,
         outBuffer: ByteBuffer,
     ): Int
 
-    internal external fun nativeSafetyOutputs(
+    @PublishedApi internal external fun nativeSafetyOutputs(
         session: Long,
         outBuffer: ByteBuffer,
     ): Int
 
-    internal external fun nativeSafetyHashPicture(
+    @PublishedApi internal external fun nativeSafetyHashPicture(
         luma: ByteBuffer,
         width: Int,
         height: Int,
         stride: Int,
     ): Long
 
-    internal external fun nativeSiteReferenceBytes(): Int
+    @PublishedApi internal external fun nativeSiteReferenceBytes(): Int
 
-    internal external fun nativeSiteCapture(
+    @PublishedApi internal external fun nativeSiteCapture(
         place: ByteBuffer,
         luma: ByteBuffer,
         width: Int,
@@ -1510,7 +1510,7 @@ object Gosslens {
         capacity: Int,
     ): Int
 
-    internal external fun nativeSiteCompare(
+    @PublishedApi internal external fun nativeSiteCompare(
         reference: ByteBuffer,
         referenceLen: Int,
         place: ByteBuffer,
@@ -1522,17 +1522,17 @@ object Gosslens {
         out: ByteBuffer,
     ): Int
 
-    internal external fun nativeSafetyHashText(
+    @PublishedApi internal external fun nativeSafetyHashText(
         text: ByteBuffer,
         length: Int,
     ): Long
 
-    internal external fun nativeSafetyCompoundConfidence(
+    @PublishedApi internal external fun nativeSafetyCompoundConfidence(
         heard: Float,
         translation: Float,
     ): Float
 
-    internal external fun nativeSafetySubmitTranslation(
+    @PublishedApi internal external fun nativeSafetySubmitTranslation(
         session: Long,
         translated: ByteBuffer,
         length: Int,
@@ -1550,28 +1550,28 @@ object Gosslens {
         translation: Float,
     ): Float = nativeSafetyCompoundConfidence(heard, translation)
 
-    internal external fun nativeSafetyNormaliseText(
+    @PublishedApi internal external fun nativeSafetyNormaliseText(
         text: ByteBuffer,
         length: Int,
         out: ByteBuffer,
         capacity: Int,
     ): Int
 
-    internal external fun nativeSafetySubmitText(
+    @PublishedApi internal external fun nativeSafetySubmitText(
         session: Long,
         text: ByteBuffer,
         length: Int,
         timestampUs: Long,
     ): Int
 
-    internal external fun nativeSafetyRequireTranscript(
+    @PublishedApi internal external fun nativeSafetyRequireTranscript(
         session: Long,
         floor: Float,
         languages: ByteBuffer?,
         length: Int,
     ): Int
 
-    internal external fun nativeSafetySubmitTranscript(
+    @PublishedApi internal external fun nativeSafetySubmitTranscript(
         session: Long,
         said: ByteBuffer,
         length: Int,
@@ -1598,12 +1598,12 @@ object Gosslens {
         return String(kept)
     }
 
-    internal external fun nativeSafetyHashAudio(
+    @PublishedApi internal external fun nativeSafetyHashAudio(
         samples: ByteBuffer,
         frameCount: Int,
     ): Long
 
-    internal external fun nativeSafetyAudioWindow(): Int
+    @PublishedApi internal external fun nativeSafetyAudioWindow(): Int
 
     /** A similarity hash of a text. Null for a text with almost no words in
      * it. It finds a copy and a lightly edited copy, never a paraphrase. */
@@ -1630,16 +1630,16 @@ object Gosslens {
     /** How many samples one audio hash needs. */
     fun safetyAudioWindow(): Int = nativeSafetyAudioWindow()
 
-    internal external fun nativeSafetyReferences(
+    @PublishedApi internal external fun nativeSafetyReferences(
         session: Long,
         references: ByteBuffer,
         count: Int,
         threshold: Float,
     ): Int
 
-    internal external fun nativeSafetyMaxReferences(): Int
+    @PublishedApi internal external fun nativeSafetyMaxReferences(): Int
 
-    internal external fun nativeSafetyRedact(
+    @PublishedApi internal external fun nativeSafetyRedact(
         engine: Long,
         pixels: ByteBuffer,
         width: Int,
@@ -1732,17 +1732,17 @@ object Gosslens {
         )
     }
 
-    internal external fun nativeSafetyCategoryCount(): Int
+    @PublishedApi internal external fun nativeSafetyCategoryCount(): Int
 
-    internal external fun nativeSafetyCategoryAt(
+    @PublishedApi internal external fun nativeSafetyCategoryAt(
         index: Int,
         outBuffer: ByteBuffer,
         capacity: Int,
     ): Int
 
-    internal external fun nativeSafetyTaxonomyVersion(): Int
+    @PublishedApi internal external fun nativeSafetyTaxonomyVersion(): Int
 
-    internal external fun nativeSafetyCalibrated(
+    @PublishedApi internal external fun nativeSafetyCalibrated(
         category: Int,
         language: ByteBuffer,
         languageLength: Int,
@@ -1766,16 +1766,16 @@ object Gosslens {
         return Pair(out.float, out.float)
     }
 
-    internal external fun nativeSafetyExplicitBinding(outBuffer: ByteBuffer): Int
+    @PublishedApi internal external fun nativeSafetyExplicitBinding(outBuffer: ByteBuffer): Int
 
-    internal external fun nativeSafetyRecommendedBinding(
+    @PublishedApi internal external fun nativeSafetyRecommendedBinding(
         kind: Int,
         outBuffer: ByteBuffer,
     ): Int
 
-    internal external fun nativeSafetyRecommendedCount(): Int
+    @PublishedApi internal external fun nativeSafetyRecommendedCount(): Int
 
-    internal external fun nativeSafetyAttachPrompts(
+    @PublishedApi internal external fun nativeSafetyAttachPrompts(
         session: Long,
         model: ByteBuffer,
         modelLength: Int,
@@ -1784,35 +1784,35 @@ object Gosslens {
         binding: ByteBuffer,
     ): Int
 
-    internal external fun nativeSafetyPromptedCount(): Int
+    @PublishedApi internal external fun nativeSafetyPromptedCount(): Int
 
-    internal external fun nativeSafetyAttachAudio(
+    @PublishedApi internal external fun nativeSafetyAttachAudio(
         session: Long,
         model: ByteBuffer,
         length: Int,
         binding: ByteBuffer,
     ): Int
 
-    internal external fun nativeSafetyAttachActivity(
+    @PublishedApi internal external fun nativeSafetyAttachActivity(
         session: Long,
         model: ByteBuffer,
         length: Int,
         binding: ByteBuffer,
     ): Int
 
-    internal external fun nativeSafetyClipFilled(
+    @PublishedApi internal external fun nativeSafetyClipFilled(
         session: Long,
         outBuffer: ByteBuffer,
     ): Int
 
-    internal external fun nativeSafetySubmitAudio(
+    @PublishedApi internal external fun nativeSafetySubmitAudio(
         session: Long,
         samples: ByteBuffer,
         frameCount: Int,
         timestampUs: Long,
     ): Int
 
-    internal external fun nativeSafetyPromptedAt(
+    @PublishedApi internal external fun nativeSafetyPromptedAt(
         index: Int,
         outBuffer: ByteBuffer,
         capacity: Int,
@@ -1941,11 +1941,11 @@ object Gosslens {
     /** The taxonomy version a record declares. */
     fun safetyTaxonomyVersion(): Int = nativeSafetyTaxonomyVersion()
 
-    internal external fun nativeAbiStructCount(): Int
+    @PublishedApi internal external fun nativeAbiStructCount(): Int
 
-    internal external fun nativeAbiStructBytes(index: Int): Int
+    @PublishedApi internal external fun nativeAbiStructBytes(index: Int): Int
 
-    internal external fun nativeAbiStructName(
+    @PublishedApi internal external fun nativeAbiStructName(
         index: Int,
         outBuffer: ByteBuffer,
         capacity: Int,
@@ -1993,20 +1993,20 @@ object Gosslens {
         return expected.filter { abiStructBytes(it.key) != it.value }.keys.toList()
     }
 
-    internal external fun nativeBodyJoint(
+    @PublishedApi internal external fun nativeBodyJoint(
         session: Long,
         joint: Int,
         outBuffer: ByteBuffer,
     ): Int
 
-    internal external fun nativeHandJoint(
+    @PublishedApi internal external fun nativeHandJoint(
         session: Long,
         handIndex: Int,
         joint: Int,
         outBuffer: ByteBuffer,
     ): Int
 
-    internal external fun nativeTrackFrame(
+    @PublishedApi internal external fun nativeTrackFrame(
         session: Long,
         yBuffer: ByteBuffer,
         yStride: Int,
@@ -2019,7 +2019,7 @@ object Gosslens {
         timestampUs: Long,
     ): Int
 
-    internal external fun nativeSubmitAvatarSource(
+    @PublishedApi internal external fun nativeSubmitAvatarSource(
         session: Long,
         yBuffer: ByteBuffer,
         yStride: Int,
@@ -2032,49 +2032,49 @@ object Gosslens {
         timestampUs: Long,
     ): Int
 
-    internal external fun nativeSubmitAvatarSourceRgba(
+    @PublishedApi internal external fun nativeSubmitAvatarSourceRgba(
         session: Long,
         rgba: ByteBuffer,
         width: Int,
         height: Int,
     ): Int
 
-    internal external fun nativeFaceResult(
+    @PublishedApi internal external fun nativeFaceResult(
         session: Long,
         resultBuffer: ByteBuffer,
     ): Int
 
-    internal external fun nativeSubmitFaces(
+    @PublishedApi internal external fun nativeSubmitFaces(
         session: Long,
         faces: ByteBuffer,
         count: Int,
     ): Int
 
-    internal external fun nativeFaceCount(session: Long): Int
+    @PublishedApi internal external fun nativeFaceCount(session: Long): Int
 
-    internal external fun nativeFaceResultAt(
+    @PublishedApi internal external fun nativeFaceResultAt(
         session: Long,
         index: Int,
         resultBuffer: ByteBuffer,
     ): Int
 
-    internal external fun nativeFaceTrackId(
+    @PublishedApi internal external fun nativeFaceTrackId(
         session: Long,
         index: Int,
     ): Int
 
-    internal external fun nativeSubmitBodies(
+    @PublishedApi internal external fun nativeSubmitBodies(
         session: Long,
         bodies: ByteBuffer,
         count: Int,
     ): Int
 
-    internal external fun nativeSubmitHands(
+    @PublishedApi internal external fun nativeSubmitHands(
         session: Long,
         hands: ByteBuffer?,
     ): Int
 
-    internal external fun nativeProvideLensAsset(
+    @PublishedApi internal external fun nativeProvideLensAsset(
         session: Long,
         name: ByteBuffer,
         nameLen: Int,
@@ -2082,7 +2082,7 @@ object Gosslens {
         len: Long,
     ): Int
 
-    internal external fun nativeMlOutput(
+    @PublishedApi internal external fun nativeMlOutput(
         session: Long,
         nodeId: ByteBuffer,
         nodeIdLen: Int,
@@ -2092,7 +2092,7 @@ object Gosslens {
         outLen: ByteBuffer,
     ): Int
 
-    internal external fun nativeMlMask(
+    @PublishedApi internal external fun nativeMlMask(
         session: Long,
         nodeId: ByteBuffer,
         nodeIdLen: Int,
@@ -2101,7 +2101,7 @@ object Gosslens {
         outLen: ByteBuffer,
     ): Int
 
-    internal external fun nativeSubmitDepth(
+    @PublishedApi internal external fun nativeSubmitDepth(
         session: Long,
         depth: ByteBuffer,
         width: Int,
@@ -2110,7 +2110,7 @@ object Gosslens {
         far: Float,
     ): Int
 
-    internal external fun nativeSubmitCameraIntrinsics(
+    @PublishedApi internal external fun nativeSubmitCameraIntrinsics(
         session: Long,
         fx: Float,
         fy: Float,
@@ -2120,7 +2120,7 @@ object Gosslens {
         distortionLen: Int,
     ): Int
 
-    internal external fun nativeSubmitOrientation(
+    @PublishedApi internal external fun nativeSubmitOrientation(
         session: Long,
         gravityX: Float,
         gravityY: Float,
@@ -2128,7 +2128,7 @@ object Gosslens {
         timestampUs: Long,
     ): Int
 
-    internal external fun nativeSetInfo(
+    @PublishedApi internal external fun nativeSetInfo(
         session: Long,
         keyBuffer: ByteBuffer,
         keyLen: Int,
@@ -2136,27 +2136,27 @@ object Gosslens {
         valueLen: Int,
     ): Int
 
-    internal external fun nativeSnapshotLensState(
+    @PublishedApi internal external fun nativeSnapshotLensState(
         session: Long,
         outBuffer: ByteBuffer,
         outCapacity: Long,
         lenBuffer: ByteBuffer,
     ): Int
 
-    internal external fun nativeApplyLensState(
+    @PublishedApi internal external fun nativeApplyLensState(
         session: Long,
         blobBuffer: ByteBuffer,
         blobLen: Int,
     ): Int
 
-    internal external fun nativeCaptureProvenance(
+    @PublishedApi internal external fun nativeCaptureProvenance(
         session: Long,
         outBuffer: ByteBuffer,
         outCapacity: Long,
         lenBuffer: ByteBuffer,
     ): Int
 
-    internal external fun nativeCaptionText(
+    @PublishedApi internal external fun nativeCaptionText(
         session: Long,
         nodeId: ByteBuffer,
         nodeIdLen: Int,
@@ -2165,13 +2165,13 @@ object Gosslens {
         outLen: ByteBuffer,
     ): Int
 
-    internal external fun nativeCaptionSegment(
+    @PublishedApi internal external fun nativeCaptionSegment(
         session: Long,
         index: Int,
         out: ByteBuffer,
     ): Int
 
-    internal external fun nativeCaptionSegmentText(
+    @PublishedApi internal external fun nativeCaptionSegmentText(
         session: Long,
         index: Int,
         out: ByteBuffer,
@@ -2179,19 +2179,19 @@ object Gosslens {
         outLen: ByteBuffer,
     ): Int
 
-    internal external fun nativeSetDubbing(
+    @PublishedApi internal external fun nativeSetDubbing(
         session: Long,
         enabled: Int,
     ): Int
 
-    internal external fun nativeSubmitSegmentationImage(
+    @PublishedApi internal external fun nativeSubmitSegmentationImage(
         session: Long,
         rgba: ByteBuffer,
         width: Int,
         height: Int,
     ): Int
 
-    internal external fun nativeSetMakeupReference(
+    @PublishedApi internal external fun nativeSetMakeupReference(
         session: Long,
         rgba: ByteBuffer,
         width: Int,
@@ -2200,29 +2200,29 @@ object Gosslens {
         count: Int,
     ): Int
 
-    internal external fun nativeBodyCount(session: Long): Int
+    @PublishedApi internal external fun nativeBodyCount(session: Long): Int
 
-    internal external fun nativeBodyResultAt(
+    @PublishedApi internal external fun nativeBodyResultAt(
         session: Long,
         index: Int,
         resultBuffer: ByteBuffer,
     ): Int
 
-    internal external fun nativeEnableBeauty(
+    @PublishedApi internal external fun nativeEnableBeauty(
         session: Long,
         pathBuffer: ByteBuffer,
         pathLen: Int,
     ): Int
 
-    internal external fun nativeDisableBeauty(session: Long)
+    @PublishedApi internal external fun nativeDisableBeauty(session: Long)
 
-    internal external fun nativeSetBeauty(
+    @PublishedApi internal external fun nativeSetBeauty(
         session: Long,
         effect: Int,
         value: Float,
     ): Int
 
-    internal external fun nativeBeautifyFrame(
+    @PublishedApi internal external fun nativeBeautifyFrame(
         session: Long,
         rgbaIn: ByteBuffer,
         rgbaOut: ByteBuffer,
@@ -2230,35 +2230,35 @@ object Gosslens {
         height: Int,
     ): Int
 
-    internal external fun nativeActivateLens(
+    @PublishedApi internal external fun nativeActivateLens(
         session: Long,
         manifestBuffer: ByteBuffer,
         manifestLen: Int,
     ): Int
 
-    internal external fun nativeDeactivateLens(session: Long)
+    @PublishedApi internal external fun nativeDeactivateLens(session: Long)
 
-    internal external fun nativeTickLens(
+    @PublishedApi internal external fun nativeTickLens(
         session: Long,
         dtUs: Int,
         signalsBuffer: ByteBuffer,
     ): Int
 
-    internal external fun nativeParameterValue(
+    @PublishedApi internal external fun nativeParameterValue(
         session: Long,
         nameBuffer: ByteBuffer,
         nameLen: Int,
         outBuffer: ByteBuffer,
     ): Int
 
-    internal external fun nativeHitTest(
+    @PublishedApi internal external fun nativeHitTest(
         session: Long,
         screenX: Float,
         screenY: Float,
         outBuffer: ByteBuffer,
     ): Int
 
-    internal external fun nativeSubmitWorldMesh(
+    @PublishedApi internal external fun nativeSubmitWorldMesh(
         session: Long,
         verticesBuffer: ByteBuffer,
         vertexCount: Int,
@@ -2266,7 +2266,7 @@ object Gosslens {
         indexCount: Int,
     ): Int
 
-    internal external fun nativeRaycastWorldMesh(
+    @PublishedApi internal external fun nativeRaycastWorldMesh(
         session: Long,
         originBuffer: ByteBuffer,
         directionBuffer: ByteBuffer,
@@ -2274,16 +2274,16 @@ object Gosslens {
         distanceBuffer: ByteBuffer,
     ): Int
 
-    internal external fun nativeScopeVerbName(
+    @PublishedApi internal external fun nativeScopeVerbName(
         verb: Int,
         outBuffer: ByteBuffer,
         capacity: Int,
         lenBuffer: ByteBuffer,
     ): Int
 
-    internal external fun nativeScopeVerbCount(): Int
+    @PublishedApi internal external fun nativeScopeVerbCount(): Int
 
-    internal external fun nativeDecodePng(
+    @PublishedApi internal external fun nativeDecodePng(
         inBuffer: ByteBuffer,
         inLen: Int,
         outBuffer: ByteBuffer?,
@@ -2291,7 +2291,7 @@ object Gosslens {
         metaBuffer: ByteBuffer,
     ): Int
 
-    internal external fun nativePathAcrossWorld(
+    @PublishedApi internal external fun nativePathAcrossWorld(
         session: Long,
         startBuffer: ByteBuffer,
         goalBuffer: ByteBuffer,
@@ -2300,18 +2300,18 @@ object Gosslens {
         countBuffer: ByteBuffer,
     ): Int
 
-    internal external fun nativePlaneKind(
+    @PublishedApi internal external fun nativePlaneKind(
         session: Long,
         planeId: Long,
         outBuffer: ByteBuffer,
     ): Int
 
-    internal external fun nativeFloorPlane(
+    @PublishedApi internal external fun nativeFloorPlane(
         session: Long,
         outBuffer: ByteBuffer,
     ): Int
 
-    internal external fun nativePlaceOn(
+    @PublishedApi internal external fun nativePlaceOn(
         session: Long,
         itemBuffer: ByteBuffer,
         occupantBuffer: ByteBuffer?,
@@ -2321,7 +2321,7 @@ object Gosslens {
         countBuffer: ByteBuffer,
     ): Int
 
-    internal external fun nativeMeasureBetween(
+    @PublishedApi internal external fun nativeMeasureBetween(
         session: Long,
         fromBuffer: ByteBuffer,
         fromAccuracy: Float,
@@ -2330,27 +2330,27 @@ object Gosslens {
         outBuffer: ByteBuffer,
     ): Int
 
-    internal external fun nativeSharedLandmarks(
+    @PublishedApi internal external fun nativeSharedLandmarks(
         session: Long,
         outBuffer: ByteBuffer,
         capacity: Int,
         countBuffer: ByteBuffer,
     ): Int
 
-    internal external fun nativeAlignShared(
+    @PublishedApi internal external fun nativeAlignShared(
         session: Long,
         theirBuffer: ByteBuffer,
         count: Int,
         outBuffer: ByteBuffer,
     ): Int
 
-    internal external fun nativePullAudio(
+    @PublishedApi internal external fun nativePullAudio(
         session: Long,
         outBuffer: ByteBuffer,
         frames: Int,
     ): Int
 
-    internal external fun nativeMixOutputAudio(
+    @PublishedApi internal external fun nativeMixOutputAudio(
         session: Long,
         micBuffer: ByteBuffer?,
         outBuffer: ByteBuffer,
@@ -2359,55 +2359,55 @@ object Gosslens {
         channels: Int,
     ): Int
 
-    internal external fun nativeSetCameraControls(
+    @PublishedApi internal external fun nativeSetCameraControls(
         session: Long,
         buffer: ByteBuffer,
     ): Int
 
-    internal external fun nativeCameraControls(
+    @PublishedApi internal external fun nativeCameraControls(
         session: Long,
         buffer: ByteBuffer,
     ): Int
 
-    internal external fun nativeSetRecordingPolicy(
+    @PublishedApi internal external fun nativeSetRecordingPolicy(
         session: Long,
         buffer: ByteBuffer,
     ): Int
 
-    internal external fun nativeRecordingPolicy(
+    @PublishedApi internal external fun nativeRecordingPolicy(
         session: Long,
         buffer: ByteBuffer,
     ): Int
 
-    internal external fun nativeSetCaptureUi(
+    @PublishedApi internal external fun nativeSetCaptureUi(
         session: Long,
         buffer: ByteBuffer,
     ): Int
 
-    internal external fun nativeCaptureUi(
+    @PublishedApi internal external fun nativeCaptureUi(
         session: Long,
         buffer: ByteBuffer,
     ): Int
 
-    internal external fun nativeFireEvent(
+    @PublishedApi internal external fun nativeFireEvent(
         session: Long,
         nameBuffer: ByteBuffer,
         nameLen: Int,
     ): Int
 
-    internal external fun nativeDefineSource(
+    @PublishedApi internal external fun nativeDefineSource(
         session: Long,
         nameBuffer: ByteBuffer,
         nameLen: Int,
     ): Int
 
-    internal external fun nativeRemoveSource(
+    @PublishedApi internal external fun nativeRemoveSource(
         session: Long,
         nameBuffer: ByteBuffer,
         nameLen: Int,
     ): Int
 
-    internal external fun nativeSubmitSourceFrameRgba(
+    @PublishedApi internal external fun nativeSubmitSourceFrameRgba(
         session: Long,
         nameBuffer: ByteBuffer,
         nameLen: Int,
@@ -2418,14 +2418,14 @@ object Gosslens {
         pixelFormat: Int,
     ): Int
 
-    internal external fun nativeSetLayout(
+    @PublishedApi internal external fun nativeSetLayout(
         session: Long,
         arrangement: Int,
     ): Int
 
-    internal external fun nativeClearLayout(session: Long): Int
+    @PublishedApi internal external fun nativeClearLayout(session: Long): Int
 
-    internal external fun nativeSetSourceComposite(
+    @PublishedApi internal external fun nativeSetSourceComposite(
         session: Long,
         nameBuffer: ByteBuffer,
         nameLen: Int,
@@ -2437,7 +2437,7 @@ object Gosslens {
         similarity: Float,
     ): Int
 
-    internal external fun nativeSubmitSourceMask(
+    @PublishedApi internal external fun nativeSubmitSourceMask(
         session: Long,
         nameBuffer: ByteBuffer,
         nameLen: Int,
@@ -2446,7 +2446,7 @@ object Gosslens {
         height: Int,
     ): Int
 
-    internal external fun nativeEnableSourceSegmentation(
+    @PublishedApi internal external fun nativeEnableSourceSegmentation(
         session: Long,
         nameBuffer: ByteBuffer,
         nameLen: Int,
@@ -2455,13 +2455,13 @@ object Gosslens {
         threads: Int,
     ): Int
 
-    internal external fun nativeDefineScreenShare(
+    @PublishedApi internal external fun nativeDefineScreenShare(
         session: Long,
         nameBuffer: ByteBuffer,
         nameLen: Int,
     ): Int
 
-    internal external fun nativeSubmitLocation(
+    @PublishedApi internal external fun nativeSubmitLocation(
         session: Long,
         latitude: Double,
         longitude: Double,
@@ -2469,16 +2469,16 @@ object Gosslens {
         timestampUs: Long,
     ): Int
 
-    internal external fun nativeSetGeofence(
+    @PublishedApi internal external fun nativeSetGeofence(
         session: Long,
         latitude: Double,
         longitude: Double,
         radiusM: Double,
     ): Int
 
-    internal external fun nativeClearGeofence(session: Long): Int
+    @PublishedApi internal external fun nativeClearGeofence(session: Long): Int
 
-    internal external fun nativeSetGeofenceBbox(
+    @PublishedApi internal external fun nativeSetGeofenceBbox(
         session: Long,
         minLat: Double,
         minLon: Double,
@@ -2486,13 +2486,13 @@ object Gosslens {
         maxLon: Double,
     ): Int
 
-    internal external fun nativeSetGeofencePolygon(
+    @PublishedApi internal external fun nativeSetGeofencePolygon(
         session: Long,
         coordsBuffer: ByteBuffer,
         vertexCount: Int,
     ): Int
 
-    internal external fun nativeSetNamedGeofence(
+    @PublishedApi internal external fun nativeSetNamedGeofence(
         session: Long,
         nameBuffer: ByteBuffer,
         nameLen: Int,
@@ -2501,7 +2501,7 @@ object Gosslens {
         radiusM: Double,
     ): Int
 
-    internal external fun nativeSetNamedGeofencePolygon(
+    @PublishedApi internal external fun nativeSetNamedGeofencePolygon(
         session: Long,
         nameBuffer: ByteBuffer,
         nameLen: Int,
@@ -2509,19 +2509,19 @@ object Gosslens {
         vertexCount: Int,
     ): Int
 
-    internal external fun nativeClearNamedGeofences(session: Long): Int
+    @PublishedApi internal external fun nativeClearNamedGeofences(session: Long): Int
 
-    internal external fun nativeSetGeoAccuracy(
+    @PublishedApi internal external fun nativeSetGeoAccuracy(
         session: Long,
         maxAccuracyM: Float,
     ): Int
 
-    internal external fun nativeSetTrackingFilter(
+    @PublishedApi internal external fun nativeSetTrackingFilter(
         session: Long,
         buffer: ByteBuffer,
     ): Int
 
-    internal external fun nativeBrushSetStyle(
+    @PublishedApi internal external fun nativeBrushSetStyle(
         session: Long,
         r: Float,
         g: Float,
@@ -2530,50 +2530,50 @@ object Gosslens {
         width: Float,
     ): Int
 
-    internal external fun nativeBrushSetStamp(
+    @PublishedApi internal external fun nativeBrushSetStamp(
         session: Long,
         rgbaBuffer: ByteBuffer,
         width: Int,
         height: Int,
     ): Int
 
-    internal external fun nativeBrushBegin(session: Long): Int
+    @PublishedApi internal external fun nativeBrushBegin(session: Long): Int
 
-    internal external fun nativeBrushPoint(
+    @PublishedApi internal external fun nativeBrushPoint(
         session: Long,
         x: Float,
         y: Float,
     ): Int
 
-    internal external fun nativeBrushEnd(session: Long): Int
+    @PublishedApi internal external fun nativeBrushEnd(session: Long): Int
 
-    internal external fun nativeBrushUndo(session: Long): Int
+    @PublishedApi internal external fun nativeBrushUndo(session: Long): Int
 
-    internal external fun nativeBrushRedo(session: Long): Int
+    @PublishedApi internal external fun nativeBrushRedo(session: Long): Int
 
-    internal external fun nativeBrushClear(session: Long): Int
+    @PublishedApi internal external fun nativeBrushClear(session: Long): Int
 
-    internal external fun nativeBrushVertexCount(session: Long): Int
+    @PublishedApi internal external fun nativeBrushVertexCount(session: Long): Int
 
-    internal external fun nativeBrushVertices(
+    @PublishedApi internal external fun nativeBrushVertices(
         session: Long,
         outBuffer: ByteBuffer,
         capacityFloats: Int,
     ): Int
 
-    internal external fun nativeBrushSetMode(
+    @PublishedApi internal external fun nativeBrushSetMode(
         session: Long,
         mode: Int,
     ): Int
 
-    internal external fun nativeBrushEraseAt(
+    @PublishedApi internal external fun nativeBrushEraseAt(
         session: Long,
         x: Float,
         y: Float,
         radius: Float,
     ): Int
 
-    internal external fun nativeArBrushSetStyle(
+    @PublishedApi internal external fun nativeArBrushSetStyle(
         session: Long,
         r: Float,
         g: Float,
@@ -2582,43 +2582,43 @@ object Gosslens {
         width: Float,
     ): Int
 
-    internal external fun nativeArBrushSetMode(
+    @PublishedApi internal external fun nativeArBrushSetMode(
         session: Long,
         mode: Int,
     ): Int
 
-    internal external fun nativeArBrushBegin(session: Long): Int
+    @PublishedApi internal external fun nativeArBrushBegin(session: Long): Int
 
-    internal external fun nativeArBrushPoint(
+    @PublishedApi internal external fun nativeArBrushPoint(
         session: Long,
         x: Float,
         y: Float,
         z: Float,
     ): Int
 
-    internal external fun nativeArBrushEnd(session: Long): Int
+    @PublishedApi internal external fun nativeArBrushEnd(session: Long): Int
 
-    internal external fun nativeArBrushUndo(session: Long): Int
+    @PublishedApi internal external fun nativeArBrushUndo(session: Long): Int
 
-    internal external fun nativeArBrushRedo(session: Long): Int
+    @PublishedApi internal external fun nativeArBrushRedo(session: Long): Int
 
-    internal external fun nativeSpriteTransform(
+    @PublishedApi internal external fun nativeSpriteTransform(
         session: Long,
         nodeId: ByteBuffer,
         nodeIdLen: Int,
         out: ByteBuffer,
     ): Int
 
-    internal external fun nativeArBrushClear(session: Long): Int
+    @PublishedApi internal external fun nativeArBrushClear(session: Long): Int
 
-    internal external fun nativeGrab(
+    @PublishedApi internal external fun nativeGrab(
         session: Long,
         x: Float,
         y: Float,
         z: Float,
     ): Int
 
-    internal external fun nativeTouch(
+    @PublishedApi internal external fun nativeTouch(
         session: Long,
         phase: Int,
         pointerId: Int,
@@ -2626,14 +2626,14 @@ object Gosslens {
         y: Float,
     ): Int
 
-    internal external fun nativePullHaptic(
+    @PublishedApi internal external fun nativePullHaptic(
         session: Long,
         outBuffer: ByteBuffer,
     ): Int
 
-    internal external fun nativeFlashRisk(session: Long): Float
+    @PublishedApi internal external fun nativeFlashRisk(session: Long): Float
 
-    internal external fun nativeSubmitSourceFrame(
+    @PublishedApi internal external fun nativeSubmitSourceFrame(
         session: Long,
         nameBuffer: ByteBuffer,
         nameLen: Int,
@@ -2643,16 +2643,16 @@ object Gosslens {
         pixelFormat: Int,
     ): Int
 
-    internal external fun nativeRelease(session: Long): Int
+    @PublishedApi internal external fun nativeRelease(session: Long): Int
 
-    internal external fun nativeAddCollider(
+    @PublishedApi internal external fun nativeAddCollider(
         session: Long,
         x: Float,
         y: Float,
         z: Float,
     ): Int
 
-    internal external fun nativeEraseCollider(
+    @PublishedApi internal external fun nativeEraseCollider(
         session: Long,
         x: Float,
         y: Float,
@@ -2660,7 +2660,7 @@ object Gosslens {
         radius: Float,
     ): Int
 
-    internal external fun nativeSubmitHardwareBuffer(
+    @PublishedApi internal external fun nativeSubmitHardwareBuffer(
         session: Long,
         hardwareBuffer: android.hardware.HardwareBuffer,
         width: Int,
@@ -2671,7 +2671,7 @@ object Gosslens {
         timestampUs: Long,
     ): Int
 
-    internal external fun nativeSubmitSourceHardwareBuffer(
+    @PublishedApi internal external fun nativeSubmitSourceHardwareBuffer(
         session: Long,
         name: ByteBuffer,
         nameLen: Int,
@@ -2684,28 +2684,28 @@ object Gosslens {
         timestampUs: Long,
     ): Int
 
-    internal external fun nativeDegradeLevel(session: Long): Int
+    @PublishedApi internal external fun nativeDegradeLevel(session: Long): Int
 
-    internal external fun nativeYuvToRgb(
+    @PublishedApi internal external fun nativeYuvToRgb(
         standard: Int,
         range: Int,
         outBuffer: ByteBuffer,
     ): Int
 
-    internal external fun nativeSolveTwoBoneIk(
+    @PublishedApi internal external fun nativeSolveTwoBoneIk(
         inBuffer: ByteBuffer,
         upperLen: Float,
         lowerLen: Float,
         outBuffer: ByteBuffer,
     ): Int
 
-    internal external fun nativeActivateLensFromDirectory(
+    @PublishedApi internal external fun nativeActivateLensFromDirectory(
         session: Long,
         pathBuffer: ByteBuffer,
         pathLen: Int,
     ): Int
 
-    internal external fun nativeSubmitFrame(
+    @PublishedApi internal external fun nativeSubmitFrame(
         session: Long,
         plane0: Long,
         plane1: Long,
@@ -2720,7 +2720,7 @@ object Gosslens {
         timestampUs: Long,
     ): Int
 
-    internal external fun nativeSubmitFrameRgbaCopy(
+    @PublishedApi internal external fun nativeSubmitFrameRgbaCopy(
         session: Long,
         rgba: ByteBuffer,
         stride: Int,
@@ -2731,7 +2731,7 @@ object Gosslens {
         timestampUs: Long,
     ): Int
 
-    internal external fun nativeSetMonoMapping(
+    @PublishedApi internal external fun nativeSetMonoMapping(
         session: Long,
         palette: Int,
         spanLow: Int,
@@ -2740,49 +2740,49 @@ object Gosslens {
         kelvinAtZero: Float,
     ): Int
 
-    internal external fun nativeMonoReading(
+    @PublishedApi internal external fun nativeMonoReading(
         session: Long,
         outBuffer: ByteBuffer,
     ): Int
 
-    internal external fun nativeEnableSegmentation(
+    @PublishedApi internal external fun nativeEnableSegmentation(
         session: Long,
         modelBuffer: ByteBuffer,
         modelLen: Int,
         threads: Int,
     ): Int
 
-    internal external fun nativeAllowModelDigest(
+    @PublishedApi internal external fun nativeAllowModelDigest(
         session: Long,
         digestBuffer: ByteBuffer,
     ): Int
 
-    internal external fun nativeClearModelAllowlist(session: Long): Int
+    @PublishedApi internal external fun nativeClearModelAllowlist(session: Long): Int
 
-    internal external fun nativeDisableSegmentation(session: Long)
+    @PublishedApi internal external fun nativeDisableSegmentation(session: Long)
 
-    internal external fun nativeSetSegmentationMask(
+    @PublishedApi internal external fun nativeSetSegmentationMask(
         session: Long,
         maskBuffer: ByteBuffer,
         maskLen: Int,
     ): Int
 
-    internal external fun nativeSetSegmentationClassMask(
+    @PublishedApi internal external fun nativeSetSegmentationClassMask(
         session: Long,
         channel: Int,
         maskBuffer: ByteBuffer,
         maskLen: Int,
     ): Int
 
-    internal external fun nativeSegmentationChannels(session: Long): Int
+    @PublishedApi internal external fun nativeSegmentationChannels(session: Long): Int
 
-    internal external fun nativeSetFaceLandmarks(
+    @PublishedApi internal external fun nativeSetFaceLandmarks(
         session: Long,
         pointsBuffer: ByteBuffer,
         pointCount: Int,
     ): Int
 
-    internal external fun nativeSetBeautyLut(
+    @PublishedApi internal external fun nativeSetBeautyLut(
         session: Long,
         slot: Int,
         rgbaBuffer: ByteBuffer,
@@ -2790,7 +2790,7 @@ object Gosslens {
         height: Int,
     ): Int
 
-    internal external fun nativeSetBeautyMakeupTexture(
+    @PublishedApi internal external fun nativeSetBeautyMakeupTexture(
         session: Long,
         effect: Int,
         rgbaBuffer: ByteBuffer,
@@ -2798,7 +2798,7 @@ object Gosslens {
         height: Int,
     ): Int
 
-    internal external fun nativeCaptureFrame(
+    @PublishedApi internal external fun nativeCaptureFrame(
         engine: Long,
         session: Long,
         dataBuffer: ByteBuffer,
@@ -2806,7 +2806,7 @@ object Gosslens {
         infoBuffer: ByteBuffer,
     ): Int
 
-    internal external fun nativeCapturePhotoAs(
+    @PublishedApi internal external fun nativeCapturePhotoAs(
         engine: Long,
         session: Long,
         format: Int,
@@ -2816,7 +2816,7 @@ object Gosslens {
         infoBuffer: ByteBuffer,
     ): Int
 
-    internal external fun nativeRenderToLiveTexture(
+    @PublishedApi internal external fun nativeRenderToLiveTexture(
         engine: Long,
         session: Long,
         nativeHandle: Long,
@@ -2824,12 +2824,12 @@ object Gosslens {
         height: Int,
     ): Int
 
-    internal external fun nativeReleaseLiveTexture(
+    @PublishedApi internal external fun nativeReleaseLiveTexture(
         engine: Long,
         nativeHandle: Long,
     ): Int
 
-    internal external fun nativePhysicsHairRemove(
+    @PublishedApi internal external fun nativePhysicsHairRemove(
         session: Long,
         hairId: Int,
     ): Int
