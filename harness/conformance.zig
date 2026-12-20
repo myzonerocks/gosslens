@@ -4557,6 +4557,115 @@ fn proveTheSceneHasADepthOfField(gpa: std.mem.Allocator, engine: *abi.Engine) !b
     return true;
 }
 
+/// A room shot under one light composited into footage shot under another is
+/// the wrong colour for it. A composite matching the camera carries the
+/// scene's own average toward the footage's.
+fn proveTheSceneTakesTheFootagesTone(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const side: u32 = 256;
+    const frame = try gpa.alloc(u8, @as(usize, side) * side * 4);
+    defer gpa.free(frame);
+    // Warm footage: a room lit by lamplight rather than by daylight.
+    for (0..@as(usize, side) * side) |pixel| @memcpy(frame[pixel * 4 ..][0..4], &[_]u8{ 200, 140, 90, 255 });
+    const built: sampler.Frame = .{ .pixels = .{ .rgba8 = frame }, .width = side, .height = side };
+    const planes = try rgbaToNv12(gpa, built);
+    defer planes.deinit(gpa);
+    const half_w = (planes.width + 1) / 2;
+    const shot_bytes = @as(usize, width) * height * 4;
+    const shots = [_][]u8{ try gpa.alloc(u8, shot_bytes), try gpa.alloc(u8, shot_bytes) };
+    defer for (shots) |held| gpa.free(held);
+
+    // A cold blue scene, so a match has somewhere to travel.
+    const scene_side: u32 = 128;
+    const scene = try gpa.alloc(u8, @as(usize, scene_side) * scene_side * 4);
+    defer gpa.free(scene);
+    for (0..@as(usize, scene_side) * scene_side) |pixel| @memcpy(scene[pixel * 4 ..][0..4], &[_]u8{ 60, 90, 170, 255 });
+    var png_bytes: std.ArrayList(u8) = .empty;
+    defer png_bytes.deinit(gpa);
+    try png.encodeRgba(gpa, &png_bytes, scene, scene_side, scene_side);
+    const dir = "zig-out/conformance-scene-tone";
+    try std.Io.Dir.cwd().createDirPath(harness_io, dir ++ "/assets");
+    try std.Io.Dir.cwd().writeFile(harness_io, .{ .sub_path = dir ++ "/assets/scene.png", .data = png_bytes.items });
+
+    var subject: [256 * 256]f32 = undefined;
+    for (0..256) |row| {
+        for (0..256) |column| {
+            subject[row * 256 + column] = if (row >= 110 and row < 150 and column >= 118 and column < 138) 1 else 0;
+        }
+    }
+
+    for (shots, 0..) |into, pass| {
+        const document = if (pass == 0)
+            \\{"glf":"1.0","id":"goss.proof.tone","version":"1.0.0","display_name":"Tone","engine_compat":">=0.5","capabilities":["segmentation"],"parameters":[],
+            \\ "nodes":[{"id":"scene","type":"blend.pass","inputs":{"frame":"camera"},"params":{}}],
+            \\ "triggers":[]}
+        else
+            \\{"glf":"1.0","id":"goss.proof.tone","version":"1.0.0","display_name":"Tone","engine_compat":">=0.5","capabilities":["segmentation"],"parameters":[],
+            \\ "nodes":[{"id":"scene","type":"blend.pass","inputs":{"frame":"camera"},"params":{},"blend":{"look":1.0}}],
+            \\ "triggers":[]}
+        ;
+        try std.Io.Dir.cwd().writeFile(harness_io, .{ .sub_path = dir ++ "/manifest.json", .data = document });
+        const session = try abi.createSession(engine, .{ .frame_budget_us = 1_000_000, .reserved = 0 });
+        defer abi.destroySession(session);
+        defer settle(engine);
+        if (abi.goss_session_activate_lens_from_directory(session, dir.ptr, dir.len) != .ok) {
+            std.debug.print("conformance: FAIL the tone bundle would not activate\n", .{});
+            return false;
+        }
+        var waited: usize = 0;
+        var out_w: u32 = 0;
+        var out_h: u32 = 0;
+        while (waited < 90) : (waited += 1) {
+            abi.injectMaskChannel(session, 0, &subject);
+            const desc: abi.FrameDesc = .{
+                .width = planes.width,
+                .height = planes.height,
+                .pixel_format = 0,
+                .color_standard = 0,
+                .color_range = 1,
+                .flags = 0,
+                .timestamp_us = @intCast(1000 + pass * 400_000 + waited * 33_000),
+            };
+            if (abi.goss_session_submit_frame_copy(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.SubmitFailed;
+            _ = abi.goss_engine_render_frame(engine, session);
+            c.glfwPollEvents();
+            if (waited < 24) continue;
+            if (abi.goss_engine_capture_frame(engine, session, into.ptr, shot_bytes, &out_w, &out_h) != .ok) return error.CaptureFailed;
+            break;
+        }
+    }
+
+    // How warm the drawn scene reads, as red against blue over a band the
+    // subject never reaches.
+    const warmth = struct {
+        fn of(pixels: []const u8) f64 {
+            var sum: f64 = 0;
+            var counted: f64 = 0;
+            for (height / 10..height / 4) |row| {
+                for (0..width) |column| {
+                    const at = (row * width + column) * 4;
+                    sum += @as(f64, @floatFromInt(pixels[at])) - @as(f64, @floatFromInt(pixels[at + 2]));
+                    counted += 1;
+                }
+            }
+            return sum / @max(counted, 1);
+        }
+    }.of;
+
+    const as_shot = warmth(shots[0]);
+    const matched = warmth(shots[1]);
+    if (as_shot >= 0) {
+        std.debug.print("conformance: FAIL the scene did not read cold to begin with: {d:.1}\n", .{as_shot});
+        return false;
+    }
+    if (matched <= as_shot + 20) {
+        std.debug.print("conformance: FAIL the scene kept its own light: {d:.1} against {d:.1} unmatched\n", .{ matched, as_shot });
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF a scene takes the tone of the footage it is composited into: {d:.1} of warmth matched against {d:.1} as the scene was shot\n", .{ matched, as_shot });
+    return true;
+}
+
 /// A scene composited into moving footage smears the way that footage does: a
 /// backdrop that stays sharp while the camera pans reads as a sticker on the
 /// lens rather than a place behind the subject.
@@ -36535,6 +36644,8 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveSubjectLitByTheScene(gpa, engine)) conformance_failures += 1;
             if (!try proveSceneMatchesTheLook(gpa, engine)) conformance_failures += 1;
             if (!try proveSceneSmearsWithTheCamera(gpa, engine)) conformance_failures += 1;
+    if (!try proveTheSceneTakesTheFootagesTone(gpa, engine)) conformance_failures += 1;
+            if (!try proveTheSceneTakesTheFootagesTone(gpa, engine)) conformance_failures += 1;
     if (!try proveTheSceneHasADepthOfField(gpa, engine)) conformance_failures += 1;
     if (!try proveTheRoomReflectsOnTheSubject(gpa, engine)) conformance_failures += 1;
             if (!try proveTheSceneHasADepthOfField(gpa, engine)) conformance_failures += 1;

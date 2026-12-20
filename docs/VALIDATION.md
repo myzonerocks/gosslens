@@ -692,6 +692,15 @@ no reflection and once for all of it. The subject's edge reads the room only
 when the composite asked for it, and the subject's middle stays grey either
 way, so the reflection lands on the edge rather than washing the figure.
 
+## A scene that takes the footage's own tone
+
+A room shot in daylight composited into lamplit footage is the wrong colour
+for it. The engine reads the average colour of both and carries the scene
+toward the footage.
+
+The suite composites a cold blue room into warm footage: unmatched the drawn
+room reads cold, matched it reads as warm as the room around it.
+
 ## A scene that smears with the camera
 
 A backdrop that stays sharp while the camera pans reads as a sticker on the

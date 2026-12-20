@@ -5,6 +5,9 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- A composited scene takes the tone of the footage it lands in: the engine reads the average
+  colour of both and carries the scene toward the camera's own.
+
 - A piece worn in a replaced room reflects that room by what it is made of: the scene a composite
   drew is prepared as image-based lighting, catalogue pieces carry a real metalness and roughness,
   and a polished piece carries more of the room than a woollen one.

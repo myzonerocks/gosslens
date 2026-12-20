@@ -140,8 +140,8 @@ submission order: a matte pixel belongs to whoever stands nearest it, and
 everybody else gives way to the scene. A `relight` amount lets the scene's own light shape the subject in front of
 it, a `reflect` amount throws the scene's colour back onto the side of the
 subject facing it, a `parallax` amount slides the scene against where the
-subject stands so the room answers them, and a `look` amount draws the scene to the softness, grain and motion the engine
-reads off the submitted footage, so a composite belongs to one camera.
+subject stands so the room answers them, and a `look` amount draws the scene to the softness, grain, motion and tone the
+engine reads off the submitted footage, so a composite belongs to one camera.
 
 An anchored model that hangs rather than rides carries `sway`: a spring with a
 `stiffness`, a `damping` and a `reach`, so an earring trails the head, catches

@@ -2425,6 +2425,10 @@ pub const Session = struct {
     /// Which way the picture moved since the last frame and how far, so a
     /// composited scene smears the way the footage around it does.
     frame_motion: [3]f32 = .{ 0, 0, 0 },
+    /// The average colour the footage is, and the average colour each scene
+    /// is, so a composite can pull one toward the other.
+    frame_tone: [3]f32 = .{ 0.5, 0.5, 0.5 },
+    blend_mean: graph.NodeMap([3]f32) = .empty,
     frame_motion_grid: [24 * 24]u8 = @splat(0),
     has_frame_motion_grid: bool = false,
     /// The light each scene carries, read from the picture when it loads,
@@ -6003,6 +6007,7 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                         .look = sceneLook(s, entry.graph_index),
                         .reflect = sceneReflect(s, entry.graph_index),
                         .smear = sceneSmear(s, entry.graph_index),
+                        .tone = sceneTone(s, entry.graph_index),
                         .stand_at = s.blend_stand_at.get(entry.graph_index) orelse 1,
                         .focus = s.blend_focus.get(entry.graph_index) orelse 0,
                         .person = s.blend_person.get(entry.graph_index) orelse -1,
@@ -7387,6 +7392,7 @@ pub fn destroySession(session: *Session) void {
     session.blend_person.deinit(session.engine.gpa);
     session.blend_region.deinit(session.engine.gpa);
     session.blend_focus.deinit(session.engine.gpa);
+    session.blend_mean.deinit(session.engine.gpa);
     session.blend_depth_textures.deinit(session.engine.gpa);
     session.blend_depth_loaders.deinit(session.engine.gpa);
     session.occluder_masks.deinit(session.engine.gpa);
@@ -10654,6 +10660,7 @@ pub export fn goss_session_submit_frame_copy(session: ?*Session, desc: ?*const F
     s.flash_risk = feedFlashDetector(s, y_ptr, y_stride, d.width, d.height, d.timestamp_us);
     s.frame_look = frameLook(y_ptr, y_stride, d.width, d.height);
     s.frame_motion = frameMotion(s, y_ptr, y_stride, d.width, d.height);
+    s.frame_tone = frameTone(y_ptr, y_stride, uv_ptr, uv_stride, d.width, d.height);
     updateStabilization(s);
     s.copied_frames += 1;
     return .ok;
@@ -22037,6 +22044,7 @@ fn pollBlendLoaders(session: *Session, r: *render.Renderer, gpa: std.mem.Allocat
             // The scene's own light, read once from the picture it is: which
             // way it is brighter, how sure that is, and how warm it reads.
             session.blend_light.put(gpa, entry.key_ptr.*, sceneLight(decoded.rgba, decoded.width, decoded.height)) catch {}; // failure ignored: a scene with no reading leaves the subject as filmed
+            session.blend_mean.put(gpa, entry.key_ptr.*, sceneMean(decoded.rgba, decoded.width, decoded.height)) catch {}; // failure ignored: a scene with no mean is left at the tone it was drawn
             // A lit piece worn in this room can reflect the room: the scene is
             // prepared as image-based lighting the same way an env.pass image
             // is, so a lens that replaced a background needs no second copy.
@@ -26829,10 +26837,6 @@ fn heldBody(s: *Session) ?pose.Result {
     return s.held_body;
 }
 
-/// A source-frame-pixel anchor transform for a tracked body: positioned at the
-/// torso centre, scaled by torso length, and rolled by the torso's tilt, so a
-/// body-anchored model rides the figure the way a head-anchored one rides a
-/// face. Null when the torso is degenerate.
 /// A body joint's own frame: where the joint is, turned along the bone that
 /// reaches it and scaled by that bone's length, so a shoe rides an ankle the
 /// way a ring rides a finger.
@@ -27012,6 +27016,67 @@ fn sceneLight(rgba: []const u8, image_width: u32, image_height: u32) [4]f32 {
     };
 }
 
+/// The average colour a scene is, which is what a composite matches the
+/// footage's own tone against.
+fn sceneMean(rgba: []const u8, image_width: u32, image_height: u32) [3]f32 {
+    var sums: [3]f64 = .{ 0, 0, 0 };
+    var counted: f64 = 0;
+    var row: usize = 0;
+    while (row < image_height) : (row += 4) {
+        var column: usize = 0;
+        while (column < image_width) : (column += 4) {
+            const at = (row * image_width + column) * 4;
+            if (at + 3 >= rgba.len) continue;
+            for (0..3) |channel| sums[channel] += @floatFromInt(rgba[at + channel]);
+            counted += 1;
+        }
+    }
+    if (counted <= 0) return .{ 0, 0, 0 };
+    return .{
+        @floatCast(sums[0] / counted / 255.0),
+        @floatCast(sums[1] / counted / 255.0),
+        @floatCast(sums[2] / counted / 255.0),
+    };
+}
+
+/// The average colour the submitted footage is, read from its own planes: the
+/// luma mean with the chroma means carried back through the usual matrix, so
+/// a scene can be pulled toward the tone of the camera it is standing in.
+fn frameTone(y: [*]const u8, y_stride: u32, uv: [*]const u8, uv_stride: u32, frame_width: u32, frame_height: u32) [3]f32 {
+    if (frame_width < 8 or frame_height < 8) return .{ 0.5, 0.5, 0.5 };
+    var luma: f64 = 0;
+    var counted: f64 = 0;
+    var row: usize = 0;
+    while (row < frame_height) : (row += 4) {
+        var column: usize = 0;
+        while (column < frame_width) : (column += 4) {
+            luma += @floatFromInt(y[row * y_stride + column]);
+            counted += 1;
+        }
+    }
+    var u_sum: f64 = 0;
+    var v_sum: f64 = 0;
+    var chroma: f64 = 0;
+    row = 0;
+    while (row < frame_height / 2) : (row += 2) {
+        var column: usize = 0;
+        while (column + 1 < frame_width) : (column += 4) {
+            u_sum += @floatFromInt(uv[row * uv_stride + column]);
+            v_sum += @floatFromInt(uv[row * uv_stride + column + 1]);
+            chroma += 1;
+        }
+    }
+    if (counted <= 0 or chroma <= 0) return .{ 0.5, 0.5, 0.5 };
+    const yy = luma / counted / 255.0;
+    const u = u_sum / chroma / 255.0 - 0.5;
+    const v = v_sum / chroma / 255.0 - 0.5;
+    return .{
+        @floatCast(std.math.clamp(yy + 1.402 * v, 0, 1)),
+        @floatCast(std.math.clamp(yy - 0.344136 * u - 0.714136 * v, 0, 1)),
+        @floatCast(std.math.clamp(yy + 1.772 * u, 0, 1)),
+    };
+}
+
 /// How the scene's light shapes the subject in front of it: the direction it
 /// falls from, how far the node lets it reach, and the warmth it carries. All
 /// zero when the node did not ask, or when the scene reads no direction.
@@ -27111,6 +27176,20 @@ pub export fn goss_session_visemes(session: ?*Session, out: ?[*]f32, capacity: u
         for (0..@min(capacity, audio_analysis.viseme_count)) |i| into[i] = s.audio.visemes[i];
     }
     return .ok;
+}
+
+/// How far a scene's own tone is moved toward the footage it is composited
+/// into, as the difference between the two averages scaled by how far the
+/// node asked to match the camera. Zero when the node did not ask.
+fn sceneTone(s: *Session, graph_index: graph.NodeIndex) [4]f32 {
+    const reach = s.blend_look.get(graph_index) orelse return .{ 0, 0, 0, 0 };
+    const mean = s.blend_mean.get(graph_index) orelse return .{ 0, 0, 0, 0 };
+    return .{
+        (s.frame_tone[0] - mean[0]) * reach,
+        (s.frame_tone[1] - mean[1]) * reach,
+        (s.frame_tone[2] - mean[2]) * reach,
+        reach,
+    };
 }
 
 /// Which way a composited scene smears and how far, from the footage's own
@@ -27290,6 +27369,10 @@ fn bodyFitPose(landmarks: *const [pose.landmark_count * 3]f32) ?math.Mat4 {
     } };
 }
 
+/// A source-frame-pixel anchor transform for a tracked body: positioned at the
+/// torso centre, scaled by torso length, and rolled by the torso's tilt, so a
+/// body-anchored model rides the figure the way a head-anchored one rides a
+/// face. Null when the torso is degenerate.
 fn bodyAnchorPose(landmarks: *const [pose.landmark_count * 3]f32) ?math.Mat4 {
     const at = struct {
         fn p(l: *const [pose.landmark_count * 3]f32, i: usize) [2]f32 {

@@ -32,6 +32,9 @@ uniform vec4 u_blendReflect;
 uniform vec4 u_blendDepth;
 // Which way the scene smears and how far, from the footage's own motion.
 uniform vec4 u_blendSmear;
+// How far the scene's own colour is carried toward the footage's: .xyz is the
+// difference between the two averages, .w how far the node asked to match.
+uniform vec4 u_blendTone;
 // .x is set when the scene may only replace a named region of the frame,
 // which s_texRegion carries, rather than everything the subject is not.
 uniform vec4 u_blendRegion;
@@ -97,6 +100,11 @@ void main()
 		// join is not cleaner than the other.
 		float noise = fract(sin(dot(v_texcoord0 + vec2(u_blendLook.z, u_blendLook.z), vec2(12.9898, 78.233))) * 43758.5453);
 		background.rgb = clamp(background.rgb + (noise - 0.5) * u_blendLook.y * 0.25, 0.0, 1.0);
+	}
+	if (u_blendTone.w > 0.0) {
+		// A room shot under another light is the wrong colour for this one:
+		// the scene is carried toward the footage's own average.
+		background.rgb = clamp(background.rgb + u_blendTone.xyz, 0.0, 1.0);
 	}
 	float mask = texture2D(s_texMask, v_texcoord0).r * u_blendParams.x;
 	if (u_blendWho.x >= 0.0 && u_blendWho.y > 1.0) {

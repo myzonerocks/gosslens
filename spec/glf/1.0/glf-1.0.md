@@ -163,7 +163,9 @@ subject's own edge. A `look` amount states how far the scene is drawn to the cam
 filming: an implementation MUST read the softness and grain of the submitted
 footage and MUST carry them into the scene, so a scene pasted into soft
 footage does not read as the one sharp thing in the frame. An implementation
-MAY also carry the footage's own motion into the scene, so a backdrop smears
+MUST also carry the footage's own average colour into the scene, so a room shot
+under one light is not composited into footage shot under another at the colour
+it was shot. It MAY also carry the footage's own motion into the scene, so a backdrop smears
 the way the camera filming it does.
 
 A `face.swap` node wears a face a viewer could take for a real person. Such a
