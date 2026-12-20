@@ -833,6 +833,16 @@ relief the ageing draws early and at the end: it holds. Mid-session the subject
 is held off to one side, and the relief is on them rather than where they had
 been, against none at all across the frame from them.
 
+## Shoulders that roll without the back leaning
+
+A stoop leans the whole upper body. Shoulders rolling forward over the chest is
+a different posture: the shoulder line narrows and its ends drop while the back
+and the hips stay where they are.
+
+The suite sculpts a figure with the roll at full and reads how much of the
+shoulder band moves against how much of the hip band does: the shoulders move
+and the hips do not move at all.
+
 ## A mouth between two sounds
 
 A mouth moving from one sound to the next passes through the shapes between

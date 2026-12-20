@@ -5,6 +5,9 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- Shoulders can roll forward: a posture of its own that narrows the shoulder line and drops its
+  ends without leaning the whole back, which the stoop already did.
+
 - A mouth passing between two sounds holds both shapes: the weight a vowel carries is spread
   across the shapes by how close the sound sits to each in formant space, rather than jumping
   to whichever one wins.

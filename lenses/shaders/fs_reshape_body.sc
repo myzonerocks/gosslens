@@ -6,7 +6,7 @@ SAMPLER2D(s_texColor, 0);
 SAMPLER2D(s_texMask, 1);
 uniform vec4 u_bodyParams;    // x aspect ratio
 uniform vec4 u_bodyPoints[3]; // shoulderL/R, hipL/R, ankleMid, head - two per vec4
-uniform vec4 u_bodyBank[3];   // eleven body sculpt amounts, four per vec4
+uniform vec4 u_bodyBank[4];   // the body sculpt amounts, four per vec4
 
 // The x of the shoulder-to-hip axis line at height y, so a horizontal squeeze
 // pulls toward the body's own centre line rather than the frame centre.
@@ -78,6 +78,7 @@ void main()
 	float leg_length = u_bodyBank[2].y;
 	float leg_slim = u_bodyBank[2].z;
 	float stoop = u_bodyBank[2].w;
+	float shoulder_roll = u_bodyBank[3].x;
 
 	vec2 uv = v_texcoord0;
 
@@ -105,6 +106,15 @@ void main()
 		float above = clamp((waistY - uv.y) / max(torsoH * 0.5, 1e-4), 0.0, 1.0);
 		uv.x += stoop * 0.09 * above;
 		uv.y -= stoop * 0.05 * above;
+	}
+
+	// Shoulders rolling forward: the line narrows and its ends drop, in a
+	// band around the shoulders alone, which is a posture rather than a lean.
+	if (abs(shoulder_roll) > 0.001) {
+		float at = clamp(1.0 - abs(uv.y - shoulderY) / max(torsoH * 0.35, 1e-4), 0.0, 1.0);
+		float side = uv.x - shoulderMid.x;
+		uv.x -= side * shoulder_roll * 0.22 * at;
+		uv.y -= abs(side) * shoulder_roll * 0.18 * at;
 	}
 
 	// Only displace where the body mask says body, so the background stays put.

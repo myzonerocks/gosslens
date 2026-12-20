@@ -1034,6 +1034,9 @@ pub const BodyReshapeField = struct {
     /// How far the upper back rounds forward and the head carries with it,
     /// which is what a body does with age and no slimming reads as.
     stoop: f32 = 0,
+    /// How far the shoulders roll forward over the chest, which narrows the
+    /// shoulder line and drops its ends without leaning the whole back.
+    shoulder_roll: f32 = 0,
 };
 
 pub const TrailField = struct {

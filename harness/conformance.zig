@@ -26374,6 +26374,127 @@ fn setPoseLm(body: *abi.PoseResult, i: usize, x: f32, y: f32) void {
     body.presences[i] = 1.0;
 }
 
+/// Shoulders that roll forward are a posture, not a lean: the shoulder line
+/// narrows and its ends drop while the hips stay where they were.
+fn proveShouldersRoll(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const side: u32 = 256;
+    const frame = try gpa.alloc(u8, @as(usize, side) * side * 4);
+    defer gpa.free(frame);
+    // A grid, so a displacement anywhere shows as a change in that place.
+    for (0..side) |row| {
+        for (0..side) |column| {
+            const at = (row * side + column) * 4;
+            const line = (row % 8 == 0) or (column % 8 == 0);
+            const value: u8 = if (line) 240 else 40;
+            @memcpy(frame[at..][0..4], &[_]u8{ value, value, value, 255 });
+        }
+    }
+    const planes = try rgbaToNv12(gpa, .{ .pixels = .{ .rgba8 = frame }, .width = side, .height = side });
+    defer planes.deinit(gpa);
+    const half_w = (planes.width + 1) / 2;
+
+    var body = std.mem.zeroes(abi.PoseResult);
+    body.presence = 1.0;
+    body.landmark_count = 33;
+    body.timestamp_us = 1000;
+    setPoseLm(&body, 11, 0.35, 0.30);
+    setPoseLm(&body, 12, 0.65, 0.30);
+    setPoseLm(&body, 23, 0.42, 0.60);
+    setPoseLm(&body, 24, 0.58, 0.60);
+    setPoseLm(&body, 27, 0.45, 0.92);
+    setPoseLm(&body, 28, 0.55, 0.92);
+    setPoseLm(&body, 0, 0.50, 0.15);
+
+    var mask: [256 * 256]f32 = undefined;
+    for (0..256) |row| {
+        for (0..256) |column| {
+            const inside = column >= 72 and column < 184 and row >= 60 and row < 240;
+            mask[row * 256 + column] = if (inside) 1 else 0;
+        }
+    }
+
+    const shot_bytes = @as(usize, width) * height * 4;
+    const shots = [_][]u8{ try gpa.alloc(u8, shot_bytes), try gpa.alloc(u8, shot_bytes) };
+    defer for (shots) |held| gpa.free(held);
+
+    const dir = "zig-out/conformance-shoulder-roll";
+    try std.Io.Dir.cwd().createDirPath(harness_io, dir);
+    for (shots, 0..) |into, pass| {
+        const document = if (pass == 0)
+            \\{"glf":"1.0","id":"goss.proof.roll","version":"1.0.0","display_name":"Roll","engine_compat":">=0.5","capabilities":["segmentation"],"parameters":[],
+            \\ "nodes":[{"id":"shape","type":"reshape.body","inputs":{"frame":"camera"},"params":{},"body":{}}],
+            \\ "triggers":[]}
+        else
+            \\{"glf":"1.0","id":"goss.proof.roll","version":"1.0.0","display_name":"Roll","engine_compat":">=0.5","capabilities":["segmentation"],"parameters":[],
+            \\ "nodes":[{"id":"shape","type":"reshape.body","inputs":{"frame":"camera"},"params":{},"body":{"shoulder_roll":1.0}}],
+            \\ "triggers":[]}
+        ;
+        try std.Io.Dir.cwd().writeFile(harness_io, .{ .sub_path = dir ++ "/manifest.json", .data = document });
+        const session = try abi.createSession(engine, .{ .frame_budget_us = 1_000_000, .reserved = 0 });
+        defer abi.destroySession(session);
+        defer settle(engine);
+        if (abi.goss_session_activate_lens_from_directory(session, dir.ptr, dir.len) != .ok) {
+            std.debug.print("conformance: FAIL the shoulder-roll bundle would not activate\n", .{});
+            return false;
+        }
+        var waited: usize = 0;
+        var out_w: u32 = 0;
+        var out_h: u32 = 0;
+        while (waited < 40) : (waited += 1) {
+            abi.injectMaskChannel(session, 0, &mask);
+            if (abi.goss_session_submit_bodies(session, &.{body}, 1) != .ok) return error.SubmitBodiesFailed;
+            const desc: abi.FrameDesc = .{
+                .width = planes.width,
+                .height = planes.height,
+                .pixel_format = 0,
+                .color_standard = 0,
+                .color_range = 1,
+                .flags = 0,
+                .timestamp_us = @intCast(1000 + pass * 400_000 + waited * 33_000),
+            };
+            if (abi.goss_session_submit_frame_copy(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.SubmitFailed;
+            _ = abi.goss_engine_render_frame(engine, session);
+            c.glfwPollEvents();
+            if (waited < 12) continue;
+            if (abi.goss_engine_capture_frame(engine, session, into.ptr, shot_bytes, &out_w, &out_h) != .ok) return error.CaptureFailed;
+            break;
+        }
+    }
+
+    // How much of a band changed between the two, so a posture that moved the
+    // shoulders can be told from one that moved the whole figure.
+    const moved = struct {
+        fn of(before: []const u8, after: []const u8, from_y: f64, to_y: f64) f64 {
+            var counted: f64 = 0;
+            var total: f64 = 0;
+            const first = @as(usize, @intFromFloat(@as(f64, @floatFromInt(height)) * from_y));
+            const last = @as(usize, @intFromFloat(@as(f64, @floatFromInt(height)) * to_y));
+            for (first..last) |row| {
+                for (0..width) |column| {
+                    const at = (row * width + column) * 4;
+                    total += 1;
+                    if (@abs(@as(f64, @floatFromInt(before[at])) - @as(f64, @floatFromInt(after[at]))) > 24) counted += 1;
+                }
+            }
+            return counted / @max(total, 1);
+        }
+    }.of;
+
+    const at_shoulders = moved(shots[0], shots[1], 0.22, 0.4);
+    const at_hips = moved(shots[0], shots[1], 0.55, 0.7);
+    if (at_shoulders < 0.02) {
+        std.debug.print("conformance: FAIL rolling the shoulders moved nothing: {d:.4} of the shoulder band\n", .{at_shoulders});
+        return false;
+    }
+    if (at_hips >= at_shoulders * 0.5) {
+        std.debug.print("conformance: FAIL rolling the shoulders moved the hips too: {d:.4} of the hip band against {d:.4} at the shoulders\n", .{ at_hips, at_shoulders });
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF shoulders roll forward as a posture rather than a lean: {d:.3} of the shoulder band moves against {d:.3} of the hip band\n", .{ at_shoulders, at_hips });
+    return true;
+}
+
 /// Proves the dedicated reshape.body node: a synthetic standing pose sculpts the
 /// figure along its shoulder-to-hip axis, so the rendered frame moves against a
 /// plain render, deterministically, while a body-less render leaves it be.
@@ -38516,6 +38637,7 @@ pub fn main(init_args: std.process.Init) !u8 {
         if (namesGroup(only, "body-reshape")) {
             if (!try proveBodyReshapeMasked(gpa, engine)) conformance_failures += 1;
             if (!try proveReshapeBody(gpa, engine)) conformance_failures += 1;
+            if (!try proveShouldersRoll(gpa, engine)) conformance_failures += 1;
         }
         if (namesGroup(only, "reshape")) {
             if (!try proveReshapeBank(gpa, engine)) conformance_failures += 1;
@@ -39194,6 +39316,7 @@ pub fn main(init_args: std.process.Init) !u8 {
     if (!try proveBodyReshapeMasked(gpa, engine)) conformance_failures += 1;
     watchHold("body reshape");
     if (!try proveReshapeBody(gpa, engine)) conformance_failures += 1;
+    if (!try proveShouldersRoll(gpa, engine)) conformance_failures += 1;
     watchHold("reshape body node");
     if (!try proveReshapeBank(gpa, engine)) conformance_failures += 1;
     watchHold("reshape bank");
