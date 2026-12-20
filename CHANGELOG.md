@@ -5,6 +5,11 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- The colour a scene is matched to carries its own certainty: a frame at the top or bottom of
+  the sensor's range has lost the colour it held, so a scene composited into blown-out footage
+  keeps its own light rather than taking an average the light never had. A host reads both the
+  average and its certainty, and reads how shallow the footage's depth of field is.
+
 - A composited scene takes the footage's own depth of field: the engine reads how much sharper
   the middle of the frame is than its edges and softens the room behind the subject by that,
   so a backdrop behind somebody filmed wide open is as soft as the room behind them was.

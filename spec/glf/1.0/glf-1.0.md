@@ -167,7 +167,8 @@ footage and MUST carry them into the scene, so a scene pasted into soft
 footage does not read as the one sharp thing in the frame. An implementation
 MUST also carry the footage's own average colour into the scene, so a room shot
 under one light is not composited into footage shot under another at the colour
-it was shot. It MAY also carry the footage's own motion into the scene, so a backdrop smears
+it was shot, and MUST weigh that colour by how much of the frame was neither
+crushed nor blown out, so an average the sensor invented moves nothing. It MAY also carry the footage's own motion into the scene, so a backdrop smears
 the way the camera filming it does, and its own depth of field, read as the
 detail where a subject stands against the detail at the frame's edges, so a
 scene behind a subject shot wide open is as soft as the room behind them was.

@@ -152,7 +152,10 @@ subject facing it, a `parallax` amount slides the scene against where the
 subject stands so the room answers them, and a `look` amount draws the scene to the softness, grain, motion, tone and
 depth of field the engine reads off the submitted footage, so a composite
 belongs to one camera. A `focus` states a depth of field of its own, and the
-scene takes whichever of the two leaves more of the room soft.
+scene takes whichever of the two leaves more of the room soft. The tone match
+carries the reading's own certainty: footage at the top or bottom of the
+sensor's range has lost the colour it held, and the scene moves by what the
+average is worth rather than by all of it.
 
 An anchored model that hangs rather than rides carries `sway`: a spring with a
 `stiffness`, a `damping` and a `reach`, so an earring trails the head, catches

@@ -367,6 +367,8 @@ TS; only the underlying worker differs by build.
 | `goss_session_set_voice_bypass` | `setVoiceBypass(on)`, turns the lens's voice transform off or back on without touching what it draws, crossfaded so a switch mid-word does not click | audio path |
 | `goss_session_voice_bypassed` | `voiceBypassed()`, whether the lens's voice is bypassed right now | audio path |
 | `goss_session_frame_look` | `frameLook()`, how sharp and grainy the submitted footage reads | graph |
+| `goss_session_frame_tone` | `frameTone()`, the average colour the footage is and how far that average can be trusted | graph |
+| `goss_session_frame_depth_of_field` | `frameDepthOfField()`, how shallow the footage's own depth of field reads | graph |
 | `goss_session_visemes` | `visemes()`, how much of each mouth shape the audio is speaking | audio path |
 | `goss_session_identity_change` | `identityChange()`, where the face the lens wears came from and whether to disclose it | graph |
 | `goss_session_worn_fit` | `wornFit(joint)`, the measured size of the part a piece rides, with its sigma, or unknown | graph |

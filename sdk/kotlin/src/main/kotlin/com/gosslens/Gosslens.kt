@@ -2695,6 +2695,16 @@ object Gosslens {
         outBuffer: ByteBuffer,
     ): Int
 
+    internal external fun nativeFrameTone(
+        session: Long,
+        outBuffer: ByteBuffer,
+    ): Int
+
+    internal external fun nativeFrameDepthOfField(
+        session: Long,
+        outBuffer: ByteBuffer,
+    ): Int
+
     internal external fun nativeVisemes(
         session: Long,
         outBuffer: ByteBuffer,
@@ -7275,6 +7285,25 @@ class GossSession private constructor(
         if (Gosslens.nativeFrameLook(handle, frameLookBuffer) != 0) return floatArrayOf(0f, 0f)
         frameLookBuffer.rewind()
         return FloatArray(2) { frameLookBuffer.getFloat(it * 4) }
+    }
+
+    private val frameToneBuffer: ByteBuffer =
+        ByteBuffer.allocateDirect(4 * 4).order(java.nio.ByteOrder.nativeOrder())
+
+    /** The average colour the submitted footage is, three floats, with how
+     * much of the frame was neither crushed nor blown out as the fourth. */
+    fun frameTone(): FloatArray {
+        if (Gosslens.nativeFrameTone(handle, frameToneBuffer) != 0) return floatArrayOf(0f, 0f, 0f, 0f)
+        frameToneBuffer.rewind()
+        return FloatArray(4) { frameToneBuffer.getFloat(it * 4) }
+    }
+
+    /** How shallow the footage's own depth of field reads, zero where the
+     * whole frame carries the same detail. */
+    fun frameDepthOfField(): Float {
+        if (Gosslens.nativeFrameDepthOfField(handle, frameLookBuffer) != 0) return 0f
+        frameLookBuffer.rewind()
+        return frameLookBuffer.getFloat(0)
     }
 
     private val visemeBuffer: ByteBuffer =

@@ -5030,9 +5030,18 @@ fn proveTheSceneTakesTheFootagesTone(gpa: std.mem.Allocator, engine: *abi.Engine
     const planes = try rgbaToNv12(gpa, built);
     defer planes.deinit(gpa);
     const half_w = (planes.width + 1) / 2;
+    // The same room blown out: a sensor at the top of its range keeps no
+    // colour, so the average read off it is the clipping rather than the light.
+    const blown_frame = try gpa.alloc(u8, @as(usize, side) * side * 4);
+    defer gpa.free(blown_frame);
+    for (0..@as(usize, side) * side) |pixel| @memcpy(blown_frame[pixel * 4 ..][0..4], &[_]u8{ 255, 250, 235, 255 });
+    const blown = try rgbaToNv12(gpa, .{ .pixels = .{ .rgba8 = blown_frame }, .width = side, .height = side });
+    defer blown.deinit(gpa);
+
     const shot_bytes = @as(usize, width) * height * 4;
-    const shots = [_][]u8{ try gpa.alloc(u8, shot_bytes), try gpa.alloc(u8, shot_bytes) };
+    const shots = [_][]u8{ try gpa.alloc(u8, shot_bytes), try gpa.alloc(u8, shot_bytes), try gpa.alloc(u8, shot_bytes) };
     defer for (shots) |held| gpa.free(held);
+    var certainty: [3]f32 = @splat(0);
 
     // A cold blue scene, so a match has somewhere to travel.
     const scene_side: u32 = 128;
@@ -5085,11 +5094,14 @@ fn proveTheSceneTakesTheFootagesTone(gpa: std.mem.Allocator, engine: *abi.Engine
                 .flags = 0,
                 .timestamp_us = @intCast(1000 + pass * 400_000 + waited * 33_000),
             };
-            if (abi.goss_session_submit_frame_copy(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.SubmitFailed;
+            const shot_planes = if (pass == 2) blown else planes;
+            if (abi.goss_session_submit_frame_copy(session, &desc, shot_planes.y.ptr, shot_planes.width, shot_planes.uv.ptr, half_w * 2) != .ok) return error.SubmitFailed;
             _ = abi.goss_engine_render_frame(engine, session);
             c.glfwPollEvents();
             if (waited < 24) continue;
             if (abi.goss_engine_capture_frame(engine, session, into.ptr, shot_bytes, &out_w, &out_h) != .ok) return error.CaptureFailed;
+            var read_rgb: [3]f32 = @splat(0);
+            if (abi.goss_session_frame_tone(session, &read_rgb, &certainty[pass]) != .ok) return error.FrameToneFailed;
             break;
         }
     }
@@ -5122,7 +5134,20 @@ fn proveTheSceneTakesTheFootagesTone(gpa: std.mem.Allocator, engine: *abi.Engine
         return false;
     }
 
-    std.debug.print("conformance: PROOF a scene takes the tone of the footage it is composited into: {d:.1} of warmth matched against {d:.1} as the scene was shot\n", .{ matched, as_shot });
+    // The reading carries its own uncertainty: a frame at the top of the
+    // sensor's range states an average the light never had, and the scene
+    // moves by what that average is worth rather than by all of it.
+    const over_blown = warmth(shots[2]);
+    if (certainty[1] <= 0.9 or certainty[2] >= 0.1) {
+        std.debug.print("conformance: FAIL the engine read the same certainty off exposed and blown-out footage: {d:.3} against {d:.3}\n", .{ certainty[1], certainty[2] });
+        return false;
+    }
+    if (@abs(over_blown - as_shot) >= @abs(matched - as_shot) * 0.3) {
+        std.debug.print("conformance: FAIL a colour read off blown-out footage moved the scene anyway: {d:.1} against {d:.1} unmatched and {d:.1} matched\n", .{ over_blown, as_shot, matched });
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF a scene takes the tone of the footage it is composited into, by what that reading is worth: {d:.1} of warmth matched against {d:.1} as the scene was shot, and {d:.1} off footage the sensor blew out, read at {d:.3} certainty against {d:.3}\n", .{ matched, as_shot, over_blown, certainty[2], certainty[1] });
     return true;
 }
 
@@ -5548,9 +5573,9 @@ fn proveShadowFollowsTheLight(gpa: std.mem.Allocator, engine: *abi.Engine) !bool
     for (shots, 0..) |into, pass| {
         const dir = if (pass == 0) "zig-out/conformance-shadow-left" else "zig-out/conformance-shadow-right";
         try std.Io.Dir.cwd().createDirPath(harness_io, dir);
-        try std.Io.Dir.cwd().createDirPath(harness_io, try std.fmt.allocPrint(gpa, "{s}/assets", .{dir}));
         const scene_path = try std.fmt.allocPrint(gpa, "{s}/assets/scene.png", .{dir});
         defer gpa.free(scene_path);
+        try std.Io.Dir.cwd().createDirPath(harness_io, scene_path[0 .. dir.len + "/assets".len]);
         try std.Io.Dir.cwd().writeFile(harness_io, .{ .sub_path = scene_path, .data = backdrop });
         const document = try std.fmt.allocPrint(gpa,
             \\{{"glf":"1.0","id":"goss.proof.shadow","version":"1.0.0","display_name":"Shadow","engine_compat":">=0.5","capabilities":["segmentation"],"parameters":[],

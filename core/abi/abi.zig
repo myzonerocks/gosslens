@@ -700,6 +700,8 @@ pub const abi_functions = [_][]const u8{
     "goss_status goss_session_face_result_at(goss_session *session, uint32_t index, goss_face_result *out_result)",
     "goss_status goss_session_face_track_id(goss_session *session, uint32_t index, uint32_t *out_id)",
     "goss_status goss_session_frame_look(goss_session *session, float *out_sharpness, float *out_grain)",
+    "goss_status goss_session_frame_tone(goss_session *session, float *out_rgb, float *out_certainty)",
+    "goss_status goss_session_frame_depth_of_field(goss_session *session, float *out_amount)",
     "goss_status goss_session_visemes(goss_session *session, float *out, size_t capacity, size_t *out_count)",
     "goss_status goss_session_identity_change(goss_session *session, uint32_t *out_source, uint32_t *out_disclose)",
     "goss_status goss_session_worn_fit(goss_session *session, uint32_t joint, float *out_metres, float *out_sigma, uint32_t *out_known)",
@@ -2431,7 +2433,7 @@ pub const Session = struct {
     frame_motion: [3]f32 = .{ 0, 0, 0 },
     /// The average colour the footage is, and the average colour each scene
     /// is, so a composite can pull one toward the other.
-    frame_tone: [3]f32 = .{ 0.5, 0.5, 0.5 },
+    frame_tone: [4]f32 = .{ 0.5, 0.5, 0.5, 0 },
     frame_defocus: f32 = 0,
     blend_mean: graph.NodeMap([3]f32) = .empty,
     frame_motion_grid: [24 * 24]u8 = @splat(0),
@@ -27100,16 +27102,22 @@ fn sceneMean(rgba: []const u8, image_width: u32, image_height: u32) [3]f32 {
 /// The average colour the submitted footage is, read from its own planes: the
 /// luma mean with the chroma means carried back through the usual matrix, so
 /// a scene can be pulled toward the tone of the camera it is standing in.
-fn frameTone(y: [*]const u8, y_stride: u32, uv: [*]const u8, uv_stride: u32, frame_width: u32, frame_height: u32) [3]f32 {
-    if (frame_width < 8 or frame_height < 8) return .{ 0.5, 0.5, 0.5 };
+fn frameTone(y: [*]const u8, y_stride: u32, uv: [*]const u8, uv_stride: u32, frame_width: u32, frame_height: u32) [4]f32 {
+    if (frame_width < 8 or frame_height < 8) return .{ 0.5, 0.5, 0.5, 0 };
     var luma: f64 = 0;
     var counted: f64 = 0;
+    var usable: f64 = 0;
     var row: usize = 0;
     while (row < frame_height) : (row += 4) {
         var column: usize = 0;
         while (column < frame_width) : (column += 4) {
-            luma += @floatFromInt(y[row * y_stride + column]);
+            const read = y[row * y_stride + column];
+            luma += @floatFromInt(read);
             counted += 1;
+            // A pixel at either end of the range has lost the colour it
+            // carried, so an average over blown-out footage is an average
+            // over what the sensor could still hold rather than the light.
+            if (read > 16 and read < 240) usable += 1;
         }
     }
     var u_sum: f64 = 0;
@@ -27124,7 +27132,7 @@ fn frameTone(y: [*]const u8, y_stride: u32, uv: [*]const u8, uv_stride: u32, fra
             chroma += 1;
         }
     }
-    if (counted <= 0 or chroma <= 0) return .{ 0.5, 0.5, 0.5 };
+    if (counted <= 0 or chroma <= 0) return .{ 0.5, 0.5, 0.5, 0 };
     const yy = luma / counted / 255.0;
     const u = u_sum / chroma / 255.0 - 0.5;
     const v = v_sum / chroma / 255.0 - 0.5;
@@ -27132,6 +27140,7 @@ fn frameTone(y: [*]const u8, y_stride: u32, uv: [*]const u8, uv_stride: u32, fra
         @floatCast(std.math.clamp(yy + 1.402 * v, 0, 1)),
         @floatCast(std.math.clamp(yy - 0.344136 * u - 0.714136 * v, 0, 1)),
         @floatCast(std.math.clamp(yy + 1.772 * u, 0, 1)),
+        @floatCast(usable / counted),
     };
 }
 
@@ -27150,6 +27159,27 @@ pub export fn goss_session_frame_look(session: ?*Session, out_sharpness: ?*f32, 
     const s = session orelse return .invalid_argument;
     if (out_sharpness) |out| out.* = s.frame_look[0];
     if (out_grain) |out| out.* = s.frame_look[1];
+    return .ok;
+}
+
+/// What the engine made of the camera's colour this frame: the average the
+/// footage is, and how much of it was neither crushed nor blown out, which is
+/// how far that average can be trusted.
+pub export fn goss_session_frame_tone(session: ?*Session, out_rgb: ?[*]f32, out_certainty: ?*f32) Status {
+    const s = session orelse return .invalid_argument;
+    if (out_rgb) |out| for (0..3) |i| {
+        out[i] = s.frame_tone[i];
+    };
+    if (out_certainty) |out| out.* = s.frame_tone[3];
+    return .ok;
+}
+
+/// How shallow the footage's own depth of field reads, zero where the whole
+/// frame carries the same detail and toward one where a sharp middle sits in
+/// a soft room. A composite asked to match the camera softens by this.
+pub export fn goss_session_frame_depth_of_field(session: ?*Session, out_amount: ?*f32) Status {
+    const s = session orelse return .invalid_argument;
+    if (out_amount) |out| out.* = s.frame_defocus;
     return .ok;
 }
 
@@ -27259,11 +27289,14 @@ pub export fn goss_session_visemes(session: ?*Session, out: ?[*]f32, capacity: u
 fn sceneTone(s: *Session, graph_index: graph.NodeIndex) [4]f32 {
     const reach = s.blend_look.get(graph_index) orelse return .{ 0, 0, 0, 0 };
     const mean = s.blend_mean.get(graph_index) orelse return .{ 0, 0, 0, 0 };
+    // A colour read off clipped footage is a colour the sensor invented, so
+    // the shift carries the reading's own certainty rather than all of it.
+    const trusted = reach * s.frame_tone[3];
     return .{
-        (s.frame_tone[0] - mean[0]) * reach,
-        (s.frame_tone[1] - mean[1]) * reach,
-        (s.frame_tone[2] - mean[2]) * reach,
-        reach,
+        (s.frame_tone[0] - mean[0]) * trusted,
+        (s.frame_tone[1] - mean[1]) * trusted,
+        (s.frame_tone[2] - mean[2]) * trusted,
+        trusted,
     };
 }
 

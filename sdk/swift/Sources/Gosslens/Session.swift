@@ -587,6 +587,23 @@ public final class GossSession: @unchecked Sendable {
         return (sharpness, grain)
     }
 
+    /// The average colour the submitted footage is, with how much of the
+    /// frame was neither crushed nor blown out as the certainty of it.
+    public func frameTone() -> (rgb: [Float], certainty: Float) {
+        var rgb = [Float](repeating: 0, count: 3)
+        var certainty: Float = 0
+        guard goss_session_frame_tone(handle, &rgb, &certainty) == GOSS_OK else { return ([0, 0, 0], 0) }
+        return (rgb, certainty)
+    }
+
+    /// How shallow the footage's own depth of field reads, zero where the
+    /// whole frame carries the same detail.
+    public func frameDepthOfField() -> Float {
+        var amount: Float = 0
+        guard goss_session_frame_depth_of_field(handle, &amount) == GOSS_OK else { return 0 }
+        return amount
+    }
+
     /// How much of each mouth shape the audio is speaking, in the order
     /// aa, ee, oo, ss, mm.
     public func visemes() -> [Float] {

@@ -33,7 +33,7 @@ extern "C" {
 #endif
 
 #define GOSS_ABI_MAJOR 0u
-#define GOSS_ABI_MINOR 729u
+#define GOSS_ABI_MINOR 731u
 /* Advances with every approved incompatible change, which the pre-1.0 migration
  * permits. The major alone cannot separate two incompatible surfaces in one
  * pre-1.0 line, so a caller built against another revision is refused. */
@@ -930,6 +930,16 @@ goss_status goss_session_voice_bypassed(goss_session *session, uint32_t *out_byp
  * where 1 is a crisp frame and 0 a soft one, and the grain riding on it.
  * A composited scene is drawn to these so it belongs to the same camera. */
 goss_status goss_session_frame_look(goss_session *session, float *out_sharpness, float *out_grain);
+
+/* Graph thread. Reads the average colour the submitted footage is, three
+ * floats, with how much of the frame was neither crushed nor blown out as the
+ * certainty of that average. A scene is carried toward it by that much. */
+goss_status goss_session_frame_tone(goss_session *session, float *out_rgb, float *out_certainty);
+
+/* Graph thread. Reads how shallow the footage's own depth of field is: zero
+ * where the whole frame carries the same detail, toward one where a sharp
+ * middle sits in a soft room. A composite matching the camera softens by it. */
+goss_status goss_session_frame_depth_of_field(goss_session *session, float *out_amount);
 
 /* Audio thread. Writes how much of each mouth shape the submitted audio is
  * speaking, in the order aa, ee, oo, ss, mm, as far as capacity allows.

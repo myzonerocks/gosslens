@@ -5772,6 +5772,27 @@ export class GossSession {
     return { sharpness: this.mod.HEAPF32[ptr >> 2], grain: this.mod.HEAPF32[(ptr + 4) >> 2] };
   }
 
+  /// The average colour the submitted footage is, with how much of the frame
+  /// was neither crushed nor blown out as the certainty of it.
+  frameTone(): { rgb: [number, number, number]; certainty: number } {
+    const ptr = this.scratch(16);
+    const status = this.mod.ccall("goss_session_frame_tone", "number", ["number", "number", "number"], [this.handle, ptr, ptr + 12]) as number;
+    if (status !== 0) return { rgb: [0, 0, 0], certainty: 0 };
+    return {
+      rgb: [this.mod.HEAPF32[ptr >> 2], this.mod.HEAPF32[(ptr + 4) >> 2], this.mod.HEAPF32[(ptr + 8) >> 2]],
+      certainty: this.mod.HEAPF32[(ptr + 12) >> 2],
+    };
+  }
+
+  /// How shallow the footage's own depth of field reads, zero where the whole
+  /// frame carries the same detail.
+  frameDepthOfField(): number {
+    const ptr = this.scratch(4);
+    const status = this.mod.ccall("goss_session_frame_depth_of_field", "number", ["number", "number"], [this.handle, ptr]) as number;
+    if (status !== 0) return 0;
+    return this.mod.HEAPF32[ptr >> 2];
+  }
+
   /// How long the body part a worn piece rides measures, with its sigma;
   /// known is false where the engine will not state a size from pixels.
 /// How wide the real piece a node draws is, in millimetres, as the document

@@ -777,6 +777,18 @@ The suite composites the same subject with three mattes, one certain, one just
 over the floor and one under it, and reads how much of the scene each drew:
 the borderline one lands between the other two.
 
+## A colour match that knows what it is worth
+
+A frame at the top of the sensor's range has lost the colour it was carrying,
+so the average read off it is the clipping rather than the light. The reading
+carries that: how much of the frame was neither crushed nor blown out is its
+certainty, and the scene moves by that much.
+
+The suite composites a cold scene into warm footage under a document that asks
+to match the camera, and then into footage of the same room blown out. The
+first takes the warmth; the second keeps the colour it was drawn with, read at
+no certainty against full certainty for the exposed frame.
+
 ## A depth of field read off the footage
 
 A document stating how shallow a composite's depth of field is states it for
