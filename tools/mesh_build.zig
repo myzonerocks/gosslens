@@ -301,6 +301,19 @@ pub const Humanoid = struct {
     colour: [3]f32 = .{ 0.62, 0.46, 0.36 },
 };
 
+/// The proportions a figure has to keep to read as a person rather than as a
+/// doll: the head a share of the whole height, the arm reaching the thigh, the
+/// legs about half the figure. Published figure-drawing proportions, held to a
+/// range rather than to one number so a build still has room to differ.
+pub fn humanoidProportions(figure: Humanoid) struct { heads: f32, arm_to_height: f32, leg_share: f32 } {
+    const height = figure.torso + figure.leg + figure.head;
+    return .{
+        .heads = height / @max(figure.head, 1e-4),
+        .arm_to_height = figure.arm / @max(height, 1e-4),
+        .leg_share = figure.leg / @max(height, 1e-4),
+    };
+}
+
 pub const humanoid_joints = [_][]const u8{
     "Hips",         "Spine",        "Neck",         "Head",
     "LeftArm",      "LeftForeArm",  "LeftHand",     "RightArm",

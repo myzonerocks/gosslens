@@ -671,6 +671,16 @@ look active and captures three times, a dozen frames apart.
 Once the tracker has settled, the captures are the same picture: a couple of
 pixels on a warp edge move and nothing else does.
 
+## Figures with a person's own proportions
+
+A figure eleven heads tall is a giant, and nothing in the catalogue should be
+one. Every whole-figure avatar is read against published figure-drawing
+proportions: how many heads tall it stands, how far its arm reaches, and how
+much of it is leg.
+
+The check runs with the rest of the suite, and it found the avatars standing
+far too tall before they were brought back to a person's range.
+
 ## Skin that carries past the face
 
 A blue face over natural hands is half a transformation. Every character now

@@ -5,6 +5,9 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- The whole-figure avatars keep a person's own proportions, head to height, arm to height and
+  leg to height, checked with the rest of the suite rather than eyeballed.
+
 - Simulated hair draws at the density it was asked for: the solver carries the strands it does
   not simulate, and the engine now reads those rather than the simulated tenth alone.
 

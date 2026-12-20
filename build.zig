@@ -1024,6 +1024,22 @@ pub fn build(b: *std.Build) void {
     const test_step = b.step("test", "Run all tests");
     ci_step.dependOn(test_step);
     test_step.dependOn(&b.addRunArtifact(spec_tests).step);
+    // The catalogue's own checks run with the rest: an avatar whose proportions
+    // drift out of a person's range is one table edit away.
+    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = b.createModule(.{
+        .root_source_file = b.path("tools/wardrobe_catalogue.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{
+            .{ .name = "mesh", .module = meshBuildModule(b, target, optimize) },
+            .{ .name = "face_geometry", .module = b.createModule(.{
+                .root_source_file = b.path("core/tracking/face_geometry.zig"),
+                .target = target,
+                .optimize = optimize,
+                .imports = &.{.{ .name = "math", .module = b.createModule(.{ .root_source_file = b.path("core/math/math.zig"), .target = target, .optimize = optimize }) }},
+            }) },
+        },
+    }) })).step);
     test_step.dependOn(&b.addRunArtifact(media_core_tests).step);
     test_step.dependOn(&b.addRunArtifact(perception_tests).step);
     test_step.dependOn(&b.addRunArtifact(safety_tests).step);

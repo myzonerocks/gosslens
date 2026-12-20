@@ -850,14 +850,14 @@ const Avatar = struct {
 };
 
 const avatars = [_]Avatar{
-    .{ .id = "avatar-slim", .name = "Slim Avatar", .figure = .{ .shoulders = 0.36, .hips = 0.26, .torso = 0.6, .arm = 0.58, .leg = 0.9, .thickness = 0.07, .colour = .{ 0.74, 0.58, 0.46 } } },
-    .{ .id = "avatar-athletic", .name = "Athletic Avatar", .figure = .{ .shoulders = 0.48, .hips = 0.3, .torso = 0.62, .arm = 0.56, .leg = 0.88, .thickness = 0.1, .colour = .{ 0.62, 0.46, 0.34 } } },
-    .{ .id = "avatar-full", .name = "Full Avatar", .figure = .{ .shoulders = 0.46, .hips = 0.42, .torso = 0.6, .arm = 0.54, .leg = 0.82, .thickness = 0.13, .colour = .{ 0.5, 0.36, 0.28 } } },
-    .{ .id = "avatar-tall", .name = "Tall Avatar", .figure = .{ .shoulders = 0.44, .hips = 0.3, .torso = 0.7, .arm = 0.64, .leg = 1.0, .thickness = 0.09, .colour = .{ 0.36, 0.26, 0.21 } } },
-    .{ .id = "avatar-short", .name = "Short Avatar", .figure = .{ .shoulders = 0.4, .hips = 0.3, .torso = 0.54, .arm = 0.48, .leg = 0.72, .thickness = 0.1, .colour = .{ 0.85, 0.7, 0.58 } } },
-    .{ .id = "avatar-child", .name = "Child Avatar", .figure = .{ .shoulders = 0.32, .hips = 0.26, .torso = 0.46, .arm = 0.4, .leg = 0.6, .thickness = 0.085, .head = 0.2, .colour = .{ 0.8, 0.64, 0.52 } } },
-    .{ .id = "avatar-curvy", .name = "Curvy Avatar", .figure = .{ .shoulders = 0.42, .hips = 0.44, .torso = 0.6, .arm = 0.54, .leg = 0.84, .thickness = 0.115, .colour = .{ 0.28, 0.2, 0.17 } } },
-    .{ .id = "avatar-broad", .name = "Broad Avatar", .figure = .{ .shoulders = 0.54, .hips = 0.34, .torso = 0.64, .arm = 0.58, .leg = 0.86, .thickness = 0.12, .colour = .{ 0.68, 0.52, 0.4 } } },
+    .{ .id = "avatar-slim", .name = "Slim Avatar", .figure = .{ .shoulders = 0.36, .hips = 0.26, .torso = 0.6, .arm = 0.58, .leg = 0.9, .head = 0.231, .thickness = 0.07, .colour = .{ 0.74, 0.58, 0.46 } } },
+    .{ .id = "avatar-athletic", .name = "Athletic Avatar", .figure = .{ .shoulders = 0.48, .hips = 0.3, .torso = 0.62, .arm = 0.56, .leg = 0.88, .head = 0.231, .thickness = 0.1, .colour = .{ 0.62, 0.46, 0.34 } } },
+    .{ .id = "avatar-full", .name = "Full Avatar", .figure = .{ .shoulders = 0.46, .hips = 0.42, .torso = 0.6, .arm = 0.54, .leg = 0.82, .head = 0.219, .thickness = 0.13, .colour = .{ 0.5, 0.36, 0.28 } } },
+    .{ .id = "avatar-tall", .name = "Tall Avatar", .figure = .{ .shoulders = 0.44, .hips = 0.3, .torso = 0.7, .arm = 0.64, .leg = 1.0, .head = 0.262, .thickness = 0.09, .colour = .{ 0.36, 0.26, 0.21 } } },
+    .{ .id = "avatar-short", .name = "Short Avatar", .figure = .{ .shoulders = 0.4, .hips = 0.3, .torso = 0.54, .arm = 0.48, .leg = 0.72, .head = 0.194, .thickness = 0.1, .colour = .{ 0.85, 0.7, 0.58 } } },
+    .{ .id = "avatar-child", .name = "Child Avatar", .figure = .{ .shoulders = 0.32, .hips = 0.26, .torso = 0.46, .arm = 0.4, .leg = 0.6, .thickness = 0.085, .head = 0.236, .colour = .{ 0.8, 0.64, 0.52 } } },
+    .{ .id = "avatar-curvy", .name = "Curvy Avatar", .figure = .{ .shoulders = 0.42, .hips = 0.44, .torso = 0.6, .arm = 0.54, .leg = 0.84, .head = 0.222, .thickness = 0.115, .colour = .{ 0.28, 0.2, 0.17 } } },
+    .{ .id = "avatar-broad", .name = "Broad Avatar", .figure = .{ .shoulders = 0.54, .hips = 0.34, .torso = 0.64, .arm = 0.58, .leg = 0.86, .head = 0.231, .thickness = 0.12, .colour = .{ 0.68, 0.52, 0.4 } } },
 };
 
 /// An age a host dials on whoever is in frame: the skin filter that deepens or
@@ -920,6 +920,22 @@ const recolours = [_]Recolour{
     .{ .id = "replace-ink-dress", .name = "Ink Dress", .colour = .{ 0.14, 0.14, 0.2 }, .channel = "dress", .how = .replacement },
     .{ .id = "replace-sand-dress", .name = "Sand Dress", .colour = .{ 0.8, 0.72, 0.56 }, .channel = "dress", .how = .replacement },
 };
+
+test "every avatar keeps a person's own proportions" {
+    for (avatars) |held| {
+        const read = mesh.humanoidProportions(held.figure);
+        // A grown figure runs about seven and a half heads tall and a child
+        // nearer five; nothing in the catalogue is a doll or a giant.
+        try std.testing.expect(read.heads > 4.5);
+        try std.testing.expect(read.heads < 9.0);
+        // An arm reaches the thigh: between a third and a half of the height.
+        try std.testing.expect(read.arm_to_height > 0.3);
+        try std.testing.expect(read.arm_to_height < 0.52);
+        // The legs are about half a standing figure.
+        try std.testing.expect(read.leg_share > 0.4);
+        try std.testing.expect(read.leg_share < 0.62);
+    }
+}
 
 fn settle(io: std.Io, gpa: std.mem.Allocator, path: []const u8, data: []const u8, checking: bool) !bool {
     if (!checking) {
