@@ -45,6 +45,7 @@ extern fn goss_physics_constrain_spring(handle: *anyopaque, a: u32, b: u32, poin
 extern fn goss_physics_body_move(handle: *anyopaque, body: u32, pos: *const [3]f32, dt: f32) void;
 extern fn goss_physics_add_cloth(handle: *anyopaque, cols: u32, rows: u32, width: f32, height: f32, pos: *const [3]f32) u32;
 extern fn goss_physics_cloth_layer(handle: *anyopaque, body: u32, radius: f32, stride: u32) u32;
+extern fn goss_physics_cloth_carry(handle: *anyopaque, body: u32, indices: [*]const u32, positions: [*]const f32, count: u32, dt_seconds: f32) u32;
 extern fn goss_physics_add_softbody(handle: *anyopaque, verts: [*]const f32, vert_count: u32, faces: [*]const u32, face_count: u32, pressure: f32, pin_top: u32, pos: *const [3]f32) u32;
 extern fn goss_physics_cloth_read(handle: *anyopaque, body: u32, out: [*]f32, max_vertices: u32) u32;
 extern fn goss_physics_add_hair(handle: *anyopaque, strand_count: u32, verts: u32, length: f32, self_push: f32) u32;
@@ -191,6 +192,15 @@ pub const World = struct {
     /// step. Returns how many it made.
     pub fn clothLayer(world: World, body: u32, radius: f32, stride: u32) u32 {
         return goss_physics_cloth_layer(world.handle, body, radius, stride);
+    }
+
+    /// Carries a cloth's pinned vertices with whoever wears it: the named
+    /// vertices are placed in world space and the velocity they moved at goes
+    /// with them, so the sheet answers the walk rather than being teleported.
+    pub fn clothCarry(world: World, body: u32, indices: []const u32, positions: []const f32, dt_seconds: f32) u32 {
+        const count: u32 = @intCast(@min(indices.len, positions.len / 3));
+        if (count == 0) return 0;
+        return goss_physics_cloth_carry(world.handle, body, indices.ptr, positions.ptr, count, dt_seconds);
     }
 
     /// Reads the cloth's deformed world-space vertices (3 floats each)
@@ -662,6 +672,48 @@ test "a cloth draped over another rests on it rather than through it" {
     // fell through the layer below it.
     if (!(rested > through + 0.02)) std.debug.print("cloth layers: rested {d:.4} against {d:.4} unlayered\n", .{ rested, through });
     try t.expect(rested > through + 0.02);
+}
+
+test "a drape answers the walk it is carried on" {
+    const world = try World.create(-9.81);
+    defer world.destroy();
+    const cols: u32 = 10;
+    const rows: u32 = 8;
+    const cloth = try world.addCloth(cols, rows, 1.0, 1.0, .{ 0, 0.6, 0 });
+    // The pinned row is the top one, which is what a garment hangs from.
+    var pinned: [cols]u32 = undefined;
+    for (0..cols) |i| pinned[i] = @intCast((rows - 1) * cols + i);
+    for (0..120) |_| world.step(1.0 / 60.0);
+
+    var settled: [cols * rows * 3]f32 = undefined;
+    _ = world.clothRead(cloth, &settled);
+    const hem_at = struct {
+        fn of(verts: []const f32, columns: u32) f32 {
+            var sum: f32 = 0;
+            for (0..columns) |i| sum += verts[i * 3];
+            return sum / @as(f32, @floatFromInt(columns));
+        }
+    }.of;
+    const hem_before = hem_at(&settled, cols);
+
+    // Walk the shoulders a third of a metre sideways over half a second.
+    var at: [cols * 3]f32 = undefined;
+    for (0..120) |frame| {
+        const walked = 0.33 * @min(1.0, @as(f32, @floatFromInt(frame)) / 30.0);
+        for (0..cols) |i| {
+            at[i * 3 + 0] = walked + 1.0 * (@as(f32, @floatFromInt(i)) / @as(f32, @floatFromInt(cols - 1)) - 0.5);
+            at[i * 3 + 1] = 1.6;
+            at[i * 3 + 2] = 0;
+        }
+        try t.expectEqual(cols, world.clothCarry(cloth, &pinned, &at, 1.0 / 60.0));
+        world.step(1.0 / 60.0);
+    }
+    var walked_verts: [cols * rows * 3]f32 = undefined;
+    _ = world.clothRead(cloth, &walked_verts);
+    const hem_after = hem_at(&walked_verts, cols);
+    // The hem follows the shoulders rather than staying where it hung.
+    if (!(hem_after - hem_before > 0.1)) std.debug.print("drape walk: hem {d:.4} from {d:.4}\n", .{ hem_after, hem_before });
+    try t.expect(hem_after - hem_before > 0.1);
 }
 
 test "hair reads back at the density it was asked for, not the density it is simulated at" {

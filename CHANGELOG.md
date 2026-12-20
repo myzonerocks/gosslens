@@ -5,6 +5,10 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- A worn garment answers the walk: the sheet's pinned row rides the tracked shoulders into the
+  solver rather than being moved as a picture afterwards, so the hem trails and catches up and
+  the garment changes shape as the person moves.
+
 - A garment layer can state its thickness, and a sheet draped over it then rests on it rather
   than hanging through it: the layer below carries a surface of its own that follows its own
   folds at every step.

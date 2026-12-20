@@ -1997,6 +1997,12 @@ pub const Session = struct {
     /// The grid a cloth sheet was built on, which a lit sheet needs to take
     /// its own normals from.
     cloth_grid: graph.NodeMap([2]u32) = .empty,
+    /// How wide a cloth sheet was built, so a worn one can be carried on the
+    /// tracked shoulders at the size its package states.
+    cloth_width: graph.NodeMap(f32) = .empty,
+    /// The sheets the solver is carrying on a person this frame: those are
+    /// drawn where the solver put them rather than placed by a transform.
+    cloth_carried: graph.NodeMap(void) = .empty,
     /// Hair nodes: the solver hair id and its strand render mesh, by
     /// graph index. Hair is driven by the tracked head pose.
     hair_ids: graph.NodeMap(u32) = .empty,
@@ -4240,6 +4246,64 @@ fn headWorldPosition(s: *Session, current: anytype) ?[3]f32 {
     const world_height: f32 = 1.6568542;
     const scale = world_height / fh;
     return .{ scale * (h.cols[3][0] - 0.5 * fw), scale * (0.5 * fh - h.cols[3][1]), -scale * h.cols[3][2] };
+}
+
+/// Places a worn sheet's pinned top row on the tracked shoulders, in the
+/// solver's own world, so a walk reaches the cloth through the solver rather
+/// than through the transform it is drawn with. The package states the width;
+/// the tracking says where the shoulders are and which way they face.
+fn carryWornCloth(s: *Session, current: anytype) void {
+    const world = s.physics_world orelse return;
+    if (s.cloth_bodies.count() == 0) return;
+    var held: ?pose.Result = null;
+    const landmarks: *const [pose.landmark_count * 3]f32 = if (s.body_count > 0)
+        &s.body_results[0].landmarks
+    else blk: {
+        held = currentPose(s);
+        break :blk if (held) |*found| &found.landmarks else return;
+    };
+    const fw: f32 = @floatFromInt(current.desc.width);
+    const fh: f32 = @floatFromInt(current.desc.height);
+    if (!(fw > 0 and fh > 0)) return;
+    const world_height: f32 = 1.6568542;
+    const scale = world_height / fh;
+    // Landmarks arrive in the frame's own pixels, which is what the scale
+    // below carries into the world the solver works in.
+    const left = [3]f32{ landmarks[11 * 3], landmarks[11 * 3 + 1], 0 };
+    const right = [3]f32{ landmarks[12 * 3], landmarks[12 * 3 + 1], 0 };
+    const centre = [2]f32{ scale * ((left[0] + right[0]) * 0.5 - 0.5 * fw), scale * (0.5 * fh - (left[1] + right[1]) * 0.5) };
+    var along = [2]f32{ (right[0] - left[0]) * scale, -(right[1] - left[1]) * scale };
+    const span = @sqrt(along[0] * along[0] + along[1] * along[1]);
+    if (!(span > 1e-4)) return;
+    along[0] /= span;
+    along[1] /= span;
+
+    const dt: f32 = if (s.physics_last_us != 0 and current.desc.timestamp_us > s.physics_last_us)
+        @min(@as(f32, @floatFromInt(current.desc.timestamp_us - s.physics_last_us)) / 1_000_000.0, 0.25)
+    else
+        1.0 / 60.0;
+    s.cloth_carried.clearRetainingCapacity();
+    var walk = s.cloth_bodies.iterator();
+    while (walk.next()) |entry| {
+        const node = entry.key_ptr.*;
+        if (!s.model_body_anchors.contains(node)) continue;
+        const grid = s.cloth_grid.get(node) orelse continue;
+        if (grid[0] < 2 or grid[1] < 2 or grid[0] > 64) continue;
+        const width = s.cloth_width.get(node) orelse continue;
+        var indices: [64]u32 = undefined;
+        var at: [64 * 3]f32 = undefined;
+        const top = (grid[1] - 1) * grid[0];
+        for (0..grid[0]) |i| {
+            const across = @as(f32, @floatFromInt(i)) / @as(f32, @floatFromInt(grid[0] - 1)) - 0.5;
+            indices[i] = top + @as(u32, @intCast(i));
+            at[i * 3 + 0] = centre[0] + along[0] * across * width;
+            at[i * 3 + 1] = centre[1] + along[1] * across * width;
+            at[i * 3 + 2] = 0;
+        }
+        if (world.clothCarry(entry.value_ptr.*, indices[0..grid[0]], at[0 .. grid[0] * 3], dt) > 0) {
+            s.cloth_carried.put(s.engine.gpa, node, {}) catch {}; // failure ignored: the sheet is drawn by its transform this frame instead
+        }
+    }
 }
 
 /// True when the active lens carries a draw.board node, which draws the board
@@ -6875,7 +6939,11 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                     }
                     defer r.clearBodyOccluder();
                     const cloth_light = if (s.active_lens) |*l| l.manifest.light orelse manifest.Light{} else manifest.Light{};
-                    r.submitCloth(blit_view, mesh_view, input_texture, cloth_mesh, .{ 0.4, 0.55, 0.85, 1.0 }, aspect_ratio, worn_on, lightParams(cloth_light));
+                    // A sheet the solver is carrying is already where it is
+                    // worn; placing it again with a transform would move it
+                    // twice.
+                    const placed_by = if (s.cloth_carried.contains(entry.graph_index)) null else worn_on;
+                    r.submitCloth(blit_view, mesh_view, input_texture, cloth_mesh, .{ 0.4, 0.55, 0.85, 1.0 }, aspect_ratio, placed_by, lightParams(cloth_light));
                     if (output) |target| {
                         input_texture = target.texture;
                         if (!is_final) next_slot += 1;
@@ -7478,6 +7546,8 @@ pub fn destroySession(session: *Session) void {
     session.cloth_meshes.deinit(session.engine.gpa);
     session.cloth_cols.deinit(session.engine.gpa);
     session.cloth_grid.deinit(session.engine.gpa);
+    session.cloth_width.deinit(session.engine.gpa);
+    session.cloth_carried.deinit(session.engine.gpa);
     session.hair_ids.deinit(session.engine.gpa);
     session.hair_meshes.deinit(session.engine.gpa);
     session.hair_vcount.deinit(session.engine.gpa);
@@ -7991,6 +8061,9 @@ pub export fn goss_engine_render_frame(engine: ?*Engine, session: ?*Session) Sta
                     if (s.head_collider_body) |hid| {
                         if (headWorldPosition(s, current)) |wp| world.moveBody(hid, wp, @min(dt, 0.25));
                     }
+                    // A worn sheet's pinned row rides the tracked shoulders
+                    // into the step, so the hem answers the walk.
+                    carryWornCloth(s, current);
                     world.step(@min(dt, 0.25));
                 }
                 s.physics_last_us = now_us;
@@ -17248,6 +17321,8 @@ fn destroyMeshFaceState(session: *Session) void {
     session.cloth_bodies.clearRetainingCapacity();
     session.cloth_cols.clearRetainingCapacity();
     session.cloth_grid.clearRetainingCapacity();
+    session.cloth_width.clearRetainingCapacity();
+    session.cloth_carried.clearRetainingCapacity();
     if (session.physics_world) |world| world.destroy();
     session.physics_world = null;
     session.physics_bodies.clearRetainingCapacity();
@@ -26007,6 +26082,7 @@ fn createModelLoaders(session: *Session, gpa: std.mem.Allocator, bundle_path: []
                                     };
                                     session.cloth_cols.put(gpa, model.graph_index, cloth.cols * cloth.rows) catch noteOom(session, model.graph_index);
                                     session.cloth_grid.put(gpa, model.graph_index, .{ cloth.cols, cloth.rows }) catch noteOom(session, model.graph_index);
+                                    session.cloth_width.put(gpa, model.graph_index, cloth.width) catch noteOom(session, model.graph_index);
                                     reserveFrameStage(session, model.graph_index, @as(usize, cloth.cols) * cloth.rows * 3);
                                     break :register true;
                                 };

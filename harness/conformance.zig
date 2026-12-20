@@ -1870,14 +1870,21 @@ fn proveGarmentDrapes(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     const shot_bytes = @as(usize, width) * height * 4;
     const shot = try gpa.alloc(u8, shot_bytes);
     defer gpa.free(shot);
+    // The frame right after the figure steps, before the sheet has caught up.
+    const snap = try gpa.alloc(u8, shot_bytes);
+    defer gpa.free(snap);
     const centre_x = @as(f32, @floatFromInt(width)) * 0.5;
     const centre_y = @as(f32, @floatFromInt(height)) * 0.45;
     var centre_at: [2]f64 = .{ 0, 0 };
     var drawn: [2]usize = .{ 0, 0 };
     for ([_]f32{ 0.0, 90.0 }, 0..) |shift, pose| {
-        const body = [_]abi.PoseResult{bodyAtScaled(centre_x + shift, centre_y, 0.45)};
         var waited: usize = 0;
         while (waited < 60) : (waited += 1) {
+            // The second pass is a walk rather than a jump: three pixels a
+            // frame until the figure has gone the whole way, which is what a
+            // hem can trail behind.
+            const walked = if (shift == 0) 0 else @min(shift, 3.0 * @as(f32, @floatFromInt(waited)));
+            const body = [_]abi.PoseResult{bodyAtScaled(centre_x + walked, centre_y, 0.45)};
             const desc: abi.FrameDesc = .{
                 .width = planes.width,
                 .height = planes.height,
@@ -1891,6 +1898,11 @@ fn proveGarmentDrapes(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
             if (abi.goss_session_submit_frame_copy(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.SubmitFailed;
             _ = abi.goss_engine_render_frame(engine, session);
             c.glfwPollEvents();
+            if (pose == 1 and waited == 16) {
+                var snap_w: u32 = 0;
+                var snap_h: u32 = 0;
+                if (abi.goss_engine_capture_frame(engine, session, snap.ptr, shot_bytes, &snap_w, &snap_h) != .ok) return error.CaptureFailed;
+            }
         }
         var out_w: u32 = 0;
         var out_h: u32 = 0;
@@ -1908,6 +1920,26 @@ fn proveGarmentDrapes(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
         centre_at[pose] = if (counted == 0) 0 else sum / @as(f64, @floatFromInt(counted));
     }
 
+    // Where the sheet's shoulders are against where its hem is, so a sheet
+    // that is carried by the solver can be told from one moved as a picture.
+    const bandCentre = struct {
+        fn of(pixels: []const u8, from: f64, to: f64) f64 {
+            var sum: f64 = 0;
+            var counted: f64 = 0;
+            const first = @as(usize, @intFromFloat(@as(f64, @floatFromInt(height)) * from));
+            const last = @as(usize, @intFromFloat(@as(f64, @floatFromInt(height)) * to));
+            for (first..last) |row| {
+                for (0..width) |column| {
+                    const at = (row * width + column) * 4;
+                    if (@as(u32, pixels[at + 2]) <= @as(u32, pixels[at]) + 30) continue;
+                    sum += @floatFromInt(column);
+                    counted += 1;
+                }
+            }
+            return if (counted < 20) -1 else sum / counted;
+        }
+    }.of;
+
     if (drawn[0] < 200 or drawn[1] < 200) {
         std.debug.print("conformance: FAIL the draping garment drew {d} and {d} pixel(s) on a tracked figure\n", .{ drawn[0], drawn[1] });
         return false;
@@ -1918,7 +1950,29 @@ fn proveGarmentDrapes(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
         return false;
     }
 
-    std.debug.print("conformance: PROOF a draping garment hangs on the tracked figure and travels with them: {d} pixel(s) of sheet, moving {d:.1} pixel(s) when the figure steps\n", .{ drawn[0], travelled });
+    // The walk reaches the cloth through the solver: the pinned row goes with
+    // the shoulders at once and the hem follows, so one frame after the step
+    // the top of the sheet has travelled further than the bottom. A sheet
+    // moved by its draw transform travels as one piece.
+    const top_before = bandCentre(shot, 0.3, 0.45);
+    const hem_before = bandCentre(shot, 0.6, 0.8);
+    const top_after = bandCentre(snap, 0.3, 0.45);
+    const hem_after = bandCentre(snap, 0.6, 0.8);
+    if (top_before < 0 or hem_before < 0 or top_after < 0 or hem_after < 0) {
+        std.debug.print("conformance: FAIL the sheet did not draw across both bands to read a lag from\n", .{});
+        return false;
+    }
+    // A sheet moved by a transform keeps its own shape: the distance between
+    // where its shoulders are and where its hem is does not change. A sheet
+    // the solver is carrying leans, because the hem is still catching up.
+    const lean_hanging = top_before - hem_before;
+    const lean_walking = top_after - hem_after;
+    if (@abs(lean_walking - lean_hanging) <= 2.0) {
+        std.debug.print("conformance: FAIL the sheet moved as one piece: leaning {d:.1} hanging and {d:.1} mid-walk\n", .{ lean_hanging, lean_walking });
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF a draping garment hangs on the tracked figure, travels with them and answers the walk: {d} pixel(s) of sheet, moving {d:.1} pixel(s) when the figure steps, leaning {d:.1} while it hangs and {d:.1} mid-walk as the hem catches up\n", .{ drawn[0], travelled, lean_hanging, lean_walking });
     return true;
 }
 

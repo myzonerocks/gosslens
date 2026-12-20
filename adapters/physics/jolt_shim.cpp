@@ -812,6 +812,42 @@ extern "C" uint32_t goss_physics_cloth_layer(void* handle, uint32_t body, float 
   return made;
 }
 
+// Carries a cloth's pinned vertices with whatever wears it: `count` vertex
+// indices go to `positions` in world space, three floats each, with the
+// velocity they moved at, so the solver sees motion rather than a teleport.
+// Move a vertex the sheet pinned; a free one fights its own constraints.
+extern "C" uint32_t goss_physics_cloth_carry(void* handle, uint32_t body, const uint32_t* indices, const float* positions, uint32_t count, float dt_seconds) {
+  auto* world = static_cast<World*>(handle);
+  if (world == nullptr || indices == nullptr || positions == nullptr || count == 0) return 0;
+  if (!(dt_seconds > 0.0f) || !std::isfinite(dt_seconds)) return 0;
+  const JPH::BodyID id(body);
+  uint32_t placed = 0;
+  {
+    JPH::BodyLockWrite lock(world->system.GetBodyLockInterface(), id);
+    if (!lock.Succeeded()) return 0;
+    JPH::Body& b = lock.GetBody();
+    if (!b.IsSoftBody()) return 0;
+    JPH::SoftBodyMotionProperties* mp = static_cast<JPH::SoftBodyMotionProperties*>(b.GetMotionProperties());
+    const JPH::RVec3 com = b.GetCenterOfMassPosition();
+    auto& verts = mp->GetVertices();
+    for (uint32_t k = 0; k < count; ++k) {
+      const uint32_t at = indices[k];
+      if (at >= (uint32_t)verts.size()) continue;
+      const float x = positions[k * 3], y = positions[k * 3 + 1], z = positions[k * 3 + 2];
+      if (!allFinite({x, y, z})) continue;
+      const JPH::Vec3 want = JPH::Vec3(x, y, z) - JPH::Vec3(com);
+      const JPH::Vec3 moved = want - JPH::Vec3(verts[at].mPosition);
+      verts[at].mPosition = want;
+      verts[at].mVelocity = moved / dt_seconds;
+      placed += 1;
+    }
+  }
+  // Waking happens with the lock already let go: the interface takes the same
+  // body's lock, and taking it twice from one thread is a stall, not an error.
+  if (placed > 0) world->system.GetBodyInterface().ActivateBody(id);
+  return placed;
+}
+
 // Adds a hanging clump of `strand_count` strands, each `verts` vertices
 // long and `length` metres, rooted near the origin. Returns a hair id
 // (index) for this world, or UINT32_MAX. Simulated on the CPU compute

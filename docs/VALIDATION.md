@@ -1039,6 +1039,14 @@ The suite hangs a cape on a tracked figure, lets it settle, steps the figure
 sideways and reads where the sheet is. A sheet that draws nothing is not
 hanging, and one that stays put when the figure moves is not worn.
 
+The walk reaches the cloth through the solver. The sheet's pinned row is
+placed on the tracked shoulders before each step, in the world the solver works
+in, and the sheet is then drawn where the solver put it rather than moved into
+place by a transform afterwards. The suite hangs a cape, walks the figure three
+pixels a frame and reads the sheet mid-walk: the distance between where its
+shoulders are drawn and where its hem is changes while it walks, which a sheet
+moved as a picture cannot do.
+
 Layers rest on each other rather than ordering alone. A sheet that states a
 thickness carries a surface of its own, moved onto its own vertices at every
 step, so a sheet draped over it lands on it: the solver collides cloth with
