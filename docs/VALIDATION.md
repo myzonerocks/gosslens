@@ -1094,6 +1094,12 @@ The suite hangs a cape on a tracked figure, lets it settle, steps the figure
 sideways and reads where the sheet is. A sheet that draws nothing is not
 hanging, and one that stays put when the figure moves is not worn.
 
+The wearer is in the solver too, as spheres down the torso and the thighs
+carried onto the tracked figure at every step, so the sheet meets a body rather
+than empty air. What the suite shows of that today is that the drape still
+hangs, travels and answers the walk with the body present; a reading that
+separates a sheet resting on a body from one hanging wide of it is still owed.
+
 A worn sheet is cut to whoever is wearing it. The package states its size for
 a figure of ordinary build, and the engine builds the sheet at the tracked
 shoulder span, hung so its pinned row starts on the shoulders rather than being

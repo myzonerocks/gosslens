@@ -1987,6 +1987,11 @@ pub const Session = struct {
     /// A kinematic collider the engine drives to the tracked head each physics
     /// tick, so lens content collides with the head.
     head_collider_body: ?u32 = null,
+    /// The wearer's own body in the solver, so a garment lands on somebody
+    /// rather than through them: spheres down the torso and the thighs,
+    /// carried onto the tracked figure every step.
+    worn_collider_bodies: [4]u32 = @splat(0),
+    worn_collider_count: u32 = 0,
     /// Static colliders added live by a pointer, each its body id and where it
     /// sits, so an erase pass can remove the ones near a point.
     live_colliders: std.ArrayList(struct { id: u32, pos: [3]f32 }) = .empty,
@@ -4317,6 +4322,27 @@ fn carryWornCloth(s: *Session, current: anytype) void {
             s.cloth_width.put(s.engine.gpa, node, want[2] * fit) catch {}; // failure ignored: the carry falls back to the package's own width
         }
         s.cloth_owed.clearRetainingCapacity();
+    }
+
+    // The wearer, in the solver: a sheet cut to their span now meets a body
+    // of the same span rather than one many times its size.
+    if (s.cloth_bodies.count() > 0) {
+        const limb = [_][2]usize{ .{ 11, 23 }, .{ 12, 24 }, .{ 23, 25 }, .{ 24, 26 } };
+        const thick = @max(span * 0.3, 0.02);
+        if (s.worn_collider_count == 0) {
+            for (limb) |_| {
+                if (s.worn_collider_count >= s.worn_collider_bodies.len) break;
+                const made = world.addBody(.sphere, .{ 0, 0, 0 }, .{ thick, thick, thick }, .kinematic) catch break;
+                s.worn_collider_bodies[s.worn_collider_count] = made;
+                s.worn_collider_count += 1;
+            }
+        }
+        for (limb, 0..) |pair, i| {
+            if (i >= s.worn_collider_count) break;
+            const mid_x = scale * ((landmarks[pair[0] * 3] + landmarks[pair[1] * 3]) * 0.5 - 0.5 * fw);
+            const mid_y = scale * (0.5 * fh - (landmarks[pair[0] * 3 + 1] + landmarks[pair[1] * 3 + 1]) * 0.5);
+            world.moveBody(s.worn_collider_bodies[i], .{ mid_x, mid_y, 0 }, dt);
+        }
     }
 
     s.cloth_carried.clearRetainingCapacity();
@@ -17388,6 +17414,7 @@ fn destroyMeshFaceState(session: *Session) void {
     session.grabbable_bodies.clearRetainingCapacity();
     session.grab_body = null;
     session.head_collider_body = null;
+    session.worn_collider_count = 0;
     session.live_colliders.clearRetainingCapacity();
     var loader_it = session.mesh_face_loaders.valueIterator();
     while (loader_it.next()) |loader| loader.*.deinit();

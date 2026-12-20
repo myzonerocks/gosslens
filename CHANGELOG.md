@@ -5,6 +5,10 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- The person wearing a garment is in the solver with it: spheres down the torso and thighs
+  carried onto the tracked figure every step, so a sheet cut to their span meets a body of the
+  same span instead of hanging through empty air.
+
 - A worn garment is cut to the person wearing it: the package states its sheet for a figure of
   ordinary build and the engine builds it at the tracked figure's own span, hanging from their
   shoulders from the first frame instead of swallowing them.
