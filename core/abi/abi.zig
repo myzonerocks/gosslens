@@ -6065,7 +6065,7 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                         r.submitShaderPass(view_id, r.passthroughProgram(), input_texture, r.default_mask_texture);
                     }
                 } else {
-                    var people_at: [4][2]f32 = @splat(.{ 0, 0 });
+                    var people_at: [4][4]f32 = @splat(.{ 0, 0, 0, 0 });
                     const people_count = peopleInFrame(s, &people_at);
                     r.submitBlendPass(view_id, input_texture, mask_texture, .{
                         .background = background_texture,
@@ -27451,25 +27451,35 @@ fn creaseAngle(channel: u8) f32 {
 /// Where each tracked person stands in the frame, as a point zero to one on
 /// both axes, so a composite can key one of several. Bodies first, since a
 /// body is the whole figure; faces stand in when no body was submitted.
-fn peopleInFrame(s: *Session, out: *[4][2]f32) u32 {
+fn peopleInFrame(s: *Session, out: *[4][4]f32) u32 {
     const frame_w: f32 = if (s.current) |cf| @floatFromInt(@max(cf.desc.width, 1)) else 1280.0;
     const frame_h: f32 = if (s.current) |cf| @floatFromInt(@max(cf.desc.height, 1)) else 720.0;
     var written: u32 = 0;
     for (s.body_results[0..@min(s.body_count, 4)]) |body| {
         if (written >= out.len) break;
         const lm = &body.landmarks;
-        const x = (lm[11 * 3] + lm[12 * 3] + lm[23 * 3] + lm[24 * 3]) * 0.25;
-        const y = (lm[11 * 3 + 1] + lm[12 * 3 + 1] + lm[23 * 3 + 1] + lm[24 * 3 + 1]) * 0.25;
-        out[written] = .{ std.math.clamp(x / frame_w, 0, 1), std.math.clamp(y / frame_h, 0, 1) };
+        // The line a person runs along: shoulders to hips, carried up past
+        // the shoulders so their head belongs to them too.
+        const shoulder_x = (lm[11 * 3] + lm[12 * 3]) * 0.5;
+        const shoulder_y = (lm[11 * 3 + 1] + lm[12 * 3 + 1]) * 0.5;
+        const hip_x = (lm[23 * 3] + lm[24 * 3]) * 0.5;
+        const hip_y = (lm[23 * 3 + 1] + lm[24 * 3 + 1]) * 0.5;
+        const head_x = shoulder_x + (shoulder_x - hip_x) * 0.45;
+        const head_y = shoulder_y + (shoulder_y - hip_y) * 0.45;
+        out[written] = .{
+            std.math.clamp(head_x / frame_w, 0, 1),
+            std.math.clamp(head_y / frame_h, 0, 1),
+            std.math.clamp(hip_x / frame_w, 0, 1),
+            std.math.clamp(hip_y / frame_h, 0, 1),
+        };
         written += 1;
     }
     if (written > 0) return written;
     for (s.face_results[0..@min(s.face_count, 4)]) |held| {
         if (written >= out.len) break;
-        out[written] = .{
-            std.math.clamp(held.landmarks[1 * 3] / frame_w, 0, 1),
-            std.math.clamp(held.landmarks[1 * 3 + 1] / frame_h, 0, 1),
-        };
+        const x = std.math.clamp(held.landmarks[1 * 3] / frame_w, 0, 1);
+        const y = std.math.clamp(held.landmarks[1 * 3 + 1] / frame_h, 0, 1);
+        out[written] = .{ x, y, x, y };
         written += 1;
     }
     return written;

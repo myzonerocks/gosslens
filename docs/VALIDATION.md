@@ -789,6 +789,17 @@ to match the camera, and then into footage of the same room blown out. The
 first takes the warmth; the second keeps the colour it was drawn with, read at
 no certainty against full certainty for the exposed frame.
 
+## A pixel that belongs to the right person
+
+Keying by one point per person hands a tall person's head to whoever is standing
+nearest that point. Each person is carried as the line their own body runs
+along, shoulders to hips and up past the shoulders for the head, and a pixel
+goes to whoever that line runs nearest.
+
+The suite stands a tall person beside somebody stooping whose middle is level
+with the tall one's head, keys the tall one, and reads both: the head is kept
+whole and the person who was not keyed has given way to the scene.
+
 ## Ageing that holds on somebody who moves
 
 A look measured on a still photograph proves it does not flicker. It does not

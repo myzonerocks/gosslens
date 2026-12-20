@@ -4220,6 +4220,127 @@ fn proveOnlyTheNamedRegionIsReplaced(gpa: std.mem.Allocator, engine: *abi.Engine
     return true;
 }
 
+/// Keying by one point per person gives a tall person's head to whoever is
+/// standing nearest that point, which is not always the person it grew on.
+/// A pixel belongs to the person whose own body line runs nearest it.
+fn proveAHeadBelongsToItsOwnPerson(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const side: u32 = 256;
+    const frame = try gpa.alloc(u8, @as(usize, side) * side * 4);
+    defer gpa.free(frame);
+    for (0..@as(usize, side) * side) |pixel| @memcpy(frame[pixel * 4 ..][0..4], &[_]u8{ 240, 240, 240, 255 });
+    const planes = try rgbaToNv12(gpa, .{ .pixels = .{ .rgba8 = frame }, .width = side, .height = side });
+    defer planes.deinit(gpa);
+    const half_w = (planes.width + 1) / 2;
+    const shot_bytes = @as(usize, width) * height * 4;
+    const shot = try gpa.alloc(u8, shot_bytes);
+    defer gpa.free(shot);
+
+    // The tall person's own column, head included, and the stooping person
+    // beside them whose middle sits level with that head.
+    var subject: [256 * 256]f32 = undefined;
+    for (0..256) |row| {
+        for (0..256) |column| {
+            const tall = column >= 88 and column < 118 and row >= 56 and row < 160;
+            const stooping = column >= 126 and column < 160 and row >= 62 and row < 96;
+            subject[row * 256 + column] = if (tall or stooping) 1 else 0;
+        }
+    }
+
+    const scene_side: u32 = 128;
+    const scene = try gpa.alloc(u8, @as(usize, scene_side) * scene_side * 4);
+    defer gpa.free(scene);
+    for (0..@as(usize, scene_side) * scene_side) |pixel| @memcpy(scene[pixel * 4 ..][0..4], &[_]u8{ 20, 20, 20, 255 });
+    var png_bytes: std.ArrayList(u8) = .empty;
+    defer png_bytes.deinit(gpa);
+    try png.encodeRgba(gpa, &png_bytes, scene, scene_side, scene_side);
+    const dir = "zig-out/conformance-person-line";
+    try std.Io.Dir.cwd().createDirPath(harness_io, dir ++ "/assets");
+    try std.Io.Dir.cwd().writeFile(harness_io, .{ .sub_path = dir ++ "/assets/scene.png", .data = png_bytes.items });
+    const document =
+        \\{"glf":"1.0","id":"goss.proof.personline","version":"1.0.0","display_name":"Person Line","engine_compat":">=0.5","capabilities":["segmentation"],"parameters":[],
+        \\ "nodes":[{"id":"scene","type":"blend.pass","inputs":{"frame":"camera"},"params":{},"blend":{"person":0}}],
+        \\ "triggers":[]}
+    ;
+    try std.Io.Dir.cwd().writeFile(harness_io, .{ .sub_path = dir ++ "/manifest.json", .data = document });
+
+    const session = try abi.createSession(engine, .{ .frame_budget_us = 1_000_000, .reserved = 0 });
+    defer abi.destroySession(session);
+    defer settle(engine);
+    if (abi.goss_session_activate_lens_from_directory(session, dir.ptr, dir.len) != .ok) {
+        std.debug.print("conformance: FAIL the two-people bundle would not activate\n", .{});
+        return false;
+    }
+
+    const w: f32 = @floatFromInt(planes.width);
+    const h: f32 = @floatFromInt(planes.height);
+    const tall = bodyAtScaled(w * 0.4, h * 0.46, 0.4);
+    // The second person stoops: their whole figure is pulled toward their own
+    // shoulder line, which puts their middle level with the first one's head.
+    var stooping = bodyAtScaled(w * 0.56, h * 0.3, 0.4);
+    const shoulder_y = (stooping.landmarks[11 * 3 + 1] + stooping.landmarks[12 * 3 + 1]) * 0.5;
+    for (0..33) |joint| {
+        stooping.landmarks[joint * 3 + 1] = shoulder_y + (stooping.landmarks[joint * 3 + 1] - shoulder_y) * 0.3;
+    }
+    var waited: usize = 0;
+    var out_w: u32 = 0;
+    var out_h: u32 = 0;
+    while (waited < 90) : (waited += 1) {
+        abi.injectMaskChannel(session, 0, &subject);
+        const people = [_]abi.PoseResult{ tall, stooping };
+        if (abi.goss_session_submit_bodies(session, &people, 2) != .ok) return error.SubmitBodiesFailed;
+        const desc: abi.FrameDesc = .{
+            .width = planes.width,
+            .height = planes.height,
+            .pixel_format = 0,
+            .color_standard = 0,
+            .color_range = 1,
+            .flags = 0,
+            .timestamp_us = @intCast(1000 + waited * 33_000),
+        };
+        if (abi.goss_session_submit_frame_copy(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.SubmitFailed;
+        _ = abi.goss_engine_render_frame(engine, session);
+        c.glfwPollEvents();
+        if (waited < 16) continue;
+        if (abi.goss_engine_capture_frame(engine, session, shot.ptr, shot_bytes, &out_w, &out_h) != .ok) return error.CaptureFailed;
+        break;
+    }
+
+    const showing = struct {
+        fn of(pixels: []const u8, from_x: f64, to_x: f64, from_y: f64, to_y: f64) f64 {
+            var sum: f64 = 0;
+            var counted: f64 = 0;
+            const first_x = @as(usize, @intFromFloat(@as(f64, @floatFromInt(width)) * from_x));
+            const last_x = @as(usize, @intFromFloat(@as(f64, @floatFromInt(width)) * to_x));
+            const first_y = @as(usize, @intFromFloat(@as(f64, @floatFromInt(height)) * from_y));
+            const last_y = @as(usize, @intFromFloat(@as(f64, @floatFromInt(height)) * to_y));
+            for (first_y..last_y) |row| {
+                for (first_x..last_x) |column| {
+                    const at = (row * width + column) * 4;
+                    sum += @floatFromInt(@as(u32, pixels[at]) + pixels[at + 1] + pixels[at + 2]);
+                    counted += 1;
+                }
+            }
+            return sum / @max(counted, 1);
+        }
+    }.of;
+
+    // The keyed person's head, level with the other person's middle, and the
+    // other person themselves, who should have given way to the scene.
+    const own_head = showing(shot, 0.36, 0.45, 0.24, 0.33);
+    const other_person = showing(shot, 0.51, 0.61, 0.26, 0.36);
+    if (own_head <= 200) {
+        std.debug.print("conformance: FAIL the keyed person's head went to the person beside them: {d:.1}\n", .{own_head});
+        return false;
+    }
+    if (other_person >= own_head * 0.5) {
+        std.debug.print("conformance: FAIL the person who was not keyed stayed in frame: {d:.1} against the keyed head's {d:.1}\n", .{ other_person, own_head });
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF a pixel belongs to the person whose own body runs nearest it: a tall person's head keeps {d:.1} of itself with somebody stooping level with it, who reads {d:.1} having given way\n", .{ own_head, other_person });
+    return true;
+}
+
 fn proveOnePersonOfSeveralIsKeyed(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     const side: u32 = 256;
     const frame = try gpa.alloc(u8, @as(usize, side) * side * 4);
@@ -37709,6 +37830,7 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveSceneAnswersTheSubject(gpa, engine)) conformance_failures += 1;
             if (!try proveSubjectStandsBehindTheScene(gpa, engine)) conformance_failures += 1;
             if (!try proveOnePersonOfSeveralIsKeyed(gpa, engine)) conformance_failures += 1;
+            if (!try proveAHeadBelongsToItsOwnPerson(gpa, engine)) conformance_failures += 1;
             if (!try proveOnlyTheNamedRegionIsReplaced(gpa, engine)) conformance_failures += 1;
             if (!try proveCompositeHoldsThroughMotion(gpa, engine)) conformance_failures += 1;
         }
@@ -38168,6 +38290,7 @@ pub fn main(init_args: std.process.Init) !u8 {
     if (!try proveSceneAnswersTheSubject(gpa, engine)) conformance_failures += 1;
     if (!try proveSubjectStandsBehindTheScene(gpa, engine)) conformance_failures += 1;
     if (!try proveOnePersonOfSeveralIsKeyed(gpa, engine)) conformance_failures += 1;
+    if (!try proveAHeadBelongsToItsOwnPerson(gpa, engine)) conformance_failures += 1;
     if (!try proveOnlyTheNamedRegionIsReplaced(gpa, engine)) conformance_failures += 1;
     if (!try proveTriggerAnimFires(gpa, engine)) conformance_failures += 1;
     watchHold("trigger anim fires");

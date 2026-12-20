@@ -112,12 +112,19 @@ void main()
 	float mask = texture2D(s_texMask, v_texcoord0).r * u_blendParams.x;
 	if (u_blendWho.x >= 0.0 && u_blendWho.y > 1.0) {
 		// Several people in frame and only one of them keyed: a pixel belongs
-		// to whoever stands nearest it, and the rest give way to the scene.
+		// to whoever it is nearest, measured against the line each person's
+		// own body runs along rather than against one point in the middle of
+		// them, so a tall figure beside a crouching one keeps its own head.
 		int nearest = 0;
 		float best = 1e9;
 		for (int person = 0; person < 4; ++person) {
 			if (float(person) >= u_blendWho.y) break;
-			float d = distance(v_texcoord0, u_blendPeople[person].xy);
+			vec2 top = u_blendPeople[person].xy;
+			vec2 bottom = u_blendPeople[person].zw;
+			vec2 along = bottom - top;
+			float span = max(dot(along, along), 1e-6);
+			float travel = clamp(dot(v_texcoord0 - top, along) / span, 0.0, 1.0);
+			float d = distance(v_texcoord0, top + along * travel);
 			if (d < best) { best = d; nearest = person; }
 		}
 		if (float(nearest) != u_blendWho.x) mask = 0.0;

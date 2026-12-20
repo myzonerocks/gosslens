@@ -402,7 +402,7 @@ pub const Renderer = struct {
         stand_at: f32 = 1,
         focus: f32 = 0,
         person: i32 = -1,
-        people: [4][2]f32 = @splat(.{ 0, 0 }),
+        people: [4][4]f32 = @splat(.{ 0, 0, 0, 0 }),
         people_count: u32 = 0,
         region: ?TextureHandle = null,
     };

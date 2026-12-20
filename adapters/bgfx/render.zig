@@ -2769,7 +2769,9 @@ fn glesNamed() bool {
         /// Which tracked person is keyed, or -1 for everybody, and where each
         /// of them stands in the frame as a point zero to one.
         person: i32 = -1,
-        people: [4][2]f32 = @splat(.{ 0, 0 }),
+        /// Where each person in frame runs: the line from their shoulders to
+        /// their hips, which is what a pixel is keyed against.
+        people: [4][4]f32 = @splat(.{ 0, 0, 0, 0 }),
         people_count: u32 = 0,
         /// The part of the frame the scene may replace, when the composite
         /// named one; null replaces everything the subject is not.
@@ -2811,7 +2813,7 @@ fn glesNamed() bool {
         var who = [4]f32{ @floatFromInt(scene.person), @floatFromInt(scene.people_count), 0, 0 };
         c.bgfx_set_uniform(r.blend_who_uniform, &who, 1);
         var people: [4][4]f32 = @splat(.{ 0, 0, 0, 0 });
-        for (scene.people, 0..) |at, i| people[i] = .{ at[0], at[1], 0, 0 };
+        for (scene.people, 0..) |at, i| people[i] = at;
         c.bgfx_set_uniform(r.blend_people_uniform, &people, 4);
         c.bgfx_set_uniform(r.blend_reflect_uniform, &reflect_params, 1);
         var look_params = [4]f32{ scene.look[0], scene.look[1], scene.look[2], 0 };

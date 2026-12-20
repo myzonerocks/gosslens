@@ -5,6 +5,10 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- Keying one person out of several follows each person's own body rather than one point in the
+  middle of them, so a tall person's head stays theirs when somebody else is standing level
+  with it.
+
 - Ageing is measured on somebody who moves, over a session long enough to drift: half a minute
   of camera time with the subject crossing the frame and moving in and out, the look as strong
   at the end as at the start and on the subject rather than where they had been.
