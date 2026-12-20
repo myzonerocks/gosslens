@@ -789,6 +789,15 @@ to match the camera, and then into footage of the same room blown out. The
 first takes the warmth; the second keeps the colour it was drawn with, read at
 no certainty against full certainty for the exposed frame.
 
+## The acceptance path, through the published operations alone
+
+A developer who has to change engine source has not been handed an engine. The
+suite walks the acceptance path with nothing but the published operations: an
+editable timeline in and back out carrying its own clip, a material graph read
+and written as a lens carries it, motion graphics drawn at two different frames
+and differing between them, and subtitles written out starting with the word
+the contract starts them with and carrying the line that was spoken.
+
 ## A pixel that belongs to the right person
 
 Keying by one point per person hands a tall person's head to whoever is standing

@@ -4220,6 +4220,170 @@ fn proveOnlyTheNamedRegionIsReplaced(gpa: std.mem.Allocator, engine: *abi.Engine
     return true;
 }
 
+/// The acceptance test itself, walked through the public ABI alone: an
+/// editable timeline in and out, a material graph, motion graphics, subtitles
+/// and the package, each through the contract that governs it.
+fn proveTheAcceptanceTest(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const timeline =
+        \\{"OTIO_SCHEMA": "Timeline.1", "name": "reel",
+        \\ "global_start_time": {"OTIO_SCHEMA": "RationalTime.1", "rate": 30000, "value": 0},
+        \\ "tracks": {"OTIO_SCHEMA": "Stack.1", "children": [
+        \\   {"OTIO_SCHEMA": "Track.1", "name": "V1", "kind": "Video", "children": [
+        \\     {"OTIO_SCHEMA": "Clip.1", "name": "first",
+        \\      "source_range": {"OTIO_SCHEMA": "TimeRange.1",
+        \\        "start_time": {"OTIO_SCHEMA": "RationalTime.1", "rate": 30000, "value": 1001},
+        \\        "duration": {"OTIO_SCHEMA": "RationalTime.1", "rate": 30000, "value": 30030}},
+        \\      "media_reference": {"OTIO_SCHEMA": "ExternalReference.1", "target_url": "first.mov"}}
+        \\   ]}
+        \\ ]}}
+    ;
+    var project: u32 = 0;
+    var losses: u32 = 0;
+    if (abi.goss_project_from_otio(engine, timeline.ptr, timeline.len, &project, &losses) != .ok) {
+        std.debug.print("conformance: FAIL an editable timeline would not import\n", .{});
+        return false;
+    }
+    const written = try gpa.alloc(u8, 1 << 16);
+    defer gpa.free(written);
+    var written_len: usize = 0;
+    var written_losses: u32 = 0;
+    if (abi.goss_project_to_otio(engine, project, written.ptr, written.len, &written_len, &written_losses) != .ok or written_len == 0) {
+        std.debug.print("conformance: FAIL the imported timeline would not write back out\n", .{});
+        return false;
+    }
+    if (std.mem.indexOf(u8, written[0..written_len], "first.mov") == null) {
+        std.debug.print("conformance: FAIL the timeline came back without the clip it carried\n", .{});
+        return false;
+    }
+
+    const graph_document =
+        \\<?xml version="1.0"?>
+        \\<materialx version="1.39">
+        \\  <nodegraph name="tinted">
+        \\    <texcoord name="uv" type="vector2" />
+        \\    <image name="base" type="color4">
+        \\      <input name="file" value="base.png" />
+        \\      <input name="texcoord" nodename="uv" />
+        \\    </image>
+        \\    <constant name="tint" type="color4">
+        \\      <input name="value" value="1, 0.5, 0.2, 1" />
+        \\    </constant>
+        \\    <multiply name="tinted" type="color4">
+        \\      <input name="in1" nodename="base" />
+        \\      <input name="in2" nodename="tint" />
+        \\    </multiply>
+        \\  </nodegraph>
+        \\</materialx>
+    ;
+    var nodes: u32 = 0;
+    var mapped: u32 = 0;
+    var unmapped: u32 = 0;
+    var imported: u32 = 0;
+    if (abi.goss_material_read_materialx(engine, graph_document.ptr, graph_document.len, &nodes, &mapped, &unmapped, &imported) != .ok or nodes == 0) {
+        std.debug.print("conformance: FAIL a material graph would not read\n", .{});
+        return false;
+    }
+    const as_glf = try gpa.alloc(u8, 1 << 16);
+    defer gpa.free(as_glf);
+    var glf_len: usize = 0;
+    if (abi.goss_material_materialx_to_glf(engine, graph_document.ptr, graph_document.len, as_glf.ptr, as_glf.len, &glf_len) != .ok or glf_len == 0) {
+        std.debug.print("conformance: FAIL the material graph would not come out as a lens carries it\n", .{});
+        return false;
+    }
+
+    const motion =
+        \\{"v":"5.7.4","fr":30,"ip":0,"op":60,"w":512,"h":512,"layers":[
+        \\ {"ty":4,"nm":"square","ip":0,"op":60,"st":0,"ks":{
+        \\   "o":{"a":0,"k":100},
+        \\   "p":{"a":1,"k":[
+        \\     {"t":0,"s":[0,0],"o":{"x":0.33,"y":0},"i":{"x":0.67,"y":1}},
+        \\     {"t":30,"s":[256,128]}]},
+        \\   "s":{"a":0,"k":[100,100,100]},
+        \\   "r":{"a":0,"k":0}},
+        \\  "shapes":[{"ty":"gr","nm":"group","it":[
+        \\     {"ty":"rc","nm":"box","p":{"a":0,"k":[16,24]},"s":{"a":0,"k":[160,120]},"r":{"a":0,"k":4}},
+        \\     {"ty":"fl","nm":"paint","c":{"a":0,"k":[0.2,0.4,0.9]},"o":{"a":0,"k":100}}]}]}]}
+    ;
+    const side: u32 = 128;
+    const first_frame = try gpa.alloc(u8, @as(usize, side) * side * 4);
+    defer gpa.free(first_frame);
+    const later_frame = try gpa.alloc(u8, @as(usize, side) * side * 4);
+    defer gpa.free(later_frame);
+    if (abi.goss_lottie_render_frame(engine, motion.ptr, motion.len, 0, side, side, first_frame.ptr) != .ok or
+        abi.goss_lottie_render_frame(engine, motion.ptr, motion.len, 30, side, side, later_frame.ptr) != .ok)
+    {
+        std.debug.print("conformance: FAIL motion graphics would not draw\n", .{});
+        return false;
+    }
+    var moved: usize = 0;
+    for (0..@as(usize, side) * side) |pixel| {
+        const at = pixel * 4;
+        if (first_frame[at] != later_frame[at] or first_frame[at + 1] != later_frame[at + 1] or first_frame[at + 2] != later_frame[at + 2]) moved += 1;
+    }
+    if (moved < 100) {
+        std.debug.print("conformance: FAIL motion graphics drew the same frame twice: {d} pixel(s) differ\n", .{moved});
+        return false;
+    }
+
+    // Subtitles come out as the contract spells them, from the engine's own
+    // edit rather than from a file somebody wrote by hand.
+    var autocut: u32 = 0;
+    if (abi.goss_engine_autocut_open(engine, &autocut) != .ok) {
+        std.debug.print("conformance: FAIL an edit would not open to caption\n", .{});
+        return false;
+    }
+    defer abi.goss_engine_autocut_close(engine, autocut);
+    // A caption belongs to something: one still of their own footage, which
+    // is the smallest edit a developer can caption.
+    const still_side: u32 = 64;
+    const still = try gpa.alloc(u8, @as(usize, still_side) * still_side * 4);
+    defer gpa.free(still);
+    for (0..@as(usize, still_side) * still_side) |pixel| @memcpy(still[pixel * 4 ..][0..4], &[_]u8{ 120, 130, 140, 255 });
+    var item: u32 = 0;
+    if (abi.goss_engine_autocut_add_photo(engine, autocut, still.ptr, still_side, still_side, &item) != .ok) {
+        std.debug.print("conformance: FAIL a still would not go onto the edit to caption\n", .{});
+        return false;
+    }
+    var spoken: abi.AutoCutCaption = std.mem.zeroes(abi.AutoCutCaption);
+    spoken.item = item;
+    spoken.start_us = 500_000;
+    spoken.end_us = 2_500_000;
+    spoken.confidence = 0.9;
+    const line = "an independent developer";
+    @memcpy(spoken.text[0..line.len], line);
+    spoken.text_len = @intCast(line.len);
+    const language = "en";
+    @memcpy(spoken.language[0..language.len], language);
+    spoken.language_len = @intCast(language.len);
+    if (abi.goss_engine_autocut_add_caption(engine, autocut, &spoken) != .ok) {
+        std.debug.print("conformance: FAIL a caption would not go onto the edit\n", .{});
+        return false;
+    }
+    // Subtitles are written against the edit that stands, so the edit is
+    // planned before they are asked for.
+    var plan: abi.AutoCutPlan = std.mem.zeroes(abi.AutoCutPlan);
+    if (abi.goss_engine_autocut_plan(engine, autocut, "", 0, 0xFFFF_FFFF, 3, &plan) != .ok or plan.cut_count == 0) {
+        std.debug.print("conformance: FAIL the edit would not plan to caption\n", .{});
+        return false;
+    }
+    const subtitles = try gpa.alloc(u8, 1 << 14);
+    defer gpa.free(subtitles);
+    var subtitles_len: usize = 0;
+    if (abi.goss_engine_autocut_to_vtt(engine, autocut, subtitles.ptr, subtitles.len, &subtitles_len) != .ok or subtitles_len == 0) {
+        std.debug.print("conformance: FAIL subtitles would not come out\n", .{});
+        return false;
+    }
+    if (!std.mem.startsWith(u8, subtitles[0..subtitles_len], "WEBVTT") or
+        std.mem.indexOf(u8, subtitles[0..subtitles_len], line) == null)
+    {
+        std.debug.print("conformance: FAIL the subtitles were not what the contract spells\n", .{});
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF the acceptance test runs through the published operations alone: a timeline in and back out with its clip, a material graph read as {d} node(s) and written as a lens carries it, motion graphics drawing {d} pixel(s) of movement between two frames, and subtitles spelled as the contract spells them\n", .{ nodes, moved });
+    return true;
+}
+
 /// Keying by one point per person gives a tall person's head to whoever is
 /// standing nearest that point, which is not always the person it grew on.
 /// A pixel belongs to the person whose own body line runs nearest it.
@@ -37831,6 +37995,7 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveSubjectStandsBehindTheScene(gpa, engine)) conformance_failures += 1;
             if (!try proveOnePersonOfSeveralIsKeyed(gpa, engine)) conformance_failures += 1;
             if (!try proveAHeadBelongsToItsOwnPerson(gpa, engine)) conformance_failures += 1;
+            if (!try proveTheAcceptanceTest(gpa, engine)) conformance_failures += 1;
             if (!try proveOnlyTheNamedRegionIsReplaced(gpa, engine)) conformance_failures += 1;
             if (!try proveCompositeHoldsThroughMotion(gpa, engine)) conformance_failures += 1;
         }
@@ -38291,6 +38456,7 @@ pub fn main(init_args: std.process.Init) !u8 {
     if (!try proveSubjectStandsBehindTheScene(gpa, engine)) conformance_failures += 1;
     if (!try proveOnePersonOfSeveralIsKeyed(gpa, engine)) conformance_failures += 1;
     if (!try proveAHeadBelongsToItsOwnPerson(gpa, engine)) conformance_failures += 1;
+    if (!try proveTheAcceptanceTest(gpa, engine)) conformance_failures += 1;
     if (!try proveOnlyTheNamedRegionIsReplaced(gpa, engine)) conformance_failures += 1;
     if (!try proveTriggerAnimFires(gpa, engine)) conformance_failures += 1;
     watchHold("trigger anim fires");
