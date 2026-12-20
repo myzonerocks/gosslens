@@ -5,6 +5,9 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- A whole look running for a long stretch is timed frame by frame: the end of the session costs
+  what the middle did, so a session that heats up or leaks shows as a number rather than a hunch.
+
 - Changing voice mid-call while the frame path is drawing is measured and stays click-free, so a
   crossfade that only held in a quiet session cannot pass.
 

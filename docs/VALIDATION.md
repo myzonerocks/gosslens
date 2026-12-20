@@ -503,6 +503,16 @@ The suite stands the same figure on the left of the frame and then on the
 right, and reads where the room's own stripe lands: it sits to the right when
 the figure is left and to the left when the figure is right.
 
+## A whole look that holds its rate
+
+A session that drifts gives itself away at the end rather than at the start.
+The suite runs a whole look, a character over a replaced scene with a voice
+running, for a long stretch and times every frame.
+
+What the first stretch after warm-up costs is what the last stretch costs, so
+nothing in the look is accumulating. The absolute numbers belong to this
+host's own pacing and are not a device budget.
+
 ## A lens across a camera switch
 
 Switching camera hands the engine another frame size and another shape. The

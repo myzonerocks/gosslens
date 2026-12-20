@@ -7661,6 +7661,92 @@ fn proveLongSessionStaysInSync(gpa: std.mem.Allocator, engine: *abi.Engine) !boo
     return true;
 }
 
+/// A whole look held for a long stretch: the engine draws a character over a
+/// replaced scene with a voice running, and the frame it ends on costs no more
+/// than the frame it started with, which is what a session that heats up fails.
+fn proveAWholeLookHoldsItsRate(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const corpus = try loadCorpusFrame(gpa, corpus_path);
+    defer corpus.deinit();
+    const planes = try rgbaToNv12(gpa, corpus.frame);
+    defer planes.deinit(gpa);
+    const half_w = (planes.width + 1) / 2;
+    const rate: u32 = 48_000;
+    const per_frame: u32 = rate / 30;
+    const mic = try gpa.alloc(f32, per_frame);
+    defer gpa.free(mic);
+    const out = try gpa.alloc(i16, per_frame);
+    defer gpa.free(out);
+
+    const session = try abi.createSession(engine, .{ .frame_budget_us = 1_000_000, .reserved = 0 });
+    defer abi.destroySession(session);
+    defer settle(engine);
+    const bundle = ".lens-packages/ensemble-harbour-watch";
+    if (abi.goss_session_activate_lens_from_directory(session, bundle.ptr, bundle.len) != .ok) {
+        std.debug.print("conformance: FAIL the ensemble would not activate; run zig build ensemble-package\n", .{});
+        return false;
+    }
+
+    // Long enough to warm up and then hold: the first stretch is the warm-up,
+    // the last is what a session that drifts gives itself away on.
+    const frames: usize = 600;
+    const timings = try gpa.alloc(u64, frames);
+    defer gpa.free(timings);
+    var phase: f32 = 0;
+    for (0..frames) |held| {
+        for (mic) |*sample| {
+            phase += 2.0 * std.math.pi * 170.0 / @as(f32, @floatFromInt(rate));
+            if (phase > 2.0 * std.math.pi) phase -= 2.0 * std.math.pi;
+            sample.* = @sin(phase) * 0.5;
+        }
+        const desc: abi.FrameDesc = .{
+            .width = planes.width,
+            .height = planes.height,
+            .pixel_format = 0,
+            .color_standard = 0,
+            .color_range = 1,
+            .flags = 0,
+            .timestamp_us = @intCast(1000 + held * 33_333),
+        };
+        const began = @divTrunc(std.Io.Timestamp.now(harness_io, .awake).nanoseconds, 1000);
+        if (abi.goss_session_submit_frame_copy(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.SubmitFailed;
+        _ = abi.goss_engine_render_frame(engine, session);
+        if (abi.goss_session_mix_output_audio(session, mic.ptr, out.ptr, per_frame, rate, 1) != .ok) return error.MixAudioFailed;
+        const ended = @divTrunc(std.Io.Timestamp.now(harness_io, .awake).nanoseconds, 1000);
+        timings[held] = @intCast(@max(ended - began, 0));
+        c.glfwPollEvents();
+    }
+
+    const warm = frames / 4;
+    const mean = struct {
+        fn of(held: []const u64) f64 {
+            var sum: f64 = 0;
+            for (held) |one| sum += @floatFromInt(one);
+            return sum / @as(f64, @floatFromInt(@max(held.len, 1)));
+        }
+    }.of;
+    const sorted = try gpa.dupe(u64, timings[warm..]);
+    defer gpa.free(sorted);
+    std.mem.sort(u64, sorted, {}, std.sort.asc(u64));
+    const p50 = @as(f64, @floatFromInt(sorted[sorted.len / 2]));
+    const p95 = @as(f64, @floatFromInt(sorted[sorted.len * 95 / 100]));
+    const early = mean(timings[warm .. warm + (frames - warm) / 3]);
+    const late = mean(timings[frames - (frames - warm) / 3 ..]);
+
+    if (p50 <= 0) {
+        std.debug.print("conformance: FAIL the look never drew a frame to time\n", .{});
+        return false;
+    }
+    // A session that heats up or leaks shows as the end costing more than the
+    // middle; a third again is well past measurement noise.
+    if (late > early * 1.35 + 200) {
+        std.debug.print("conformance: FAIL a whole look drifted over the session: {d:.0}us at the end against {d:.0}us early on\n", .{ late, early });
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF a whole look holds its rate over a long stretch: p50 {d:.0}us, p95 {d:.0}us, {d:.0}us early against {d:.0}us at the end\n", .{ p50, p95, early, late });
+    return true;
+}
+
 /// What a long session does to a renderer: a host that switches lens after lens
 /// for an hour must still be able to draw the next one. This activates a run of
 /// packages on one session and then asks the composite to draw, which is the
@@ -37191,6 +37277,8 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveVisemesFollowTheVoice(gpa, engine)) conformance_failures += 1;
             if (!try proveEnvironmentCatalogue(gpa, engine)) conformance_failures += 1;
             if (!try proveLongSession(gpa, engine)) conformance_failures += 1;
+    if (!try proveAWholeLookHoldsItsRate(gpa, engine)) conformance_failures += 1;
+            if (!try proveAWholeLookHoldsItsRate(gpa, engine)) conformance_failures += 1;
             if (!try proveLongSessionStaysInSync(gpa, engine)) conformance_failures += 1;
             if (!try proveALensSurvivesACameraSwitch(gpa, engine)) conformance_failures += 1;
     if (!try proveALensSurvivesACameraSwitch(gpa, engine)) conformance_failures += 1;
