@@ -27862,7 +27862,9 @@ fn provePerFrameBudget(gpa: std.mem.Allocator, engine: *abi.Engine, counter: *Co
     defer planes.deinit(gpa);
     const half_w = (planes.width + 1) / 2;
 
-    const total_frames: usize = 120;
+    // Long enough to be a session rather than a sample: a minute of camera
+    // time with the heaviest stack drawing every frame.
+    const total_frames: usize = 1800;
     const warmup: usize = 40;
     var steady_min: usize = std.math.maxInt(usize);
     var steady_max: usize = 0;
@@ -27894,7 +27896,7 @@ fn provePerFrameBudget(gpa: std.mem.Allocator, engine: *abi.Engine, counter: *Co
         std.debug.print("conformance: FAIL per-frame footprint grew {d} bytes over steady state (min {d}, max {d}) - per-frame accumulation\n", .{ steady_max - steady_min, steady_min, steady_max });
         return false;
     }
-    std.debug.print("conformance: PROOF the full stack holds a flat {d}-byte per-frame footprint over {d} frames (no accumulation)\n", .{ steady_min, total_frames - warmup });
+    std.debug.print("conformance: PROOF the full stack holds a flat {d}-byte per-frame footprint over {d} frames, a minute of camera time, with nothing accumulating\n", .{ steady_min, total_frames - warmup });
     return true;
 }
 
@@ -38414,6 +38416,10 @@ pub fn main(init_args: std.process.Init) !u8 {
         }
         if (namesGroup(only, "live-frame-egress")) {
             if (!try proveLiveFrameEgress(gpa, engine)) conformance_failures += 1;
+        }
+        if (namesGroup(only, "memory")) {
+            if (!try proveNoLeaks(gpa, engine, &frame_counter)) conformance_failures += 1;
+            if (!try provePerFrameBudget(gpa, engine, &frame_counter)) conformance_failures += 1;
         }
         if (!g_group_matched) {
             std.debug.print("conformance: no group in {s} is known to this suite\n", .{only});

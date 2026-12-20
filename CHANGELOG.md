@@ -5,6 +5,9 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- The memory a whole stack holds is measured over a minute of camera time rather than a few
+  seconds, and it stays flat to the byte.
+
 - The acceptance path is measured end to end through the published operations alone: an
   editable timeline imported and written back with its clip, a material graph imported and
   written as a lens carries it, motion graphics drawn frame by frame, and subtitles spelled the

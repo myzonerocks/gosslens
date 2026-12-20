@@ -97,7 +97,7 @@ Only what a change touches: `--only` takes a comma-separated group list, and so 
 one pass, a trailing star takes a family, and a focused run skips the reference-lens
 replay and the pinned baseline, which are the `reference` group and cost minutes on their
 own. `anatomy`, `hair`, `age`, `voice`, `garment` and `scene` hold the transformation
-work; `model-rail` covers what a detector finds, the published model zoo, the ONNX slot
+work; `memory` holds the leak and footprint rails; `model-rail` covers what a detector finds, the published model zoo, the ONNX slot
 and the sizing reads; the rest are named in `harness/conformance.zig` beside the
 selector. The whole suite still runs before a release, and a focused run proves nothing
 the whole run does not. A failing proof no longer stops the run, so one pass reports
