@@ -664,6 +664,7 @@ pub const abi_functions = [_][]const u8{
     "goss_status goss_session_submit_hardware_buffer(goss_session *session, const goss_frame_desc *desc, void *hardware_buffer)",
     "goss_status goss_session_submit_frame_copy(goss_session *session, const goss_frame_desc *desc, const uint8_t *y, uint32_t y_stride, const uint8_t *uv, uint32_t uv_stride)",
     "goss_degrade_level goss_session_report_frame(goss_session *session, uint32_t frame_time_us, goss_thermal thermal)",
+    "goss_status goss_session_frame_cost(goss_session *session, uint32_t *out_middle_us, uint32_t *out_worst_us, uint32_t *out_over_budget)",
     "goss_degrade_level goss_session_degrade_level(const goss_session *session)",
     "goss_status goss_color_yuv_to_rgb(uint32_t color_standard, uint32_t color_range, float *out_matrix)",
     "goss_status goss_solve_two_bone_ik(const float *root, float upper_len, float lower_len, const float *target, const float *pole, float *out_mid, float *out_end)",
@@ -2036,6 +2037,13 @@ pub const Session = struct {
     /// host tick (analysis, beauty, chain) reads the same level and a frame is
     /// never half degraded.
     frame_level: graph.DegradeLevel = .full,
+    /// What the host has reported this session's frames cost, newest last, so
+    /// the engine can answer what a lens actually costs rather than a host
+    /// having to keep the numbers itself.
+    reported_us: [120]u32 = @splat(0),
+    reported_at: usize = 0,
+    reported_count: usize = 0,
+    reported_over: u32 = 0,
     /// Rendered frames so far, the counter the plan's strides divide.
     frame_index: u64 = 0,
     /// Frames actually handed to an analysis worker, counted per modality, so
@@ -11971,7 +11979,11 @@ pub export fn goss_session_report_frame(session: ?*Session, frame_time_us: u32, 
     // ladder is measured against. A host reads how often rather than guessing.
     if (frame_time_us > s.frame_budget_us) {
         emit(s, .budget_exceeded, frame_time_us, s.frame_budget_us, 0);
+        s.reported_over +|= 1;
     }
+    s.reported_us[s.reported_at % s.reported_us.len] = frame_time_us;
+    s.reported_at +%= 1;
+    if (s.reported_count < s.reported_us.len) s.reported_count += 1;
     if (s.controller.step(.{
         .frame_time_us = frame_time_us,
         .thermal = thermalFromC(thermal),
@@ -11981,6 +11993,21 @@ pub export fn goss_session_report_frame(session: ?*Session, frame_time_us: u32, 
         emit(s, .degrade_level_changed, @backingInt(moved.from), @backingInt(moved.to), 0);
     }
     return @backingInt(s.controller.level);
+}
+
+/// What this session's frames have cost, from the times the host reported: the
+/// middle one, the worst, and how many went over the budget it was made with.
+/// A host reads this to decide whether a look belongs on the live path at all.
+pub export fn goss_session_frame_cost(session: ?*Session, out_middle_us: ?*u32, out_worst_us: ?*u32, out_over_budget: ?*u32) Status {
+    const s = session orelse return .invalid_argument;
+    var held: [120]u32 = undefined;
+    const count = @min(s.reported_count, s.reported_us.len);
+    for (0..count) |i| held[i] = s.reported_us[i];
+    std.mem.sort(u32, held[0..count], {}, std.sort.asc(u32));
+    if (out_middle_us) |p| p.* = if (count == 0) 0 else held[count / 2];
+    if (out_worst_us) |p| p.* = if (count == 0) 0 else held[count - 1];
+    if (out_over_budget) |p| p.* = s.reported_over;
+    return .ok;
 }
 
 /// Whether a model's bytes may be loaded: true when the session allowlists no

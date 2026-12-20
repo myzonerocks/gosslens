@@ -8514,6 +8514,19 @@ export class GossSession {
     return this.mod.ccall("goss_session_report_frame", "number", ["number", "number", "number"], [this.handle, frameTimeUs, thermal]);
   }
 
+  /// What this session's frames have cost, from the times reported: the middle
+  /// one, the worst, and how many went over its budget.
+  frameCost(): { middleUs: number; worstUs: number; overBudget: number } {
+    const ptr = this.scratch(12);
+    const status = this.mod.ccall("goss_session_frame_cost", "number", ["number", "number", "number", "number"], [this.handle, ptr, ptr + 4, ptr + 8]) as number;
+    if (status !== 0) return { middleUs: 0, worstUs: 0, overBudget: 0 };
+    return {
+      middleUs: this.mod.HEAPU32[ptr >> 2],
+      worstUs: this.mod.HEAPU32[(ptr + 4) >> 2],
+      overBudget: this.mod.HEAPU32[(ptr + 8) >> 2],
+    };
+  }
+
   degradeLevel(): GossDegradeLevel {
     return this.mod.ccall("goss_session_degrade_level", "number", ["number"], [this.handle]);
   }

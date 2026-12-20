@@ -1055,6 +1055,11 @@ object Gosslens {
         height: Int,
     ): Int
 
+    internal external fun nativeFrameCost(
+        session: Long,
+        outBuffer: ByteBuffer,
+    ): Int
+
     internal external fun nativeReportFrame(
         session: Long,
         frameTimeUs: Int,
@@ -6071,6 +6076,17 @@ class GossSession private constructor(
         frameTimeUs: Int,
         thermal: Thermal,
     ): DegradeLevel = DegradeLevel.from(Gosslens.nativeReportFrame(handle, frameTimeUs, thermal.raw))
+
+    private val frameCostBuffer: ByteBuffer =
+        ByteBuffer.allocateDirect(3 * 4).order(java.nio.ByteOrder.nativeOrder())
+
+    /** What this session's frames have cost, from the times reported: the
+     * middle one, the worst, and how many went over its budget. */
+    fun frameCost(): IntArray {
+        if (Gosslens.nativeFrameCost(handle, frameCostBuffer) != 0) return intArrayOf(0, 0, 0)
+        frameCostBuffer.rewind()
+        return IntArray(3) { frameCostBuffer.getInt(it * 4) }
+    }
 
     /**
      * Reports one finished frame with the device's thermal status read from

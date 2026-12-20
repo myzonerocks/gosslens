@@ -317,6 +317,7 @@ the capability is present on all three platforms; only the mechanism differs.
 | ABI function | Public operation | Scope |
 |---|---|---|
 | `goss_session_report_frame` | `reportFrame(frameTimeUs, thermal)`, hands the engine one finished frame's whole-pipeline time and the platform's thermal pressure and returns the rung now in effect. This is the ladder's only clock: deriving the period from camera timestamps was tried and removed, because a 30fps camera sits exactly on a 33.3ms budget and walked every session to passthrough. A pool that turned a frame-path request away counts as pressure here too, whatever the clock said | all SDKs |
+| `goss_session_frame_cost` | `frameCost()`, what this session's frames have cost and how many went over its budget | any |
 | `goss_session_degrade_level` | `degradeLevel()`, the rung in effect. A rung is what the engine is doing, not a label: strides lengthen on face, hand, pose, segmentation and ml.infer, then the segmenter stops, then the beauty chain drops to smoothing and tone, then the lens chain stops and the camera draws straight through. Capture and recording keep their full frame rate on every rung | all SDKs |
 
 ### Face tracking

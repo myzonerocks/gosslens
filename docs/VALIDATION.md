@@ -789,6 +789,18 @@ to match the camera, and then into footage of the same room blown out. The
 first takes the warmth; the second keeps the colour it was drawn with, read at
 no certainty against full certainty for the exposed frame.
 
+## A look that says what it costs
+
+Deciding what runs live and what runs offline from a written table is deciding
+from somebody's opinion. The host already tells the engine what each frame
+cost; the engine now tells it back, as the middle frame, the worst and the
+count over the budget the session was made with.
+
+The suite reports a run of frames inside a sixtieth of a second and reads the
+answer back, then reports a heavier run and reads the middle frame over the
+budget with every frame counted. A session that has been told nothing claims
+no cost at all.
+
 ## The acceptance path, through the published operations alone
 
 A developer who has to change engine source has not been handed an engine. The

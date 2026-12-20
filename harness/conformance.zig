@@ -4220,6 +4220,47 @@ fn proveOnlyTheNamedRegionIsReplaced(gpa: std.mem.Allocator, engine: *abi.Engine
     return true;
 }
 
+/// A host deciding whether a look belongs on the live path needs the engine
+/// to answer what it costs, not a table somebody wrote. The session answers
+/// from the times the host itself reported.
+fn proveALookSaysWhatItCosts(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    _ = gpa;
+    const session = try abi.createSession(engine, .{ .frame_budget_us = 16_666, .reserved = 0 });
+    defer abi.destroySession(session);
+    defer settle(engine);
+
+    var middle: u32 = 0;
+    var worst: u32 = 0;
+    var over: u32 = 0;
+    if (abi.goss_session_frame_cost(session, &middle, &worst, &over) != .ok) return error.FrameCostFailed;
+    if (middle != 0 or worst != 0 or over != 0) {
+        std.debug.print("conformance: FAIL a session that has reported nothing claimed a cost: {d}us\n", .{middle});
+        return false;
+    }
+
+    // A look that fits: every frame inside the budget the session was made
+    // with, and nothing over.
+    for (0..40) |at| _ = abi.goss_session_report_frame(session, @intCast(9_000 + at * 10), 0);
+    if (abi.goss_session_frame_cost(session, &middle, &worst, &over) != .ok) return error.FrameCostFailed;
+    if (middle < 9_000 or middle > 9_400 or worst < 9_300 or over != 0) {
+        std.debug.print("conformance: FAIL the session did not answer what it was told: {d}us in the middle, {d}us at worst, {d} over\n", .{ middle, worst, over });
+        return false;
+    }
+    const fitting = middle;
+
+    // And one that does not: the same session told what a heavier look costs
+    // answers over the budget, which is the reading that moves it offline.
+    for (0..80) |at| _ = abi.goss_session_report_frame(session, @intCast(41_000 + at * 10), 0);
+    if (abi.goss_session_frame_cost(session, &middle, &worst, &over) != .ok) return error.FrameCostFailed;
+    if (middle <= 16_666 or over < 80) {
+        std.debug.print("conformance: FAIL a look over the budget read as live: {d}us in the middle, {d} frame(s) over\n", .{ middle, over });
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF a session answers what its frames cost and whether they fit: {d}us in the middle for a look inside a sixtieth of a second, {d}us and {d} frames over for one that is not\n", .{ fitting, middle, over });
+    return true;
+}
+
 /// The acceptance test itself, walked through the public ABI alone: an
 /// editable timeline in and out, a material graph, motion graphics, subtitles
 /// and the package, each through the contract that governs it.
@@ -37998,6 +38039,7 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveOnePersonOfSeveralIsKeyed(gpa, engine)) conformance_failures += 1;
             if (!try proveAHeadBelongsToItsOwnPerson(gpa, engine)) conformance_failures += 1;
             if (!try proveTheAcceptanceTest(gpa, engine)) conformance_failures += 1;
+            if (!try proveALookSaysWhatItCosts(gpa, engine)) conformance_failures += 1;
             if (!try proveOnlyTheNamedRegionIsReplaced(gpa, engine)) conformance_failures += 1;
             if (!try proveCompositeHoldsThroughMotion(gpa, engine)) conformance_failures += 1;
         }
@@ -38463,6 +38505,7 @@ pub fn main(init_args: std.process.Init) !u8 {
     if (!try proveOnePersonOfSeveralIsKeyed(gpa, engine)) conformance_failures += 1;
     if (!try proveAHeadBelongsToItsOwnPerson(gpa, engine)) conformance_failures += 1;
     if (!try proveTheAcceptanceTest(gpa, engine)) conformance_failures += 1;
+    if (!try proveALookSaysWhatItCosts(gpa, engine)) conformance_failures += 1;
     if (!try proveOnlyTheNamedRegionIsReplaced(gpa, engine)) conformance_failures += 1;
     if (!try proveTriggerAnimFires(gpa, engine)) conformance_failures += 1;
     watchHold("trigger anim fires");

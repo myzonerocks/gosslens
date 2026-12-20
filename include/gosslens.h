@@ -33,7 +33,7 @@ extern "C" {
 #endif
 
 #define GOSS_ABI_MAJOR 0u
-#define GOSS_ABI_MINOR 731u
+#define GOSS_ABI_MINOR 732u
 /* Advances with every approved incompatible change, which the pre-1.0 migration
  * permits. The major alone cannot separate two incompatible surfaces in one
  * pre-1.0 line, so a caller built against another revision is refused. */
@@ -806,6 +806,11 @@ goss_status goss_session_submit_hardware_buffer(goss_session *session, const gos
  * rung lengthens the analysis strides, and the bottom rung stops the lens and
  * beauty chains. Capture and recording keep full frame rate at every rung. */
 goss_degrade_level goss_session_report_frame(goss_session *session, uint32_t frame_time_us, goss_thermal thermal);
+
+/* Any-thread. What this session's frames have cost, from the times the host
+ * reported: the middle one, the worst, and how many went over the budget the
+ * session was made with. A look whose middle frame is over belongs offline. */
+goss_status goss_session_frame_cost(goss_session *session, uint32_t *out_middle_us, uint32_t *out_worst_us, uint32_t *out_over_budget);
 
 /* Graph thread. The level currently in effect. */
 goss_degrade_level goss_session_degrade_level(const goss_session *session);

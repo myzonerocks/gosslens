@@ -5,6 +5,10 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- A session answers what its own frames have cost, the middle and the worst and how many went
+  over its budget, so a host decides from measurement whether a look belongs on the live path
+  or in an offline lane rather than from a table somebody wrote.
+
 - The memory a whole stack holds is measured over a minute of camera time rather than a few
   seconds, and it stays flat to the byte.
 

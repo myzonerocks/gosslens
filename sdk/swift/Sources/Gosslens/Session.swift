@@ -216,6 +216,16 @@ public final class GossSession: @unchecked Sendable {
         return GossDegradeLevel(rawValue: raw.rawValue) ?? .passthrough
     }
 
+    /// What this session's frames have cost, from the times reported: the
+    /// middle one, the worst, and how many went over its budget.
+    public func frameCost() -> (middleUs: UInt32, worstUs: UInt32, overBudget: UInt32) {
+        var middle: UInt32 = 0
+        var worst: UInt32 = 0
+        var over: UInt32 = 0
+        guard goss_session_frame_cost(handle, &middle, &worst, &over) == GOSS_OK else { return (0, 0, 0) }
+        return (middle, worst, over)
+    }
+
     /// The platform's current thermal pressure, mapped onto the engine's
     /// four states. Read it once per frame and pass it to reportFrame: the
     /// engine can measure a frame period on its own but has no way to reach
