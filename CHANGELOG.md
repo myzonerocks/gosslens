@@ -5,6 +5,9 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- The acceptance test a character is judged by is measured end to end: somebody wearing one turns
+  their head and speaks, and the worn geometry answers the turn while the mouth answers the sound.
+
 - A whole look running for a long stretch is timed frame by frame: the end of the session costs
   what the middle did, so a session that heats up or leaks shows as a number rather than a hunch.
 

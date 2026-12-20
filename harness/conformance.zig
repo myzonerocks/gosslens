@@ -7747,6 +7747,136 @@ fn proveAWholeLookHoldsItsRate(gpa: std.mem.Allocator, engine: *abi.Engine) !boo
     return true;
 }
 
+/// The acceptance test a whole character is judged by: somebody wearing a
+/// character turns their head and speaks, and both have to hold at once, the
+/// worn geometry travelling with the turn and the mouth shaping to the sound.
+fn proveACharacterTurnsAndSpeaks(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const side: u32 = 256;
+    const frame = try gpa.alloc(u8, @as(usize, side) * side * 4);
+    defer gpa.free(frame);
+    for (0..@as(usize, side) * side) |pixel| @memcpy(frame[pixel * 4 ..][0..4], &[_]u8{ 26, 26, 32, 255 });
+    const built: sampler.Frame = .{ .pixels = .{ .rgba8 = frame }, .width = side, .height = side };
+    const planes = try rgbaToNv12(gpa, built);
+    defer planes.deinit(gpa);
+    const half_w = (planes.width + 1) / 2;
+    const shot_bytes = @as(usize, width) * height * 4;
+    const shots = [_][]u8{ try gpa.alloc(u8, shot_bytes), try gpa.alloc(u8, shot_bytes) };
+    defer for (shots) |held| gpa.free(held);
+
+    const session = try abi.createSession(engine, .{ .frame_budget_us = 1_000_000, .reserved = 0 });
+    defer abi.destroySession(session);
+    defer settle(engine);
+    const bundle = ".lens-packages/goblin-bog";
+    if (abi.goss_session_activate_lens_from_directory(session, bundle.ptr, bundle.len) != .ok) {
+        std.debug.print("conformance: FAIL the goblin would not activate; run zig build character-package\n", .{});
+        return false;
+    }
+
+    const rate: u32 = 48_000;
+    const per_frame: u32 = rate / 30;
+    const mic = try gpa.alloc(f32, per_frame);
+    defer gpa.free(mic);
+    const out = try gpa.alloc(i16, per_frame);
+    defer gpa.free(out);
+    const w: f32 = @floatFromInt(planes.width);
+    const h: f32 = @floatFromInt(planes.height);
+
+    var drawn_at: [2]f64 = .{ 0, 0 };
+    var spoken: [2]usize = .{ 0, 0 };
+    var strength: [2]f32 = .{ 0, 0 };
+    var at: usize = 0;
+    for (shots, 0..) |into, pass| {
+        // Facing the camera on a vowel, then turned away on a hiss: the two
+        // things a character has to do at once.
+        const yaw: f32 = if (pass == 0) 0 else 0.5;
+        var seed: u32 = 99173;
+        var waited: usize = 0;
+        var out_w: u32 = 0;
+        var out_h: u32 = 0;
+        while (waited < 40) : (waited += 1) {
+            for (mic) |*sample| {
+                const moment = @as(f32, @floatFromInt(at)) / @as(f32, @floatFromInt(rate));
+                at += 1;
+                if (pass == 0) {
+                    const turn = 2.0 * std.math.pi * moment;
+                    sample.* = 0.4 * @sin(turn * 730.0) + 0.3 * @sin(turn * 1090.0);
+                } else {
+                    seed = seed *% 1664525 +% 1013904223;
+                    sample.* = (@as(f32, @floatFromInt(seed >> 16)) / 32768.0 - 1.0) * 0.6;
+                }
+            }
+            if (pass == 1) {
+                var back: usize = per_frame - 1;
+                while (back > 0) : (back -= 1) mic[back] = (mic[back] - mic[back - 1]) * 0.5;
+            }
+            const stamp: i64 = @intCast(1000 + pass * 400_000 + waited * 33_000);
+            const faces = [_]abi.FaceResult{faceTurned(w * 0.5, h * 0.45, 13.0, yaw, stamp)};
+            if (abi.goss_session_submit_faces(session, &faces, 1) != .ok) return error.SubmitFacesFailed;
+            if (abi.goss_session_submit_audio(session, mic.ptr, per_frame, rate, 1, stamp) != .ok) return error.SubmitAudioFailed;
+            if (abi.goss_session_mix_output_audio(session, mic.ptr, out.ptr, per_frame, rate, 1) != .ok) return error.MixAudioFailed;
+            const desc: abi.FrameDesc = .{
+                .width = planes.width,
+                .height = planes.height,
+                .pixel_format = 0,
+                .color_standard = 0,
+                .color_range = 1,
+                .flags = 0,
+                .timestamp_us = stamp,
+            };
+            if (abi.goss_session_submit_frame_copy(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.SubmitFailed;
+            _ = abi.goss_engine_render_frame(engine, session);
+            c.glfwPollEvents();
+            if (waited < 24) continue;
+            if (abi.goss_engine_capture_frame(engine, session, into.ptr, shot_bytes, &out_w, &out_h) != .ok) return error.CaptureFailed;
+            var read: [8]f32 = @splat(0);
+            var count: usize = 0;
+            if (abi.goss_session_visemes(session, &read, read.len, &count) != .ok) return error.VisemesFailed;
+            for (read[0..count], 0..) |weight, which| if (weight > strength[pass]) {
+                strength[pass] = weight;
+                spoken[pass] = which;
+            };
+            break;
+        }
+        // Where the character's own work sits across the frame.
+        var sum_x: f64 = 0;
+        var counted: f64 = 0;
+        for (0..shot_bytes / 4) |pixel| {
+            const spot = pixel * 4;
+            const apart = @abs(@as(i32, into[spot]) - 26) + @abs(@as(i32, into[spot + 1]) - 26) + @abs(@as(i32, into[spot + 2]) - 32);
+            if (apart <= 24) continue;
+            sum_x += @floatFromInt(pixel % width);
+            counted += 1;
+        }
+        if (counted < 200) {
+            std.debug.print("conformance: FAIL the character drew too little to judge: {d:.0} pixel(s)\n", .{counted});
+            return false;
+        }
+        drawn_at[pass] = sum_x / counted;
+    }
+
+    // A head that turns changes the shape of what is drawn on it, not where
+    // the middle of it sits, so the measure is how much of the character's own
+    // work moved between the two.
+    var changed: usize = 0;
+    for (0..shot_bytes / 4) |pixel| {
+        const spot = pixel * 4;
+        var apart: i32 = 0;
+        for (0..3) |channel| apart += @intCast(@abs(@as(i32, shots[0][spot + channel]) - @as(i32, shots[1][spot + channel])));
+        if (apart > 24) changed += 1;
+    }
+    if (changed < 400) {
+        std.debug.print("conformance: FAIL the character did not answer the head turning under it: {d} pixel(s) moved\n", .{changed});
+        return false;
+    }
+    if (spoken[0] != 0 or spoken[1] != 3) {
+        std.debug.print("conformance: FAIL the mouth did not follow the voice through the turn: {d} on a vowel, {d} on a hiss\n", .{ spoken[0], spoken[1] });
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF a character turns and speaks at once: {d} pixel(s) of it answered the turn, drawn around {d:.1} and {d:.1}, the mouth on its vowel then on its hiss\n", .{ changed, drawn_at[0], drawn_at[1] });
+    return true;
+}
+
 /// What a long session does to a renderer: a host that switches lens after lens
 /// for an hour must still be able to draw the next one. This activates a run of
 /// packages on one session and then asks the composite to draw, which is the
@@ -37278,7 +37408,9 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveEnvironmentCatalogue(gpa, engine)) conformance_failures += 1;
             if (!try proveLongSession(gpa, engine)) conformance_failures += 1;
     if (!try proveAWholeLookHoldsItsRate(gpa, engine)) conformance_failures += 1;
+    if (!try proveACharacterTurnsAndSpeaks(gpa, engine)) conformance_failures += 1;
             if (!try proveAWholeLookHoldsItsRate(gpa, engine)) conformance_failures += 1;
+            if (!try proveACharacterTurnsAndSpeaks(gpa, engine)) conformance_failures += 1;
             if (!try proveLongSessionStaysInSync(gpa, engine)) conformance_failures += 1;
             if (!try proveALensSurvivesACameraSwitch(gpa, engine)) conformance_failures += 1;
     if (!try proveALensSurvivesACameraSwitch(gpa, engine)) conformance_failures += 1;

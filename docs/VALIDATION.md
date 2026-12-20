@@ -503,6 +503,15 @@ The suite stands the same figure on the left of the frame and then on the
 right, and reads where the room's own stripe lands: it sits to the right when
 the figure is left and to the left when the figure is right.
 
+## A character that turns and speaks at once
+
+The test a character is judged by is not a still: somebody wearing one turns
+their head while they are talking, and both have to hold together.
+
+The suite films a character facing the camera on a vowel and turned away on a
+hiss: the worn geometry answers the turn, and the mouth lands on its own shape
+for each sound.
+
 ## A whole look that holds its rate
 
 A session that drifts gives itself away at the end rather than at the start.
