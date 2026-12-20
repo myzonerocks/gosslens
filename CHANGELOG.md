@@ -5,6 +5,10 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- One avatar package now carries the build of whoever wears it rather than drawing the same
+  figure for everybody: the rig is posed onto the tracked joints, so a long-legged person and a
+  long-torsoed one of the same height are drawn as themselves.
+
 - A worn garment answers the walk: the sheet's pinned row rides the tracked shoulders into the
   solver rather than being moved as a picture afterwards, so the hem trails and catches up and
   the garment changes shape as the person moves.

@@ -2641,6 +2641,80 @@ fn proveAvatarFollowsTheSkeleton(gpa: std.mem.Allocator, engine: *abi.Engine) !b
     return true;
 }
 
+/// A rigged avatar is posed onto the tracked joints rather than placed over
+/// them, so the figure drawn carries the build of whoever is in frame: a
+/// long-legged person wears the same package as a short-legged one and the
+/// drawing is not the same figure twice.
+fn proveAnAvatarTakesThePersonsOwnBuild(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const frame_rgba = try gpa.alloc(u8, @as(usize, width) * height * 4);
+    defer gpa.free(frame_rgba);
+    for (0..@as(usize, width) * height) |pixel| @memcpy(frame_rgba[pixel * 4 ..][0..4], &[_]u8{ 10, 10, 12, 255 });
+    const planes = try rgbaToNv12(gpa, .{ .pixels = .{ .rgba8 = frame_rgba }, .width = width, .height = height });
+    defer planes.deinit(gpa);
+    const desc: abi.FrameDesc = .{ .width = width, .height = height, .pixel_format = 0, .color_standard = 0, .color_range = 1, .flags = 0, .timestamp_us = 1000 };
+
+    const centre_x = @as(f32, @floatFromInt(width)) * 0.5;
+    const centre_y = @as(f32, @floatFromInt(height)) * 0.4;
+    // Two people of the same height: one carries it in the legs, the other in
+    // the torso, which is the difference a build is.
+    var long_legs = bodyAtScaled(centre_x, centre_y, 0.45);
+    var long_torso = long_legs;
+    const reach = @as(f32, @floatFromInt(height)) * 0.1;
+    for ([_]usize{ 25, 26, 27, 28, 29, 30, 31, 32 }) |joint| {
+        long_legs.landmarks[joint * 3 + 1] += reach;
+        long_torso.landmarks[joint * 3 + 1] -= reach * 0.2;
+    }
+    for ([_]usize{ 11, 12, 13, 14, 15, 16 }) |joint| {
+        long_torso.landmarks[joint * 3 + 1] -= reach;
+    }
+
+    const shot_bytes = @as(usize, width) * height * 4;
+    const shots = [_][]u8{ try gpa.alloc(u8, shot_bytes), try gpa.alloc(u8, shot_bytes) };
+    defer for (shots) |held| gpa.free(held);
+
+    const session = try abi.createSession(engine, .{ .frame_budget_us = 0, .reserved = 0 });
+    defer abi.destroySession(session);
+    defer settle(engine);
+    const package = ".lens-packages/avatar-athletic";
+    if (abi.goss_session_activate_lens_from_directory(session, package.ptr, package.len) != .ok) {
+        std.debug.print("conformance: FAIL the avatar would not activate; run zig build wardrobe-package\n", .{});
+        return false;
+    }
+    var out_w: u32 = 0;
+    var out_h: u32 = 0;
+    for (0..6) |_| try renderSubmittedBodies(engine, session, &desc, planes, &.{long_legs}, shots[0], &out_w, &out_h);
+    for (0..6) |_| try renderSubmittedBodies(engine, session, &desc, planes, &.{long_torso}, shots[1], &out_w, &out_h);
+
+    // How much of the drawn figure sits below the hip line: a build read off
+    // the person rather than off the package moves this.
+    const hip_row: usize = @intFromFloat(0.52 * @as(f64, @floatFromInt(height)));
+    var below: [2]f64 = .{ 0, 0 };
+    var drawn: [2]f64 = .{ 0, 0 };
+    for (shots, 0..) |shot, which| {
+        for (0..height) |row| {
+            for (0..width) |column| {
+                const at = (row * width + column) * 4;
+                if (@as(u32, shot[at]) + shot[at + 1] + shot[at + 2] <= 90) continue;
+                drawn[which] += 1;
+                if (row > hip_row) below[which] += 1;
+            }
+        }
+    }
+    if (drawn[0] < 300 or drawn[1] < 300) {
+        std.debug.print("conformance: FAIL the avatar drew {d:.0} and {d:.0} pixel(s) over the two figures\n", .{ drawn[0], drawn[1] });
+        return false;
+    }
+    const legs_share = below[0] / drawn[0];
+    const torso_share = below[1] / drawn[1];
+    if (legs_share <= torso_share + 0.03) {
+        std.debug.print("conformance: FAIL one package drew one figure twice: {d:.3} of it below the hip on a long-legged person against {d:.3} on a long-torsoed one\n", .{ legs_share, torso_share });
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF one avatar package carries the build of whoever wears it: {d:.3} of the drawn figure sits below the hip on a long-legged person against {d:.3} on a long-torsoed one of the same height\n", .{ legs_share, torso_share });
+    return true;
+}
+
 /// Body builds: the shapes a host applies to whoever is in frame. Each has to
 /// change the tracked figure, and no two may change it the same way, or the
 /// catalogue is one build under twelve names.
@@ -37455,6 +37529,7 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveFaceGeometryWhereItBelongs(gpa, engine)) conformance_failures += 1;
             if (!try proveWingBehindTheBody(gpa, engine)) conformance_failures += 1;
             if (!try proveAvatarFollowsTheSkeleton(gpa, engine)) conformance_failures += 1;
+            if (!try proveAnAvatarTakesThePersonsOwnBuild(gpa, engine)) conformance_failures += 1;
             if (!try proveIdentityHoldsThroughASwap(gpa, engine)) conformance_failures += 1;
         }
         if (namesGroup(only, "hair")) {
@@ -37493,7 +37568,6 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveGarmentFitsTheFigure(gpa, engine)) conformance_failures += 1;
             if (!try proveFootwearRidesTheAnkles(gpa, engine)) conformance_failures += 1;
             if (!try proveGarmentDrapes(gpa, engine)) conformance_failures += 1;
-    if (!try proveClothCreasesWhenItMoves(gpa, engine)) conformance_failures += 1;
             if (!try proveClothCreasesWhenItMoves(gpa, engine)) conformance_failures += 1;
             if (!try proveBuildCatalogue(gpa, engine)) conformance_failures += 1;
         }
@@ -37585,6 +37659,7 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveSkinToneCoverage(gpa, engine)) conformance_failures += 1;
             if (!try proveBuildCatalogue(gpa, engine)) conformance_failures += 1;
             if (!try proveAvatarFollowsTheSkeleton(gpa, engine)) conformance_failures += 1;
+            if (!try proveAnAvatarTakesThePersonsOwnBuild(gpa, engine)) conformance_failures += 1;
             if (!try proveIdentityHoldsThroughASwap(gpa, engine)) conformance_failures += 1;
             if (!try proveAgeSeries(gpa, engine)) conformance_failures += 1;
             if (!try proveGarmentDrapes(gpa, engine)) conformance_failures += 1;
@@ -38177,6 +38252,8 @@ pub fn main(init_args: std.process.Init) !u8 {
     if (!try proveSkinToneCoverage(gpa, engine)) conformance_failures += 1;
     if (!try proveBuildCatalogue(gpa, engine)) conformance_failures += 1;
     if (!try proveAvatarFollowsTheSkeleton(gpa, engine)) conformance_failures += 1;
+    if (!try proveClothCreasesWhenItMoves(gpa, engine)) conformance_failures += 1;
+    if (!try proveAnAvatarTakesThePersonsOwnBuild(gpa, engine)) conformance_failures += 1;
     if (!try proveIdentityHoldsThroughASwap(gpa, engine)) conformance_failures += 1;
     if (!try proveAgeSeries(gpa, engine)) conformance_failures += 1;
     if (!try proveGarmentDrapes(gpa, engine)) conformance_failures += 1;

@@ -789,6 +789,17 @@ to match the camera, and then into footage of the same room blown out. The
 first takes the warmth; the second keeps the colour it was drawn with, read at
 no certainty against full certainty for the exposed frame.
 
+## An avatar with the wearer's own build
+
+A rigged avatar is posed onto the tracked joints rather than placed over them,
+so the figure drawn has the proportions of the person wearing it and not only
+those of the package.
+
+The suite wears one avatar over two people of the same height, one carrying it
+in the legs and one in the torso, and reads how much of the drawn figure sits
+below the hip line: the long-legged person is drawn long-legged. What a package
+still states on its own is girth, which the eleven continuous build axes move.
+
 ## A finish taken from the material, not the family
 
 A roughness assigned to a whole family makes a wool scarf and a pearl strand
