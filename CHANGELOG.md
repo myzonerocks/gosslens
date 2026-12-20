@@ -5,6 +5,9 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- Simulated hair draws at the density it was asked for: the solver carries the strands it does
+  not simulate, and the engine now reads those rather than the simulated tenth alone.
+
 - Catalogue pieces state how wide they really are, in millimetres, and a host reads that against
   the measured body part, so a fit has both halves and the engine invents neither.
 

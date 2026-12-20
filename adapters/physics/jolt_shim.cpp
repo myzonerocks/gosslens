@@ -806,15 +806,38 @@ extern "C" void goss_physics_hair_update(void* handle, uint32_t hair_id, const f
   hair->ReadBackGPUState(world->queue);
 }
 
-// Reads simulated strand vertex positions (three floats each) into out.
+// Reads strand vertex positions (three floats each) into out. These are the
+// render strands: the solver simulates a fraction of them and carries the rest
+// along, so hair draws at the density it was asked for rather than at the
+// density it is simulated at.
 extern "C" uint32_t goss_physics_hair_read(void* handle, uint32_t hair_id, float* out, uint32_t max_vertices) {
   auto* world = static_cast<World*>(handle);
   if (world == nullptr || out == nullptr || hair_id >= world->hairs.size()) return 0;
-  const JPH::Hair* hair = world->hairs[hair_id].hair;
+  JPH::Hair* hair = world->hairs[hair_id].hair;
   if (hair == nullptr) return 0;
+  // The render positions live in a mapped read-back buffer: lock it, copy
+  // what was asked for, and unlock, so the solver's own memory is never held
+  // past this call.
+  const uint32_t rendered = (uint32_t)world->hairs[hair_id].settings->mRenderVertices.size();
+  if (rendered > 0) {
+    hair->LockReadBackBuffers();
+    const JPH::Float3* rendering = hair->GetRenderPositions();
+    if (rendering != nullptr) {
+      const uint32_t count = rendered < max_vertices ? rendered : max_vertices;
+      for (uint32_t i = 0; i < count; i++) {
+        out[i * 3 + 0] = finiteOr0(rendering[i].x);
+        out[i * 3 + 1] = finiteOr0(rendering[i].y);
+        out[i * 3 + 2] = finiteOr0(rendering[i].z);
+      }
+      hair->UnlockReadBackBuffers();
+      return count;
+    }
+    hair->UnlockReadBackBuffers();
+  }
   const JPH::Float3* positions = hair->GetPositions();
   if (positions == nullptr) return 0;
-  const uint32_t count = world->hairs[hair_id].settings->GetNumVerticesPadded() < max_vertices ? world->hairs[hair_id].settings->GetNumVerticesPadded() : max_vertices;
+  const uint32_t padded = world->hairs[hair_id].settings->GetNumVerticesPadded();
+  const uint32_t count = padded < max_vertices ? padded : max_vertices;
   for (uint32_t i = 0; i < count; i++) {
     out[i * 3 + 0] = finiteOr0(positions[i].x);
     out[i * 3 + 1] = finiteOr0(positions[i].y);

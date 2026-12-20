@@ -622,6 +622,21 @@ test "a pinned cloth grid drapes and reads back deformed vertices" {
     try t.expect(top_y - bottom_y > 0.3);
 }
 
+test "hair reads back at the density it was asked for, not the density it is simulated at" {
+    const world = try World.create(-9.81);
+    defer world.destroy();
+    const strands: u32 = 40;
+    const verts: u32 = 16;
+    const hair = try world.addHair(strands, verts, 0.5, 0);
+    const identity = [16]f32{ 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
+    for (0..30) |_| world.hairUpdate(hair, identity, 1.0 / 60.0);
+    var held: [strands * verts * 3]f32 = undefined;
+    const n = world.hairRead(hair, &held);
+    // A solver that simulates a tenth of the strands and carries the rest
+    // reads back every one of them, not the tenth.
+    try t.expect(n > strands * verts / 4);
+}
+
 test "a hair clump hangs and reads back strand vertices" {
     const world = try World.create(-9.81);
     defer world.destroy();

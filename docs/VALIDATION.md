@@ -631,6 +631,15 @@ The suite dresses a tracked figure in a coat, captures it with nothing in
 front, then holds a hand over the chest: the coat drawn in that band falls by
 a fifth and the rest of it is untouched.
 
+## Hair drawn at the density it was asked for
+
+A solver that simulates a tenth of the strands and carries the rest is only
+worth it if the carried ones are drawn. The engine reads the solver's render
+strands rather than its simulated subset.
+
+The physics suite asks for a clump and reads it back: what comes back is the
+density that was asked for, not the fraction that was simulated.
+
 ## Hair strands that push apart
 
 Strands that pass through one another collapse into a rope the moment a head
