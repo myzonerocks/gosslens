@@ -5,6 +5,10 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- A worn garment is cut to the person wearing it: the package states its sheet for a figure of
+  ordinary build and the engine builds it at the tracked figure's own span, hanging from their
+  shoulders from the first frame instead of swallowing them.
+
 - A session answers what its own frames have cost, the middle and the worst and how many went
   over its budget, so a host decides from measurement whether a look belongs on the live path
   or in an offline lane rather than from a table somebody wrote.

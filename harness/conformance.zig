@@ -1922,12 +1922,35 @@ fn proveGarmentDrapes(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
 
     // Where the sheet's shoulders are against where its hem is, so a sheet
     // that is carried by the solver can be told from one moved as a picture.
+    {
+        var png_bytes: std.ArrayList(u8) = .empty;
+        defer png_bytes.deinit(gpa);
+        try png.encodeRgba(gpa, &png_bytes, shot, width, height);
+        try std.Io.Dir.cwd().writeFile(harness_io, .{ .sub_path = "zig-out/drape-cut.png", .data = png_bytes.items });
+    }
+    // The sheet's own extent down the frame, so the bands follow the garment
+    // rather than the frame: a sheet cut to the person wearing it is not the
+    // same size from one figure to the next.
+    const sheetRows = struct {
+        fn of(pixels: []const u8) [2]usize {
+            var top: usize = height;
+            var bottom: usize = 0;
+            for (0..height) |row| {
+                for (0..width) |column| {
+                    const at = (row * width + column) * 4;
+                    if (@as(u32, pixels[at + 2]) <= @as(u32, pixels[at]) + 30) continue;
+                    if (row < top) top = row;
+                    if (row > bottom) bottom = row;
+                }
+            }
+            return .{ top, bottom };
+        }
+    }.of;
+
     const bandCentre = struct {
-        fn of(pixels: []const u8, from: f64, to: f64) f64 {
+        fn of(pixels: []const u8, first: usize, last: usize) f64 {
             var sum: f64 = 0;
             var counted: f64 = 0;
-            const first = @as(usize, @intFromFloat(@as(f64, @floatFromInt(height)) * from));
-            const last = @as(usize, @intFromFloat(@as(f64, @floatFromInt(height)) * to));
             for (first..last) |row| {
                 for (0..width) |column| {
                     const at = (row * width + column) * 4;
@@ -1954,10 +1977,18 @@ fn proveGarmentDrapes(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     // the shoulders at once and the hem follows, so one frame after the step
     // the top of the sheet has travelled further than the bottom. A sheet
     // moved by its draw transform travels as one piece.
-    const top_before = bandCentre(shot, 0.3, 0.45);
-    const hem_before = bandCentre(shot, 0.6, 0.8);
-    const top_after = bandCentre(snap, 0.3, 0.45);
-    const hem_after = bandCentre(snap, 0.6, 0.8);
+    const hanging_rows = sheetRows(shot);
+    const walking_rows = sheetRows(snap);
+    if (hanging_rows[1] <= hanging_rows[0] + 8 or walking_rows[1] <= walking_rows[0] + 8) {
+        std.debug.print("conformance: FAIL the sheet drew too short to read a lean from: {d} rows hanging, {d} walking\n", .{ hanging_rows[1] - hanging_rows[0], walking_rows[1] - walking_rows[0] });
+        return false;
+    }
+    const hanging_band = (hanging_rows[1] - hanging_rows[0]) / 4;
+    const walking_band = (walking_rows[1] - walking_rows[0]) / 4;
+    const top_before = bandCentre(shot, hanging_rows[0], hanging_rows[0] + hanging_band);
+    const hem_before = bandCentre(shot, hanging_rows[1] - hanging_band, hanging_rows[1]);
+    const top_after = bandCentre(snap, walking_rows[0], walking_rows[0] + walking_band);
+    const hem_after = bandCentre(snap, walking_rows[1] - walking_band, walking_rows[1]);
     if (top_before < 0 or hem_before < 0 or top_after < 0 or hem_after < 0) {
         std.debug.print("conformance: FAIL the sheet did not draw across both bands to read a lag from\n", .{});
         return false;

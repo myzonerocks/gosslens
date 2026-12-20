@@ -1094,6 +1094,13 @@ The suite hangs a cape on a tracked figure, lets it settle, steps the figure
 sideways and reads where the sheet is. A sheet that draws nothing is not
 hanging, and one that stays put when the figure moves is not worn.
 
+A worn sheet is cut to whoever is wearing it. The package states its size for
+a figure of ordinary build, and the engine builds the sheet at the tracked
+shoulder span, hung so its pinned row starts on the shoulders rather than being
+dragged there. The suite reads the sheet's own extent rather than a fixed band,
+because a garment cut to a person is not the same size from one person to the
+next.
+
 The walk reaches the cloth through the solver. The sheet's pinned row is
 placed on the tracked shoulders before each step, in the world the solver works
 in, and the sheet is then drawn where the solver put it rather than moved into

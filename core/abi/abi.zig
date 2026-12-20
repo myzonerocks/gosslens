@@ -2001,6 +2001,9 @@ pub const Session = struct {
     /// How wide a cloth sheet was built, so a worn one can be carried on the
     /// tracked shoulders at the size its package states.
     cloth_width: graph.NodeMap(f32) = .empty,
+    /// A worn sheet is cut to the person wearing it, so its package's own
+    /// numbers wait here until somebody is tracked to cut it against.
+    cloth_owed: graph.NodeMap([5]f32) = .empty,
     /// The sheets the solver is carrying on a person this frame: those are
     /// drawn where the solver put them rather than placed by a transform.
     cloth_carried: graph.NodeMap(void) = .empty,
@@ -4262,7 +4265,7 @@ fn headWorldPosition(s: *Session, current: anytype) ?[3]f32 {
 /// the tracking says where the shoulders are and which way they face.
 fn carryWornCloth(s: *Session, current: anytype) void {
     const world = s.physics_world orelse return;
-    if (s.cloth_bodies.count() == 0) return;
+    if (s.cloth_bodies.count() == 0 and s.cloth_owed.count() == 0) return;
     var held: ?pose.Result = null;
     const landmarks: *const [pose.landmark_count * 3]f32 = if (s.body_count > 0)
         &s.body_results[0].landmarks
@@ -4290,6 +4293,32 @@ fn carryWornCloth(s: *Session, current: anytype) void {
         @min(@as(f32, @floatFromInt(current.desc.timestamp_us - s.physics_last_us)) / 1_000_000.0, 0.25)
     else
         1.0 / 60.0;
+    // A sheet owed to somebody is cut now that they are here: the package's
+    // own numbers against the span it was cut for, so a package drawn for a
+    // person of ordinary build hangs on whoever is actually wearing it.
+    if (s.cloth_owed.count() > 0) {
+        const cut_for: f32 = 0.45;
+        const fit = std.math.clamp(span / cut_for, 0.35, 2.5);
+        var owed = s.cloth_owed.iterator();
+        while (owed.next()) |entry| {
+            const node = entry.key_ptr.*;
+            const want = entry.value_ptr.*;
+            const cols: u32 = @intFromFloat(want[0]);
+            const rows: u32 = @intFromFloat(want[1]);
+            // A sheet is built with its pinned row at the top of its own
+            // height, so it is placed a height below the shoulders and the
+            // first carry has nothing to drag.
+            const made = world.addCloth(cols, rows, want[2] * fit, want[3] * fit, .{ centre[0], centre[1] - want[3] * fit, 0 }) catch continue;
+            if (want[4] > 0) _ = world.clothLayer(made, want[4] * fit, 1);
+            s.cloth_bodies.put(s.engine.gpa, node, made) catch {
+                world.removeBody(made);
+                continue;
+            };
+            s.cloth_width.put(s.engine.gpa, node, want[2] * fit) catch {}; // failure ignored: the carry falls back to the package's own width
+        }
+        s.cloth_owed.clearRetainingCapacity();
+    }
+
     s.cloth_carried.clearRetainingCapacity();
     var walk = s.cloth_bodies.iterator();
     while (walk.next()) |entry| {
@@ -7555,6 +7584,7 @@ pub fn destroySession(session: *Session) void {
     session.cloth_cols.deinit(session.engine.gpa);
     session.cloth_grid.deinit(session.engine.gpa);
     session.cloth_width.deinit(session.engine.gpa);
+    session.cloth_owed.deinit(session.engine.gpa);
     session.cloth_carried.deinit(session.engine.gpa);
     session.hair_ids.deinit(session.engine.gpa);
     session.hair_meshes.deinit(session.engine.gpa);
@@ -17349,6 +17379,7 @@ fn destroyMeshFaceState(session: *Session) void {
     session.cloth_cols.clearRetainingCapacity();
     session.cloth_grid.clearRetainingCapacity();
     session.cloth_width.clearRetainingCapacity();
+    session.cloth_owed.clearRetainingCapacity();
     session.cloth_carried.clearRetainingCapacity();
     if (session.physics_world) |world| world.destroy();
     session.physics_world = null;
@@ -26090,7 +26121,38 @@ fn createModelLoaders(session: *Session, gpa: std.mem.Allocator, bundle_path: []
                     session.physics_last_us = 0;
                 }
                 if (session.physics_world) |world| {
-                    const body = world.addCloth(cloth.cols, cloth.rows, cloth.width, cloth.height, .{ 0, 0.4, 0 }) catch physics.invalid_body;
+                    // A sheet worn on somebody is cut to them, which needs
+                    // them tracked; its numbers wait and the mesh is made now
+                    // so the first cut has somewhere to draw.
+                    const worn = model.body_anchor;
+                    const body = if (worn) physics.invalid_body else world.addCloth(cloth.cols, cloth.rows, cloth.width, cloth.height, .{ 0, 0.4, 0 }) catch physics.invalid_body;
+                    if (worn) {
+                        if (session.engine.renderer) |*r| {
+                            if (r.createLitClothMesh(cloth.cols, cloth.rows)) |mesh| {
+                                var kept = false;
+                                kept = keep: {
+                                    session.cloth_meshes.put(gpa, model.graph_index, mesh) catch break :keep false;
+                                    session.cloth_cols.put(gpa, model.graph_index, cloth.cols * cloth.rows) catch break :keep false;
+                                    session.cloth_grid.put(gpa, model.graph_index, .{ cloth.cols, cloth.rows }) catch break :keep false;
+                                    session.cloth_width.put(gpa, model.graph_index, cloth.width) catch break :keep false;
+                                    session.cloth_owed.put(gpa, model.graph_index, .{
+                                        @floatFromInt(cloth.cols),
+                                        @floatFromInt(cloth.rows),
+                                        cloth.width,
+                                        cloth.height,
+                                        cloth.thickness,
+                                    }) catch break :keep false;
+                                    reserveFrameStage(session, model.graph_index, @as(usize, cloth.cols) * cloth.rows * 3);
+                                    break :keep true;
+                                };
+                                if (!kept) {
+                                    render.Renderer.destroyClothMesh(mesh);
+                                    _ = session.cloth_meshes.remove(model.graph_index);
+                                }
+                            } else |_| {}
+                        }
+                        continue;
+                    }
                     if (body != physics.invalid_body) {
                         // A sheet with a thickness carries a surface of its
                         // own, so a sheet drawn over it rests on it rather
