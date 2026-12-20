@@ -833,6 +833,17 @@ relief the ageing draws early and at the end: it holds. Mid-session the subject
 is held off to one side, and the relief is on them rather than where they had
 been, against none at all across the frame from them.
 
+## An arm that hides what is worn under it
+
+Monocular tracking gives an arm the same depth as the chest it is folded over,
+so a garment drew straight across the forearm. An arm whose far joint lands
+inside the box the shoulders and hips make is folded over the body rather than
+hanging beside it, and it is placed forward of what it covers.
+
+The suite folds a forearm across a coat and reads how much of the coat is drawn
+in that band: the coat loses the pixels the arm now covers, and keeps them with
+the arm down.
+
 ## Shoulders that roll without the back leaning
 
 A stoop leans the whole upper body. Shoulders rolling forward over the chest is

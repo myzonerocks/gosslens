@@ -27728,11 +27728,36 @@ fn bodyOccluderBones(landmarks: *const [pose.landmark_count * 3]f32, pixel_to_wo
     var written: usize = 0;
     for (bone_segments) |seg| {
         if (written >= out.len) break;
-        const sp = segmentPose(landmarks, seg[0], seg[1]) orelse continue;
+        var sp = segmentPose(landmarks, seg[0], seg[1]) orelse continue;
+        // An arm whose far end lands inside the torso is folded over it, not
+        // behind it: monocular tracking gives both the same depth, so the arm
+        // comes nearer the camera, the way a raised hand already does.
+        if (armOverTheTorso(landmarks, seg)) sp.cols[3][2] -= arm_over_torso_px;
         out[written] = pixel_to_world.mul(sp);
         written += 1;
     }
     return written;
+}
+
+/// How far toward the camera a folded arm sits, in the frame pixels the bones
+/// are built in. A raised hand already carries its own.
+const arm_over_torso_px: f32 = 60.0;
+
+/// True when an arm's far joint lands inside the box the shoulders and hips
+/// make, which is a person holding it over their own body.
+fn armOverTheTorso(landmarks: *const [pose.landmark_count * 3]f32, seg: [2]usize) bool {
+    const arm = (seg[0] == 11 and seg[1] == 13) or (seg[0] == 13 and seg[1] == 15) or
+        (seg[0] == 12 and seg[1] == 14) or (seg[0] == 14 and seg[1] == 16);
+    if (!arm) return false;
+    const left = @min(@min(landmarks[11 * 3], landmarks[12 * 3]), @min(landmarks[23 * 3], landmarks[24 * 3]));
+    const right = @max(@max(landmarks[11 * 3], landmarks[12 * 3]), @max(landmarks[23 * 3], landmarks[24 * 3]));
+    const top = @min(landmarks[11 * 3 + 1], landmarks[12 * 3 + 1]);
+    const bottom = @max(landmarks[23 * 3 + 1], landmarks[24 * 3 + 1]);
+    // The box's own edges count: an arm folded across lands its wrist on the
+    // far shoulder, which is the boundary rather than inside it.
+    const x = landmarks[seg[1] * 3];
+    const y = landmarks[seg[1] * 3 + 1];
+    return x >= left and x <= right and y >= top and y <= bottom;
 }
 
 /// The tracked figure's own frame, measured rather than assumed: the across

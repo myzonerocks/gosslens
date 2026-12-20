@@ -5,6 +5,10 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- A person's own arm hides what they wear under it: an arm folded across the body is brought
+  forward of the clothes it covers, the way a raised hand already was, so a coat goes behind the
+  forearm rather than drawing straight over it.
+
 - Shoulders can roll forward: a posture of its own that narrows the shoulder line and drops its
   ends without leaning the whole back, which the stoop already did.
 

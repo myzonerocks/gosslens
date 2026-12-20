@@ -26374,6 +26374,106 @@ fn setPoseLm(body: *abi.PoseResult, i: usize, x: f32, y: f32) void {
     body.presences[i] = 1.0;
 }
 
+/// A person's own arm comes between the camera and what they wear under it.
+/// Monocular tracking gives an arm the same depth as the chest, so an arm
+/// folded across the body is brought forward of what it covers.
+fn proveAnArmOccludesWhatIsWornUnderIt(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const side: u32 = 256;
+    const frame = try gpa.alloc(u8, @as(usize, side) * side * 4);
+    defer gpa.free(frame);
+    for (0..@as(usize, side) * side) |pixel| @memcpy(frame[pixel * 4 ..][0..4], &[_]u8{ 16, 16, 20, 255 });
+    const planes = try rgbaToNv12(gpa, .{ .pixels = .{ .rgba8 = frame }, .width = side, .height = side });
+    defer planes.deinit(gpa);
+
+    const shot_bytes = @as(usize, width) * height * 4;
+    const shots = [_][]u8{ try gpa.alloc(u8, shot_bytes), try gpa.alloc(u8, shot_bytes) };
+    defer for (shots) |held| gpa.free(held);
+
+    const session = try abi.createSession(engine, .{ .frame_budget_us = 0, .reserved = 0 });
+    defer abi.destroySession(session);
+    defer settle(engine);
+    const package = ".lens-packages/clothes-coat-long-knee";
+    if (abi.goss_session_activate_lens_from_directory(session, package.ptr, package.len) != .ok) return error.ActivationFailed;
+
+    const w: f32 = @floatFromInt(planes.width);
+    const h: f32 = @floatFromInt(planes.height);
+    const resting = bodyAtScaled(w * 0.5, h * 0.5, 0.5);
+    var crossed = resting;
+    // The forearm lies across the chest, below the shoulder line: a person
+    // folding an arm over what they are wearing.
+    const torso = resting.landmarks[23 * 3 + 1] - resting.landmarks[11 * 3 + 1];
+    crossed.landmarks[13 * 3] = resting.landmarks[11 * 3];
+    crossed.landmarks[13 * 3 + 1] = resting.landmarks[11 * 3 + 1] + torso * 0.45;
+    crossed.landmarks[15 * 3] = resting.landmarks[12 * 3];
+    crossed.landmarks[15 * 3 + 1] = resting.landmarks[11 * 3 + 1] + torso * 0.3;
+
+    var mask: [abi.segmentation_mask_len]f32 = @splat(0);
+    for (0..256) |row| {
+        for (0..256) |column| {
+            mask[row * 256 + column] = if (row > 60 and row < 230 and column > 70 and column < 186) 1 else 0;
+        }
+    }
+    var out_w: u32 = 0;
+    var out_h: u32 = 0;
+    for (shots, 0..) |into, pass| {
+        for (0..14) |at| {
+            var who = if (pass == 0) resting else crossed;
+            // The filter is keyed on the stamp a pose arrives with: a host
+            // that sends the same one twice gets the pose it already had.
+            who.timestamp_us = @intCast(1000 + pass * 2_000_000 + at * 33_000);
+            abi.injectMaskChannel(session, 0, &mask);
+            abi.injectMaskChannel(session, 5, &mask);
+            abi.injectMaskChannel(session, 33, &mask);
+            _ = abi.goss_session_submit_bodies(session, &.{who}, 1);
+            const desc: abi.FrameDesc = .{
+                .width = planes.width,
+                .height = planes.height,
+                .pixel_format = 0,
+                .color_standard = 0,
+                .color_range = 1,
+                .flags = 0,
+                .timestamp_us = @intCast(1000 + pass * 2_000_000 + at * 33_000),
+            };
+            if (abi.goss_session_submit_frame_copy(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, (planes.width + 1) / 2 * 2) != .ok) return error.SubmitFailed;
+            _ = abi.goss_engine_render_frame(engine, session);
+            c.glfwPollEvents();
+        }
+        if (abi.goss_engine_capture_frame(engine, session, into.ptr, shot_bytes, &out_w, &out_h) != .ok) return error.CaptureFailed;
+    }
+
+    // How much of the coat is drawn where the folded arm lands, which is the
+    // band between the shoulders and the waist.
+    const drawnIn = struct {
+        fn of(pixels: []const u8, from_y: f64, to_y: f64) f64 {
+            var counted: f64 = 0;
+            const first = @as(usize, @intFromFloat(@as(f64, @floatFromInt(height)) * from_y));
+            const last = @as(usize, @intFromFloat(@as(f64, @floatFromInt(height)) * to_y));
+            for (first..last) |row| {
+                for (0..width) |column| {
+                    const at = (row * width + column) * 4;
+                    const apart = @abs(@as(i32, pixels[at]) - 16) + @abs(@as(i32, pixels[at + 1]) - 16) + @abs(@as(i32, pixels[at + 2]) - 20);
+                    if (apart > 6) counted += 1;
+                }
+            }
+            return counted;
+        }
+    }.of;
+
+    const arm_down = drawnIn(shots[0], 0.3, 0.6);
+    const arm_across = drawnIn(shots[1], 0.3, 0.6);
+    if (arm_down < 400) {
+        std.debug.print("conformance: FAIL the coat drew too little to be occluded: {d:.0} pixel(s)\n", .{arm_down});
+        return false;
+    }
+    if (arm_across >= arm_down * 0.95) {
+        std.debug.print("conformance: FAIL a folded arm did not come between the camera and the coat: {d:.0} pixel(s) against {d:.0} with the arm down\n", .{ arm_across, arm_down });
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF a person's own arm hides what they wear under it: {d:.0} pixel(s) of coat across the chest with the arm down, {d:.0} with it folded over\n", .{ arm_down, arm_across });
+    return true;
+}
+
 /// Shoulders that roll forward are a posture, not a lean: the shoulder line
 /// narrows and its ends drop while the hips stay where they were.
 fn proveShouldersRoll(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
@@ -38638,6 +38738,7 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveBodyReshapeMasked(gpa, engine)) conformance_failures += 1;
             if (!try proveReshapeBody(gpa, engine)) conformance_failures += 1;
             if (!try proveShouldersRoll(gpa, engine)) conformance_failures += 1;
+            if (!try proveAnArmOccludesWhatIsWornUnderIt(gpa, engine)) conformance_failures += 1;
         }
         if (namesGroup(only, "reshape")) {
             if (!try proveReshapeBank(gpa, engine)) conformance_failures += 1;
@@ -39317,6 +39418,7 @@ pub fn main(init_args: std.process.Init) !u8 {
     watchHold("body reshape");
     if (!try proveReshapeBody(gpa, engine)) conformance_failures += 1;
     if (!try proveShouldersRoll(gpa, engine)) conformance_failures += 1;
+    if (!try proveAnArmOccludesWhatIsWornUnderIt(gpa, engine)) conformance_failures += 1;
     watchHold("reshape body node");
     if (!try proveReshapeBank(gpa, engine)) conformance_failures += 1;
     watchHold("reshape bank");
