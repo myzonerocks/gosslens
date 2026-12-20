@@ -10,7 +10,9 @@
   "nodes": [
     {"id": "sculpt", "type": "reshape.bank", "inputs": {"frame": "camera"}, "params": {}, "reshape": {"face_width": 0.4, "forehead_width": 0.4, "nose_tip_size": 0.35, "chin_width": 0.4, "eye_scale": -0.2, "face_overall": 0.08, "cheekbone_width": -0.05}},
     {"id": "skin", "type": "mesh.face", "inputs": {"frame": "sculpt"}, "params": {}},
-    {"id": "eyes", "type": "tint.pass", "inputs": {"frame": "skin"}, "params": {}, "tint": {"color": [0.86, 0.52, 0.18], "opacity": 0.75, "mask": "iris"}},
+    {"id": "body", "type": "tint.pass", "inputs": {"frame": "skin"}, "params": {}, "tint": {"color": [0.74, 0.52, 0.4], "opacity": 0.7, "mask": "body_skin"}},
+    {"id": "hands", "type": "tint.pass", "inputs": {"frame": "body"}, "params": {}, "tint": {"color": [0.74, 0.52, 0.4], "opacity": 0.7, "mask": "hand"}},
+    {"id": "eyes", "type": "tint.pass", "inputs": {"frame": "hands"}, "params": {}, "tint": {"color": [0.86, 0.52, 0.18], "opacity": 0.75, "mask": "iris"}},
     {"id": "parts", "type": "model.gltf", "inputs": {"frame": "eyes"}, "params": {}, "anchor": "face"},
     {"id": "strands", "type": "occluder.pass", "inputs": {"frame": "parts"}, "params": {}, "occluder": {"expand": 0.0, "softness": 0.03, "mask": "hair_matte"}},
     {"id": "build", "type": "reshape.body", "inputs": {"frame": "strands"}, "params": {}, "body": {"shoulder_width": 0.5, "chest_size": 0.4}},

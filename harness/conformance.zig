@@ -2520,6 +2520,123 @@ fn proveBuildCatalogue(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     return true;
 }
 
+/// A character's skin does not stop at the jaw: the colour it wears carries
+/// onto the body and the hands the camera can see, so a blue face over natural
+/// hands is not what a transformation leaves behind.
+fn proveSkinCarriesPastTheFace(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const side: u32 = 256;
+    const frame = try gpa.alloc(u8, @as(usize, side) * side * 4);
+    defer gpa.free(frame);
+    for (0..@as(usize, side) * side) |pixel| @memcpy(frame[pixel * 4 ..][0..4], &[_]u8{ 190, 160, 140, 255 });
+    const built: sampler.Frame = .{ .pixels = .{ .rgba8 = frame }, .width = side, .height = side };
+    const planes = try rgbaToNv12(gpa, built);
+    defer planes.deinit(gpa);
+    const half_w = (planes.width + 1) / 2;
+    const shot_bytes = @as(usize, width) * height * 4;
+    const shots = [_][]u8{ try gpa.alloc(u8, shot_bytes), try gpa.alloc(u8, shot_bytes) };
+    defer for (shots) |held| gpa.free(held);
+
+    // The body the camera can see, as the segmenter would hand it over: the
+    // chest below the face and the hands beside it.
+    var body: [256 * 256]f32 = undefined;
+    const nothing: [256 * 256]f32 = @splat(0);
+    for (0..256) |row| {
+        for (0..256) |column| {
+            body[row * 256 + column] = if (row >= 150 and column >= 90 and column < 166) 1 else 0;
+        }
+    }
+
+    const w: f32 = @floatFromInt(planes.width);
+    const h: f32 = @floatFromInt(planes.height);
+    const faces = [_]abi.FaceResult{faceAround(w * 0.5, h * 0.3, 13.0, 1000)};
+    const held_hand = handAt(w * 0.22, h * 0.68);
+    const bundle = ".lens-packages/elf-amber";
+    for (shots, 0..) |into, pass| {
+        const session = try abi.createSession(engine, .{ .frame_budget_us = 1_000_000, .reserved = 0 });
+        defer abi.destroySession(session);
+        defer settle(engine);
+        if (abi.goss_session_activate_lens_from_directory(session, bundle.ptr, bundle.len) != .ok) {
+            std.debug.print("conformance: FAIL '{s}' would not activate\n", .{bundle});
+            return false;
+        }
+        // The same character twice: once with nothing of the body in frame,
+        // once with the chest and hands the segmenter found.
+        var waited: usize = 0;
+        var out_w: u32 = 0;
+        var out_h: u32 = 0;
+        while (waited < 60) : (waited += 1) {
+            // The hand region is the engine's own, derived from a tracked
+            // hand, so the proof submits one rather than painting it.
+            if (pass == 1) {
+                abi.injectMaskChannel(session, 3, &body);
+                if (abi.goss_session_submit_hands(session, &held_hand) != .ok) return error.SubmitHandsFailed;
+            } else {
+                abi.injectMaskChannel(session, 3, &nothing);
+                var empty = held_hand;
+                empty.hand_count = 0;
+                if (abi.goss_session_submit_hands(session, &empty) != .ok) return error.SubmitHandsFailed;
+            }
+            if (abi.goss_session_submit_faces(session, &faces, 1) != .ok) return error.SubmitFacesFailed;
+            const desc: abi.FrameDesc = .{
+                .width = planes.width,
+                .height = planes.height,
+                .pixel_format = 0,
+                .color_standard = 0,
+                .color_range = 1,
+                .flags = 0,
+                .timestamp_us = @intCast(1000 + waited * 33_000),
+            };
+            if (abi.goss_session_submit_frame_copy(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.SubmitFailed;
+            _ = abi.goss_engine_render_frame(engine, session);
+            c.glfwPollEvents();
+            if (waited < 24) continue;
+            if (abi.goss_engine_capture_frame(engine, session, into.ptr, shot_bytes, &out_w, &out_h) != .ok) return error.CaptureFailed;
+            break;
+        }
+    }
+
+    // How far a band moved between the plain look and the character.
+    const moved = struct {
+        fn of(first: []const u8, second: []const u8, from_y: f64, to_y: f64, from_x: f64, to_x: f64) f64 {
+            var sum: f64 = 0;
+            var counted: f64 = 0;
+            const top = @as(usize, @intFromFloat(@as(f64, @floatFromInt(height)) * from_y));
+            const bottom = @as(usize, @intFromFloat(@as(f64, @floatFromInt(height)) * to_y));
+            const left = @as(usize, @intFromFloat(@as(f64, @floatFromInt(width)) * from_x));
+            const right = @as(usize, @intFromFloat(@as(f64, @floatFromInt(width)) * to_x));
+            for (top..bottom) |row| {
+                for (left..right) |column| {
+                    const at = (row * width + column) * 4;
+                    for (0..3) |channel| {
+                        sum += @abs(@as(f64, @floatFromInt(first[at + channel])) - @as(f64, @floatFromInt(second[at + channel])));
+                    }
+                    counted += 1;
+                }
+            }
+            return sum / @max(counted, 1);
+        }
+    }.of;
+
+    const chest = moved(shots[0], shots[1], 0.62, 0.92, 0.38, 0.62);
+    const hand_band = moved(shots[0], shots[1], 0.56, 0.8, 0.1, 0.34);
+    const away = moved(shots[0], shots[1], 0.02, 0.1, 0.02, 0.2);
+    if (chest <= 6) {
+        std.debug.print("conformance: FAIL the character's skin stopped at the jaw: {d:.1} of change on the chest\n", .{chest});
+        return false;
+    }
+    if (hand_band <= 4) {
+        std.debug.print("conformance: FAIL the character's hands kept the camera's own skin: {d:.1} of change\n", .{hand_band});
+        return false;
+    }
+    if (away >= chest * 0.5) {
+        std.debug.print("conformance: FAIL the skin tint reached past the body it names: {d:.1} away from it against {d:.1} on it\n", .{ away, chest });
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF a character's skin carries past the face: {d:.1} of change on the chest, {d:.1} on the hands, {d:.1} clear of both\n", .{ chest, hand_band, away });
+    return true;
+}
+
 /// Skin tone coverage: the catalogue carries the ten tones of the published
 /// Monk scale across every face-shape profile, and the drawn faces have to
 /// darken in that order rather than offering one tone under ten names.
@@ -36722,6 +36839,8 @@ pub fn main(init_args: std.process.Init) !u8 {
     if (!try proveTransformedRegionsBlendIn(gpa, engine)) conformance_failures += 1;
             if (!try proveTransformedRegionsBlendIn(gpa, engine)) conformance_failures += 1;
             if (!try proveSkinToneCoverage(gpa, engine)) conformance_failures += 1;
+    if (!try proveSkinCarriesPastTheFace(gpa, engine)) conformance_failures += 1;
+            if (!try proveSkinCarriesPastTheFace(gpa, engine)) conformance_failures += 1;
         }
         if (namesGroup(only, "age")) {
             if (!try proveAgeDrawsItsOwnLines(gpa, engine)) conformance_failures += 1;

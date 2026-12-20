@@ -615,6 +615,15 @@ look active and captures three times, a dozen frames apart.
 Once the tracker has settled, the captures are the same picture: a couple of
 pixels on a warp edge move and nothing else does.
 
+## Skin that carries past the face
+
+A blue face over natural hands is half a transformation. Every character now
+carries its own skin colour onto the body and the hands as well as the face.
+
+The suite films one character twice, once with nothing of the body in frame
+and once with the chest and a tracked hand: the chest and the hand both move
+toward the character's own skin, and the frame away from them does not.
+
 ## A transformed region that blends into the frame
 
 A sculpt that stops abruptly draws a line across a face. The suite films the

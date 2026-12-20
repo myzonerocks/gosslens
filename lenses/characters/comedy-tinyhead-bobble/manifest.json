@@ -10,7 +10,9 @@
   "nodes": [
     {"id": "sculpt", "type": "reshape.bank", "inputs": {"frame": "camera"}, "params": {}, "reshape": {"face_scale": -0.6, "forehead_size": -0.4, "eye_scale": -0.2, "face_overall": 0.065, "cheek_scale": -0.04}},
     {"id": "skin", "type": "mesh.face", "inputs": {"frame": "sculpt"}, "params": {}},
-    {"id": "hair", "type": "tint.pass", "inputs": {"frame": "skin"}, "params": {}, "tint": {"color": [0.32, 0.24, 0.18], "opacity": 0.8, "mask": "hair"}},
+    {"id": "body", "type": "tint.pass", "inputs": {"frame": "skin"}, "params": {}, "tint": {"color": [0.9, 0.8, 0.72], "opacity": 0.7, "mask": "body_skin"}},
+    {"id": "hands", "type": "tint.pass", "inputs": {"frame": "body"}, "params": {}, "tint": {"color": [0.9, 0.8, 0.72], "opacity": 0.7, "mask": "hand"}},
+    {"id": "hair", "type": "tint.pass", "inputs": {"frame": "hands"}, "params": {}, "tint": {"color": [0.32, 0.24, 0.18], "opacity": 0.8, "mask": "hair"}},
     {"id": "eyes", "type": "tint.pass", "inputs": {"frame": "hair"}, "params": {}, "tint": {"color": [0.4, 0.46, 0.54], "opacity": 0.75, "mask": "iris"}},
     {"id": "build", "type": "reshape.body", "inputs": {"frame": "eyes"}, "params": {}, "body": {"head_size": -0.5, "shoulder_width": 0.2}},
     {"id": "voice", "type": "voice.transform", "inputs": {"frame": "camera"}, "params": {}, "voice": {"pitch": 1.48, "formant": 1.4, "robot": 0}},

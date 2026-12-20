@@ -213,12 +213,12 @@ pub fn appendBlade(positions: *std.ArrayList(f32), indices: *std.ArrayList(u16),
     try indices.appendSlice(gpa, &[_]u16{ first + 4, first + 5, first + 6, first + 4, first + 6, first + 7 });
 }
 
-/// Packs positions, indices and one colour into a glb a lens can load.
-/// How a surface answers the light around it: metal carries the room's colour
-/// in its highlight, a rough surface spreads that highlight out. Both are the
-/// glTF factors the lit shader already reads.
-pub const Finish = struct { metallic: f32 = 0, roughness: f32 = 0.6 };
+/// How a surface answers the light around it, as the glTF factors the lit
+/// shader reads. The defaults are the format's own, so a piece that says
+/// nothing is shaded as it was before it could say anything.
+pub const Finish = struct { metallic: f32 = 1, roughness: f32 = 1 };
 
+/// Packs positions, indices and one colour into a glb a lens can load.
 pub fn pack(gpa: std.mem.Allocator, positions: []const f32, indices: []const u16, colour: [3]f32, name: []const u8) ![]u8 {
     return packFinished(gpa, positions, indices, colour, .{}, name);
 }

@@ -81,6 +81,10 @@ const Tints = struct {
     iris: bool = true,
     lips: bool = false,
     teeth: bool = false,
+    /// Whether the character's own skin carries past the face onto the body
+    /// and hands. A face in one colour over hands in another is half a
+    /// transformation, so a family whose skin is not a person's own sets this.
+    body_skin: bool = true,
 };
 
 const Stylize = struct { mode: []const u8, strength: f32 };
@@ -1988,6 +1992,14 @@ fn writeManifest(gpa: std.mem.Allocator, out: *std.Io.Writer, family: Family, ch
     try out.print("    {{\"id\": \"skin\", \"type\": \"mesh.face\", \"inputs\": {{\"frame\": \"{s}\"}}, \"params\": {{}}}},\n", .{last});
     last = "skin";
 
+    if (family.tints.body_skin) {
+        // The skin a character wears does not stop at the jaw: the same colour
+        // carries onto the body and the hands the camera can see.
+        try out.print("    {{\"id\": \"body\", \"type\": \"tint.pass\", \"inputs\": {{\"frame\": \"{s}\"}}, \"params\": {{}}, \"tint\": {{\"color\": [{d}, {d}, {d}], \"opacity\": 0.7, \"mask\": \"body_skin\"}}}},\n", .{ last, character.skin[0], character.skin[1], character.skin[2] });
+        last = "body";
+        try out.print("    {{\"id\": \"hands\", \"type\": \"tint.pass\", \"inputs\": {{\"frame\": \"{s}\"}}, \"params\": {{}}, \"tint\": {{\"color\": [{d}, {d}, {d}], \"opacity\": 0.7, \"mask\": \"hand\"}}}},\n", .{ last, character.skin[0], character.skin[1], character.skin[2] });
+        last = "hands";
+    }
     if (family.tints.hair) {
         try out.print("    {{\"id\": \"hair\", \"type\": \"tint.pass\", \"inputs\": {{\"frame\": \"{s}\"}}, \"params\": {{}}, \"tint\": {{\"color\": [{d}, {d}, {d}], \"opacity\": 0.8, \"mask\": \"hair\"}}}},\n", .{ last, character.hair[0], character.hair[1], character.hair[2] });
         last = "hair";

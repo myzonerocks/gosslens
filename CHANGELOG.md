@@ -5,6 +5,9 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- A character's skin carries past the face onto the body and the hands the camera can see, so a
+  transformed face no longer sits over untransformed hands.
+
 - Ageing carries the skin's own fine grain as well as its creases, drawn from each pixel's place
   so it holds still, and the ageing looks carry both.
 
