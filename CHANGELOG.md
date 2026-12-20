@@ -5,6 +5,10 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- A composited scene takes the footage's own depth of field: the engine reads how much sharper
+  the middle of the frame is than its edges and softens the room behind the subject by that,
+  so a backdrop behind somebody filmed wide open is as soft as the room behind them was.
+
 - The whole-figure avatars keep a person's own proportions, head to height, arm to height and
   leg to height, checked with the rest of the suite rather than eyeballed.
 

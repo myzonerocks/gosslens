@@ -4734,8 +4734,30 @@ fn proveTheSceneHasADepthOfField(gpa: std.mem.Allocator, engine: *abi.Engine) !b
     const planes = try rgbaToNv12(gpa, built);
     defer planes.deinit(gpa);
     const half_w = (planes.width + 1) / 2;
+    // Footage shot wide open: fine detail where a subject stands and a soft
+    // room around them, against the same detail everywhere. Neither document
+    // states a focus; the engine reads it off these.
+    const shallow_frame = try gpa.alloc(u8, @as(usize, side) * side * 4);
+    defer gpa.free(shallow_frame);
+    const deep_frame = try gpa.alloc(u8, @as(usize, side) * side * 4);
+    defer gpa.free(deep_frame);
+    for (0..side) |row| {
+        for (0..side) |column| {
+            const at = (@as(usize, row) * side + column) * 4;
+            const fine: u8 = if (((column / 2) + (row / 2)) % 2 == 0) 220 else 40;
+            const inside = row >= side / 4 and row < side * 3 / 4 and column >= side / 4 and column < side * 3 / 4;
+            const value: u8 = if (inside) fine else 130;
+            @memcpy(shallow_frame[at..][0..4], &[_]u8{ value, value, value, 255 });
+            @memcpy(deep_frame[at..][0..4], &[_]u8{ fine, fine, fine, 255 });
+        }
+    }
+    const shallow = try rgbaToNv12(gpa, .{ .pixels = .{ .rgba8 = shallow_frame }, .width = side, .height = side });
+    defer shallow.deinit(gpa);
+    const deep = try rgbaToNv12(gpa, .{ .pixels = .{ .rgba8 = deep_frame }, .width = side, .height = side });
+    defer deep.deinit(gpa);
+
     const shot_bytes = @as(usize, width) * height * 4;
-    const shots = [_][]u8{ try gpa.alloc(u8, shot_bytes), try gpa.alloc(u8, shot_bytes) };
+    const shots = [_][]u8{ try gpa.alloc(u8, shot_bytes), try gpa.alloc(u8, shot_bytes), try gpa.alloc(u8, shot_bytes), try gpa.alloc(u8, shot_bytes) };
     defer for (shots) |held| gpa.free(held);
 
     // A scene of fine stripes with its own depth: the top half sits where the
@@ -4778,15 +4800,25 @@ fn proveTheSceneHasADepthOfField(gpa: std.mem.Allocator, engine: *abi.Engine) !b
     }
 
     for (shots, 0..) |into, pass| {
-        const document = if (pass == 0)
+        const document = switch (pass) {
+            0 =>
             \\{"glf":"1.0","id":"goss.proof.focus","version":"1.0.0","display_name":"Focus","engine_compat":">=0.5","capabilities":["segmentation"],"parameters":[],
             \\ "nodes":[{"id":"scene","type":"blend.pass","inputs":{"frame":"camera"},"params":{},"blend":{"stand_at":0.5}}],
             \\ "triggers":[]}
-        else
+            ,
+            1 =>
             \\{"glf":"1.0","id":"goss.proof.focus","version":"1.0.0","display_name":"Focus","engine_compat":">=0.5","capabilities":["segmentation"],"parameters":[],
             \\ "nodes":[{"id":"scene","type":"blend.pass","inputs":{"frame":"camera"},"params":{},"blend":{"stand_at":0.5,"focus":1.0}}],
             \\ "triggers":[]}
-        ;
+            ,
+            // This one states no focus at all: it asks to match the camera,
+            // and the camera's own optics are the depth of field.
+            else =>
+            \\{"glf":"1.0","id":"goss.proof.focus","version":"1.0.0","display_name":"Focus","engine_compat":">=0.5","capabilities":["segmentation"],"parameters":[],
+            \\ "nodes":[{"id":"scene","type":"blend.pass","inputs":{"frame":"camera"},"params":{},"blend":{"stand_at":0.5,"look":1.0}}],
+            \\ "triggers":[]}
+            ,
+        };
         try std.Io.Dir.cwd().writeFile(harness_io, .{ .sub_path = dir ++ "/manifest.json", .data = document });
         const session = try abi.createSession(engine, .{ .frame_budget_us = 1_000_000, .reserved = 0 });
         defer abi.destroySession(session);
@@ -4809,7 +4841,12 @@ fn proveTheSceneHasADepthOfField(gpa: std.mem.Allocator, engine: *abi.Engine) !b
                 .flags = 0,
                 .timestamp_us = @intCast(1000 + pass * 400_000 + waited * 33_000),
             };
-            if (abi.goss_session_submit_frame_copy(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.SubmitFailed;
+            const shot_planes = switch (pass) {
+                2 => shallow,
+                3 => deep,
+                else => planes,
+            };
+            if (abi.goss_session_submit_frame_copy(session, &desc, shot_planes.y.ptr, shot_planes.width, shot_planes.uv.ptr, half_w * 2) != .ok) return error.SubmitFailed;
             _ = abi.goss_engine_render_frame(engine, session);
             c.glfwPollEvents();
             if (waited < 20) continue;
@@ -4853,7 +4890,17 @@ fn proveTheSceneHasADepthOfField(gpa: std.mem.Allocator, engine: *abi.Engine) !b
         return false;
     }
 
-    std.debug.print("conformance: PROOF a composited scene has a depth of field: {d:.1} of detail where the subject stands against {d:.1} far behind them, {d:.1} and {d:.1} with the lens closed\n", .{ near_open, far_open, near_flat, far_flat });
+    // The measured half: the same document over two pieces of footage, one
+    // shot wide open and one sharp throughout, read as the far half against
+    // the near half so the overall softening the look adds cancels out.
+    const shallow_ratio = detail(shots[2], 0.6, 0.9) / @max(detail(shots[2], 0.1, 0.4), 1e-4);
+    const deep_ratio = detail(shots[3], 0.6, 0.9) / @max(detail(shots[3], 0.1, 0.4), 1e-4);
+    if (shallow_ratio >= deep_ratio * 0.9) {
+        std.debug.print("conformance: FAIL the scene read no depth of field off the footage: {d:.3} far against near on wide-open footage, {d:.3} on footage sharp throughout\n", .{ shallow_ratio, deep_ratio });
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF a composited scene has a depth of field: {d:.1} of detail where the subject stands against {d:.1} far behind them, {d:.1} and {d:.1} with the lens closed, and taken off the footage's own optics rather than stated it holds {d:.3} of its near detail far away against {d:.3} over footage sharp throughout\n", .{ near_open, far_open, near_flat, far_flat, shallow_ratio, deep_ratio });
     return true;
 }
 
@@ -37380,12 +37427,8 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveSubjectLitByTheScene(gpa, engine)) conformance_failures += 1;
             if (!try proveSceneMatchesTheLook(gpa, engine)) conformance_failures += 1;
             if (!try proveSceneSmearsWithTheCamera(gpa, engine)) conformance_failures += 1;
-    if (!try proveTheSceneTakesTheFootagesTone(gpa, engine)) conformance_failures += 1;
-    if (!try proveTheCompositeEasesInWithTheMatte(gpa, engine)) conformance_failures += 1;
             if (!try proveTheSceneTakesTheFootagesTone(gpa, engine)) conformance_failures += 1;
             if (!try proveTheCompositeEasesInWithTheMatte(gpa, engine)) conformance_failures += 1;
-    if (!try proveTheSceneHasADepthOfField(gpa, engine)) conformance_failures += 1;
-    if (!try proveTheRoomReflectsOnTheSubject(gpa, engine)) conformance_failures += 1;
             if (!try proveTheSceneHasADepthOfField(gpa, engine)) conformance_failures += 1;
             if (!try proveTheRoomReflectsOnTheSubject(gpa, engine)) conformance_failures += 1;
             if (!try proveSceneReflectsOnTheSubject(gpa, engine)) conformance_failures += 1;
@@ -37826,6 +37869,10 @@ pub fn main(init_args: std.process.Init) !u8 {
 
     if (!try proveAFitIsMeasuredOrRefused(gpa, engine)) conformance_failures += 1;
     if (!try proveSceneSmearsWithTheCamera(gpa, engine)) conformance_failures += 1;
+    if (!try proveTheSceneTakesTheFootagesTone(gpa, engine)) conformance_failures += 1;
+    if (!try proveTheCompositeEasesInWithTheMatte(gpa, engine)) conformance_failures += 1;
+    if (!try proveTheSceneHasADepthOfField(gpa, engine)) conformance_failures += 1;
+    if (!try proveTheRoomReflectsOnTheSubject(gpa, engine)) conformance_failures += 1;
     if (!try proveLongSessionStaysInSync(gpa, engine)) conformance_failures += 1;
     if (!try proveHairMeetsTheShoulder(gpa, engine)) conformance_failures += 1;
     if (!try proveHairShadesPerStrand(gpa, engine)) conformance_failures += 1;

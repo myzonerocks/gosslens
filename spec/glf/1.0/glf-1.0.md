@@ -168,7 +168,9 @@ footage does not read as the one sharp thing in the frame. An implementation
 MUST also carry the footage's own average colour into the scene, so a room shot
 under one light is not composited into footage shot under another at the colour
 it was shot. It MAY also carry the footage's own motion into the scene, so a backdrop smears
-the way the camera filming it does.
+the way the camera filming it does, and its own depth of field, read as the
+detail where a subject stands against the detail at the frame's edges, so a
+scene behind a subject shot wide open is as soft as the room behind them was.
 
 A `face.swap` node wears a face a viewer could take for a real person. Such a
 node MUST say where that face came from: `synthetic`, `original`, or
@@ -197,6 +199,6 @@ host can disclose it. `disclose` is true unless the document says otherwise.
   rather than all of it.
 - A composite may state how far its scene is relit by the scene's own light,
   how far that scene reflects back onto the subject's edge, and how far it is
-  drawn to the filming camera's softness and grain.
+  drawn to the filming camera's softness, grain and depth of field.
 
 SPDX-License-Identifier: Apache-2.0

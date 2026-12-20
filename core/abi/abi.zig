@@ -2432,6 +2432,7 @@ pub const Session = struct {
     /// The average colour the footage is, and the average colour each scene
     /// is, so a composite can pull one toward the other.
     frame_tone: [3]f32 = .{ 0.5, 0.5, 0.5 },
+    frame_defocus: f32 = 0,
     blend_mean: graph.NodeMap([3]f32) = .empty,
     frame_motion_grid: [24 * 24]u8 = @splat(0),
     has_frame_motion_grid: bool = false,
@@ -6018,7 +6019,7 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                             1,
                         .covers = s.blend_covers.contains(entry.graph_index),
                         .stand_at = s.blend_stand_at.get(entry.graph_index) orelse 1,
-                        .focus = s.blend_focus.get(entry.graph_index) orelse 0,
+                        .focus = sceneFocus(s, entry.graph_index),
                         .person = s.blend_person.get(entry.graph_index) orelse -1,
                         .region = if (s.blend_region.get(entry.graph_index)) |channel| s.segmentation_class_textures[channel] else null,
                         .people = people_at,
@@ -10677,6 +10678,7 @@ pub export fn goss_session_submit_frame_copy(session: ?*Session, desc: ?*const F
     s.frame_look = frameLook(y_ptr, y_stride, d.width, d.height);
     s.frame_motion = frameMotion(s, y_ptr, y_stride, d.width, d.height);
     s.frame_tone = frameTone(y_ptr, y_stride, uv_ptr, uv_stride, d.width, d.height);
+    s.frame_defocus = frameDefocus(y_ptr, y_stride, d.width, d.height);
     updateStabilization(s);
     s.copied_frames += 1;
     return .ok;
@@ -26923,6 +26925,44 @@ fn frameLook(y: [*]const u8, y_stride: u32, frame_width: u32, frame_height: u32)
     return .{ @floatCast(sharpness), @floatCast(grain) };
 }
 
+/// How shallow the footage's own depth of field is: the detail where a
+/// subject stands against the detail at the frame's edges. A lens wide open
+/// leaves a sharp middle in a soft room and reads toward one; a deep focus
+/// reads the same detail everywhere and reads zero.
+fn frameDefocus(y: [*]const u8, y_stride: u32, frame_width: u32, frame_height: u32) f32 {
+    if (frame_width < 32 or frame_height < 32) return 0;
+    const inset_x = frame_width / 4;
+    const inset_y = frame_height / 4;
+    var middle: f64 = 0;
+    var middle_count: f64 = 0;
+    var edge: f64 = 0;
+    var edge_count: f64 = 0;
+    var row: usize = 1;
+    while (row + 2 < frame_height) : (row += 3) {
+        var column: usize = 1;
+        while (column + 2 < frame_width) : (column += 3) {
+            const at = row * y_stride + column;
+            const here = @as(i32, y[at]);
+            const dx = @max(@abs(here - @as(i32, y[at + 1])), @abs(here - @as(i32, y[at + 2])));
+            const dy = @max(@abs(here - @as(i32, y[at + y_stride])), @abs(here - @as(i32, y[at + 2 * y_stride])));
+            const step = @as(f64, @floatFromInt(dx + dy));
+            const inside = row >= inset_y and row + inset_y < frame_height and column >= inset_x and column + inset_x < frame_width;
+            if (inside) {
+                middle += step;
+                middle_count += 1;
+            } else {
+                edge += step;
+                edge_count += 1;
+            }
+        }
+    }
+    if (middle_count <= 0 or edge_count <= 0) return 0;
+    const sharp = middle / middle_count;
+    const soft = edge / edge_count;
+    if (sharp <= soft) return 0;
+    return @floatCast(@min((sharp - soft) / @max(sharp, 1e-4), 1.0));
+}
+
 /// How far the picture moved since the last frame and which way, measured by
 /// trying a few shifts and keeping the one that matches best. A camera that is
 /// moving smears what it films, and a scene composited into it has to smear
@@ -27225,6 +27265,15 @@ fn sceneTone(s: *Session, graph_index: graph.NodeIndex) [4]f32 {
         (s.frame_tone[2] - mean[2]) * reach,
         reach,
     };
+}
+
+/// How much of a composited scene falls out of focus: what the node stated,
+/// or the footage's own depth of field where the node asked to match the
+/// camera, whichever leaves more of the room soft.
+fn sceneFocus(s: *Session, graph_index: graph.NodeIndex) f32 {
+    const stated = s.blend_focus.get(graph_index) orelse 0;
+    const reach = s.blend_look.get(graph_index) orelse return stated;
+    return @max(stated, s.frame_defocus * reach);
 }
 
 /// Which way a composited scene smears and how far, from the footage's own

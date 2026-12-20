@@ -777,6 +777,19 @@ The suite composites the same subject with three mattes, one certain, one just
 over the floor and one under it, and reads how much of the scene each drew:
 the borderline one lands between the other two.
 
+## A depth of field read off the footage
+
+A document stating how shallow a composite's depth of field is states it for
+every piece of footage the lens ever runs on. The engine reads it instead: the
+detail where a subject stands against the detail at the frame's edges says how
+wide open the lens that shot it was.
+
+The suite composites the same scene, under a document that states no focus at
+all, over two pieces of footage: one with a sharp middle in a soft room and one
+sharp throughout. The scene keeps half of its near detail far away over the
+first and nearly all of it over the second, and the measurement is taken as the
+far half against the near half so the softening the look adds cancels out.
+
 ## A scene that takes the footage's own tone
 
 A room shot in daylight composited into lamplit footage is the wrong colour
