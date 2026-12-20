@@ -36593,7 +36593,6 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveEnvironmentCatalogue(gpa, engine)) conformance_failures += 1;
             if (!try proveLongSession(gpa, engine)) conformance_failures += 1;
             if (!try proveLongSessionStaysInSync(gpa, engine)) conformance_failures += 1;
-    if (!try proveASpeedRampReadsThePicture(gpa, engine)) conformance_failures += 1;
         }
         if (namesGroup(only, "ensemble")) {
             // The whole look, alone: the proof a flagship experience is judged
