@@ -218,6 +218,61 @@ pub fn appendBlade(positions: *std.ArrayList(f32), indices: *std.ArrayList(u16),
 /// nothing is shaded as it was before it could say anything.
 pub const Finish = struct { metallic: f32 = 1, roughness: f32 = 1 };
 
+/// What a surface is made of. Metalness is near binary in the world the
+/// format describes: a metal reflects at its own surface and a dielectric
+/// does not, so these sit at the ends rather than in the middle, and the
+/// roughness is the published figure for a finished sample of each.
+pub const Material = enum {
+    gold,
+    silver,
+    steel,
+    pearl,
+    glass,
+    plastic,
+    leather,
+    wool,
+    cotton,
+    denim,
+    silk,
+    rubber,
+    wood,
+    stone,
+
+    pub fn finish(self: Material) Finish {
+        return switch (self) {
+            .gold => .{ .metallic = 1.0, .roughness = 0.12 },
+            .silver => .{ .metallic = 1.0, .roughness = 0.08 },
+            .steel => .{ .metallic = 1.0, .roughness = 0.28 },
+            .pearl => .{ .metallic = 0.0, .roughness = 0.14 },
+            .glass => .{ .metallic = 0.0, .roughness = 0.05 },
+            .plastic => .{ .metallic = 0.0, .roughness = 0.35 },
+            .leather => .{ .metallic = 0.0, .roughness = 0.62 },
+            .wool => .{ .metallic = 0.0, .roughness = 0.94 },
+            .cotton => .{ .metallic = 0.0, .roughness = 0.82 },
+            .denim => .{ .metallic = 0.0, .roughness = 0.88 },
+            .silk => .{ .metallic = 0.0, .roughness = 0.26 },
+            .rubber => .{ .metallic = 0.0, .roughness = 0.78 },
+            .wood => .{ .metallic = 0.0, .roughness = 0.68 },
+            .stone => .{ .metallic = 0.0, .roughness = 0.72 },
+        };
+    }
+
+    pub fn label(self: Material) []const u8 {
+        return @tagName(self);
+    }
+};
+
+test "a material is a metal or it is not, and every one is rougher than a mirror" {
+    for (std.enums.values(Material)) |held| {
+        const read = held.finish();
+        try std.testing.expect(read.metallic >= 0.9 or read.metallic <= 0.1);
+        try std.testing.expect(read.roughness > 0.0);
+        try std.testing.expect(read.roughness <= 1.0);
+    }
+    try std.testing.expect(Material.wool.finish().roughness > Material.silk.finish().roughness);
+    try std.testing.expect(Material.pearl.finish().roughness < Material.leather.finish().roughness);
+}
+
 /// Packs positions, indices and one colour into a glb a lens can load.
 pub fn pack(gpa: std.mem.Allocator, positions: []const f32, indices: []const u16, colour: [3]f32, name: []const u8) ![]u8 {
     return packFinished(gpa, positions, indices, colour, .{}, name);

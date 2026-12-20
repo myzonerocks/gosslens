@@ -789,6 +789,18 @@ to match the camera, and then into footage of the same room blown out. The
 first takes the warmth; the second keeps the colour it was drawn with, read at
 no certainty against full certainty for the exposed frame.
 
+## A finish taken from the material, not the family
+
+A roughness assigned to a whole family makes a wool scarf and a pearl strand
+answer a room the same way. Each material carries its own published figures
+instead, metalness at one end or the other because that is how a metal behaves,
+and the catalogue page names what every piece is made of.
+
+The suite reads three pieces of one family: the scarf scatters more of the room
+than the pearls, the chain is the only one of the three that answers as a metal,
+and a polished piece still carries more of the room than a woollen one when both
+are worn and measured.
+
 ## A depth of field read off the footage
 
 A document stating how shallow a composite's depth of field is states it for

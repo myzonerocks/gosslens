@@ -5,6 +5,11 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- A worn piece is finished by what it is made of rather than by the family it belongs to: gold,
+  pearl, glass, leather, wool, silk and the rest each carry the published roughness of a
+  finished sample, so a pearl necklace and a wool scarf answer the same room differently and
+  the catalogue says which material each piece is.
+
 - The colour a scene is matched to carries its own certainty: a frame at the top or bottom of
   the sensor's range has lost the colour it held, so a scene composited into blown-out footage
   keeps its own light rather than taking an average the light never had. A host reads both the

@@ -57,6 +57,8 @@ const Piece = struct {
     sway: ?[3]f32 = null,
     /// Set on a garment: the cut it is made to.
     cut: ?Cut = null,
+    /// What the piece is made of, where its silhouette names a material.
+    material: ?mesh.Material = null,
     /// Set on an accessory: the silhouette and size it is made in.
     form: Form = .{},
     /// How the piece's surface answers the light around it. A watch face and a
@@ -700,12 +702,16 @@ const Accessory = struct {
 
 const Sizing = struct { id: []const u8, name: []const u8, size: f32 };
 
-/// One silhouette a kind is made in, by the name a person would call it.
-const Silhouette = struct { id: []const u8, name: []const u8 };
+/// One silhouette a kind is made in, by the name a person would call it, and
+/// what that one is made of where it differs from the rest of its family.
+const Silhouette = struct { id: []const u8, name: []const u8, material: ?mesh.Material = null };
 
 fn silhouettes(comptime pairs: anytype) []const Silhouette {
     comptime var all: [pairs.len]Silhouette = undefined;
-    inline for (pairs, 0..) |pair, i| all[i] = .{ .id = pair[0], .name = pair[1] };
+    inline for (pairs, 0..) |pair, i| all[i] = if (pair.len > 2)
+        .{ .id = pair[0], .name = pair[1], .material = pair[2] }
+    else
+        .{ .id = pair[0], .name = pair[1] };
     const held = all;
     return &held;
 }
@@ -724,15 +730,15 @@ const three_sizes = [_]Sizing{
 };
 
 const accessories = [_]Accessory{
-    .{ .id = "eyewear", .name = "Frames", .kind = .eyewear, .mount = .face, .colour = .{ 0.2, 0.22, 0.26 }, .finish = .{ .metallic = 0.3, .roughness = 0.25 }, .size_mm = 52.0, .shapes = silhouettes(.{ .{ "round", "Round" }, .{ "square", "Square" }, .{ "cat", "Cat Eye" }, .{ "aviator", "Aviator" }, .{ "wrap", "Wrap" }, .{ "oval", "Oval" } }), .sizes = &four_sizes },
-    .{ .id = "earring", .name = "Earrings", .kind = .earring, .mount = .face, .colour = .{ 0.86, 0.72, 0.3 }, .sway = .{ 90, 7, 0.5 }, .finish = .{ .metallic = 0.9, .roughness = 0.18 }, .size_mm = 22.0, .shapes = silhouettes(.{ .{ "stud", "Stud" }, .{ "hoop", "Hoop" }, .{ "drop", "Drop" }, .{ "chandelier", "Chandelier" }, .{ "cuff", "Ear Cuff" } }), .sizes = &four_sizes },
-    .{ .id = "hat", .name = "Hat", .kind = .hat, .mount = .face, .colour = .{ 0.24, 0.26, 0.3 }, .finish = .{ .metallic = 0.0, .roughness = 0.85 }, .size_mm = 580.0, .shapes = silhouettes(.{ .{ "cap", "Cap" }, .{ "beanie", "Beanie" }, .{ "fedora", "Fedora" }, .{ "wide-brim", "Wide Brim" }, .{ "beret", "Beret" }, .{ "crown", "Crown" }, .{ "bucket", "Bucket" }, .{ "visor", "Visor" } }), .sizes = &three_sizes },
-    .{ .id = "neck", .name = "Neckwear", .kind = .neckwear, .mount = .body, .colour = .{ 0.84, 0.76, 0.46 }, .finish = .{ .metallic = 0.85, .roughness = 0.2 }, .size_mm = 420.0, .shapes = silhouettes(.{ .{ "chain", "Chain" }, .{ "pearls", "Pearls" }, .{ "choker", "Choker" }, .{ "pendant", "Pendant" }, .{ "beads", "Beads" }, .{ "scarf", "Scarf" }, .{ "tie", "Tie" } }), .sizes = &four_sizes },
-    .{ .id = "band", .name = "Wristwear", .kind = .band, .mount = .{ .hand = 0 }, .colour = .{ 0.7, 0.72, 0.76 }, .finish = .{ .metallic = 0.8, .roughness = 0.22 }, .size_mm = 40.0, .shapes = silhouettes(.{ .{ "watch", "Watch" }, .{ "cuff", "Cuff" }, .{ "bangle", "Bangle" }, .{ "beaded", "Beaded" }, .{ "wide", "Wide Band" } }), .sizes = &four_sizes },
-    .{ .id = "nail", .name = "Nails", .kind = .nail, .mount = .{ .hand = 8 }, .colour = .{ 0.84, 0.3, 0.42 }, .finish = .{ .metallic = 0.2, .roughness = 0.2 }, .size_mm = 14.0, .shapes = silhouettes(.{ .{ "short", "Short" }, .{ "almond", "Almond" }, .{ "square", "Square" }, .{ "stiletto", "Stiletto" }, .{ "coffin", "Coffin" } }), .sizes = &four_sizes },
-    .{ .id = "shoe", .name = "Footwear", .kind = .shoe, .mount = .{ .joints = .{ 27, 28 } }, .colour = .{ 0.2, 0.2, 0.24 }, .finish = .{ .metallic = 0.05, .roughness = 0.5 }, .size_mm = 265.0, .shapes = silhouettes(.{ .{ "sneaker", "Sneaker" }, .{ "boot", "Boot" }, .{ "heel", "Heel" }, .{ "sandal", "Sandal" }, .{ "loafer", "Loafer" } }), .sizes = &four_sizes },
-    .{ .id = "bag", .name = "Bag", .kind = .bag, .mount = .{ .joints = .{ 11, 12 } }, .colour = .{ 0.36, 0.26, 0.2 }, .sway = .{ 70, 6, 0.4 }, .finish = .{ .metallic = 0.05, .roughness = 0.55 }, .size_mm = 320.0, .shapes = silhouettes(.{ .{ "tote", "Tote" }, .{ "backpack", "Backpack" }, .{ "crossbody", "Crossbody" }, .{ "clutch", "Clutch" }, .{ "duffel", "Duffel" } }), .sizes = &four_sizes },
-    .{ .id = "device", .name = "Worn Device", .kind = .device, .mount = .{ .joints = .{ 13, 14 } }, .colour = .{ 0.18, 0.2, 0.22 }, .finish = .{ .metallic = 0.4, .roughness = 0.3 }, .size_mm = 45.0, .shapes = silhouettes(.{ .{ "earpiece", "Earpiece" }, .{ "headset", "Headset" }, .{ "wrist", "Wrist Device" }, .{ "armband", "Armband" }, .{ "clip", "Clip" }, .{ "patch", "Patch" } }), .sizes = &four_sizes },
+    .{ .id = "eyewear", .name = "Frames", .kind = .eyewear, .mount = .face, .colour = .{ 0.2, 0.22, 0.26 }, .finish = .{ .metallic = 0.3, .roughness = 0.25 }, .size_mm = 52.0, .shapes = silhouettes(.{ .{ "round", "Round", mesh.Material.steel }, .{ "square", "Square", mesh.Material.plastic }, .{ "cat", "Cat Eye", mesh.Material.plastic }, .{ "aviator", "Aviator", mesh.Material.steel }, .{ "wrap", "Wrap", mesh.Material.plastic }, .{ "oval", "Oval", mesh.Material.steel } }), .sizes = &four_sizes },
+    .{ .id = "earring", .name = "Earrings", .kind = .earring, .mount = .face, .colour = .{ 0.86, 0.72, 0.3 }, .sway = .{ 90, 7, 0.5 }, .finish = .{ .metallic = 0.9, .roughness = 0.18 }, .size_mm = 22.0, .shapes = silhouettes(.{ .{ "stud", "Stud", mesh.Material.gold }, .{ "hoop", "Hoop", mesh.Material.gold }, .{ "drop", "Drop", mesh.Material.pearl }, .{ "chandelier", "Chandelier", mesh.Material.silver }, .{ "cuff", "Ear Cuff", mesh.Material.steel } }), .sizes = &four_sizes },
+    .{ .id = "hat", .name = "Hat", .kind = .hat, .mount = .face, .colour = .{ 0.24, 0.26, 0.3 }, .finish = .{ .metallic = 0.0, .roughness = 0.85 }, .size_mm = 580.0, .shapes = silhouettes(.{ .{ "cap", "Cap", mesh.Material.cotton }, .{ "beanie", "Beanie", mesh.Material.wool }, .{ "fedora", "Fedora", mesh.Material.wool }, .{ "wide-brim", "Wide Brim", mesh.Material.wool }, .{ "beret", "Beret", mesh.Material.wool }, .{ "crown", "Crown", mesh.Material.gold }, .{ "bucket", "Bucket", mesh.Material.cotton }, .{ "visor", "Visor", mesh.Material.plastic } }), .sizes = &three_sizes },
+    .{ .id = "neck", .name = "Neckwear", .kind = .neckwear, .mount = .body, .colour = .{ 0.84, 0.76, 0.46 }, .finish = .{ .metallic = 0.85, .roughness = 0.2 }, .size_mm = 420.0, .shapes = silhouettes(.{ .{ "chain", "Chain", mesh.Material.gold }, .{ "pearls", "Pearls", mesh.Material.pearl }, .{ "choker", "Choker", mesh.Material.leather }, .{ "pendant", "Pendant", mesh.Material.silver }, .{ "beads", "Beads", mesh.Material.glass }, .{ "scarf", "Scarf", mesh.Material.wool }, .{ "tie", "Tie", mesh.Material.silk } }), .sizes = &four_sizes },
+    .{ .id = "band", .name = "Wristwear", .kind = .band, .mount = .{ .hand = 0 }, .colour = .{ 0.7, 0.72, 0.76 }, .finish = .{ .metallic = 0.8, .roughness = 0.22 }, .size_mm = 40.0, .shapes = silhouettes(.{ .{ "watch", "Watch", mesh.Material.steel }, .{ "cuff", "Cuff", mesh.Material.leather }, .{ "bangle", "Bangle", mesh.Material.gold }, .{ "beaded", "Beaded", mesh.Material.glass }, .{ "wide", "Wide Band", mesh.Material.leather } }), .sizes = &four_sizes },
+    .{ .id = "nail", .name = "Nails", .kind = .nail, .mount = .{ .hand = 8 }, .colour = .{ 0.84, 0.3, 0.42 }, .finish = .{ .metallic = 0.2, .roughness = 0.2 }, .size_mm = 14.0, .shapes = silhouettes(.{ .{ "short", "Short", mesh.Material.plastic }, .{ "almond", "Almond", mesh.Material.plastic }, .{ "square", "Square", mesh.Material.plastic }, .{ "stiletto", "Stiletto", mesh.Material.glass }, .{ "coffin", "Coffin", mesh.Material.glass } }), .sizes = &four_sizes },
+    .{ .id = "shoe", .name = "Footwear", .kind = .shoe, .mount = .{ .joints = .{ 27, 28 } }, .colour = .{ 0.2, 0.2, 0.24 }, .finish = .{ .metallic = 0.05, .roughness = 0.5 }, .size_mm = 265.0, .shapes = silhouettes(.{ .{ "sneaker", "Sneaker", mesh.Material.rubber }, .{ "boot", "Boot", mesh.Material.leather }, .{ "heel", "Heel", mesh.Material.leather }, .{ "sandal", "Sandal", mesh.Material.rubber }, .{ "loafer", "Loafer", mesh.Material.leather } }), .sizes = &four_sizes },
+    .{ .id = "bag", .name = "Bag", .kind = .bag, .mount = .{ .joints = .{ 11, 12 } }, .colour = .{ 0.36, 0.26, 0.2 }, .sway = .{ 70, 6, 0.4 }, .finish = .{ .metallic = 0.05, .roughness = 0.55 }, .size_mm = 320.0, .shapes = silhouettes(.{ .{ "tote", "Tote", mesh.Material.cotton }, .{ "backpack", "Backpack", mesh.Material.cotton }, .{ "crossbody", "Crossbody", mesh.Material.leather }, .{ "clutch", "Clutch", mesh.Material.silk }, .{ "duffel", "Duffel", mesh.Material.leather } }), .sizes = &four_sizes },
+    .{ .id = "device", .name = "Worn Device", .kind = .device, .mount = .{ .joints = .{ 13, 14 } }, .colour = .{ 0.18, 0.2, 0.22 }, .finish = .{ .metallic = 0.4, .roughness = 0.3 }, .size_mm = 45.0, .shapes = silhouettes(.{ .{ "earpiece", "Earpiece", mesh.Material.plastic }, .{ "headset", "Headset", mesh.Material.plastic }, .{ "wrist", "Wrist Device", mesh.Material.steel }, .{ "armband", "Armband", mesh.Material.rubber }, .{ "clip", "Clip", mesh.Material.steel }, .{ "patch", "Patch", mesh.Material.rubber } }), .sizes = &four_sizes },
 };
 
 /// How many pieces the accessory table comes to, which is what the generated
@@ -759,7 +765,8 @@ const worn = blk: {
                     .colour = held.colour,
                     .sway = held.sway,
                     .form = .{ .shape = @intCast(index), .size = sizing.size },
-                    .finish = held.finish,
+                    .finish = if (shape.material) |made_of| made_of.finish() else held.finish,
+                    .material = shape.material,
                     .size_mm = held.size_mm * sizing.size,
                 };
                 at += 1;
@@ -921,6 +928,27 @@ const recolours = [_]Recolour{
     .{ .id = "replace-sand-dress", .name = "Sand Dress", .colour = .{ 0.8, 0.72, 0.56 }, .channel = "dress", .how = .replacement },
 };
 
+test "a piece is finished by what it is made of, not by its family" {
+    var pearl: ?Piece = null;
+    var chain: ?Piece = null;
+    var scarf: ?Piece = null;
+    for (pieces) |held| {
+        if (std.mem.eql(u8, held.id, "neck-pearls-regular")) pearl = held;
+        if (std.mem.eql(u8, held.id, "neck-chain-regular")) chain = held;
+        if (std.mem.eql(u8, held.id, "neck-scarf-regular")) scarf = held;
+    }
+    const beads = pearl orelse return error.MissingPiece;
+    const links = chain orelse return error.MissingPiece;
+    const wool = scarf orelse return error.MissingPiece;
+    // One family, three materials: the wool scatters the room, the beads hold
+    // it, and only the chain answers as a metal.
+    try std.testing.expect(wool.finish.roughness > beads.finish.roughness);
+    try std.testing.expect(wool.finish.roughness > links.finish.roughness);
+    try std.testing.expect(links.finish.metallic > 0.9);
+    try std.testing.expect(wool.finish.metallic < 0.1);
+    try std.testing.expect(beads.finish.metallic < 0.1);
+}
+
 test "every avatar keeps a person's own proportions" {
     for (avatars) |held| {
         const read = mesh.humanoidProportions(held.figure);
@@ -972,8 +1000,8 @@ pub fn main(init: std.process.Init) !u8 {
         \\piece is drawn at the scale its package states, and a scale read from a
         \\single camera is not a size.
         \\
-        \\| Piece | Rides | Kind |
-        \\|---|---|---|
+        \\| Piece | Rides | Kind | Made of |
+        \\|---|---|---|---|
         \\
     );
 
@@ -1042,7 +1070,7 @@ pub fn main(init: std.process.Init) !u8 {
             const other_path = try std.fmt.allocPrint(gpa, "{s}/assets/worn_other.glb", .{directory});
             if (!try settle(init.io, gpa, other_path, other, checking)) drifted += 1;
         }
-        try catalogue.writer.print("| `{s}` | {s} | {s} |\n", .{
+        try catalogue.writer.print("| `{s}` | {s} | {s} | {s} |\n", .{
             piece.id,
             switch (piece.mount) {
                 .face => "the tracked face",
@@ -1051,6 +1079,7 @@ pub fn main(init: std.process.Init) !u8 {
                 .joints => |pair| try std.fmt.allocPrint(gpa, "body joints {d} and {d}", .{ pair[0], pair[1] }),
             },
             @tagName(piece.kind),
+            if (piece.material) |made_of| made_of.label() else "as its family",
         });
     }
 
@@ -1090,7 +1119,7 @@ pub fn main(init: std.process.Init) !u8 {
         );
         const manifest_path = try std.fmt.allocPrint(gpa, "{s}/manifest.json", .{directory});
         if (!try settle(init.io, gpa, manifest_path, document.writer.buffered(), checking)) drifted += 1;
-        try catalogue.writer.print("| `{s}` | what is already worn | {s} |\n", .{ recolour.id, @tagName(recolour.how) });
+        try catalogue.writer.print("| `{s}` | what is already worn | {s} | as what it recolours |\n", .{ recolour.id, @tagName(recolour.how) });
     }
 
     for (builds) |shape| {
@@ -1115,7 +1144,7 @@ pub fn main(init: std.process.Init) !u8 {
         , .{ shape.id, shape.name, shape.body });
         const manifest_path = try std.fmt.allocPrint(gpa, "{s}/manifest.json", .{directory});
         if (!try settle(init.io, gpa, manifest_path, document.writer.buffered(), checking)) drifted += 1;
-        try catalogue.writer.print("| `{s}` | the tracked figure | build |\n", .{shape.id});
+        try catalogue.writer.print("| `{s}` | the tracked figure | build | skin |\n", .{shape.id});
     }
 
     for (avatars) |avatar| {
@@ -1143,7 +1172,7 @@ pub fn main(init: std.process.Init) !u8 {
         const glb = try mesh.packHumanoid(gpa, avatar.figure, "figure");
         const glb_path = try std.fmt.allocPrint(gpa, "{s}/assets/figure.glb", .{directory});
         if (!try settle(init.io, gpa, glb_path, glb, checking)) drifted += 1;
-        try catalogue.writer.print("| `{s}` | the tracked skeleton | avatar |\n", .{avatar.id});
+        try catalogue.writer.print("| `{s}` | the tracked skeleton | avatar | skin |\n", .{avatar.id});
     }
 
     for (ages) |look| {
@@ -1170,7 +1199,7 @@ pub fn main(init: std.process.Init) !u8 {
         , .{ look.id, look.name, look.sculpt, if (look.younger) "youth" else "age", look.amount, look.lines, look.texture, look.grey });
         const manifest_path = try std.fmt.allocPrint(gpa, "{s}/manifest.json", .{directory});
         if (!try settle(init.io, gpa, manifest_path, document.writer.buffered(), checking)) drifted += 1;
-        try catalogue.writer.print("| `{s}` | the tracked face | age |\n", .{look.id});
+        try catalogue.writer.print("| `{s}` | the tracked face | age | skin |\n", .{look.id});
     }
 
     for (drapes) |drape| {
@@ -1196,7 +1225,7 @@ pub fn main(init: std.process.Init) !u8 {
         , .{ drape.id, drape.name, drape.cloth });
         const manifest_path = try std.fmt.allocPrint(gpa, "{s}/manifest.json", .{directory});
         if (!try settle(init.io, gpa, manifest_path, document.writer.buffered(), checking)) drifted += 1;
-        try catalogue.writer.print("| `{s}` | the tracked figure | drape |\n", .{drape.id});
+        try catalogue.writer.print("| `{s}` | the tracked figure | drape | cotton |\n", .{drape.id});
     }
 
     const catalogue_path = try std.fmt.allocPrint(gpa, "{s}/CATALOGUE.md", .{root});
