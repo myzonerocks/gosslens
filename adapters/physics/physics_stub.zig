@@ -164,6 +164,14 @@ pub const World = struct {
         _ = body;
     }
 
+    pub fn clothLayer(world: World, body: u32, radius: f32, stride: u32) u32 {
+        _ = world;
+        _ = body;
+        _ = radius;
+        _ = stride;
+        return 0;
+    }
+
     pub fn addCloth(world: World, cols: u32, rows: u32, width: f32, height: f32, position: [3]f32) !u32 {
         _ = world;
         _ = cols;

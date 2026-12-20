@@ -907,6 +907,9 @@ const drapes = [_]Drape{
     .{ .id = "drape-skirt", .name = "Skirt", .cloth = "\"cols\": 16, \"rows\": 8, \"width\": 1.2, \"height\": 0.9" },
     .{ .id = "drape-scarf", .name = "Scarf", .cloth = "\"cols\": 8, \"rows\": 16, \"width\": 0.4, \"height\": 1.6" },
     .{ .id = "drape-veil", .name = "Veil", .cloth = "\"cols\": 12, \"rows\": 12, \"width\": 1.0, \"height\": 1.2" },
+    // An under layer states its own thickness, so a drape worn over it rests
+    // on it rather than hanging through it.
+    .{ .id = "drape-underlayer", .name = "Under Layer", .cloth = "\"cols\": 14, \"rows\": 8, \"width\": 1.3, \"height\": 0.6, \"thickness\": 0.05" },
 };
 
 const recolours = [_]Recolour{

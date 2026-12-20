@@ -25990,6 +25990,10 @@ fn createModelLoaders(session: *Session, gpa: std.mem.Allocator, bundle_path: []
                 if (session.physics_world) |world| {
                     const body = world.addCloth(cloth.cols, cloth.rows, cloth.width, cloth.height, .{ 0, 0.4, 0 }) catch physics.invalid_body;
                     if (body != physics.invalid_body) {
+                        // A sheet with a thickness carries a surface of its
+                        // own, so a sheet drawn over it rests on it rather
+                        // than hanging through it.
+                        if (cloth.thickness > 0) _ = world.clothLayer(body, cloth.thickness, 1);
                         // Same unwind as hair: an unregistered solver body
                         // comes back out rather than simulating unrendered.
                         var registered = false;

@@ -44,6 +44,7 @@ extern fn goss_physics_constrain_hinge(handle: *anyopaque, a: u32, b: u32, pivot
 extern fn goss_physics_constrain_spring(handle: *anyopaque, a: u32, b: u32, point_a: *const [3]f32, point_b: *const [3]f32, rest_length: f32, frequency: f32, damping: f32) i32;
 extern fn goss_physics_body_move(handle: *anyopaque, body: u32, pos: *const [3]f32, dt: f32) void;
 extern fn goss_physics_add_cloth(handle: *anyopaque, cols: u32, rows: u32, width: f32, height: f32, pos: *const [3]f32) u32;
+extern fn goss_physics_cloth_layer(handle: *anyopaque, body: u32, radius: f32, stride: u32) u32;
 extern fn goss_physics_add_softbody(handle: *anyopaque, verts: [*]const f32, vert_count: u32, faces: [*]const u32, face_count: u32, pressure: f32, pin_top: u32, pos: *const [3]f32) u32;
 extern fn goss_physics_cloth_read(handle: *anyopaque, body: u32, out: [*]f32, max_vertices: u32) u32;
 extern fn goss_physics_add_hair(handle: *anyopaque, strand_count: u32, verts: u32, length: f32, self_push: f32) u32;
@@ -183,6 +184,13 @@ pub const World = struct {
         const id = goss_physics_add_softbody(world.handle, flat, @intCast(verts.len), faces.ptr, @intCast(faces.len / 3), pressure, @intFromBool(pin_top), &position);
         if (id == invalid_body) return error.BodyAddFailed;
         return id;
+    }
+
+    /// Gives a cloth a surface another cloth can rest on: spheres of `radius`
+    /// metres on every `stride`-th vertex, carried onto those vertices at each
+    /// step. Returns how many it made.
+    pub fn clothLayer(world: World, body: u32, radius: f32, stride: u32) u32 {
+        return goss_physics_cloth_layer(world.handle, body, radius, stride);
     }
 
     /// Reads the cloth's deformed world-space vertices (3 floats each)
@@ -620,6 +628,40 @@ test "a pinned cloth grid drapes and reads back deformed vertices" {
     const top_y = verts[(30 + 3) * 3 + 1];
     const bottom_y = verts[(0 + 3) * 3 + 1];
     try t.expect(top_y - bottom_y > 0.3);
+}
+
+test "a cloth draped over another rests on it rather than through it" {
+    // Two sheets, the lower one pinned and given a surface of its own, the
+    // upper one dropped onto it. The solver collides cloth with shapes rather
+    // than with cloth, so the layer below has to bring a shape with it.
+    const lowest = struct {
+        fn of(verts: []const f32, count: u32) f32 {
+            var held: f32 = 1e9;
+            for (0..count) |i| held = @min(held, verts[i * 3 + 1]);
+            return held;
+        }
+    }.of;
+
+    var rested: f32 = 0;
+    var through: f32 = 0;
+    for ([_]bool{ false, true }) |layered| {
+        const world = try World.create(-9.81);
+        defer world.destroy();
+        // The sheet below hangs with its own top row pinned; the sheet above
+        // is pinned higher and long enough that its free rows reach it.
+        const under = try world.addCloth(8, 8, 1.2, 0.5, .{ 0, 0.2, 0 });
+        if (layered) try t.expect(world.clothLayer(under, 0.09, 1) > 0);
+        const over = try world.addCloth(8, 8, 0.6, 0.9, .{ 0, 0.9, 0 });
+        for (0..420) |_| world.step(1.0 / 60.0);
+        var verts: [64 * 3]f32 = undefined;
+        const n = world.clothRead(over, &verts);
+        try t.expectEqual(@as(u32, 64), n);
+        if (layered) rested = lowest(&verts, n) else through = lowest(&verts, n);
+    }
+    // The sheet that had something to land on stops higher than the one that
+    // fell through the layer below it.
+    if (!(rested > through + 0.02)) std.debug.print("cloth layers: rested {d:.4} against {d:.4} unlayered\n", .{ rested, through });
+    try t.expect(rested > through + 0.02);
 }
 
 test "hair reads back at the density it was asked for, not the density it is simulated at" {

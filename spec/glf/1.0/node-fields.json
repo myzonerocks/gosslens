@@ -540,7 +540,8 @@
       { "name": "cols", "kind": "integer", "required": true, "default": null },
       { "name": "rows", "kind": "integer", "required": true, "default": null },
       { "name": "width", "kind": "number", "required": true, "default": null },
-      { "name": "height", "kind": "number", "required": true, "default": null }
+      { "name": "height", "kind": "number", "required": true, "default": null },
+      { "name": "thickness", "kind": "number", "required": false, "default": 0 }
     ]},
     { "type": "model.gltf", "key": "hair", "fields": [
       { "name": "strands", "kind": "integer", "required": true, "default": null },

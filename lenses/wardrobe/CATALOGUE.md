@@ -658,3 +658,4 @@ single camera is not a size.
 | `drape-skirt` | the tracked figure | drape | cotton |
 | `drape-scarf` | the tracked figure | drape | cotton |
 | `drape-veil` | the tracked figure | drape | cotton |
+| `drape-underlayer` | the tracked figure | drape | cotton |

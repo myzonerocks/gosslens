@@ -5,6 +5,10 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- A garment layer can state its thickness, and a sheet draped over it then rests on it rather
+  than hanging through it: the layer below carries a surface of its own that follows its own
+  folds at every step.
+
 - A worn piece is finished by what it is made of rather than by the family it belongs to: gold,
   pearl, glass, leather, wool, silk and the rest each carry the published roughness of a
   finished sample, so a pearl necklace and a wool scarf answer the same room differently and

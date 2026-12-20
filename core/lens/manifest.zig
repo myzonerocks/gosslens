@@ -252,6 +252,10 @@ pub const ClothField = struct {
     rows: u32,
     width: f32,
     height: f32,
+    /// How thick the sheet is, in metres: a sheet with a thickness carries a
+    /// surface another sheet rests on rather than passes through. Zero leaves
+    /// it as one layer.
+    thickness: f32 = 0,
 };
 
 pub const HairField = struct {
@@ -4508,6 +4512,17 @@ fn parseNodes(arena: std.mem.Allocator, diags: *Diagnostics, path: *PathStack, a
                         },
                     }
                 }
+                if (getField(cloth_value.object, "thickness")) |v| {
+                    const read: f32 = switch (v) {
+                        .float => |f| @floatCast(f),
+                        .integer => |n| @floatFromInt(n),
+                        else => -1,
+                    };
+                    if (read >= 0 and read <= 0.5) field.thickness = read else {
+                        try diags.add(path.slice(), "cloth thickness must be a number 0..0.5", .{});
+                        ok = false;
+                    }
+                }
                 if (ok) cloth_field = field;
             }
             path.pop(cloth_mark);
@@ -6419,6 +6434,7 @@ test "a cloth field parses on a model node" {
     defer manifest.deinit();
     const cloth = manifest.nodes[0].cloth.?;
     try t.expectEqual(@as(u32, 10), cloth.cols);
+    try t.expectEqual(@as(f32, 0), cloth.thickness);
     try t.expectEqual(@as(u32, 6), cloth.rows);
     try t.expectEqual(@as(f32, 1.5), cloth.width);
 }

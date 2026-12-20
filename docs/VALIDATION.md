@@ -1039,6 +1039,13 @@ The suite hangs a cape on a tracked figure, lets it settle, steps the figure
 sideways and reads where the sheet is. A sheet that draws nothing is not
 hanging, and one that stays put when the figure moves is not worn.
 
+Layers rest on each other rather than ordering alone. A sheet that states a
+thickness carries a surface of its own, moved onto its own vertices at every
+step, so a sheet draped over it lands on it: the solver collides cloth with
+shapes rather than with cloth, and this is what the layer below brings with it.
+The suite drops one sheet onto another twice, once with that thickness and once
+without, and the layered one settles measurably higher.
+
 ## Ageing and rejuvenation
 
 An age is a look a host dials on whoever is in frame: the sculpt that moves
