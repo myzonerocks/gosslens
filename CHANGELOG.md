@@ -5,6 +5,10 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- The Kotlin SDK's native entry points keep their plain names whichever module compiles them,
+  so an app that builds the SDK from source links the library the same way the published one
+  does; before, a source build died on its first engine call with no implementation found.
+
 ## v0.18.0 (2026-12-14)
 
 - The engine hears a clip and captions it from a model rather than from a host. A recogniser
