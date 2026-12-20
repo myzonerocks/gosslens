@@ -833,6 +833,17 @@ relief the ageing draws early and at the end: it holds. Mid-session the subject
 is held off to one side, and the relief is on them rather than where they had
 been, against none at all across the frame from them.
 
+## A mouth between two sounds
+
+A mouth moving from one sound to the next passes through the shapes between
+them. The weight a vowel carries is spread across the mouth shapes by how close
+the sound sits to each in formant space, rather than going whole to whichever
+shape wins.
+
+The suite speaks a tone placed between two of the published vowel references
+and reads both of their shapes carrying real weight, and speaks one squarely on
+a reference and reads that shape well ahead of its neighbour.
+
 ## A build read off the person
 
 A build stated by a document is a build for everybody. The engine reads the

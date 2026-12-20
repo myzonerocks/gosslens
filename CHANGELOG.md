@@ -5,6 +5,10 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- A mouth passing between two sounds holds both shapes: the weight a vowel carries is spread
+  across the shapes by how close the sound sits to each in formant space, rather than jumping
+  to whichever one wins.
+
 - The whole conformance suite runs clean end to end: every proof in it clears, including the
   dozen capabilities that landed since the last whole run.
 

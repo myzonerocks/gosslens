@@ -204,6 +204,10 @@ pub const Analysis = struct {
         }
     }
 
+    /// How far a vowel's weight spreads onto its neighbours, in the squared
+    /// log-formant distance the references sit in.
+    const vowel_blend: f32 = 0.25;
+
     /// The mouth shape speech is in, read off the hop just taken: the two
     /// strongest peaks under and over 1.2 kHz are the formants a vowel is
     /// recognized by, and the voiced-to-unvoiced split names the rest.
@@ -237,18 +241,29 @@ pub const Analysis = struct {
             targets[4] = std.math.clamp((1.0 - open) * (1.0 - targets[3]), 0, 1);
             const vowel = std.math.clamp(1.0 - targets[3] - targets[4], 0, 1);
             if (vowel > 0 and first[0] > 0) {
-                var best: usize = 0;
+                // A sound between two vowels is between two mouth shapes: the
+                // weight goes to each by how close it sits in formant space,
+                // which is what a mouth does moving from one sound to the next.
+                var apart: [viseme_count]f32 = @splat(std.math.floatMax(f32));
                 var closest: f32 = std.math.floatMax(f32);
                 for (viseme_formants, 0..) |reference, i| {
                     const d1 = @log2(@max(first[0], 1) / reference[0]);
                     const d2 = @log2(@max(second[0], 1) / reference[1]);
-                    const d = d1 * d1 + d2 * d2;
-                    if (d < closest) {
-                        closest = d;
-                        best = i;
-                    }
+                    apart[i] = d1 * d1 + d2 * d2;
+                    if (apart[i] < closest) closest = apart[i];
                 }
-                targets[best] = vowel;
+                var weights: [viseme_count]f32 = @splat(0);
+                var total: f32 = 0;
+                for (apart, 0..) |d, i| {
+                    if (d == std.math.floatMax(f32)) continue;
+                    // Measured against the nearest, so the spread is the same
+                    // wherever in the space the sound sits.
+                    weights[i] = @exp(-(d - closest) / vowel_blend);
+                    total += weights[i];
+                }
+                if (total > 0) {
+                    for (weights, 0..) |weight, i| targets[i] += vowel * weight / total;
+                }
             }
         }
         for (&analysis.visemes, targets) |*held, tgt| {
@@ -290,6 +305,38 @@ test "a vowel is read as the mouth shape its formants belong to" {
         };
         try t.expectEqual(spoken, best);
     }
+}
+
+test "a sound between two vowels drives both mouth shapes" {
+    const rate: u32 = 48000;
+    const sound = struct {
+        fn speak(analysis: *Analysis, f1: f32, f2: f32) void {
+            var block: [hop_size * 8]f32 = undefined;
+            for (&block, 0..) |*sample, i| {
+                const at = @as(f32, @floatFromInt(i)) / @as(f32, @floatFromInt(rate));
+                const turn = 2.0 * std.math.pi * at;
+                sample.* = 0.4 * @sin(turn * f1) + 0.3 * @sin(turn * f2);
+            }
+            analysis.sample_rate = rate;
+            analysis.feed(&block, 1);
+        }
+    }.speak;
+
+    // Halfway between the first two references in the space they are placed
+    // in: a mouth passing from one sound to the next holds both shapes.
+    var between: Analysis = .{};
+    sound(
+        &between,
+        @sqrt(viseme_formants[0][0] * viseme_formants[1][0]),
+        @sqrt(viseme_formants[0][1] * viseme_formants[1][1]),
+    );
+    try t.expect(between.visemes[0] > 0.1);
+    try t.expect(between.visemes[1] > 0.1);
+
+    // And a sound sitting on one reference still reads mostly as that one.
+    var squarely: Analysis = .{};
+    sound(&squarely, viseme_formants[0][0], viseme_formants[0][1]);
+    try t.expect(squarely.visemes[0] > squarely.visemes[1] * 2);
 }
 
 test "silence stays at zero with no beats" {
