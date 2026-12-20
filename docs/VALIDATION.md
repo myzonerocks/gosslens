@@ -833,6 +833,19 @@ relief the ageing draws early and at the end: it holds. Mid-session the subject
 is held off to one side, and the relief is on them rather than where they had
 been, against none at all across the frame from them.
 
+## A build read off the person
+
+A build stated by a document is a build for everybody. The engine reads the
+person instead: at the chest, the waist and the hip it takes the widest run of
+their own matte across that row and turns it into metres with the submitted
+depth and lens. The sigma carries both the depth's quantisation and the width
+of one mask cell, and nothing is answered unless the matte, the depth and the
+lens are all there.
+
+The suite writes a figure into the matte that is narrower at the waist than at
+the chest or the hip, and reads the three back: each within its own sigma of
+the width it was given, and in the order the figure was cut.
+
 ## An avatar with the wearer's own build
 
 A rigged avatar is posed onto the tracked joints rather than placed over them,

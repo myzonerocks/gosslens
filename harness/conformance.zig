@@ -2791,6 +2791,94 @@ fn proveAvatarFollowsTheSkeleton(gpa: std.mem.Allocator, engine: *abi.Engine) !b
     return true;
 }
 
+/// A build read off the person rather than stated for them: how far across
+/// they are at the chest, the waist and the hip, from their own matte at a
+/// known depth through a known lens.
+fn proveTheEngineReadsAPersonsGirth(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const side: u32 = 256;
+    const frame = try gpa.alloc(u8, @as(usize, side) * side * 4);
+    defer gpa.free(frame);
+    for (0..@as(usize, side) * side) |pixel| @memcpy(frame[pixel * 4 ..][0..4], &[_]u8{ 120, 120, 128, 255 });
+    const planes = try rgbaToNv12(gpa, .{ .pixels = .{ .rgba8 = frame }, .width = side, .height = side });
+    defer planes.deinit(gpa);
+    const half_w = (planes.width + 1) / 2;
+
+    const session = try abi.createSession(engine, .{ .frame_budget_us = 1_000_000, .reserved = 0 });
+    defer abi.destroySession(session);
+    defer settle(engine);
+
+    const w: f32 = @floatFromInt(planes.width);
+    const h: f32 = @floatFromInt(planes.height);
+    const bodies = [_]abi.PoseResult{bodyAtScaled(w * 0.5, h * 0.45, 0.45)};
+
+    // A figure narrower at the waist than at the chest or the hip, written
+    // into the matte the engine reads: 48 cells across the chest, 32 at the
+    // waist, 56 at the hip, on a 256 grid.
+    const mask = try gpa.alloc(f32, abi.segmentation_mask_len);
+    defer gpa.free(mask);
+    @memset(mask, 0);
+    const mask_side: usize = 256;
+    const shoulder_row = @as(usize, @intFromFloat(bodies[0].landmarks[11 * 3 + 1] / h * @as(f32, @floatFromInt(mask_side))));
+    const hip_row = @as(usize, @intFromFloat(bodies[0].landmarks[23 * 3 + 1] / h * @as(f32, @floatFromInt(mask_side))));
+    if (hip_row <= shoulder_row + 8 or hip_row >= mask_side) {
+        std.debug.print("conformance: FAIL the fixture figure has no torso to read: rows {d} to {d}\n", .{ shoulder_row, hip_row });
+        return false;
+    }
+    for (shoulder_row..hip_row + 1) |row| {
+        const down = @as(f32, @floatFromInt(row - shoulder_row)) / @as(f32, @floatFromInt(hip_row - shoulder_row));
+        const across: usize = if (down < 0.45) 48 else if (down < 0.85) 32 else 56;
+        const from = mask_side / 2 - across / 2;
+        for (from..from + across) |column| mask[row * mask_side + column] = 1;
+    }
+    // Asking once makes the session keep a person mask; the fixture is then
+    // written into it, the way a segmenter would fill it.
+    var seeded: f32 = 0;
+    var seeded_sigma: f32 = 0;
+    var seeded_known: u32 = 0;
+    if (abi.goss_session_body_girth(session, 0, &seeded, &seeded_sigma, &seeded_known) != .ok) return error.GirthFailed;
+    abi.injectPersonMaskCpu(session, @ptrCast(mask.ptr));
+
+    const no_distortion = [_]f32{ 0, 0 };
+    if (abi.goss_session_submit_camera_intrinsics(session, 520, 520, w * 0.5, h * 0.5, &no_distortion, no_distortion.len) != .ok) return error.IntrinsicsFailed;
+    const depth_w: u32 = 64;
+    const depth = try gpa.alloc(f32, depth_w * depth_w);
+    defer gpa.free(depth);
+    @memset(depth, 1.0);
+    if (abi.goss_session_submit_depth(session, depth.ptr, depth_w, depth_w, 0.2, 5.0) != .ok) return error.SubmitDepthFailed;
+    if (abi.goss_session_submit_bodies(session, &bodies, 1) != .ok) return error.SubmitBodiesFailed;
+    const desc: abi.FrameDesc = .{ .width = planes.width, .height = planes.height, .pixel_format = 0, .color_standard = 0, .color_range = 1, .flags = 0, .timestamp_us = 1000 };
+    if (abi.goss_session_submit_frame_copy(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.SubmitFailed;
+
+    var read: [3]f32 = @splat(0);
+    var sigma: [3]f32 = @splat(0);
+    for (0..3) |place| {
+        var known: u32 = 0;
+        if (abi.goss_session_body_girth(session, @intCast(place), &read[place], &sigma[place], &known) != .ok) return error.GirthFailed;
+        if (known != 1) {
+            std.debug.print("conformance: FAIL the engine read no girth at place {d} with a matte, a depth and a lens\n", .{place});
+            return false;
+        }
+    }
+
+    // A cell of the matte is a centimetre and a half at this lens and depth,
+    // so the three readings have to come out in the order the figure is cut
+    // and near the widths it was written with.
+    const expected = [3]f32{ 48.0 / 256.0 * 256.0 / 520.0, 32.0 / 256.0 * 256.0 / 520.0, 56.0 / 256.0 * 256.0 / 520.0 };
+    for (0..3) |place| {
+        if (@abs(read[place] - expected[place]) > sigma[place] * 2 + 0.01) {
+            std.debug.print("conformance: FAIL the girth at place {d} read {d:.4}m against {d:.4}m written, sigma {d:.4}\n", .{ place, read[place], expected[place], sigma[place] });
+            return false;
+        }
+    }
+    if (!(read[1] < read[0] and read[0] < read[2])) {
+        std.debug.print("conformance: FAIL the readings do not follow the figure: chest {d:.4}, waist {d:.4}, hip {d:.4}\n", .{ read[0], read[1], read[2] });
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF the engine reads a person's own build off their matte: {d:.3}m across the chest, {d:.3}m at the waist and {d:.3}m at the hip, each within its own sigma of the figure it was given\n", .{ read[0], read[1], read[2] });
+    return true;
+}
+
 /// A rigged avatar is posed onto the tracked joints rather than placed over
 /// them, so the figure drawn carries the build of whoever is in frame: a
 /// long-legged person wears the same package as a short-legged one and the
@@ -38008,6 +38096,7 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveWingBehindTheBody(gpa, engine)) conformance_failures += 1;
             if (!try proveAvatarFollowsTheSkeleton(gpa, engine)) conformance_failures += 1;
             if (!try proveAnAvatarTakesThePersonsOwnBuild(gpa, engine)) conformance_failures += 1;
+            if (!try proveTheEngineReadsAPersonsGirth(gpa, engine)) conformance_failures += 1;
             if (!try proveIdentityHoldsThroughASwap(gpa, engine)) conformance_failures += 1;
         }
         if (namesGroup(only, "hair")) {
@@ -38142,6 +38231,7 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveBuildCatalogue(gpa, engine)) conformance_failures += 1;
             if (!try proveAvatarFollowsTheSkeleton(gpa, engine)) conformance_failures += 1;
             if (!try proveAnAvatarTakesThePersonsOwnBuild(gpa, engine)) conformance_failures += 1;
+            if (!try proveTheEngineReadsAPersonsGirth(gpa, engine)) conformance_failures += 1;
             if (!try proveIdentityHoldsThroughASwap(gpa, engine)) conformance_failures += 1;
             if (!try proveAgeSeries(gpa, engine)) conformance_failures += 1;
             if (!try proveGarmentDrapes(gpa, engine)) conformance_failures += 1;
@@ -38744,6 +38834,7 @@ pub fn main(init_args: std.process.Init) !u8 {
     if (!try proveAvatarFollowsTheSkeleton(gpa, engine)) conformance_failures += 1;
     if (!try proveClothCreasesWhenItMoves(gpa, engine)) conformance_failures += 1;
     if (!try proveAnAvatarTakesThePersonsOwnBuild(gpa, engine)) conformance_failures += 1;
+    if (!try proveTheEngineReadsAPersonsGirth(gpa, engine)) conformance_failures += 1;
     if (!try proveIdentityHoldsThroughASwap(gpa, engine)) conformance_failures += 1;
     if (!try proveAgeSeries(gpa, engine)) conformance_failures += 1;
     if (!try proveGarmentDrapes(gpa, engine)) conformance_failures += 1;

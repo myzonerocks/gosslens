@@ -643,6 +643,16 @@ public final class GossSession: @unchecked Sendable {
         return (metres, sigma, known != 0)
     }
 
+    /// How far across the person in frame is at the chest, the waist or the
+    /// hip, in metres, with its sigma. Known is false where it was not read.
+    public func bodyGirth(place: UInt32) -> (metres: Float, sigma: Float, known: Bool) {
+        var metres: Float = 0
+        var sigma: Float = 0
+        var known: UInt32 = 0
+        guard goss_session_body_girth(handle, place, &metres, &sigma, &known) == GOSS_OK else { return (0, 0, false) }
+        return (metres, sigma, known != 0)
+    }
+
     /// Where the face the active lens wears came from: 0 none, 1 synthetic,
     /// 2 an original creation, 3 a consented likeness, and whether the lens
     /// asks for the change to be disclosed.

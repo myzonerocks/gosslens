@@ -1246,6 +1246,15 @@ export fn Java_com_gosslens_Gosslens_nativeWornFit(env: *JniEnv, cls: jobject, s
     return @intCast(known);
 }
 
+export fn Java_com_gosslens_Gosslens_nativeBodyGirth(env: *JniEnv, cls: jobject, session: i64, place: i32, out_buffer: jobject) i32 {
+    _ = cls;
+    const bytes = getDirectBufferAddress(env, out_buffer) orelse return -1;
+    const out: [*]f32 = @ptrCast(@alignCast(bytes));
+    var known: u32 = 0;
+    if (abi.goss_session_body_girth(sessionFromHandle(session), @intCast(@max(place, 0)), &out[0], &out[1], &known) != .ok) return -1;
+    return @intCast(known);
+}
+
 export fn Java_com_gosslens_Gosslens_nativeIdentityChange(env: *JniEnv, cls: jobject, session: i64, out_buffer: jobject) i32 {
     _ = cls;
     const bytes = getDirectBufferAddress(env, out_buffer) orelse return -1;

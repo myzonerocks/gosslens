@@ -33,7 +33,7 @@ extern "C" {
 #endif
 
 #define GOSS_ABI_MAJOR 0u
-#define GOSS_ABI_MINOR 732u
+#define GOSS_ABI_MINOR 733u
 /* Advances with every approved incompatible change, which the pre-1.0 migration
  * permits. The major alone cannot separate two incompatible surfaces in one
  * pre-1.0 line, so a caller built against another revision is refused. */
@@ -962,6 +962,12 @@ goss_status goss_session_identity_change(goss_session *session, uint32_t *out_so
  * a submitted focal length and a depth at both ends justify it. Zero and
  * out_known 0 mean the engine will not state a size from pixels alone. */
 goss_status goss_session_worn_fit(goss_session *session, uint32_t joint, float *out_metres, float *out_sigma, uint32_t *out_known);
+
+/* Graph thread. How far across the person in frame is at the chest (0), the
+ * waist (1) or the hip (2), in metres, read from their own matte at that
+ * height with the submitted depth and lens. Known is zero where any of the
+ * three is missing: the engine states no girth it did not measure. */
+goss_status goss_session_body_girth(goss_session *session, uint32_t place, float *out_metres, float *out_sigma, uint32_t *out_known);
 
 /* Graph thread. Writes how wide the real piece a node draws is, in
  * millimetres, as the document stated it, or zero when it states no size. A

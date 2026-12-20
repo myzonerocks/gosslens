@@ -5,6 +5,10 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- The engine reads a person's own build rather than taking one stated for them: how far across
+  they are at the chest, the waist and the hip, from their own matte at the submitted depth
+  through the submitted lens, each with its own sigma and nothing claimed without all three.
+
 - The person wearing a garment is in the solver with it: spheres down the torso and thighs
   carried onto the tracked figure every step, so a sheet cut to their span meets a body of the
   same span instead of hanging through empty air.

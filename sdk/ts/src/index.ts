@@ -5814,6 +5814,15 @@ export class GossSession {
     return { metres: this.mod.HEAPF32[ptr >> 2], sigma: this.mod.HEAPF32[(ptr + 4) >> 2], known: this.mod.HEAPU32[(ptr + 8) >> 2] !== 0 };
   }
 
+  /// How far across the person in frame is at the chest, the waist or the hip,
+  /// in metres, with its sigma. known is false where it was not read.
+  bodyGirth(place: number): { metres: number; sigma: number; known: boolean } {
+    const ptr = this.scratch(12);
+    const status = this.mod.ccall("goss_session_body_girth", "number", ["number", "number", "number", "number", "number"], [this.handle, place, ptr, ptr + 4, ptr + 8]) as number;
+    if (status !== 0) return { metres: 0, sigma: 0, known: false };
+    return { metres: this.mod.HEAPF32[ptr >> 2], sigma: this.mod.HEAPF32[(ptr + 4) >> 2], known: this.mod.HEAPU32[(ptr + 8) >> 2] !== 0 };
+  }
+
   /// Where the face the active lens wears came from, and whether the lens
   /// asks for the change to be disclosed.
   identityChange(): { source: number; disclose: boolean } {

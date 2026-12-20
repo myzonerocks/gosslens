@@ -2727,6 +2727,12 @@ object Gosslens {
         outBuffer: ByteBuffer,
     ): Int
 
+    internal external fun nativeBodyGirth(
+        session: Long,
+        place: Int,
+        outBuffer: ByteBuffer,
+    ): Int
+
     internal external fun nativeWornSize(
         session: Long,
         nodeIdBuffer: ByteBuffer,
@@ -7360,6 +7366,14 @@ private val wornSizeBuffer: ByteBuffer =
 
     fun wornFit(joint: Int): FloatArray? {
         if (Gosslens.nativeWornFit(handle, joint, wornFitBuffer) != 1) return null
+        wornFitBuffer.rewind()
+        return FloatArray(2) { wornFitBuffer.getFloat(it * 4) }
+    }
+
+    /** How far across the person is at the chest (0), the waist (1) or the
+     * hip (2), in metres, with its sigma. Null where it was not read. */
+    fun bodyGirth(place: Int): FloatArray? {
+        if (Gosslens.nativeBodyGirth(handle, place, wornFitBuffer) != 1) return null
         wornFitBuffer.rewind()
         return FloatArray(2) { wornFitBuffer.getFloat(it * 4) }
     }
