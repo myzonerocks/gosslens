@@ -5,6 +5,9 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- The whole conformance suite runs clean end to end: every proof in it clears, including the
+  dozen capabilities that landed since the last whole run.
+
 - The engine reads a person's own build rather than taking one stated for them: how far across
   they are at the chest, the waist and the hip, from their own matte at the submitted depth
   through the submitted lens, each with its own sigma and nothing claimed without all three.
