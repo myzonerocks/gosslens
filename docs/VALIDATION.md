@@ -789,6 +789,18 @@ to match the camera, and then into footage of the same room blown out. The
 first takes the warmth; the second keeps the colour it was drawn with, read at
 no certainty against full certainty for the exposed frame.
 
+## Ageing that holds on somebody who moves
+
+A look measured on a still photograph proves it does not flicker. It does not
+prove it stays with a person who moves, or that it is still there half a minute
+later.
+
+The suite runs an elder look over nine hundred frames, the subject crossing the
+frame and moving toward and away from the camera the whole way, and reads the
+relief the ageing draws early and at the end: it holds. Mid-session the subject
+is held off to one side, and the relief is on them rather than where they had
+been, against none at all across the frame from them.
+
 ## An avatar with the wearer's own build
 
 A rigged avatar is posed onto the tracked joints rather than placed over them,

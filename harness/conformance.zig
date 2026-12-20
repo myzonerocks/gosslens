@@ -2113,6 +2113,125 @@ fn proveAgeHoldsStillFrameToFrame(gpa: std.mem.Allocator, engine: *abi.Engine) !
     return true;
 }
 
+/// Ageing on somebody who moves, over a session long enough to drift: the
+/// look has to still be on the face at the end, as strong as it was at the
+/// start, and it has to be on the face rather than where the face was.
+fn proveAgeHoldsOnAMovingSubject(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const side: u32 = 256;
+    const frame = try gpa.alloc(u8, @as(usize, side) * side * 4);
+    defer gpa.free(frame);
+    for (0..@as(usize, side) * side) |pixel| @memcpy(frame[pixel * 4 ..][0..4], &[_]u8{ 170, 150, 140, 255 });
+    const planes = try rgbaToNv12(gpa, .{ .pixels = .{ .rgba8 = frame }, .width = side, .height = side });
+    defer planes.deinit(gpa);
+    const half_w = (planes.width + 1) / 2;
+    const shot_bytes = @as(usize, width) * height * 4;
+    const early = try gpa.alloc(u8, shot_bytes);
+    defer gpa.free(early);
+    const late = try gpa.alloc(u8, shot_bytes);
+    defer gpa.free(late);
+    // Mid-session, with the subject held off to one side, so the look can be
+    // read where they are against where they are not.
+    const aside = try gpa.alloc(u8, shot_bytes);
+    defer gpa.free(aside);
+
+    const session = try abi.createSession(engine, .{ .frame_budget_us = 1_000_000, .reserved = 0 });
+    defer abi.destroySession(session);
+    defer settle(engine);
+    const bundle = ".lens-packages/age-elder";
+    if (abi.goss_session_activate_lens_from_directory(session, bundle.ptr, bundle.len) != .ok) {
+        std.debug.print("conformance: FAIL the elder look would not activate; run zig build wardrobe-package\n", .{});
+        return false;
+    }
+
+    // Half a minute of camera time with the subject moving the whole way, and
+    // the face back where it started for the last reading so the two captures
+    // are of the same place.
+    const w: f32 = @floatFromInt(planes.width);
+    const h: f32 = @floatFromInt(planes.height);
+    const frames: usize = 900;
+    var out_w: u32 = 0;
+    var out_h: u32 = 0;
+    for (0..frames) |at| {
+        const centred = at == 60 or at == frames - 1;
+        const held_aside = at >= 420 and at <= 450;
+        const reading = centred or at == 450;
+        const turn = @as(f32, @floatFromInt(at)) * 0.035;
+        const away: f32 = if (centred or held_aside) 0 else 1;
+        const across: f32 = if (held_aside) 0.22 else 0;
+        const faces = [_]abi.FaceResult{faceAround(
+            w * (0.5 + across) + away * w * 0.12 * @sin(turn),
+            h * 0.36 + away * h * 0.06 * @cos(turn * 0.7),
+            7.0 + away * 1.0 * @sin(turn * 1.3),
+            @intCast(1000 + at * 33_000),
+        )};
+        if (abi.goss_session_submit_faces(session, &faces, 1) != .ok) return error.SubmitFacesFailed;
+        const desc: abi.FrameDesc = .{
+            .width = planes.width,
+            .height = planes.height,
+            .pixel_format = 0,
+            .color_standard = 0,
+            .color_range = 1,
+            .flags = 0,
+            .timestamp_us = @intCast(1000 + at * 33_000),
+        };
+        if (abi.goss_session_submit_frame_copy(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.SubmitFailed;
+        _ = abi.goss_engine_render_frame(engine, session);
+        c.glfwPollEvents();
+        if (!reading) continue;
+        const into = if (at == 60) early else if (at == 450) aside else late;
+        if (abi.goss_engine_capture_frame(engine, session, into.ptr, shot_bytes, &out_w, &out_h) != .ok) return error.CaptureFailed;
+    }
+
+    // The relief the ageing draws across the face, read the same way in both
+    // captures: a look that faded, slid off or stopped being drawn shows here.
+    const relief = struct {
+        fn of(pixels: []const u8, from_x: f64, to_x: f64) f64 {
+            var sum: f64 = 0;
+            var counted: f64 = 0;
+            const first = @as(usize, @intFromFloat(@as(f64, @floatFromInt(width)) * from_x));
+            const last = @as(usize, @intFromFloat(@as(f64, @floatFromInt(width)) * to_x));
+            for (height / 5..height * 3 / 5) |row| {
+                for (first..last) |column| {
+                    const here = (row * width + column) * 4;
+                    const below = ((row + 1) * width + column) * 4;
+                    sum += @abs(@as(f64, @floatFromInt(pixels[here])) - @as(f64, @floatFromInt(pixels[below])));
+                    counted += 1;
+                }
+            }
+            return sum / @max(counted, 1);
+        }
+    }.of;
+
+    {
+        var png_bytes: std.ArrayList(u8) = .empty;
+        defer png_bytes.deinit(gpa);
+        try png.encodeRgba(gpa, &png_bytes, aside, width, height);
+        try std.Io.Dir.cwd().writeFile(harness_io, .{ .sub_path = "zig-out/age-moving-aside.png", .data = png_bytes.items });
+    }
+    const at_first = relief(early, 0.33, 0.66);
+    const at_last = relief(late, 0.33, 0.66);
+    if (at_first <= 0.5) {
+        std.debug.print("conformance: FAIL the elder look drew nothing to hold: {d:.3} of relief\n", .{at_first});
+        return false;
+    }
+    if (at_last < at_first * 0.75 or at_last > at_first * 1.35) {
+        std.debug.print("conformance: FAIL the ageing did not hold over a long session: {d:.3} of relief at the end against {d:.3} at the start\n", .{ at_last, at_first });
+        return false;
+    }
+
+    // And the look is on the subject rather than on the middle of the frame:
+    // with them held off to one side, the relief goes with them.
+    const where_they_are = relief(aside, 0.62, 0.84);
+    const where_they_are_not = relief(aside, 0.08, 0.3);
+    if (where_they_are <= where_they_are_not * 1.2) {
+        std.debug.print("conformance: FAIL the ageing stayed where the face had been: {d:.3} of relief on the subject against {d:.3} across the frame from them\n", .{ where_they_are, where_they_are_not });
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF an aged face holds through a moving subject over {d} frames: {d:.3} of relief at the end against {d:.3} early on, and with the subject held off to one side mid-session the look is on them, {d:.3} against {d:.3} across the frame\n", .{ frames, at_last, at_first, where_they_are, where_they_are_not });
+    return true;
+}
+
 fn proveAgeReachesTheNeckAndHands(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     const side: u32 = 256;
     const frame = try gpa.alloc(u8, @as(usize, side) * side * 4);
@@ -37547,6 +37666,7 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveAgeDrawsItsOwnLines(gpa, engine)) conformance_failures += 1;
             if (!try proveAgeReachesTheNeckAndHands(gpa, engine)) conformance_failures += 1;
             if (!try proveAgeHoldsStillFrameToFrame(gpa, engine)) conformance_failures += 1;
+            if (!try proveAgeHoldsOnAMovingSubject(gpa, engine)) conformance_failures += 1;
             if (!try proveAWornFaceSaysWhereItCameFrom(gpa, engine)) conformance_failures += 1;
             if (!try proveAgeSeries(gpa, engine)) conformance_failures += 1;
         }
@@ -38032,6 +38152,7 @@ pub fn main(init_args: std.process.Init) !u8 {
     if (!try proveHairShadesPerStrand(gpa, engine)) conformance_failures += 1;
     if (!try proveAWornFaceSaysWhereItCameFrom(gpa, engine)) conformance_failures += 1;
     if (!try proveAgeHoldsStillFrameToFrame(gpa, engine)) conformance_failures += 1;
+    if (!try proveAgeHoldsOnAMovingSubject(gpa, engine)) conformance_failures += 1;
     if (!try proveAgeReachesTheNeckAndHands(gpa, engine)) conformance_failures += 1;
     if (!try proveAgeDrawsItsOwnLines(gpa, engine)) conformance_failures += 1;
     if (!try proveVoiceCatalogue(gpa, engine)) conformance_failures += 1;

@@ -5,6 +5,10 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- Ageing is measured on somebody who moves, over a session long enough to drift: half a minute
+  of camera time with the subject crossing the frame and moving in and out, the look as strong
+  at the end as at the start and on the subject rather than where they had been.
+
 - One avatar package now carries the build of whoever wears it rather than drawing the same
   figure for everybody: the rig is posed onto the tracked joints, so a long-legged person and a
   long-torsoed one of the same height are drawn as themselves.
