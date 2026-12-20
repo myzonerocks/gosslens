@@ -33606,18 +33606,30 @@ fn proveSafetyWeights(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
         own_freed = true;
         var own_verdicts: [16]abi.SafetyVerdict = undefined;
         var own_count: u32 = 0;
+        // A third of a gigabyte of transformer answers in seconds optimized and
+        // in minutes unoptimized, so the wait is wall clock at a camera's
+        // cadence rather than a frame count, which stood for a time this build
+        // mode does not take.
         var own_frames: u32 = 0;
-        while (own_frames < 4000) : (own_frames += 1) {
+        const own_began = std.Io.Timestamp.now(harness_io, .awake);
+        var own_took_us: u64 = 0;
+        while (true) : (own_frames += 1) {
             desc.timestamp_us = 2_000_000 + @as(i64, own_frames) * 33_333;
             if (abi.goss_session_track_frame(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.TrackFrameFailed;
             if (abi.goss_session_safety_verdicts(session, &own_verdicts, own_verdicts.len, &own_count) != .ok) return error.SafetyVerdictsFailed;
+            own_took_us = @intCast(@divTrunc(own_began.durationTo(std.Io.Timestamp.now(harness_io, .awake)).nanoseconds, 1000));
             if (own_count > 0) break;
-            std.Io.sleep(harness_io, std.Io.Duration.fromMilliseconds(8), .awake) catch {};
+            if (own_took_us > 20 * std.time.us_per_min) break;
+            std.Io.sleep(harness_io, std.Io.Duration.fromMilliseconds(33), .awake) catch {};
         }
         if (own_count == 0) {
             var own_answers: u32 = 0;
-            _ = abi.goss_session_safety_progress(session, null, &own_answers);
-            std.debug.print("conformance: FAIL the engine's own head answered {d} times in {d} frames\n", .{ own_answers, own_frames });
+            var own_read: u32 = 0;
+            _ = abi.goss_session_safety_progress(session, &own_read, &own_answers);
+            var own_unusable: u32 = 0;
+            var own_unchanged: u32 = 0;
+            _ = abi.goss_session_safety_skipped(session, &own_unusable, &own_unchanged);
+            std.debug.print("conformance: FAIL the engine's own head answered {d} times in {d} frames over {d}us, {d} read, {d} skipped as unusable and {d} as unchanged\n", .{ own_answers, own_frames, own_took_us, own_read, own_unusable, own_unchanged });
             return false;
         }
         for (own_verdicts[0..@min(own_count, own_verdicts.len)]) |v| {
@@ -33627,7 +33639,7 @@ fn proveSafetyWeights(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
             }
         }
         _ = abi.goss_session_safety_end(session);
-        std.debug.print("conformance: PROOF every classifier this engine pins is on disk and maps only categories the taxonomy declares, all {d} of them, and the one this project trained loads through its own binding and reports {d} categories from live frames, every reading raw because none has been measured\n", .{ checked_nets, own_count });
+        std.debug.print("conformance: PROOF every classifier this engine pins is on disk and maps only categories the taxonomy declares, all {d} of them, and the one this project trained loads through its own binding and reports {d} categories from live frames after {d}us, every reading raw because none has been measured\n", .{ checked_nets, own_count, own_took_us });
     }
 
     // The prompted rail with the weights it actually ships: the image tower

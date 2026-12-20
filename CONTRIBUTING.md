@@ -101,7 +101,9 @@ work; `model-rail` covers what a detector finds, the published model zoo, the ON
 and the sizing reads; the rest are named in `harness/conformance.zig` beside the
 selector. The whole suite still runs before a release, and a focused run proves nothing
 the whole run does not. A failing proof no longer stops the run, so one pass reports
-every fault.
+every fault. A new proof is named twice in `harness/conformance.zig`, once under the
+group a focused run takes and once in the list the whole run walks, and a proof named
+only in the group never runs in the suite.
 
 The harness runs a lens through the real graph and draws it on screen, the same
 pipeline the SDKs drive, the fastest way to see an effect move before a device
