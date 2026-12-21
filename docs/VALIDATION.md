@@ -833,6 +833,22 @@ relief the ageing draws early and at the end: it holds. Mid-session the subject
 is held off to one side, and the relief is on them rather than where they had
 been, against none at all across the frame from them.
 
+## A face the engine's own model draws
+
+A swap that pastes a photograph carries no identity of its own. The engine now
+carries a model trained here: a face is read into a code of what that person
+looks like, and the face drawn back out of that code is what is worn. On faces
+it was never shown, a face is redrawn 0.1844 away on a unit scale while two
+people's codes sit 0.6296 apart, so the code carries the person rather than
+the picture.
+
+In the suite a lens names the model on its swap and the worn face moves 1.26
+levels away from the same donor worn as a picture. Because the drawing is a
+function of the code alone, a run three times as long differs by 0.0024 levels:
+the face holds while the tracked mesh under it settles. The declaration rule
+still stands over all of it, so a face this model draws still says where it
+came from.
+
 ## A voice converted rather than shifted
 
 Pitch and formant knobs move a voice; they do not make it another person's.

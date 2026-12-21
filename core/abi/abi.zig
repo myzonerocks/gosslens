@@ -129,6 +129,7 @@ fn engineLog(comptime level: std.log.Level, comptime scope: @EnumLiteral(), comp
 fn defaultIo() std.Io {
     return default_threaded_io.io();
 }
+const identity_face = @import("identity_face");
 const voice_convert = @import("voice_convert");
 const runtime = @import("runtime");
 /// Animation timing and easing by the W3C profile, reached through the lens
@@ -2255,6 +2256,11 @@ pub const Session = struct {
     voice_convert_amount: f32 = 0,
     /// The file the conversion was asked for, kept in the session's own bytes
     /// because the document it was read from does not outlive activation.
+    /// The identity model a face.swap named, kept in the session's own bytes
+    /// for the same reason the voice's is.
+    identity_model_file: [96]u8 = @splat(0),
+    identity_model_file_len: usize = 0,
+    identity_face: ?identity_face.Net = null,
     voice_convert_file: [96]u8 = @splat(0),
     voice_convert_file_len: usize = 0,
     /// Harmonic/percussive separation of the outgoing mic, with the per-channel
@@ -23670,6 +23676,64 @@ fn createFaceSwapParams(session: *Session, gpa: std.mem.Allocator) !void {
             session.identity_disclose = swap.disclose;
         }
         if (swap.mask_channel) |channel| session.face_swap_masks.put(gpa, swap.graph_index, channel) catch noteOom(session, swap.graph_index);
+        if (swap.model.len > 0 and swap.model.len < session.identity_model_file.len) {
+            session.identity_model_file_len = swap.model.len;
+            @memcpy(session.identity_model_file[0..swap.model.len], swap.model);
+        }
+    }
+}
+
+/// Loads the identity model a face.swap named, from the bundle's own assets.
+fn loadIdentityFace(s: *Session, gpa: std.mem.Allocator, bundle_path: []const u8) void {
+    if (s.identity_model_file_len == 0 or s.identity_face != null) return;
+    const name = s.identity_model_file[0..s.identity_model_file_len];
+    const bytes = readBundleAsset(s, gpa, bundle_path, name, 32 * 1024 * 1024) orelse return;
+    defer gpa.free(bytes);
+    s.identity_face = identity_face.read(gpa, bytes);
+}
+
+/// Draws a donor through the identity model: the picture is read into the
+/// code of who that is, and the face the model draws from that code is worn.
+/// The drawing is a function of that code alone, so every frame wears the
+/// same face rather than one that wanders.
+fn drawDonorThroughModel(net: *const identity_face.Net, rgba: []u8, width: usize, height: usize) void {
+    const side = identity_face.side;
+    if (width == 0 or height == 0) return;
+    var read_as: [identity_face.pixels]f32 = @splat(0);
+    for (0..side) |row| {
+        for (0..side) |column| {
+            const sx = column * width / side;
+            const sy = row * height / side;
+            const at = (sy * width + sx) * 4;
+            if (at + 2 >= rgba.len) continue;
+            const lit = 0.299 * @as(f32, @floatFromInt(rgba[at])) +
+                0.587 * @as(f32, @floatFromInt(rgba[at + 1])) +
+                0.114 * @as(f32, @floatFromInt(rgba[at + 2]));
+            read_as[row * side + column] = lit / 255.0 - 0.5;
+        }
+    }
+    var held: [identity_face.code]f32 = undefined;
+    net.encode(&read_as, &held);
+    var drawn: [identity_face.pixels]f32 = undefined;
+    net.decode(&held, &drawn);
+    // Back onto the donor's own pixels: the model carries the face, and the
+    // picture keeps the skin it came with.
+    for (0..height) |row| {
+        for (0..width) |column| {
+            const sx = @min(column * side / width, side - 1);
+            const sy = @min(row * side / height, side - 1);
+            const want = std.math.clamp(drawn[sy * side + sx] + 0.5, 0, 1) * 255.0;
+            const at = (row * width + column) * 4;
+            if (at + 2 >= rgba.len) continue;
+            const had = 0.299 * @as(f32, @floatFromInt(rgba[at])) +
+                0.587 * @as(f32, @floatFromInt(rgba[at + 1])) +
+                0.114 * @as(f32, @floatFromInt(rgba[at + 2]));
+            const gain = if (had > 1) want / had else 1.0;
+            for (0..3) |channel| {
+                const lit = @as(f32, @floatFromInt(rgba[at + channel])) * gain;
+                rgba[at + channel] = @intFromFloat(std.math.clamp(lit, 0, 255));
+            }
+        }
     }
 }
 
@@ -23683,6 +23747,7 @@ fn pollFaceSwapLoaders(session: *Session, r: *render.Renderer, gpa: std.mem.Allo
     while (it.next()) |entry| {
         const loader = entry.value_ptr.*;
         if (loader.take()) |decoded| {
+            if (session.identity_face) |*net| drawDonorThroughModel(net, decoded.rgba, decoded.width, decoded.height);
             const texture = render.Renderer.createStaticTexture(@intCast(decoded.width), @intCast(decoded.height), decoded.rgba);
             gpa.free(decoded.rgba);
             session.face_swap_textures.put(gpa, entry.key_ptr.*, texture) catch {
@@ -26652,6 +26717,8 @@ fn createLensResources(session: *Session, gpa: std.mem.Allocator, bundle_path: [
     try createSmoothParams(session, gpa);
     try createPaintFaceParams(session, gpa);
     try createFaceSwapParams(session, gpa);
+    // After the swap has been read, so the model it named is known.
+    loadIdentityFace(session, gpa, bundle_path);
     try createRetouchParams(session, gpa);
     try createMatteParams(session, gpa);
     try createHairMatteParams(session, gpa);

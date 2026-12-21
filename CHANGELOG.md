@@ -5,6 +5,11 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- The engine wears a face its own model drew: an identity model trained here from openly
+  licensed pictures reads a donor into the code of who that is and draws the face back from
+  that code, so a swap carries an identity rather than pasting a photograph, and the face holds
+  still while the mesh under it settles.
+
 - The engine speaks in a voice it was trained to: a conversion net of this project's own,
   trained from openly licensed speech and shipped as ONNX, is read back by the engine and run
   over the voice's own spectral envelope. A lens names the model and which of the learned voices

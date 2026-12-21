@@ -248,6 +248,14 @@
             .license = "MIT",
         },
         .{
+            // The engine's own identity face, trained by tools/identity_train
+            // from Open Images face boxes: the licence on the weights is ours.
+            .name = "identity_face.onnx",
+            .url = "https://github.com/myzonerocks/gosslens/releases/download/models-identity-own-1/identity_face.onnx",
+            .sha256 = "9fa968416f285efc9b54693c27ddfe6ba95be8a74f06471d440489a4d0f3af1d",
+            .license = "Apache-2.0",
+        },
+        .{
             // The engine's own voice conversion, trained by tools/voice_train
             // from openly licensed speech: the licence on the weights is ours.
             .name = "voice_convert.onnx",

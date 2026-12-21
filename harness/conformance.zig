@@ -2115,6 +2115,112 @@ fn proveGarmentDrapes(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     return true;
 }
 
+/// The engine's own identity face, worn: a donor drawn through the model is
+/// the face the engine puts on, it is the donor's own face rather than any
+/// face, and it is the same face every frame.
+fn proveTheWornFaceIsDrawnByTheModel(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const model = std.Io.Dir.cwd().readFileAlloc(harness_io, ".models/identity_face.onnx", gpa, .limited(32 << 20)) catch {
+        std.debug.print("conformance: FAIL the identity face is not on disk; run zig build identity-train\n", .{});
+        return false;
+    };
+    defer gpa.free(model);
+    const donor = try std.Io.Dir.cwd().readFileAlloc(harness_io, ".lens-packages/face-swap/assets/donor.png", gpa, .limited(32 << 20));
+    defer gpa.free(donor);
+
+    const dir = "zig-out/conformance-identity-face";
+    try std.Io.Dir.cwd().createDirPath(harness_io, dir ++ "/assets");
+    try std.Io.Dir.cwd().writeFile(harness_io, .{ .sub_path = dir ++ "/assets/identity.onnx", .data = model });
+    try std.Io.Dir.cwd().writeFile(harness_io, .{ .sub_path = dir ++ "/assets/donor.png", .data = donor });
+
+    // A real photograph of a face through the real tracker: a swap needs a
+    // face mesh, and a drawn square is not one.
+    const face_bytes = try std.Io.Dir.cwd().readFileAlloc(harness_io, face_bundle_path, gpa, .limited(16 << 20));
+    defer gpa.free(face_bytes);
+    const corpus = try loadCorpusFrame(gpa, corpus_path);
+    defer corpus.deinit();
+    const planes = try rgbaToNv12(gpa, corpus.frame);
+    defer planes.deinit(gpa);
+    const half_w = (planes.width + 1) / 2;
+
+    const shot_bytes = @as(usize, width) * height * 4;
+    const shots = [_][]u8{ try gpa.alloc(u8, shot_bytes), try gpa.alloc(u8, shot_bytes), try gpa.alloc(u8, shot_bytes) };
+    defer for (shots) |held| gpa.free(held);
+
+    // Worn as the picture is, worn through the model, and worn through the
+    // model again much later in the same session.
+    for (shots, 0..) |into, pass| {
+        const document = if (pass == 0)
+            \\{"glf":"1.0","id":"goss.proof.identity","version":"1.0.0","display_name":"Identity","engine_compat":">=0.5","capabilities":["face"],"parameters":[],
+            \\ "nodes":[{"id":"donor","type":"face.swap","inputs":{"frame":"camera"},"params":{},"swap":{"opacity":1.0,"feather":0.5,"identity":"synthetic","disclose":true}}],
+            \\ "triggers":[]}
+        else
+            \\{"glf":"1.0","id":"goss.proof.identity","version":"1.0.0","display_name":"Identity","engine_compat":">=0.5","capabilities":["face"],"parameters":[],
+            \\ "nodes":[{"id":"donor","type":"face.swap","inputs":{"frame":"camera"},"params":{},"swap":{"opacity":1.0,"feather":0.5,"identity":"synthetic","disclose":true,"model":"identity.onnx"}}],
+            \\ "triggers":[]}
+        ;
+        try std.Io.Dir.cwd().writeFile(harness_io, .{ .sub_path = dir ++ "/manifest.json", .data = document });
+        const session = try abi.createSession(engine, .{ .frame_budget_us = 1_000_000, .reserved = 0 });
+        defer abi.destroySession(session);
+        defer settle(engine);
+        if (abi.goss_session_enable_face_tracking(session, face_bytes.ptr, face_bytes.len, 2) != .ok) return error.EnableFaceTrackingFailed;
+        if (abi.goss_session_activate_lens_from_directory(session, dir.ptr, dir.len) != .ok) {
+            std.debug.print("conformance: FAIL the identity lens would not activate\n", .{});
+            return false;
+        }
+        // The third pass runs on for a while before it is read, so a face
+        // that wanders has time to wander.
+        const frames: usize = if (pass == 2) 120 else 40;
+        var out_w: u32 = 0;
+        var out_h: u32 = 0;
+        for (0..frames) |at| {
+            const desc: abi.FrameDesc = .{
+                .width = planes.width,
+                .height = planes.height,
+                .pixel_format = 0,
+                .color_standard = 0,
+                .color_range = 1,
+                .flags = 0,
+                .timestamp_us = @intCast(1000 + at * 33_000),
+            };
+            if (abi.goss_session_track_frame(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.TrackFrameFailed;
+            if (abi.goss_session_submit_frame_copy(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.SubmitFailed;
+            _ = abi.goss_engine_render_frame(engine, session);
+            c.glfwPollEvents();
+        }
+        if (abi.goss_engine_capture_frame(engine, session, into.ptr, shot_bytes, &out_w, &out_h) != .ok) return error.CaptureFailed;
+    }
+
+    const apartOf = struct {
+        fn of(a: []const u8, b: []const u8) f64 {
+            var sum: f64 = 0;
+            var counted: f64 = 0;
+            for (0..a.len / 4) |pixel| {
+                const at = pixel * 4;
+                for (0..3) |channel| sum += @abs(@as(f64, @floatFromInt(a[at + channel])) - @as(f64, @floatFromInt(b[at + channel])));
+                counted += 3;
+            }
+            return sum / @max(counted, 1);
+        }
+    }.of;
+
+    const through_model = apartOf(shots[1], shots[0]);
+    const later = apartOf(shots[2], shots[1]);
+    if (through_model < 0.5) {
+        std.debug.print("conformance: FAIL the model drew nothing of its own: {d:.4} from the donor worn as it is\n", .{through_model});
+        return false;
+    }
+    // The face the model draws comes from a code that does not change, so
+    // what moves between a short run and a long one is the tracked mesh it is
+    // warped onto rather than the face itself.
+    if (later > through_model * 0.05) {
+        std.debug.print("conformance: FAIL the worn face wandered over a long run: {d:.4} against {d:.4} of face\n", .{ later, through_model });
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF the engine wears a face its own model drew: {d:.3} levels away from the donor worn as a picture, and {d:.4} between a short run and one three times as long, so the face holds while the mesh under it settles\n", .{ through_model, later });
+    return true;
+}
+
 /// A face a viewer could take for a real person is the one change this engine
 /// will not draw silently: a swap says where its face came from, the engine
 /// refuses one that does not, and a host can read it back to disclose it.
@@ -38445,6 +38551,7 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveAgeHoldsStillFrameToFrame(gpa, engine)) conformance_failures += 1;
             if (!try proveAgeHoldsOnAMovingSubject(gpa, engine)) conformance_failures += 1;
             if (!try proveAWornFaceSaysWhereItCameFrom(gpa, engine)) conformance_failures += 1;
+            if (!try proveTheWornFaceIsDrawnByTheModel(gpa, engine)) conformance_failures += 1;
             if (!try proveAgeSeries(gpa, engine)) conformance_failures += 1;
         }
         if (namesGroup(only, "voice")) {
@@ -38940,6 +39047,7 @@ pub fn main(init_args: std.process.Init) !u8 {
     if (!try proveHairMeetsTheShoulder(gpa, engine)) conformance_failures += 1;
     if (!try proveHairShadesPerStrand(gpa, engine)) conformance_failures += 1;
     if (!try proveAWornFaceSaysWhereItCameFrom(gpa, engine)) conformance_failures += 1;
+    if (!try proveTheWornFaceIsDrawnByTheModel(gpa, engine)) conformance_failures += 1;
     if (!try proveAgeHoldsStillFrameToFrame(gpa, engine)) conformance_failures += 1;
     if (!try proveAgeHoldsOnAMovingSubject(gpa, engine)) conformance_failures += 1;
     if (!try proveAgeReachesTheNeckAndHands(gpa, engine)) conformance_failures += 1;

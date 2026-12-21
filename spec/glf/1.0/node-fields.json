@@ -425,7 +425,8 @@
       { "name": "feather", "kind": "number", "required": false, "default": 0.5 },
       { "name": "mask_channel", "kind": "integer", "required": false, "default": null },
       { "name": "identity", "kind": "string", "required": false, "default": null },
-      { "name": "disclose", "kind": "boolean", "required": false, "default": true }
+      { "name": "disclose", "kind": "boolean", "required": false, "default": true },
+      { "name": "model", "kind": "string", "required": false, "default": "" }
     ]},
     { "type": "mesh.lashes", "key": "lashes", "fields": [
       { "name": "r", "kind": "number", "required": false, "default": 0.02 },

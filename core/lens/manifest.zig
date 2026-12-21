@@ -786,6 +786,10 @@ pub const SwapField = struct {
     /// refused rather than drawn.
     identity: ?IdentitySource = null,
     disclose: bool = true,
+    /// The identity model the donor is drawn through, beside the lens. The
+    /// donor goes in, the code of who that is comes out, and the face the
+    /// model draws from that code is what the engine wears.
+    model: []const u8 = "",
 };
 
 pub const LashField = struct {
@@ -3752,6 +3756,11 @@ fn parseNodes(arena: std.mem.Allocator, diags: *Diagnostics, path: *PathStack, a
                     if (try expectString(diags, path, v)) |name| {
                         if (maskChannelIndex(name)) |channel| field.mask_channel = channel else try diags.add(path.slice(), "swap mask names an unknown channel '{s}'", .{name});
                     }
+                }
+                if (getField(sv.object, "model")) |v| {
+                    // Kept in the arena: the document it was read from does
+                    // not outlive the parse.
+                    if (try expectString(diags, path, v)) |name| field.model = try arena.dupe(u8, name);
                 }
                 // A face a viewer could take for a real person is the one
                 // change that must say where it came from.

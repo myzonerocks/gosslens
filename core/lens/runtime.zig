@@ -441,6 +441,9 @@ pub const FaceSwapNode = struct {
     /// Where the worn face came from, and whether the document asks for the
     /// change to be disclosed to whoever sees it.
     identity: ?manifest.IdentitySource,
+    /// The identity model the donor is drawn through, empty for a donor worn
+    /// as the picture it is.
+    model: []const u8 = "",
     disclose: bool,
 };
 
@@ -1763,7 +1766,7 @@ pub const Lens = struct {
             const node = self.findNode(graph_index) orelse continue;
             if (node.node_type != .face_swap) continue;
             const sf = node.swap orelse manifest.SwapField{};
-            try out.append(gpa, .{ .graph_index = node.graph_index, .donor_stem = node.asset_stem.?, .mask_channel = sf.mask_channel, .opacity = sf.opacity, .feather = sf.feather, .identity = sf.identity, .disclose = sf.disclose });
+            try out.append(gpa, .{ .graph_index = node.graph_index, .donor_stem = node.asset_stem.?, .mask_channel = sf.mask_channel, .opacity = sf.opacity, .feather = sf.feather, .identity = sf.identity, .disclose = sf.disclose, .model = sf.model });
         }
         return out.toOwnedSlice(gpa);
     }
