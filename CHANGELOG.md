@@ -5,6 +5,11 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- The engine speaks in a voice it was trained to: a conversion net of this project's own,
+  trained from openly licensed speech and shipped as ONNX, is read back by the engine and run
+  over the voice's own spectral envelope. A lens names the model and which of the learned voices
+  to speak as, and the words stay where they were.
+
 - The engine runs on a physical iPhone: the Swift demo's conformance mode builds for iOS
   hardware, installs over CoreDevice and reports a bit-stable render from the device itself. The
   Swift SDK compiles for arm64 again, and the iOS, Android and web slices build with the module

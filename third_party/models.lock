@@ -248,6 +248,14 @@
             .license = "MIT",
         },
         .{
+            // The engine's own voice conversion, trained by tools/voice_train
+            // from openly licensed speech: the licence on the weights is ours.
+            .name = "voice_convert.onnx",
+            .url = "https://github.com/myzonerocks/gosslens/releases/download/models-voice-own-1/voice_convert.onnx",
+            .sha256 = "3cd51a917ce1c66cb47e94057ff877c8b46d2b0ef27bbca475eef778ca55a1ac",
+            .license = "Apache-2.0",
+        },
+        .{
             .name = "content_classifier.onnx",
             .url = "https://github.com/myzonerocks/gosslens/releases/download/models-content-own-1/content_classifier.onnx",
             .sha256 = "3613e4e8340ac35e0a790353604e13f1ad9a256ed6829cdfd615a84621d1e19b",

@@ -610,7 +610,10 @@
       { "name": "scale", "kind": "integer", "required": false, "default": 0 },
       { "name": "key", "kind": "integer", "required": false, "default": 0 },
       { "name": "separate", "kind": "integer", "required": false, "default": 0 },
-      { "name": "separate_strength", "kind": "number", "required": false, "default": 1 }
+      { "name": "separate_strength", "kind": "number", "required": false, "default": 1 },
+      { "name": "convert", "kind": "string", "required": false, "default": "" },
+      { "name": "convert_voice", "kind": "integer", "required": false, "default": 0 },
+      { "name": "convert_amount", "kind": "number", "required": false, "default": 1 }
     ]}
   ]
 }

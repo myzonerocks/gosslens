@@ -1658,6 +1658,13 @@ pub const VoiceTransformField = struct {
     /// of the mic, by `separate_strength` (0..1); 0 is off.
     separate: u8 = 0,
     separate_strength: f32 = 1,
+    /// The trained conversion the voice is carried onto: the model file beside
+    /// the lens, and which of the voices it learned to speak as. An empty
+    /// model leaves the voice as the knobs above shape it.
+    convert: []const u8 = "",
+    convert_voice: u8 = 0,
+    /// How much of the converted voice is taken, zero to one.
+    convert_amount: f32 = 1,
 };
 
 pub const MeterMode = enum(u8) { bars, wave, level };
@@ -4989,7 +4996,14 @@ fn parseNodes(arena: std.mem.Allocator, diags: *Diagnostics, path: *PathStack, a
             var field: VoiceTransformField = .{};
             if (getField(object, "voice")) |vv| {
                 if (vv == .object) {
-                    try rejectUnknownKeys(diags, path, "voice", vv.object, &.{ "chest", "formant", "key", "nasal", "pitch", "robot", "scale", "separate", "separate_strength", "tilt", "tune" });
+                    try rejectUnknownKeys(diags, path, "voice", vv.object, &.{ "chest", "convert", "convert_amount", "convert_voice", "formant", "key", "nasal", "pitch", "robot", "scale", "separate", "separate_strength", "tilt", "tune" });
+                    if (getField(vv.object, "convert")) |v| {
+                        // Kept in the arena: the document it was read from
+                        // does not outlive the parse.
+                        if (try expectString(diags, path, v)) |name| field.convert = try arena.dupe(u8, name);
+                    }
+                    if (getField(vv.object, "convert_voice")) |v| field.convert_voice = @intFromFloat(std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse 0)), 0, 255));
+                    if (getField(vv.object, "convert_amount")) |v| field.convert_amount = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.convert_amount)), 0, 1);
                     if (getField(vv.object, "tilt")) |v| field.tilt = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.tilt)), -1, 1);
                     if (getField(vv.object, "nasal")) |v| field.nasal = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.nasal)), -1, 1);
                     if (getField(vv.object, "chest")) |v| field.chest = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.chest)), -1, 1);

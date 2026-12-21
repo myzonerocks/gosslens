@@ -1063,6 +1063,114 @@ fn proveAVoiceSwitchHoldsUnderLoad(gpa: std.mem.Allocator, engine: *abi.Engine) 
     return true;
 }
 
+/// The engine's own trained voice conversion, run over a real voice: the
+/// converted sound has to differ from the one that went in, and differ again
+/// between the voices the net learned, or the model is one voice renamed.
+fn proveTheTrainedVoiceConverts(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const model = std.Io.Dir.cwd().readFileAlloc(harness_io, ".models/voice_convert.onnx", gpa, .limited(8 << 20)) catch {
+        std.debug.print("conformance: FAIL the trained voice is not on disk; run zig build voice-train\n", .{});
+        return false;
+    };
+    defer gpa.free(model);
+    const dir = "zig-out/conformance-voice-convert";
+    try std.Io.Dir.cwd().createDirPath(harness_io, dir ++ "/assets");
+    try std.Io.Dir.cwd().writeFile(harness_io, .{ .sub_path = dir ++ "/assets/voice.onnx", .data = model });
+
+    const rate: u32 = 48_000;
+    const frames: u32 = 480;
+    const mic = try gpa.alloc(f32, frames);
+    defer gpa.free(mic);
+    const out = try gpa.alloc(i16, frames);
+    defer gpa.free(out);
+
+    // Three runs of the same speech: plain, said as one voice, said as another.
+    var heard: [4][]f32 = undefined;
+    for (&heard) |*h| h.* = try gpa.alloc(f32, frames * 8);
+    defer for (heard) |h| gpa.free(h);
+
+    for (0..4) |pass| {
+        const document = switch (pass) {
+            0 =>
+            \\{"glf":"1.0","id":"goss.proof.convert","version":"1.0.0","display_name":"Convert","engine_compat":">=0.5","capabilities":[],"parameters":[],
+            \\ "nodes":[{"id":"voice","type":"voice.transform","inputs":{"frame":"camera"},"params":{},"voice":{}}],
+            \\ "triggers":[]}
+            ,
+            1 =>
+            \\{"glf":"1.0","id":"goss.proof.convert","version":"1.0.0","display_name":"Convert","engine_compat":">=0.5","capabilities":[],"parameters":[],
+            \\ "nodes":[{"id":"voice","type":"voice.transform","inputs":{"frame":"camera"},"params":{},"voice":{"convert":"voice.onnx","convert_voice":1}}],
+            \\ "triggers":[]}
+            ,
+            2 =>
+            \\{"glf":"1.0","id":"goss.proof.convert","version":"1.0.0","display_name":"Convert","engine_compat":">=0.5","capabilities":[],"parameters":[],
+            \\ "nodes":[{"id":"voice","type":"voice.transform","inputs":{"frame":"camera"},"params":{},"voice":{"convert":"voice.onnx","convert_voice":5}}],
+            \\ "triggers":[]}
+            ,
+            // The first voice again, so a difference between voices can be
+            // told from the run-to-run noise of there being none.
+            else =>
+            \\{"glf":"1.0","id":"goss.proof.convert","version":"1.0.0","display_name":"Convert","engine_compat":">=0.5","capabilities":[],"parameters":[],
+            \\ "nodes":[{"id":"voice","type":"voice.transform","inputs":{"frame":"camera"},"params":{},"voice":{"convert":"voice.onnx","convert_voice":1}}],
+            \\ "triggers":[]}
+            ,
+        };
+        try std.Io.Dir.cwd().writeFile(harness_io, .{ .sub_path = dir ++ "/manifest.json", .data = document });
+        const session = try abi.createSession(engine, .{ .frame_budget_us = 1_000_000, .reserved = 0 });
+        defer abi.destroySession(session);
+        defer settle(engine);
+        if (abi.goss_session_activate_lens_from_directory(session, dir.ptr, dir.len) != .ok) {
+            std.debug.print("conformance: FAIL the converting lens would not activate\n", .{});
+            return false;
+        }
+        // A voice is harmonics over a pitch, not one tone: three partials and
+        // a little breath is enough for an envelope to exist at all.
+        var phase: f32 = 0;
+        var at: usize = 0;
+        var seed = std.Random.DefaultPrng.init(0xA1_1_0);
+        for (0..8) |_| {
+            for (mic) |*sample| {
+                phase += 2.0 * std.math.pi * 140.0 / @as(f32, @floatFromInt(rate));
+                if (phase > 2.0 * std.math.pi) phase -= 2.0 * std.math.pi;
+                sample.* = (@sin(phase) * 0.5 + @sin(phase * 2) * 0.3 + @sin(phase * 3) * 0.2 + seed.random().floatNorm(f32) * 0.02) * 0.6;
+            }
+            if (abi.goss_session_mix_output_audio(session, mic.ptr, out.ptr, frames, rate, 1) != .ok) return error.MixAudioFailed;
+            for (0..frames) |i| {
+                heard[pass][at] = @as(f32, @floatFromInt(out[i])) / 32768.0;
+                at += 1;
+            }
+        }
+    }
+
+    // The settled half of each run, so the block the shifter primes on is not
+    // what the comparison reads.
+    const from: usize = frames * 4;
+    const apartOf = struct {
+        fn of(a: []const f32, b: []const f32, start: usize) f64 {
+            var sum: f64 = 0;
+            for (a[start..], b[start..]) |x, y| sum += @abs(@as(f64, x) - @as(f64, y));
+            return sum / @as(f64, @floatFromInt(a.len - start));
+        }
+    }.of;
+
+    const moved = apartOf(heard[1], heard[0], from);
+    const between = apartOf(heard[2], heard[1], from);
+    const repeated = apartOf(heard[3], heard[1], from);
+    if (moved < 0.002) {
+        std.debug.print("conformance: FAIL the trained voice changed nothing: {d:.5} from the voice that went in\n", .{moved});
+        return false;
+    }
+    if (repeated != 0) {
+        std.debug.print("conformance: FAIL the same voice said it differently twice: {d:.7}\n", .{repeated});
+        return false;
+    }
+    if (between <= 0) {
+        std.debug.print("conformance: FAIL two of the trained voices are one voice: {d:.7} between them\n", .{between});
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF the engine speaks in a voice it was trained to: {d:.5} away from the voice that went in, {d:.5} between two of the voices it learned, and nothing at all between one voice and itself\n", .{ moved, between });
+    return true;
+}
+
 /// A person keeps their own voice when they want it: the bypass turns the
 /// lens's voice transform off without touching what it draws, and the change
 /// is carried over a few milliseconds so a switch mid-word is a slide rather
@@ -38341,6 +38449,7 @@ pub fn main(init_args: std.process.Init) !u8 {
         }
         if (namesGroup(only, "voice")) {
             if (!try proveVoiceBypass(gpa, engine)) conformance_failures += 1;
+            if (!try proveTheTrainedVoiceConverts(gpa, engine)) conformance_failures += 1;
             if (!try proveVoiceCatalogue(gpa, engine)) conformance_failures += 1;
     if (!try proveAVoiceSwitchHoldsUnderLoad(gpa, engine)) conformance_failures += 1;
             if (!try proveAVoiceSwitchHoldsUnderLoad(gpa, engine)) conformance_failures += 1;
@@ -38457,6 +38566,7 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveAgeSeries(gpa, engine)) conformance_failures += 1;
             if (!try proveGarmentDrapes(gpa, engine)) conformance_failures += 1;
             if (!try proveVoiceBypass(gpa, engine)) conformance_failures += 1;
+            if (!try proveTheTrainedVoiceConverts(gpa, engine)) conformance_failures += 1;
             if (!try proveSubmittedHeadCollider(gpa, engine)) conformance_failures += 1;
             if (!try proveWornSwing(gpa, engine)) conformance_failures += 1;
             if (!try proveGarmentReplacement(gpa, engine)) conformance_failures += 1;
@@ -39062,6 +39172,7 @@ pub fn main(init_args: std.process.Init) !u8 {
     if (!try proveAgeSeries(gpa, engine)) conformance_failures += 1;
     if (!try proveGarmentDrapes(gpa, engine)) conformance_failures += 1;
     if (!try proveVoiceBypass(gpa, engine)) conformance_failures += 1;
+    if (!try proveTheTrainedVoiceConverts(gpa, engine)) conformance_failures += 1;
     if (!try proveSubmittedHeadCollider(gpa, engine)) conformance_failures += 1;
     if (!try proveWornSwing(gpa, engine)) conformance_failures += 1;
     if (!try proveGarmentReplacement(gpa, engine)) conformance_failures += 1;

@@ -129,6 +129,7 @@ fn engineLog(comptime level: std.log.Level, comptime scope: @EnumLiteral(), comp
 fn defaultIo() std.Io {
     return default_threaded_io.io();
 }
+const voice_convert = @import("voice_convert");
 const runtime = @import("runtime");
 /// Animation timing and easing by the W3C profile, reached through the lens
 /// runtime so one implementation serves a trigger and an edit alike.
@@ -2247,6 +2248,15 @@ pub const Session = struct {
     /// What the voice is made of past its pitch: the tilt of its envelope and
     /// how much of it sits in the nasal and chest bands.
     voice_timbre: formant.Timbre = .{},
+    /// The trained conversion the voice is carried onto, the voice it speaks
+    /// as, and how much of it is taken.
+    voice_convert: ?voice_convert.Net = null,
+    voice_convert_voice: u8 = 0,
+    voice_convert_amount: f32 = 0,
+    /// The file the conversion was asked for, kept in the session's own bytes
+    /// because the document it was read from does not outlive activation.
+    voice_convert_file: [96]u8 = @splat(0),
+    voice_convert_file_len: usize = 0,
     /// Harmonic/percussive separation of the outgoing mic, with the per-channel
     /// spectrogram state allocated on first use and freed at teardown.
     voice_separate: separate.Part = .off,
@@ -17608,6 +17618,17 @@ fn teardownScript(s: *Session) void {
     s.script_param_names = &.{};
 }
 
+/// Loads the trained voice conversion a voice.transform node named, from the
+/// bundle's own assets. A lens that names none, or names one that will not
+/// read as a net, keeps the voice its knobs shape.
+fn loadVoiceConversion(s: *Session, gpa: std.mem.Allocator, bundle_path: []const u8) void {
+    if (s.voice_convert_file_len == 0) return;
+    const name = s.voice_convert_file[0..s.voice_convert_file_len];
+    const bytes = readBundleAsset(s, gpa, bundle_path, name, 8 * 1024 * 1024) orelse return;
+    defer gpa.free(bytes);
+    s.voice_convert = voice_convert.read(bytes);
+}
+
 /// Loads a script node's bundled asset (assets/<file>) and compiles it, for a
 /// lens that ships its script as a file instead of inlining the source. Runs
 /// only when a node named a file and nothing compiled inline; a missing or
@@ -21488,7 +21509,7 @@ pub export fn goss_session_mix_output_audio(session: ?*Session, mic: ?[*]const f
             const raw = if (mic_slice) |m| m[base .. base + span] else break :blk null;
             const wanted: f32 = if (s.voice_bypass) 0 else 1;
             if (s.voice_mix == 0 and wanted == 0) break :blk raw;
-            if (s.audio_enhance_strength <= 0 and s.voice_pitch == 1 and s.voice_formant == 1 and s.voice_timbre.silent() and s.voice_robot == 0 and s.audio_echo_strength <= 0 and s.audio_dereverb_strength <= 0 and s.audio_agc_target <= 0 and s.voice_tune <= 0 and s.voice_separate == .off) break :blk raw;
+            if (s.audio_enhance_strength <= 0 and s.voice_pitch == 1 and s.voice_formant == 1 and s.voice_timbre.silent() and s.voice_robot == 0 and s.audio_echo_strength <= 0 and s.audio_dereverb_strength <= 0 and s.audio_agc_target <= 0 and s.voice_tune <= 0 and s.voice_separate == .off and s.voice_convert == null) break :blk raw;
             @memcpy(enhanced_buf[0..span], raw);
             if (s.audio_enhance_strength > 0) enhanceMic(s, enhanced_buf[0..span], n, channels);
             if (s.audio_dereverb_strength > 0) dereverbMic(s, enhanced_buf[0..span], n, channels, sample_rate);
@@ -21502,7 +21523,7 @@ pub export fn goss_session_mix_output_audio(session: ?*Session, mic: ?[*]const f
             // Formant first: it warps the vocal-tract envelope on the clean mic, then
             // the pitch shift rides on top, so formant alone stays pure and pairing
             // it with 1/pitch yields a natural, character-preserving pitch change.
-            if (s.voice_formant != 1 or !s.voice_timbre.silent()) formantShiftMic(s, enhanced_buf[0..span], n, channels, sample_rate);
+            if (s.voice_formant != 1 or !s.voice_timbre.silent() or s.voice_convert != null) formantShiftMic(s, enhanced_buf[0..span], n, channels, sample_rate);
             if (s.voice_pitch != 1 or s.voice_tune > 0) voiceTransformMic(s, enhanced_buf[0..span], n, channels);
             // Robot last: ring-modulating the shaped voice overlays the metallic
             // carrier for a full character conversion.
@@ -24213,6 +24234,11 @@ fn resolveAudioEnhance(session: *Session) void {
                 else => .off,
             };
             session.voice_separate_strength = vt.separate_strength;
+            session.voice_convert_file_len = @min(vt.convert.len, session.voice_convert_file.len);
+            if (session.voice_convert_file_len > 0) @memcpy(session.voice_convert_file[0..session.voice_convert_file_len], vt.convert[0..session.voice_convert_file_len]);
+            session.voice_convert_voice = vt.convert_voice;
+            session.voice_convert_amount = std.math.clamp(vt.convert_amount, 0, 1);
+            if (vt.convert.len == 0) session.voice_convert = null;
         }
     }
 }
@@ -24407,10 +24433,30 @@ fn voiceTransformMic(session: *Session, mic: []f32, frame_count: u32, channels: 
 /// spectral envelope by the session's formant ratio without moving the pitch. The
 /// per-channel STFT state is allocated once on first use and freed at teardown; a
 /// failed allocation leaves the mic untouched rather than dropping the chunk.
+/// The call the formant path makes to convert one envelope shape: the net is
+/// the context, and the voice it speaks as rides with it.
+const SpeakingAs = struct {
+    net: *const voice_convert.Net,
+    who: u8,
+
+    fn run(context: *const anyopaque, shape: *const [formant.convert_bands]f32, out: *[formant.convert_bands]f32) void {
+        const held: *const SpeakingAs = @ptrCast(@alignCast(context));
+        held.net.convert(shape, held.who, out);
+    }
+};
+
 fn formantShiftMic(session: *Session, mic: []f32, frame_count: u32, channels: u32, rate: u32) void {
     const ratio = session.voice_formant;
     const timbre = session.voice_timbre;
-    if (ratio == 1 and timbre.silent()) return;
+    var speaking: ?SpeakingAs = null;
+    var conversion: ?formant.Conversion = null;
+    if (session.voice_convert_amount > 0) {
+        if (session.voice_convert) |*net| {
+            speaking = .{ .net = net, .who = session.voice_convert_voice };
+            conversion = .{ .context = &speaking.?, .run = SpeakingAs.run, .amount = session.voice_convert_amount };
+        }
+    }
+    if (ratio == 1 and timbre.silent() and conversion == null) return;
     const want = @min(channels, @as(u32, 8));
     if (session.voice_formant_chans.len != want) {
         const gpa = session.engine.gpa;
@@ -24425,7 +24471,7 @@ fn formantShiftMic(session: *Session, mic: []f32, frame_count: u32, channels: u3
         for (0..channels) |c| {
             const ci = @min(c, session.voice_formant_chans.len - 1);
             const idx = f * channels + c;
-            mic[idx] = formant.processSampleShaped(&session.voice_formant_chans[ci], mic[idx], ratio, timbre, @floatFromInt(rate));
+            mic[idx] = formant.processSampleConverted(&session.voice_formant_chans[ci], mic[idx], ratio, timbre, @floatFromInt(rate), conversion);
         }
     }
 }
@@ -26574,6 +26620,8 @@ fn createLensResources(session: *Session, gpa: std.mem.Allocator, bundle_path: [
     createTemporalLoaders(session, gpa, bundle_path);
     createAudioLoaders(session, gpa, bundle_path);
     resolveAudioEnhance(session);
+    // After the voice node has been read, so the file it named is known.
+    loadVoiceConversion(session, gpa, bundle_path);
     createDiffusionLoaders(session, gpa, bundle_path);
     createSplatLoaders(session, gpa, bundle_path);
     try createGradeParams(session, gpa);

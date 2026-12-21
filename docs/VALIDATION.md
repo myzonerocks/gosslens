@@ -833,6 +833,22 @@ relief the ageing draws early and at the end: it holds. Mid-session the subject
 is held off to one side, and the relief is on them rather than where they had
 been, against none at all across the frame from them.
 
+## A voice converted rather than shifted
+
+Pitch and formant knobs move a voice; they do not make it another person's.
+The engine now carries a conversion trained here: every speaker's frames are
+sorted into one shared book of sounds, each speaker's own average of each sound
+is what they sound like saying it, and a small net learns to move any envelope
+onto any of those voices. The net ships as ONNX, the engine reads its weights
+back, and the voice path runs it over the envelope while the pitch and timing
+are left alone.
+
+The training reports what it is for: converted frames sit nearly twice as near
+the target voice as the frames that went in. In the suite a lens names the model
+and a voice, and the sound that comes out is measurably away from the voice that
+went in, different again between two of the learned voices, and bit for bit the
+same when the same voice is asked for twice.
+
 ## The engine on a physical iPhone
 
 Everything else here is measured on this host. This is measured on the hardware:
