@@ -936,6 +936,11 @@ goss_status goss_session_voice_bypassed(goss_session *session, uint32_t *out_byp
  * A composited scene is drawn to these so it belongs to the same camera. */
 goss_status goss_session_frame_look(goss_session *session, float *out_sharpness, float *out_grain);
 
+/* How sure the subject matte a composite keys through is: the share of its
+   cells that are plainly in or plainly out. A matte the engine learned
+   reports the model's own certainty here. */
+goss_status goss_session_matte_confidence(goss_session *session, float *out_confidence);
+
 /* Graph thread. Reads the average colour the submitted footage is, three
  * floats, with how much of the frame was neither crushed nor blown out as the
  * certainty of that average. A scene is carried toward it by that much. */

@@ -5772,6 +5772,16 @@ export class GossSession {
     return { sharpness: this.mod.HEAPF32[ptr >> 2], grain: this.mod.HEAPF32[(ptr + 4) >> 2] };
   }
 
+  /// How sure the subject matte a composite keys through is: the share of its
+  /// cells that are plainly in or plainly out. A matte the engine learned
+  /// reports the model's own certainty here.
+  matteConfidence(): number {
+    const ptr = this.scratch(4);
+    const status = this.mod.ccall("goss_session_matte_confidence", "number", ["number", "number"], [this.handle, ptr]) as number;
+    if (status !== 0) return 0;
+    return this.mod.HEAPF32[ptr >> 2];
+  }
+
   /// The average colour the submitted footage is, with how much of the frame
   /// was neither crushed nor blown out as the certainty of it.
   frameTone(): { rgb: [number, number, number]; certainty: number } {

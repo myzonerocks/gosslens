@@ -603,6 +603,15 @@ public final class GossSession: @unchecked Sendable {
         return (sharpness, grain)
     }
 
+    /// How sure the subject matte a composite keys through is: the share of
+    /// its cells that are plainly in or plainly out. A matte the engine
+    /// learned reports the model's own certainty here.
+    public func matteConfidence() -> Float {
+        var confidence: Float = 0
+        guard goss_session_matte_confidence(handle, &confidence) == GOSS_OK else { return 0 }
+        return confidence
+    }
+
     /// The average colour the submitted footage is, with how much of the
     /// frame was neither crushed nor blown out as the certainty of it.
     public func frameTone() -> (rgb: [Float], certainty: Float) {

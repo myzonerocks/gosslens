@@ -704,6 +704,7 @@ pub const abi_functions = [_][]const u8{
     "goss_status goss_session_face_result_at(goss_session *session, uint32_t index, goss_face_result *out_result)",
     "goss_status goss_session_face_track_id(goss_session *session, uint32_t index, uint32_t *out_id)",
     "goss_status goss_session_frame_look(goss_session *session, float *out_sharpness, float *out_grain)",
+    "goss_status goss_session_matte_confidence(goss_session *session, float *out_confidence)",
     "goss_status goss_session_frame_tone(goss_session *session, float *out_rgb, float *out_certainty)",
     "goss_status goss_session_frame_depth_of_field(goss_session *session, float *out_amount)",
     "goss_status goss_session_visemes(goss_session *session, float *out, size_t capacity, size_t *out_count)",
@@ -2264,6 +2265,11 @@ pub const Session = struct {
     /// The matte the model answered with, kept so the upload has somewhere to
     /// read from without touching what the segmenter gave.
     person_refined: []f32 = &.{},
+    /// What the model claimed last frame, so a claim settles over a few
+    /// frames rather than flickering, and whose body it was claimed for.
+    person_claimed: []f32 = &.{},
+    person_claimed_for: u32 = std.math.maxInt(u32),
+    person_claimed_at: i64 = 0,
     /// The identity model a face.swap named, kept in the session's own bytes
     /// for the same reason the voice's is.
     identity_model_file: [96]u8 = @splat(0),
@@ -7558,6 +7564,7 @@ pub fn destroySession(session: *Session) void {
     session.parallax_params.deinit(session.engine.gpa);
     if (session.person_mask.len > 0) session.engine.gpa.free(session.person_mask);
     if (session.person_refined.len > 0) session.engine.gpa.free(session.person_refined);
+    if (session.person_claimed.len > 0) session.engine.gpa.free(session.person_claimed);
     if (session.person_matte) |*learned| learned.deinit(session.engine.gpa);
     session.dof_params.deinit(session.engine.gpa);
     session.fog_params.deinit(session.engine.gpa);
@@ -23785,6 +23792,10 @@ fn refineKeyedPerson(s: *Session, who: usize) void {
     if (s.person_refined.len != s.person_mask.len) {
         s.person_refined = s.engine.gpa.alloc(f32, s.person_mask.len) catch return;
     }
+    if (s.person_claimed.len != s.person_mask.len) {
+        s.person_claimed = s.engine.gpa.alloc(f32, s.person_mask.len) catch return;
+        @memset(s.person_claimed, 0);
+    }
     const body_held = if (s.body_count > who) &s.body_results[who] else return;
     const frame_w: f32 = if (s.current) |cf| @floatFromInt(@max(cf.desc.width, 1)) else return;
     const frame_h: f32 = if (s.current) |cf| @floatFromInt(@max(cf.desc.height, 1)) else return;
@@ -23841,6 +23852,11 @@ fn refineKeyedPerson(s: *Session, who: usize) void {
     // Into the matte the composite keys from. Outside the window the model
     // was never asked, so the matte it was given stands.
     @memcpy(s.person_refined, s.person_mask);
+    const stamp = if (s.current) |cf| cf.desc.timestamp_us else 0;
+    const settled = s.person_claimed_for == who and stamp > s.person_claimed_at and stamp - s.person_claimed_at < 200_000;
+    if (!settled) @memset(s.person_claimed, 0);
+    s.person_claimed_for = @intCast(who);
+    s.person_claimed_at = stamp;
     for (0..grid) |row| {
         const y = (@as(f32, @floatFromInt(row)) + 0.5) / @as(f32, @floatFromInt(grid));
         if (y < from_y or y >= from_y + window) continue;
@@ -23853,14 +23869,26 @@ fn refineKeyedPerson(s: *Session, who: usize) void {
             // never worse than keying by the line; what the line gave away
             // the model may claim where it is confidently for it, which is
             // how an arm reached across is recovered.
-            if (nearestIsKeyed(s, x, y, who)) continue;
+            if (nearestIsKeyed(s, x, y, who)) {
+                s.person_claimed[row * grid + column] = 0;
+                continue;
+            }
             const answer = answered[py * instance_matte.side + px];
-            s.person_refined[row * grid + column] = s.person_mask[row * grid + column] *
-                std.math.clamp((answer - 0.4) / 0.15, 0, 1);
+            const now = std.math.clamp((answer - 0.4) / 0.15, 0, 1);
+            // A claim settles over a few frames rather than appearing and
+            // vanishing between them, and starts from nothing whenever the
+            // keyed person changes or the feed has skipped.
+            const claim = if (settled) now * 0.45 + s.person_claimed[row * grid + column] * 0.55 else now;
+            s.person_claimed[row * grid + column] = claim;
+            s.person_refined[row * grid + column] = s.person_mask[row * grid + column] * claim;
         }
     }
     if (sessionRenderer(s)) |r| {
         const refined: *const [segmentation.mask_len]f32 = @ptrCast(s.person_refined.ptr);
+        // The composite reads how sure the matte it is given is, and this one
+        // is the model's own answer, so what the model is unsure of composes
+        // proportionally rather than being drawn as if it were certain.
+        s.matte_confidence = maskConfidence(refined);
         s.segmentation_texture = uploadMaskFromF32(r, &s.seg_tex, refined);
     }
 }
@@ -27654,6 +27682,16 @@ pub export fn goss_session_frame_look(session: ?*Session, out_sharpness: ?*f32, 
     const s = session orelse return .invalid_argument;
     if (out_sharpness) |out| out.* = s.frame_look[0];
     if (out_grain) |out| out.* = s.frame_look[1];
+    return .ok;
+}
+
+/// How sure the subject matte a composite keys through is: the share of its
+/// cells that are plainly in or plainly out. A matte the engine learned
+/// reports the model's own certainty here, so a host reads one number
+/// whichever matte it is keying by.
+pub export fn goss_session_matte_confidence(session: ?*Session, out_confidence: ?*f32) Status {
+    const s = session orelse return .invalid_argument;
+    if (out_confidence) |out| out.* = s.matte_confidence;
     return .ok;
 }
 

@@ -874,6 +874,15 @@ neither carrying the reached arm, which is the landmark a tracker drops first.
 The model still does not get to overrule the line anywhere the line is right,
 and the learned matte stays opt-in.
 
+How sure the matte is comes back through one operation a host reads whichever
+matte it is keying by, and the suite reads it the same way: the learned matte
+reports itself 0.999 sure on that frame against the line's 1.000, the
+difference being the arm it draws partly rather than wholly. What the model is
+unsure of composes proportionally, and a pass with a confidence floor refuses
+it exactly as it refuses any other matte. A claim also settles over a few
+frames rather than appearing and vanishing between them, and starts from
+nothing whenever the keyed person changes or the feed skips.
+
 ## A face the engine's own model draws
 
 A swap that pastes a photograph carries no identity of its own. The engine now

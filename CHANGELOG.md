@@ -11,6 +11,14 @@ A release moves that section under its tag with the date, and the release notes 
   touch or key rather than ending the preview. Chromium, firefox and webkit each draw through the
   real path.
 
+- A host reads how sure the matte a composite keys through is, through one operation whichever
+  matte it is keying by: `goss_session_matte_confidence`. A matte the engine learned reports the
+  model's own certainty there, so what the model is unsure of composes proportionally instead of
+  being drawn as though it were certain, and a pass with a confidence floor refuses it the same
+  way it refuses any other matte. A claim the model makes also settles over a few frames rather
+  than appearing and vanishing between them, and starts from nothing whenever the keyed person
+  changes or the feed skips.
+
 - A composite keys the arm one person reaches across another, which keying by the line a body
   runs along cannot do at all: the learned matte draws it at 0.074 of the light a full keep would
   draw, against the line's 0.050, while keeping exactly as much of the keyed person as the line

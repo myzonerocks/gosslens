@@ -1279,6 +1279,13 @@ export fn Java_com_gosslens_Gosslens_nativeFrameLook(env: *JniEnv, cls: jobject,
     return @backingInt(abi.goss_session_frame_look(sessionFromHandle(session), &look[0], &look[1]));
 }
 
+export fn Java_com_gosslens_Gosslens_nativeMatteConfidence(env: *JniEnv, cls: jobject, session: i64, out_buffer: jobject) i32 {
+    _ = cls;
+    const bytes = getDirectBufferAddress(env, out_buffer) orelse return @backingInt(abi.Status.invalid_argument);
+    const out: *f32 = @ptrCast(@alignCast(bytes));
+    return @backingInt(abi.goss_session_matte_confidence(sessionFromHandle(session), out));
+}
+
 export fn Java_com_gosslens_Gosslens_nativeFrameCost(env: *JniEnv, cls: jobject, session: i64, out_buffer: jobject) i32 {
     _ = cls;
     const bytes = getDirectBufferAddress(env, out_buffer) orelse return @backingInt(abi.Status.invalid_argument);

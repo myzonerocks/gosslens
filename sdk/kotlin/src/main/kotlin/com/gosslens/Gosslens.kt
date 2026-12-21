@@ -2700,6 +2700,11 @@ object Gosslens {
         outBuffer: ByteBuffer,
     ): Int
 
+    internal external fun nativeMatteConfidence(
+        session: Long,
+        outBuffer: ByteBuffer,
+    ): Int
+
     internal external fun nativeFrameTone(
         session: Long,
         outBuffer: ByteBuffer,
@@ -7307,6 +7312,18 @@ class GossSession private constructor(
         if (Gosslens.nativeFrameLook(handle, frameLookBuffer) != 0) return floatArrayOf(0f, 0f)
         frameLookBuffer.rewind()
         return FloatArray(2) { frameLookBuffer.getFloat(it * 4) }
+    }
+
+    private val matteConfidenceBuffer: ByteBuffer =
+        ByteBuffer.allocateDirect(4).order(java.nio.ByteOrder.nativeOrder())
+
+    /** How sure the subject matte a composite keys through is: the share of
+     * its cells that are plainly in or plainly out. A matte the engine
+     * learned reports the model's own certainty here. */
+    fun matteConfidence(): Float {
+        if (Gosslens.nativeMatteConfidence(handle, matteConfidenceBuffer) != 0) return 0f
+        matteConfidenceBuffer.rewind()
+        return matteConfidenceBuffer.getFloat(0)
     }
 
     private val frameToneBuffer: ByteBuffer =

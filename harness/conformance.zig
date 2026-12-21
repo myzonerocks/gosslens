@@ -4859,6 +4859,9 @@ fn proveTheLearnedMatteKeysOnePerson(gpa: std.mem.Allocator, engine: *abi.Engine
     const shot_bytes = @as(usize, width) * height * 4;
     const shots = [_][]u8{ try gpa.alloc(u8, shot_bytes), try gpa.alloc(u8, shot_bytes) };
     defer for (shots) |held| gpa.free(held);
+    // How sure each pass's matte reports itself to be, read through the
+    // published surface a host would read it through.
+    var sureness: [2]f32 = @splat(0);
 
     const w: f32 = @floatFromInt(planes.width);
     const h: f32 = @floatFromInt(planes.height);
@@ -4907,6 +4910,7 @@ fn proveTheLearnedMatteKeysOnePerson(gpa: std.mem.Allocator, engine: *abi.Engine
             c.glfwPollEvents();
         }
         if (abi.goss_engine_capture_frame(engine, session, into.ptr, shot_bytes, &out_w, &out_h) != .ok) return error.CaptureFailed;
+        if (abi.goss_session_matte_confidence(session, &sureness[pass]) != .ok) return error.ConfidenceUnavailable;
     }
 
     // The frame is white and the scene behind it is dark, so a pixel the
@@ -4977,7 +4981,11 @@ fn proveTheLearnedMatteKeysOnePerson(gpa: std.mem.Allocator, engine: *abi.Engine
         std.debug.print("conformance: FAIL the learned matte drew no more of the arm reached across than the line did: {d:.3} against {d:.3}\n", .{ arm_learned, arm_geometric });
         return false;
     }
-    std.debug.print("conformance: PROOF a composite keys through a matte this engine learned, is never worse than the line it refines, and draws the arm the line cannot: {d:.3} of the keyed person kept against geometry's {d:.3}, {d:.3} of the other through against geometry's {d:.3}, and the arm reached across drawn at {d:.3} against the line's {d:.3}\n", .{ kept_learned, kept_geometric, other_learned, other_geometric, arm_learned, arm_geometric });
+    if (!(sureness[1] > 0 and sureness[1] <= 1)) {
+        std.debug.print("conformance: FAIL the learned matte reported no certainty of its own: {d:.3}\n", .{sureness[1]});
+        return false;
+    }
+    std.debug.print("conformance: PROOF a composite keys through a matte this engine learned, is never worse than the line it refines, and draws the arm the line cannot: {d:.3} of the keyed person kept against geometry's {d:.3}, {d:.3} of the other through against geometry's {d:.3}, the arm reached across drawn at {d:.3} against the line's {d:.3}, and the matte reporting itself {d:.3} sure against the line's {d:.3}\n", .{ kept_learned, kept_geometric, other_learned, other_geometric, arm_learned, arm_geometric, sureness[1], sureness[0] });
     return true;
 }
 
