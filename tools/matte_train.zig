@@ -19,6 +19,10 @@ const Patch = struct {
     /// Whether this one was drawn here, where the coverage of every pixel is
     /// exact, or cut from a photograph, where the mask is somebody's outline.
     drawn: bool = false,
+    /// How many of its cells are the person's own and nowhere near the line
+    /// they stand along: an arm reached across is made of these, and a patch
+    /// that holds them is worth reading twice.
+    astray: u32 = 0,
 };
 
 fn readFloat(text: []const u8, key: []const u8, at: usize) ?f32 {
@@ -126,6 +130,10 @@ fn readPatches(gpa: std.mem.Allocator, io: std.Io, root: []const u8, drawn_here:
         const cut = std.mem.indexOfScalar(u8, stem, '_') orelse stem.len;
         patch.source = std.hash.Wyhash.hash(0, stem[0..cut]);
         patch.drawn = drawn_here;
+        patch.astray = 0;
+        for (0..model.pixels) |i| {
+            if (patch.want[i] > 0.5 and patch.in[model.pixels + i] < 0.25) patch.astray += 1;
+        }
         try into.append(gpa, patch);
     }
 }
@@ -180,9 +188,16 @@ pub fn main(init: std.process.Init) !u8 {
         return 1;
     }
     std.debug.print("matte_train: {d} patches to learn from, {d} held back by their own picture\n", .{ learn_from, held_back });
-    const order = try gpa.alloc(usize, learn_from);
-    defer gpa.free(order);
-    for (order, 0..) |*o, i| o.* = i;
+    // A patch that carries the case the line cannot see is read twice a
+    // round, because it is the case the model is being built for.
+    var ordering: std.ArrayList(usize) = .empty;
+    defer ordering.deinit(gpa);
+    for (0..learn_from) |i| {
+        try ordering.append(gpa, i);
+        if (patches.items[i].astray > 20) try ordering.append(gpa, i);
+    }
+    const order = ordering.items;
+    std.debug.print("matte_train: {d} readings a round, {d} of them the case the line cannot see\n", .{ order.len, order.len - learn_from });
 
     // A batch is gathered across the machine's own cores and applied once,
     // so a round costs what one core would cost divided by them.

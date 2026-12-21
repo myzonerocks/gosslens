@@ -13,7 +13,7 @@ pub const input: usize = pixels * 2;
 /// reach doubles at each step, so a cell is answered from the whole patch
 /// around it rather than from the patch as one flat list. That is what links
 /// an arm back to the body it belongs to.
-pub const chan: usize = 12;
+pub const chan: usize = 16;
 pub const taps: usize = 9;
 pub const dilations = [_]usize{ 1, 2, 4, 8, 16 };
 pub const middles = dilations.len - 1;

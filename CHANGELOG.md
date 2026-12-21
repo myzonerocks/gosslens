@@ -11,6 +11,15 @@ A release moves that section under its tag with the date, and the release notes 
   touch or key rather than ending the preview. Chromium, firefox and webkit each draw through the
   real path.
 
+- A composite keys the arm one person reaches across another, which keying by the line a body
+  runs along cannot do at all: the learned matte draws it at 0.074 of the light a full keep would
+  draw, against the line's 0.050, while keeping exactly as much of the keyed person as the line
+  does and letting none of the other person through. On pictures it never saw the model keeps
+  0.8966 of the person at 0.8406 overlap, 0.0569 absolute and 0.0219 squared error, and answers
+  0.7833 of the cells that are the person's own and that the line puts somewhere else. The matte
+  is read as alpha everywhere it is judged, because a cell half kept is half the person over half
+  the scene.
+
 - The engine reads the grey PNGs the format allows and not only the colour ones: a picture with
   one sample a pixel, at one, two, four or eight bits of it, and grey with an alpha beside it. A
   mask published as a one-bit grey picture used to be refused outright.

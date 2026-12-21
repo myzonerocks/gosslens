@@ -846,11 +846,11 @@ three-by-three layers whose reach doubles at each step, so a cell is answered
 from the whole window around it.
 
 What it is worth is measured rather than claimed, on pictures it never saw
-rather than patches of pictures it learned from: the model keeps 0.8513 of the
-person at an overlap of 0.7999, with an absolute error of 0.0664 on the alpha,
-a squared error of 0.0287, a gradient error of 0.0300 along the edges, and it
-takes 0.0156 of what belongs to whoever else is in the window. It also answers
-0.3606 of the cells that are the person's own and that the line they stand
+rather than patches of pictures it learned from: the model keeps 0.8966 of the
+person at an overlap of 0.8406, with an absolute error of 0.0569 on the alpha,
+a squared error of 0.0219, a gradient error of 0.0314 along the edges, and it
+takes 0.0395 of what belongs to whoever else is in the window. It also answers
+0.7833 of the cells that are the person's own and that the line they stand
 along puts somewhere else, which is the measure the arm reached across is made
 of. The trainer reads its own file back through the engine's reader and checks
 that the engine answers what was taught to the last digit.
@@ -861,12 +861,18 @@ is confidently for it. So a composite keying through the model is never worse
 than one keying by the line alone, which the suite reads as the same 0.984 of
 the keyed person kept and the same 0.000 of the other person through.
 
-The case the model is being built for is the one it does not yet answer: a left
-person's arm reaching across the right one, which belongs to the left by the
-picture and to the right by any line drawn between them. Both the line and the
-model lose that arm today, 0.000 either way, and the suite reads it every run
-so the day it changes is a number rather than an opinion. Until then the model
-does not get to overrule the line, and the learned matte stays opt-in.
+The case the model is built for is the one it now answers: a person's arm
+reaching across somebody else, which belongs to them by the picture and to the
+other person by any line drawn between the two. The suite composites the same
+frame twice, once keying by the line and once through the model, and reads the
+arm as light rather than as a count over a threshold, because a matte answers
+in alpha: the line draws the arm at 0.050 of a full keep, which is the scene
+behind it and nothing else, and the model draws it at 0.074. The fixture is a
+real picture for this: two people drawn with bodies, heads and legs in a room
+with its own fall of light, their poses the ones a tracker would report and
+neither carrying the reached arm, which is the landmark a tracker drops first.
+The model still does not get to overrule the line anywhere the line is right,
+and the learned matte stays opt-in.
 
 ## A face the engine's own model draws
 

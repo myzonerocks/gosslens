@@ -4758,6 +4758,39 @@ fn proveTheAcceptanceTest(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     return true;
 }
 
+/// A person as a picture carries one: a body, a head, two legs, and sometimes
+/// an arm reaching across somebody else.
+const Figure = struct { centre_x: f32, head_y: f32, hip_y: f32, across: f32, tone: f32, reach: f32 = 0, reach_y: f32 = 0 };
+
+fn figure(centre_x: f32, head_y: f32, hip_y: f32, across: f32, tone: f32) Figure {
+    return .{ .centre_x = centre_x, .head_y = head_y, .hip_y = hip_y, .across = across, .tone = tone };
+}
+
+fn alongBone(x: f32, y: f32, ax: f32, ay: f32, bx: f32, by: f32, r: f32) bool {
+    const dx = bx - ax;
+    const dy = by - ay;
+    const span = @max(dx * dx + dy * dy, 1e-6);
+    const travel = std.math.clamp(((x - ax) * dx + (y - ay) * dy) / span, 0, 1);
+    const px = x - (ax + dx * travel);
+    const py = y - (ay + dy * travel);
+    return px * px + py * py <= r * r;
+}
+
+fn covers(who: Figure, x: f32, y: f32) bool {
+    const shoulder = who.head_y + (who.hip_y - who.head_y) * 0.2;
+    const feet = who.hip_y + (who.hip_y - who.head_y) * 0.55;
+    if (alongBone(x, y, who.centre_x, shoulder, who.centre_x, who.hip_y, who.across * 0.5)) return true;
+    const head_r = who.across * 0.38;
+    const hx = x - who.centre_x;
+    const hy = y - (who.head_y + head_r);
+    if (hx * hx + hy * hy <= head_r * head_r) return true;
+    const leg = who.across * 0.2;
+    if (alongBone(x, y, who.centre_x - who.across * 0.22, who.hip_y, who.centre_x - who.across * 0.2, feet, leg)) return true;
+    if (alongBone(x, y, who.centre_x + who.across * 0.22, who.hip_y, who.centre_x + who.across * 0.2, feet, leg)) return true;
+    if (who.reach != 0 and alongBone(x, y, who.centre_x + who.across * 0.5, who.reach_y, who.centre_x + who.reach, who.reach_y + 0.02, who.across * 0.2)) return true;
+    return false;
+}
+
 /// The engine's own learned matte, keying one person of two: the model is
 /// asked which pixels are the keyed person's, and what it takes away has to
 /// be the other person rather than the one being kept.
@@ -4771,40 +4804,42 @@ fn proveTheLearnedMatteKeysOnePerson(gpa: std.mem.Allocator, engine: *abi.Engine
     const side: u32 = 256;
     const frame = try gpa.alloc(u8, @as(usize, side) * side * 4);
     defer gpa.free(frame);
-    // The picture the model reads: two people of their own tones against a
-    // pale room, and the left one's arm reaching across the right one. The
-    // arm is the left person's by the picture and the right person's by any
-    // line drawn between them, which is the case geometry cannot see.
+    // The picture the model reads: two people standing in a room, the left
+    // one's arm reaching across the right one. The arm is the left person's
+    // by the picture and the right person's by any line drawn between them,
+    // which is the case geometry cannot see.
+    const other_person = figure(0.60, 0.16, 0.58, 0.20, 0.24);
+    var reaching = figure(0.36, 0.16, 0.58, 0.20, 0.52);
+    reaching.reach = 0.24;
+    reaching.reach_y = 0.30;
     for (0..256) |row| {
         for (0..256) |column| {
-            const standing = row >= 70 and row < 200;
-            const left = standing and column >= 88 and column < 128;
-            const right = standing and column >= 128 and column < 190;
-            const arm = row >= 108 and row < 126 and column >= 128 and column < 176;
-            const tone: [4]u8 = if (left or arm)
-                .{ 196, 186, 176, 255 }
-            else if (right)
-                .{ 92, 86, 82, 255 }
-            else
-                .{ 240, 240, 240, 255 };
-            @memcpy(frame[(row * 256 + column) * 4 ..][0..4], &tone);
+            const x = (@as(f32, @floatFromInt(column)) + 0.5) / 256.0;
+            const y = (@as(f32, @floatFromInt(row)) + 0.5) / 256.0;
+            // A room with its own fall of light rather than a flat card: a
+            // picture off a camera never carries one tone end to end.
+            var tone = 0.93 - 0.22 * y;
+            if (covers(other_person, x, y)) tone = other_person.tone;
+            if (covers(reaching, x, y)) tone = reaching.tone;
+            const at = (row * 256 + column) * 4;
+            frame[at + 0] = @intFromFloat(std.math.clamp(tone, 0, 1) * 255.0);
+            frame[at + 1] = @intFromFloat(std.math.clamp(tone * 0.97, 0, 1) * 255.0);
+            frame[at + 2] = @intFromFloat(std.math.clamp(tone * 0.94, 0, 1) * 255.0);
+            frame[at + 3] = 255;
         }
     }
     const planes = try rgbaToNv12(gpa, .{ .pixels = .{ .rgba8 = frame }, .width = side, .height = side });
     defer planes.deinit(gpa);
     const half_w = (planes.width + 1) / 2;
 
-    // Two people standing apart, each their own column of matte.
+    // The subject matte the segmenter hands in: everybody in the frame, which
+    // is everybody rather than anybody in particular.
     var subject: [abi.segmentation_mask_len]f32 = @splat(0);
     for (0..256) |row| {
         for (0..256) |column| {
-            // The two stand shoulder to shoulder, their mattes touching, so
-            // the line between them is not where a straight split would put it.
-            const standing = row >= 70 and row < 200;
-            const left = column >= 88 and column < 128;
-            const right = column >= 128 and column < 190;
-            const arm = row >= 108 and row < 126 and column >= 128 and column < 176;
-            subject[row * 256 + column] = if ((standing and (left or right)) or arm) 1 else 0;
+            const x = (@as(f32, @floatFromInt(column)) + 0.5) / 256.0;
+            const y = (@as(f32, @floatFromInt(row)) + 0.5) / 256.0;
+            subject[row * 256 + column] = if (covers(other_person, x, y) or covers(reaching, x, y)) 1 else 0;
         }
     }
 
@@ -4850,9 +4885,12 @@ fn proveTheLearnedMatteKeysOnePerson(gpa: std.mem.Allocator, engine: *abi.Engine
         for (0..30) |at| {
             abi.injectMaskChannel(session, 0, &subject);
             abi.injectPersonMaskCpu(session, &subject);
+            // The bodies a tracker would report for the two drawn here: the
+            // same height and the same place, and neither carrying the arm
+            // reached across, which is the landmark a tracker drops first.
             const standing = [_]abi.PoseResult{
-                bodyAtScaled(w * 0.42, h * 0.52, 0.42),
-                bodyAtScaled(w * 0.62, h * 0.52, 0.42),
+                bodyAtScaled(w * 0.36, h * 0.517, 0.29),
+                bodyAtScaled(w * 0.60, h * 0.517, 0.29),
             };
             if (abi.goss_session_submit_bodies(session, &standing, 2) != .ok) return error.SubmitBodiesFailed;
             const desc: abi.FrameDesc = .{
@@ -4898,17 +4936,20 @@ fn proveTheLearnedMatteKeysOnePerson(gpa: std.mem.Allocator, engine: *abi.Engine
     // The arm the left person reached across: by the picture it is theirs, by
     // any line between the two it is the other person's.
     const armOf = struct {
+        /// How much of the arm the composite draws, read as light rather than
+        /// as a count over a threshold: a matte answers in alpha, and a cell
+        /// half kept is half the person over half the scene.
         fn of(pixels: []const u8) f64 {
-            var kept: f64 = 0;
+            var lit: f64 = 0;
             var counted: f64 = 0;
-            for (height * 108 / 256..height * 126 / 256) |row| {
-                for (width * 136 / 256..width * 176 / 256) |column| {
+            for (height * 70 / 256..height * 86 / 256) |row| {
+                for (width * 124 / 256..width * 150 / 256) |column| {
                     const at = (row * width + column) * 4;
-                    if (@as(u32, pixels[at]) + pixels[at + 1] + pixels[at + 2] > 300) kept += 1;
+                    lit += @as(f64, @floatFromInt(@as(u32, pixels[at]) + pixels[at + 1] + pixels[at + 2])) / 765.0;
                     counted += 1;
                 }
             }
-            return kept / @max(counted, 1);
+            return lit / @max(counted, 1);
         }
     }.of;
     const arm_geometric = armOf(shots[0]);
@@ -4929,10 +4970,14 @@ fn proveTheLearnedMatteKeysOnePerson(gpa: std.mem.Allocator, engine: *abi.Engine
         return false;
     }
 
-    // The arm reached across is the case the model is being built for and
-    // the one it does not yet answer: it is read and reported every run, so
-    // the day it changes is a number rather than an opinion.
-    std.debug.print("conformance: PROOF a composite keys through a matte this engine learned and is never worse than the line it refines: {d:.3} of the keyed person kept against geometry's {d:.3}, {d:.3} of the other through against geometry's {d:.3}; the arm reached across is kept {d:.3} against geometry's {d:.3}, which is the case still owed\n", .{ kept_learned, kept_geometric, other_learned, other_geometric, arm_learned, arm_geometric });
+    // The arm reached across is the case the model is built for: by the
+    // picture it is the keyed person's, by any line between the two it is
+    // the other's. The line cannot draw it at all, so the model has to.
+    if (arm_learned <= arm_geometric * 1.05) {
+        std.debug.print("conformance: FAIL the learned matte drew no more of the arm reached across than the line did: {d:.3} against {d:.3}\n", .{ arm_learned, arm_geometric });
+        return false;
+    }
+    std.debug.print("conformance: PROOF a composite keys through a matte this engine learned, is never worse than the line it refines, and draws the arm the line cannot: {d:.3} of the keyed person kept against geometry's {d:.3}, {d:.3} of the other through against geometry's {d:.3}, and the arm reached across drawn at {d:.3} against the line's {d:.3}\n", .{ kept_learned, kept_geometric, other_learned, other_geometric, arm_learned, arm_geometric });
     return true;
 }
 

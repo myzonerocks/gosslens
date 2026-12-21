@@ -112,7 +112,7 @@ pub const Judgement = struct {
     /// How much heavier a cell counts where the line the model is guided by
     /// is plainly wrong: an arm reached across is the person's and nowhere
     /// near their body line, and that is the case the picture has to answer.
-    reach: f32 = 6.0,
+    reach: f32 = 10.0,
 };
 
 fn vec(from: []const f32, at: usize) V {

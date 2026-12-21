@@ -329,7 +329,7 @@ pub fn build(b: *std.Build) void {
         matte_train.root_module.addImport("png", pngModule(b, target, optimize));
         const matte_train_run = b.addRunArtifact(matte_train);
         matte_train_run.setCwd(b.path("."));
-        matte_train_run.addArgs(&.{ "/private/tmp/matte-patches", ".models/instance_matte.onnx", "120", "/private/tmp/matte-drawn" });
+        matte_train_run.addArgs(&.{ "/private/tmp/matte-patches", ".models/instance_matte.onnx", "180", "/private/tmp/matte-drawn" });
         const matte_cut = b.addExecutable(.{
             .name = "gosslens-matte-cut",
             .root_module = b.createModule(.{

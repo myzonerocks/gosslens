@@ -137,7 +137,7 @@ fn draw(rand: std.Random, scene: *Scene) void {
         std.mem.swap(Person, &scene.people[chosen], &scene.people[count - 1]);
         const who = count - 1;
         const toward = rand.uintLessThan(usize, who);
-        scene.people[who].reach = (scene.people[toward].centre_x - scene.people[who].centre_x) * (0.7 + rand.float(f32) * 0.5);
+        scene.people[who].reach = (scene.people[toward].centre_x - scene.people[who].centre_x) * (0.7 + rand.float(f32) * 0.8);
         scene.people[who].reach_y = scene.people[who].head_y + (scene.people[who].hip_y - scene.people[who].head_y) * (0.3 + rand.float(f32) * 0.4);
     }
 }
@@ -254,7 +254,7 @@ pub fn main(init: std.process.Init) !u8 {
             // A body the engine reads nearly frame tall leaves it the whole
             // frame to read, and a small one leaves it a tight window, so the
             // model is taught at both.
-            const widen: f32 = if (rand.float(f32) < 0.5) 1.25 else 1.25 + rand.float(f32) * 2.75;
+            const widen: f32 = if (rand.float(f32) < 0.8) 1.25 else 1.25 + rand.float(f32) * 1.25;
             drawPatch(scene, who, with_reach, widen, patch);
             // A person who is barely in the window teaches the model to
             // answer nothing, which it does well enough already.
