@@ -16,6 +16,9 @@ const Patch = struct {
     /// The picture this patch was cut from. Nothing from one picture may sit
     /// on both sides of the split, or the measurement is of memory.
     source: u64,
+    /// Whether this one was drawn here, where the coverage of every pixel is
+    /// exact, or cut from a photograph, where the mask is somebody's outline.
+    drawn: bool = false,
 };
 
 fn readFloat(text: []const u8, key: []const u8, at: usize) ?f32 {
@@ -57,7 +60,7 @@ fn mirror(patch: *Patch) void {
     }
 }
 
-fn readPatches(gpa: std.mem.Allocator, io: std.Io, root: []const u8, into: *std.ArrayList(Patch)) !void {
+fn readPatches(gpa: std.mem.Allocator, io: std.Io, root: []const u8, drawn_here: bool, into: *std.ArrayList(Patch)) !void {
     var dir = try std.Io.Dir.cwd().openDir(io, root, .{ .iterate = true });
     defer dir.close(io);
     var walk = dir.iterate();
@@ -122,6 +125,7 @@ fn readPatches(gpa: std.mem.Allocator, io: std.Io, root: []const u8, into: *std.
         // belong on the same side of the split.
         const cut = std.mem.indexOfScalar(u8, stem, '_') orelse stem.len;
         patch.source = std.hash.Wyhash.hash(0, stem[0..cut]);
+        patch.drawn = drawn_here;
         try into.append(gpa, patch);
     }
 }
@@ -140,13 +144,13 @@ pub fn main(init: std.process.Init) !u8 {
 
     var patches: std.ArrayList(Patch) = .empty;
     defer patches.deinit(gpa);
-    try readPatches(gpa, io, root, &patches);
+    try readPatches(gpa, io, root, false, &patches);
     const photographed = patches.items.len;
     // The scenes this engine drew itself, where the coverage of every pixel
     // is known exactly rather than annotated, and where an arm reaching
     // across somebody is a case the model meets rather than guesses.
     const drawn = args.next() orelse "/private/tmp/matte-drawn";
-    readPatches(gpa, io, drawn, &patches) catch {}; // failure ignored: the count below says whether there is enough to learn from
+    readPatches(gpa, io, drawn, true, &patches) catch {}; // failure ignored: the count below says whether there is enough to learn from
     std.debug.print("matte_train: {d} photographed and {d} drawn\n", .{ photographed, patches.items.len - photographed });
     if (patches.items.len < 200) {
         std.debug.print("matte_train: {d} patch(es) under {s}; more are needed\n", .{ patches.items.len, root });
@@ -236,6 +240,10 @@ pub fn main(init: std.process.Init) !u8 {
     var astray_all: f64 = 0;
     var astray_kept: f64 = 0;
     var counted: usize = 0;
+    var drawn_overlap: f64 = 0;
+    var drawn_held: f64 = 0;
+    var shot_overlap: f64 = 0;
+    var shot_held: f64 = 0;
     for (patches.items[learn_from..]) |*patch| {
         var out: [model.pixels]f32 = undefined;
         net.matte(&patch.in, &out);
@@ -271,6 +279,15 @@ pub fn main(init: std.process.Init) !u8 {
         if (either > 0) overlap += both / either;
         if (all > 0) kept_all += both / all;
         if (theirs > 0) leaked += took / theirs;
+        // Drawn and photographed are reported apart: one carries the exact
+        // coverage of every pixel, the other somebody's outline of a person.
+        if (either > 0 and patch.drawn) {
+            drawn_overlap += both / either;
+            drawn_held += 1;
+        } else if (either > 0) {
+            shot_overlap += both / either;
+            shot_held += 1;
+        }
         counted += 1;
     }
     const held = @as(f64, @floatFromInt(@max(counted, 1)));
@@ -299,6 +316,7 @@ pub fn main(init: std.process.Init) !u8 {
         engine_side.matte(&patch.in, &read_back);
         for (taught, read_back) |a_side, b_side| worst = @max(worst, @abs(a_side - b_side));
     }
+    std.debug.print("matte_train: drawn patches it never saw overlap {d:.4} over {d:.0}, photographed ones {d:.4} over {d:.0}\n", .{ drawn_overlap / @max(drawn_held, 1), drawn_held, shot_overlap / @max(shot_held, 1), shot_held });
     std.debug.print("matte_train: the engine answers what was taught within {d:.7}\n", .{worst});
     if (worst > 1e-5) {
         std.debug.print("matte_train: the engine does not answer what was taught\n", .{});

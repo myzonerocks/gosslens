@@ -128,7 +128,7 @@ fn draw(rand: std.Random, scene: *Scene) void {
     }
     // One of them reaches across somebody often enough that the model meets
     // the case in most scenes.
-    if (count > 1 and rand.float(f32) < 0.75) {
+    if (count > 1 and rand.float(f32) < 0.9) {
         // Anybody reaches, either way, and whoever does is moved to the front
         // of the paint order so the arm is theirs in the picture as well as
         // in the truth. A corpus where the same side always reaches teaches

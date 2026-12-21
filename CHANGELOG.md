@@ -11,6 +11,14 @@ A release moves that section under its tag with the date, and the release notes 
   touch or key rather than ending the preview. Chromium, firefox and webkit each draw through the
   real path.
 
+- The engine reads the grey PNGs the format allows and not only the colour ones: a picture with
+  one sample a pixel, at one, two, four or eight bits of it, and grey with an alpha beside it. A
+  mask published as a one-bit grey picture used to be refused outright.
+
+- The instance matte's training patches are cut by the engine's own tool from openly licensed
+  photographs and their person masks, so the corpus is made the way the engine reads: a window per
+  person, that person's coverage, whoever else is in it, and the body line beside the picture.
+
 - The learned matte reads a patch the way a picture is read rather than as one flat list: a stack
   of three-by-three layers whose reach doubles at each step, so a cell is answered from the whole
   window around it and an arm can be traced back to the body it belongs to. The model is a

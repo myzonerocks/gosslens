@@ -39,6 +39,7 @@ pub fn decodeRgba(gpa: std.mem.Allocator, bytes: []const u8) !Image {
     var width: u32 = 0;
     var height: u32 = 0;
     var channels: usize = 0;
+    var depth: u8 = 8;
     var idat: std.ArrayList(u8) = .empty;
     defer idat.deinit(gpa);
     var at: usize = png_signature.len;
@@ -52,12 +53,17 @@ pub fn decodeRgba(gpa: std.mem.Allocator, bytes: []const u8) !Image {
             if (len < 13) return error.Truncated;
             width = std.mem.readInt(u32, body[0..4], .big);
             height = std.mem.readInt(u32, body[4..8], .big);
-            if (body[8] != 8) return error.Unsupported;
+            depth = body[8];
+            if (depth != 1 and depth != 2 and depth != 4 and depth != 8) return error.Unsupported;
             channels = switch (body[9]) {
+                0 => 1,
                 2 => 3,
+                4 => 2,
                 6 => 4,
                 else => return error.Unsupported,
             };
+            // Only a grey picture carries fewer than eight bits a sample.
+            if (depth != 8 and channels != 1) return error.Unsupported;
             if (body[12] != 0) return error.Unsupported;
         } else if (std.mem.eql(u8, kind, "IDAT")) {
             try idat.appendSlice(gpa, body);
@@ -77,7 +83,11 @@ pub fn decodeRgba(gpa: std.mem.Allocator, bytes: []const u8) !Image {
     _ = try decompress.reader.streamRemaining(&writer.writer);
     const inflated = writer.written();
 
-    const stride = @as(usize, width) * channels;
+    // A row holds its samples packed, so a grey picture at fewer than eight
+    // bits a sample is narrower than one byte a pixel, and the filter reads
+    // back by whole bytes either way.
+    const stride = (@as(usize, width) * channels * depth + 7) / 8;
+    const step = @max(1, channels * depth / 8);
     if (inflated.len < (stride + 1) * height) return error.Truncated;
     const out = try gpa.alloc(u8, @as(usize, width) * height * 4);
     errdefer gpa.free(out);
@@ -93,9 +103,9 @@ pub fn decodeRgba(gpa: std.mem.Allocator, bytes: []const u8) !Image {
         @memcpy(line, inflated[row_at + 1 ..][0..stride]);
         var i: usize = 0;
         while (i < stride) : (i += 1) {
-            const a: u32 = if (i >= channels) line[i - channels] else 0;
+            const a: u32 = if (i >= step) line[i - step] else 0;
             const b: u32 = prev[i];
-            const c: u32 = if (i >= channels) prev[i - channels] else 0;
+            const c: u32 = if (i >= step) prev[i - step] else 0;
             line[i] = switch (filter) {
                 0 => line[i],
                 1 => line[i] +% @as(u8, @intCast(a)),
@@ -107,12 +117,30 @@ pub fn decodeRgba(gpa: std.mem.Allocator, bytes: []const u8) !Image {
         }
         var x: u32 = 0;
         while (x < width) : (x += 1) {
-            const src = @as(usize, x) * channels;
             const dst = (@as(usize, y) * width + x) * 4;
-            out[dst] = line[src];
-            out[dst + 1] = line[src + 1];
-            out[dst + 2] = line[src + 2];
-            out[dst + 3] = if (channels == 4) line[src + 3] else 255;
+            if (depth == 8) {
+                const src = @as(usize, x) * channels;
+                const grey = channels < 3;
+                out[dst] = line[src];
+                out[dst + 1] = if (grey) line[src] else line[src + 1];
+                out[dst + 2] = if (grey) line[src] else line[src + 2];
+                out[dst + 3] = switch (channels) {
+                    2 => line[src + 1],
+                    4 => line[src + 3],
+                    else => 255,
+                };
+            } else {
+                // A packed sample is read out of its byte and spread over the
+                // whole range, which is what the format says it stands for.
+                const bits = @as(usize, depth);
+                const at_bit = @as(usize, x) * bits;
+                const held = (line[at_bit / 8] >> @intCast(8 - bits - at_bit % 8)) & @as(u8, @intCast((@as(u16, 1) << @intCast(bits)) - 1));
+                const spread: u8 = @intCast(@as(u16, held) * 255 / ((@as(u16, 1) << @intCast(bits)) - 1));
+                out[dst] = spread;
+                out[dst + 1] = spread;
+                out[dst + 2] = spread;
+                out[dst + 3] = 255;
+            }
         }
         @memcpy(prev, line);
     }
@@ -399,4 +427,45 @@ test "a decoded PNG is the pixels that were encoded" {
     try std.testing.expectEqual(@as(u32, 4), back.width);
     try std.testing.expectEqual(@as(u32, 3), back.height);
     try std.testing.expectEqualSlices(u8, &pixels, back.pixels);
+}
+
+test "a grey picture at one bit a sample decodes to black and white" {
+    const gpa = std.testing.allocator;
+    var bytes: std.ArrayList(u8) = .empty;
+    defer bytes.deinit(gpa);
+    try bytes.appendSlice(gpa, &png_signature);
+    var header: [13]u8 = @splat(0);
+    std.mem.writeInt(u32, header[0..4], 8, .big);
+    std.mem.writeInt(u32, header[4..8], 2, .big);
+    header[8] = 1;
+    header[9] = 0;
+    try writeChunk(&bytes, gpa, "IHDR", &header);
+
+    // Two rows of eight pixels, each row a byte: alternating, then half and half.
+    const rows = [_]u8{ 0, 0b10101010, 0, 0b11110000 };
+    var packed_rows: std.Io.Writer.Allocating = try .initCapacity(gpa, 4096);
+    defer packed_rows.deinit();
+    const window = try gpa.alloc(u8, std.compress.flate.max_window_len);
+    defer gpa.free(window);
+    const compress = try gpa.create(std.compress.flate.Compress);
+    defer gpa.destroy(compress);
+    compress.* = try std.compress.flate.Compress.init(&packed_rows.writer, window, .zlib, .level_6);
+    try compress.writer.writeAll(&rows);
+    try compress.finish();
+    try writeChunk(&bytes, gpa, "IDAT", packed_rows.written());
+    try writeChunk(&bytes, gpa, "IEND", &.{});
+
+    const image = try decodeRgba(gpa, bytes.items);
+    defer gpa.free(image.pixels);
+    try std.testing.expectEqual(@as(u32, 8), image.width);
+    try std.testing.expectEqual(@as(u32, 2), image.height);
+    for (0..8) |x| {
+        const lit: u8 = if (x % 2 == 0) 255 else 0;
+        try std.testing.expectEqual(lit, image.pixels[x * 4]);
+        try std.testing.expectEqual(@as(u8, 255), image.pixels[x * 4 + 3]);
+    }
+    for (0..8) |x| {
+        const lit: u8 = if (x < 4) 255 else 0;
+        try std.testing.expectEqual(lit, image.pixels[(8 + x) * 4]);
+    }
 }

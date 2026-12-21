@@ -67,7 +67,7 @@ fn writeGrey(gpa: std.mem.Allocator, io: std.Io, path: []const u8, values: []con
     try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = path, .data = bytes.items });
 }
 
-pub fn main() !u8 {
+pub fn main(init: std.process.Init) !u8 {
     // One arena for the index of masks, which lives for the whole run, and
     // one for a picture's own working memory, which is reset after each.
     var index_state = std.heap.ArenaAllocator.init(std.heap.page_allocator);
@@ -79,8 +79,7 @@ pub fn main() !u8 {
     var threaded: std.Io.Threaded = .init_single_threaded;
     const io = threaded.io();
 
-    var args = try std.process.argsWithAllocator(gpa);
-    defer args.deinit();
+    var args = try std.process.Args.Iterator.initAllocator(init.minimal.args, gpa);
     _ = args.next();
     const pictures = args.next() orelse "/private/tmp/matte-images";
     const masks_root = args.next() orelse "/private/tmp/matte-masks";
@@ -154,7 +153,7 @@ pub fn main() !u8 {
             covered /= @as(f32, side * side);
             // A window that is nearly all person, or nearly none, teaches the
             // model to answer everything or nothing.
-            if (covered < 0.1 or covered > 0.92) continue;
+            if (covered < 0.08 or covered > 0.92) continue;
 
             const stem = try std.fmt.allocPrint(gpa, "{s}/{s}_{d}", .{ out_root, picture, who });
             try writeGrey(gpa, io, try std.fmt.allocPrint(gpa, "{s}.img.png", .{stem}), &picture_cells);
