@@ -130,6 +130,7 @@ fn defaultIo() std.Io {
     return default_threaded_io.io();
 }
 const identity_face = @import("identity_face");
+const instance_matte = @import("instance_matte");
 const voice_convert = @import("voice_convert");
 const runtime = @import("runtime");
 /// Animation timing and easing by the W3C profile, reached through the lens
@@ -2256,6 +2257,13 @@ pub const Session = struct {
     voice_convert_amount: f32 = 0,
     /// The file the conversion was asked for, kept in the session's own bytes
     /// because the document it was read from does not outlive activation.
+    /// The learned instance matte a composite named, and the model itself.
+    person_model_file: [96]u8 = @splat(0),
+    person_model_file_len: usize = 0,
+    person_matte: ?instance_matte.Net = null,
+    /// The matte the model answered with, kept so the upload has somewhere to
+    /// read from without touching what the segmenter gave.
+    person_refined: []f32 = &.{},
     /// The identity model a face.swap named, kept in the session's own bytes
     /// for the same reason the voice's is.
     identity_model_file: [96]u8 = @splat(0),
@@ -6145,6 +6153,14 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                         r.submitShaderPass(view_id, r.passthroughProgram(), input_texture, r.default_mask_texture);
                     }
                 } else {
+                    // A composite that named a learned matte has the model
+                    // answer which pixels are the keyed person's, before the
+                    // pass reads the matte.
+                    if (s.person_matte != null) {
+                        if (s.blend_person.get(entry.graph_index)) |keyed| {
+                            if (keyed >= 0) refineKeyedPerson(s, @intCast(keyed));
+                        }
+                    }
                     var people_at: [4][4]f32 = @splat(.{ 0, 0, 0, 0 });
                     const people_count = peopleInFrame(s, &people_at);
                     r.submitBlendPass(view_id, input_texture, mask_texture, .{
@@ -7540,6 +7556,7 @@ pub fn destroySession(session: *Session) void {
     session.rolling_params.deinit(session.engine.gpa);
     session.parallax_params.deinit(session.engine.gpa);
     if (session.person_mask.len > 0) session.engine.gpa.free(session.person_mask);
+    if (session.person_refined.len > 0) session.engine.gpa.free(session.person_refined);
     session.dof_params.deinit(session.engine.gpa);
     session.fog_params.deinit(session.engine.gpa);
     session.outline_params.deinit(session.engine.gpa);
@@ -21917,6 +21934,10 @@ fn createBlendConfidence(session: *Session, gpa: std.mem.Allocator) !void {
         if (b.parallax > 0) session.blend_parallax.put(gpa, b.graph_index, b.parallax) catch noteOom(session, b.graph_index);
         if (b.stand_at < 1) session.blend_stand_at.put(gpa, b.graph_index, b.stand_at) catch noteOom(session, b.graph_index);
         if (b.person >= 0) session.blend_person.put(gpa, b.graph_index, b.person) catch noteOom(session, b.graph_index);
+        if (b.person_model.len > 0 and b.person_model.len < session.person_model_file.len) {
+            session.person_model_file_len = b.person_model.len;
+            @memcpy(session.person_model_file[0..b.person_model.len], b.person_model);
+        }
         if (b.region > 0) session.blend_region.put(gpa, b.graph_index, b.region) catch noteOom(session, b.graph_index);
         if (b.focus > 0) session.blend_focus.put(gpa, b.graph_index, b.focus) catch noteOom(session, b.graph_index);
     }
@@ -23680,6 +23701,77 @@ fn createFaceSwapParams(session: *Session, gpa: std.mem.Allocator) !void {
             session.identity_model_file_len = swap.model.len;
             @memcpy(session.identity_model_file[0..swap.model.len], swap.model);
         }
+    }
+}
+
+/// Loads the learned instance matte a composite named, from the bundle's own
+/// assets.
+fn loadPersonMatte(s: *Session, gpa: std.mem.Allocator, bundle_path: []const u8) void {
+    if (s.person_model_file_len == 0 or s.person_matte != null) return;
+    const name = s.person_model_file[0..s.person_model_file_len];
+    const bytes = readBundleAsset(s, gpa, bundle_path, name, 32 * 1024 * 1024) orelse return;
+    defer gpa.free(bytes);
+    s.person_matte = instance_matte.read(gpa, bytes);
+    if (s.person_matte != null and s.person_mask.len != segmentation.mask_len) {
+        // The model reads the mask the segmenter fills, so the session keeps
+        // one from here on.
+        s.person_mask = gpa.alloc(f32, segmentation.mask_len) catch return;
+        @memset(s.person_mask, 0);
+        s.wants_person_mask = true;
+    }
+}
+
+/// Refines the subject matte to the person a composite keys, through the
+/// model rather than through the line their body runs along alone: the mask
+/// the segmenter gave goes in with that line beside it, and what comes back
+/// is how much of each cell is the keyed person's.
+fn refineKeyedPerson(s: *Session, who: usize) void {
+    const net = &(s.person_matte orelse return);
+    if (!s.person_mask_valid or s.person_mask.len == 0) return;
+    if (s.person_refined.len != s.person_mask.len) {
+        s.person_refined = s.engine.gpa.alloc(f32, s.person_mask.len) catch return;
+    }
+    const body = if (s.body_count > who) &s.body_results[who] else return;
+    const frame_w: f32 = if (s.current) |cf| @floatFromInt(@max(cf.desc.width, 1)) else return;
+    const frame_h: f32 = if (s.current) |cf| @floatFromInt(@max(cf.desc.height, 1)) else return;
+    const grid = isqrt(s.person_mask.len);
+    if (grid < instance_matte.side) return;
+
+    const shoulder_x = (body.landmarks[11 * 3] + body.landmarks[12 * 3]) * 0.5 / frame_w;
+    const shoulder_y = (body.landmarks[11 * 3 + 1] + body.landmarks[12 * 3 + 1]) * 0.5 / frame_h;
+    const hip_x = (body.landmarks[23 * 3] + body.landmarks[24 * 3]) * 0.5 / frame_w;
+    const hip_y = (body.landmarks[23 * 3 + 1] + body.landmarks[24 * 3 + 1]) * 0.5 / frame_h;
+
+    var in: [instance_matte.input]f32 = @splat(0);
+    const step = grid / instance_matte.side;
+    for (0..instance_matte.side) |row| {
+        for (0..instance_matte.side) |column| {
+            var acc: f32 = 0;
+            for (0..step) |dy| {
+                for (0..step) |dx| {
+                    acc += s.person_mask[(row * step + dy) * grid + column * step + dx];
+                }
+            }
+            in[row * instance_matte.side + column] = acc / @as(f32, @floatFromInt(step * step)) - 0.5;
+        }
+    }
+    var near: [instance_matte.pixels]f32 = undefined;
+    instance_matte.nearness(.{ shoulder_x, shoulder_y }, .{ hip_x, hip_y }, &near);
+    @memcpy(in[instance_matte.pixels..], &near);
+    var answered: [instance_matte.pixels]f32 = undefined;
+    net.matte(&in, &answered);
+
+    // Into the matte the composite keys from: the model only takes away, so
+    // a cell the segmenter never called a person stays one it did not.
+    for (0..grid) |row| {
+        for (0..grid) |column| {
+            const at = @min(row / step, instance_matte.side - 1) * instance_matte.side + @min(column / step, instance_matte.side - 1);
+            s.person_refined[row * grid + column] = s.person_mask[row * grid + column] * answered[at];
+        }
+    }
+    if (sessionRenderer(s)) |r| {
+        const refined: *const [segmentation.mask_len]f32 = @ptrCast(s.person_refined.ptr);
+        s.segmentation_texture = uploadMaskFromF32(r, &s.seg_tex, refined);
     }
 }
 
@@ -26719,6 +26811,7 @@ fn createLensResources(session: *Session, gpa: std.mem.Allocator, bundle_path: [
     try createFaceSwapParams(session, gpa);
     // After the swap has been read, so the model it named is known.
     loadIdentityFace(session, gpa, bundle_path);
+    loadPersonMatte(session, gpa, bundle_path);
     try createRetouchParams(session, gpa);
     try createMatteParams(session, gpa);
     try createHairMatteParams(session, gpa);

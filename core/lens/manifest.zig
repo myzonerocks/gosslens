@@ -680,6 +680,10 @@ pub const BlendField = struct {
     /// submission order; -1 keys everybody, which is what a document that
     /// says nothing gets. A scene replaces around the people it does not key.
     person: i32 = -1,
+    /// The learned matte the keying is refined by, beside the lens. With one
+    /// named, which pixels are the keyed person's is answered by the model
+    /// rather than by the line their body runs along alone.
+    person_model: []const u8 = "",
     /// The matte channel the scene may replace, named rather than numbered,
     /// so a document can put a new sky behind a room and leave the room
     /// alone. Zero, the default, replaces everything the subject is not.
@@ -3505,7 +3509,7 @@ fn parseNodes(arena: std.mem.Allocator, diags: *Diagnostics, path: *PathStack, a
             } else if (bv != .object) {
                 try diags.add(path.slice(), "blend must be an object", .{});
             } else {
-                try rejectUnknownKeys(diags, path, "blend", bv.object, &.{ "fallback", "focus", "look", "match", "min_confidence", "parallax", "reflect", "person", "region", "relight", "shadow", "stand_at" });
+                try rejectUnknownKeys(diags, path, "blend", bv.object, &.{ "fallback", "focus", "look", "match", "min_confidence", "parallax", "person_model", "reflect", "person", "region", "relight", "shadow", "stand_at" });
                 var field: BlendField = .{};
                 if (getField(bv.object, "min_confidence")) |v| {
                     field.min_confidence = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.min_confidence)), 0, 1);
@@ -3523,6 +3527,10 @@ fn parseNodes(arena: std.mem.Allocator, diags: *Diagnostics, path: *PathStack, a
                     }
                 }
                 if (getField(bv.object, "person")) |v| field.person = std.math.clamp(@as(i32, @intFromFloat(numberOf(v) orelse @as(f64, @floatFromInt(field.person)))), -1, 7);
+                if (getField(bv.object, "person_model")) |v| {
+                    // Kept in the arena: the document does not outlive the parse.
+                    if (try expectString(diags, path, v)) |name| field.person_model = try arena.dupe(u8, name);
+                }
                 if (getField(bv.object, "stand_at")) |v| field.stand_at = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.stand_at)), 0, 1);
                 if (getField(bv.object, "parallax")) |v| field.parallax = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.parallax)), 0, 1);
                 if (getField(bv.object, "reflect")) |v| field.reflect = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.reflect)), 0, 1);

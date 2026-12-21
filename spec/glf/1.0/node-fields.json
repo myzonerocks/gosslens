@@ -139,6 +139,7 @@
       { "name": "parallax", "kind": "number", "required": false, "default": 0 },
       { "name": "stand_at", "kind": "number", "required": false, "default": 1 },
       { "name": "person", "kind": "integer", "required": false, "default": -1 },
+      { "name": "person_model", "kind": "string", "required": false, "default": "" },
       { "name": "region", "kind": "integer", "required": false, "default": 0 },
       { "name": "focus", "kind": "number", "required": false, "default": 0 }
     ]},

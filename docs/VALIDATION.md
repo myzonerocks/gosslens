@@ -833,6 +833,21 @@ relief the ageing draws early and at the end: it holds. Mid-session the subject
 is held off to one side, and the relief is on them rather than where they had
 been, against none at all across the frame from them.
 
+## A matte that learned which person is which
+
+Keying by the line a person's body runs along is geometry: it cannot see that
+an arm reaching across belongs to the person beside them. The engine now
+carries a matte trained here instead, from Open Images person masks: it reads
+the subject matte with a channel holding how near each cell is to the keyed
+person's own body line, and answers how much of each cell is theirs.
+
+What it is worth is measured rather than claimed. On patches it never saw the
+model keeps 0.61 of the person at an overlap of 0.40. In the suite, two people
+standing shoulder to shoulder: the model keeps 408.7 of the one it is keying
+against 55.7 of the other, where the body line alone holds 704.5 against 34.7.
+The learned matte is therefore opt-in, named by a lens, and the geometric
+keying stays what a document gets when it says nothing.
+
 ## A face the engine's own model draws
 
 A swap that pastes a photograph carries no identity of its own. The engine now

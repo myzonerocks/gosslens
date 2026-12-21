@@ -248,6 +248,14 @@
             .license = "MIT",
         },
         .{
+            // The engine's own instance matte, trained by tools/matte_train
+            // from Open Images person masks: the weights are ours to license.
+            .name = "instance_matte.onnx",
+            .url = "https://github.com/myzonerocks/gosslens/releases/download/models-matte-own-1/instance_matte.onnx",
+            .sha256 = "fbfa4f430b942d6b67abe544d8b9089ff0dcac973e5d1c9b7e897d319c21e7b5",
+            .license = "Apache-2.0",
+        },
+        .{
             // The engine's own identity face, trained by tools/identity_train
             // from Open Images face boxes: the licence on the weights is ours.
             .name = "identity_face.onnx",

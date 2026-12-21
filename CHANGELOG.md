@@ -5,6 +5,11 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- A composite can key a person through a matte this engine learned: an instance matte trained
+  here from openly licensed person masks reads the subject matte with the keyed person's own
+  body line beside it and answers which pixels are theirs. A lens names it; keying by the body
+  line alone stays the default.
+
 - The engine wears a face its own model drew: an identity model trained here from openly
   licensed pictures reads a donor into the code of who that is and draws the face back from
   that code, so a swap carries an identity rather than pasting a photograph, and the face holds

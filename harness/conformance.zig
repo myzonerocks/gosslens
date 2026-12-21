@@ -4758,6 +4758,146 @@ fn proveTheAcceptanceTest(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     return true;
 }
 
+/// The engine's own learned matte, keying one person of two: the model is
+/// asked which pixels are the keyed person's, and what it takes away has to
+/// be the other person rather than the one being kept.
+fn proveTheLearnedMatteKeysOnePerson(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const model = std.Io.Dir.cwd().readFileAlloc(harness_io, ".models/instance_matte.onnx", gpa, .limited(32 << 20)) catch {
+        std.debug.print("conformance: FAIL the learned matte is not on disk; run zig build matte-train\n", .{});
+        return false;
+    };
+    defer gpa.free(model);
+
+    const side: u32 = 256;
+    const frame = try gpa.alloc(u8, @as(usize, side) * side * 4);
+    defer gpa.free(frame);
+    for (0..@as(usize, side) * side) |pixel| @memcpy(frame[pixel * 4 ..][0..4], &[_]u8{ 240, 240, 240, 255 });
+    const planes = try rgbaToNv12(gpa, .{ .pixels = .{ .rgba8 = frame }, .width = side, .height = side });
+    defer planes.deinit(gpa);
+    const half_w = (planes.width + 1) / 2;
+
+    // Two people standing apart, each their own column of matte.
+    var subject: [abi.segmentation_mask_len]f32 = @splat(0);
+    for (0..256) |row| {
+        for (0..256) |column| {
+            // The two stand shoulder to shoulder, their mattes touching, so
+            // the line between them is not where a straight split would put it.
+            const standing = row >= 70 and row < 200;
+            const left = column >= 88 and column < 128;
+            const right = column >= 128 and column < 190;
+            subject[row * 256 + column] = if (standing and (left or right)) 1 else 0;
+        }
+    }
+
+    const scene_side: u32 = 128;
+    const scene = try gpa.alloc(u8, @as(usize, scene_side) * scene_side * 4);
+    defer gpa.free(scene);
+    for (0..@as(usize, scene_side) * scene_side) |pixel| @memcpy(scene[pixel * 4 ..][0..4], &[_]u8{ 20, 20, 20, 255 });
+    var png_bytes: std.ArrayList(u8) = .empty;
+    defer png_bytes.deinit(gpa);
+    try png.encodeRgba(gpa, &png_bytes, scene, scene_side, scene_side);
+
+    const dir = "zig-out/conformance-learned-matte";
+    try std.Io.Dir.cwd().createDirPath(harness_io, dir ++ "/assets");
+    try std.Io.Dir.cwd().writeFile(harness_io, .{ .sub_path = dir ++ "/assets/scene.png", .data = png_bytes.items });
+    try std.Io.Dir.cwd().writeFile(harness_io, .{ .sub_path = dir ++ "/assets/matte.onnx", .data = model });
+
+    const shot_bytes = @as(usize, width) * height * 4;
+    const shots = [_][]u8{ try gpa.alloc(u8, shot_bytes), try gpa.alloc(u8, shot_bytes) };
+    defer for (shots) |held| gpa.free(held);
+
+    const w: f32 = @floatFromInt(planes.width);
+    const h: f32 = @floatFromInt(planes.height);
+    for (shots, 0..) |into, pass| {
+        const document = if (pass == 0)
+            \\{"glf":"1.0","id":"goss.proof.learnedmatte","version":"1.0.0","display_name":"Learned Matte","engine_compat":">=0.5","capabilities":["segmentation"],"parameters":[],
+            \\ "nodes":[{"id":"scene","type":"blend.pass","inputs":{"frame":"camera"},"params":{},"blend":{"person":0}}],
+            \\ "triggers":[]}
+        else
+            \\{"glf":"1.0","id":"goss.proof.learnedmatte","version":"1.0.0","display_name":"Learned Matte","engine_compat":">=0.5","capabilities":["segmentation"],"parameters":[],
+            \\ "nodes":[{"id":"scene","type":"blend.pass","inputs":{"frame":"camera"},"params":{},"blend":{"person":0,"person_model":"matte.onnx"}}],
+            \\ "triggers":[]}
+        ;
+        try std.Io.Dir.cwd().writeFile(harness_io, .{ .sub_path = dir ++ "/manifest.json", .data = document });
+        const session = try abi.createSession(engine, .{ .frame_budget_us = 1_000_000, .reserved = 0 });
+        defer abi.destroySession(session);
+        defer settle(engine);
+        if (abi.goss_session_activate_lens_from_directory(session, dir.ptr, dir.len) != .ok) {
+            std.debug.print("conformance: FAIL the learned-matte lens would not activate\n", .{});
+            return false;
+        }
+        var out_w: u32 = 0;
+        var out_h: u32 = 0;
+        for (0..30) |at| {
+            abi.injectMaskChannel(session, 0, &subject);
+            abi.injectPersonMaskCpu(session, &subject);
+            const standing = [_]abi.PoseResult{
+                bodyAtScaled(w * 0.42, h * 0.52, 0.42),
+                bodyAtScaled(w * 0.62, h * 0.52, 0.42),
+            };
+            if (abi.goss_session_submit_bodies(session, &standing, 2) != .ok) return error.SubmitBodiesFailed;
+            const desc: abi.FrameDesc = .{
+                .width = planes.width,
+                .height = planes.height,
+                .pixel_format = 0,
+                .color_standard = 0,
+                .color_range = 1,
+                .flags = 0,
+                .timestamp_us = @intCast(1000 + pass * 2_000_000 + at * 33_000),
+            };
+            if (abi.goss_session_submit_frame_copy(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.SubmitFailed;
+            _ = abi.goss_engine_render_frame(engine, session);
+            c.glfwPollEvents();
+        }
+        if (abi.goss_engine_capture_frame(engine, session, into.ptr, shot_bytes, &out_w, &out_h) != .ok) return error.CaptureFailed;
+    }
+
+    const showing = struct {
+        fn of(pixels: []const u8, from_x: f64, to_x: f64) f64 {
+            var sum: f64 = 0;
+            var counted: f64 = 0;
+            const first = @as(usize, @intFromFloat(@as(f64, @floatFromInt(width)) * from_x));
+            const last = @as(usize, @intFromFloat(@as(f64, @floatFromInt(width)) * to_x));
+            for (height / 3..height * 2 / 3) |row| {
+                for (first..last) |column| {
+                    const at = (row * width + column) * 4;
+                    sum += @floatFromInt(@as(u32, pixels[at]) + pixels[at + 1] + pixels[at + 2]);
+                    counted += 1;
+                }
+            }
+            return sum / @max(counted, 1);
+        }
+    }.of;
+
+    const kept_geometric = showing(shots[0], 0.34, 0.5);
+    const kept_learned = showing(shots[1], 0.34, 0.5);
+    const other_geometric = showing(shots[0], 0.52, 0.74);
+    const other_learned = showing(shots[1], 0.52, 0.74);
+    if (kept_geometric <= 150) {
+        std.debug.print("conformance: FAIL the keyed person did not composite at all: {d:.1}\n", .{kept_geometric});
+        return false;
+    }
+    if (kept_learned <= kept_geometric * 0.5) {
+        std.debug.print("conformance: FAIL the learned matte took the person it was keying: {d:.1} against {d:.1} without it\n", .{ kept_learned, kept_geometric });
+        return false;
+    }
+    // The model has to be the thing deciding: a matte that changed nothing is
+    // a matte nobody asked.
+    if (@abs(kept_learned - kept_geometric) + @abs(other_learned - other_geometric) < 1.0) {
+        std.debug.print("conformance: FAIL naming a learned matte changed nothing: {d:.1} and {d:.1}\n", .{ kept_learned, other_learned });
+        return false;
+    }
+    // And the person it is keying has to survive it: a matte that takes the
+    // subject away is worse than no matte.
+    if (kept_learned < other_learned) {
+        std.debug.print("conformance: FAIL the learned matte kept the wrong person: {d:.1} of the keyed one against {d:.1} of the other\n", .{ kept_learned, other_learned });
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF a composite keys through a matte this engine learned: {d:.1} of the keyed person kept against {d:.1} of the other, where keying by the body line alone holds {d:.1} against {d:.1}\n", .{ kept_learned, other_learned, kept_geometric, other_geometric });
+    return true;
+}
+
 /// Keying by one point per person gives a tall person's head to whoever is
 /// standing nearest that point, which is not always the person it grew on.
 /// A pixel belongs to the person whose own body line runs nearest it.
@@ -38595,6 +38735,7 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveSubjectStandsBehindTheScene(gpa, engine)) conformance_failures += 1;
             if (!try proveOnePersonOfSeveralIsKeyed(gpa, engine)) conformance_failures += 1;
             if (!try proveAHeadBelongsToItsOwnPerson(gpa, engine)) conformance_failures += 1;
+            if (!try proveTheLearnedMatteKeysOnePerson(gpa, engine)) conformance_failures += 1;
             if (!try proveTheAcceptanceTest(gpa, engine)) conformance_failures += 1;
             if (!try proveALookSaysWhatItCosts(gpa, engine)) conformance_failures += 1;
             if (!try proveOnlyTheNamedRegionIsReplaced(gpa, engine)) conformance_failures += 1;
@@ -39066,6 +39207,7 @@ pub fn main(init_args: std.process.Init) !u8 {
     if (!try proveSubjectStandsBehindTheScene(gpa, engine)) conformance_failures += 1;
     if (!try proveOnePersonOfSeveralIsKeyed(gpa, engine)) conformance_failures += 1;
     if (!try proveAHeadBelongsToItsOwnPerson(gpa, engine)) conformance_failures += 1;
+    if (!try proveTheLearnedMatteKeysOnePerson(gpa, engine)) conformance_failures += 1;
     if (!try proveTheAcceptanceTest(gpa, engine)) conformance_failures += 1;
     if (!try proveALookSaysWhatItCosts(gpa, engine)) conformance_failures += 1;
     if (!try proveOnlyTheNamedRegionIsReplaced(gpa, engine)) conformance_failures += 1;

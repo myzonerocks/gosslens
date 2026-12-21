@@ -307,6 +307,28 @@ pub fn build(b: *std.Build) void {
         identity_train_run.addArgs(&.{ "/private/tmp/faces48", ".models/identity_face.onnx", "90" });
         b.step("identity-train", "Train the engine's own identity face and write it as ONNX").dependOn(&identity_train_run.step);
 
+        // And the instance matte: which pixels are this person's rather than
+        // whoever is standing beside them.
+        const matte_model_module = b.createModule(.{
+            .root_source_file = b.path("tools/matte_model.zig"),
+            .target = target,
+            .optimize = .ReleaseFast,
+        });
+        const matte_train = b.addExecutable(.{
+            .name = "gosslens-matte-train",
+            .root_module = b.createModule(.{
+                .root_source_file = b.path("tools/matte_train.zig"),
+                .target = target,
+                .optimize = .ReleaseFast,
+            }),
+        });
+        matte_train.root_module.addImport("matte_model", matte_model_module);
+        matte_train.root_module.addImport("png", pngModule(b, target, optimize));
+        const matte_train_run = b.addRunArtifact(matte_train);
+        matte_train_run.setCwd(b.path("."));
+        matte_train_run.addArgs(&.{ "/private/tmp/matte-patches", ".models/instance_matte.onnx", "140" });
+        b.step("matte-train", "Train the engine's own instance matte and write it as ONNX").dependOn(&matte_train_run.step);
+
 
         const wardrobe = b.addExecutable(.{
             .name = "gosslens-wardrobe-catalogue",
@@ -713,6 +735,7 @@ pub fn build(b: *std.Build) void {
     abi_module.addImport("formant", formantModule(b, target, optimize, fft_abi_module));
     abi_module.addImport("voice_convert", voiceConvertModule(b, target, optimize));
     abi_module.addImport("identity_face", identityFaceModule(b, target, optimize));
+    abi_module.addImport("instance_matte", instanceMatteModule(b, target, optimize));
     abi_module.addImport("pitch", pitchModule(b, target, optimize));
     abi_module.addImport("separate", separateModule(b, target, optimize, fft_abi_module));
     abi_module.addImport("fingerprint", fingerprintModule(b, target, optimize, fft_abi_module));
@@ -1074,6 +1097,7 @@ pub fn build(b: *std.Build) void {
     const test_step = b.step("test", "Run all tests");
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = voiceConvertModule(b, target, optimize) })).step);
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = identityFaceModule(b, target, optimize) })).step);
+    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = instanceMatteModule(b, target, optimize) })).step);
     ci_step.dependOn(test_step);
     test_step.dependOn(&b.addRunArtifact(spec_tests).step);
     // The catalogue's own checks run with the rest: an avatar whose proportions
@@ -1620,6 +1644,7 @@ pub fn build(b: *std.Build) void {
         abi_tracking_module.addImport("formant", formantModule(b, target, optimize, fft_abi_tracking_module));
         abi_tracking_module.addImport("voice_convert", voiceConvertModule(b, target, optimize));
         abi_tracking_module.addImport("identity_face", identityFaceModule(b, target, optimize));
+        abi_tracking_module.addImport("instance_matte", instanceMatteModule(b, target, optimize));
         abi_tracking_module.addImport("pitch", pitchModule(b, target, optimize));
         abi_tracking_module.addImport("separate", separateModule(b, target, optimize, fft_abi_tracking_module));
         abi_tracking_module.addImport("fingerprint", fingerprintModule(b, target, optimize, fft_abi_tracking_module));
@@ -2046,6 +2071,7 @@ pub fn build(b: *std.Build) void {
         abi_wasm.addImport("formant", formantModule(b, wasm_target, .small, fft_abi_wasm));
         abi_wasm.addImport("voice_convert", voiceConvertModule(b, wasm_target, .small));
         abi_wasm.addImport("identity_face", identityFaceModule(b, wasm_target, .small));
+        abi_wasm.addImport("instance_matte", instanceMatteModule(b, wasm_target, .small));
         abi_wasm.addImport("pitch", pitchModule(b, wasm_target, .small));
         abi_wasm.addImport("separate", separateModule(b, wasm_target, .small, fft_abi_wasm));
         abi_wasm.addImport("fingerprint", fingerprintModule(b, wasm_target, .small, fft_abi_wasm));
@@ -2292,6 +2318,7 @@ pub fn build(b: *std.Build) void {
         abi_conformance_module.addImport("formant", formantModule(b, target, optimize, fft_abi_conformance_module));
         abi_conformance_module.addImport("voice_convert", voiceConvertModule(b, target, optimize));
         abi_conformance_module.addImport("identity_face", identityFaceModule(b, target, optimize));
+        abi_conformance_module.addImport("instance_matte", instanceMatteModule(b, target, optimize));
         abi_conformance_module.addImport("pitch", pitchModule(b, target, optimize));
         abi_conformance_module.addImport("separate", separateModule(b, target, optimize, fft_abi_conformance_module));
         abi_conformance_module.addImport("fingerprint", fingerprintModule(b, target, optimize, fft_abi_conformance_module));
@@ -2872,6 +2899,7 @@ fn addAndroidSlice(b: *std.Build, abi_target: AndroidAbi, sysroot: []const u8, o
     abi_android.addImport("formant", formantModule(b, android_target, optimize, fft_abi_android));
     abi_android.addImport("voice_convert", voiceConvertModule(b, android_target, optimize));
     abi_android.addImport("identity_face", identityFaceModule(b, android_target, optimize));
+    abi_android.addImport("instance_matte", instanceMatteModule(b, android_target, optimize));
     abi_android.addImport("pitch", pitchModule(b, android_target, optimize));
     abi_android.addImport("separate", separateModule(b, android_target, optimize, fft_abi_android));
     abi_android.addImport("fingerprint", fingerprintModule(b, android_target, optimize, fft_abi_android));
@@ -3235,6 +3263,10 @@ fn qrModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.built
 
 fn fftModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) *std.Build.Module {
     return b.createModule(.{ .root_source_file = b.path("core/media/fft.zig"), .target = target, .optimize = optimize });
+}
+
+fn instanceMatteModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) *std.Build.Module {
+    return b.createModule(.{ .root_source_file = b.path("core/media/instance_matte.zig"), .target = target, .optimize = optimize });
 }
 
 fn identityFaceModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) *std.Build.Module {
@@ -6038,6 +6070,7 @@ fn addIosStepImpl(b: *std.Build, optimize: std.builtin.OptimizeMode, shaderc_exe
     abi_ios.addImport("formant", formantModule(b, ios_target, optimize, fft_abi_ios));
     abi_ios.addImport("voice_convert", voiceConvertModule(b, ios_target, optimize));
     abi_ios.addImport("identity_face", identityFaceModule(b, ios_target, optimize));
+    abi_ios.addImport("instance_matte", instanceMatteModule(b, ios_target, optimize));
     abi_ios.addImport("pitch", pitchModule(b, ios_target, optimize));
     abi_ios.addImport("separate", separateModule(b, ios_target, optimize, fft_abi_ios));
     abi_ios.addImport("fingerprint", fingerprintModule(b, ios_target, optimize, fft_abi_ios));
@@ -6702,6 +6735,7 @@ fn addWasmEmscriptenStep(b: *std.Build, step: *std.Build.Step, shaderc_exe: ?*st
     abi_em.addImport("formant", formantModule(b, em_target, .small, fft_abi_em));
     abi_em.addImport("voice_convert", voiceConvertModule(b, em_target, .small));
     abi_em.addImport("identity_face", identityFaceModule(b, em_target, .small));
+    abi_em.addImport("instance_matte", instanceMatteModule(b, em_target, .small));
     abi_em.addImport("pitch", pitchModule(b, em_target, .small));
     abi_em.addImport("separate", separateModule(b, em_target, .small, fft_abi_em));
     abi_em.addImport("fingerprint", fingerprintModule(b, em_target, .small, fft_abi_em));
