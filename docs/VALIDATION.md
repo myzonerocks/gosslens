@@ -842,11 +842,14 @@ the subject matte with a channel holding how near each cell is to the keyed
 person's own body line, and answers how much of each cell is theirs.
 
 What it is worth is measured rather than claimed. On patches it never saw the
-model keeps 0.61 of the person at an overlap of 0.40. In the suite, two people
-standing shoulder to shoulder: the model keeps 408.7 of the one it is keying
-against 55.7 of the other, where the body line alone holds 704.5 against 34.7.
-The learned matte is therefore opt-in, named by a lens, and the geometric
-keying stays what a document gets when it says nothing.
+model keeps 0.65 of the person at an overlap of 0.51. In the suite, two people
+standing shoulder to shoulder: the model keeps 421.3 of the one it is keying
+against 58.4 of the other, where the body line alone holds 704.5 against 34.7.
+That fixture is a flat frame carrying a drawn matte, so the model answers from
+the body line alone there and its picture channel has nothing to read; on real
+footage it has the pixels it was trained on. The learned matte is therefore
+opt-in, named by a lens, and the geometric keying stays what a document gets
+when it says nothing.
 
 ## A face the engine's own model draws
 

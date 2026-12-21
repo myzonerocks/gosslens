@@ -23731,42 +23731,77 @@ fn refineKeyedPerson(s: *Session, who: usize) void {
     if (s.person_refined.len != s.person_mask.len) {
         s.person_refined = s.engine.gpa.alloc(f32, s.person_mask.len) catch return;
     }
-    const body = if (s.body_count > who) &s.body_results[who] else return;
+    const body_held = if (s.body_count > who) &s.body_results[who] else return;
     const frame_w: f32 = if (s.current) |cf| @floatFromInt(@max(cf.desc.width, 1)) else return;
     const frame_h: f32 = if (s.current) |cf| @floatFromInt(@max(cf.desc.height, 1)) else return;
     const grid = isqrt(s.person_mask.len);
     if (grid < instance_matte.side) return;
 
-    const shoulder_x = (body.landmarks[11 * 3] + body.landmarks[12 * 3]) * 0.5 / frame_w;
-    const shoulder_y = (body.landmarks[11 * 3 + 1] + body.landmarks[12 * 3 + 1]) * 0.5 / frame_h;
-    const hip_x = (body.landmarks[23 * 3] + body.landmarks[24 * 3]) * 0.5 / frame_w;
-    const hip_y = (body.landmarks[23 * 3 + 1] + body.landmarks[24 * 3 + 1]) * 0.5 / frame_h;
+    // The window the model was taught on: the person's own box with a quarter
+    // again around it, so what it reads is what it learned to read.
+    var left: f32 = 1;
+    var right: f32 = 0;
+    var top: f32 = 1;
+    var bottom: f32 = 0;
+    for (0..pose.landmark_count) |joint| {
+        const x = body_held.landmarks[joint * 3] / frame_w;
+        const y = body_held.landmarks[joint * 3 + 1] / frame_h;
+        if (!(x >= 0 and x <= 1 and y >= 0 and y <= 1)) continue;
+        left = @min(left, x);
+        right = @max(right, x);
+        top = @min(top, y);
+        bottom = @max(bottom, y);
+    }
+    if (!(right > left and bottom > top)) return;
+    const centre_x = (left + right) * 0.5;
+    const centre_y = (top + bottom) * 0.5;
+    const window = @min(1.0, @max(right - left, bottom - top) * 1.25);
+    const from_x = std.math.clamp(centre_x - window * 0.5, 0, 1 - window);
+    const from_y = std.math.clamp(centre_y - window * 0.5, 0, 1 - window);
 
+    // The picture itself is what the model was taught on, so the frame's own
+    // light goes in rather than the matte over it.
+    if (!s.thumb_valid) return;
     var in: [instance_matte.input]f32 = @splat(0);
-    const step = grid / instance_matte.side;
     for (0..instance_matte.side) |row| {
         for (0..instance_matte.side) |column| {
-            var acc: f32 = 0;
-            for (0..step) |dy| {
-                for (0..step) |dx| {
-                    acc += s.person_mask[(row * step + dy) * grid + column * step + dx];
-                }
-            }
-            in[row * instance_matte.side + column] = acc / @as(f32, @floatFromInt(step * step)) - 0.5;
+            const x = from_x + (@as(f32, @floatFromInt(column)) + 0.5) / @as(f32, @floatFromInt(instance_matte.side)) * window;
+            const y = from_y + (@as(f32, @floatFromInt(row)) + 0.5) / @as(f32, @floatFromInt(instance_matte.side)) * window;
+            const wide: f32 = @floatFromInt(thumb_side);
+            const sx = @min(@as(usize, @intFromFloat(std.math.clamp(x, 0, 0.999) * wide)), @as(usize, thumb_side) - 1);
+            const sy = @min(@as(usize, @intFromFloat(std.math.clamp(y, 0, 0.999) * wide)), @as(usize, thumb_side) - 1);
+            const at = (sy * @as(usize, thumb_side) + sx) * 3;
+            const lit = 0.299 * s.frame_thumb[at] + 0.587 * s.frame_thumb[at + 1] + 0.114 * s.frame_thumb[at + 2];
+            in[row * instance_matte.side + column] = lit - 0.5;
         }
     }
+    // The person's own line, in the window's own coordinates.
+    const shoulder_x = ((body_held.landmarks[11 * 3] + body_held.landmarks[12 * 3]) * 0.5 / frame_w - from_x) / window;
+    const shoulder_y = ((body_held.landmarks[11 * 3 + 1] + body_held.landmarks[12 * 3 + 1]) * 0.5 / frame_h - from_y) / window;
+    const hip_x = ((body_held.landmarks[23 * 3] + body_held.landmarks[24 * 3]) * 0.5 / frame_w - from_x) / window;
+    const hip_y = ((body_held.landmarks[23 * 3 + 1] + body_held.landmarks[24 * 3 + 1]) * 0.5 / frame_h - from_y) / window;
     var near: [instance_matte.pixels]f32 = undefined;
     instance_matte.nearness(.{ shoulder_x, shoulder_y }, .{ hip_x, hip_y }, &near);
     @memcpy(in[instance_matte.pixels..], &near);
     var answered: [instance_matte.pixels]f32 = undefined;
     net.matte(&in, &answered);
 
-    // Into the matte the composite keys from: the model only takes away, so
-    // a cell the segmenter never called a person stays one it did not.
+    // Into the matte the composite keys from. Outside the window the model
+    // was never asked, so the matte it was given stands.
+    @memcpy(s.person_refined, s.person_mask);
     for (0..grid) |row| {
+        const y = (@as(f32, @floatFromInt(row)) + 0.5) / @as(f32, @floatFromInt(grid));
+        if (y < from_y or y >= from_y + window) continue;
         for (0..grid) |column| {
-            const at = @min(row / step, instance_matte.side - 1) * instance_matte.side + @min(column / step, instance_matte.side - 1);
-            s.person_refined[row * grid + column] = s.person_mask[row * grid + column] * answered[at];
+            const x = (@as(f32, @floatFromInt(column)) + 0.5) / @as(f32, @floatFromInt(grid));
+            if (x < from_x or x >= from_x + window) continue;
+            const px = @min(@as(usize, @intFromFloat((x - from_x) / window * @as(f32, @floatFromInt(instance_matte.side)))), instance_matte.side - 1);
+            const py = @min(@as(usize, @intFromFloat((y - from_y) / window * @as(f32, @floatFromInt(instance_matte.side)))), instance_matte.side - 1);
+            // The model decides whose a cell is rather than thinning whoever
+            // it kept: under its own line the cell goes, over it the matte
+            // the segmenter gave stands.
+            const keep = std.math.clamp((answered[py * instance_matte.side + px] - 0.2) / 0.3, 0, 1);
+            s.person_refined[row * grid + column] = s.person_mask[row * grid + column] * keep;
         }
     }
     if (sessionRenderer(s)) |r| {

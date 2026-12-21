@@ -326,7 +326,7 @@ pub fn build(b: *std.Build) void {
         matte_train.root_module.addImport("png", pngModule(b, target, optimize));
         const matte_train_run = b.addRunArtifact(matte_train);
         matte_train_run.setCwd(b.path("."));
-        matte_train_run.addArgs(&.{ "/private/tmp/matte-patches", ".models/instance_matte.onnx", "140" });
+        matte_train_run.addArgs(&.{ "/private/tmp/matte-patches", ".models/instance_matte.onnx", "90" });
         b.step("matte-train", "Train the engine's own instance matte and write it as ONNX").dependOn(&matte_train_run.step);
 
 

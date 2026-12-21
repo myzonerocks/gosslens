@@ -5,10 +5,10 @@
 
 const std = @import("std");
 
-pub const side: usize = 24;
+pub const side: usize = 32;
 pub const pixels: usize = side * side;
 pub const input: usize = pixels * 2;
-pub const hidden: usize = 192;
+pub const hidden: usize = 320;
 
 pub const Net = struct {
     w1: []f32 = &.{},

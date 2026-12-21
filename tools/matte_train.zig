@@ -122,8 +122,8 @@ pub fn main(init: std.process.Init) !u8 {
     var kept_all: f64 = 0;
     var counted: usize = 0;
     for (patches.items[learn_from..]) |*patch| {
-        var h1: [192]f32 = undefined;
-        var h2: [192]f32 = undefined;
+        var h1: [320]f32 = undefined;
+        var h2: [320]f32 = undefined;
         var out: [model.pixels]f32 = undefined;
         net.matte(&patch.in, &h1, &h2, &out);
         var both: f64 = 0;

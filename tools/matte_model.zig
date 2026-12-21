@@ -6,7 +6,7 @@
 const std = @import("std");
 
 /// The patch the net reads, in its own small square.
-pub const side: usize = 24;
+pub const side: usize = 32;
 pub const pixels: usize = side * side;
 /// What the net is told besides the pixels: a second channel holding how near
 /// each pixel is to the person's own body line, which is what the engine
@@ -30,7 +30,7 @@ pub fn nearness(head: [2]f32, hip: [2]f32, out: *[pixels]f32) void {
         }
     }
 }
-const hidden: usize = 192;
+const hidden: usize = 320;
 
 pub const Net = struct {
     w1: [input][hidden]f32 = undefined,
