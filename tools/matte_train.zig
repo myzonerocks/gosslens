@@ -5,6 +5,7 @@
 const std = @import("std");
 const png = @import("png");
 const model = @import("matte_model");
+const engine = @import("instance_matte");
 
 const Patch = struct {
     in: [model.input]f32,
@@ -25,6 +26,35 @@ fn readFloat(text: []const u8, key: []const u8, at: usize) ?f32 {
     while (j < text.len and (std.ascii.isDigit(text[j]) or text[j] == '.' or text[j] == '-' or text[j] == 'e')) j += 1;
     if (j == i) return null;
     return std.fmt.parseFloat(f32, text[i..j]) catch null;
+}
+
+/// One hand's share of a batch, gathered into that hand's own net. A third of
+/// the lessons arrive without their guidance, so the matte learns to tell
+/// people apart from the picture, and half arrive mirrored, so neither the
+/// reach nor the person is learned as belonging to one side.
+fn gatherShare(one: *model.Net, patches: []const Patch, share: []const usize, loss: *f64, seed: u64) void {
+    var prng = std.Random.DefaultPrng.init(seed);
+    const rand = prng.random();
+    for (share) |at| {
+        var dressed = patches[at];
+        if (rand.float(f32) < 0.35) @memset(dressed.in[model.pixels..], 0);
+        if (rand.boolean()) mirror(&dressed);
+        loss.* += model.gather(one, &dressed.in, &dressed.want, &dressed.others, .{});
+    }
+}
+
+/// The same lesson seen from the other side.
+fn mirror(patch: *Patch) void {
+    for (0..model.side) |row| {
+        for (0..model.side / 2) |column| {
+            const near_side = row * model.side + column;
+            const far_side = row * model.side + (model.side - 1 - column);
+            std.mem.swap(f32, &patch.in[near_side], &patch.in[far_side]);
+            std.mem.swap(f32, &patch.in[model.pixels + near_side], &patch.in[model.pixels + far_side]);
+            std.mem.swap(f32, &patch.want[near_side], &patch.want[far_side]);
+            std.mem.swap(f32, &patch.others[near_side], &patch.others[far_side]);
+        }
+    }
 }
 
 fn readPatches(gpa: std.mem.Allocator, io: std.Io, root: []const u8, into: *std.ArrayList(Patch)) !void {
@@ -104,17 +134,28 @@ pub fn main(init: std.process.Init) !u8 {
     const root = args.next() orelse "/private/tmp/matte-patches";
     const out_path = args.next() orelse ".models/instance_matte.onnx";
     const rounds: usize = if (args.next()) |n| try std.fmt.parseInt(usize, n, 10) else 24;
+    // The drawn set is read after the rounds, so the argument order stays
+    // root, model, rounds, drawn.
+
 
     var patches: std.ArrayList(Patch) = .empty;
     defer patches.deinit(gpa);
     try readPatches(gpa, io, root, &patches);
+    const photographed = patches.items.len;
+    // The scenes this engine drew itself, where the coverage of every pixel
+    // is known exactly rather than annotated, and where an arm reaching
+    // across somebody is a case the model meets rather than guesses.
+    const drawn = args.next() orelse "/private/tmp/matte-drawn";
+    readPatches(gpa, io, drawn, &patches) catch {}; // failure ignored: the count below says whether there is enough to learn from
+    std.debug.print("matte_train: {d} photographed and {d} drawn\n", .{ photographed, patches.items.len - photographed });
     if (patches.items.len < 200) {
         std.debug.print("matte_train: {d} patch(es) under {s}; more are needed\n", .{ patches.items.len, root });
         return 1;
     }
     std.debug.print("matte_train: {d} patches\n", .{patches.items.len});
 
-    var net: model.Net = undefined;
+    var net = try model.Net.init(gpa);
+    defer net.deinit(gpa);
     var prng = std.Random.DefaultPrng.init(0x3A_77E);
     net.seed(prng.random());
 
@@ -139,20 +180,47 @@ pub fn main(init: std.process.Init) !u8 {
     defer gpa.free(order);
     for (order, 0..) |*o, i| o.* = i;
 
-    var rate: f32 = 0.08;
+    // A batch is gathered across the machine's own cores and applied once,
+    // so a round costs what one core would cost divided by them.
+    const hands = @max(1, @min(std.Thread.getCpuCount() catch 1, 6));
+    const crew = try gpa.alloc(model.Net, hands);
+    defer gpa.free(crew);
+    for (crew) |*one| one.* = try model.Net.init(gpa);
+    defer for (crew) |*one| one.deinit(gpa);
+    const batch: usize = 128;
+
+    // The step is taken on the batch's mean gradient, so the rate is the
+    // rate for one lesson rather than for all of them at once.
+    var rate: f32 = 1.5;
     for (0..rounds) |round| {
         prng.random().shuffle(usize, order);
         var loss: f64 = 0;
-        for (order) |at| {
-            var patch = patches.items[at];
-            // One lesson in five arrives without its guidance, so the matte
-            // learns to tell people apart from the picture itself rather than
-            // leaning on a line that is not always there.
-            if (prng.random().float(f32) < 0.2) @memset(patch.in[model.pixels..], 0);
-            loss += model.learn(&net, &patch.in, &patch.want, &patch.others, .{}, rate);
+        var from: usize = 0;
+        while (from < order.len) : (from += batch) {
+            const until = @min(from + batch, order.len);
+            const share = (until - from + hands - 1) / hands;
+            var losses = try gpa.alloc(f64, hands);
+            defer gpa.free(losses);
+            @memset(losses, 0);
+            var threads = try gpa.alloc(?std.Thread, hands);
+            defer gpa.free(threads);
+            for (crew, 0..) |*one, hand| {
+                one.takeWeights(&net);
+                model.forget(one);
+                const first = from + hand * share;
+                const last = @min(first + share, until);
+                const seed = @as(u64, round) *% 0x9E3779B97F4A7C15 +% first;
+                threads[hand] = if (first >= last) null else std.Thread.spawn(.{}, gatherShare, .{ one, patches.items, order[first..last], &losses[hand], seed }) catch null;
+                if (threads[hand] == null and first < last) gatherShare(one, patches.items, order[first..last], &losses[hand], seed);
+            }
+            for (threads) |held| if (held) |thread| thread.join();
+            model.forget(&net);
+            for (crew) |*one| net.takeSlopes(one);
+            model.apply(&net, rate / @as(f32, @floatFromInt(until - from)));
+            for (losses) |held| loss += held;
         }
         std.debug.print("matte_train: round {d} loss {d:.5}\n", .{ round, loss / @as(f64, @floatFromInt(order.len)) });
-        rate *= 0.93;
+        rate *= 0.971;
     }
 
     // What the matte is for, on patches it never saw, by the measures a matte
@@ -165,12 +233,12 @@ pub fn main(init: std.process.Init) !u8 {
     var mse: f64 = 0;
     var gradient: f64 = 0;
     var leaked: f64 = 0;
+    var astray_all: f64 = 0;
+    var astray_kept: f64 = 0;
     var counted: usize = 0;
     for (patches.items[learn_from..]) |*patch| {
-        var h1: [320]f32 = undefined;
-        var h2: [320]f32 = undefined;
         var out: [model.pixels]f32 = undefined;
-        net.matte(&patch.in, &h1, &h2, &out);
+        net.matte(&patch.in, &out);
         var both: f64 = 0;
         var either: f64 = 0;
         var all: f64 = 0;
@@ -178,6 +246,12 @@ pub fn main(init: std.process.Init) !u8 {
         var took: f64 = 0;
         for (out, patch.want, patch.others, 0..) |o, w, other, i| {
             const mine = if (o > 0.5) @as(f64, 1) else 0;
+            // The case the line cannot see: a cell that is the person's own
+            // and that the line they stand along puts somewhere else.
+            if (w > 0.5 and patch.in[model.pixels + i] < 0.25) {
+                astray_all += 1;
+                astray_kept += mine;
+            }
             both += mine * w;
             either += @max(mine, @as(f64, w));
             all += w;
@@ -203,11 +277,33 @@ pub fn main(init: std.process.Init) !u8 {
     const cells = @as(f64, model.pixels);
     const iou = overlap / held;
     const kept = kept_all / held;
-    std.debug.print("matte_train: on patches it never saw, {d:.4} of the person kept, overlap {d:.4}, SAD {d:.4}, MSE {d:.5}, gradient {d:.4}, leakage {d:.4}\n", .{ kept, iou, sad / held / cells, mse / held / cells, gradient / held / cells, leaked / held });
+    std.debug.print("matte_train: on patches it never saw, {d:.4} of the person kept, overlap {d:.4}, SAD {d:.4}, MSE {d:.5}, gradient {d:.4}, leakage {d:.4}, and {d:.4} of their own cells the line puts elsewhere\n", .{ kept, iou, sad / held / cells, mse / held / cells, gradient / held / cells, leaked / held, astray_kept / @max(astray_all, 1) });
 
     const bytes = try exportOnnx(gpa, &net);
     try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = out_path, .data = bytes });
     std.debug.print("matte_train: wrote {s} ({d} bytes)\n", .{ out_path, bytes.len });
+
+    // What the engine reads back has to be what was taught, cell for cell:
+    // the file orders a convolution one way and the engine reads it another,
+    // and nothing else would catch that being wrong.
+    var engine_side = engine.read(gpa, bytes) orelse {
+        std.debug.print("matte_train: the engine cannot read back what was written\n", .{});
+        return 1;
+    };
+    defer engine_side.deinit(gpa);
+    var worst: f32 = 0;
+    for (patches.items[learn_from..]) |*patch| {
+        var taught: [model.pixels]f32 = undefined;
+        var read_back: [model.pixels]f32 = undefined;
+        net.matte(&patch.in, &taught);
+        engine_side.matte(&patch.in, &read_back);
+        for (taught, read_back) |a_side, b_side| worst = @max(worst, @abs(a_side - b_side));
+    }
+    std.debug.print("matte_train: the engine answers what was taught within {d:.7}\n", .{worst});
+    if (worst > 1e-5) {
+        std.debug.print("matte_train: the engine does not answer what was taught\n", .{});
+        return 1;
+    }
     return 0;
 }
 
@@ -239,7 +335,46 @@ const Pb = struct {
         try p.varint(value.len);
         try p.buf.appendSlice(p.a, value);
     }
+    fn floatField(p: *Pb, field: u32, value: f32) !void {
+        try p.tag(field, 5);
+        var raw: [4]u8 = undefined;
+        std.mem.writeInt(u32, &raw, @bitCast(value), .little);
+        try p.buf.appendSlice(p.a, &raw);
+    }
 };
+
+/// The attribute kinds the graph names, by the numbers the format gives them.
+fn attributeInts(a: std.mem.Allocator, name: []const u8, values: []const i64) ![]u8 {
+    var at: Pb = .{ .a = a };
+    try at.bytesField(1, name);
+    try at.varintField(20, 7);
+    for (values) |v| try at.varintField(8, v);
+    return at.buf.items;
+}
+
+fn attributeString(a: std.mem.Allocator, name: []const u8, value: []const u8) ![]u8 {
+    var at: Pb = .{ .a = a };
+    try at.bytesField(1, name);
+    try at.varintField(20, 3);
+    try at.bytesField(4, value);
+    return at.buf.items;
+}
+
+fn attributeInt(a: std.mem.Allocator, name: []const u8, value: i64) ![]u8 {
+    var at: Pb = .{ .a = a };
+    try at.bytesField(1, name);
+    try at.varintField(20, 2);
+    try at.varintField(3, value);
+    return at.buf.items;
+}
+
+fn attributeFloat(a: std.mem.Allocator, name: []const u8, value: f32) ![]u8 {
+    var at: Pb = .{ .a = a };
+    try at.bytesField(1, name);
+    try at.varintField(20, 1);
+    try at.floatField(2, value);
+    return at.buf.items;
+}
 
 fn valueInfo(a: std.mem.Allocator, name: []const u8, dims: []const i64) ![]u8 {
     var shape: Pb = .{ .a = a };
@@ -275,11 +410,31 @@ fn initializer(a: std.mem.Allocator, name: []const u8, dims: []const i64, values
 }
 
 fn node(a: std.mem.Allocator, op: []const u8, inputs: []const []const u8, outputs: []const []const u8) ![]u8 {
+    return nodeWith(a, op, inputs, outputs, &.{});
+}
+
+fn nodeWith(a: std.mem.Allocator, op: []const u8, inputs: []const []const u8, outputs: []const []const u8, attributes: []const []const u8) ![]u8 {
     var nd: Pb = .{ .a = a };
     for (inputs) |i| try nd.bytesField(1, i);
     for (outputs) |o| try nd.bytesField(2, o);
     try nd.bytesField(4, op);
+    for (attributes) |at| try nd.bytesField(5, at);
     return nd.buf.items;
+}
+
+/// The layer's weights in the order the format gives a convolution: every
+/// output channel's taps together, rather than the tap-first order the net
+/// reads them in.
+fn convWeights(a: std.mem.Allocator, held: []const f32, cin: usize) ![]f32 {
+    const out = try a.alloc(f32, held.len);
+    for (0..model.chan) |co| {
+        for (0..cin) |ci| {
+            for (0..model.taps) |tap| {
+                out[(co * cin + ci) * model.taps + tap] = held[(tap * cin + ci) * model.chan + co];
+            }
+        }
+    }
+    return out;
 }
 
 fn exportOnnx(gpa: std.mem.Allocator, net: *const model.Net) ![]u8 {
@@ -287,42 +442,51 @@ fn exportOnnx(gpa: std.mem.Allocator, net: *const model.Net) ![]u8 {
     defer arena_state.deinit();
     const a = arena_state.allocator();
 
-    const in_width: i64 = model.input;
-    const hidden_width: i64 = @intCast(net.b1.len);
-    const out_width: i64 = model.pixels;
-    var w1 = try a.alloc(f32, model.input * @as(usize, @intCast(hidden_width)));
-    for (net.w1, 0..) |row, i| for (row, 0..) |v, j| {
-        w1[i * row.len + j] = v;
-    };
-    var w2 = try a.alloc(f32, @as(usize, @intCast(hidden_width * hidden_width)));
-    for (net.w2, 0..) |row, i| for (row, 0..) |v, j| {
-        w2[i * row.len + j] = v;
-    };
-    var w3 = try a.alloc(f32, @as(usize, @intCast(hidden_width)) * model.pixels);
-    for (net.w3, 0..) |row, i| for (row, 0..) |v, j| {
-        w3[i * row.len + j] = v;
-    };
-
+    const wide: i64 = model.side;
+    const channels: i64 = model.chan;
     var g: Pb = .{ .a = a };
-    try g.bytesField(1, try node(a, "MatMul", &.{ "patch", "w1" }, &.{"m1"}));
-    try g.bytesField(1, try node(a, "Add", &.{ "m1", "b1" }, &.{"a1"}));
-    try g.bytesField(1, try node(a, "LeakyRelu", &.{"a1"}, &.{"h1"}));
-    try g.bytesField(1, try node(a, "MatMul", &.{ "h1", "w2" }, &.{"m2"}));
-    try g.bytesField(1, try node(a, "Add", &.{ "m2", "b2" }, &.{"a2"}));
-    try g.bytesField(1, try node(a, "LeakyRelu", &.{"a2"}, &.{"h2"}));
-    try g.bytesField(1, try node(a, "MatMul", &.{ "h2", "w3" }, &.{"m3"}));
-    try g.bytesField(1, try node(a, "Add", &.{ "m3", "b3" }, &.{"a3"}));
-    try g.bytesField(1, try node(a, "Sigmoid", &.{"a3"}, &.{"alpha"}));
 
-    try g.bytesField(5, try initializer(a, "w1", &.{ in_width, hidden_width }, w1));
-    try g.bytesField(5, try initializer(a, "b1", &.{hidden_width}, &net.b1));
-    try g.bytesField(5, try initializer(a, "w2", &.{ hidden_width, hidden_width }, w2));
-    try g.bytesField(5, try initializer(a, "b2", &.{hidden_width}, &net.b2));
-    try g.bytesField(5, try initializer(a, "w3", &.{ hidden_width, out_width }, w3));
-    try g.bytesField(5, try initializer(a, "b3", &.{out_width}, &net.b3));
+    // Every layer reads three by three at its own reach, over a patch held at
+    // its edges rather than falling off them, which is what the engine reads
+    // back. The reach doubles at each step so a cell is answered from the
+    // whole patch around it.
+    var feeding: []const u8 = "patch";
+    inline for (model.dilations, 0..) |dilation, step| {
+        const reach: i64 = dilation;
+        const held = try std.fmt.allocPrint(a, "held{d}", .{step});
+        const drawn = try std.fmt.allocPrint(a, "drawn{d}", .{step});
+        const answered = try std.fmt.allocPrint(a, "answered{d}", .{step});
+        const edges = try std.fmt.allocPrint(a, "edges{d}", .{step});
+        const weights = try std.fmt.allocPrint(a, "w{d}", .{step});
+        const bias = try std.fmt.allocPrint(a, "b{d}", .{step});
+        try g.bytesField(5, try initializerI64(a, edges, &.{8}, &.{ 0, 0, reach, reach, 0, 0, reach, reach }));
+        try g.bytesField(1, try nodeWith(a, "Pad", &.{ feeding, edges }, &.{held}, &.{try attributeString(a, "mode", "edge")}));
+        try g.bytesField(1, try nodeWith(a, "Conv", &.{ held, weights, bias }, &.{drawn}, &.{
+            try attributeInts(a, "kernel_shape", &.{ 3, 3 }),
+            try attributeInts(a, "dilations", &.{ reach, reach }),
+            try attributeInts(a, "pads", &.{ 0, 0, 0, 0 }),
+            try attributeInt(a, "group", 1),
+        }));
+        try g.bytesField(1, try nodeWith(a, "LeakyRelu", &.{drawn}, &.{answered}, &.{try attributeFloat(a, "alpha", 0.1)}));
+        const reading: i64 = if (step == 0) 2 else channels;
+        const w = if (step == 0) net.net.first_w else net.net.middle_w[step - 1];
+        const b = if (step == 0) net.net.first_b else net.net.middle_b[step - 1];
+        try g.bytesField(5, try initializer(a, weights, &.{ channels, reading, 3, 3 }, try convWeights(a, w, @intCast(reading))));
+        try g.bytesField(5, try initializer(a, bias, &.{channels}, b));
+        feeding = answered;
+    }
 
-    try g.bytesField(11, try valueInfo(a, "patch", &.{ 1, in_width }));
-    try g.bytesField(12, try valueInfo(a, "alpha", &.{ 1, out_width }));
+    // The head: one number for a cell, how much of it is the keyed person's.
+    try g.bytesField(1, try nodeWith(a, "Conv", &.{ feeding, "hw", "hb" }, &.{"scored"}, &.{
+        try attributeInts(a, "kernel_shape", &.{ 1, 1 }),
+        try attributeInt(a, "group", 1),
+    }));
+    try g.bytesField(1, try node(a, "Sigmoid", &.{"scored"}, &.{"alpha"}));
+    try g.bytesField(5, try initializer(a, "hw", &.{ 1, channels, 1, 1 }, net.net.head_w));
+    try g.bytesField(5, try initializer(a, "hb", &.{1}, net.net.head_b));
+
+    try g.bytesField(11, try valueInfo(a, "patch", &.{ 1, 2, wide, wide }));
+    try g.bytesField(12, try valueInfo(a, "alpha", &.{ 1, 1, wide, wide }));
     try g.bytesField(2, "goss.matte.instance");
 
     var m: Pb = .{ .a = a };

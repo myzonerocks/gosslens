@@ -5,6 +5,22 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- The web runs in every engine a browser ships. The tracking module no longer asks for the
+  relaxed simd one engine refuses to parse at all, which had locked that engine out entirely, and
+  a camera whose playback the page has not been touched for is held and started by the first
+  touch or key rather than ending the preview. Chromium, firefox and webkit each draw through the
+  real path.
+
+- The learned matte reads a patch the way a picture is read rather than as one flat list: a stack
+  of three-by-three layers whose reach doubles at each step, so a cell is answered from the whole
+  window around it and an arm can be traced back to the body it belongs to. The model is a
+  hundredth of its old size and better on every measure it is judged by: on pictures it never saw
+  it keeps 0.8513 of the person at 0.7999 overlap, 0.0664 absolute and 0.0287 squared error,
+  0.0300 along the edges, and leaks 0.0156 of whoever else is in the window. The trainer now
+  checks that the engine answers what was taught, cell for cell, out of the file it wrote, and the
+  training scenes are drawn as the engine's own window on a person, at either framing, either
+  reach, and at builds and rooms that vary.
+
 - The learned matte is trained the way a matte is judged: error weighted along the person's own
   edge, a penalty on every cell it takes from whoever else is in frame, one lesson in five
   arriving without its guidance, and a split that holds back whole pictures rather than patches.

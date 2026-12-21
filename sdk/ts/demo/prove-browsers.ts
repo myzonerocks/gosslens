@@ -17,6 +17,32 @@ const engines: Array<{ name: string; launch: () => Promise<Browser> }> = [
   { name: "webkit", launch: () => webkit.launch() },
 ];
 
+// The camera WebKit is handed: a face-toned ellipse moving on a canvas,
+// captured as a stream and answered to the page's own request, so the page
+// walks the same path it walks in front of a real camera.
+const drawnCamera = `
+  const canvas = document.createElement("canvas");
+  canvas.width = 640;
+  canvas.height = 480;
+  const pen = canvas.getContext("2d");
+  let at = 0;
+  setInterval(() => {
+    at += 4;
+    pen.fillStyle = "#4a3b2c";
+    pen.fillRect(0, 0, canvas.width, canvas.height);
+    pen.fillStyle = "#d8b89a";
+    pen.beginPath();
+    pen.ellipse(320 + Math.sin(at / 40) * 20, 240, 110, 140, 0, 0, Math.PI * 2);
+    pen.fill();
+  }, 33);
+  const drawn = canvas.captureStream(30);
+  Object.defineProperty(MediaDevices.prototype, "getUserMedia", {
+    value: () => Promise.resolve(drawn),
+    configurable: true,
+    writable: true,
+  });
+`;
+
 let failed = 0;
 for (const engine of engines) {
   const browser = await engine.launch();
@@ -25,33 +51,21 @@ for (const engine of engines) {
     // device by flag or are handed one below.
     const context = await browser.newContext(engine.name === "chromium" ? { permissions: ["camera"] } : {});
     const page = await context.newPage();
-    // WebKit ships no fake capture device, so one is drawn for it: a moving
-    // canvas captured as a stream, which is what the other two are given by
-    // their own flags. The page's path is unchanged either way.
-    if (engine.name !== "chromium") {
-      await page.addInitScript(() => {
-        const canvas = document.createElement("canvas");
-        canvas.width = 640;
-        canvas.height = 480;
-        const pen = canvas.getContext("2d")!;
-        let at = 0;
-        setInterval(() => {
-          at += 4;
-          pen.fillStyle = "#4a3b2c";
-          pen.fillRect(0, 0, canvas.width, canvas.height);
-          pen.fillStyle = "#d8b89a";
-          pen.beginPath();
-          pen.ellipse(320 + Math.sin(at / 40) * 20, 240, 110, 140, 0, 0, Math.PI * 2);
-          pen.fill();
-        }, 33);
-        const fake = () => Promise.resolve((canvas as HTMLCanvasElement & { captureStream(fps: number): MediaStream }).captureStream(30));
-        if (!navigator.mediaDevices) {
-          Object.defineProperty(navigator, "mediaDevices", { value: {}, configurable: true });
-        }
-        navigator.mediaDevices.getUserMedia = fake as typeof navigator.mediaDevices.getUserMedia;
+    // WebKit ships no fake capture device and runs an injected start script
+    // in a world of its own, so the drawn camera goes into the document the
+    // page itself loads: a moving canvas captured as a stream, which is what
+    // the other two are handed by flag and by preference.
+    if (engine.name === "webkit") {
+      await page.route(pageUrl, async (route) => {
+        const answer = await route.fetch();
+        const page_html = await answer.text();
+        route.fulfill({ response: answer, body: page_html.replace("<head>", `<head><script>${drawnCamera}</script>`) });
       });
     }
     await page.goto(pageUrl, { waitUntil: "domcontentloaded" });
+    // That engine holds playback until a page has been touched, and the page
+    // waits for exactly that rather than giving up, so the prover touches it.
+    if (engine.name === "webkit") await page.keyboard.press("Shift");
     // The page puts its own proof in the title once the engine has drawn
     // through the real path, the same line the Chrome prover reads.
     await page.waitForFunction(() => document.title.includes("GOSSWEB preview active"), undefined, { timeout: 60_000 });

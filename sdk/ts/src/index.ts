@@ -8716,14 +8716,36 @@ export class GossPreviewSession {
     track.addEventListener("unmute", () => this.setState("running"));
     track.addEventListener("ended", () => this.setState("failed"));
 
-    this.video.srcObject = this.stream;
     this.video.muted = true;
     this.video.playsInline = true;
-    await this.video.play();
+    this.video.srcObject = this.stream;
+    await this.playWhenAllowed();
     this.setState("running");
     this.fpsWindowStart = performance.now();
     this.lastTick = performance.now();
     this.tick();
+  }
+
+  // An engine that refuses playback no gesture asked for used to end the
+  // whole start and leave the page holding a live camera it never drew. The
+  // stream is kept and the first touch or key the page sees starts it.
+  private async playWhenAllowed(): Promise<void> {
+    try {
+      await this.video.play();
+      return;
+    } catch {
+      this.setState("interrupted");
+    }
+    await new Promise<void>((asked) => {
+      const once = () => {
+        document.removeEventListener("pointerdown", once);
+        document.removeEventListener("keydown", once);
+        asked();
+      };
+      document.addEventListener("pointerdown", once);
+      document.addEventListener("keydown", once);
+    });
+    await this.video.play();
   }
 
   stop(): void {

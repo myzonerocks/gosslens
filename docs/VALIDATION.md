@@ -841,16 +841,25 @@ carries a matte trained here instead, from Open Images person masks: it reads
 the subject matte with a channel holding how near each cell is to the keyed
 person's own body line, and answers how much of each cell is theirs.
 
+The model reads its window as a picture rather than as a flat list: a stack of
+three-by-three layers whose reach doubles at each step, so a cell is answered
+from the whole window around it.
+
 What it is worth is measured rather than claimed, on pictures it never saw
-rather than patches of pictures it learned from: the model keeps 0.638 of the
-person at an overlap of 0.503, with an absolute error of 0.161 on the alpha, a
-squared error of 0.069, a gradient error of 0.072 along the edges, and it takes
-0.058 of what belongs to whoever else is in the window. In the engine the model refines the body
-line rather than replacing it: geometry says who a cell belongs to, and inside
-what it kept the model may take a cell away where it is confidently against it.
-So a composite keying through the model is never worse than one keying by the
-line alone, which the suite reads as the same 0.984 of the keyed person kept
-and the same 0.000 of the other person through.
+rather than patches of pictures it learned from: the model keeps 0.8513 of the
+person at an overlap of 0.7999, with an absolute error of 0.0664 on the alpha,
+a squared error of 0.0287, a gradient error of 0.0300 along the edges, and it
+takes 0.0156 of what belongs to whoever else is in the window. It also answers
+0.3606 of the cells that are the person's own and that the line they stand
+along puts somewhere else, which is the measure the arm reached across is made
+of. The trainer reads its own file back through the engine's reader and checks
+that the engine answers what was taught to the last digit.
+
+In the engine the model refines the body line rather than replacing it: what
+the line kept stands, and what the line gave away the model may claim where it
+is confidently for it. So a composite keying through the model is never worse
+than one keying by the line alone, which the suite reads as the same 0.984 of
+the keyed person kept and the same 0.000 of the other person through.
 
 The case the model is being built for is the one it does not yet answer: a left
 person's arm reaching across the right one, which belongs to the left by the
@@ -1390,6 +1399,24 @@ zig build web-edit-prove
 It needs a Chrome on the machine and the emscripten vendors synced. The numbers
 it prints are the same ones the device slice reports, which is the point: one
 project behaves the same on a phone and in a browser.
+
+## The preview in every browser engine
+
+`sdk/ts/demo/prove-browsers.ts` drives chromium, firefox and webkit through
+Playwright against the demo page and reads the proof the page writes into its
+own title: the camera frames it drew, the rate it held and the centre pixel it
+wrote. Each engine is handed a camera the way it accepts one, the drawn one for
+the engine that ships no fake device, and the page's path is the same in all
+three.
+
+```
+bun run sdk/ts/demo/prove-browsers.ts http://localhost:8932/index.html
+```
+
+The tracking module is built with plain simd only, because one engine refuses a
+module that asks for relaxed simd and so could not load the module at all, and
+the page holds a camera whose playback was refused until the first touch or key
+rather than ending the preview.
 
 ## The whole pipeline on a device
 

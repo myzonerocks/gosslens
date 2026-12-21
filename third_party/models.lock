@@ -252,7 +252,7 @@
             // from Open Images person masks: the weights are ours to license.
             .name = "instance_matte.onnx",
             .url = "https://github.com/myzonerocks/gosslens/releases/download/models-matte-own-1/instance_matte.onnx",
-            .sha256 = "f2c61f40f67d2de8d0efe3a25196f78da9f86e3e8f9af7af9a65c7ca6513a373",
+            .sha256 = "52b2a2ca4500f3ac70724730d262c4ecc26613b4d11313bb03c66d5722a962a4",
             .license = "Apache-2.0",
         },
         .{

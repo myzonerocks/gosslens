@@ -1,75 +1,102 @@
 //! The engine's own instance matte: which pixels belong to the person a
 //! composite is keying, rather than to whoever is standing beside them. The
-//! net reads a patch of the frame and where the person it is asked about
-//! stands, and says how much of that patch is theirs.
+//! shape the model has and the way it is read live in the engine beside the
+//! reader; what is here is how it is taught.
 
 const std = @import("std");
+const engine = @import("instance_matte");
 
-/// The patch the net reads, in its own small square.
-pub const side: usize = 32;
-pub const pixels: usize = side * side;
-/// What the net is told besides the pixels: a second channel holding how near
-/// each pixel is to the person's own body line, which is what the engine
-/// already measures at keying time and what tells one person from another.
-pub const told: usize = pixels;
-pub const input: usize = pixels + told;
+pub const side = engine.side;
+pub const pixels = engine.pixels;
+pub const input = engine.input;
+pub const chan = engine.chan;
+pub const taps = engine.taps;
+pub const middles = engine.middles;
+pub const weight_count = engine.weight_count;
+pub const nearness = engine.nearness;
 
-/// The prior channel: one where a pixel sits on the line the person's body
-/// runs along, falling away from it across the patch.
-pub fn nearness(head: [2]f32, hip: [2]f32, out: *[pixels]f32) void {
-    const along = [2]f32{ hip[0] - head[0], hip[1] - head[1] };
-    const span = @max(along[0] * along[0] + along[1] * along[1], 1e-6);
-    for (0..side) |row| {
-        for (0..side) |column| {
-            const x = (@as(f32, @floatFromInt(column)) + 0.5) / @as(f32, @floatFromInt(side));
-            const y = (@as(f32, @floatFromInt(row)) + 0.5) / @as(f32, @floatFromInt(side));
-            const travel = std.math.clamp(((x - head[0]) * along[0] + (y - head[1]) * along[1]) / span, 0, 1);
-            const dx = x - (head[0] + along[0] * travel);
-            const dy = y - (head[1] + along[1] * travel);
-            out[row * side + column] = @exp(-(dx * dx + dy * dy) * 12.0);
-        }
-    }
-}
-const hidden: usize = 320;
+pub const dilations = engine.dilations;
 
+const V = @Vector(chan, f32);
+
+/// The net as the trainer holds it: the engine's own, with room beside it for
+/// the layers a step reads back on its way down the gradient.
 pub const Net = struct {
-    w1: [input][hidden]f32 = undefined,
-    b1: [hidden]f32 = @splat(0),
-    w2: [hidden][hidden]f32 = undefined,
-    b2: [hidden]f32 = @splat(0),
-    w3: [hidden][pixels]f32 = undefined,
-    b3: [pixels]f32 = @splat(0),
+    net: engine.Net = .{},
+    block: []f32 = &.{},
+    /// Where a patch's gradients are gathered before any weight moves: a
+    /// layer's weights are read at every cell, so each has to be summed over
+    /// the whole patch and applied once.
+    slopes: engine.Net = .{},
+    slope_block: []f32 = &.{},
+    /// What each layer drew, kept whole because a step reads all of it back.
+    drawn: [][]f32 = &.{},
+    answer: [pixels]f32 = @splat(0),
+    gradient: [][]f32 = &.{},
+
+    pub fn init(gpa: std.mem.Allocator) !Net {
+        var self: Net = .{};
+        self.block = try gpa.alloc(f32, weight_count + 2 * pixels * chan);
+        @memset(self.block, 0);
+        self.net.bind(self.block);
+        self.slope_block = try gpa.alloc(f32, weight_count + 2 * pixels * chan);
+        @memset(self.slope_block, 0);
+        self.slopes.bind(self.slope_block);
+        self.drawn = try gpa.alloc([]f32, middles + 1);
+        self.gradient = try gpa.alloc([]f32, middles + 1);
+        for (self.drawn, self.gradient) |*layer, *slopes| {
+            layer.* = try gpa.alloc(f32, pixels * chan);
+            slopes.* = try gpa.alloc(f32, pixels * chan);
+        }
+        return self;
+    }
+
+    pub fn deinit(self: *Net, gpa: std.mem.Allocator) void {
+        for (self.drawn, self.gradient) |layer, slopes| {
+            gpa.free(layer);
+            gpa.free(slopes);
+        }
+        gpa.free(self.drawn);
+        gpa.free(self.gradient);
+        gpa.free(self.block);
+        gpa.free(self.slope_block);
+        self.* = .{};
+    }
+
+    /// Takes another net's weights, which is how a thread starts a batch
+    /// from where the last one ended.
+    pub fn takeWeights(self: *Net, from: *const Net) void {
+        @memcpy(self.block[0..weight_count], from.block[0..weight_count]);
+    }
+
+    /// Adds what another thread gathered to what this net holds.
+    pub fn takeSlopes(self: *Net, from: *const Net) void {
+        for (self.slope_block[0..weight_count], from.slope_block[0..weight_count]) |*into, held| into.* += held;
+    }
 
     pub fn seed(self: *Net, rand: std.Random) void {
-        for (&self.w1) |*row| for (row) |*x| {
-            x.* = rand.floatNorm(f32) * 0.05;
-        };
-        for (&self.w2) |*row| for (row) |*x| {
-            x.* = rand.floatNorm(f32) * 0.1;
-        };
-        for (&self.w3) |*row| for (row) |*x| {
-            x.* = rand.floatNorm(f32) * 0.08;
-        };
+        spread(self.net.first_w, rand, 2);
+        for (self.net.middle_w) |w| spread(w, rand, chan);
+        spread(self.net.head_w, rand, chan);
     }
 
-    /// How much of each pixel belongs to the person the net was told about,
-    /// zero to one.
-    pub fn matte(self: *const Net, in: *const [input]f32, h1: *[hidden]f32, h2: *[hidden]f32, out: *[pixels]f32) void {
-        for (h1, 0..) |*v, j| {
-            var acc: f32 = self.b1[j];
-            for (in, 0..) |x, i| acc += x * self.w1[i][j];
-            v.* = if (acc > 0) acc else acc * 0.1;
-        }
-        for (h2, 0..) |*v, j| {
-            var acc: f32 = self.b2[j];
-            for (h1.*, 0..) |x, i| acc += x * self.w2[i][j];
-            v.* = if (acc > 0) acc else acc * 0.1;
-        }
-        for (out, 0..) |*o, j| {
-            var acc: f32 = self.b3[j];
-            for (h2.*, 0..) |x, i| acc += x * self.w3[i][j];
-            o.* = 1.0 / (1.0 + @exp(-acc));
-        }
+    /// Weights drawn for the fan the layer reads over, which is what keeps a
+    /// stack of layers from either dying or blowing up as it is taught.
+    fn spread(w: []f32, rand: std.Random, fan_in: usize) void {
+        const reach = @sqrt(2.0 / @as(f32, @floatFromInt(taps * fan_in)));
+        for (w) |*x| x.* = rand.floatNorm(f32) * reach;
+    }
+
+    /// Every layer, kept as it is drawn so a step can read it back.
+    pub fn draw(self: *Net, in: *const [input]f32) void {
+        self.net.readFirst(in, self.drawn[0]);
+        for (0..middles) |which| self.net.readMiddle(which, self.drawn[which], self.drawn[which + 1]);
+        self.net.readHead(self.drawn[middles], &self.answer);
+    }
+
+    pub fn matte(self: *Net, in: *const [input]f32, out: *[pixels]f32) void {
+        self.draw(in);
+        out.* = self.answer;
     }
 };
 
@@ -82,21 +109,64 @@ pub const Judgement = struct {
     /// How hard a cell belonging to somebody else is pushed down. Leakage is
     /// the failure a keyer is actually judged by.
     leakage: f32 = 4.0,
+    /// How much heavier a cell counts where the line the model is guided by
+    /// is plainly wrong: an arm reached across is the person's and nowhere
+    /// near their body line, and that is the case the picture has to answer.
+    reach: f32 = 6.0,
 };
+
+fn vec(from: []const f32, at: usize) V {
+    return from[at..][0..chan].*;
+}
+
+fn put(into: []f32, at: usize, value: V) void {
+    const held: [chan]f32 = value;
+    @memcpy(into[at..][0..chan], &held);
+}
+
+fn tapAt(row: usize, column: usize, ty: isize, tx: isize, dilation: usize) usize {
+    const reach: isize = @intCast(dilation);
+    const last: isize = @intCast(side - 1);
+    const sy = std.math.clamp(@as(isize, @intCast(row)) + ty * reach, 0, last);
+    const sx = std.math.clamp(@as(isize, @intCast(column)) + tx * reach, 0, last);
+    return @intCast(sy * @as(isize, @intCast(side)) + sx);
+}
 
 /// One step down the gradient for one patch. The loss is the distance to the
 /// alpha the picture came with, weighted along the person's own edge, plus a
 /// penalty on every cell the matte takes from whoever else is in frame.
-pub fn learn(net: *Net, in: *const [input]f32, want: *const [pixels]f32, others: *const [pixels]f32, judged: Judgement, rate: f32) f32 {
-    var h1: [hidden]f32 = undefined;
-    var h2: [hidden]f32 = undefined;
-    var out: [pixels]f32 = undefined;
-    net.matte(in, &h1, &h2, &out);
+pub fn learn(self: *Net, in: *const [input]f32, want: *const [pixels]f32, others: *const [pixels]f32, judged: Judgement, rate: f32) f32 {
+    self.forget();
+    const loss = gather(self, in, want, others, judged);
+    self.apply(rate);
+    return loss;
+}
 
-    var d_out: [pixels]f32 = undefined;
+/// Clears what a batch has gathered so far.
+pub fn forget(self: *Net) void {
+    @memset(self.slope_block[0..weight_count], 0);
+}
+
+/// Moves the weights by what the batch gathered.
+pub fn apply(self: *Net, rate: f32) void {
+    for (self.block[0..weight_count], self.slope_block[0..weight_count]) |*weight, gathered| {
+        weight.* -= rate * gathered;
+    }
+}
+
+/// Adds one patch's gradients to what the batch has gathered, without moving
+/// a weight: a batch is gathered across as many threads as the machine has
+/// and applied once, so the step is the same whoever gathered it.
+pub fn gather(self: *Net, in: *const [input]f32, want: *const [pixels]f32, others: *const [pixels]f32, judged: Judgement) f32 {
+    self.draw(in);
+    const net = &self.net;
+
+    var d_head: [pixels]f32 = undefined;
     var loss: f32 = 0;
     const scale = 2.0 / @as(f32, @floatFromInt(pixels));
-    for (out, 0..) |o, i| {
+    var guided: f32 = 0;
+    for (in[pixels..]) |said| guided = @max(guided, said);
+    for (self.answer, 0..) |o, i| {
         // A cell beside one that is not the person is a cell on the edge.
         var edge: f32 = 0;
         const row = i / side;
@@ -105,7 +175,10 @@ pub fn learn(net: *Net, in: *const [input]f32, want: *const [pixels]f32, others:
         if (row + 1 < side) edge = @max(edge, @abs(want[i] - want[i + side]));
         if (column > 0) edge = @max(edge, @abs(want[i] - want[i - 1]));
         if (column + 1 < side) edge = @max(edge, @abs(want[i] - want[i + 1]));
-        const weight = 1.0 + judged.boundary * edge;
+        // Where the guidance disagrees with the alpha, the picture is the
+        // only thing that can answer, so that is where the error is counted.
+        const astray = if (guided > 0.1) @abs(want[i] - in[pixels + i]) else 0;
+        const weight = 1.0 + judged.boundary * edge + judged.reach * astray;
         const diff = o - want[i];
         loss += diff * diff * weight;
         var grad = diff * weight;
@@ -117,38 +190,86 @@ pub fn learn(net: *Net, in: *const [input]f32, want: *const [pixels]f32, others:
             grad += judged.leakage * theirs * o;
         }
         // Through the sigmoid on the way back.
-        d_out[i] = grad * scale * o * (1 - o);
+        d_head[i] = grad * scale * o * (1 - o);
     }
 
-    var d_h2: [hidden]f32 = @splat(0);
-    for (0..hidden) |i| {
-        var acc: f32 = 0;
-        const h = h2[i];
-        for (0..pixels) |j| {
-            acc += d_out[j] * net.w3[i][j];
-            net.w3[i][j] -= rate * d_out[j] * h;
-        }
-        d_h2[i] = acc * (if (h > 0) @as(f32, 1) else 0.1);
+    // The head, and the slope it hands the last layer the stack drew.
+    const head_weights = vec(net.head_w, 0);
+    var d_head_w: V = @splat(0);
+    var d_head_b: f32 = 0;
+    const last = self.gradient[middles];
+    for (d_head, 0..) |d, p| {
+        const held = vec(self.drawn[middles], p * chan);
+        d_head_w += @as(V, @splat(d)) * held;
+        d_head_b += d;
+        put(last, p * chan, @as(V, @splat(d)) * head_weights * slope(held));
     }
-    for (0..pixels) |j| net.b3[j] -= rate * d_out[j];
+    put(self.slopes.head_w, 0, vec(self.slopes.head_w, 0) + d_head_w);
+    self.slopes.head_b[0] += d_head_b;
 
-    var d_h1: [hidden]f32 = @splat(0);
-    for (0..hidden) |i| {
-        var acc: f32 = 0;
-        const h = h1[i];
-        for (0..hidden) |j| {
-            acc += d_h2[j] * net.w2[i][j];
-            net.w2[i][j] -= rate * d_h2[j] * h;
-        }
-        d_h1[i] = acc * (if (h > 0) @as(f32, 1) else 0.1);
+    // Each middle layer in turn, back to the one that read the picture.
+    var which = middles;
+    while (which > 0) : (which -= 1) {
+        back(net.middle_w[which - 1], self.slopes.middle_w[which - 1], self.slopes.middle_b[which - 1], self.drawn[which - 1], self.gradient[which], self.gradient[which - 1], dilations[which], which > 1);
     }
-    for (0..hidden) |j| net.b2[j] -= rate * d_h2[j];
-
-    for (0..input) |i| {
-        const x = in[i];
-        if (x == 0) continue;
-        for (0..hidden) |j| net.w1[i][j] -= rate * d_h1[j] * x;
-    }
-    for (0..hidden) |j| net.b1[j] -= rate * d_h1[j];
+    backFirst(&self.slopes, in, self.gradient[0]);
     return loss / @as(f32, @floatFromInt(pixels));
+}
+
+/// Leaky through the layer's own answer, which carries the sign the step needs.
+fn slope(held: V) V {
+    return @select(f32, held > @as(V, @splat(0)), @as(V, @splat(1)), @as(V, @splat(0.1)));
+}
+
+/// One middle layer on the way back: the weights it moves, and the slope it
+/// hands the layer before it when there is one.
+fn back(w: []const f32, d_w: []f32, d_b: []f32, from: []const f32, d_out: []const f32, d_in: []f32, dilation: usize, wanted: bool) void {
+    if (wanted) @memset(d_in, 0);
+    var gathered_b: V = @splat(0);
+    for (0..side) |row| {
+        for (0..side) |column| {
+            const d = vec(d_out, (row * side + column) * chan);
+            gathered_b += d;
+            var tap: usize = 0;
+            for ([_]isize{ -1, 0, 1 }) |ty| {
+                for ([_]isize{ -1, 0, 1 }) |tx| {
+                    const at = tapAt(row, column, ty, tx, dilation) * chan;
+                    for (0..chan) |ci| {
+                        const where = (tap * chan + ci) * chan;
+                        if (wanted) d_in[at + ci] += @reduce(.Add, vec(w, where) * d);
+                        put(d_w, where, vec(d_w, where) + @as(V, @splat(from[at + ci])) * d);
+                    }
+                    tap += 1;
+                }
+            }
+        }
+    }
+    put(d_b, 0, vec(d_b, 0) + gathered_b);
+    if (wanted) {
+        for (0..pixels) |p| put(d_in, p * chan, vec(d_in, p * chan) * slope(vec(from, p * chan)));
+    }
+}
+
+/// The layer that reads the picture and the body line: nothing is handed
+/// further back, so only its own weights move.
+fn backFirst(slopes: *engine.Net, in: *const [input]f32, d_out: []const f32) void {
+    var gathered_b: V = @splat(0);
+    for (0..side) |row| {
+        for (0..side) |column| {
+            const d = vec(d_out, (row * side + column) * chan);
+            gathered_b += d;
+            var tap: usize = 0;
+            for ([_]isize{ -1, 0, 1 }) |ty| {
+                for ([_]isize{ -1, 0, 1 }) |tx| {
+                    const from = tapAt(row, column, ty, tx, dilations[0]);
+                    const picture = (tap * 2) * chan;
+                    const line = (tap * 2 + 1) * chan;
+                    put(slopes.first_w, picture, vec(slopes.first_w, picture) + @as(V, @splat(in[from])) * d);
+                    put(slopes.first_w, line, vec(slopes.first_w, line) + @as(V, @splat(in[pixels + from])) * d);
+                    tap += 1;
+                }
+            }
+        }
+    }
+    put(slopes.first_b, 0, vec(slopes.first_b, 0) + gathered_b);
 }

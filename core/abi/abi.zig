@@ -2998,6 +2998,7 @@ pub const Session = struct {
     /// the frame bytes (no GPU readback), so an auto-enhance pass can estimate a
     /// scene-adaptive correction from the whole frame's statistics.
     frame_thumb: [thumb_side * thumb_side * 3]f32 = @splat(0),
+    frame_luma: [frame_luma_side * frame_luma_side]f32 = @splat(0),
     thumb_valid: bool = false,
     /// How many heavy inference workers (ml.infer, diffusion, splat clouds) this
     /// session admits at once, and how many the active lens has loaded. A lens
@@ -7557,6 +7558,7 @@ pub fn destroySession(session: *Session) void {
     session.parallax_params.deinit(session.engine.gpa);
     if (session.person_mask.len > 0) session.engine.gpa.free(session.person_mask);
     if (session.person_refined.len > 0) session.engine.gpa.free(session.person_refined);
+    if (session.person_matte) |*learned| learned.deinit(session.engine.gpa);
     session.dof_params.deinit(session.engine.gpa);
     session.fog_params.deinit(session.engine.gpa);
     session.outline_params.deinit(session.engine.gpa);
@@ -16014,6 +16016,10 @@ pub export fn goss_session_submit_segmentation_image(session: ?*Session, rgba: ?
 /// The side of the square RGB thumbnail an auto-enhance pass reads: small enough
 /// that the per-frame reduction is a fixed handful of thousands of samples.
 const thumb_side = 32;
+/// The luma the instance matte reads its own window out of. The whole-frame
+/// thumb is coarse enough that an arm's width falls between its samples, and
+/// an arm is the thing the matte exists to answer.
+const frame_luma_side: usize = 128;
 
 /// How many heavy inference workers a session admits at once by default, the cap
 /// that keeps a lens stacking many nets from overheating the device.
@@ -16060,7 +16066,32 @@ fn fillFrameThumbNv12(s: *Session, y: [*]const u8, y_stride: u32, uv: [*]const u
             s.frame_thumb[o + 2] = std.math.clamp(rgb[2], 0, 1);
         }
     }
+    fillFrameLuma(s, y, y_stride, width, height);
     s.thumb_valid = true;
+}
+
+/// The frame's own light at the matte's resolution, each cell the mean of the
+/// pixels it covers so a thin feature survives being taken down rather than
+/// falling between two samples.
+fn fillFrameLuma(s: *Session, y: [*]const u8, y_stride: u32, width: u32, height: u32) void {
+    for (0..frame_luma_side) |ty| {
+        const from_y = (ty * height) / frame_luma_side;
+        const to_y = @max(from_y + 1, ((ty + 1) * height) / frame_luma_side);
+        for (0..frame_luma_side) |tx| {
+            const from_x = (tx * width) / frame_luma_side;
+            const to_x = @max(from_x + 1, ((tx + 1) * width) / frame_luma_side);
+            var sum: u32 = 0;
+            var counted: u32 = 0;
+            for (from_y..to_y) |sy| {
+                const row = y + sy * y_stride;
+                for (from_x..to_x) |sx| {
+                    sum += row[sx];
+                    counted += 1;
+                }
+            }
+            s.frame_luma[ty * frame_luma_side + tx] = @as(f32, @floatFromInt(sum)) / @as(f32, @floatFromInt(@max(counted, 1))) / 255.0;
+        }
+    }
 }
 
 /// The gray-world white balance and auto-levels an awb.pass applies, estimated
@@ -23749,7 +23780,7 @@ fn nearestIsKeyed(s: *Session, x: f32, y: f32, who: usize) bool {
 /// the segmenter gave goes in with that line beside it, and what comes back
 /// is how much of each cell is the keyed person's.
 fn refineKeyedPerson(s: *Session, who: usize) void {
-    const net = &(s.person_matte orelse return);
+    const net = if (s.person_matte) |*learned| learned else return;
     if (!s.person_mask_valid or s.person_mask.len == 0) return;
     if (s.person_refined.len != s.person_mask.len) {
         s.person_refined = s.engine.gpa.alloc(f32, s.person_mask.len) catch return;
@@ -23790,12 +23821,10 @@ fn refineKeyedPerson(s: *Session, who: usize) void {
         for (0..instance_matte.side) |column| {
             const x = from_x + (@as(f32, @floatFromInt(column)) + 0.5) / @as(f32, @floatFromInt(instance_matte.side)) * window;
             const y = from_y + (@as(f32, @floatFromInt(row)) + 0.5) / @as(f32, @floatFromInt(instance_matte.side)) * window;
-            const wide: f32 = @floatFromInt(thumb_side);
-            const sx = @min(@as(usize, @intFromFloat(std.math.clamp(x, 0, 0.999) * wide)), @as(usize, thumb_side) - 1);
-            const sy = @min(@as(usize, @intFromFloat(std.math.clamp(y, 0, 0.999) * wide)), @as(usize, thumb_side) - 1);
-            const at = (sy * @as(usize, thumb_side) + sx) * 3;
-            const lit = 0.299 * s.frame_thumb[at] + 0.587 * s.frame_thumb[at + 1] + 0.114 * s.frame_thumb[at + 2];
-            in[row * instance_matte.side + column] = lit - 0.5;
+            const wide: f32 = @floatFromInt(frame_luma_side);
+            const sx = @min(@as(usize, @intFromFloat(std.math.clamp(x, 0, 0.999) * wide)), frame_luma_side - 1);
+            const sy = @min(@as(usize, @intFromFloat(std.math.clamp(y, 0, 0.999) * wide)), frame_luma_side - 1);
+            in[row * instance_matte.side + column] = s.frame_luma[sy * frame_luma_side + sx] - 0.5;
         }
     }
     // The person's own line, in the window's own coordinates.
@@ -23820,15 +23849,14 @@ fn refineKeyedPerson(s: *Session, who: usize) void {
             if (x < from_x or x >= from_x + window) continue;
             const px = @min(@as(usize, @intFromFloat((x - from_x) / window * @as(f32, @floatFromInt(instance_matte.side)))), instance_matte.side - 1);
             const py = @min(@as(usize, @intFromFloat((y - from_y) / window * @as(f32, @floatFromInt(instance_matte.side)))), instance_matte.side - 1);
-            // Geometry decides who a cell belongs to; inside what it kept,
-            // the model may take one away where it is confidently against it.
-            // A model no better than the line it refines does not overrule it.
-            if (!nearestIsKeyed(s, x, y, who)) {
-                s.person_refined[row * grid + column] = 0;
-                continue;
-            }
-            const against = std.math.clamp((0.1 - answered[py * instance_matte.side + px]) / 0.1, 0, 1);
-            s.person_refined[row * grid + column] = s.person_mask[row * grid + column] * (1 - against);
+            // What the line kept stands, so keying through the model is
+            // never worse than keying by the line; what the line gave away
+            // the model may claim where it is confidently for it, which is
+            // how an arm reached across is recovered.
+            if (nearestIsKeyed(s, x, y, who)) continue;
+            const answer = answered[py * instance_matte.side + px];
+            s.person_refined[row * grid + column] = s.person_mask[row * grid + column] *
+                std.math.clamp((answer - 0.4) / 0.15, 0, 1);
         }
     }
     if (sessionRenderer(s)) |r| {

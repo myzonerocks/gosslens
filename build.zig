@@ -309,10 +309,12 @@ pub fn build(b: *std.Build) void {
 
         // And the instance matte: which pixels are this person's rather than
         // whoever is standing beside them.
+        const matte_engine_module = instanceMatteModule(b, target, .ReleaseFast);
         const matte_model_module = b.createModule(.{
             .root_source_file = b.path("tools/matte_model.zig"),
             .target = target,
             .optimize = .ReleaseFast,
+            .imports = &.{.{ .name = "instance_matte", .module = matte_engine_module }},
         });
         const matte_train = b.addExecutable(.{
             .name = "gosslens-matte-train",
@@ -323,10 +325,41 @@ pub fn build(b: *std.Build) void {
             }),
         });
         matte_train.root_module.addImport("matte_model", matte_model_module);
+        matte_train.root_module.addImport("instance_matte", matte_engine_module);
         matte_train.root_module.addImport("png", pngModule(b, target, optimize));
         const matte_train_run = b.addRunArtifact(matte_train);
         matte_train_run.setCwd(b.path("."));
-        matte_train_run.addArgs(&.{ "/private/tmp/matte-patches", ".models/instance_matte.onnx", "90" });
+        matte_train_run.addArgs(&.{ "/private/tmp/matte-patches", ".models/instance_matte.onnx", "120", "/private/tmp/matte-drawn" });
+        const matte_cut = b.addExecutable(.{
+            .name = "gosslens-matte-cut",
+            .root_module = b.createModule(.{
+                .root_source_file = b.path("tools/matte_cut.zig"),
+                .target = target,
+                .optimize = .ReleaseFast,
+            }),
+        });
+        matte_cut.root_module.addImport("matte_model", matte_model_module);
+        matte_cut.root_module.addImport("png", pngModule(b, target, optimize));
+        matte_cut.root_module.addImport("photo", photoModule(b, target, optimize, null));
+        const matte_cut_run = b.addRunArtifact(matte_cut);
+        matte_cut_run.setCwd(b.path("."));
+        b.step("matte-cut", "Cut instance-matte patches out of licensed photographs and their person masks").dependOn(&matte_cut_run.step);
+
+        const matte_corpus = b.addExecutable(.{
+            .name = "gosslens-matte-corpus",
+            .root_module = b.createModule(.{
+                .root_source_file = b.path("tools/matte_corpus.zig"),
+                .target = target,
+                .optimize = .ReleaseFast,
+            }),
+        });
+        matte_corpus.root_module.addImport("matte_model", matte_model_module);
+        matte_corpus.root_module.addImport("png", pngModule(b, target, optimize));
+        const matte_corpus_run = b.addRunArtifact(matte_corpus);
+        matte_corpus_run.setCwd(b.path("."));
+        matte_corpus_run.addArgs(&.{ "/private/tmp/matte-drawn", "2500", "3735928559" });
+        b.step("matte-corpus", "Draw the engine's own instance-matte training scenes").dependOn(&matte_corpus_run.step);
+
         b.step("matte-train", "Train the engine's own instance matte and write it as ONNX").dependOn(&matte_train_run.step);
 
 
@@ -1834,12 +1867,13 @@ pub fn build(b: *std.Build) void {
     // the TS SDK runs inside a worker, synchronous per frame.
     const tracking_wasm_step = b.step("tracking-wasm", "Build the web tracking module (wasm32-wasi)");
     if (have_inference_stack and flatc_exe != null) {
-        // The pinned build enables both simd sets globally for wasm, and the
-        // kernel configs select at compile time accordingly.
+        // Plain SIMD only: relaxed SIMD is a module one browser engine
+        // refuses to parse at all, which locked that whole engine out of the
+        // web build. The kernel configs select at compile time accordingly.
         const wasi_target = b.resolveTargetQuery(.{
             .cpu_arch = .wasm32,
             .os_tag = .wasi,
-            .cpu_features_add = std.Target.wasm.featureSet(&.{ .simd128, .relaxed_simd }),
+            .cpu_features_add = std.Target.wasm.featureSet(&.{.simd128}),
         });
         // Small mode: the web pays for bytes before it pays for cycles, and
         // the kernels keep their own inner-loop structure either way.

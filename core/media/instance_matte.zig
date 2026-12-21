@@ -5,18 +5,53 @@
 
 const std = @import("std");
 
-pub const side: usize = 32;
+pub const side: usize = 64;
 pub const pixels: usize = side * side;
 pub const input: usize = pixels * 2;
-pub const hidden: usize = 320;
+
+/// The shape the matte is read with: a stack of three-by-three layers whose
+/// reach doubles at each step, so a cell is answered from the whole patch
+/// around it rather than from the patch as one flat list. That is what links
+/// an arm back to the body it belongs to.
+pub const chan: usize = 12;
+pub const taps: usize = 9;
+pub const dilations = [_]usize{ 1, 2, 4, 8, 16 };
+pub const middles = dilations.len - 1;
+pub const w_first: usize = taps * 2 * chan;
+pub const w_middle: usize = taps * chan * chan;
+pub const weight_count: usize = w_first + chan + middles * (w_middle + chan) + chan + 1;
+
+const V = @Vector(chan, f32);
+
+/// Where a tap reads from, held at the patch's edge rather than falling off it.
+fn tapAt(row: usize, column: usize, ty: isize, tx: isize, dilation: usize) usize {
+    const reach: isize = @intCast(dilation);
+    const last: isize = @intCast(side - 1);
+    const sy = std.math.clamp(@as(isize, @intCast(row)) + ty * reach, 0, last);
+    const sx = std.math.clamp(@as(isize, @intCast(column)) + tx * reach, 0, last);
+    return @intCast(sy * @as(isize, @intCast(side)) + sx);
+}
+
+fn vec(from: []const f32, at: usize) V {
+    return from[at..][0..chan].*;
+}
+
+fn leaky(x: V) V {
+    return @select(f32, x > @as(V, @splat(0)), x, x * @as(V, @splat(0.1)));
+}
 
 pub const Net = struct {
-    w1: []f32 = &.{},
-    b1: []f32 = &.{},
-    w2: []f32 = &.{},
-    b2: []f32 = &.{},
-    w3: []f32 = &.{},
-    b3: []f32 = &.{},
+    /// The first layer reads the picture and the body line beside it; the
+    /// middles read what came before them; the head answers one number a cell.
+    first_w: []f32 = &.{},
+    first_b: []f32 = &.{},
+    middle_w: [middles][]f32 = @splat(&.{}),
+    middle_b: [middles][]f32 = @splat(&.{}),
+    head_w: []f32 = &.{},
+    head_b: []f32 = &.{},
+    /// Where a run keeps the layers it has drawn, so a caller needs no room
+    /// of its own on a stack that may be small.
+    work: [2][]f32 = @splat(&.{}),
     owned: []f32 = &.{},
 
     pub fn deinit(self: *Net, gpa: std.mem.Allocator) void {
@@ -24,25 +59,88 @@ pub const Net = struct {
         self.* = .{};
     }
 
-    /// How much of each pixel in the patch is the keyed person's, zero to one.
-    pub fn matte(self: *const Net, in: *const [input]f32, out: *[pixels]f32) void {
-        var h1: [hidden]f32 = undefined;
-        for (&h1, 0..) |*v, j| {
-            var acc: f32 = self.b1[j];
-            for (in, 0..) |x, i| acc += x * self.w1[i * hidden + j];
-            v.* = if (acc > 0) acc else acc * 0.1;
+    /// The first layer, which is the one that reads the two channels the
+    /// engine hands in: the patch's own light and how near the body line runs.
+    pub fn readFirst(self: *const Net, in: *const [input]f32, out: []f32) void {
+        for (0..side) |row| {
+            for (0..side) |column| {
+                var acc: V = vec(self.first_b, 0);
+                var tap: usize = 0;
+                for ([_]isize{ -1, 0, 1 }) |ty| {
+                    for ([_]isize{ -1, 0, 1 }) |tx| {
+                        const from = tapAt(row, column, ty, tx, dilations[0]);
+                        acc += @as(V, @splat(in[from])) * vec(self.first_w, (tap * 2) * chan);
+                        acc += @as(V, @splat(in[pixels + from])) * vec(self.first_w, (tap * 2 + 1) * chan);
+                        tap += 1;
+                    }
+                }
+                const held: [chan]f32 = leaky(acc);
+                @memcpy(out[(row * side + column) * chan ..][0..chan], &held);
+            }
         }
-        var h2: [hidden]f32 = undefined;
-        for (&h2, 0..) |*v, j| {
-            var acc: f32 = self.b2[j];
-            for (h1, 0..) |x, i| acc += x * self.w2[i * hidden + j];
-            v.* = if (acc > 0) acc else acc * 0.1;
+    }
+
+    /// One of the layers that reads the layer before it, at its own reach.
+    pub fn readMiddle(self: *const Net, which: usize, from: []const f32, out: []f32) void {
+        const w = self.middle_w[which];
+        for (0..side) |row| {
+            for (0..side) |column| {
+                var acc: V = vec(self.middle_b[which], 0);
+                var tap: usize = 0;
+                for ([_]isize{ -1, 0, 1 }) |ty| {
+                    for ([_]isize{ -1, 0, 1 }) |tx| {
+                        const at = tapAt(row, column, ty, tx, dilations[which + 1]) * chan;
+                        for (0..chan) |ci| {
+                            acc += @as(V, @splat(from[at + ci])) * vec(w, (tap * chan + ci) * chan);
+                        }
+                        tap += 1;
+                    }
+                }
+                const held: [chan]f32 = leaky(acc);
+                @memcpy(out[(row * side + column) * chan ..][0..chan], &held);
+            }
         }
-        for (out, 0..) |*o, j| {
-            var acc: f32 = self.b3[j];
-            for (h2, 0..) |x, i| acc += x * self.w3[i * pixels + j];
+    }
+
+    /// The head: one number for a cell, how much of it is the keyed person's.
+    pub fn readHead(self: *const Net, from: []const f32, out: *[pixels]f32) void {
+        const weights = vec(self.head_w, 0);
+        for (out, 0..) |*o, p| {
+            const acc = self.head_b[0] + @reduce(.Add, weights * vec(from, p * chan));
             o.* = 1.0 / (1.0 + @exp(-acc));
         }
+    }
+
+    /// How much of each pixel in the patch is the keyed person's, zero to one.
+    pub fn matte(self: *Net, in: *const [input]f32, out: *[pixels]f32) void {
+        self.readFirst(in, self.work[0]);
+        for (0..middles) |which| {
+            self.readMiddle(which, self.work[which % 2], self.work[(which + 1) % 2]);
+        }
+        self.readHead(self.work[middles % 2], out);
+    }
+
+    /// Hands the net its weights out of one block, in the order the trainer
+    /// writes them and the reader fills them.
+    pub fn bind(self: *Net, block: []f32) void {
+        var at: usize = 0;
+        self.first_w = block[at .. at + w_first];
+        at += w_first;
+        self.first_b = block[at .. at + chan];
+        at += chan;
+        for (0..middles) |which| {
+            self.middle_w[which] = block[at .. at + w_middle];
+            at += w_middle;
+            self.middle_b[which] = block[at .. at + chan];
+            at += chan;
+        }
+        self.head_w = block[at .. at + chan];
+        at += chan;
+        self.head_b = block[at .. at + 1];
+        at += 1;
+        self.work[0] = block[at .. at + pixels * chan];
+        at += pixels * chan;
+        self.work[1] = block[at .. at + pixels * chan];
     }
 };
 
@@ -64,6 +162,8 @@ pub fn nearness(head: [2]f32, hip: [2]f32, out: *[pixels]f32) void {
 }
 
 /// Reads the model back out of the ONNX the trainer wrote.
+
+/// Reads the model back out of the ONNX the trainer wrote.
 pub fn read(gpa: std.mem.Allocator, bytes: []const u8) ?Net {
     var graph: []const u8 = &.{};
     var walk = Fields{ .bytes = bytes };
@@ -71,28 +171,17 @@ pub fn read(gpa: std.mem.Allocator, bytes: []const u8) ?Net {
         if (f.field == 7 and f.wire == 2) graph = f.bytes;
     }
     if (graph.len == 0) return null;
-    const total = input * hidden + hidden + hidden * hidden + hidden + hidden * pixels + pixels;
-    const owned = gpa.alloc(f32, total) catch return null;
-    var net: Net = .{ .owned = owned };
-    var at: usize = 0;
-    net.w1 = owned[at .. at + input * hidden];
-    at += input * hidden;
-    net.b1 = owned[at .. at + hidden];
-    at += hidden;
-    net.w2 = owned[at .. at + hidden * hidden];
-    at += hidden * hidden;
-    net.b2 = owned[at .. at + hidden];
-    at += hidden;
-    net.w3 = owned[at .. at + hidden * pixels];
-    at += hidden * pixels;
-    net.b3 = owned[at .. at + pixels];
+    const block = gpa.alloc(f32, weight_count + 2 * pixels * chan) catch return null;
+    @memset(block, 0);
+    var net: Net = .{ .owned = block };
+    net.bind(block);
     var found: usize = 0;
     var in_graph = Fields{ .bytes = graph };
     while (in_graph.next()) |f| {
         if (f.field != 5 or f.wire != 2) continue;
         if (readTensor(f.bytes, &net)) found += 1;
     }
-    if (found < 6) {
+    if (found < 2 + middles * 2 + 2) {
         net.deinit(gpa);
         return null;
     }
@@ -153,13 +242,36 @@ fn readTensor(bytes: []const u8, net: *Net) bool {
         if (f.field == 9 and f.wire == 2) raw = f.bytes;
     }
     if (name.len == 0 or raw.len < 4) return false;
-    if (std.mem.eql(u8, name, "w1")) return fill(raw, net.w1);
-    if (std.mem.eql(u8, name, "b1")) return fill(raw, net.b1);
-    if (std.mem.eql(u8, name, "w2")) return fill(raw, net.w2);
-    if (std.mem.eql(u8, name, "b2")) return fill(raw, net.b2);
-    if (std.mem.eql(u8, name, "w3")) return fill(raw, net.w3);
-    if (std.mem.eql(u8, name, "b3")) return fill(raw, net.b3);
+    if (std.mem.eql(u8, name, "w0")) return fillConv(raw, net.first_w, 2);
+    if (std.mem.eql(u8, name, "b0")) return fill(raw, net.first_b);
+    for (0..middles) |which| {
+        var named: [4]u8 = undefined;
+        if (std.mem.eql(u8, name, std.fmt.bufPrint(&named, "w{d}", .{which + 1}) catch return false)) {
+            return fillConv(raw, net.middle_w[which], chan);
+        }
+        if (std.mem.eql(u8, name, std.fmt.bufPrint(&named, "b{d}", .{which + 1}) catch return false)) {
+            return fill(raw, net.middle_b[which]);
+        }
+    }
+    if (std.mem.eql(u8, name, "hw")) return fill(raw, net.head_w);
+    if (std.mem.eql(u8, name, "hb")) return fill(raw, net.head_b);
     return false;
+}
+
+/// A layer's weights as the file carries them, which is how the published
+/// shape orders a convolution: every output channel's taps together. The net
+/// reads them tap by tap instead, so they are laid out as it reads them.
+fn fillConv(raw: []const u8, into: []f32, cin: usize) bool {
+    if (raw.len != into.len * @sizeOf(f32) or into.len != taps * cin * chan) return false;
+    const held = std.mem.bytesAsSlice(f32, raw);
+    for (0..chan) |co| {
+        for (0..cin) |ci| {
+            for (0..taps) |tap| {
+                into[(tap * cin + ci) * chan + co] = held[(co * cin + ci) * taps + tap];
+            }
+        }
+    }
+    return true;
 }
 
 fn fill(raw: []const u8, into: []f32) bool {
@@ -184,13 +296,16 @@ test "the instance matte reads back and answers for the person it was told about
     var in: [input]f32 = @splat(0);
     for (0..side) |row| {
         for (0..side) |column| {
-            const left = column > 4 and column < 10 and row > 4 and row < 20;
-            const right = column > 14 and column < 20 and row > 4 and row < 20;
-            in[row * side + column] = if (left or right) 0.3 else -0.3;
+            const x = (@as(f32, @floatFromInt(column)) + 0.5) / @as(f32, @floatFromInt(side));
+            const y = (@as(f32, @floatFromInt(row)) + 0.5) / @as(f32, @floatFromInt(side));
+            const standing = y > 0.2 and y < 0.8;
+            const left = standing and x > 0.2 and x < 0.4;
+            const right = standing and x > 0.55 and x < 0.75;
+            in[row * side + column] = if (left or right) 0.2 else -0.3;
         }
     }
     var near: [pixels]f32 = undefined;
-    nearness(.{ 7.0 / 24.0, 5.0 / 24.0 }, .{ 7.0 / 24.0, 19.0 / 24.0 }, &near);
+    nearness(.{ 0.3, 0.25 }, .{ 0.3, 0.7 }, &near);
     @memcpy(in[pixels..], &near);
     var out: [pixels]f32 = undefined;
     net.matte(&in, &out);
@@ -198,9 +313,12 @@ test "the instance matte reads back and answers for the person it was told about
     var kept_right: f32 = 0;
     for (0..side) |row| {
         for (0..side) |column| {
+            const x = (@as(f32, @floatFromInt(column)) + 0.5) / @as(f32, @floatFromInt(side));
+            const y = (@as(f32, @floatFromInt(row)) + 0.5) / @as(f32, @floatFromInt(side));
+            if (!(y > 0.2 and y < 0.8)) continue;
             const held = out[row * side + column];
-            if (column > 4 and column < 10 and row > 4 and row < 20) kept_left += held;
-            if (column > 14 and column < 20 and row > 4 and row < 20) kept_right += held;
+            if (x > 0.2 and x < 0.4) kept_left += held;
+            if (x > 0.55 and x < 0.75) kept_right += held;
         }
     }
     try t.expect(kept_left > kept_right);
