@@ -5,6 +5,13 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- The learned matte is trained the way a matte is judged: error weighted along the person's own
+  edge, a penalty on every cell it takes from whoever else is in frame, one lesson in five
+  arriving without its guidance, and a split that holds back whole pictures rather than patches.
+  It reports the overlap, the absolute and squared error, how well edges survive and how much it
+  leaks. In the engine it refines the body line rather than replacing it, so a composite keying
+  through it is never worse than one keying by the line alone.
+
 - A composite can key a person through a matte this engine learned: an instance matte trained
   here from openly licensed person masks reads the subject matte with the keyed person's own
   body line beside it and answers which pixels are theirs. A lens names it; keying by the body

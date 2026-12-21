@@ -9,6 +9,12 @@ const model = @import("matte_model");
 const Patch = struct {
     in: [model.input]f32,
     want: [model.pixels]f32,
+    /// Whoever else is in the window, so the matte can be taught what is not
+    /// the person it is keying as well as what is.
+    others: [model.pixels]f32,
+    /// The picture this patch was cut from. Nothing from one picture may sit
+    /// on both sides of the split, or the measurement is of memory.
+    source: u64,
 };
 
 fn readFloat(text: []const u8, key: []const u8, at: usize) ?f32 {
@@ -36,6 +42,8 @@ fn readPatches(gpa: std.mem.Allocator, io: std.Io, root: []const u8, into: *std.
         const told_path = try std.fmt.allocPrint(gpa, "{s}/{s}.json", .{ root, stem });
         defer gpa.free(told_path);
 
+        const oth_path = try std.fmt.allocPrint(gpa, "{s}/{s}.oth.png", .{ root, stem });
+        defer gpa.free(oth_path);
         const img_bytes = std.Io.Dir.cwd().readFileAlloc(io, img_path, gpa, .limited(4 << 20)) catch continue;
         defer gpa.free(img_bytes);
         const msk_bytes = std.Io.Dir.cwd().readFileAlloc(io, msk_path, gpa, .limited(4 << 20)) catch continue;
@@ -43,10 +51,15 @@ fn readPatches(gpa: std.mem.Allocator, io: std.Io, root: []const u8, into: *std.
         const told_text = std.Io.Dir.cwd().readFileAlloc(io, told_path, gpa, .limited(4 << 10)) catch continue;
         defer gpa.free(told_text);
 
+        const oth_bytes = std.Io.Dir.cwd().readFileAlloc(io, oth_path, gpa, .limited(4 << 20)) catch continue;
+        defer gpa.free(oth_bytes);
         const image = png.decodeRgba(gpa, img_bytes) catch continue;
         defer gpa.free(image.pixels);
         const mask = png.decodeRgba(gpa, msk_bytes) catch continue;
         defer gpa.free(mask.pixels);
+        const theirs = png.decodeRgba(gpa, oth_bytes) catch continue;
+        defer gpa.free(theirs.pixels);
+        if (theirs.width != model.side or theirs.height != model.side) continue;
         if (image.width != model.side or image.height != model.side) continue;
         if (mask.width != model.side or mask.height != model.side) continue;
 
@@ -58,6 +71,7 @@ fn readPatches(gpa: std.mem.Allocator, io: std.Io, root: []const u8, into: *std.
                 0.114 * @as(f32, @floatFromInt(image.pixels[at + 2]));
             patch.in[i] = lit / 255.0 - 0.5;
             patch.want[i] = @as(f32, @floatFromInt(mask.pixels[at])) / 255.0;
+            patch.others[i] = @as(f32, @floatFromInt(theirs.pixels[at])) / 255.0;
         }
         // Each pair is two numbers in the file, so the second is read from
         // where the first one ended rather than from the key again.
@@ -74,6 +88,10 @@ fn readPatches(gpa: std.mem.Allocator, io: std.Io, root: []const u8, into: *std.
         var near: [model.pixels]f32 = undefined;
         model.nearness(head, hip, &near);
         @memcpy(patch.in[model.pixels..], &near);
+        // The picture, not the person: two people cut from one photograph
+        // belong on the same side of the split.
+        const cut = std.mem.indexOfScalar(u8, stem, '_') orelse stem.len;
+        patch.source = std.hash.Wyhash.hash(0, stem[0..cut]);
         try into.append(gpa, patch);
     }
 }
@@ -100,8 +118,23 @@ pub fn main(init: std.process.Init) !u8 {
     var prng = std.Random.DefaultPrng.init(0x3A_77E);
     net.seed(prng.random());
 
-    const held_back = patches.items.len / 10;
-    const learn_from = patches.items.len - held_back;
+    // Split by the picture each patch was cut from: a model measured on a
+    // patch of a picture it learned from is measured on its own memory.
+    var learn_from: usize = 0;
+    {
+        var at: usize = 0;
+        while (at < patches.items.len) : (at += 1) {
+            if (patches.items[at].source % 10 == 7) continue;
+            std.mem.swap(Patch, &patches.items[learn_from], &patches.items[at]);
+            learn_from += 1;
+        }
+    }
+    const held_back = patches.items.len - learn_from;
+    if (held_back < 40 or learn_from < 200) {
+        std.debug.print("matte_train: the split left {d} to learn from and {d} held back\n", .{ learn_from, held_back });
+        return 1;
+    }
+    std.debug.print("matte_train: {d} patches to learn from, {d} held back by their own picture\n", .{ learn_from, held_back });
     const order = try gpa.alloc(usize, learn_from);
     defer gpa.free(order);
     for (order, 0..) |*o, i| o.* = i;
@@ -110,16 +143,28 @@ pub fn main(init: std.process.Init) !u8 {
     for (0..rounds) |round| {
         prng.random().shuffle(usize, order);
         var loss: f64 = 0;
-        for (order) |at| loss += model.learn(&net, &patches.items[at].in, &patches.items[at].want, rate);
+        for (order) |at| {
+            var patch = patches.items[at];
+            // One lesson in five arrives without its guidance, so the matte
+            // learns to tell people apart from the picture itself rather than
+            // leaning on a line that is not always there.
+            if (prng.random().float(f32) < 0.2) @memset(patch.in[model.pixels..], 0);
+            loss += model.learn(&net, &patch.in, &patch.want, &patch.others, .{}, rate);
+        }
         std.debug.print("matte_train: round {d} loss {d:.5}\n", .{ round, loss / @as(f64, @floatFromInt(order.len)) });
         rate *= 0.93;
     }
 
-    // What the matte is for, on patches it never saw: how much of the person
-    // it keeps against how much of the picture it gives away, which is the
-    // overlap a keyer lives or dies by.
+    // What the matte is for, on patches it never saw, by the measures a matte
+    // is actually judged by: the overlap, the absolute and squared error on
+    // the alpha, how well the edges survive, and what it takes from whoever
+    // else is in the window.
     var overlap: f64 = 0;
     var kept_all: f64 = 0;
+    var sad: f64 = 0;
+    var mse: f64 = 0;
+    var gradient: f64 = 0;
+    var leaked: f64 = 0;
     var counted: usize = 0;
     for (patches.items[learn_from..]) |*patch| {
         var h1: [320]f32 = undefined;
@@ -129,19 +174,36 @@ pub fn main(init: std.process.Init) !u8 {
         var both: f64 = 0;
         var either: f64 = 0;
         var all: f64 = 0;
-        for (out, patch.want) |o, w| {
+        var theirs: f64 = 0;
+        var took: f64 = 0;
+        for (out, patch.want, patch.others, 0..) |o, w, other, i| {
             const mine = if (o > 0.5) @as(f64, 1) else 0;
             both += mine * w;
             either += @max(mine, @as(f64, w));
             all += w;
+            sad += @abs(@as(f64, o) - @as(f64, w));
+            mse += (@as(f64, o) - @as(f64, w)) * (@as(f64, o) - @as(f64, w));
+            const only_theirs = other * (1 - w);
+            theirs += only_theirs;
+            took += only_theirs * o;
+            // How well the edges survive: the difference between neighbours
+            // in the answer against the same difference in the truth.
+            if (i % model.side + 1 < model.side) {
+                const mine_step = @abs(@as(f64, o) - @as(f64, out[i + 1]));
+                const want_step = @abs(@as(f64, w) - @as(f64, patch.want[i + 1]));
+                gradient += @abs(mine_step - want_step);
+            }
         }
         if (either > 0) overlap += both / either;
         if (all > 0) kept_all += both / all;
+        if (theirs > 0) leaked += took / theirs;
         counted += 1;
     }
-    const iou = overlap / @as(f64, @floatFromInt(@max(counted, 1)));
-    const kept = kept_all / @as(f64, @floatFromInt(@max(counted, 1)));
-    std.debug.print("matte_train: on patches it never saw, {d:.4} of the person is kept and the overlap is {d:.4}\n", .{ kept, iou });
+    const held = @as(f64, @floatFromInt(@max(counted, 1)));
+    const cells = @as(f64, model.pixels);
+    const iou = overlap / held;
+    const kept = kept_all / held;
+    std.debug.print("matte_train: on patches it never saw, {d:.4} of the person kept, overlap {d:.4}, SAD {d:.4}, MSE {d:.5}, gradient {d:.4}, leakage {d:.4}\n", .{ kept, iou, sad / held / cells, mse / held / cells, gradient / held / cells, leaked / held });
 
     const bytes = try exportOnnx(gpa, &net);
     try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = out_path, .data = bytes });

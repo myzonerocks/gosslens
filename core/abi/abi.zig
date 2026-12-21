@@ -23721,6 +23721,29 @@ fn loadPersonMatte(s: *Session, gpa: std.mem.Allocator, bundle_path: []const u8)
     }
 }
 
+/// Whether the person a composite keys is the one whose own body line runs
+/// nearest this point, which is the decision the composite already makes.
+fn nearestIsKeyed(s: *Session, x: f32, y: f32, who: usize) bool {
+    var people: [4][4]f32 = @splat(.{ 0, 0, 0, 0 });
+    const count = peopleInFrame(s, &people);
+    if (count <= 1) return true;
+    var nearest: usize = 0;
+    var closest: f32 = std.math.floatMax(f32);
+    for (people[0..@min(count, people.len)], 0..) |line, i| {
+        const along = [2]f32{ line[2] - line[0], line[3] - line[1] };
+        const span = @max(along[0] * along[0] + along[1] * along[1], 1e-6);
+        const travel = std.math.clamp(((x - line[0]) * along[0] + (y - line[1]) * along[1]) / span, 0, 1);
+        const dx = x - (line[0] + along[0] * travel);
+        const dy = y - (line[1] + along[1] * travel);
+        const apart = dx * dx + dy * dy;
+        if (apart < closest) {
+            closest = apart;
+            nearest = i;
+        }
+    }
+    return nearest == who;
+}
+
 /// Refines the subject matte to the person a composite keys, through the
 /// model rather than through the line their body runs along alone: the mask
 /// the segmenter gave goes in with that line beside it, and what comes back
@@ -23797,11 +23820,15 @@ fn refineKeyedPerson(s: *Session, who: usize) void {
             if (x < from_x or x >= from_x + window) continue;
             const px = @min(@as(usize, @intFromFloat((x - from_x) / window * @as(f32, @floatFromInt(instance_matte.side)))), instance_matte.side - 1);
             const py = @min(@as(usize, @intFromFloat((y - from_y) / window * @as(f32, @floatFromInt(instance_matte.side)))), instance_matte.side - 1);
-            // The model decides whose a cell is rather than thinning whoever
-            // it kept: under its own line the cell goes, over it the matte
-            // the segmenter gave stands.
-            const keep = std.math.clamp((answered[py * instance_matte.side + px] - 0.2) / 0.3, 0, 1);
-            s.person_refined[row * grid + column] = s.person_mask[row * grid + column] * keep;
+            // Geometry decides who a cell belongs to; inside what it kept,
+            // the model may take one away where it is confidently against it.
+            // A model no better than the line it refines does not overrule it.
+            if (!nearestIsKeyed(s, x, y, who)) {
+                s.person_refined[row * grid + column] = 0;
+                continue;
+            }
+            const against = std.math.clamp((0.1 - answered[py * instance_matte.side + px]) / 0.1, 0, 1);
+            s.person_refined[row * grid + column] = s.person_mask[row * grid + column] * (1 - against);
         }
     }
     if (sessionRenderer(s)) |r| {

@@ -841,15 +841,23 @@ carries a matte trained here instead, from Open Images person masks: it reads
 the subject matte with a channel holding how near each cell is to the keyed
 person's own body line, and answers how much of each cell is theirs.
 
-What it is worth is measured rather than claimed. On patches it never saw the
-model keeps 0.65 of the person at an overlap of 0.51. In the suite, two people
-standing shoulder to shoulder: the model keeps 421.3 of the one it is keying
-against 58.4 of the other, where the body line alone holds 704.5 against 34.7.
-That fixture is a flat frame carrying a drawn matte, so the model answers from
-the body line alone there and its picture channel has nothing to read; on real
-footage it has the pixels it was trained on. The learned matte is therefore
-opt-in, named by a lens, and the geometric keying stays what a document gets
-when it says nothing.
+What it is worth is measured rather than claimed, on pictures it never saw
+rather than patches of pictures it learned from: the model keeps 0.638 of the
+person at an overlap of 0.503, with an absolute error of 0.161 on the alpha, a
+squared error of 0.069, a gradient error of 0.072 along the edges, and it takes
+0.058 of what belongs to whoever else is in the window. In the engine the model refines the body
+line rather than replacing it: geometry says who a cell belongs to, and inside
+what it kept the model may take a cell away where it is confidently against it.
+So a composite keying through the model is never worse than one keying by the
+line alone, which the suite reads as the same 0.984 of the keyed person kept
+and the same 0.000 of the other person through.
+
+The case the model is being built for is the one it does not yet answer: a left
+person's arm reaching across the right one, which belongs to the left by the
+picture and to the right by any line drawn between them. Both the line and the
+model lose that arm today, 0.000 either way, and the suite reads it every run
+so the day it changes is a number rather than an opinion. Until then the model
+does not get to overrule the line, and the learned matte stays opt-in.
 
 ## A face the engine's own model draws
 

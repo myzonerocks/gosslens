@@ -73,9 +73,21 @@ pub const Net = struct {
     }
 };
 
-/// One step down the gradient for one patch, against the matte the picture
-/// came with. The loss is the plain squared error on the alpha.
-pub fn learn(net: *Net, in: *const [input]f32, want: *const [pixels]f32, rate: f32) f32 {
+/// What one patch is judged by, past the plain distance to its alpha: the
+/// edge where a matte is read, and the people the matte must not take.
+pub const Judgement = struct {
+    /// How much heavier a cell on the person's own edge counts. A matte is
+    /// looked at along its boundary, so that is where error shows.
+    boundary: f32 = 3.0,
+    /// How hard a cell belonging to somebody else is pushed down. Leakage is
+    /// the failure a keyer is actually judged by.
+    leakage: f32 = 4.0,
+};
+
+/// One step down the gradient for one patch. The loss is the distance to the
+/// alpha the picture came with, weighted along the person's own edge, plus a
+/// penalty on every cell the matte takes from whoever else is in frame.
+pub fn learn(net: *Net, in: *const [input]f32, want: *const [pixels]f32, others: *const [pixels]f32, judged: Judgement, rate: f32) f32 {
     var h1: [hidden]f32 = undefined;
     var h2: [hidden]f32 = undefined;
     var out: [pixels]f32 = undefined;
@@ -85,10 +97,27 @@ pub fn learn(net: *Net, in: *const [input]f32, want: *const [pixels]f32, rate: f
     var loss: f32 = 0;
     const scale = 2.0 / @as(f32, @floatFromInt(pixels));
     for (out, 0..) |o, i| {
+        // A cell beside one that is not the person is a cell on the edge.
+        var edge: f32 = 0;
+        const row = i / side;
+        const column = i % side;
+        if (row > 0) edge = @max(edge, @abs(want[i] - want[i - side]));
+        if (row + 1 < side) edge = @max(edge, @abs(want[i] - want[i + side]));
+        if (column > 0) edge = @max(edge, @abs(want[i] - want[i - 1]));
+        if (column + 1 < side) edge = @max(edge, @abs(want[i] - want[i + 1]));
+        const weight = 1.0 + judged.boundary * edge;
         const diff = o - want[i];
-        loss += diff * diff;
+        loss += diff * diff * weight;
+        var grad = diff * weight;
+        // Whatever the matte takes from somebody else is pushed down, whether
+        // or not the alpha it was given happens to agree.
+        const theirs = others[i] * (1 - want[i]);
+        if (theirs > 0) {
+            loss += judged.leakage * theirs * o * o;
+            grad += judged.leakage * theirs * o;
+        }
         // Through the sigmoid on the way back.
-        d_out[i] = diff * scale * o * (1 - o);
+        d_out[i] = grad * scale * o * (1 - o);
     }
 
     var d_h2: [hidden]f32 = @splat(0);
