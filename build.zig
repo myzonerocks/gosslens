@@ -287,6 +287,11 @@ pub fn build(b: *std.Build) void {
 
         // And the engine's own identity face, trained from the same kind of
         // openly licensed pictures the content head was.
+        const identity_engine_module = b.createModule(.{
+            .root_source_file = b.path("core/media/identity_face.zig"),
+            .target = target,
+            .optimize = .ReleaseFast,
+        });
         const identity_model_module = b.createModule(.{
             .root_source_file = b.path("tools/identity_model.zig"),
             .target = target,
@@ -300,11 +305,28 @@ pub fn build(b: *std.Build) void {
                 .optimize = .ReleaseFast,
             }),
         });
+        identity_model_module.addImport("identity_face", identity_engine_module);
         identity_train.root_module.addImport("identity_model", identity_model_module);
+        identity_train.root_module.addImport("identity_face", identity_engine_module);
         identity_train.root_module.addImport("png", pngModule(b, target, optimize));
+        const face_cut = b.addExecutable(.{
+            .name = "gosslens-face-cut",
+            .root_module = b.createModule(.{
+                .root_source_file = b.path("tools/face_cut.zig"),
+                .target = target,
+                .optimize = .ReleaseFast,
+            }),
+        });
+        face_cut.root_module.addImport("identity_model", identity_model_module);
+        face_cut.root_module.addImport("png", pngModule(b, target, optimize));
+        face_cut.root_module.addImport("photo", photoModule(b, target, optimize, null));
+        const face_cut_run = b.addRunArtifact(face_cut);
+        face_cut_run.setCwd(b.path("."));
+        b.step("face-cut", "Cut identity training faces out of licensed pictures").dependOn(&face_cut_run.step);
+
         const identity_train_run = b.addRunArtifact(identity_train);
         identity_train_run.setCwd(b.path("."));
-        identity_train_run.addArgs(&.{ "/private/tmp/faces48", ".models/identity_face.onnx", "90" });
+        identity_train_run.addArgs(&.{ "/private/tmp/faces-colour", ".models/identity_face.onnx", "90" });
         b.step("identity-train", "Train the engine's own identity face and write it as ONNX").dependOn(&identity_train_run.step);
 
         // And the instance matte: which pixels are this person's rather than

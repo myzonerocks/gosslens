@@ -11,6 +11,14 @@ A release moves that section under its tag with the date, and the release notes 
   touch or key rather than ending the preview. Chromium, firefox and webkit each draw through the
   real path.
 
+- The face the engine draws is drawn in colour, at four times the cells, through layers that halve
+  and double a picture rather than one flat list of numbers: a face it never saw is drawn back
+  0.1661 away on a unit scale, two people's codes sit 0.6212 apart, and the same face under a
+  different light and a small shift sits 0.1449 from its own code, so the code carries the person
+  rather than the picture. In the suite the worn face reads 2.614 levels away from the same donor
+  worn as a picture and holds to 0.0004 between a short run and one three times as long. The
+  training faces are cut by the engine's own tool from the same openly licensed pictures.
+
 - A host reads how sure the matte a composite keys through is, through one operation whichever
   matte it is keying by: `goss_session_matte_confidence`. A matte the engine learned reports the
   model's own certainty there, so what the model is unsure of composes proportionally instead of

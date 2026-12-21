@@ -23906,7 +23906,7 @@ fn loadIdentityFace(s: *Session, gpa: std.mem.Allocator, bundle_path: []const u8
 /// code of who that is, and the face the model draws from that code is worn.
 /// The drawing is a function of that code alone, so every frame wears the
 /// same face rather than one that wanders.
-fn drawDonorThroughModel(net: *const identity_face.Net, rgba: []u8, width: usize, height: usize) void {
+fn drawDonorThroughModel(net: *identity_face.Net, rgba: []u8, width: usize, height: usize) void {
     const side = identity_face.side;
     if (width == 0 or height == 0) return;
     var read_as: [identity_face.pixels]f32 = @splat(0);
@@ -23916,32 +23916,28 @@ fn drawDonorThroughModel(net: *const identity_face.Net, rgba: []u8, width: usize
             const sy = row * height / side;
             const at = (sy * width + sx) * 4;
             if (at + 2 >= rgba.len) continue;
-            const lit = 0.299 * @as(f32, @floatFromInt(rgba[at])) +
-                0.587 * @as(f32, @floatFromInt(rgba[at + 1])) +
-                0.114 * @as(f32, @floatFromInt(rgba[at + 2]));
-            read_as[row * side + column] = lit / 255.0 - 0.5;
+            for (0..identity_face.channels) |channel| {
+                read_as[(row * side + column) * identity_face.channels + channel] =
+                    @as(f32, @floatFromInt(rgba[at + channel])) / 255.0 - 0.5;
+            }
         }
     }
     var held: [identity_face.code]f32 = undefined;
     net.encode(&read_as, &held);
     var drawn: [identity_face.pixels]f32 = undefined;
     net.decode(&held, &drawn);
-    // Back onto the donor's own pixels: the model carries the face, and the
-    // picture keeps the skin it came with.
+    // Back onto the donor's own pixels, in the colour the model drew: the
+    // model carries the face, and the alpha the picture came with decides
+    // where a face is at all.
     for (0..height) |row| {
         for (0..width) |column| {
             const sx = @min(column * side / width, side - 1);
             const sy = @min(row * side / height, side - 1);
-            const want = std.math.clamp(drawn[sy * side + sx] + 0.5, 0, 1) * 255.0;
             const at = (row * width + column) * 4;
             if (at + 2 >= rgba.len) continue;
-            const had = 0.299 * @as(f32, @floatFromInt(rgba[at])) +
-                0.587 * @as(f32, @floatFromInt(rgba[at + 1])) +
-                0.114 * @as(f32, @floatFromInt(rgba[at + 2]));
-            const gain = if (had > 1) want / had else 1.0;
-            for (0..3) |channel| {
-                const lit = @as(f32, @floatFromInt(rgba[at + channel])) * gain;
-                rgba[at + channel] = @intFromFloat(std.math.clamp(lit, 0, 255));
+            for (0..identity_face.channels) |channel| {
+                const want = std.math.clamp(drawn[(sy * side + sx) * identity_face.channels + channel] + 0.5, 0, 1) * 255.0;
+                rgba[at + channel] = @intFromFloat(want);
             }
         }
     }

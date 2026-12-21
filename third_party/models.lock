@@ -260,7 +260,7 @@
             // from Open Images face boxes: the licence on the weights is ours.
             .name = "identity_face.onnx",
             .url = "https://github.com/myzonerocks/gosslens/releases/download/models-identity-own-1/identity_face.onnx",
-            .sha256 = "9fa968416f285efc9b54693c27ddfe6ba95be8a74f06471d440489a4d0f3af1d",
+            .sha256 = "2482e10ccfaff7ea4d9ef6f123b64c9e297e2654e3f8ffcf0d64369580d8af9e",
             .license = "Apache-2.0",
         },
         .{

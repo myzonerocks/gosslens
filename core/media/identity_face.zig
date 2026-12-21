@@ -1,23 +1,55 @@
-//! The engine's own identity face: the model trained by tools/identity_train,
-//! read back from its ONNX. A donor face goes in, the code of who that is
-//! comes out, and the face the engine draws comes back from that code.
+//! The engine's own identity face, trained by tools/identity_train and read
+//! back from its ONNX: a donor goes in, the code of who that is comes out, and
+//! the face the engine draws comes back from that code, in colour and through
+//! layers that halve and double a picture rather than one flat list.
 
 const std = @import("std");
+pub const conv = @import("conv.zig");
 
-pub const side: usize = 48;
-pub const pixels: usize = side * side;
-pub const code: usize = 48;
-pub const hidden: usize = 256;
+pub const side: usize = 96;
+pub const channels: usize = 3;
+pub const pixels: usize = side * side * channels;
+pub const code: usize = 64;
+
+/// The ladder the picture is read down and drawn back up: the cells a step
+/// holds and the channels it carries.
+const steps = [_]usize{ 96, 48, 24, 12, 6 };
+const widths = [_]usize{ 3, 16, 24, 32, 48 };
+pub const narrow: usize = steps[steps.len - 1];
+pub const deep: usize = widths[widths.len - 1];
+pub const flat: usize = narrow * narrow * deep;
+
+const Down0 = conv.Layer(steps[0], widths[0], widths[1]);
+const Down1 = conv.Layer(steps[1], widths[1], widths[2]);
+const Down2 = conv.Layer(steps[2], widths[2], widths[3]);
+const Down3 = conv.Layer(steps[3], widths[3], widths[4]);
+const Up0 = conv.Layer(steps[4], widths[4], widths[3]);
+const Up1 = conv.Layer(steps[3], widths[3], widths[2]);
+const Up2 = conv.Layer(steps[2], widths[2], widths[1]);
+const Up3 = conv.Layer(steps[1], widths[1], widths[0]);
+
+/// Every weight the model holds, in the order the trainer writes them and the
+/// reader fills them.
+pub const weight_count: usize = Down0.weight_count + Down1.weight_count + Down2.weight_count + Down3.weight_count +
+    flat * code + code + code * flat + flat +
+    Up0.weight_count + Up1.weight_count + Up2.weight_count + Up3.weight_count;
+
+/// The room a run needs for the pictures it draws on the way through.
+pub const work_count: usize = steps[1] * steps[1] * widths[1] + steps[2] * steps[2] * widths[2] +
+    steps[3] * steps[3] * widths[3] + flat + flat +
+    steps[3] * steps[3] * widths[3] + steps[2] * steps[2] * widths[2] + steps[1] * steps[1] * widths[1] + pixels;
 
 pub const Net = struct {
-    we1: []f32 = &.{},
-    be1: []f32 = &.{},
-    we2: []f32 = &.{},
-    be2: []f32 = &.{},
-    wd1: []f32 = &.{},
-    bd1: []f32 = &.{},
-    wd2: []f32 = &.{},
-    bd2: []f32 = &.{},
+    down_w: [4][]f32 = @splat(&.{}),
+    down_b: [4][]f32 = @splat(&.{}),
+    narrow_w: []f32 = &.{},
+    narrow_b: []f32 = &.{},
+    wide_w: []f32 = &.{},
+    wide_b: []f32 = &.{},
+    up_w: [4][]f32 = @splat(&.{}),
+    up_b: [4][]f32 = @splat(&.{}),
+    /// Where a run keeps each picture it draws on the way through.
+    drawn: [9][]f32 = @splat(&.{}),
     owned: []f32 = &.{},
 
     pub fn deinit(self: *Net, gpa: std.mem.Allocator) void {
@@ -25,34 +57,69 @@ pub const Net = struct {
         self.* = .{};
     }
 
-    /// Who this face is, as the code the model carries a person in.
-    pub fn encode(self: *const Net, face: *const [pixels]f32, out: *[code]f32) void {
-        var h: [hidden]f32 = undefined;
-        for (&h, 0..) |*v, j| {
-            var acc: f32 = self.be1[j];
-            for (face, 0..) |x, i| acc += x * self.we1[i * hidden + j];
-            v.* = if (acc > 0) acc else acc * 0.1;
+    /// Hands the net its weights and its working room out of one block.
+    pub fn bind(self: *Net, block: []f32) void {
+        var at: usize = 0;
+        const sizes = [_]usize{ Down0.weight_count, Down1.weight_count, Down2.weight_count, Down3.weight_count };
+        const outs = [_]usize{ widths[1], widths[2], widths[3], widths[4] };
+        for (0..4) |step| {
+            self.down_w[step] = block[at .. at + sizes[step] - outs[step]];
+            at += sizes[step] - outs[step];
+            self.down_b[step] = block[at .. at + outs[step]];
+            at += outs[step];
         }
-        for (out, 0..) |*o, j| {
-            var acc: f32 = self.be2[j];
-            for (h, 0..) |x, i| acc += x * self.we2[i * code + j];
-            o.* = acc;
+        self.narrow_w = block[at .. at + flat * code];
+        at += flat * code;
+        self.narrow_b = block[at .. at + code];
+        at += code;
+        self.wide_w = block[at .. at + code * flat];
+        at += code * flat;
+        self.wide_b = block[at .. at + flat];
+        at += flat;
+        const up_sizes = [_]usize{ Up0.weight_count, Up1.weight_count, Up2.weight_count, Up3.weight_count };
+        const up_outs = [_]usize{ widths[3], widths[2], widths[1], widths[0] };
+        for (0..4) |step| {
+            self.up_w[step] = block[at .. at + up_sizes[step] - up_outs[step]];
+            at += up_sizes[step] - up_outs[step];
+            self.up_b[step] = block[at .. at + up_outs[step]];
+            at += up_outs[step];
+        }
+        const room = [_]usize{
+            steps[1] * steps[1] * widths[1], steps[2] * steps[2] * widths[2], steps[3] * steps[3] * widths[3],
+            flat,                            code,                            flat,
+            steps[3] * steps[3] * widths[3], steps[2] * steps[2] * widths[2], steps[1] * steps[1] * widths[1],
+        };
+        for (&self.drawn, room) |*held, wanted| {
+            held.* = block[at .. at + wanted];
+            at += wanted;
         }
     }
 
-    /// The face that code draws as.
-    pub fn decode(self: *const Net, held: *const [code]f32, out: *[pixels]f32) void {
-        var h: [hidden]f32 = undefined;
-        for (&h, 0..) |*v, j| {
-            var acc: f32 = self.bd1[j];
-            for (held, 0..) |x, i| acc += x * self.wd1[i * hidden + j];
-            v.* = if (acc > 0) acc else acc * 0.1;
-        }
+    /// Who this face is, as the code the model carries a person in.
+    pub fn encode(self: *Net, face: *const [pixels]f32, out: *[code]f32) void {
+        Down0.half(self.down_w[0], self.down_b[0], face, self.drawn[0]);
+        Down1.half(self.down_w[1], self.down_b[1], self.drawn[0], self.drawn[1]);
+        Down2.half(self.down_w[2], self.down_b[2], self.drawn[1], self.drawn[2]);
+        Down3.half(self.down_w[3], self.down_b[3], self.drawn[2], self.drawn[3]);
         for (out, 0..) |*o, j| {
-            var acc: f32 = self.bd2[j];
-            for (h, 0..) |x, i| acc += x * self.wd2[i * pixels + j];
+            var acc: f32 = self.narrow_b[j];
+            for (self.drawn[3], 0..) |x, i| acc += x * self.narrow_w[i * code + j];
             o.* = acc;
         }
+        @memcpy(self.drawn[4], out);
+    }
+
+    /// The face that code draws as.
+    pub fn decode(self: *Net, held: *const [code]f32, out: *[pixels]f32) void {
+        for (self.drawn[5], 0..) |*v, j| {
+            var acc: f32 = self.wide_b[j];
+            for (held, 0..) |x, i| acc += x * self.wide_w[i * flat + j];
+            v.* = conv.leaky(acc);
+        }
+        Up0.double(self.up_w[0], self.up_b[0], self.drawn[5], self.drawn[6], true);
+        Up1.double(self.up_w[1], self.up_b[1], self.drawn[6], self.drawn[7], true);
+        Up2.double(self.up_w[2], self.up_b[2], self.drawn[7], self.drawn[8], true);
+        Up3.double(self.up_w[3], self.up_b[3], self.drawn[8], out, false);
     }
 };
 
@@ -66,26 +133,10 @@ pub fn read(gpa: std.mem.Allocator, bytes: []const u8) ?Net {
     }
     if (graph.len == 0) return null;
 
-    const total = pixels * hidden + hidden + hidden * code + code +
-        code * hidden + hidden + hidden * pixels + pixels;
-    const owned = gpa.alloc(f32, total) catch return null;
-    var net: Net = .{ .owned = owned };
-    var at: usize = 0;
-    net.we1 = owned[at .. at + pixels * hidden];
-    at += pixels * hidden;
-    net.be1 = owned[at .. at + hidden];
-    at += hidden;
-    net.we2 = owned[at .. at + hidden * code];
-    at += hidden * code;
-    net.be2 = owned[at .. at + code];
-    at += code;
-    net.wd1 = owned[at .. at + code * hidden];
-    at += code * hidden;
-    net.bd1 = owned[at .. at + hidden];
-    at += hidden;
-    net.wd2 = owned[at .. at + hidden * pixels];
-    at += hidden * pixels;
-    net.bd2 = owned[at .. at + pixels];
+    const block = gpa.alloc(f32, weight_count + work_count) catch return null;
+    @memset(block, 0);
+    var net: Net = .{ .owned = block };
+    net.bind(block);
 
     var found: usize = 0;
     var in_graph = Fields{ .bytes = graph };
@@ -93,7 +144,7 @@ pub fn read(gpa: std.mem.Allocator, bytes: []const u8) ?Net {
         if (f.field != 5 or f.wire != 2) continue;
         if (readTensor(f.bytes, &net)) found += 1;
     }
-    if (found < 8) {
+    if (found < 20) {
         net.deinit(gpa);
         return null;
     }
@@ -154,15 +205,45 @@ fn readTensor(bytes: []const u8, net: *Net) bool {
         if (f.field == 9 and f.wire == 2) raw = f.bytes;
     }
     if (name.len == 0 or raw.len < 4) return false;
-    if (std.mem.eql(u8, name, "we1")) return fill(raw, net.we1);
-    if (std.mem.eql(u8, name, "be1")) return fill(raw, net.be1);
-    if (std.mem.eql(u8, name, "we2")) return fill(raw, net.we2);
-    if (std.mem.eql(u8, name, "be2")) return fill(raw, net.be2);
-    if (std.mem.eql(u8, name, "wd1")) return fill(raw, net.wd1);
-    if (std.mem.eql(u8, name, "bd1")) return fill(raw, net.bd1);
-    if (std.mem.eql(u8, name, "wd2")) return fill(raw, net.wd2);
-    if (std.mem.eql(u8, name, "bd2")) return fill(raw, net.bd2);
+    const reading = [_]usize{ widths[0], widths[1], widths[2], widths[3] };
+    const drawing = [_]usize{ widths[4], widths[3], widths[2], widths[1] };
+    for (0..4) |step| {
+        var named: [8]u8 = undefined;
+        if (std.mem.eql(u8, name, std.fmt.bufPrint(&named, "dw{d}", .{step}) catch return false)) {
+            return fillConv(raw, net.down_w[step], reading[step]);
+        }
+        if (std.mem.eql(u8, name, std.fmt.bufPrint(&named, "db{d}", .{step}) catch return false)) {
+            return fill(raw, net.down_b[step]);
+        }
+        if (std.mem.eql(u8, name, std.fmt.bufPrint(&named, "uw{d}", .{step}) catch return false)) {
+            return fillConv(raw, net.up_w[step], drawing[step]);
+        }
+        if (std.mem.eql(u8, name, std.fmt.bufPrint(&named, "ub{d}", .{step}) catch return false)) {
+            return fill(raw, net.up_b[step]);
+        }
+    }
+    if (std.mem.eql(u8, name, "nw")) return fill(raw, net.narrow_w);
+    if (std.mem.eql(u8, name, "nb")) return fill(raw, net.narrow_b);
+    if (std.mem.eql(u8, name, "ww")) return fill(raw, net.wide_w);
+    if (std.mem.eql(u8, name, "wb")) return fill(raw, net.wide_b);
     return false;
+}
+
+/// A layer's weights as the file carries them, which is how the published
+/// shape orders a convolution: every output channel's taps together. The net
+/// reads them tap by tap instead.
+fn fillConv(raw: []const u8, into: []f32, cin: usize) bool {
+    if (raw.len != into.len * @sizeOf(f32)) return false;
+    const cout = into.len / (9 * cin);
+    const held = std.mem.bytesAsSlice(f32, raw);
+    for (0..cout) |co| {
+        for (0..cin) |ci| {
+            for (0..9) |tap| {
+                into[(tap * cin + ci) * cout + co] = held[(co * cin + ci) * 9 + tap];
+            }
+        }
+    }
+    return true;
 }
 
 fn fill(raw: []const u8, into: []f32) bool {
@@ -188,11 +269,14 @@ test "the identity face reads back and carries a person" {
     var second: [pixels]f32 = undefined;
     for (0..side) |row| {
         for (0..side) |column| {
-            const at = row * side + column;
             const x = @as(f32, @floatFromInt(column)) / side;
             const y = @as(f32, @floatFromInt(row)) / side;
-            first[at] = @sin(x * 7) * 0.2 + @cos(y * 5) * 0.2;
-            second[at] = @cos(x * 3) * 0.25 - @sin(y * 9) * 0.15;
+            for (0..channels) |channel| {
+                const at = (row * side + column) * channels + channel;
+                const tint = @as(f32, @floatFromInt(channel)) * 0.05;
+                first[at] = @sin(x * 7) * 0.2 + @cos(y * 5) * 0.2 + tint;
+                second[at] = @cos(x * 3) * 0.25 - @sin(y * 9) * 0.15 - tint;
+            }
         }
     }
     var mine: [code]f32 = undefined;

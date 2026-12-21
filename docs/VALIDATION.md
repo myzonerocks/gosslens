@@ -887,14 +887,17 @@ nothing whenever the keyed person changes or the feed skips.
 
 A swap that pastes a photograph carries no identity of its own. The engine now
 carries a model trained here: a face is read into a code of what that person
-looks like, and the face drawn back out of that code is what is worn. On faces
-it was never shown, a face is redrawn 0.1844 away on a unit scale while two
-people's codes sit 0.6296 apart, so the code carries the person rather than
-the picture.
+looks like, and the face drawn back out of that code is what is worn. The picture is read and drawn in
+colour, through layers that halve and double it rather than one flat list of
+numbers, because a face drawn from a flat list reads as a smudge. On faces it
+was never shown, a face is redrawn 0.1661 away on a unit scale while two
+people's codes sit 0.6212 apart, and the same face under a different light and
+a small shift sits 0.1449 from its own code, four times nearer itself than
+anybody else, so the code carries the person rather than the picture.
 
-In the suite a lens names the model on its swap and the worn face moves 1.26
+In the suite a lens names the model on its swap and the worn face moves 2.614
 levels away from the same donor worn as a picture. Because the drawing is a
-function of the code alone, a run three times as long differs by 0.0024 levels:
+function of the code alone, a run three times as long differs by 0.0004 levels:
 the face holds while the tracked mesh under it settles. The declaration rule
 still stands over all of it, so a face this model draws still says where it
 came from.
