@@ -429,8 +429,11 @@ public extension GossEngine {
         let count = Int(width) * Int(height) * 4
         var out = [UInt8](repeating: 0, count: count)
         try out.withUnsafeMutableBufferPointer { o in
+            // The address is taken once: a closure that outlives this call
+            // cannot hold the buffer pointer itself.
+            let into = o.baseAddress
             let run: (UnsafePointer<UInt8>?, UnsafePointer<UInt8>?) -> goss_status = { a, b in
-                goss_engine_autocut_render_frame(self.handle, autocut, timeValue, timeRate, width, height, a, b, o.baseAddress)
+                goss_engine_autocut_render_frame(self.handle, autocut, timeValue, timeRate, width, height, a, b, into)
             }
             if let from, let to {
                 try checked(from.withUnsafeBufferPointer { a in to.withUnsafeBufferPointer { b in run(a.baseAddress, b.baseAddress) } })
@@ -1005,8 +1008,9 @@ public final class GossAutoCut: @unchecked Sendable {
         guard count > 0, from == nil || from!.count == count, to == nil || to!.count == count else { return nil }
         var out = [UInt8](repeating: 0, count: count)
         let status = out.withUnsafeMutableBufferPointer { o -> goss_status in
+            let into = o.baseAddress
             let run: (UnsafePointer<UInt8>?, UnsafePointer<UInt8>?) -> goss_status = { a, b in
-                goss_composite_join(transition, progress, width, height, a, b, o.baseAddress)
+                goss_composite_join(transition, progress, width, height, a, b, into)
             }
             if let from, let to {
                 return from.withUnsafeBufferPointer { a in to.withUnsafeBufferPointer { b in run(a.baseAddress, b.baseAddress) } }

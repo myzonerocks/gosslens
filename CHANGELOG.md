@@ -5,6 +5,11 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- The engine runs on a physical iPhone: the Swift demo's conformance mode builds for iOS
+  hardware, installs over CoreDevice and reports a bit-stable render from the device itself. The
+  Swift SDK compiles for arm64 again, and the iOS, Android and web slices build with the module
+  the renderer gained.
+
 - A person's own arm hides what they wear under it: an arm folded across the body is brought
   forward of the clothes it covers, the way a raised hand already was, so a coat goes behind the
   forearm rather than drawing straight over it.

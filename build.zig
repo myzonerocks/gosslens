@@ -2740,6 +2740,7 @@ fn addAndroidSlice(b: *std.Build, abi_target: AndroidAbi, sysroot: []const u8, o
     const graph_android = b.createModule(.{ .root_source_file = b.path("core/graph/graph.zig"), .target = android_target, .optimize = optimize });
     const makeup_mesh_android = b.createModule(.{ .root_source_file = b.path("core/tracking/makeup_mesh.zig"), .target = android_target, .optimize = optimize });
     const face_mesh_topology_android = b.createModule(.{ .root_source_file = b.path("core/tracking/face_mesh_topology.zig"), .target = android_target, .optimize = optimize });
+    const tracking_cores_android = trackingCoreModules(b, android_target, optimize, math_android);
     const lash_mesh_android = b.createModule(.{ .root_source_file = b.path("core/tracking/lash_mesh.zig"), .target = android_target, .optimize = optimize });
     const render_android = b.createModule(.{
         .root_source_file = b.path("adapters/bgfx/render.zig"),
@@ -2749,6 +2750,7 @@ fn addAndroidSlice(b: *std.Build, abi_target: AndroidAbi, sysroot: []const u8, o
             .{ .name = "math", .module = math_android },
             .{ .name = "makeup_mesh", .module = makeup_mesh_android },
             .{ .name = "face_mesh_topology", .module = face_mesh_topology_android },
+            .{ .name = "face_geometry", .module = tracking_cores_android.face_geometry },
             .{ .name = "lash_mesh", .module = lash_mesh_android },
         },
     });
@@ -2777,7 +2779,6 @@ fn addAndroidSlice(b: *std.Build, abi_target: AndroidAbi, sysroot: []const u8, o
     });
     const libc_txt = androidLibcFile(b, b.fmt("android-libc-{s}.txt", .{abi_target.dir}), sysroot, abi_triple);
 
-    const tracking_cores_android = trackingCoreModules(b, android_target, optimize, math_android);
     abi_android.addImport("face", tracking_cores_android.face);
     abi_android.addImport("hand", tracking_cores_android.hand);
     abi_android.addImport("pose", tracking_cores_android.pose);
@@ -5896,6 +5897,7 @@ fn addIosStepImpl(b: *std.Build, optimize: std.builtin.OptimizeMode, shaderc_exe
         .optimize = optimize,
     });
     const face_mesh_topology_ios = b.createModule(.{ .root_source_file = b.path("core/tracking/face_mesh_topology.zig"), .target = ios_target, .optimize = optimize });
+    const tracking_cores_ios = trackingCoreModules(b, ios_target, optimize, math_ios);
     const lash_mesh_ios = b.createModule(.{ .root_source_file = b.path("core/tracking/lash_mesh.zig"), .target = ios_target, .optimize = optimize });
     const render_ios = b.createModule(.{
         .root_source_file = b.path("adapters/bgfx/render.zig"),
@@ -5905,6 +5907,7 @@ fn addIosStepImpl(b: *std.Build, optimize: std.builtin.OptimizeMode, shaderc_exe
             .{ .name = "math", .module = math_ios },
             .{ .name = "makeup_mesh", .module = makeup_mesh_ios },
             .{ .name = "face_mesh_topology", .module = face_mesh_topology_ios },
+            .{ .name = "face_geometry", .module = tracking_cores_ios.face_geometry },
             .{ .name = "lash_mesh", .module = lash_mesh_ios },
         },
     });
@@ -5930,7 +5933,6 @@ fn addIosStepImpl(b: *std.Build, optimize: std.builtin.OptimizeMode, shaderc_exe
             .{ .name = "render", .module = render_ios },
         },
     });
-    const tracking_cores_ios = trackingCoreModules(b, ios_target, optimize, math_ios);
     abi_ios.addImport("face", tracking_cores_ios.face);
     abi_ios.addImport("hand", tracking_cores_ios.hand);
     abi_ios.addImport("pose", tracking_cores_ios.pose);
@@ -6557,6 +6559,7 @@ fn addWasmEmscriptenStep(b: *std.Build, step: *std.Build.Step, shaderc_exe: ?*st
     const shader_blobs_em = addShaderBlobs(b, shaderc_exe.?, em_target, .small);
     const makeup_mesh_em = b.createModule(.{ .root_source_file = b.path("core/tracking/makeup_mesh.zig"), .target = em_target, .optimize = .small });
     const face_mesh_topology_em = b.createModule(.{ .root_source_file = b.path("core/tracking/face_mesh_topology.zig"), .target = em_target, .optimize = .small });
+    const tracking_cores_em = emTrackingCores(b, em_target, math_em);
     const lash_mesh_em = b.createModule(.{ .root_source_file = b.path("core/tracking/lash_mesh.zig"), .target = em_target, .optimize = .small });
     const render_em = b.createModule(.{
         .root_source_file = b.path("adapters/bgfx/render.zig"),
@@ -6567,6 +6570,7 @@ fn addWasmEmscriptenStep(b: *std.Build, step: *std.Build.Step, shaderc_exe: ?*st
             .{ .name = "shader_blobs", .module = shader_blobs_em },
             .{ .name = "makeup_mesh", .module = makeup_mesh_em },
             .{ .name = "face_mesh_topology", .module = face_mesh_topology_em },
+            .{ .name = "face_geometry", .module = tracking_cores_em.face_geometry },
             .{ .name = "lash_mesh", .module = lash_mesh_em },
         },
     });
@@ -6591,7 +6595,6 @@ fn addWasmEmscriptenStep(b: *std.Build, step: *std.Build.Step, shaderc_exe: ?*st
     // the em++ link step regardless, same as render_em's own
     // sysroot include path below.
     abi_em.link_libc = true;
-    const tracking_cores_em = emTrackingCores(b, em_target, math_em);
     abi_em.addImport("face", tracking_cores_em.face);
     abi_em.addImport("hand", tracking_cores_em.hand);
     abi_em.addImport("pose", tracking_cores_em.pose);
@@ -6875,6 +6878,7 @@ fn addWasmEmscriptenCoreSmokeStep(b: *std.Build, step: *std.Build.Step, shaderc_
     const shader_blobs_em = addShaderBlobs(b, shaderc_tool, em_target, .small);
     const makeup_mesh_em = b.createModule(.{ .root_source_file = b.path("core/tracking/makeup_mesh.zig"), .target = em_target, .optimize = .small });
     const face_mesh_topology_em = b.createModule(.{ .root_source_file = b.path("core/tracking/face_mesh_topology.zig"), .target = em_target, .optimize = .small });
+    const face_geometry_em = b.createModule(.{ .root_source_file = b.path("core/tracking/face_geometry.zig"), .target = em_target, .optimize = .small });
     const lash_mesh_em = b.createModule(.{ .root_source_file = b.path("core/tracking/lash_mesh.zig"), .target = em_target, .optimize = .small });
     const render_em = b.createModule(.{
         .root_source_file = b.path("adapters/bgfx/render.zig"),
@@ -6885,6 +6889,7 @@ fn addWasmEmscriptenCoreSmokeStep(b: *std.Build, step: *std.Build.Step, shaderc_
             .{ .name = "shader_blobs", .module = shader_blobs_em },
             .{ .name = "makeup_mesh", .module = makeup_mesh_em },
             .{ .name = "face_mesh_topology", .module = face_mesh_topology_em },
+            .{ .name = "face_geometry", .module = face_geometry_em },
             .{ .name = "lash_mesh", .module = lash_mesh_em },
         },
     });

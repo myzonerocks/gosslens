@@ -833,6 +833,18 @@ relief the ageing draws early and at the end: it holds. Mid-session the subject
 is held off to one side, and the relief is on them rather than where they had
 been, against none at all across the frame from them.
 
+## The engine on a physical iPhone
+
+Everything else here is measured on this host. This is measured on the hardware:
+the Swift SDK's demo is built for iOS, installed on a physical iPhone over
+CoreDevice, launched in its conformance mode, and the device's own console
+reports the render it made and the digest of it, bit for bit the same as the
+one the suite expects.
+
+`sdk/swift/demo/prove-device.sh` is the run. It builds the engine's iOS slice,
+builds and installs the app, launches it and reads the result back, so the pass
+is repeatable rather than a one-off.
+
 ## An arm that hides what is worn under it
 
 Monocular tracking gives an arm the same depth as the chest it is folded over,

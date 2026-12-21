@@ -32,12 +32,16 @@ public final class GossSession: @unchecked Sendable {
     public func setJoinLayers(fromRect: [Float]?, toRect: [Float]?, fromExposure: Float, fromWhiteBalance: Float, toExposure: Float, toWhiteBalance: Float) throws {
         var from = fromRect ?? []
         var to = toRect ?? []
+        // Whether a side is empty is read before the buffer is borrowed: the
+        // array itself is not readable while its own pointer is held.
+        let hasFrom = !from.isEmpty
+        let hasTo = !to.isEmpty
         try from.withUnsafeMutableBufferPointer { f in
             try to.withUnsafeMutableBufferPointer { t in
                 try checked(goss_session_set_join_layers(
                     self.handle,
-                    from.isEmpty ? nil : f.baseAddress,
-                    to.isEmpty ? nil : t.baseAddress,
+                    hasFrom ? f.baseAddress : nil,
+                    hasTo ? t.baseAddress : nil,
                     fromExposure,
                     fromWhiteBalance,
                     toExposure,
@@ -52,8 +56,9 @@ public final class GossSession: @unchecked Sendable {
     /// back to the registry's own drawing.
     public func setJoinImport(_ importID: UInt32, knob: [Float]? = nil) throws {
         var held = knob ?? []
+        let hasKnob = !held.isEmpty
         try held.withUnsafeMutableBufferPointer { k in
-            try checked(goss_session_set_join_import(self.handle, importID, held.isEmpty ? nil : k.baseAddress))
+            try checked(goss_session_set_join_import(self.handle, importID, hasKnob ? k.baseAddress : nil))
         }
     }
 
@@ -61,8 +66,9 @@ public final class GossSession: @unchecked Sendable {
     /// itself. An empty name unbinds it.
     public func setJoinTexture(_ name: String) throws {
         var bytes = Array(name.utf8)
+        let named = !bytes.isEmpty
         try bytes.withUnsafeMutableBufferPointer { b in
-            try checked(goss_session_set_join_texture(self.handle, bytes.isEmpty ? nil : b.baseAddress, b.count))
+            try checked(goss_session_set_join_texture(self.handle, named ? b.baseAddress : nil, b.count))
         }
     }
 
