@@ -62,6 +62,87 @@ enum ConformanceRunner {
         } else {
             report("GOSSCONFORMANCE FAIL non-deterministic: \(hashA) vs \(hashB)")
         }
+        sustained(metalLayer: metalLayer, width: width, height: height)
+    }
+
+    /// What the device holds over a long stretch at the size a camera gives
+    /// it: the rate it keeps, the worst single frame, and what it was holding
+    /// in memory at the end. A rate read over a handful of frames is a
+    /// thermal measurement waiting to happen.
+    private static func sustained(metalLayer: CAMetalLayer, width: UInt32, height: UInt32) {
+        let wide: UInt32 = 1920
+        let tall: UInt32 = 1080
+        guard let engine = try? GossEngine.create() else {
+            report("GOSSCONFORMANCE FAIL: sustained run could not open the engine")
+            return
+        }
+        defer { engine.destroy() }
+        guard (try? engine.initRenderer(surface: Unmanaged.passUnretained(metalLayer).toOpaque(), width: width, height: height)) != nil else {
+            report("GOSSCONFORMANCE FAIL: sustained run could not open the renderer")
+            return
+        }
+        guard let session = try? GossSession.create(engine: engine) else {
+            report("GOSSCONFORMANCE FAIL: sustained run could not open a session")
+            return
+        }
+        defer { session.destroy() }
+        guard let lensManifestURL = Bundle.main.url(forResource: "manifest", withExtension: "json", subdirectory: "shader-tint"),
+              (try? session.activateLensFromDirectory(bundlePath: lensManifestURL.deletingLastPathComponent().path)) != nil
+        else {
+            report("GOSSCONFORMANCE FAIL: sustained run could not activate a lens")
+            return
+        }
+
+        var y = [UInt8](repeating: 128, count: Int(wide * tall))
+        var uv = [UInt8](repeating: 128, count: Int(wide * tall / 2))
+        let frames = 1800
+        var worstUs: Double = 0
+        var earlyFps: Double = 0
+        let started = CACurrentMediaTime()
+        var halfway = started
+        for at in 0 ..< frames {
+            // A frame that changes, so nothing downstream can cache its way
+            // out of the work a camera would really hand it.
+            let moving = UInt8(truncatingIfNeeded: at * 7)
+            y[Int(wide) * (at % Int(tall))] = moving
+            uv[at % uv.count] = moving
+            let before = CACurrentMediaTime()
+            _ = y.withUnsafeBufferPointer { yBuf in
+                uv.withUnsafeBufferPointer { uvBuf in
+                    try? session.submitFrameCopy(
+                        y: yBuf.baseAddress!, yStride: wide,
+                        uv: uvBuf.baseAddress!, uvStride: wide,
+                        width: wide, height: tall,
+                        rotationDegrees: 0, mirrored: false,
+                        colorStandard: .bt601, colorRange: .full,
+                        timestampUs: Int64(1000 + at * 16_666)
+                    )
+                }
+            }
+            try? engine.renderFrame(session: session)
+            worstUs = max(worstUs, (CACurrentMediaTime() - before) * 1_000_000)
+            if at == frames / 2 - 1 {
+                halfway = CACurrentMediaTime()
+                earlyFps = Double(frames / 2) / (halfway - started)
+            }
+        }
+        let ended = CACurrentMediaTime()
+        let lateFps = Double(frames - frames / 2) / (ended - halfway)
+        let allFps = Double(frames) / (ended - started)
+        report("GOSSCONFORMANCE PROOF sustained 1920x1080: \(frames) frames at \(String(format: "%.1f", allFps)) fps, \(String(format: "%.1f", earlyFps)) at the start against \(String(format: "%.1f", lateFps)) at the end, worst frame \(String(format: "%.0f", worstUs))us, \(footprintMb()) MB held")
+    }
+
+    /// What the process is holding, as the device itself reports it.
+    private static func footprintMb() -> String {
+        var info = task_vm_info_data_t()
+        var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
+        let held = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
+            }
+        }
+        guard held == KERN_SUCCESS else { return "unknown" }
+        return String(format: "%.0f", Double(info.phys_footprint) / 1_048_576.0)
     }
 
     private struct Nv12Corpus {

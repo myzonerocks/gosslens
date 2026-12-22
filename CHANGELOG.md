@@ -11,6 +11,11 @@ A release moves that section under its tag with the date, and the release notes 
   touch or key rather than ending the preview. Chromium, firefox and webkit each draw through the
   real path.
 
+- The engine holds its rate on a phone: 1800 frames at 1920 by 1080 through the real path on an
+  iPhone, 118.9 a second over the whole run, 119.9 over the first half against 118.0 over the
+  second, the worst single frame 72 ms and 291 MB held at the end. The device prover reports it
+  beside the bit-stable render and fails unless both come back.
+
 - The whole suite has run end to end again, after the instance matte, the worn face and the voice
   conversion were each rebuilt: every proof cleared and none failed, with the three models
   reporting in the engine what their own trainers measured.

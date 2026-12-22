@@ -39,13 +39,17 @@ echo "prove-device: installing ${APP_PATH}"
 xcrun devicectl device install app --device "${DEVICE_ID}" "${APP_PATH}"
 
 echo "prove-device: launching in conformance mode"
-OUTPUT=$(timeout 300 xcrun devicectl device process launch --device "${DEVICE_ID}" \
+OUTPUT=$(timeout 420 xcrun devicectl device process launch --device "${DEVICE_ID}" \
   --console --terminate-existing "${BUNDLE_ID}" -GossConformance 2>&1 || true)
 echo "${OUTPUT}"
 
-if echo "${OUTPUT}" | grep -q "GOSSCONFORMANCE PROOF"; then
+# Both proofs or neither: a bit-stable render says the path is right, and the
+# sustained run says the device holds it at the size a camera gives it.
+if echo "${OUTPUT}" | grep -q "GOSSCONFORMANCE PROOF shader-tint" &&
+   echo "${OUTPUT}" | grep -q "GOSSCONFORMANCE PROOF sustained"; then
   echo "prove-device: PROOF on ${DEVICE_NAME}"
+  echo "${OUTPUT}" | grep "GOSSCONFORMANCE PROOF sustained"
   exit 0
 fi
-echo "prove-device: the device did not report a proof"
+echo "prove-device: the device did not report both proofs"
 exit 1
