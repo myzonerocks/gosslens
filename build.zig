@@ -270,6 +270,7 @@ pub fn build(b: *std.Build) void {
         const voice_wav_module = wavModule(b, target, optimize);
         voice_model_module.addImport("fft", fftModule(b, target, optimize));
         voice_model_module.addImport("wav", voice_wav_module);
+        voice_model_module.addImport("voice_convert", voiceConvertModule(b, target, .ReleaseFast));
         const voice_train = b.addExecutable(.{
             .name = "gosslens-voice-train",
             .root_module = b.createModule(.{

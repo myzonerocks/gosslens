@@ -268,7 +268,7 @@
             // from openly licensed speech: the licence on the weights is ours.
             .name = "voice_convert.onnx",
             .url = "https://github.com/myzonerocks/gosslens/releases/download/models-voice-own-1/voice_convert.onnx",
-            .sha256 = "3cd51a917ce1c66cb47e94057ff877c8b46d2b0ef27bbca475eef778ca55a1ac",
+            .sha256 = "1f83f7d2afb86c02dfd65df697336f4303a86370d23e975275b76000d4343da3",
             .license = "Apache-2.0",
         },
         .{

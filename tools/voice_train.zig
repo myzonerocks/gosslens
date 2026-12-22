@@ -12,14 +12,19 @@ const Frames = struct {
     shape: std.ArrayList([model.bands]f32) = .empty,
 };
 
-fn readSpeaker(gpa: std.mem.Allocator, io: std.Io, dir_path: []const u8) !Frames {
+fn readSpeaker(gpa: std.mem.Allocator, io: std.Io, dir_path: []const u8, held_back: *Frames) !Frames {
     var out: Frames = .{};
+    var files: usize = 0;
     var dir = try std.Io.Dir.cwd().openDir(io, dir_path, .{ .iterate = true });
     defer dir.close(io);
     var walk = dir.iterate();
     while (try walk.next(io)) |entry| {
         if (entry.kind != .file) continue;
         if (!std.mem.endsWith(u8, entry.name, ".wav")) continue;
+        // Every fifth recording is kept back whole, so what the conversion is
+        // measured on is speech it never heard rather than a frame beside one.
+        files += 1;
+        const keep_back = files % 5 == 0;
         const path = try std.fmt.allocPrint(gpa, "{s}/{s}", .{ dir_path, entry.name });
         defer gpa.free(path);
         const bytes = std.Io.Dir.cwd().readFileAlloc(io, path, gpa, .limited(64 << 20)) catch continue;
@@ -36,7 +41,7 @@ fn readSpeaker(gpa: std.mem.Allocator, io: std.Io, dir_path: []const u8) !Frames
             model.envelopeOf(sound.samples[at .. at + 512], &env);
             var shape: [model.bands]f32 = undefined;
             _ = model.shapeOf(&env, &shape);
-            try out.shape.append(gpa, shape);
+            try (if (keep_back) held_back else &out).shape.append(gpa, shape);
         }
     }
     return out;
@@ -109,6 +114,11 @@ pub fn main(init: std.process.Init) !u8 {
         for (speakers.items) |*f| f.shape.deinit(gpa);
         speakers.deinit(gpa);
     }
+    var unheard_by: std.ArrayList(Frames) = .empty;
+    defer {
+        for (unheard_by.items) |*f| f.shape.deinit(gpa);
+        unheard_by.deinit(gpa);
+    }
     var names: std.ArrayList([]u8) = .empty;
     defer {
         for (names.items) |n| gpa.free(n);
@@ -123,14 +133,17 @@ pub fn main(init: std.process.Init) !u8 {
             if (speakers.items.len >= model.voices) break;
             const path = try std.fmt.allocPrint(gpa, "{s}/{s}", .{ root, entry.name });
             defer gpa.free(path);
-            const held = try readSpeaker(gpa, io, path);
+            var unheard: Frames = .{};
+            const held = try readSpeaker(gpa, io, path, &unheard);
             if (held.shape.items.len < 200) {
                 var drop = held;
                 drop.shape.deinit(gpa);
+                unheard.shape.deinit(gpa);
                 continue;
             }
             try names.append(gpa, try gpa.dupe(u8, entry.name));
             try speakers.append(gpa, held);
+            try unheard_by.append(gpa, unheard);
         }
     }
     if (speakers.items.len < 2) {
@@ -203,32 +216,46 @@ pub fn main(init: std.process.Init) !u8 {
         rate *= 0.94;
     }
 
-    // What the training was for, read back on frames it learned from: the
+    // What the training was for, read on recordings it never heard: the
     // converted shape has to sit nearer the target voice than the source's
     // own shape did, or the net has learned nothing about a voice.
     var moved_to: f64 = 0;
     var stayed: f64 = 0;
     var read: usize = 0;
-    for (lessons.items, 0..) |lesson, i| {
-        if (i % 7 != 0) continue;
-        const from = &speakers.items[lesson.source].shape.items[lesson.frame];
-        const want = &says[lesson.target][lesson.sound];
-        var h1: [48]f32 = undefined;
-        var h2: [48]f32 = undefined;
-        var out: [model.bands]f32 = undefined;
-        net.forward(from, lesson.target, &h1, &h2, &out);
-        var after: f64 = 0;
-        var before: f64 = 0;
-        for (out, from.*, want.*) |o, f, w| {
-            after += (o - w) * (o - w);
-            before += (f - w) * (f - w);
+    for (unheard_by.items, 0..) |unheard, source| {
+        for (unheard.shape.items, 0..) |frame, at| {
+            if (at % 7 != 0) continue;
+            const target = (source + 1) % speakers.items.len;
+            // The sound this frame is nearest in the target's own book, which
+            // is what that voice saying this sound looks like.
+            var nearest: usize = 0;
+            var nearest_at: f64 = std.math.floatMax(f64);
+            for (says[target], 0..) |spoken, sound| {
+                var span: f64 = 0;
+                for (spoken, frame) |a, b| span += (a - b) * (a - b);
+                if (span < nearest_at) {
+                    nearest_at = span;
+                    nearest = sound;
+                }
+            }
+            const want = &says[target][nearest];
+            var h1: [model.hidden]f32 = undefined;
+            var h2: [model.hidden]f32 = undefined;
+            var out: [model.bands]f32 = undefined;
+            net.forward(&frame, target, &h1, &h2, &out);
+            var after: f64 = 0;
+            var before: f64 = 0;
+            for (out, frame, want.*) |o, f, w| {
+                after += (o - w) * (o - w);
+                before += (f - w) * (f - w);
+            }
+            moved_to += @sqrt(after / @as(f64, model.bands));
+            stayed += @sqrt(before / @as(f64, model.bands));
+            read += 1;
         }
-        moved_to += @sqrt(after / @as(f64, model.bands));
-        stayed += @sqrt(before / @as(f64, model.bands));
-        read += 1;
     }
     const closer = stayed / @max(moved_to, 1e-9);
-    std.debug.print("voice_train: converted {d:.4} from the target against {d:.4} unconverted, {d:.2}x nearer over {d} frames\n", .{ moved_to / @as(f64, @floatFromInt(read)), stayed / @as(f64, @floatFromInt(read)), closer, read });
+    std.debug.print("voice_train: on speech it never heard, converted {d:.4} from the target against {d:.4} unconverted, {d:.2}x nearer over {d} frames\n", .{ moved_to / @as(f64, @floatFromInt(read)), stayed / @as(f64, @floatFromInt(read)), closer, read });
 
     const bytes = try exportOnnx(gpa, &net);
     defer gpa.free(bytes);
@@ -314,15 +341,15 @@ fn exportOnnx(gpa: std.mem.Allocator, net: *const model.Net) ![]u8 {
     const a = arena_state.allocator();
 
     const in_width: i64 = model.bands + model.embedding;
-    var w1: [(model.bands + model.embedding) * 48]f32 = undefined;
+    var w1: [(model.bands + model.embedding) * model.hidden]f32 = undefined;
     for (net.w1, 0..) |row, i| for (row, 0..) |v, j| {
         w1[i * row.len + j] = v;
     };
-    var w2: [48 * 48]f32 = undefined;
+    var w2: [model.hidden * model.hidden]f32 = undefined;
     for (net.w2, 0..) |row, i| for (row, 0..) |v, j| {
         w2[i * row.len + j] = v;
     };
-    var w3: [48 * model.bands]f32 = undefined;
+    var w3: [model.hidden * model.bands]f32 = undefined;
     for (net.w3, 0..) |row, i| for (row, 0..) |v, j| {
         w3[i * row.len + j] = v;
     };

@@ -6,15 +6,15 @@
 const std = @import("std");
 const fft = @import("fft");
 const wav = @import("wav");
+const engine = @import("voice_convert");
 
-/// The envelope the net reads and writes: bands across the lower half of the
-/// spectrum, which is where a voice's own shape lives.
-pub const bands: usize = 32;
-/// How many speakers the net is trained to speak as, each with its own
-/// embedding the caller picks between.
-pub const voices: usize = 8;
-pub const embedding: usize = 8;
-const hidden: usize = 48;
+/// The shapes the engine reads this model with, so the trainer and the engine
+/// cannot drift apart: bands across the lower half of the spectrum, a voice
+/// each with its own embedding, and the width between them.
+pub const bands = engine.bands;
+pub const voices = engine.voices;
+pub const embedding = engine.embedding;
+pub const hidden = engine.hidden;
 const window: usize = 512;
 const hop: usize = 256;
 

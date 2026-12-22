@@ -5,9 +5,9 @@
 const std = @import("std");
 
 pub const bands: usize = 32;
-pub const embedding: usize = 8;
-pub const hidden: usize = 48;
-pub const voices: usize = 8;
+pub const embedding: usize = 12;
+pub const hidden: usize = 64;
+pub const voices: usize = 24;
 
 pub const Net = struct {
     voice: [voices][embedding]f32 = @splat(@splat(0)),

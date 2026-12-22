@@ -11,6 +11,12 @@ A release moves that section under its tag with the date, and the release notes 
   touch or key rather than ending the preview. Chromium, firefox and webkit each draw through the
   real path.
 
+- The voice conversion carries twenty-one voices rather than eight, and is measured on recordings
+  it never heard rather than on frames beside the ones it learned: a converted envelope sits
+  0.7243 from the target voice against 1.4388 unconverted, which is 1.99 times nearer. Every fifth
+  recording of every speaker is held back whole for that, and the trainer and the engine now read
+  the model's shape from one place, so they cannot drift apart.
+
 - The face the engine draws is drawn in colour, at four times the cells, through layers that halve
   and double a picture rather than one flat list of numbers: a face it never saw is drawn back
   0.1661 away on a unit scale, two people's codes sit 0.6212 apart, and the same face under a

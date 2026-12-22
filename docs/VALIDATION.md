@@ -557,6 +557,25 @@ The audio suite runs a harmonic buzz through the shaper and reads the balance
 of low against high energy: a bright tilt moves it up the spectrum, a chesty
 one moves it down, with the pitch left where it was.
 
+## A voice the engine learned to speak in
+
+Shaping a voice is not carrying one. The engine carries a model trained here
+from openly licensed speech, twenty-one speakers of it, which reads the
+spectral envelope of whoever is talking and writes the envelope the chosen
+voice would have.
+
+What it is worth is measured on recordings it never heard, every fifth
+recording of every speaker being held back whole: a converted envelope sits
+0.7243 from the target voice where the unconverted one sits 1.4388, which is
+1.99 times nearer. In the suite the engine speaks 0.26995 away from the voice
+that went in, two of the voices it learned sit 0.01175 apart, and one voice
+against itself is nothing at all.
+
+```
+zig build voice-train      # the model, from the speech under /private/tmp/speech/wav
+zig build conformance -- --only voice
+```
+
 ## Every voice in the catalogue, and no two alike
 
 A catalogue of names over one setting is not a catalogue. Every voice is run
