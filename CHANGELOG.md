@@ -11,6 +11,10 @@ A release moves that section under its tag with the date, and the release notes 
   touch or key rather than ending the preview. Chromium, firefox and webkit each draw through the
   real path.
 
+- The whole suite has run end to end again, after the instance matte, the worn face and the voice
+  conversion were each rebuilt: every proof cleared and none failed, with the three models
+  reporting in the engine what their own trainers measured.
+
 - Every stated piece size in the shipped catalogue says what is measured and which published
   system measures it, and the sizes governed by one now come from it: a frame's boxed lens width,
   a hat's head girth, a shoe's foot length. What has no measuring system says so instead of
