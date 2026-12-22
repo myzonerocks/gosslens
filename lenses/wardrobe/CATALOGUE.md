@@ -659,3 +659,17 @@ single camera is not a size.
 | `drape-scarf` | the tracked figure | drape | cotton |
 | `drape-veil` | the tracked figure | drape | cotton |
 | `drape-underlayer` | the tracked figure | drape | cotton |
+
+## What a stated size is measured by
+
+| Kind | At its regular size | What is measured | Measured by |
+|---|---|---|---|
+| Frames | 52 mm | the boxed lens width of one eye | ISO 8624 |
+| Earrings | 22 mm | the drop from the lobe | measured here |
+| Hat | 580 mm | head girth | EN 13402-3 |
+| Neckwear | 420 mm | the chain's own length | measured here |
+| Wristwear | 40 mm | the case across | measured here |
+| Nails | 14 mm | the nail plate across | measured here |
+| Footwear | 270 mm | foot length | ISO 9407 |
+| Bag | 320 mm | the body of the bag across | measured here |
+| Worn Device | 45 mm | the case across | measured here |

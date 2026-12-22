@@ -11,6 +11,11 @@ A release moves that section under its tag with the date, and the release notes 
   touch or key rather than ending the preview. Chromium, firefox and webkit each draw through the
   real path.
 
+- Every stated piece size in the shipped catalogue says what is measured and which published
+  system measures it, and the sizes governed by one now come from it: a frame's boxed lens width,
+  a hat's head girth, a shoe's foot length. What has no measuring system says so instead of
+  implying one.
+
 - The voice conversion carries twenty-one voices rather than eight, and is measured on recordings
   it never heard rather than on frames beside the ones it learned: a converted envelope sits
   0.7243 from the target voice against 1.4388 unconverted, which is 1.99 times nearer. Every fifth

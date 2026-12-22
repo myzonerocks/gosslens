@@ -696,6 +696,13 @@ const Accessory = struct {
     /// The real width of this kind at its regular size, in millimetres; a
     /// piece made larger or smaller carries that size scaled with it.
     size_mm: f32 = 0,
+    /// Where that measurement comes from: the published system that governs
+    /// how this kind of product is measured and sized, so the number is a
+    /// reading rather than an opinion.
+    measured_by: []const u8 = "",
+    /// What the measurement is of, since a frame is measured across one lens
+    /// and a hat around a head.
+    measure_of: []const u8 = "",
     shapes: []const Silhouette,
     sizes: []const Sizing,
 };
@@ -730,15 +737,15 @@ const three_sizes = [_]Sizing{
 };
 
 const accessories = [_]Accessory{
-    .{ .id = "eyewear", .name = "Frames", .kind = .eyewear, .mount = .face, .colour = .{ 0.2, 0.22, 0.26 }, .finish = .{ .metallic = 0.3, .roughness = 0.25 }, .size_mm = 52.0, .shapes = silhouettes(.{ .{ "round", "Round", mesh.Material.steel }, .{ "square", "Square", mesh.Material.plastic }, .{ "cat", "Cat Eye", mesh.Material.plastic }, .{ "aviator", "Aviator", mesh.Material.steel }, .{ "wrap", "Wrap", mesh.Material.plastic }, .{ "oval", "Oval", mesh.Material.steel } }), .sizes = &four_sizes },
-    .{ .id = "earring", .name = "Earrings", .kind = .earring, .mount = .face, .colour = .{ 0.86, 0.72, 0.3 }, .sway = .{ 90, 7, 0.5 }, .finish = .{ .metallic = 0.9, .roughness = 0.18 }, .size_mm = 22.0, .shapes = silhouettes(.{ .{ "stud", "Stud", mesh.Material.gold }, .{ "hoop", "Hoop", mesh.Material.gold }, .{ "drop", "Drop", mesh.Material.pearl }, .{ "chandelier", "Chandelier", mesh.Material.silver }, .{ "cuff", "Ear Cuff", mesh.Material.steel } }), .sizes = &four_sizes },
-    .{ .id = "hat", .name = "Hat", .kind = .hat, .mount = .face, .colour = .{ 0.24, 0.26, 0.3 }, .finish = .{ .metallic = 0.0, .roughness = 0.85 }, .size_mm = 580.0, .shapes = silhouettes(.{ .{ "cap", "Cap", mesh.Material.cotton }, .{ "beanie", "Beanie", mesh.Material.wool }, .{ "fedora", "Fedora", mesh.Material.wool }, .{ "wide-brim", "Wide Brim", mesh.Material.wool }, .{ "beret", "Beret", mesh.Material.wool }, .{ "crown", "Crown", mesh.Material.gold }, .{ "bucket", "Bucket", mesh.Material.cotton }, .{ "visor", "Visor", mesh.Material.plastic } }), .sizes = &three_sizes },
-    .{ .id = "neck", .name = "Neckwear", .kind = .neckwear, .mount = .body, .colour = .{ 0.84, 0.76, 0.46 }, .finish = .{ .metallic = 0.85, .roughness = 0.2 }, .size_mm = 420.0, .shapes = silhouettes(.{ .{ "chain", "Chain", mesh.Material.gold }, .{ "pearls", "Pearls", mesh.Material.pearl }, .{ "choker", "Choker", mesh.Material.leather }, .{ "pendant", "Pendant", mesh.Material.silver }, .{ "beads", "Beads", mesh.Material.glass }, .{ "scarf", "Scarf", mesh.Material.wool }, .{ "tie", "Tie", mesh.Material.silk } }), .sizes = &four_sizes },
-    .{ .id = "band", .name = "Wristwear", .kind = .band, .mount = .{ .hand = 0 }, .colour = .{ 0.7, 0.72, 0.76 }, .finish = .{ .metallic = 0.8, .roughness = 0.22 }, .size_mm = 40.0, .shapes = silhouettes(.{ .{ "watch", "Watch", mesh.Material.steel }, .{ "cuff", "Cuff", mesh.Material.leather }, .{ "bangle", "Bangle", mesh.Material.gold }, .{ "beaded", "Beaded", mesh.Material.glass }, .{ "wide", "Wide Band", mesh.Material.leather } }), .sizes = &four_sizes },
-    .{ .id = "nail", .name = "Nails", .kind = .nail, .mount = .{ .hand = 8 }, .colour = .{ 0.84, 0.3, 0.42 }, .finish = .{ .metallic = 0.2, .roughness = 0.2 }, .size_mm = 14.0, .shapes = silhouettes(.{ .{ "short", "Short", mesh.Material.plastic }, .{ "almond", "Almond", mesh.Material.plastic }, .{ "square", "Square", mesh.Material.plastic }, .{ "stiletto", "Stiletto", mesh.Material.glass }, .{ "coffin", "Coffin", mesh.Material.glass } }), .sizes = &four_sizes },
-    .{ .id = "shoe", .name = "Footwear", .kind = .shoe, .mount = .{ .joints = .{ 27, 28 } }, .colour = .{ 0.2, 0.2, 0.24 }, .finish = .{ .metallic = 0.05, .roughness = 0.5 }, .size_mm = 265.0, .shapes = silhouettes(.{ .{ "sneaker", "Sneaker", mesh.Material.rubber }, .{ "boot", "Boot", mesh.Material.leather }, .{ "heel", "Heel", mesh.Material.leather }, .{ "sandal", "Sandal", mesh.Material.rubber }, .{ "loafer", "Loafer", mesh.Material.leather } }), .sizes = &four_sizes },
-    .{ .id = "bag", .name = "Bag", .kind = .bag, .mount = .{ .joints = .{ 11, 12 } }, .colour = .{ 0.36, 0.26, 0.2 }, .sway = .{ 70, 6, 0.4 }, .finish = .{ .metallic = 0.05, .roughness = 0.55 }, .size_mm = 320.0, .shapes = silhouettes(.{ .{ "tote", "Tote", mesh.Material.cotton }, .{ "backpack", "Backpack", mesh.Material.cotton }, .{ "crossbody", "Crossbody", mesh.Material.leather }, .{ "clutch", "Clutch", mesh.Material.silk }, .{ "duffel", "Duffel", mesh.Material.leather } }), .sizes = &four_sizes },
-    .{ .id = "device", .name = "Worn Device", .kind = .device, .mount = .{ .joints = .{ 13, 14 } }, .colour = .{ 0.18, 0.2, 0.22 }, .finish = .{ .metallic = 0.4, .roughness = 0.3 }, .size_mm = 45.0, .shapes = silhouettes(.{ .{ "earpiece", "Earpiece", mesh.Material.plastic }, .{ "headset", "Headset", mesh.Material.plastic }, .{ "wrist", "Wrist Device", mesh.Material.steel }, .{ "armband", "Armband", mesh.Material.rubber }, .{ "clip", "Clip", mesh.Material.steel }, .{ "patch", "Patch", mesh.Material.rubber } }), .sizes = &four_sizes },
+    .{ .id = "eyewear", .name = "Frames", .kind = .eyewear, .mount = .face, .colour = .{ 0.2, 0.22, 0.26 }, .finish = .{ .metallic = 0.3, .roughness = 0.25 }, .size_mm = 52.0, .measured_by = "ISO 8624", .measure_of = "the boxed lens width of one eye", .shapes = silhouettes(.{ .{ "round", "Round", mesh.Material.steel }, .{ "square", "Square", mesh.Material.plastic }, .{ "cat", "Cat Eye", mesh.Material.plastic }, .{ "aviator", "Aviator", mesh.Material.steel }, .{ "wrap", "Wrap", mesh.Material.plastic }, .{ "oval", "Oval", mesh.Material.steel } }), .sizes = &four_sizes },
+    .{ .id = "earring", .name = "Earrings", .kind = .earring, .mount = .face, .colour = .{ 0.86, 0.72, 0.3 }, .sway = .{ 90, 7, 0.5 }, .finish = .{ .metallic = 0.9, .roughness = 0.18 }, .size_mm = 22.0, .measured_by = "measured here", .measure_of = "the drop from the lobe", .shapes = silhouettes(.{ .{ "stud", "Stud", mesh.Material.gold }, .{ "hoop", "Hoop", mesh.Material.gold }, .{ "drop", "Drop", mesh.Material.pearl }, .{ "chandelier", "Chandelier", mesh.Material.silver }, .{ "cuff", "Ear Cuff", mesh.Material.steel } }), .sizes = &four_sizes },
+    .{ .id = "hat", .name = "Hat", .kind = .hat, .mount = .face, .colour = .{ 0.24, 0.26, 0.3 }, .finish = .{ .metallic = 0.0, .roughness = 0.85 }, .size_mm = 580.0, .measured_by = "EN 13402-3", .measure_of = "head girth", .shapes = silhouettes(.{ .{ "cap", "Cap", mesh.Material.cotton }, .{ "beanie", "Beanie", mesh.Material.wool }, .{ "fedora", "Fedora", mesh.Material.wool }, .{ "wide-brim", "Wide Brim", mesh.Material.wool }, .{ "beret", "Beret", mesh.Material.wool }, .{ "crown", "Crown", mesh.Material.gold }, .{ "bucket", "Bucket", mesh.Material.cotton }, .{ "visor", "Visor", mesh.Material.plastic } }), .sizes = &three_sizes },
+    .{ .id = "neck", .name = "Neckwear", .kind = .neckwear, .mount = .body, .colour = .{ 0.84, 0.76, 0.46 }, .finish = .{ .metallic = 0.85, .roughness = 0.2 }, .size_mm = 420.0, .measured_by = "measured here", .measure_of = "the chain's own length", .shapes = silhouettes(.{ .{ "chain", "Chain", mesh.Material.gold }, .{ "pearls", "Pearls", mesh.Material.pearl }, .{ "choker", "Choker", mesh.Material.leather }, .{ "pendant", "Pendant", mesh.Material.silver }, .{ "beads", "Beads", mesh.Material.glass }, .{ "scarf", "Scarf", mesh.Material.wool }, .{ "tie", "Tie", mesh.Material.silk } }), .sizes = &four_sizes },
+    .{ .id = "band", .name = "Wristwear", .kind = .band, .mount = .{ .hand = 0 }, .colour = .{ 0.7, 0.72, 0.76 }, .finish = .{ .metallic = 0.8, .roughness = 0.22 }, .size_mm = 40.0, .measured_by = "measured here", .measure_of = "the case across", .shapes = silhouettes(.{ .{ "watch", "Watch", mesh.Material.steel }, .{ "cuff", "Cuff", mesh.Material.leather }, .{ "bangle", "Bangle", mesh.Material.gold }, .{ "beaded", "Beaded", mesh.Material.glass }, .{ "wide", "Wide Band", mesh.Material.leather } }), .sizes = &four_sizes },
+    .{ .id = "nail", .name = "Nails", .kind = .nail, .mount = .{ .hand = 8 }, .colour = .{ 0.84, 0.3, 0.42 }, .finish = .{ .metallic = 0.2, .roughness = 0.2 }, .size_mm = 14.0, .measured_by = "measured here", .measure_of = "the nail plate across", .shapes = silhouettes(.{ .{ "short", "Short", mesh.Material.plastic }, .{ "almond", "Almond", mesh.Material.plastic }, .{ "square", "Square", mesh.Material.plastic }, .{ "stiletto", "Stiletto", mesh.Material.glass }, .{ "coffin", "Coffin", mesh.Material.glass } }), .sizes = &four_sizes },
+    .{ .id = "shoe", .name = "Footwear", .kind = .shoe, .mount = .{ .joints = .{ 27, 28 } }, .colour = .{ 0.2, 0.2, 0.24 }, .finish = .{ .metallic = 0.05, .roughness = 0.5 }, .size_mm = 270.0, .measured_by = "ISO 9407", .measure_of = "foot length", .shapes = silhouettes(.{ .{ "sneaker", "Sneaker", mesh.Material.rubber }, .{ "boot", "Boot", mesh.Material.leather }, .{ "heel", "Heel", mesh.Material.leather }, .{ "sandal", "Sandal", mesh.Material.rubber }, .{ "loafer", "Loafer", mesh.Material.leather } }), .sizes = &four_sizes },
+    .{ .id = "bag", .name = "Bag", .kind = .bag, .mount = .{ .joints = .{ 11, 12 } }, .colour = .{ 0.36, 0.26, 0.2 }, .sway = .{ 70, 6, 0.4 }, .finish = .{ .metallic = 0.05, .roughness = 0.55 }, .size_mm = 320.0, .measured_by = "measured here", .measure_of = "the body of the bag across", .shapes = silhouettes(.{ .{ "tote", "Tote", mesh.Material.cotton }, .{ "backpack", "Backpack", mesh.Material.cotton }, .{ "crossbody", "Crossbody", mesh.Material.leather }, .{ "clutch", "Clutch", mesh.Material.silk }, .{ "duffel", "Duffel", mesh.Material.leather } }), .sizes = &four_sizes },
+    .{ .id = "device", .name = "Worn Device", .kind = .device, .mount = .{ .joints = .{ 13, 14 } }, .colour = .{ 0.18, 0.2, 0.22 }, .finish = .{ .metallic = 0.4, .roughness = 0.3 }, .size_mm = 45.0, .measured_by = "measured here", .measure_of = "the case across", .shapes = silhouettes(.{ .{ "earpiece", "Earpiece", mesh.Material.plastic }, .{ "headset", "Headset", mesh.Material.plastic }, .{ "wrist", "Wrist Device", mesh.Material.steel }, .{ "armband", "Armband", mesh.Material.rubber }, .{ "clip", "Clip", mesh.Material.steel }, .{ "patch", "Patch", mesh.Material.rubber } }), .sizes = &four_sizes },
 };
 
 /// How many pieces the accessory table comes to, which is what the generated
@@ -1229,6 +1236,22 @@ pub fn main(init: std.process.Init) !u8 {
         const manifest_path = try std.fmt.allocPrint(gpa, "{s}/manifest.json", .{directory});
         if (!try settle(init.io, gpa, manifest_path, document.writer.buffered(), checking)) drifted += 1;
         try catalogue.writer.print("| `{s}` | the tracked figure | drape | cotton |\n", .{drape.id});
+    }
+
+    // Where each kind's stated size comes from. A number with no measuring
+    // system behind it is an opinion, and a host reads these against the body
+    // part the engine measured.
+    try catalogue.writer.writeAll(
+        \\
+        \\## What a stated size is measured by
+        \\
+        \\| Kind | At its regular size | What is measured | Measured by |
+        \\|---|---|---|---|
+        \\
+    );
+    for (accessories) |held| {
+        if (held.size_mm <= 0) continue;
+        try catalogue.writer.print("| {s} | {d:.0} mm | {s} | {s} |\n", .{ held.name, held.size_mm, held.measure_of, held.measured_by });
     }
 
     const catalogue_path = try std.fmt.allocPrint(gpa, "{s}/CATALOGUE.md", .{root});
