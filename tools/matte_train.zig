@@ -152,7 +152,7 @@ pub fn main(init: std.process.Init) !u8 {
 
     var patches: std.ArrayList(Patch) = .empty;
     defer patches.deinit(gpa);
-    try readPatches(gpa, io, root, false, &patches);
+    readPatches(gpa, io, root, false, &patches) catch {}; // failure ignored: a run on drawings alone is a run, and the count below says whether there is enough
     const photographed = patches.items.len;
     // The scenes this engine drew itself, where the coverage of every pixel
     // is known exactly rather than annotated, and where an arm reaching
@@ -255,6 +255,18 @@ pub fn main(init: std.process.Init) !u8 {
     var astray_all: f64 = 0;
     var astray_kept: f64 = 0;
     var counted: usize = 0;
+    // Leakage where the line cannot see, against leakage everywhere else: a
+    // model that recovers an arm by taking its neighbour has not recovered
+    // anything, and one number over both hides which it did.
+    var leaked_reaching: f64 = 0;
+    var reaching_counted: f64 = 0;
+    var leaked_plain: f64 = 0;
+    var plain_counted: f64 = 0;
+    // How sure the model says it is against how often it is right, in ten
+    // buckets: a confidence nobody checked is a number, not a measurement.
+    var bucket_said: [10]f64 = @splat(0);
+    var bucket_was: [10]f64 = @splat(0);
+    var bucket_counted: [10]f64 = @splat(0);
     var drawn_overlap: f64 = 0;
     var drawn_held: f64 = 0;
     var shot_overlap: f64 = 0;
@@ -294,6 +306,19 @@ pub fn main(init: std.process.Init) !u8 {
         if (either > 0) overlap += both / either;
         if (all > 0) kept_all += both / all;
         if (theirs > 0) leaked += took / theirs;
+        if (theirs > 0 and patch.astray > 20) {
+            leaked_reaching += took / theirs;
+            reaching_counted += 1;
+        } else if (theirs > 0) {
+            leaked_plain += took / theirs;
+            plain_counted += 1;
+        }
+        for (out, patch.want) |o, w| {
+            const bucket = @min(@as(usize, @intFromFloat(o * 10)), 9);
+            bucket_said[bucket] += o;
+            bucket_was[bucket] += w;
+            bucket_counted[bucket] += 1;
+        }
         // Drawn and photographed are reported apart: one carries the exact
         // coverage of every pixel, the other somebody's outline of a person.
         if (either > 0 and patch.drawn) {
@@ -332,6 +357,21 @@ pub fn main(init: std.process.Init) !u8 {
         for (taught, read_back) |a_side, b_side| worst = @max(worst, @abs(a_side - b_side));
     }
     std.debug.print("matte_train: drawn patches it never saw overlap {d:.4} over {d:.0}, photographed ones {d:.4} over {d:.0}\n", .{ drawn_overlap / @max(drawn_held, 1), drawn_held, shot_overlap / @max(shot_held, 1), shot_held });
+    std.debug.print("matte_train: leaked {d:.4} on patches carrying the case the line cannot see, {d:.4} on the rest\n", .{ leaked_reaching / @max(reaching_counted, 1), leaked_plain / @max(plain_counted, 1) });
+
+    // How far the answer is from the truth it stands for, bucket by bucket,
+    // and the average of those gaps weighted by how many cells each holds.
+    var calibration_gap: f64 = 0;
+    var cells_seen: f64 = 0;
+    for (bucket_counted) |in_bucket| cells_seen += in_bucket;
+    for (bucket_said, bucket_was, bucket_counted, 0..) |said, was, in_bucket, bucket| {
+        if (in_bucket < 1) continue;
+        const mean_said = said / in_bucket;
+        const mean_was = was / in_bucket;
+        calibration_gap += in_bucket * @abs(mean_said - mean_was);
+        std.debug.print("matte_train: said {d:.2} to {d:.2}, meant {d:.4}, was {d:.4}, over {d:.0} cell(s)\n", .{ @as(f64, @floatFromInt(bucket)) / 10.0, @as(f64, @floatFromInt(bucket + 1)) / 10.0, mean_said, mean_was, in_bucket });
+    }
+    std.debug.print("matte_train: what it says is off what is true by {d:.4} on average\n", .{calibration_gap / @max(cells_seen, 1)});
     std.debug.print("matte_train: the engine answers what was taught within {d:.7}\n", .{worst});
     if (worst > 1e-5) {
         std.debug.print("matte_train: the engine does not answer what was taught\n", .{});

@@ -108,7 +108,7 @@ pub const Judgement = struct {
     boundary: f32 = 3.0,
     /// How hard a cell belonging to somebody else is pushed down. Leakage is
     /// the failure a keyer is actually judged by.
-    leakage: f32 = 4.0,
+    leakage: f32 = 14.0,
     /// How much heavier a cell counts where the line the model is guided by
     /// is plainly wrong: an arm reached across is the person's and nowhere
     /// near their body line, and that is the case the picture has to answer.

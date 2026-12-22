@@ -9,10 +9,13 @@ pub const side: usize = 64;
 pub const pixels: usize = side * side;
 pub const input: usize = pixels * 2;
 
-/// The shape the matte is read with: a stack of three-by-three layers whose
-/// reach doubles at each step, so a cell is answered from the whole patch
-/// around it rather than from the patch as one flat list. That is what links
-/// an arm back to the body it belongs to.
+/// Under this an answer is noise rather than a reading, so the matte carries
+/// nothing there; above it the matte carries the answer itself.
+pub const floor: f32 = 0.25;
+
+/// A stack of three-by-three layers whose reach doubles at each step, so a
+/// cell is answered from the whole patch around it rather than from one flat
+/// list. That is what links an arm back to the body it belongs to.
 pub const chan: usize = 16;
 pub const taps: usize = 9;
 pub const dilations = [_]usize{ 1, 2, 4, 8, 16 };

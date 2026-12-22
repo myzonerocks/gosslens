@@ -14713,6 +14713,27 @@ pub fn injectPersonMaskCpu(session: *Session, mask: *const [segmentation.mask_le
     session.person_mask_valid = true;
 }
 
+/// The mean alpha the keyed matte carries over a window of the frame, so a
+/// proof can read what the composite was actually given rather than inferring
+/// it from the light that came out.
+pub fn personRefinedAlpha(session: *Session, from_x: f32, to_x: f32, from_y: f32, to_y: f32) f32 {
+    const grid = isqrt(session.person_refined.len);
+    if (grid == 0) return 0;
+    var held: f32 = 0;
+    var counted: f32 = 0;
+    for (0..grid) |row| {
+        const y = (@as(f32, @floatFromInt(row)) + 0.5) / @as(f32, @floatFromInt(grid));
+        if (y < from_y or y >= to_y) continue;
+        for (0..grid) |column| {
+            const x = (@as(f32, @floatFromInt(column)) + 0.5) / @as(f32, @floatFromInt(grid));
+            if (x < from_x or x >= to_x) continue;
+            held += session.person_refined[row * grid + column];
+            counted += 1;
+        }
+    }
+    return held / @max(counted, 1);
+}
+
 /// How many of the active lens's particle nodes run on the GPU compute path,
 /// so the harness can prove the GPU sim was taken rather than the CPU fallback.
 pub fn activeGpuParticleSims(session: ?*Session) u32 {
@@ -23873,8 +23894,12 @@ fn refineKeyedPerson(s: *Session, who: usize) void {
                 s.person_claimed[row * grid + column] = 0;
                 continue;
             }
+            // The matte the composite keys from carries the model's own
+            // answer, not a step made out of it: a cell the model half
+            // believes in composes half, which is what an alpha is for. Below
+            // the floor it is noise rather than an answer.
             const answer = answered[py * instance_matte.side + px];
-            const now = std.math.clamp((answer - 0.4) / 0.15, 0, 1);
+            const now = if (answer < instance_matte.floor) 0 else answer;
             // A claim settles over a few frames rather than appearing and
             // vanishing between them, and starts from nothing whenever the
             // keyed person changes or the feed has skipped.
@@ -23885,10 +23910,13 @@ fn refineKeyedPerson(s: *Session, who: usize) void {
     }
     if (sessionRenderer(s)) |r| {
         const refined: *const [segmentation.mask_len]f32 = @ptrCast(s.person_refined.ptr);
-        // The composite reads how sure the matte it is given is, and this one
-        // is the model's own answer, so what the model is unsure of composes
-        // proportionally rather than being drawn as if it were certain.
-        s.matte_confidence = maskConfidence(refined);
+        // How sure the model is, as the chance a cell is on the side it was
+        // put: the trainer measures that chance against the truth on patches
+        // it never saw and reports how far off it runs, so this is a reading
+        // rather than a claim.
+        var sure: f32 = 0;
+        for (answered) |held| sure += @max(held, 1 - held);
+        s.matte_confidence = @min(sure / @as(f32, @floatFromInt(instance_matte.pixels)), maskConfidence(refined));
         s.segmentation_texture = uploadMaskFromF32(r, &s.seg_tex, refined);
     }
 }

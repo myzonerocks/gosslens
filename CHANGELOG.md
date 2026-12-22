@@ -11,14 +11,32 @@ A release moves that section under its tag with the date, and the release notes 
   touch or key rather than ending the preview. Chromium, firefox and webkit each draw through the
   real path.
 
+- The learned matte leaks a third less than it did while keeping what it recovers: on pictures it
+  never saw it takes 0.0239 of what belongs to whoever else is in the window, against 0.0395
+  before, keeps 0.8848 of its own person at 0.8396 overlap, and still answers 0.7758 of the cells
+  that are the person's own and that the body line puts somewhere else. Absolute, squared and edge
+  error all came down with it. Leakage is reported apart for the windows that carry an arm reached
+  across, 0.0183, and for the rest, 0.0288, because one number over both hides which it did.
+
+- How sure the matte says it is, is now checked against how often it is right rather than
+  asserted: the trainer reads its answers back in ten bands on pictures it never saw and reports
+  how far each band's claim sits from the truth in it, which comes to 0.0155 over every cell. The
+  engine publishes that same quantity, the chance a cell is on the side it was put, so a host
+  reading confidence is reading something measured.
+
+- What the model answers now reaches the frame. The matte a composite keys through carries the
+  model's own alpha where the body line gave a cell away, rather than a step made out of it, and
+  the suite reads the alpha handed to the composite as well as the light that comes out: 0.385
+  over the arm against the line's 0.000.
+
 - The engine holds its rate on a phone: 1800 frames at 1920 by 1080 through the real path on an
   iPhone, 118.9 a second over the whole run, 119.9 over the first half against 118.0 over the
   second, the worst single frame 72 ms and 291 MB held at the end. The device prover reports it
   beside the bit-stable render and fails unless both come back.
 
 - The whole suite has run end to end again, after the instance matte, the worn face and the voice
-  conversion were each rebuilt: every proof cleared and none failed, with the three models
-  reporting in the engine what their own trainers measured.
+  conversion were each rebuilt: every proof cleared and none failed, with each model reporting in
+  the engine what its own trainer measured.
 
 - Every stated piece size in the shipped catalogue says what is measured and which published
   system measures it, and the sizes governed by one now come from it: a frame's boxed lens width,

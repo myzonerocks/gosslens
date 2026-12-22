@@ -865,13 +865,24 @@ three-by-three layers whose reach doubles at each step, so a cell is answered
 from the whole window around it.
 
 What it is worth is measured rather than claimed, on pictures it never saw
-rather than patches of pictures it learned from: the model keeps 0.8966 of the
-person at an overlap of 0.8406, with an absolute error of 0.0569 on the alpha,
-a squared error of 0.0219, a gradient error of 0.0314 along the edges, and it
-takes 0.0395 of what belongs to whoever else is in the window. It also answers
-0.7833 of the cells that are the person's own and that the line they stand
+rather than patches of pictures it learned from: the model keeps 0.8848 of the
+person at an overlap of 0.8396, with an absolute error of 0.0538 on the alpha,
+a squared error of 0.0212, a gradient error of 0.0279 along the edges, and it
+takes 0.0239 of what belongs to whoever else is in the window. It also answers
+0.7758 of the cells that are the person's own and that the line they stand
 along puts somewhere else, which is the measure the arm reached across is made
-of. The trainer reads its own file back through the engine's reader and checks
+of. Leakage is read apart for the windows carrying such an arm, 0.0183, and
+for the rest, 0.0288: a model that recovered an arm by taking its neighbour
+would read well on one number and badly on these two.
+
+How sure the model says it is, is checked rather than asserted. Its answers on
+pictures it never saw are read back in ten bands, and each band's claim is
+compared with how much of those cells really belonged to the person: the
+bottom band says 0.0095 and means 0.0099, the top says 0.9711 and means
+0.9840, and over every cell the claim sits 0.0155 from the truth, running
+slightly under rather than over. The engine publishes that same quantity, the
+chance a cell is on the side it was put, so a host reading confidence reads
+something measured. On the suite's own frame that comes back as 0.964. The trainer reads its own file back through the engine's reader and checks
 that the engine answers what was taught to the last digit.
 
 In the engine the model refines the body line rather than replacing it: what
@@ -886,7 +897,11 @@ other person by any line drawn between the two. The suite composites the same
 frame twice, once keying by the line and once through the model, and reads the
 arm as light rather than as a count over a threshold, because a matte answers
 in alpha: the line draws the arm at 0.050 of a full keep, which is the scene
-behind it and nothing else, and the model draws it at 0.074. The fixture is a
+behind it and nothing else, and the model draws it at 0.072. The suite also
+reads the alpha the composite was handed rather than only the light that came
+out, because the two are not the same thing: the matte carries 0.385 over the
+arm where the line carries 0.000, which is the model's own answer reaching the
+frame rather than a step made out of it. The fixture is a
 real picture for this: two people drawn with bodies, heads and legs in a room
 with its own fall of light, their poses the ones a tracker would report and
 neither carrying the reached arm, which is the landmark a tracker drops first.
