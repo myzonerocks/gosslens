@@ -1451,15 +1451,22 @@ fn proveAFitIsMeasuredOrRefused(gpa: std.mem.Allocator, engine: *abi.Engine) !bo
         return false;
     }
     var stated: f32 = 0;
+    var measured: u32 = 1;
     const node = "worn";
-    if (abi.goss_session_worn_size(session, node.ptr, node.len, &stated) != .ok) return error.WornSizeFailed;
+    if (abi.goss_session_worn_size(session, node.ptr, node.len, &stated, &measured) != .ok) return error.WornSizeFailed;
     if (!(stated > 20) or !(stated < 200)) {
         std.debug.print("conformance: FAIL the frames state no real size: {d:.1} mm\n", .{stated});
         return false;
     }
+    // The catalogue states nominal figures, so the engine has to say so: a
+    // nominal size reported as a measured product is a false claim.
+    if (measured != 0) {
+        std.debug.print("conformance: FAIL a nominal size came back as a measured product\n", .{});
+        return false;
+    }
     var unstated: f32 = 1;
     const missing = "nothing";
-    if (abi.goss_session_worn_size(session, missing.ptr, missing.len, &unstated) != .ok) return error.WornSizeFailed;
+    if (abi.goss_session_worn_size(session, missing.ptr, missing.len, &unstated, null) != .ok) return error.WornSizeFailed;
     if (unstated != 0) {
         std.debug.print("conformance: FAIL a node nobody declared came back with a size: {d:.1} mm\n", .{unstated});
         return false;
@@ -2252,6 +2259,101 @@ fn proveASleeveFollowsTheArm(gpa: std.mem.Allocator, engine: *abi.Engine) !bool 
     }
 
     std.debug.print("conformance: PROOF a garment answers the arms inside it: folding them across the chest moved {d} of the {d} pixel(s) the sheet covers\n", .{ moved, drawn });
+    return true;
+}
+
+/// A skirt answers the legs under it. A cape hangs from the shoulders and says
+/// nothing about legs, so this settles the skirt package instead and reads only
+/// the lower half of the frame, where a skirt is: crossing the legs and taking
+/// a stride each have to move the cloth down there.
+fn proveASkirtAnswersTheLegs(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const side: u32 = 256;
+    const frame = try gpa.alloc(u8, @as(usize, side) * side * 4);
+    defer gpa.free(frame);
+    for (0..@as(usize, side) * side) |pixel| @memcpy(frame[pixel * 4 ..][0..4], &[_]u8{ 16, 16, 20, 255 });
+    const built: sampler.Frame = .{ .pixels = .{ .rgba8 = frame }, .width = side, .height = side };
+    const planes = try rgbaToNv12(gpa, built);
+    defer planes.deinit(gpa);
+    const half_w = (planes.width + 1) / 2;
+    const shot_bytes = @as(usize, width) * height * 4;
+
+    const w: f32 = @floatFromInt(planes.width);
+    const h: f32 = @floatFromInt(planes.height);
+    const bundle = ".lens-packages/drape-skirt";
+    const posed = [3]abi.PoseResult{
+        bodyAtScaled(w * 0.5, h * 0.5, 0.5),
+        bodyLegsCrossed(w * 0.5, h * 0.5, 0.5),
+        bodyMidStride(w * 0.5, h * 0.5, 0.5),
+    };
+    const named = [3][]const u8{ "standing", "legs crossed", "mid-stride" };
+
+    var shots: [3][]u8 = undefined;
+    for (&shots) |*one| one.* = try gpa.alloc(u8, shot_bytes);
+    defer for (shots) |one| gpa.free(one);
+
+    var below: [3]usize = @splat(0);
+    for (posed, 0..) |body, which| {
+        const session = try abi.createSession(engine, .{ .frame_budget_us = 1_000_000, .reserved = 0 });
+        defer abi.destroySession(session);
+        defer settle(engine);
+        if (abi.goss_session_activate_lens_from_directory(session, bundle.ptr, bundle.len) != .ok) {
+            std.debug.print("conformance: FAIL the skirt would not activate; run zig build wardrobe-package\n", .{});
+            return false;
+        }
+        const bodies = [_]abi.PoseResult{body};
+        var out_w: u32 = 0;
+        var out_h: u32 = 0;
+        var waited: usize = 0;
+        while (waited < 80) : (waited += 1) {
+            if (abi.goss_session_submit_bodies(session, &bodies, 1) != .ok) return error.SubmitBodiesFailed;
+            const desc: abi.FrameDesc = .{
+                .width = planes.width,
+                .height = planes.height,
+                .pixel_format = 0,
+                .color_standard = 0,
+                .color_range = 1,
+                .flags = 0,
+                .timestamp_us = @intCast(1000 + waited * 33_000),
+            };
+            if (abi.goss_session_submit_frame_copy(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.SubmitFailed;
+            _ = abi.goss_engine_render_frame(engine, session);
+            c.glfwPollEvents();
+            if (waited < 60) continue;
+            if (abi.goss_engine_capture_frame(engine, session, shots[which].ptr, shot_bytes, &out_w, &out_h) != .ok) return error.CaptureFailed;
+            break;
+        }
+        // Only the lower half: a skirt that answered the shoulders would move
+        // the top of the frame and prove nothing about legs.
+        for (height / 2..height) |row| {
+            for (0..width) |column| {
+                const at = (row * width + column) * 4;
+                if (@as(u32, shots[which][at]) + shots[which][at + 1] + shots[which][at + 2] > 90) below[which] += 1;
+            }
+        }
+    }
+
+    if (below[0] < 300) {
+        std.debug.print("conformance: FAIL the skirt drew too little below the waist to read the legs off: {d} pixel(s)\n", .{below[0]});
+        return false;
+    }
+    for (1..3) |which| {
+        var moved: usize = 0;
+        for (height / 2..height) |row| {
+            for (0..width) |column| {
+                const at = (row * width + column) * 4;
+                const was = @as(u32, shots[0][at]) + shots[0][at + 1] + shots[0][at + 2];
+                const now = @as(u32, shots[which][at]) + shots[which][at + 1] + shots[which][at + 2];
+                const apart = if (was > now) was - now else now - was;
+                if (apart > 24) moved += 1;
+            }
+        }
+        if (moved * 20 < below[0]) {
+            std.debug.print("conformance: FAIL the skirt hangs the same {s}: {d} of {d} pixel(s) moved below the waist\n", .{ named[which], moved, below[0] });
+            return false;
+        }
+    }
+
+    std.debug.print("conformance: PROOF a skirt answers the legs under it: {d} pixel(s) of cloth below the waist standing, and both crossing the legs and taking a stride move it\n", .{below[0]});
     return true;
 }
 
@@ -39485,8 +39587,10 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveAGarmentAnswersEveryPose(gpa, engine)) conformance_failures += 1;
     if (!try proveNeuralWardrobeTransfer(gpa, engine)) conformance_failures += 1;
     if (!try proveAGarmentHoldsThroughAMovement(gpa, engine)) conformance_failures += 1;
+    if (!try proveASkirtAnswersTheLegs(gpa, engine)) conformance_failures += 1;
             if (!try proveNeuralWardrobeTransfer(gpa, engine)) conformance_failures += 1;
             if (!try proveAGarmentHoldsThroughAMovement(gpa, engine)) conformance_failures += 1;
+            if (!try proveASkirtAnswersTheLegs(gpa, engine)) conformance_failures += 1;
             if (!try proveBuildCatalogue(gpa, engine)) conformance_failures += 1;
         }
         if (namesGroup(only, "scene")) {

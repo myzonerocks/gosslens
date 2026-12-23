@@ -6125,15 +6125,16 @@ export class GossSession {
   /// How long the body part a worn piece rides measures, with its sigma;
   /// known is false where the engine will not state a size from pixels.
 /// How wide the real piece a node draws is, in millimetres, as the document
-  /// stated it, or zero when it states none.
-  wornSize(node: string): number {
+  /// stated it, and whether that was taken off the product or is the nominal
+  /// figure for its kind. Zero where it states none.
+  wornSize(node: string): { millimetres: number; measured: boolean } {
     const bytes = new TextEncoder().encode(node);
-    const ptr = this.scratch(bytes.length + 8);
+    const ptr = this.scratch(bytes.length + 12);
     this.mod.HEAPU8.set(bytes, ptr);
     const out = ptr + bytes.length + 4 - ((ptr + bytes.length) % 4);
-    const status = this.mod.ccall("goss_session_worn_size", "number", ["number", "number", "number", "number"], [this.handle, ptr, bytes.length, out]) as number;
-    if (status !== 0) return 0;
-    return this.mod.HEAPF32[out >> 2];
+    const status = this.mod.ccall("goss_session_worn_size", "number", ["number", "number", "number", "number", "number"], [this.handle, ptr, bytes.length, out, out + 4]) as number;
+    if (status !== 0) return { millimetres: 0, measured: false };
+    return { millimetres: this.mod.HEAPF32[out >> 2], measured: new DataView(this.mod.HEAPU8.buffer, out + 4, 4).getUint32(0, true) !== 0 };
   }
 
   wornFit(joint: number): { metres: number; sigma: number; known: boolean } {

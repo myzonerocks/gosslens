@@ -136,6 +136,29 @@ fn readPatches(gpa: std.mem.Allocator, io: std.Io, root: []const u8, drawn_here:
     }
 }
 
+/// What the model reads on the photographs it was held back from, as overlap
+/// alone: enough to tell a better round from a worse one without running the
+/// whole report every ten rounds.
+fn heldBackOverlap(net: *model.Net, held_back: []const Patch) f64 {
+    var overlap: f64 = 0;
+    var counted: f64 = 0;
+    var out: [model.pixels]f32 = undefined;
+    for (held_back) |patch| {
+        if (patch.drawn) continue;
+        net.net.matte(&patch.in, &out);
+        var both: f64 = 0;
+        var either: f64 = 0;
+        for (out, patch.want) |o, w| {
+            const mine: f64 = if (o < model.engine.floor) 0 else o;
+            both += mine * w;
+            either += @max(mine, @as(f64, w));
+        }
+        if (either > 0) overlap += both / either;
+        counted += 1;
+    }
+    return if (counted > 0) overlap / counted else 0;
+}
+
 pub fn main(init: std.process.Init) !u8 {
     const gpa = init.arena.allocator();
     const io = init.io;
@@ -243,6 +266,9 @@ pub fn main(init: std.process.Init) !u8 {
     // The step is taken on the batch's mean gradient, so the rate is the
     // rate for one lesson rather than for all of them at once.
     var rate: f32 = given_rate;
+    // The best a checkpoint has read on the held-back photographs, which is the
+    // half the targets are set against.
+    var best: f64 = 0;
     for (0..rounds) |round| {
         prng.random().shuffle(usize, order);
         var loss: f64 = 0;
@@ -272,13 +298,21 @@ pub fn main(init: std.process.Init) !u8 {
         }
         std.debug.print("matte_train: round {d} loss {d:.5}\n", .{ round, loss / @as(f64, @floatFromInt(order.len)) });
         rate *= 0.971;
-        // A long run that writes nothing until it ends is a run that loses
-        // everything if it is stopped, and one nobody can measure on the way.
+        // A long run that writes nothing until it ends loses everything if it
+        // is stopped. It writes the best round rather than the latest, because
+        // a later round is not always a better model: one traded six points of
+        // overlap for arm recovery and overwrote the round that had them both.
         if (round > 0 and round % 10 == 0) {
-            const held = exportOnnx(gpa, &net) catch continue;
-            defer gpa.free(held);
-            std.Io.Dir.cwd().writeFile(io, .{ .sub_path = out_path, .data = held }) catch continue;
-            std.debug.print("matte_train: round {d} written to {s}\n", .{ round, out_path });
+            const now = heldBackOverlap(&net, patches.items[learn_from..]);
+            if (now > best) {
+                best = now;
+                const held = exportOnnx(gpa, &net) catch continue;
+                defer gpa.free(held);
+                std.Io.Dir.cwd().writeFile(io, .{ .sub_path = out_path, .data = held }) catch continue;
+                std.debug.print("matte_train: round {d} overlap {d:.4} on the held-back photographs, written to {s}\n", .{ round, now, out_path });
+            } else {
+                std.debug.print("matte_train: round {d} overlap {d:.4} against the best {d:.4}, not written\n", .{ round, now, best });
+            }
         }
     }
 

@@ -33,7 +33,7 @@ extern "C" {
 #endif
 
 #define GOSS_ABI_MAJOR 0u
-#define GOSS_ABI_MINOR 755u
+#define GOSS_ABI_MINOR 756u
 /* Advances with every approved incompatible change, which the pre-1.0 migration
  * permits. The major alone cannot separate two incompatible surfaces in one
  * pre-1.0 line, so a caller built against another revision is refused. */
@@ -978,7 +978,7 @@ goss_status goss_session_body_girth(goss_session *session, uint32_t place, float
  * millimetres, as the document stated it, or zero when it states no size. A
  * host reads this against goss_session_worn_fit before saying how a thing
  * fits; the engine never infers a size the document did not give. */
-goss_status goss_session_worn_size(goss_session *session, const uint8_t *node_id, size_t node_id_len, float *out_mm);
+goss_status goss_session_worn_size(goss_session *session, const uint8_t *node_id, size_t node_id_len, float *out_mm, uint32_t *out_measured);
 
 /* Graph thread. Reads the stable track id of the index-th face, an integer
  * that stays with the same person across frames as the submission order

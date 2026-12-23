@@ -640,12 +640,14 @@ public final class GossSession: @unchecked Sendable {
     }
 
     /// How wide the real piece a node draws is, in millimetres, as the
-    /// document stated it, or zero when it states none.
-    public func wornSize(node: String) -> Float {
+    /// document stated it, and whether that was taken off the product or is
+    /// the nominal figure for its kind. Zero where it states none.
+    public func wornSize(node: String) -> (millimetres: Float, measured: Bool) {
         var mm: Float = 0
+        var measured: UInt32 = 0
         let bytes = Array(node.utf8)
-        guard goss_session_worn_size(handle, bytes, bytes.count, &mm) == GOSS_OK else { return 0 }
-        return mm
+        guard goss_session_worn_size(handle, bytes, bytes.count, &mm, &measured) == GOSS_OK else { return (0, false) }
+        return (mm, measured != 0)
     }
 
     /// How long the body part a worn piece rides measures, with its sigma;

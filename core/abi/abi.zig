@@ -713,7 +713,7 @@ pub const abi_functions = [_][]const u8{
     "goss_status goss_session_identity_change(goss_session *session, uint32_t *out_source, uint32_t *out_disclose)",
     "goss_status goss_session_worn_fit(goss_session *session, uint32_t joint, float *out_metres, float *out_sigma, uint32_t *out_known)",
     "goss_status goss_session_body_girth(goss_session *session, uint32_t place, float *out_metres, float *out_sigma, uint32_t *out_known)",
-    "goss_status goss_session_worn_size(goss_session *session, const uint8_t *node_id, size_t node_id_len, float *out_mm)",
+    "goss_status goss_session_worn_size(goss_session *session, const uint8_t *node_id, size_t node_id_len, float *out_mm, uint32_t *out_measured)",
     "goss_status goss_session_set_voice_bypass(goss_session *session, uint32_t bypass)",
     "goss_status goss_session_voice_bypassed(goss_session *session, uint32_t *out_bypass)",
     "goss_status goss_session_submit_bodies(goss_session *session, const goss_pose_result *bodies, uint32_t count)",
@@ -1015,7 +1015,10 @@ pub const abi_functions = [_][]const u8{
 // abi_functions and a wider struct lengthens the bytes a caller has to allocate,
 // so the number moves on its own and parallel branches cannot pick the same next
 // value. The floors pin the values the day they landed.
-const abi_minor_floor: u16 = 34;
+// Raised by hand when a signature changes rather than a count: an operation
+// that gained an out parameter is an ABI change neither the op list nor the
+// field list can see.
+const abi_minor_floor: u16 = 35;
 const abi_functions_at_floor = 96;
 const abi_surface_fields_at_floor = 233;
 /// Every field of every struct crossing the ABI. A field appended to one of them
@@ -28215,15 +28218,19 @@ fn sceneTexture(s: *Session) ?render.TextureHandle {
 /// How wide the real piece a node draws is, in millimetres, as the document
 /// stated it. Zero when the piece states no size, which is what a host reads
 /// against the measured fit before it says anything about how a thing fits.
-pub export fn goss_session_worn_size(session: ?*Session, node_id: ?[*]const u8, node_id_len: usize, out_mm: ?*f32) Status {
+pub export fn goss_session_worn_size(session: ?*Session, node_id: ?[*]const u8, node_id_len: usize, out_mm: ?*f32, out_measured: ?*u32) Status {
     const s = session orelse return .invalid_argument;
     const held = out_mm orelse return .invalid_argument;
     held.* = 0;
+    if (out_measured) |flag| flag.* = 0;
     const name = (node_id orelse return .invalid_argument)[0..node_id_len];
     const lens = if (s.active_lens) |*l| l else return .ok;
     for (lens.manifest.nodes) |node| {
         if (!std.mem.eql(u8, node.id, name)) continue;
         held.* = node.size_mm;
+        // A nominal figure and a measured product are both sizes and only one
+        // of them is a measurement, so a host is told which it has.
+        if (out_measured) |flag| flag.* = if (node.size_measured) 1 else 0;
         return .ok;
     }
     return .ok;

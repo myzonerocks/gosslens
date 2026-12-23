@@ -1233,8 +1233,11 @@ export fn Java_com_gosslens_Gosslens_nativeWornSize(env: *JniEnv, cls: jobject, 
     _ = cls;
     const node_id = getDirectBufferAddress(env, node_id_buffer) orelse return @backingInt(abi.Status.invalid_argument);
     const bytes = getDirectBufferAddress(env, out_buffer) orelse return @backingInt(abi.Status.invalid_argument);
-    const out: *f32 = @ptrCast(@alignCast(bytes));
-    return @backingInt(abi.goss_session_worn_size(sessionFromHandle(session), @ptrCast(node_id), @intCast(@max(node_id_len, 0)), out));
+    const out: [*]f32 = @ptrCast(@alignCast(bytes));
+    var measured: u32 = 0;
+    const status = abi.goss_session_worn_size(sessionFromHandle(session), @ptrCast(node_id), @intCast(@max(node_id_len, 0)), &out[0], &measured);
+    out[1] = @floatFromInt(measured);
+    return @backingInt(status);
 }
 
 export fn Java_com_gosslens_Gosslens_nativeWornFit(env: *JniEnv, cls: jobject, session: i64, joint: i32, out_buffer: jobject) i32 {

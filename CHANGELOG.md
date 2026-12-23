@@ -11,6 +11,16 @@ A release moves that section under its tag with the date, and the release notes 
   touch or key rather than ending the preview. Chromium, firefox and webkit each draw through the
   real path.
 
+- A worn piece says whether the size it states was taken off the real product
+  or is the nominal figure a standard gives for its kind, through
+  `goss_session_worn_size`. A nominal figure and a measurement are both sizes
+  and only one of them is a measurement, so a host is told which it has, and
+  the try-on proof fails if the engine ever reports the first as the second.
+
+- A skirt is measured against the legs under it rather than the shoulders over
+  them: the proof reads only the part of the frame a skirt occupies, and both
+  crossing the legs and taking a stride have to move the cloth there.
+
 - The engine draws a garment onto somebody neurally, not just as a fitted mesh.
   A model of this project's own reads the wearer, the garment on its own and
   the garment's mask, and answers the cloth with how much of each pixel it

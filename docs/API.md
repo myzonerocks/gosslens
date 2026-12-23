@@ -375,7 +375,7 @@ TS; only the underlying worker differs by build.
 | `goss_session_identity_change` | `identityChange()`, where the face the lens wears came from and whether to disclose it | graph |
 | `goss_session_worn_fit` | `wornFit(joint)`, the measured size of the part a piece rides, with its sigma, or unknown | graph |
 | `goss_session_body_girth` | `bodyGirth(place)`, how far across the person is at the chest, waist or hip, with its sigma | graph |
-| `goss_session_worn_size` | `wornSize(node)`, the real size the piece states, in millimetres | graph |
+| `goss_session_worn_size` | `wornSize(node)`, how wide the real piece a node draws is in millimetres as the document stated it, and whether that was taken off the product or is the nominal figure for its kind | graph |
 | `goss_session_face_track_id` | `faceTrackId(index)`, the stable id of the index-th face, kept with the same person across frames as the submission order shuffles | native tracking path |
 | `goss_session_submit_bodies` | `submitBodies(bodies, count)`, submits the bodies tracked this frame for the multi-person path; count past `GOSS_BODY_MAX` clamps, zero clears the path, and a body below the tracked presence or with no landmarks drops | native tracking path |
 | `goss_session_submit_hands` | `submitHands(hands)`, submits the hands the host's own tracker found so hand signals, gestures, and joints work with no built-in worker; submitted hands win over the worker while set, and null clears the path | all SDKs |
