@@ -2017,7 +2017,7 @@ pub const Session = struct {
     /// The last figure a garment was carried onto, and when. Tracking drops for
     /// a frame or two all the time, and a garment that falls off the wearer
     /// every time it does is a garment nobody can wear.
-    worn_last_landmarks: [pose.landmark_count * 3]f32 = @splat(0),
+    worn_held_pose: pose.Result = std.mem.zeroes(pose.Result),
     worn_last_us: i64 = 0,
     /// Static colliders added live by a pointer, each its body id and where it
     /// sits, so an erase pass can remove the ones near a point.
@@ -4352,30 +4352,29 @@ const spheres_per_segment: usize = 3;
 /// or a hand across the face without covering somebody walking out of frame.
 const worn_hold_us: i64 = 333_000;
 
+/// The figure a garment is worn on: whoever is tracked now, or the last one
+/// inside the hold. Both the solver and the draw read this, so a dropped frame
+/// cannot pin the sheet in one place and blank it in the other.
+fn wornLandmarks(s: *Session, now_us: i64) ?*const [pose.landmark_count * 3]f32 {
+    if (s.body_count > 0) return &s.body_results[0].landmarks;
+    if (currentPose(s)) |found| {
+        s.worn_held_pose = found;
+        s.worn_last_us = now_us;
+        return &s.worn_held_pose.landmarks;
+    }
+    const since = now_us - s.worn_last_us;
+    if (s.worn_last_us == 0 or since < 0 or since > worn_hold_us) return null;
+    return &s.worn_held_pose.landmarks;
+}
+
 fn carryWornCloth(s: *Session, current: anytype) void {
     const world = s.physics_world orelse return;
     if (s.cloth_bodies.count() == 0 and s.cloth_owed.count() == 0) return;
-    var held: ?pose.Result = null;
-    const landmarks: *const [pose.landmark_count * 3]f32 = if (s.body_count > 0)
-        &s.body_results[0].landmarks
-    else blk: {
-        held = currentPose(s);
-        if (held) |*found| break :blk &found.landmarks;
-        // Nobody tracked this frame: the figure the garment was last carried
-        // onto stands in for a short while, so a dropped frame does not drop
-        // the clothes. Past that the sheet is let go rather than pinned to a
-        // person who has left.
-        const since = current.desc.timestamp_us - s.worn_last_us;
-        if (s.worn_last_us == 0 or since < 0 or since > worn_hold_us) return;
-        break :blk &s.worn_last_landmarks;
-    };
+    const landmarks = wornLandmarks(s, current.desc.timestamp_us) orelse return;
     const fw: f32 = @floatFromInt(current.desc.width);
     const fh: f32 = @floatFromInt(current.desc.height);
     if (!(fw > 0 and fh > 0)) return;
-    if (landmarks != &s.worn_last_landmarks) {
-        @memcpy(&s.worn_last_landmarks, landmarks);
-        s.worn_last_us = current.desc.timestamp_us;
-    }
+    if (s.body_count > 0) s.worn_last_us = current.desc.timestamp_us;
     const world_height: f32 = 1.6568542;
     const scale = world_height / fh;
     // Landmarks arrive in the frame's own pixels, which is what the scale
@@ -4426,8 +4425,18 @@ fn carryWornCloth(s: *Session, current: anytype) void {
         // along the arm, so each segment carries several, sized by what that
         // part of a body is actually as thick as.
         if (s.worn_collider_count == 0) {
+            // A sphere narrower than the sheet's own cell slips between its
+            // vertices and pushes nothing, so the widest cell any carried sheet
+            // has is the floor on how thin a limb may be made.
+            var cell: f32 = 0;
+            var sheets = s.cloth_grid.iterator();
+            while (sheets.next()) |sheet| {
+                const across_cells = @max(sheet.value_ptr[0], 2) - 1;
+                const sheet_width = s.cloth_width.get(sheet.key_ptr.*) orelse continue;
+                cell = @max(cell, sheet_width / @as(f32, @floatFromInt(across_cells)));
+            }
             for (worn_segments) |segment| {
-                const thick = @max(span * segment.across, 0.015);
+                const thick = @max(@max(span * segment.across, 0.015), cell);
                 for (0..spheres_per_segment) |_| {
                     if (s.worn_collider_count >= s.worn_collider_bodies.len) break;
                     const made = world.addBody(.sphere, .{ 0, 0, 0 }, .{ thick, thick, thick }, .kinematic) catch break;
@@ -7104,11 +7113,7 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                     var worn_on: ?math.Mat4 = null;
                     if (s.model_body_anchors.contains(entry.graph_index)) {
                         const pixel_to_world = pixelToWorld(aspect_ratio, width, height);
-                        var kept: ?pose.Result = null;
-                        const landmarks: ?*const [pose.landmark_count * 3]f32 = if (s.body_count > 0) &s.body_results[0].landmarks else blk: {
-                            kept = currentPose(s);
-                            break :blk if (kept) |*held| &held.landmarks else null;
-                        };
+                        const landmarks = wornLandmarks(s, if (s.current) |cf| cf.desc.timestamp_us else 0);
                         // Nobody to wear it, past any hold: the frame passes
                         // through rather than a garment hanging where a
                         // person was.

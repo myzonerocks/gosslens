@@ -11,6 +11,19 @@ A release moves that section under its tag with the date, and the release notes 
   touch or key rather than ending the preview. Chromium, firefox and webkit each draw through the
   real path.
 
+- A garment answers every pose a body takes. The same sheet is settled on the
+  same figure standing, seated, crouched, kneeling, bent forward, twisted, with
+  the legs crossed and mid-stride, and each draws its own picture rather than
+  one picture eight times. Folding the arms across the chest moves the cloth
+  over them. When the body folds up the cloth gathers rather than thins:
+  120.7 cloth a row over 80 rows crouched against 94.5 over 134 standing.
+  Getting there found three faults. A collider narrower than the sheet's own
+  cell slips between its vertices and pushes nothing, so a limb is now never
+  made thinner than a cell. A cape cannot answer an arm raised clear of it, so
+  the arm is measured where the garment actually covers it. And a crouch or a
+  kneel that folds only the legs leaves the shoulders where they were, which a
+  shoulder-hung garment is right to ignore.
+
 - A garment follows the person wearing it. The engine reads a build off the
   three bands it measures across the subject and states it as the amounts a body
   sculpt takes, so a lens fitted for a plain figure is fitted to whoever is in

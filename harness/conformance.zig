@@ -792,16 +792,129 @@ fn bodyAtScaled(centre_x: f32, centre_y: f32, scale: f32) abi.PoseResult {
     return held;
 }
 
-/// The same figure with one arm raised: the elbow and the wrist go above the
-/// shoulder on the left side, which is what a sleeve has to follow.
-fn bodyWithRaisedArm(centre_x: f32, centre_y: f32, scale: f32) abi.PoseResult {
+/// The same figure seated: hips stay where they are, knees come forward and up
+/// to the hip's own height, ankles drop below them. A garment over the legs has
+/// to answer that, and a sheet pinned only at the shoulders does not.
+fn bodySeated(centre_x: f32, centre_y: f32, scale: f32) abi.PoseResult {
     var held = bodyAtScaled(centre_x, centre_y, scale);
-    const shoulder_y = held.landmarks[11 * 3 + 1];
-    const shoulder_x = held.landmarks[11 * 3];
-    held.landmarks[13 * 3] = shoulder_x - 60 * scale;
-    held.landmarks[13 * 3 + 1] = shoulder_y - 70 * scale;
-    held.landmarks[15 * 3] = shoulder_x - 90 * scale;
-    held.landmarks[15 * 3 + 1] = shoulder_y - 150 * scale;
+    for ([_]usize{ 25, 26 }) |knee| {
+        held.landmarks[knee * 3] = held.landmarks[(knee - 2) * 3] + 70 * scale;
+        held.landmarks[knee * 3 + 1] = held.landmarks[(knee - 2) * 3 + 1];
+    }
+    for ([_]usize{ 27, 28 }) |ankle| {
+        held.landmarks[ankle * 3] = held.landmarks[(ankle - 2) * 3];
+        held.landmarks[ankle * 3 + 1] = held.landmarks[(ankle - 2) * 3 + 1] + 90 * scale;
+    }
+    return held;
+}
+
+/// The same figure crouched: the legs fold and the whole upper body comes down
+/// with them, which is what a crouch is. Folding only the legs leaves the
+/// shoulders where they were, and a garment hanging from unmoved shoulders is
+/// right to hang unchanged.
+fn bodyCrouched(centre_x: f32, centre_y: f32, scale: f32) abi.PoseResult {
+    var held = bodyAtScaled(centre_x, centre_y, scale);
+    const ground = held.landmarks[27 * 3 + 1];
+    for (0..33) |joint| {
+        const was = held.landmarks[joint * 3 + 1];
+        held.landmarks[joint * 3 + 1] = ground - (ground - was) * 0.45;
+    }
+    return held;
+}
+
+/// The same figure kneeling: knees come forward and down to the ground, the
+/// lower leg folds back under, so the hips drop and the shins disappear.
+fn bodyKneeling(centre_x: f32, centre_y: f32, scale: f32) abi.PoseResult {
+    var held = bodyAtScaled(centre_x, centre_y, scale);
+    // The shins go flat on the ground and everything above the knee comes down
+    // with them, which is the part a garment hangs from.
+    const knee_y = held.landmarks[25 * 3 + 1];
+    const drop = knee_y - held.landmarks[23 * 3 + 1];
+    for (0..25) |joint| {
+        held.landmarks[joint * 3 + 1] += drop;
+    }
+    for ([_]usize{ 25, 26 }) |knee| {
+        held.landmarks[knee * 3 + 1] = knee_y;
+    }
+    for ([_]usize{ 27, 28, 29, 30, 31, 32 }) |joint| {
+        held.landmarks[joint * 3] -= 40 * scale;
+        held.landmarks[joint * 3 + 1] = knee_y + 5 * scale;
+    }
+    return held;
+}
+
+/// The same figure bent forward at the hips: the shoulders and head come
+/// forward and down while the hips stay, which is what makes a hanging garment
+/// swing away from the back.
+fn bodyBentForward(centre_x: f32, centre_y: f32, scale: f32) abi.PoseResult {
+    var held = bodyAtScaled(centre_x, centre_y, scale);
+    const hip_y = held.landmarks[23 * 3 + 1];
+    for (0..17) |joint| {
+        const was = held.landmarks[joint * 3 + 1];
+        held.landmarks[joint * 3 + 1] = hip_y - (hip_y - was) * 0.45;
+        held.landmarks[joint * 3] += 70 * scale;
+    }
+    return held;
+}
+
+/// The same figure twisted at the waist: the shoulder line narrows on screen
+/// because it is turning away, while the hips keep theirs.
+fn bodyTwisted(centre_x: f32, centre_y: f32, scale: f32) abi.PoseResult {
+    var held = bodyAtScaled(centre_x, centre_y, scale);
+    const middle = (held.landmarks[11 * 3] + held.landmarks[12 * 3]) * 0.5;
+    for ([_]usize{ 11, 12, 13, 14, 15, 16 }) |joint| {
+        held.landmarks[joint * 3] = middle + (held.landmarks[joint * 3] - middle) * 0.25;
+    }
+    return held;
+}
+
+/// The same figure with its legs crossed: the ankles swap sides, which a skirt
+/// or a long coat has to answer.
+fn bodyLegsCrossed(centre_x: f32, centre_y: f32, scale: f32) abi.PoseResult {
+    var held = bodyAtScaled(centre_x, centre_y, scale);
+    const middle = (held.landmarks[23 * 3] + held.landmarks[24 * 3]) * 0.5;
+    for ([_]usize{ 25, 27, 29, 31 }) |joint| {
+        held.landmarks[joint * 3] = middle + 30 * scale;
+    }
+    for ([_]usize{ 26, 28, 30, 32 }) |joint| {
+        held.landmarks[joint * 3] = middle - 30 * scale;
+    }
+    return held;
+}
+
+/// The same figure mid-stride: one knee forward and up, the other leg back,
+/// which is the pose a walk and a run both pass through.
+fn bodyMidStride(centre_x: f32, centre_y: f32, scale: f32) abi.PoseResult {
+    var held = bodyAtScaled(centre_x, centre_y, scale);
+    held.landmarks[25 * 3] += 55 * scale;
+    held.landmarks[25 * 3 + 1] -= 25 * scale;
+    held.landmarks[27 * 3] += 70 * scale;
+    held.landmarks[26 * 3] -= 45 * scale;
+    held.landmarks[28 * 3] -= 70 * scale;
+    held.landmarks[28 * 3 + 1] += 15 * scale;
+    return held;
+}
+
+/// The same figure with its arms folded across the chest: both forearms come
+/// inside the torso the garment covers, which is where an arm can push a sheet
+/// at all. An arm raised clear of a cape pushes nothing, and asking a cape to
+/// answer one would be asking the fixture for something it cannot show.
+fn bodyWithArmsCrossed(centre_x: f32, centre_y: f32, scale: f32) abi.PoseResult {
+    var held = bodyAtScaled(centre_x, centre_y, scale);
+    const left_shoulder = [2]f32{ held.landmarks[11 * 3], held.landmarks[11 * 3 + 1] };
+    const right_shoulder = [2]f32{ held.landmarks[12 * 3], held.landmarks[12 * 3 + 1] };
+    const chest_y = (left_shoulder[1] + right_shoulder[1]) * 0.5 + 40 * scale;
+    const middle = (left_shoulder[0] + right_shoulder[0]) * 0.5;
+    // Elbows stay out at the sides, wrists meet past the middle, so each
+    // forearm lies across the chest rather than beside the body.
+    held.landmarks[13 * 3] = left_shoulder[0] - 20 * scale;
+    held.landmarks[13 * 3 + 1] = chest_y;
+    held.landmarks[15 * 3] = middle + 45 * scale;
+    held.landmarks[15 * 3 + 1] = chest_y;
+    held.landmarks[14 * 3] = right_shoulder[0] + 20 * scale;
+    held.landmarks[14 * 3 + 1] = chest_y;
+    held.landmarks[16 * 3] = middle - 45 * scale;
+    held.landmarks[16 * 3 + 1] = chest_y;
     return held;
 }
 
@@ -1967,10 +2080,10 @@ fn proveClothCreasesWhenItMoves(gpa: std.mem.Allocator, engine: *abi.Engine) !bo
     return true;
 }
 
-/// A sleeve answers the arm inside it. The same sheet is settled twice on the
-/// same figure, once with the arm down and once with it raised, and the two
-/// drawings have to differ: a sheet that ignores the limbs draws the same
-/// picture whatever the person does with them.
+/// A garment answers the arms inside it. The same sheet is settled twice on the
+/// same figure, once with the arms down and once folded across the chest, and
+/// the two drawings have to differ: a sheet that only knows the shoulder line
+/// draws the same picture whatever the arms do.
 fn proveASleeveFollowsTheArm(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     const side: u32 = 256;
     const frame = try gpa.alloc(u8, @as(usize, side) * side * 4);
@@ -2003,7 +2116,7 @@ fn proveASleeveFollowsTheArm(gpa: std.mem.Allocator, engine: *abi.Engine) !bool 
         const bodies = [_]abi.PoseResult{if (which == 0)
             bodyAtScaled(w * 0.5, h * 0.5, 0.5)
         else
-            bodyWithRaisedArm(w * 0.5, h * 0.5, 0.5)};
+            bodyWithArmsCrossed(w * 0.5, h * 0.5, 0.5)};
         var out_w: u32 = 0;
         var out_h: u32 = 0;
         var waited: usize = 0;
@@ -2042,11 +2155,134 @@ fn proveASleeveFollowsTheArm(gpa: std.mem.Allocator, engine: *abi.Engine) !bool 
         return false;
     }
     if (moved * 20 < drawn) {
-        std.debug.print("conformance: FAIL the sheet draws the same whatever the arm does: {d} of {d} pixel(s) moved\n", .{ moved, drawn });
+        std.debug.print("conformance: FAIL the sheet draws the same whatever the arms do: {d} of {d} pixel(s) moved\n", .{ moved, drawn });
         return false;
     }
 
-    std.debug.print("conformance: PROOF a sleeve answers the arm inside it: raising one arm moved {d} of the {d} pixel(s) the sheet covers\n", .{ moved, drawn });
+    std.debug.print("conformance: PROOF a garment answers the arms inside it: folding them across the chest moved {d} of the {d} pixel(s) the sheet covers\n", .{ moved, drawn });
+    return true;
+}
+
+/// A garment answers the poses a body actually takes. The same sheet settles on
+/// the same figure standing, seated and crouched, and each has to draw its own
+/// picture: a sheet that only knows the shoulder line draws one picture three
+/// times, which is what this catches.
+fn proveAGarmentAnswersEveryPose(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const side: u32 = 256;
+    const frame = try gpa.alloc(u8, @as(usize, side) * side * 4);
+    defer gpa.free(frame);
+    for (0..@as(usize, side) * side) |pixel| @memcpy(frame[pixel * 4 ..][0..4], &[_]u8{ 16, 16, 20, 255 });
+    const built: sampler.Frame = .{ .pixels = .{ .rgba8 = frame }, .width = side, .height = side };
+    const planes = try rgbaToNv12(gpa, built);
+    defer planes.deinit(gpa);
+    const half_w = (planes.width + 1) / 2;
+    const shot_bytes = @as(usize, width) * height * 4;
+
+    const w: f32 = @floatFromInt(planes.width);
+    const h: f32 = @floatFromInt(planes.height);
+    const bundle = ".lens-packages/drape-cape";
+    const posed = [_]abi.PoseResult{
+        bodyAtScaled(w * 0.5, h * 0.5, 0.5),
+        bodySeated(w * 0.5, h * 0.5, 0.5),
+        bodyCrouched(w * 0.5, h * 0.5, 0.5),
+        bodyKneeling(w * 0.5, h * 0.5, 0.5),
+        bodyBentForward(w * 0.5, h * 0.5, 0.5),
+        bodyTwisted(w * 0.5, h * 0.5, 0.5),
+        bodyLegsCrossed(w * 0.5, h * 0.5, 0.5),
+        bodyMidStride(w * 0.5, h * 0.5, 0.5),
+    };
+    const named = [_][]const u8{ "standing", "seated", "crouched", "kneeling", "bent forward", "twisted", "legs crossed", "mid-stride" };
+
+    var shots: [posed.len][]u8 = undefined;
+    for (&shots) |*one| one.* = try gpa.alloc(u8, shot_bytes);
+    defer for (shots) |one| gpa.free(one);
+
+    var covered: [posed.len]usize = @splat(0);
+    var top_row: [posed.len]usize = @splat(height);
+    var bottom_row: [posed.len]usize = @splat(0);
+    for (posed, 0..) |body, which| {
+        const session = try abi.createSession(engine, .{ .frame_budget_us = 1_000_000, .reserved = 0 });
+        defer abi.destroySession(session);
+        defer settle(engine);
+        if (abi.goss_session_activate_lens_from_directory(session, bundle.ptr, bundle.len) != .ok) {
+            std.debug.print("conformance: FAIL the cape would not activate; run zig build wardrobe-package\n", .{});
+            return false;
+        }
+        const bodies = [_]abi.PoseResult{body};
+        var out_w: u32 = 0;
+        var out_h: u32 = 0;
+        var waited: usize = 0;
+        while (waited < 80) : (waited += 1) {
+            if (abi.goss_session_submit_bodies(session, &bodies, 1) != .ok) return error.SubmitBodiesFailed;
+            const desc: abi.FrameDesc = .{
+                .width = planes.width,
+                .height = planes.height,
+                .pixel_format = 0,
+                .color_standard = 0,
+                .color_range = 1,
+                .flags = 0,
+                .timestamp_us = @intCast(1000 + waited * 33_000),
+            };
+            if (abi.goss_session_submit_frame_copy(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.SubmitFailed;
+            _ = abi.goss_engine_render_frame(engine, session);
+            c.glfwPollEvents();
+            if (waited < 60) continue;
+            if (abi.goss_engine_capture_frame(engine, session, shots[which].ptr, shot_bytes, &out_w, &out_h) != .ok) return error.CaptureFailed;
+            break;
+        }
+        for (0..height) |row| {
+            for (0..width) |column| {
+                const at = (row * width + column) * 4;
+                if (@as(u32, shots[which][at]) + shots[which][at + 1] + shots[which][at + 2] <= 90) continue;
+                covered[which] += 1;
+                top_row[which] = @min(top_row[which], row);
+                bottom_row[which] = @max(bottom_row[which], row);
+            }
+        }
+        if (covered[which] < 500) {
+            std.debug.print("conformance: FAIL the cape drew too little {s} to read a pose off: {d} pixel(s)\n", .{ named[which], covered[which] });
+            return false;
+        }
+    }
+
+    // Each pose against standing: the sheet has to move, and by more than the
+    // noise a settled solver leaves behind.
+    for (1..posed.len) |which| {
+        var moved: usize = 0;
+        for (0..@as(usize, width) * height) |pixel| {
+            const at = pixel * 4;
+            const before = @as(u32, shots[0][at]) + shots[0][at + 1] + shots[0][at + 2];
+            const now = @as(u32, shots[which][at]) + shots[which][at + 1] + shots[which][at + 2];
+            const apart = if (before > now) before - now else now - before;
+            if (apart > 24) moved += 1;
+        }
+        if (moved * 20 < covered[0]) {
+            std.debug.print("conformance: FAIL the sheet draws the same {s} as standing: {d} of {d} pixel(s) moved\n", .{ named[which], moved, covered[0] });
+            return false;
+        }
+    }
+
+    // Compression, measured rather than assumed. A folded body is smaller on
+    // screen, so raw coverage falls whatever the cloth does; density is cloth
+    // per row of its own extent, which gathering raises and sliding down the
+    // screen does not.
+    const standing_height = bottom_row[0] - top_row[0];
+    const standing_density = @as(f64, @floatFromInt(covered[0])) / @as(f64, @floatFromInt(@max(standing_height, 1)));
+    var densities: [posed.len]f64 = @splat(0);
+    inline for (.{ 2, 3 }) |which| {
+        const folded_height = bottom_row[which] - top_row[which];
+        densities[which] = @as(f64, @floatFromInt(covered[which])) / @as(f64, @floatFromInt(@max(folded_height, 1)));
+        if (folded_height >= standing_height) {
+            std.debug.print("conformance: FAIL the sheet does not gather when the body folds up: {d} rows {s} against {d} standing\n", .{ folded_height, named[which], standing_height });
+            return false;
+        }
+        if (densities[which] <= standing_density) {
+            std.debug.print("conformance: FAIL the sheet thins rather than gathering when {s}: {d:.1} cloth a row against {d:.1} standing\n", .{ named[which], densities[which], standing_density });
+            return false;
+        }
+    }
+
+    std.debug.print("conformance: PROOF a garment answers every pose the body takes: {d} standing, {d} seated, {d} crouched, {d} kneeling, {d} bent, {d} twisted, {d} legs crossed, {d} mid-stride, each its own drawing, and the cloth gathers to {d:.1} a row crouched against {d:.1} standing over {d} rows against {d}\n", .{ covered[0], covered[1], covered[2], covered[3], covered[4], covered[5], covered[6], covered[7], densities[2], standing_density, bottom_row[2] - top_row[2], standing_height });
     return true;
 }
 
@@ -38938,8 +39174,8 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveFootwearRidesTheAnkles(gpa, engine)) conformance_failures += 1;
             if (!try proveGarmentDrapes(gpa, engine)) conformance_failures += 1;
             if (!try proveClothCreasesWhenItMoves(gpa, engine)) conformance_failures += 1;
-    if (!try proveASleeveFollowsTheArm(gpa, engine)) conformance_failures += 1;
             if (!try proveASleeveFollowsTheArm(gpa, engine)) conformance_failures += 1;
+            if (!try proveAGarmentAnswersEveryPose(gpa, engine)) conformance_failures += 1;
             if (!try proveBuildCatalogue(gpa, engine)) conformance_failures += 1;
         }
         if (namesGroup(only, "scene")) {
@@ -39643,6 +39879,7 @@ pub fn main(init_args: std.process.Init) !u8 {
     if (!try proveAvatarFollowsTheSkeleton(gpa, engine)) conformance_failures += 1;
     if (!try proveClothCreasesWhenItMoves(gpa, engine)) conformance_failures += 1;
     if (!try proveASleeveFollowsTheArm(gpa, engine)) conformance_failures += 1;
+    if (!try proveAGarmentAnswersEveryPose(gpa, engine)) conformance_failures += 1;
     if (!try proveAnAvatarTakesThePersonsOwnBuild(gpa, engine)) conformance_failures += 1;
     if (!try proveTheEngineReadsAPersonsGirth(gpa, engine)) conformance_failures += 1;
     if (!try proveIdentityHoldsThroughASwap(gpa, engine)) conformance_failures += 1;
