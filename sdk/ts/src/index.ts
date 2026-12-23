@@ -2541,6 +2541,28 @@ export class GossAutoCut {
     return json;
   }
 
+  /// The garment in one picture drawn onto the person in another, through the
+  /// learned transfer. Every picture is the same size, straight RGBA.
+  wardrobeTransfer(model: Uint8Array, wearer: Uint8Array, garment: Uint8Array, garmentMask: Uint8Array, width: number, height: number): Uint8Array | null {
+    const count = width * height * 4;
+    const ptrs = [model.length, count, count, count, count].map((size) => this.mod.ccall("goss_alloc", "number", ["number"], [size || 4]) as number);
+    this.mod.HEAPU8.set(model, ptrs[0]);
+    this.mod.HEAPU8.set(wearer, ptrs[1]);
+    this.mod.HEAPU8.set(garment, ptrs[2]);
+    this.mod.HEAPU8.set(garmentMask, ptrs[3]);
+    const status = this.mod.ccall(
+      "goss_wardrobe_transfer",
+      "number",
+      ["number", "number", "number", "number", "number", "number", "number", "number", "number"],
+      [this.handle, ptrs[0], model.length, ptrs[1], ptrs[2], ptrs[3], width, height, ptrs[4]],
+    ) as number;
+    const out = status === 0 ? this.mod.HEAPU8.slice(ptrs[4], ptrs[4] + count) : null;
+    for (const [at, size] of [[0, model.length], [1, count], [2, count], [3, count], [4, count]] as const) {
+      this.mod.ccall("goss_free", null, ["number", "number"], [ptrs[at], size || 4]);
+    }
+    return out;
+  }
+
   /// A colour decision list read into the slopes, offsets and powers it
   /// carries plus its saturation, and a count of what this engine has no
   /// place for.

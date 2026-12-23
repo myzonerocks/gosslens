@@ -334,11 +334,7 @@ pub fn build(b: *std.Build) void {
 
         // And the engine's own identity face, trained from the same kind of
         // openly licensed pictures the content head was.
-        const identity_engine_module = b.createModule(.{
-            .root_source_file = b.path("core/media/identity_face.zig"),
-            .target = target,
-            .optimize = .ReleaseFast,
-        });
+        const identity_engine_module = identityFaceModule(b, target, .ReleaseFast);
         const identity_model_module = b.createModule(.{
             .root_source_file = b.path("tools/identity_model.zig"),
             .target = target,
@@ -454,6 +450,49 @@ pub fn build(b: *std.Build) void {
             matte_corpus_run.addArgs(&.{ "/private/tmp/matte-drawn", "2500", "3735928559" });
         }
         b.step("matte-corpus", "Draw the engine's own instance-matte training scenes").dependOn(&matte_corpus_run.step);
+
+        // Neural clothing transfer: the lessons the engine draws for it, the
+        // training run, and the model it writes.
+        const wardrobe_transfer_module = wardrobeTransferModule(b, target, .ReleaseFast);
+        const wardrobe_model_module = b.createModule(.{
+            .root_source_file = b.path("tools/wardrobe_model.zig"),
+            .target = target,
+            .optimize = .ReleaseFast,
+        });
+        wardrobe_model_module.addImport("wardrobe_transfer", wardrobe_transfer_module);
+        const wardrobe_corpus = b.addExecutable(.{
+            .name = "gosslens-wardrobe-corpus",
+            .root_module = b.createModule(.{
+                .root_source_file = b.path("tools/wardrobe_corpus.zig"),
+                .target = target,
+                .optimize = .ReleaseFast,
+            }),
+        });
+        wardrobe_corpus.root_module.addImport("wardrobe_transfer", wardrobe_transfer_module);
+        wardrobe_corpus.root_module.addImport("png", pngModule(b, target, optimize));
+        const wardrobe_corpus_run = b.addRunArtifact(wardrobe_corpus);
+        wardrobe_corpus_run.setCwd(b.path("."));
+        if (b.option([]const []const u8, "wardrobe-corpus-args", "Where the lessons go, how many, and at what seed")) |given| {
+            wardrobe_corpus_run.addArgs(given);
+        }
+        b.step("wardrobe-corpus", "Draw the lessons the neural clothing transfer is taught on").dependOn(&wardrobe_corpus_run.step);
+
+        const wardrobe_train = b.addExecutable(.{
+            .name = "gosslens-wardrobe-train",
+            .root_module = b.createModule(.{
+                .root_source_file = b.path("tools/wardrobe_train.zig"),
+                .target = target,
+                .optimize = .ReleaseFast,
+            }),
+        });
+        wardrobe_train.root_module.addImport("wardrobe_model", wardrobe_model_module);
+        wardrobe_train.root_module.addImport("png", pngModule(b, target, optimize));
+        const wardrobe_train_run = b.addRunArtifact(wardrobe_train);
+        wardrobe_train_run.setCwd(b.path("."));
+        if (b.option([]const []const u8, "wardrobe-train-args", "Where the lessons are, where the model goes, how many rounds, and the step")) |given| {
+            wardrobe_train_run.addArgs(given);
+        }
+        b.step("wardrobe-transfer-train", "Train the neural clothing transfer and write it as ONNX").dependOn(&wardrobe_train_run.step);
 
         b.step("matte-train", "Train the engine's own instance matte and write it as ONNX").dependOn(&matte_train_run.step);
 
@@ -864,6 +903,7 @@ pub fn build(b: *std.Build) void {
     abi_module.addImport("formant", formantModule(b, target, optimize, fft_abi_module));
     abi_module.addImport("voice_convert", voiceConvertModule(b, target, optimize));
     abi_module.addImport("identity_face", identityFaceModule(b, target, optimize));
+    abi_module.addImport("wardrobe_transfer", wardrobeTransferModule(b, target, optimize));
     abi_module.addImport("instance_matte", instanceMatteModule(b, target, optimize));
     abi_module.addImport("pitch", pitchModule(b, target, optimize));
     abi_module.addImport("separate", separateModule(b, target, optimize, fft_abi_module));
@@ -1233,6 +1273,7 @@ pub fn build(b: *std.Build) void {
     const test_step = b.step("test", "Run all tests");
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = voiceConvertModule(b, target, optimize) })).step);
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = identityFaceModule(b, target, optimize) })).step);
+    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = wardrobeTransferModule(b, target, optimize) })).step);
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = instanceMatteModule(b, target, optimize) })).step);
     // The image-effect host, driven by real plugins compiled beside it. Its own
     // module instance rather than the engine's: those plugins belong to the
@@ -1812,6 +1853,7 @@ pub fn build(b: *std.Build) void {
         abi_tracking_module.addImport("formant", formantModule(b, target, optimize, fft_abi_tracking_module));
         abi_tracking_module.addImport("voice_convert", voiceConvertModule(b, target, optimize));
         abi_tracking_module.addImport("identity_face", identityFaceModule(b, target, optimize));
+        abi_tracking_module.addImport("wardrobe_transfer", wardrobeTransferModule(b, target, optimize));
         abi_tracking_module.addImport("instance_matte", instanceMatteModule(b, target, optimize));
         abi_tracking_module.addImport("pitch", pitchModule(b, target, optimize));
         abi_tracking_module.addImport("separate", separateModule(b, target, optimize, fft_abi_tracking_module));
@@ -2241,6 +2283,7 @@ pub fn build(b: *std.Build) void {
         abi_wasm.addImport("formant", formantModule(b, wasm_target, .small, fft_abi_wasm));
         abi_wasm.addImport("voice_convert", voiceConvertModule(b, wasm_target, .small));
         abi_wasm.addImport("identity_face", identityFaceModule(b, wasm_target, .small));
+        abi_wasm.addImport("wardrobe_transfer", wardrobeTransferModule(b, wasm_target, .small));
         abi_wasm.addImport("instance_matte", instanceMatteModule(b, wasm_target, .small));
         abi_wasm.addImport("pitch", pitchModule(b, wasm_target, .small));
         abi_wasm.addImport("separate", separateModule(b, wasm_target, .small, fft_abi_wasm));
@@ -2489,6 +2532,7 @@ pub fn build(b: *std.Build) void {
         abi_conformance_module.addImport("formant", formantModule(b, target, optimize, fft_abi_conformance_module));
         abi_conformance_module.addImport("voice_convert", voiceConvertModule(b, target, optimize));
         abi_conformance_module.addImport("identity_face", identityFaceModule(b, target, optimize));
+        abi_conformance_module.addImport("wardrobe_transfer", wardrobeTransferModule(b, target, optimize));
         abi_conformance_module.addImport("instance_matte", instanceMatteModule(b, target, optimize));
         abi_conformance_module.addImport("pitch", pitchModule(b, target, optimize));
         abi_conformance_module.addImport("separate", separateModule(b, target, optimize, fft_abi_conformance_module));
@@ -3071,6 +3115,7 @@ fn addAndroidSlice(b: *std.Build, abi_target: AndroidAbi, sysroot: []const u8, o
     abi_android.addImport("formant", formantModule(b, android_target, optimize, fft_abi_android));
     abi_android.addImport("voice_convert", voiceConvertModule(b, android_target, optimize));
     abi_android.addImport("identity_face", identityFaceModule(b, android_target, optimize));
+    abi_android.addImport("wardrobe_transfer", wardrobeTransferModule(b, android_target, optimize));
     abi_android.addImport("instance_matte", instanceMatteModule(b, android_target, optimize));
     abi_android.addImport("pitch", pitchModule(b, android_target, optimize));
     abi_android.addImport("separate", separateModule(b, android_target, optimize, fft_abi_android));
@@ -3441,8 +3486,27 @@ fn instanceMatteModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize
     return b.createModule(.{ .root_source_file = b.path("core/media/instance_matte.zig"), .target = target, .optimize = optimize });
 }
 
+/// The convolution layers both learned pictures are built from. One module, so
+/// the same file is never claimed by two of them.
+fn convModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) *std.Build.Module {
+    const key = b.fmt("goss-conv-{s}-{s}", .{ target.result.zigTriple(b.allocator) catch "t", @tagName(optimize) });
+    return memoModule(b, key, .{
+        .root_source_file = b.path("core/media/conv.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+}
+
+fn wardrobeTransferModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) *std.Build.Module {
+    const m = b.createModule(.{ .root_source_file = b.path("core/media/wardrobe_transfer.zig"), .target = target, .optimize = optimize });
+    m.addImport("conv", convModule(b, target, optimize));
+    return m;
+}
+
 fn identityFaceModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) *std.Build.Module {
-    return b.createModule(.{ .root_source_file = b.path("core/media/identity_face.zig"), .target = target, .optimize = optimize });
+    const m = b.createModule(.{ .root_source_file = b.path("core/media/identity_face.zig"), .target = target, .optimize = optimize });
+    m.addImport("conv", convModule(b, target, optimize));
+    return m;
 }
 
 fn voiceConvertModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) *std.Build.Module {
@@ -6266,6 +6330,7 @@ fn addIosStepImpl(b: *std.Build, optimize: std.builtin.OptimizeMode, shaderc_exe
     abi_ios.addImport("formant", formantModule(b, ios_target, optimize, fft_abi_ios));
     abi_ios.addImport("voice_convert", voiceConvertModule(b, ios_target, optimize));
     abi_ios.addImport("identity_face", identityFaceModule(b, ios_target, optimize));
+    abi_ios.addImport("wardrobe_transfer", wardrobeTransferModule(b, ios_target, optimize));
     abi_ios.addImport("instance_matte", instanceMatteModule(b, ios_target, optimize));
     abi_ios.addImport("pitch", pitchModule(b, ios_target, optimize));
     abi_ios.addImport("separate", separateModule(b, ios_target, optimize, fft_abi_ios));
@@ -6932,6 +6997,7 @@ fn addWasmEmscriptenStep(b: *std.Build, step: *std.Build.Step, shaderc_exe: ?*st
     abi_em.addImport("formant", formantModule(b, em_target, .small, fft_abi_em));
     abi_em.addImport("voice_convert", voiceConvertModule(b, em_target, .small));
     abi_em.addImport("identity_face", identityFaceModule(b, em_target, .small));
+    abi_em.addImport("wardrobe_transfer", wardrobeTransferModule(b, em_target, .small));
     abi_em.addImport("instance_matte", instanceMatteModule(b, em_target, .small));
     abi_em.addImport("pitch", pitchModule(b, em_target, .small));
     abi_em.addImport("separate", separateModule(b, em_target, .small, fft_abi_em));

@@ -1255,6 +1255,26 @@ export fn Java_com_gosslens_Gosslens_nativeBodyGirth(env: *JniEnv, cls: jobject,
     return @intCast(known);
 }
 
+export fn Java_com_gosslens_Gosslens_nativeWardrobeTransfer(env: *JniEnv, cls: jobject, engine: i64, model: jobject, model_len: i32, wearer: jobject, garment: jobject, garment_mask: jobject, width: i32, height: i32, out: jobject) i32 {
+    _ = cls;
+    const raw = getDirectBufferAddress(env, model) orelse return @backingInt(abi.Status.invalid_argument);
+    const worn = getDirectBufferAddress(env, wearer) orelse return @backingInt(abi.Status.invalid_argument);
+    const piece = getDirectBufferAddress(env, garment) orelse return @backingInt(abi.Status.invalid_argument);
+    const shape = getDirectBufferAddress(env, garment_mask) orelse return @backingInt(abi.Status.invalid_argument);
+    const into = getDirectBufferAddress(env, out) orelse return @backingInt(abi.Status.invalid_argument);
+    return @backingInt(abi.goss_wardrobe_transfer(
+        engineFromHandle(engine),
+        raw,
+        @intCast(@max(model_len, 0)),
+        worn,
+        piece,
+        shape,
+        @intCast(@max(width, 0)),
+        @intCast(@max(height, 0)),
+        into,
+    ));
+}
+
 export fn Java_com_gosslens_Gosslens_nativeCameraMotion(env: *JniEnv, cls: jobject, session: i64, out_buffer: jobject) i32 {
     _ = cls;
     const bytes = getDirectBufferAddress(env, out_buffer) orelse return -1;

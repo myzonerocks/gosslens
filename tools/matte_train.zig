@@ -151,7 +151,6 @@ pub fn main(init: std.process.Init) !u8 {
     var patches: std.ArrayList(Patch) = .empty;
     defer patches.deinit(gpa);
     readPatches(gpa, io, root, false, &patches) catch {}; // failure ignored: a run on drawings alone is a run, and the count below says whether there is enough
-    const photographed = patches.items.len;
     // The scenes this engine drew itself, where the coverage of every pixel
     // is known exactly rather than annotated, and where an arm reaching
     // across somebody is a case the model meets rather than guesses.
@@ -160,8 +159,15 @@ pub fn main(init: std.process.Init) !u8 {
     // from the same picture, so what the model reads decides this rather than
     // a number written once and left.
     const given_rate: f32 = if (args.next()) |n| try std.fmt.parseFloat(f32, n) else 1.5;
+    // Whatever follows is another corpus of photographs. Real pictures are the
+    // one thing that has moved the photographed half, so reading several roots
+    // costs nothing and the alternative is copying directories around.
+    while (args.next()) |another| {
+        readPatches(gpa, io, another, false, &patches) catch continue;
+    }
+    const photographed_all = patches.items.len;
     readPatches(gpa, io, drawn, true, &patches) catch {}; // failure ignored: the count below says whether there is enough to learn from
-    std.debug.print("matte_train: {d} photographed and {d} drawn\n", .{ photographed, patches.items.len - photographed });
+    std.debug.print("matte_train: {d} photographed and {d} drawn\n", .{ photographed_all, patches.items.len - photographed_all });
     if (patches.items.len < 200) {
         std.debug.print("matte_train: {d} patch(es) under {s}; more are needed\n", .{ patches.items.len, root });
         return 1;
@@ -172,6 +178,18 @@ pub fn main(init: std.process.Init) !u8 {
     defer net.deinit(gpa);
     var prng = std.Random.DefaultPrng.init(0x3A_77E);
     net.seed(prng.random());
+    // A model already at the path is where this run starts: a long run is
+    // stopped and continued rather than begun again, and the checkpoints below
+    // are what it continues from.
+    if (std.Io.Dir.cwd().readFileAlloc(io, out_path, gpa, .limited(32 << 20))) |held| {
+        defer gpa.free(held);
+        if (model.engine.read(gpa, held)) |carried| {
+            var taken = carried;
+            defer taken.deinit(gpa);
+            @memcpy(net.block[0..model.weight_count], taken.owned[0..model.weight_count]);
+            std.debug.print("matte_train: carrying on from {s}\n", .{out_path});
+        }
+    } else |_| {}
 
     // Split by the picture each patch was cut from: a model measured on a
     // patch of a picture it learned from is measured on its own memory.
@@ -194,12 +212,18 @@ pub fn main(init: std.process.Init) !u8 {
     // round, because it is the case the model is being built for.
     var ordering: std.ArrayList(usize) = .empty;
     defer ordering.deinit(gpa);
+    // A photograph used to be read twice because there were far fewer of them
+    // than drawings. That only holds while they are the minority: doubling a
+    // majority buys nothing and doubles every round.
+    var real: usize = 0;
+    for (0..learn_from) |i| {
+        if (!patches.items[i].drawn) real += 1;
+    }
+    const double_real = real * 2 < learn_from;
     for (0..learn_from) |i| {
         const held = patches.items[i];
         try ordering.append(gpa, i);
-        // A photograph is read twice: it is the half the model is weakest on
-        // and the half it will meet in a camera, and there are fewer of them.
-        if (!held.drawn) try ordering.append(gpa, i);
+        if (double_real and !held.drawn) try ordering.append(gpa, i);
         if (held.astray > 20) try ordering.append(gpa, i);
     }
     const order = ordering.items;
@@ -248,6 +272,14 @@ pub fn main(init: std.process.Init) !u8 {
         }
         std.debug.print("matte_train: round {d} loss {d:.5}\n", .{ round, loss / @as(f64, @floatFromInt(order.len)) });
         rate *= 0.971;
+        // A long run that writes nothing until it ends is a run that loses
+        // everything if it is stopped, and one nobody can measure on the way.
+        if (round > 0 and round % 10 == 0) {
+            const held = exportOnnx(gpa, &net) catch continue;
+            defer gpa.free(held);
+            std.Io.Dir.cwd().writeFile(io, .{ .sub_path = out_path, .data = held }) catch continue;
+            std.debug.print("matte_train: round {d} written to {s}\n", .{ round, out_path });
+        }
     }
 
     // What the matte is for, on patches it never saw, by the measures a matte

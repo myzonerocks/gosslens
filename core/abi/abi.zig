@@ -131,6 +131,7 @@ fn defaultIo() std.Io {
     return default_threaded_io.io();
 }
 const identity_face = @import("identity_face");
+const wardrobe_transfer = @import("wardrobe_transfer");
 const instance_matte = @import("instance_matte");
 const voice_convert = @import("voice_convert");
 const runtime = @import("runtime");
@@ -875,6 +876,7 @@ pub const abi_functions = [_][]const u8{
     "goss_status goss_material_read_materialx(goss_engine *engine, const uint8_t *document, size_t document_len, uint32_t *out_nodes, uint32_t *out_mapped, uint32_t *out_unmapped, uint32_t *out_imported)",
     "goss_status goss_scene_read_usd(goss_engine *engine, const uint8_t *document, size_t document_len, goss_scene_read *out_read)",
     "goss_status goss_scene_usd_mesh(goss_engine *engine, const uint8_t *document, size_t document_len, uint32_t mesh_index, float *out_points, size_t points_capacity, uint32_t *out_point_count, uint32_t *out_face_counts, size_t face_capacity, uint32_t *out_face_count, uint32_t *out_indices, size_t indices_capacity, uint32_t *out_index_count, float *out_transform)",
+    "goss_status goss_wardrobe_transfer(goss_engine *engine, const uint8_t *model_bytes, size_t model_len, const uint8_t *wearer_rgba, const uint8_t *garment_rgba, const uint8_t *garment_mask_rgba, uint32_t width, uint32_t height, uint8_t *out_rgba)",
     "goss_status goss_session_camera_motion(goss_session *session, float *out_across, float *out_down, float *out_speed, uint32_t *out_known)",
     "goss_status goss_session_body_build(goss_session *session, float *out_amounts, size_t capacity, uint32_t *out_known)",
     "goss_status goss_session_fit_to_measured_body(goss_session *session, uint32_t enabled)",
@@ -28030,6 +28032,81 @@ fn girthAt(s: *Session, place: u32) ?struct { metres: f32, sigma: f32 } {
     const cell = frame_w / @as(f32, @floatFromInt(side)) * away / s.intrinsics_fx;
     const sigma = @sqrt(depth_step * depth_step + 2.0 * cell * cell);
     return .{ .metres = metres, .sigma = sigma };
+}
+
+/// The garment in one picture drawn onto the person in another, by the model
+/// the engine was given. Every picture is the same size and straight RGBA: the
+/// wearer, the garment on its own, and the garment's own mask. A target that
+/// has no model for this says so rather than drawing the wearer back.
+pub export fn goss_wardrobe_transfer(
+    engine: ?*Engine,
+    model_bytes: ?[*]const u8,
+    model_len: usize,
+    wearer_rgba: ?[*]const u8,
+    garment_rgba: ?[*]const u8,
+    garment_mask_rgba: ?[*]const u8,
+    width: u32,
+    height: u32,
+    out_rgba: ?[*]u8,
+) Status {
+    const e = engine orelse return .invalid_argument;
+    const raw = model_bytes orelse return .invalid_argument;
+    const wearer = wearer_rgba orelse return .invalid_argument;
+    const garment = garment_rgba orelse return .invalid_argument;
+    const garment_mask = garment_mask_rgba orelse return .invalid_argument;
+    const into = out_rgba orelse return .invalid_argument;
+    if (model_len == 0 or model_len > 64 << 20) return .invalid_argument;
+    if (width == 0 or height == 0 or width > 8192 or height > 8192) return .invalid_argument;
+
+    var net = wardrobe_transfer.read(e.gpa, raw[0..model_len]) orelse return .invalid_argument;
+    defer net.deinit(e.gpa);
+
+    const side = wardrobe_transfer.side;
+    const cells = side * side;
+    const held = e.gpa.alloc(u8, cells * 4 * 3) catch return .out_of_memory;
+    defer e.gpa.free(held);
+    const sampled_wearer = held[0 .. cells * 4];
+    const sampled_garment = held[cells * 4 .. cells * 8];
+    const sampled_mask = held[cells * 8 ..];
+
+    // Each picture is read at the size the model works at, by nearest sample,
+    // so a caller hands in whatever patch it has rather than the model's own.
+    for (0..side) |row| {
+        const sy = @min((row * height) / side, height - 1);
+        for (0..side) |column| {
+            const sx = @min((column * width) / side, width - 1);
+            const from = (sy * width + sx) * 4;
+            const to = (row * side + column) * 4;
+            @memcpy(sampled_wearer[to..][0..4], wearer[from..][0..4]);
+            @memcpy(sampled_garment[to..][0..4], garment[from..][0..4]);
+            @memcpy(sampled_mask[to..][0..4], garment_mask[from..][0..4]);
+        }
+    }
+
+    const room = e.gpa.alloc(f32, wardrobe_transfer.input + wardrobe_transfer.pixels) catch return .out_of_memory;
+    defer e.gpa.free(room);
+    const in: *[wardrobe_transfer.input]f32 = room[0..wardrobe_transfer.input];
+    const drawn: *[wardrobe_transfer.pixels]f32 = room[wardrobe_transfer.input..][0..wardrobe_transfer.pixels];
+    wardrobe_transfer.fillPicture(sampled_wearer, sampled_garment, sampled_mask, in);
+    net.wear(in, drawn);
+
+    // Composited at the model's own size first, so a pixel the garment does
+    // not cover is exactly the wearer's, then carried back out at the size
+    // that came in.
+    const composed = e.gpa.alloc(u8, cells * 4) catch return .out_of_memory;
+    defer e.gpa.free(composed);
+    wardrobe_transfer.compose(drawn, sampled_wearer, composed);
+    for (0..height) |row| {
+        const sy = @min((row * side) / height, side - 1);
+        for (0..width) |column| {
+            const sx = @min((column * side) / width, side - 1);
+            const from = (sy * side + sx) * 4;
+            const to = (row * width + column) * 4;
+            @memcpy(into[to..][0..3], composed[from..][0..3]);
+            into[to + 3] = wearer[to + 3];
+        }
+    }
+    return .ok;
 }
 
 /// Which way the picture moved since the last frame and how much of it moved

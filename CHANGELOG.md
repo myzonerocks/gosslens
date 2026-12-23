@@ -11,6 +11,26 @@ A release moves that section under its tag with the date, and the release notes 
   touch or key rather than ending the preview. Chromium, firefox and webkit each draw through the
   real path.
 
+- The engine draws a garment onto somebody neurally, not just as a fitted mesh.
+  A model of this project's own reads the wearer, the garment on its own and
+  the garment's mask, and answers the cloth with how much of each pixel it
+  covers, so what the garment does not cover comes back exactly as it went in:
+  two different garments draw 23.7 apart inside the cloth and 1.4 outside it.
+  The first trained version shifted the whole picture, 92 inside against 69
+  outside, because a loss that weights the garment cannot promise the rest;
+  stating the coverage and compositing by it can. It reaches a host through
+  `goss_wardrobe_transfer` in every SDK, and the training corpus is drawn
+  by the engine so every pixel's answer is exact.
+
+- A garment is carried through a movement rather than settled in each pose. The
+  figure strides, sits down and stands up again without the solver being let
+  settle, and the cloth answers 60 of 60 moving frames, sits at 11,444 pixels at
+  the bottom of the sit against 12,198 back at the top, and comes apart on none
+  of them.
+
+- Two people walk through each other and come out as themselves. The fixture
+  this replaces only reordered a still array, which is not a crossing.
+
 - A garment answers every pose a body takes. The same sheet is settled on the
   same figure standing, seated, crouched, kneeling, bent forward, twisted, with
   the legs crossed and mid-stride, and each draws its own picture rather than

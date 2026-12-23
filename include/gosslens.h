@@ -33,7 +33,7 @@ extern "C" {
 #endif
 
 #define GOSS_ABI_MAJOR 0u
-#define GOSS_ABI_MINOR 754u
+#define GOSS_ABI_MINOR 755u
 /* Advances with every approved incompatible change, which the pre-1.0 migration
  * permits. The major alone cannot separate two incompatible surfaces in one
  * pre-1.0 line, so a caller built against another revision is refused. */
@@ -1664,6 +1664,12 @@ goss_status goss_scene_usd_mesh(goss_engine *engine, const uint8_t *document, si
 /* Any-thread. A colour decision list read into the slopes, offsets and powers
    it carries plus its saturation. What the document said and this engine has no
    place for is counted, so a caller knows the grade is partial. */
+/* Any-thread. The garment in one picture drawn onto the person in another, by
+   the model handed in. Every picture is the same size and straight RGBA: the
+   wearer, the garment alone, and the garment's own mask. The wearer's alpha is
+   kept, because a transfer changes the cloth and not what is cut out. */
+goss_status goss_wardrobe_transfer(goss_engine *engine, const uint8_t *model_bytes, size_t model_len, const uint8_t *wearer_rgba, const uint8_t *garment_rgba, const uint8_t *garment_mask_rgba, uint32_t width, uint32_t height, uint8_t *out_rgba);
+
 /* Any-thread. Which way the picture moved since the last frame and how much of
    it moved rather than changed, which is the motion a composited scene is
    already smeared along. Known is zero where nothing moved. */

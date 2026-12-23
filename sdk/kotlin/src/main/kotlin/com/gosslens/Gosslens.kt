@@ -2695,6 +2695,8 @@ object Gosslens {
         session: Long,
     ): Int
 
+    internal external fun nativeWardrobeTransfer(engine: Long, model: ByteBuffer, modelLen: Int, wearer: ByteBuffer, garment: ByteBuffer, garmentMask: ByteBuffer, width: Int, height: Int, out: ByteBuffer): Int
+
     internal external fun nativeCameraMotion(session: Long, out: ByteBuffer): Int
 
     internal external fun nativeBodyBuild(session: Long, out: ByteBuffer): Int
@@ -9977,6 +9979,25 @@ class GossAutoCut internal constructor(
 
     /** What a scene document holds: the prims carried, the geometry they
      * state, the layers they point at, and what the reader did not carry. */
+    /** The garment in one picture drawn onto the person in another, through
+     * the learned transfer. Every picture is the same size, straight RGBA. */
+    fun wardrobeTransfer(model: ByteArray, wearer: ByteArray, garment: ByteArray, garmentMask: ByteArray, width: Int, height: Int): ByteArray? {
+        val count = width * height * 4
+        val held = direct(maxOf(model.size, 1))
+        held.put(model).rewind()
+        val worn = direct(maxOf(count, 1))
+        worn.put(wearer).rewind()
+        val piece = direct(maxOf(count, 1))
+        piece.put(garment).rewind()
+        val shape = direct(maxOf(count, 1))
+        shape.put(garmentMask).rewind()
+        val into = direct(maxOf(count, 1))
+        if (Gosslens.nativeWardrobeTransfer(engine.handle, held, model.size, worn, piece, shape, width, height, into) != 0) return null
+        val out = ByteArray(count)
+        into.get(out)
+        return out
+    }
+
     /** A grade as the engine carries it: three slopes, three offsets, three
      * powers, a saturation, and what the document held no place for. */
     data class GossGrade(

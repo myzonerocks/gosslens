@@ -1,4 +1,4 @@
-abi 0.754
+abi 0.755
 type abi.FrameDesc size=32 align=8
   field width offset=0 size=4
   field height offset=4 size=4
@@ -991,6 +991,7 @@ fn goss_status goss_timing_progress(const goss_timing *timing, int64_t local_us,
 fn goss_status goss_material_read_materialx(goss_engine *engine, const uint8_t *document, size_t document_len, uint32_t *out_nodes, uint32_t *out_mapped, uint32_t *out_unmapped, uint32_t *out_imported)
 fn goss_status goss_scene_read_usd(goss_engine *engine, const uint8_t *document, size_t document_len, goss_scene_read *out_read)
 fn goss_status goss_scene_usd_mesh(goss_engine *engine, const uint8_t *document, size_t document_len, uint32_t mesh_index, float *out_points, size_t points_capacity, uint32_t *out_point_count, uint32_t *out_face_counts, size_t face_capacity, uint32_t *out_face_count, uint32_t *out_indices, size_t indices_capacity, uint32_t *out_index_count, float *out_transform)
+fn goss_status goss_wardrobe_transfer(goss_engine *engine, const uint8_t *model_bytes, size_t model_len, const uint8_t *wearer_rgba, const uint8_t *garment_rgba, const uint8_t *garment_mask_rgba, uint32_t width, uint32_t height, uint8_t *out_rgba)
 fn goss_status goss_session_camera_motion(goss_session *session, float *out_across, float *out_down, float *out_speed, uint32_t *out_known)
 fn goss_status goss_session_body_build(goss_session *session, float *out_amounts, size_t capacity, uint32_t *out_known)
 fn goss_status goss_session_fit_to_measured_body(goss_session *session, uint32_t enabled)

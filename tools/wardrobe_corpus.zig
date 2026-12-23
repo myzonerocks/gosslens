@@ -1,0 +1,186 @@
+//! Draws what the neural clothing transfer is taught on: a torso wearing one
+//! garment, the garment it should wear instead, and the same torso wearing it.
+//! The engine draws every side, so each pixel's answer is exact rather than
+//! annotated and a lesson is never a guess about what a photograph meant.
+
+const std = @import("std");
+const png = @import("png");
+const model = @import("wardrobe_transfer");
+
+const side = model.side;
+const cells = side * side;
+
+/// One garment as this corpus states it: the colour it is, how far down the
+/// torso it reaches, how wide it hangs at the hem against the shoulder, and
+/// how its weave catches the light.
+const Garment = struct {
+    rgb: [3]f32,
+    reach: f32,
+    flare: f32,
+    weave: f32,
+};
+
+fn randomGarment(rand: std.Random) Garment {
+    return .{
+        .rgb = .{ rand.float(f32) * 0.85 + 0.05, rand.float(f32) * 0.85 + 0.05, rand.float(f32) * 0.85 + 0.05 },
+        .reach = 0.55 + rand.float(f32) * 0.35,
+        .flare = 0.85 + rand.float(f32) * 0.5,
+        .weave = rand.float(f32) * 0.35,
+    };
+}
+
+/// Where the torso sits in the patch, as the fractions a tracked body gives:
+/// the shoulder line, the hip line and how wide across the shoulders.
+const Figure = struct {
+    shoulder: f32,
+    hip: f32,
+    across: f32,
+    skin: [3]f32,
+};
+
+fn randomFigure(rand: std.Random) Figure {
+    const tone = rand.float(f32);
+    return .{
+        .shoulder = 0.12 + rand.float(f32) * 0.1,
+        .hip = 0.72 + rand.float(f32) * 0.14,
+        .across = 0.34 + rand.float(f32) * 0.22,
+        .skin = .{ 0.32 + tone * 0.55, 0.24 + tone * 0.5, 0.2 + tone * 0.45 },
+    };
+}
+
+/// How far across the body is at one height, as a fraction of the patch. A
+/// torso is wider at the shoulder than at the waist and widens again at the
+/// hip, which is what makes a garment hang rather than sit flat.
+fn acrossAt(figure: Figure, y: f32) f32 {
+    if (y < figure.shoulder or y > figure.hip) return 0;
+    const down = (y - figure.shoulder) / @max(figure.hip - figure.shoulder, 0.001);
+    const taper = 1.0 - 0.18 * @sin(down * std.math.pi);
+    return figure.across * taper;
+}
+
+/// Draws the figure, with a garment over it where one is given, into straight
+/// RGBA. The mask says which pixels the garment covers.
+fn drawFigure(figure: Figure, wearing: ?Garment, rgba: []u8, mask: ?[]f32, rand: std.Random) void {
+    const room = [3]f32{ 0.1 + rand.float(f32) * 0.2, 0.12 + rand.float(f32) * 0.2, 0.14 + rand.float(f32) * 0.2 };
+    for (0..side) |row| {
+        const y = (@as(f32, @floatFromInt(row)) + 0.5) / @as(f32, @floatFromInt(side));
+        const half = acrossAt(figure, y) * 0.5;
+        for (0..side) |column| {
+            const x = (@as(f32, @floatFromInt(column)) + 0.5) / @as(f32, @floatFromInt(side));
+            const at = (row * side + column) * 4;
+            const on_body = half > 0 and @abs(x - 0.5) <= half;
+            var colour = room;
+            var covered: f32 = 0;
+            if (on_body) {
+                colour = figure.skin;
+                if (wearing) |garment| {
+                    const down = (y - figure.shoulder) / @max(figure.hip - figure.shoulder, 0.001);
+                    const hem = garment.reach;
+                    if (down <= hem) {
+                        // The garment hangs wider than the body at its hem, so
+                        // its edge is where the cloth is rather than where the
+                        // body is.
+                        const spread = half * (1.0 + (garment.flare - 1.0) * down);
+                        if (@abs(x - 0.5) <= spread) {
+                            const weave = garment.weave * @sin(y * @as(f32, @floatFromInt(side)) * 0.7);
+                            colour = .{
+                                std.math.clamp(garment.rgb[0] + weave, 0, 1),
+                                std.math.clamp(garment.rgb[1] + weave, 0, 1),
+                                std.math.clamp(garment.rgb[2] + weave, 0, 1),
+                            };
+                            covered = 1;
+                        }
+                    }
+                }
+            }
+            for (0..3) |channel| rgba[at + channel] = @intFromFloat(std.math.clamp(colour[channel] * 255.0, 0, 255));
+            rgba[at + 3] = 255;
+            if (mask) |into| into[row * side + column] = covered;
+        }
+    }
+}
+
+/// The garment on its own, as a reference picture: no wearer, just the cloth
+/// against a plain ground, which is the shape a product photograph takes.
+fn drawReference(garment: Garment, rgba: []u8, mask: []u8) void {
+    for (0..side) |row| {
+        const y = (@as(f32, @floatFromInt(row)) + 0.5) / @as(f32, @floatFromInt(side));
+        for (0..side) |column| {
+            const x = (@as(f32, @floatFromInt(column)) + 0.5) / @as(f32, @floatFromInt(side));
+            const at = (row * side + column) * 4;
+            const inside = y > 0.15 and y < 0.15 + garment.reach * 0.7 and @abs(x - 0.5) < 0.22 * garment.flare;
+            const weave = garment.weave * @sin(y * @as(f32, @floatFromInt(side)) * 0.7);
+            for (0..3) |channel| {
+                const held = if (inside) std.math.clamp(garment.rgb[channel] + weave, 0, 1) else 0.94;
+                rgba[at + channel] = @intFromFloat(std.math.clamp(held * 255.0, 0, 255));
+            }
+            rgba[at + 3] = 255;
+            mask[at] = if (inside) 255 else 0;
+            mask[at + 1] = 0;
+            mask[at + 2] = 0;
+            mask[at + 3] = 255;
+        }
+    }
+}
+
+fn writeRgba(gpa: std.mem.Allocator, io: std.Io, path: []const u8, rgba: []const u8) !void {
+    var bytes: std.ArrayList(u8) = .empty;
+    defer bytes.deinit(gpa);
+    try png.encodeRgba(gpa, &bytes, rgba, side, side);
+    try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = path, .data = bytes.items });
+}
+
+pub fn main(init: std.process.Init) !u8 {
+    const gpa = init.arena.allocator();
+    const io = init.io;
+    var args = try std.process.Args.Iterator.initAllocator(init.minimal.args, gpa);
+    _ = args.next();
+    const root = args.next() orelse "/private/tmp/wardrobe-drawn";
+    const wanted: usize = if (args.next()) |n| try std.fmt.parseInt(usize, n, 10) else 2000;
+    const seed: u64 = if (args.next()) |n| try std.fmt.parseInt(u64, n, 10) else 0x5EED_C107;
+
+    try std.Io.Dir.cwd().createDirPath(io, root);
+    var prng = std.Random.DefaultPrng.init(seed);
+    const rand = prng.random();
+
+    const wearing = try gpa.alloc(u8, cells * 4);
+    const reference = try gpa.alloc(u8, cells * 4);
+    const reference_mask = try gpa.alloc(u8, cells * 4);
+    const target = try gpa.alloc(u8, cells * 4);
+    const worn = try gpa.alloc(f32, cells);
+
+    var written: usize = 0;
+    for (0..wanted) |at| {
+        const figure = randomFigure(rand);
+        const had = randomGarment(rand);
+        const want = randomGarment(rand);
+        // A lesson where both garments are the same colour teaches nothing
+        // about carrying a garment across, so it is drawn again.
+        var apart: f32 = 0;
+        for (had.rgb, want.rgb) |a, b| apart += @abs(a - b);
+        if (apart < 0.3) continue;
+
+        drawFigure(figure, had, wearing, null, rand);
+        drawReference(want, reference, reference_mask);
+        drawFigure(figure, want, target, worn, rand);
+
+        const stem = try std.fmt.allocPrint(gpa, "{s}/wear{d:0>6}", .{ root, at });
+        try writeRgba(gpa, io, try std.fmt.allocPrint(gpa, "{s}.had.png", .{stem}), wearing);
+        try writeRgba(gpa, io, try std.fmt.allocPrint(gpa, "{s}.ref.png", .{stem}), reference);
+        try writeRgba(gpa, io, try std.fmt.allocPrint(gpa, "{s}.refmsk.png", .{stem}), reference_mask);
+        try writeRgba(gpa, io, try std.fmt.allocPrint(gpa, "{s}.want.png", .{stem}), target);
+        // The worn mask goes out as grey so the trainer reads it the same way
+        // it reads every other picture.
+        for (0..cells) |i| {
+            const held: u8 = @intFromFloat(std.math.clamp(worn[i] * 255.0, 0, 255));
+            reference_mask[i * 4] = held;
+            reference_mask[i * 4 + 1] = held;
+            reference_mask[i * 4 + 2] = held;
+            reference_mask[i * 4 + 3] = 255;
+        }
+        try writeRgba(gpa, io, try std.fmt.allocPrint(gpa, "{s}.wornmsk.png", .{stem}), reference_mask);
+        written += 1;
+    }
+    std.debug.print("wardrobe_corpus: wrote {d} lesson(s) under {s}\n", .{ written, root });
+    return 0;
+}

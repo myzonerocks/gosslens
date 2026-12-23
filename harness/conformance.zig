@@ -2080,6 +2080,98 @@ fn proveClothCreasesWhenItMoves(gpa: std.mem.Allocator, engine: *abi.Engine) !bo
     return true;
 }
 
+/// The learned clothing transfer draws the garment it was handed: the same
+/// wearer given two garments has to differ inside the cloth and agree outside
+/// it. One that redrew the picture differs everywhere, and one that ignored
+/// the garment differs nowhere.
+fn proveNeuralWardrobeTransfer(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const model = std.Io.Dir.cwd().readFileAlloc(harness_io, ".models/wardrobe_transfer.onnx", gpa, .limited(32 << 20)) catch {
+        std.debug.print("conformance: FAIL no wardrobe transfer model; run zig build wardrobe-transfer-train\n", .{});
+        return false;
+    };
+    defer gpa.free(model);
+
+    const side: u32 = 64;
+    const cells = @as(usize, side) * side;
+    const wearer = try gpa.alloc(u8, cells * 4);
+    defer gpa.free(wearer);
+    const garment = try gpa.alloc(u8, cells * 4);
+    defer gpa.free(garment);
+    const mask = try gpa.alloc(u8, cells * 4);
+    defer gpa.free(mask);
+    var drawn: [2][]u8 = undefined;
+    for (&drawn) |*one| one.* = try gpa.alloc(u8, cells * 4);
+    defer for (drawn) |one| gpa.free(one);
+
+    // A torso down the middle of the patch, the garment over its upper half,
+    // and nothing either side: the ground is what has to come back unchanged.
+    for (0..side) |row| {
+        for (0..side) |column| {
+            const at = (row * side + column) * 4;
+            const on_body = column > side / 4 and column < side * 3 / 4;
+            const under_garment = on_body and row > side / 8 and row < side * 5 / 8;
+            @memcpy(wearer[at..][0..4], if (on_body)
+                &[_]u8{ 182, 150, 132, 255 }
+            else
+                &[_]u8{ 30, 32, 38, 255 });
+            @memcpy(mask[at..][0..4], &[_]u8{ if (under_garment) 255 else 0, 0, 0, 255 });
+        }
+    }
+
+    const colours = [2][3]u8{ .{ 40, 60, 200 }, .{ 200, 70, 40 } };
+    for (colours, 0..) |rgb, which| {
+        for (0..cells) |i| {
+            @memcpy(garment[i * 4 ..][0..3], &rgb);
+            garment[i * 4 + 3] = 255;
+        }
+        if (abi.goss_wardrobe_transfer(engine, model.ptr, model.len, wearer.ptr, garment.ptr, mask.ptr, side, side, drawn[which].ptr) != .ok) {
+            std.debug.print("conformance: FAIL the transfer refused a patch it should draw\n", .{});
+            return false;
+        }
+    }
+
+    var inside_apart: u64 = 0;
+    var inside_cells: u64 = 0;
+    var outside_apart: u64 = 0;
+    var outside_cells: u64 = 0;
+    for (0..side) |row| {
+        for (0..side) |column| {
+            const at = (row * side + column) * 4;
+            const under_garment = mask[at] > 128;
+            var apart: u64 = 0;
+            for (0..3) |channel| {
+                const a = drawn[0][at + channel];
+                const b = drawn[1][at + channel];
+                apart += if (a > b) a - b else b - a;
+            }
+            if (under_garment) {
+                inside_apart += apart;
+                inside_cells += 1;
+            } else {
+                outside_apart += apart;
+                outside_cells += 1;
+            }
+            if (drawn[0][at + 3] != wearer[at + 3]) {
+                std.debug.print("conformance: FAIL the transfer changed what is cut out, not just the cloth\n", .{});
+                return false;
+            }
+        }
+    }
+    const inside_mean = @as(f64, @floatFromInt(inside_apart)) / @as(f64, @floatFromInt(@max(inside_cells, 1)));
+    const outside_mean = @as(f64, @floatFromInt(outside_apart)) / @as(f64, @floatFromInt(@max(outside_cells, 1)));
+    if (inside_mean < 12.0) {
+        std.debug.print("conformance: FAIL two different garments drew the same cloth: {d:.1} apart inside the garment\n", .{inside_mean});
+        return false;
+    }
+    if (outside_mean * 2 > inside_mean) {
+        std.debug.print("conformance: FAIL the transfer redrew what it was not asked to: {d:.1} apart outside against {d:.1} inside\n", .{ outside_mean, inside_mean });
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF the learned clothing transfer draws the garment it was handed: two garments {d:.1} apart inside the cloth and {d:.1} outside it, the wearer's own alpha kept\n", .{ inside_mean, outside_mean });
+    return true;
+}
+
 /// A garment answers the arms inside it. The same sheet is settled twice on the
 /// same figure, once with the arms down and once folded across the chest, and
 /// the two drawings have to differ: a sheet that only knows the shoulder line
@@ -2160,6 +2252,147 @@ fn proveASleeveFollowsTheArm(gpa: std.mem.Allocator, engine: *abi.Engine) !bool 
     }
 
     std.debug.print("conformance: PROOF a garment answers the arms inside it: folding them across the chest moved {d} of the {d} pixel(s) the sheet covers\n", .{ moved, drawn });
+    return true;
+}
+
+/// A garment carried through a movement rather than settled in each pose. The
+/// figure strides, sits down and stands up again without the solver ever being
+/// let settle, and the cloth has to answer every frame: move while the body
+/// moves, sit differently at the bottom, and not come apart on the way.
+fn proveAGarmentHoldsThroughAMovement(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const side: u32 = 256;
+    const frame = try gpa.alloc(u8, @as(usize, side) * side * 4);
+    defer gpa.free(frame);
+    for (0..@as(usize, side) * side) |pixel| @memcpy(frame[pixel * 4 ..][0..4], &[_]u8{ 16, 16, 20, 255 });
+    const built: sampler.Frame = .{ .pixels = .{ .rgba8 = frame }, .width = side, .height = side };
+    const planes = try rgbaToNv12(gpa, built);
+    defer planes.deinit(gpa);
+    const half_w = (planes.width + 1) / 2;
+    const shot_bytes = @as(usize, width) * height * 4;
+    const into = try gpa.alloc(u8, shot_bytes);
+    defer gpa.free(into);
+    const before = try gpa.alloc(u8, shot_bytes);
+    defer gpa.free(before);
+
+    const w: f32 = @floatFromInt(planes.width);
+    const h: f32 = @floatFromInt(planes.height);
+    const bundle = ".lens-packages/drape-cape";
+    const session = try abi.createSession(engine, .{ .frame_budget_us = 1_000_000, .reserved = 0 });
+    defer abi.destroySession(session);
+    defer settle(engine);
+    if (abi.goss_session_activate_lens_from_directory(session, bundle.ptr, bundle.len) != .ok) {
+        std.debug.print("conformance: FAIL the cape would not activate; run zig build wardrobe-package\n", .{});
+        return false;
+    }
+
+    const settling: usize = 40;
+    const down: usize = 30;
+    const up: usize = 30;
+    const total = settling + down + up;
+    var moved_while_moving: usize = 0;
+    var at_the_bottom: usize = 0;
+    var back_at_the_top: usize = 0;
+    var covered: usize = 0;
+    var torn: usize = 0;
+    var waited: usize = 0;
+    while (waited < total) : (waited += 1) {
+        const body = blk: {
+            if (waited < settling) {
+                // A stride that carries on rather than a pose held: the legs
+                // swing through every frame of it.
+                var held = bodyAtScaled(w * 0.5, h * 0.5, 0.5);
+                const swing = @sin(@as(f32, @floatFromInt(waited)) * 0.4) * 22.0;
+                held.landmarks[25 * 3] += swing;
+                held.landmarks[27 * 3] += swing * 1.4;
+                held.landmarks[26 * 3] -= swing;
+                held.landmarks[28 * 3] -= swing * 1.4;
+                break :blk held;
+            }
+            const into_seat: f32 = if (waited < settling + down)
+                @as(f32, @floatFromInt(waited - settling)) / @as(f32, @floatFromInt(down - 1))
+            else
+                1.0 - @as(f32, @floatFromInt(waited - settling - down)) / @as(f32, @floatFromInt(up - 1));
+            // Between standing and seated joint by joint, so the solver is
+            // carried through the movement rather than told where it ends.
+            const standing = bodyAtScaled(w * 0.5, h * 0.5, 0.5);
+            const seated = bodySeated(w * 0.5, h * 0.5, 0.5);
+            var held = standing;
+            for (0..33) |joint| {
+                for (0..2) |axis| {
+                    const a = standing.landmarks[joint * 3 + axis];
+                    const b = seated.landmarks[joint * 3 + axis];
+                    held.landmarks[joint * 3 + axis] = a + (b - a) * into_seat;
+                }
+            }
+            break :blk held;
+        };
+
+        const bodies = [_]abi.PoseResult{body};
+        if (abi.goss_session_submit_bodies(session, &bodies, 1) != .ok) return error.SubmitBodiesFailed;
+        const desc: abi.FrameDesc = .{
+            .width = planes.width,
+            .height = planes.height,
+            .pixel_format = 0,
+            .color_standard = 0,
+            .color_range = 1,
+            .flags = 0,
+            .timestamp_us = @intCast(1000 + waited * 16_667),
+        };
+        if (abi.goss_session_submit_frame_copy(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.SubmitFailed;
+        _ = abi.goss_engine_render_frame(engine, session);
+        c.glfwPollEvents();
+        if (waited + 1 < settling) continue;
+
+        var out_w: u32 = 0;
+        var out_h: u32 = 0;
+        @memcpy(before, into);
+        if (abi.goss_engine_capture_frame(engine, session, into.ptr, shot_bytes, &out_w, &out_h) != .ok) return error.CaptureFailed;
+        if (waited + 1 == settling) {
+            @memcpy(before, into);
+            continue;
+        }
+
+        var apart_now: usize = 0;
+        var lit: usize = 0;
+        for (0..@as(usize, width) * height) |pixel| {
+            const px = pixel * 4;
+            const was = @as(u32, before[px]) + before[px + 1] + before[px + 2];
+            const now = @as(u32, into[px]) + into[px + 1] + into[px + 2];
+            if (now > 90) lit += 1;
+            const apart = if (was > now) was - now else now - was;
+            if (apart > 24) apart_now += 1;
+        }
+        covered = @max(covered, lit);
+        // A sheet that loses nearly all its cloth mid-movement has torn or
+        // been thrown off the body, which is a failure however it is drawn.
+        if (lit * 4 < covered) torn += 1;
+        if (apart_now > 50) moved_while_moving += 1;
+        if (waited + 1 == settling + down) at_the_bottom = lit;
+        if (waited + 1 == total) back_at_the_top = lit;
+    }
+
+    if (covered < 500) {
+        std.debug.print("conformance: FAIL the cape drew too little through the movement: {d} pixel(s)\n", .{covered});
+        return false;
+    }
+    if (torn > 0) {
+        std.debug.print("conformance: FAIL the sheet came apart during the movement on {d} frame(s)\n", .{torn});
+        return false;
+    }
+    // Two thirds of the moving frames have to show the cloth moving: a sheet
+    // answering only the pose it ends in would move on a handful.
+    // Every frame compared, which is each one after the baseline capture.
+    const moving_frames = total - settling;
+    if (moved_while_moving * 3 < moving_frames * 2) {
+        std.debug.print("conformance: FAIL the cloth was still while the body moved: {d} of {d} frame(s) moved\n", .{ moved_while_moving, moving_frames });
+        return false;
+    }
+    if (at_the_bottom == 0 or back_at_the_top == 0) {
+        std.debug.print("conformance: FAIL the movement drew nothing at one of its ends\n", .{});
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF a garment is carried through a movement rather than settled in a pose: the cloth moved on {d} of {d} moving frame(s), covered {d} pixel(s) at the bottom of the sit against {d} back at the top, and came apart on none of them\n", .{ moved_while_moving, moving_frames, at_the_bottom, back_at_the_top });
     return true;
 }
 
@@ -3256,6 +3489,79 @@ fn proveIdentityHoldsThroughASwap(gpa: std.mem.Allocator, engine: *abi.Engine) !
     }
 
     std.debug.print("conformance: PROOF two people keep their identity and their smoothing when the array reorders them: ids {d} and {d} held, the stillest face moving {d:.1} pixel(s)\n", .{ left_id, right_id, jumped });
+    return true;
+}
+
+/// Two people actually cross: they walk toward each other, overlap where a
+/// tracker has least to tell them apart, and come out having swapped sides,
+/// each keeping the identity it started with. A reorder fixture cannot show
+/// this, because nobody there ever moved.
+fn proveIdentityHoldsThroughACrossing(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const side: u32 = 256;
+    const frame = try gpa.alloc(u8, @as(usize, side) * side * 4);
+    defer gpa.free(frame);
+    for (0..@as(usize, side) * side) |pixel| @memcpy(frame[pixel * 4 ..][0..4], &[_]u8{ 22, 22, 26, 255 });
+    const built: sampler.Frame = .{ .pixels = .{ .rgba8 = frame }, .width = side, .height = side };
+    const planes = try rgbaToNv12(gpa, built);
+    defer planes.deinit(gpa);
+    const half_w = (planes.width + 1) / 2;
+
+    const session = try abi.createSession(engine, .{ .frame_budget_us = 1_000_000, .reserved = 0 });
+    defer abi.destroySession(session);
+    defer settle(engine);
+
+    const wide: f32 = @floatFromInt(planes.width);
+    const middle = @as(f32, @floatFromInt(planes.height)) * 0.5;
+    const unread: u32 = std.math.maxInt(u32);
+    var started: [2]u32 = @splat(unread);
+    var ended: [2]u32 = @splat(unread);
+    const steps: usize = 24;
+    var waited: usize = 0;
+    while (waited < steps) : (waited += 1) {
+        // One walks left to right and the other right to left, so they are on
+        // top of each other halfway and have swapped sides by the end.
+        const along = @as(f32, @floatFromInt(waited)) / @as(f32, @floatFromInt(steps - 1));
+        const first_x = wide * (0.25 + along * 0.5);
+        const second_x = wide * (0.75 - along * 0.5);
+        const stamp: i64 = @intCast(1000 + waited * 33_000);
+        const faces = [_]abi.FaceResult{
+            faceAround(first_x, middle, 9.0, stamp),
+            faceAround(second_x, middle, 11.0, stamp),
+        };
+        if (abi.goss_session_submit_faces(session, &faces, 2) != .ok) return error.SubmitFacesFailed;
+        const desc: abi.FrameDesc = .{
+            .width = planes.width,
+            .height = planes.height,
+            .pixel_format = 0,
+            .color_standard = 0,
+            .color_range = 1,
+            .flags = 0,
+            .timestamp_us = stamp,
+        };
+        if (abi.goss_session_submit_frame_copy(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.SubmitFailed;
+        _ = abi.goss_engine_render_frame(engine, session);
+        c.glfwPollEvents();
+
+        // Read by slot, which is the order they were handed in, so the id has
+        // to follow the person rather than the place they stand.
+        for (0..2) |slot| {
+            var id: u32 = 0;
+            if (abi.goss_session_face_track_id(session, @intCast(slot), &id) != .ok) return error.TrackIdFailed;
+            if (waited == 0) started[slot] = id;
+            if (waited == steps - 1) ended[slot] = id;
+        }
+    }
+
+    if (started[0] == unread or started[1] == unread or started[0] == started[1]) {
+        std.debug.print("conformance: FAIL two people crossing did not carry two identities: {d} and {d}\n", .{ started[0], started[1] });
+        return false;
+    }
+    if (ended[0] != started[0] or ended[1] != started[1]) {
+        std.debug.print("conformance: FAIL the identities crossed with the people: {d} and {d} became {d} and {d}\n", .{ started[0], started[1], ended[0], ended[1] });
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF two people keep their identity across a crossing: ids {d} and {d} walked through each other over {d} frames and came out the far side as themselves\n", .{ started[0], started[1], steps });
     return true;
 }
 
@@ -39133,6 +39439,7 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveAnAvatarTakesThePersonsOwnBuild(gpa, engine)) conformance_failures += 1;
             if (!try proveTheEngineReadsAPersonsGirth(gpa, engine)) conformance_failures += 1;
             if (!try proveIdentityHoldsThroughASwap(gpa, engine)) conformance_failures += 1;
+            if (!try proveIdentityHoldsThroughACrossing(gpa, engine)) conformance_failures += 1;
         }
         if (namesGroup(only, "hair")) {
             if (!try proveHairCatalogue(gpa, engine)) conformance_failures += 1;
@@ -39176,6 +39483,10 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveClothCreasesWhenItMoves(gpa, engine)) conformance_failures += 1;
             if (!try proveASleeveFollowsTheArm(gpa, engine)) conformance_failures += 1;
             if (!try proveAGarmentAnswersEveryPose(gpa, engine)) conformance_failures += 1;
+    if (!try proveNeuralWardrobeTransfer(gpa, engine)) conformance_failures += 1;
+    if (!try proveAGarmentHoldsThroughAMovement(gpa, engine)) conformance_failures += 1;
+            if (!try proveNeuralWardrobeTransfer(gpa, engine)) conformance_failures += 1;
+            if (!try proveAGarmentHoldsThroughAMovement(gpa, engine)) conformance_failures += 1;
             if (!try proveBuildCatalogue(gpa, engine)) conformance_failures += 1;
         }
         if (namesGroup(only, "scene")) {
@@ -39273,6 +39584,7 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveAnAvatarTakesThePersonsOwnBuild(gpa, engine)) conformance_failures += 1;
             if (!try proveTheEngineReadsAPersonsGirth(gpa, engine)) conformance_failures += 1;
             if (!try proveIdentityHoldsThroughASwap(gpa, engine)) conformance_failures += 1;
+            if (!try proveIdentityHoldsThroughACrossing(gpa, engine)) conformance_failures += 1;
             if (!try proveAgeSeries(gpa, engine)) conformance_failures += 1;
             if (!try proveGarmentDrapes(gpa, engine)) conformance_failures += 1;
             if (!try proveVoiceBypass(gpa, engine)) conformance_failures += 1;
@@ -39883,6 +40195,7 @@ pub fn main(init_args: std.process.Init) !u8 {
     if (!try proveAnAvatarTakesThePersonsOwnBuild(gpa, engine)) conformance_failures += 1;
     if (!try proveTheEngineReadsAPersonsGirth(gpa, engine)) conformance_failures += 1;
     if (!try proveIdentityHoldsThroughASwap(gpa, engine)) conformance_failures += 1;
+    if (!try proveIdentityHoldsThroughACrossing(gpa, engine)) conformance_failures += 1;
     if (!try proveAgeSeries(gpa, engine)) conformance_failures += 1;
     if (!try proveGarmentDrapes(gpa, engine)) conformance_failures += 1;
     if (!try proveVoiceBypass(gpa, engine)) conformance_failures += 1;

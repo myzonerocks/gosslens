@@ -4,7 +4,7 @@
 //! layers that halve and double a picture rather than one flat list.
 
 const std = @import("std");
-pub const conv = @import("conv.zig");
+pub const conv = @import("conv");
 
 pub const side: usize = 128;
 pub const channels: usize = 3;
