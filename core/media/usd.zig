@@ -49,8 +49,29 @@ pub const Prim = struct {
     /// to size what it will build.
     points: u32 = 0,
     faces: u32 = 0,
-    /// The layer or asset this prim references, where it states one.
+    /// The mesh itself, where the stage carries it: the points in the prim's
+    /// own space, how many corners each face has, and which point each corner
+    /// is. A reader that only counted these could not build the geometry.
+    point_values: []const f32 = &.{},
+    face_counts: []const u32 = &.{},
+    face_indices: []const u32 = &.{},
+    /// The layer or asset this prim references, where it states one, and the
+    /// one it defers until something asks for it.
     reference: []const u8 = "",
+    payload: []const u8 = "",
+    /// The material bound to this prim, by the path the stage gives it.
+    material: []const u8 = "",
+    /// What the prim is for and whether it is drawn: a guide or a proxy is
+    /// carried but not rendered, and an invisible prim is not drawn at all.
+    purpose: []const u8 = "default",
+    visible: bool = true,
+    /// Whether the stage asks for this prim to be drawn as instances of one
+    /// another, which is how a stage states a crowd without repeating it.
+    instanceable: bool = false,
+    /// Which variant set this prim carries and which variant the stage picks,
+    /// where it states one.
+    variant_set: []const u8 = "",
+    variant: []const u8 = "",
 };
 
 pub const Stage = struct {
@@ -201,18 +222,51 @@ pub fn read(arena: std.mem.Allocator, source: []const u8) Error!Stage {
                     0,         0,         0,         1,
                 });
             }
-        } else if (std.mem.indexOf(u8, line, "xformOp:rotate") != null) {
-            try diagnostics.append(arena, try arena.dupe(u8, "a rotation op, which this reader does not compose"));
+        } else if (std.mem.indexOf(u8, line, "xformOp:orient") != null) {
+            var values: [4]f64 = @splat(0);
+            // The stage writes a quaternion real part first, which is the
+            // order the format states rather than the order a matrix wants.
+            if (numbers(rhs, &values) == 4) held.transform = multiply(held.transform, fromQuaternion(values[0], values[1], values[2], values[3]));
+        } else if (std.mem.indexOf(u8, line, "xformOp:rotateXYZ") != null) {
+            var values: [3]f64 = @splat(0);
+            if (numbers(rhs, &values) == 3) held.transform = multiply(held.transform, fromEuler(values[0], values[1], values[2]));
+        } else if (std.mem.indexOf(u8, line, "xformOp:rotateX") != null) {
+            var values: [1]f64 = @splat(0);
+            if (numbers(rhs, &values) == 1) held.transform = multiply(held.transform, fromEuler(values[0], 0, 0));
+        } else if (std.mem.indexOf(u8, line, "xformOp:rotateY") != null) {
+            var values: [1]f64 = @splat(0);
+            if (numbers(rhs, &values) == 1) held.transform = multiply(held.transform, fromEuler(0, values[0], 0));
+        } else if (std.mem.indexOf(u8, line, "xformOp:rotateZ") != null) {
+            var values: [1]f64 = @splat(0);
+            if (numbers(rhs, &values) == 1) held.transform = multiply(held.transform, fromEuler(0, 0, values[0]));
         } else if (std.mem.indexOf(u8, line, "faceVertexCounts") != null) {
-            held.faces = @intCast(countEntries(line));
+            held.face_counts = try wholeNumbers(arena, line);
+            held.faces = @intCast(held.face_counts.len);
+        } else if (std.mem.indexOf(u8, line, "faceVertexIndices") != null) {
+            held.face_indices = try wholeNumbers(arena, line);
         } else if (std.mem.indexOf(u8, line, "point3f[] points") != null) {
-            held.points = @intCast(countEntries(line) / 3);
+            held.point_values = try realNumbers(arena, line);
+            held.points = @intCast(held.point_values.len / 3);
         } else if (std.mem.indexOf(u8, line, "references") != null) {
-            if (std.mem.indexOfScalar(u8, line, '@')) |at| {
+            if (asset(line)) |held_asset| held.reference = try arena.dupe(u8, held_asset);
+        } else if (std.mem.indexOf(u8, line, "payload") != null) {
+            if (asset(line)) |held_asset| held.payload = try arena.dupe(u8, held_asset);
+        } else if (std.mem.indexOf(u8, line, "material:binding") != null) {
+            if (std.mem.indexOfScalar(u8, line, '<')) |at| {
                 const rest = line[at + 1 ..];
-                if (std.mem.indexOfScalar(u8, rest, '@')) |close| held.reference = try arena.dupe(u8, rest[0..close]);
+                if (std.mem.indexOfScalar(u8, rest, '>')) |close| held.material = try arena.dupe(u8, rest[0..close]);
             }
-        } else if (std.mem.indexOf(u8, line, "variantSet") != null or std.mem.indexOf(u8, line, "payload") != null or std.mem.indexOf(u8, line, "inherits") != null) {
+        } else if (std.mem.startsWith(u8, line, "uniform token purpose")) {
+            if (quoted(line)) |held_text| held.purpose = try arena.dupe(u8, held_text);
+        } else if (std.mem.startsWith(u8, line, "token visibility")) {
+            if (quoted(line)) |held_text| held.visible = !std.mem.eql(u8, held_text, "invisible");
+        } else if (std.mem.indexOf(u8, line, "instanceable") != null) {
+            held.instanceable = std.mem.indexOf(u8, rhs, "true") != null;
+        } else if (std.mem.startsWith(u8, line, "variantSet ")) {
+            if (quoted(line)) |held_text| held.variant_set = try arena.dupe(u8, held_text);
+        } else if (std.mem.startsWith(u8, line, "variants = ") or std.mem.indexOf(u8, line, "string variantName") != null) {
+            if (quoted(line)) |held_text| held.variant = try arena.dupe(u8, held_text);
+        } else if (std.mem.indexOf(u8, line, "inherits") != null or std.mem.indexOf(u8, line, "specializes") != null) {
             try diagnostics.append(arena, try arena.dupe(u8, line));
         }
     }
@@ -220,6 +274,74 @@ pub fn read(arena: std.mem.Allocator, source: []const u8) Error!Stage {
     out.prims = try prims.toOwnedSlice(arena);
     out.diagnostics = try diagnostics.toOwnedSlice(arena);
     return out;
+}
+
+/// The asset path a line names, between the format's own at-signs.
+fn asset(line: []const u8) ?[]const u8 {
+    const at = std.mem.indexOfScalar(u8, line, '@') orelse return null;
+    const rest = line[at + 1 ..];
+    const close = std.mem.indexOfScalar(u8, rest, '@') orelse return null;
+    if (close == 0) return null;
+    return rest[0..close];
+}
+
+/// A rotation in degrees about each axis in turn, as the format orders them.
+fn fromEuler(x: f64, y: f64, z: f64) [16]f64 {
+    const to_radians = std.math.pi / 180.0;
+    const sx = @sin(x * to_radians);
+    const cx = @cos(x * to_radians);
+    const sy = @sin(y * to_radians);
+    const cy = @cos(y * to_radians);
+    const sz = @sin(z * to_radians);
+    const cz = @cos(z * to_radians);
+    const about_x: [16]f64 = .{ 1, 0, 0, 0, 0, cx, sx, 0, 0, -sx, cx, 0, 0, 0, 0, 1 };
+    const about_y: [16]f64 = .{ cy, 0, -sy, 0, 0, 1, 0, 0, sy, 0, cy, 0, 0, 0, 0, 1 };
+    const about_z: [16]f64 = .{ cz, sz, 0, 0, -sz, cz, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
+    return multiply(multiply(about_x, about_y), about_z);
+}
+
+/// A quaternion as a matrix, real part first the way the format writes it.
+fn fromQuaternion(w: f64, x: f64, y: f64, z: f64) [16]f64 {
+    return .{
+        1 - 2 * (y * y + z * z), 2 * (x * y + z * w),     2 * (x * z - y * w),     0,
+        2 * (x * y - z * w),     1 - 2 * (x * x + z * z), 2 * (y * z + x * w),     0,
+        2 * (x * z + y * w),     2 * (y * z - x * w),     1 - 2 * (x * x + y * y), 0,
+        0,                       0,                       0,                       1,
+    };
+}
+
+/// Every whole number a bracketed list holds, which is what a face list is.
+fn wholeNumbers(arena: std.mem.Allocator, line: []const u8) Error![]const u32 {
+    var out: std.ArrayList(u32) = .empty;
+    // The list is the one after the name, not the brackets in the type.
+    const named = std.mem.indexOfScalar(u8, line, '=') orelse 0;
+    var at = named + (std.mem.indexOfScalar(u8, line[named..], '[') orelse return &.{});
+    at += 1;
+    while (at < line.len and line[at] != ']') {
+        while (at < line.len and !std.ascii.isDigit(line[at]) and line[at] != ']') at += 1;
+        const from = at;
+        while (at < line.len and std.ascii.isDigit(line[at])) at += 1;
+        if (at == from) break;
+        try out.append(arena, std.fmt.parseInt(u32, line[from..at], 10) catch break);
+    }
+    return out.toOwnedSlice(arena);
+}
+
+/// Every real number a bracketed list holds, which is what a point list is.
+fn realNumbers(arena: std.mem.Allocator, line: []const u8) Error![]const f32 {
+    var out: std.ArrayList(f32) = .empty;
+    const named = std.mem.indexOfScalar(u8, line, '=') orelse 0;
+    var at = named + (std.mem.indexOfScalar(u8, line[named..], '[') orelse return &.{});
+    at += 1;
+    while (at < line.len and line[at] != ']') {
+        while (at < line.len and !std.ascii.isDigit(line[at]) and line[at] != '-' and line[at] != '.' and line[at] != ']') at += 1;
+        const from = at;
+        if (at < line.len and (line[at] == '-' or line[at] == '.')) at += 1;
+        while (at < line.len and (std.ascii.isDigit(line[at]) or line[at] == '.' or line[at] == 'e' or line[at] == '-')) at += 1;
+        if (at == from) break;
+        try out.append(arena, std.fmt.parseFloat(f32, line[from..at]) catch break);
+    }
+    return out.toOwnedSlice(arena);
 }
 
 /// How many values a bracketed list holds, counted by its separators so a

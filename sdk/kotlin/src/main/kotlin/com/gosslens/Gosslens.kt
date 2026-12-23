@@ -2695,6 +2695,40 @@ object Gosslens {
         session: Long,
     ): Int
 
+    internal external fun nativeGradeCdlRead(engine: Long, document: ByteBuffer, documentLen: Int, out: ByteBuffer): Int
+
+    internal external fun nativeGradeCdlWrite(engine: Long, grade: ByteBuffer, out: ByteBuffer?, capacity: Int): Int
+
+    internal external fun nativeGradeCdlApply(grade: ByteBuffer, rgb: ByteBuffer): Int
+
+    internal external fun nativeGradeClfApply(engine: Long, document: ByteBuffer, documentLen: Int, rgb: ByteBuffer): Int
+
+    internal external fun nativeXrViewProjection(angles: ByteBuffer, near: Float, far: Float, out: ByteBuffer): Int
+
+    internal external fun nativeXrPoseMatrix(pose: ByteBuffer, out: ByteBuffer): Int
+
+    internal external fun nativeFusionAssociateSound(level: Float, mouths: ByteBuffer, ids: ByteBuffer, count: Int, out: ByteBuffer): Int
+
+    internal external fun nativeFusionReadingStrangeness(reading: ByteBuffer, mean: ByteBuffer, spread: ByteBuffer, count: Int, past: Float, out: ByteBuffer): Int
+
+    internal external fun nativeFxBundleCount(path: ByteBuffer, pathLen: Int): Int
+
+    internal external fun nativeFxBundleIdentifier(path: ByteBuffer, pathLen: Int, index: Int, out: ByteBuffer?, capacity: Int): Int
+
+    internal external fun nativeFxBundleRender(engine: Long, path: ByteBuffer, pathLen: Int, index: Int, width: Int, height: Int, inRgba: ByteBuffer, outRgba: ByteBuffer): Int
+
+    internal external fun nativeSceneMesh(
+        engine: Long,
+        document: ByteBuffer,
+        documentLen: Int,
+        index: Int,
+        points: ByteBuffer?,
+        faceCounts: ByteBuffer?,
+        indices: ByteBuffer?,
+        counts: ByteBuffer,
+        transform: ByteBuffer,
+    ): Int
+
     internal external fun nativeFrameLook(
         session: Long,
         outBuffer: ByteBuffer,
@@ -3627,7 +3661,7 @@ object Gosslens {
     const val EXPORT_WALK_BYTES = 48
     const val REEL_STEP_BYTES = 16
     const val PROJECT_CAPABILITIES_BYTES = 32
-    const val SCENE_READ_BYTES = 32
+    const val SCENE_READ_BYTES = 52
     const val PROJECT_CLIP_BYTES = 232
     const val TIMING_BYTES = 64
     const val TRANSITION_SAMPLE_BYTES = 24
@@ -8933,9 +8967,22 @@ data class GossSceneRead(
     val points: Int,
     val faces: Int,
     val references: Int,
+    val payloads: Int,
+    val bound: Int,
+    val instanced: Int,
+    val variantSets: Int,
+    val hidden: Int,
     val unsupported: Int,
     val upAxis: Int,
     val metresPerUnit: Float,
+)
+
+/** One mesh a scene document carries, as a builder needs it. */
+data class GossSceneMesh(
+    val points: FloatArray,
+    val faceCounts: IntArray,
+    val indices: IntArray,
+    val transform: FloatArray,
 )
 
 /** What this build of the project API can do. */
@@ -9900,6 +9947,180 @@ class GossAutoCut internal constructor(
 
     /** What a scene document holds: the prims carried, the geometry they
      * state, the layers they point at, and what the reader did not carry. */
+    /** A grade as the engine carries it: three slopes, three offsets, three
+     * powers, a saturation, and what the document held no place for. */
+    data class GossGrade(
+        val slope: FloatArray,
+        val offset: FloatArray,
+        val power: FloatArray,
+        val saturation: Float,
+        val unsupported: Int,
+    )
+
+    private fun gradeBuffer(slope: FloatArray, offset: FloatArray, power: FloatArray, saturation: Float): ByteBuffer {
+        val held = direct(40)
+        for (i in 0 until 3) held.putFloat(i * 4, slope[i])
+        for (i in 0 until 3) held.putFloat(12 + i * 4, offset[i])
+        for (i in 0 until 3) held.putFloat(24 + i * 4, power[i])
+        held.putFloat(36, saturation)
+        return held
+    }
+
+    fun readGrade(document: String): GossGrade? {
+        val bytes = document.toByteArray(Charsets.UTF_8)
+        val held = direct(maxOf(bytes.size, 1))
+        held.put(bytes).rewind()
+        val out = direct(44)
+        if (Gosslens.nativeGradeCdlRead(engine.handle, held, bytes.size, out) != 0) return null
+        return GossGrade(
+            FloatArray(3) { out.getFloat(it * 4) },
+            FloatArray(3) { out.getFloat(12 + it * 4) },
+            FloatArray(3) { out.getFloat(24 + it * 4) },
+            out.getFloat(36),
+            out.getFloat(40).toInt(),
+        )
+    }
+
+    fun writeGrade(slope: FloatArray, offset: FloatArray, power: FloatArray, saturation: Float): String? {
+        val grade = gradeBuffer(slope, offset, power, saturation)
+        val needed = Gosslens.nativeGradeCdlWrite(engine.handle, grade, null, 0)
+        if (needed < 0) return null
+        val out = direct(maxOf(needed, 1))
+        if (Gosslens.nativeGradeCdlWrite(engine.handle, grade, out, needed) < 0) return null
+        val bytes = ByteArray(needed)
+        out.get(bytes)
+        return String(bytes, Charsets.UTF_8)
+    }
+
+    fun applyGrade(slope: FloatArray, offset: FloatArray, power: FloatArray, saturation: Float, rgb: FloatArray): FloatArray? {
+        val colour = direct(12)
+        for (i in 0 until 3) colour.putFloat(i * 4, rgb[i])
+        if (Gosslens.nativeGradeCdlApply(gradeBuffer(slope, offset, power, saturation), colour) != 0) return null
+        return FloatArray(3) { colour.getFloat(it * 4) }
+    }
+
+    fun applyLookDocument(document: String, rgb: FloatArray): FloatArray? {
+        val bytes = document.toByteArray(Charsets.UTF_8)
+        val held = direct(maxOf(bytes.size, 1))
+        held.put(bytes).rewind()
+        val colour = direct(12)
+        for (i in 0 until 3) colour.putFloat(i * 4, rgb[i])
+        if (Gosslens.nativeGradeClfApply(engine.handle, held, bytes.size, colour) != 0) return null
+        return FloatArray(3) { colour.getFloat(it * 4) }
+    }
+
+    fun viewProjection(left: Float, right: Float, up: Float, down: Float, near: Float, far: Float): FloatArray? {
+        val angles = direct(16)
+        for ((i, angle) in listOf(left, right, up, down).withIndex()) angles.putFloat(i * 4, angle)
+        val out = direct(64)
+        if (Gosslens.nativeXrViewProjection(angles, near, far, out) != 0) return null
+        return FloatArray(16) { out.getFloat(it * 4) }
+    }
+
+    fun poseMatrix(orientation: FloatArray, position: FloatArray): FloatArray? {
+        val pose = direct(28)
+        for (i in 0 until 4) pose.putFloat(i * 4, orientation[i])
+        for (i in 0 until 3) pose.putFloat(16 + i * 4, position[i])
+        val out = direct(64)
+        if (Gosslens.nativeXrPoseMatrix(pose, out) != 0) return null
+        return FloatArray(16) { out.getFloat(it * 4) }
+    }
+
+    /** Which person in frame heard speech belongs to. No speaker is a real
+     * answer, which is why it is nullable rather than zero. */
+    data class GossSpeakerMatch(val speaker: Int?, val confidence: Float, val ambiguous: Boolean)
+
+    fun associateSound(level: Float, mouths: FloatArray, ids: IntArray): GossSpeakerMatch {
+        val heard = direct(maxOf(mouths.size * 4, 1))
+        for (i in mouths.indices) heard.putFloat(i * 4, mouths[i])
+        val who = direct(maxOf(ids.size * 4, 1))
+        for (i in ids.indices) who.putInt(i * 4, ids[i])
+        val out = direct(12)
+        val status = Gosslens.nativeFusionAssociateSound(level, heard, who, mouths.size, out)
+        return GossSpeakerMatch(
+            if (status == 0) out.getFloat(0).toInt() else null,
+            out.getFloat(4),
+            out.getFloat(8) != 0f,
+        )
+    }
+
+    fun readingStrangeness(reading: FloatArray, mean: FloatArray, spread: FloatArray, past: Float): Pair<Float, Boolean>? {
+        val read = direct(maxOf(reading.size * 4, 1))
+        for (i in reading.indices) read.putFloat(i * 4, reading[i])
+        val middle = direct(maxOf(mean.size * 4, 1))
+        for (i in mean.indices) middle.putFloat(i * 4, mean[i])
+        val width = direct(maxOf(spread.size * 4, 1))
+        for (i in spread.indices) width.putFloat(i * 4, spread[i])
+        val out = direct(8)
+        if (Gosslens.nativeFusionReadingStrangeness(read, middle, width, reading.size, past, out) != 0) return null
+        return Pair(out.getFloat(0), out.getFloat(4) != 0f)
+    }
+
+    private fun pathBuffer(path: String): Pair<ByteBuffer, Int> {
+        val bytes = path.toByteArray(Charsets.UTF_8)
+        val held = direct(maxOf(bytes.size, 1))
+        held.put(bytes).rewind()
+        return Pair(held, bytes.size)
+    }
+
+    fun effectBundleCount(path: String): Int {
+        val (held, size) = pathBuffer(path)
+        return Gosslens.nativeFxBundleCount(held, size)
+    }
+
+    fun effectBundleIdentifier(path: String, index: Int): String? {
+        val (held, size) = pathBuffer(path)
+        val needed = Gosslens.nativeFxBundleIdentifier(held, size, index, null, 0)
+        if (needed < 0) return null
+        val out = direct(maxOf(needed, 1))
+        if (Gosslens.nativeFxBundleIdentifier(held, size, index, out, needed) < 0) return null
+        val bytes = ByteArray(needed)
+        out.get(bytes)
+        return String(bytes, Charsets.UTF_8)
+    }
+
+    fun effectBundleRender(path: String, index: Int, width: Int, height: Int, rgba: ByteArray): ByteArray? {
+        val (held, size) = pathBuffer(path)
+        val from = direct(maxOf(rgba.size, 1))
+        from.put(rgba).rewind()
+        val into = direct(maxOf(width * height * 4, 1))
+        if (Gosslens.nativeFxBundleRender(engine.handle, held, size, index, width, height, from, into) != 0) return null
+        val out = ByteArray(width * height * 4)
+        into.get(out)
+        return out
+    }
+
+    /** One mesh a scene document carries: the points, how many corners each
+     * face has, which point each corner is, and the transform the prim
+     * carries. The counts come back first, so the buffers are sized from the
+     * document rather than guessed. */
+    fun sceneMesh(document: String, index: Int): GossSceneMesh? {
+        val bytes = document.toByteArray(Charsets.UTF_8)
+        val held = ByteBuffer.allocateDirect(maxOf(bytes.size, 1)).order(java.nio.ByteOrder.nativeOrder())
+        held.put(bytes).rewind()
+        val counts = ByteBuffer.allocateDirect(12).order(java.nio.ByteOrder.nativeOrder())
+        val transform = ByteBuffer.allocateDirect(64).order(java.nio.ByteOrder.nativeOrder())
+        if (Gosslens.nativeSceneMesh(engine.handle, held, bytes.size, index, null, null, null, counts, transform) != 0) return null
+        counts.rewind()
+        val pointCount = counts.getInt(0)
+        val faceCount = counts.getInt(4)
+        val indexCount = counts.getInt(8)
+        val points = ByteBuffer.allocateDirect(maxOf(pointCount, 1) * 4).order(java.nio.ByteOrder.nativeOrder())
+        val faceCounts = ByteBuffer.allocateDirect(maxOf(faceCount, 1) * 4).order(java.nio.ByteOrder.nativeOrder())
+        val indices = ByteBuffer.allocateDirect(maxOf(indexCount, 1) * 4).order(java.nio.ByteOrder.nativeOrder())
+        if (Gosslens.nativeSceneMesh(engine.handle, held, bytes.size, index, points, faceCounts, indices, counts, transform) != 0) return null
+        points.rewind()
+        faceCounts.rewind()
+        indices.rewind()
+        transform.rewind()
+        return GossSceneMesh(
+            FloatArray(pointCount) { points.getFloat(it * 4) },
+            IntArray(faceCount) { faceCounts.getInt(it * 4) },
+            IntArray(indexCount) { indices.getInt(it * 4) },
+            FloatArray(16) { transform.getFloat(it * 4) },
+        )
+    }
+
     fun readScene(document: String): GossSceneRead? {
         val bytes = document.toByteArray(Charsets.UTF_8)
         val buffer = ByteBuffer.allocateDirect(maxOf(bytes.size, 1)).order(ByteOrder.nativeOrder())
@@ -9907,7 +10128,7 @@ class GossAutoCut internal constructor(
         val raw = ByteBuffer.allocateDirect(Gosslens.SCENE_READ_BYTES).order(ByteOrder.nativeOrder())
         if (Gosslens.nativeSceneReadUsd(engine.handle, buffer, bytes.size, raw) != 0) return null
         raw.rewind()
-        return GossSceneRead(raw.int, raw.int, raw.int, raw.int, raw.int, raw.int, raw.int, raw.float)
+        return GossSceneRead(raw.int, raw.int, raw.int, raw.int, raw.int, raw.int, raw.int, raw.int, raw.int, raw.int, raw.int, raw.int, raw.float)
     }
 
     /** The imported material as the JSON a lens carries, so a document is

@@ -17,6 +17,7 @@ pub const svg = @import("svg.zig");
 pub const lottie = @import("lottie.zig");
 pub const materialx = @import("materialx.zig");
 pub const usd = @import("usd.zig");
+pub const grade = @import("grade.zig");
 
 pub const VideoCodec = types.VideoCodec;
 pub const AudioCodec = types.AudioCodec;

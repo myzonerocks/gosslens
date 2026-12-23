@@ -193,8 +193,12 @@ pub fn main(init: std.process.Init) !u8 {
     var ordering: std.ArrayList(usize) = .empty;
     defer ordering.deinit(gpa);
     for (0..learn_from) |i| {
+        const held = patches.items[i];
         try ordering.append(gpa, i);
-        if (patches.items[i].astray > 20) try ordering.append(gpa, i);
+        // A photograph is read twice: it is the half the model is weakest on
+        // and the half it will meet in a camera, and there are fewer of them.
+        if (!held.drawn) try ordering.append(gpa, i);
+        if (held.astray > 20) try ordering.append(gpa, i);
     }
     const order = ordering.items;
     std.debug.print("matte_train: {d} readings a round, {d} of them the case the line cannot see\n", .{ order.len, order.len - learn_from });

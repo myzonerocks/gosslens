@@ -11,6 +11,48 @@ A release moves that section under its tag with the date, and the release notes 
   touch or key rather than ending the preview. Chromium, firefox and webkit each draw through the
   real path.
 
+- An effect somebody else wrote runs inside this engine. The published image-effect contract is
+  answered from the project's own headers rather than a transcription of them: a plugin asks for
+  the property, image effect, parameter, memory and threading suites by name, defines its clips
+  and is driven through describe, create, render and destroy, rendering into the engine's own
+  frame rather than bringing a renderer of its own. The contract's own example plugin, compiled
+  unmodified from the pinned tree, is driven end to end and checked channel by channel, and a
+  plugin bundle on disk is opened, counted, named and rendered through `goss_fx_bundle_count`,
+  `goss_fx_bundle_identifier` and `goss_fx_bundle_render`.
+
+- A grade authored elsewhere is read, applied and written back. A colour decision list comes in
+  as the slopes, offsets, powers and saturation it carries, one colour goes through it in the
+  published order, a look-up document is read from its own table, and the grade writes back out
+  as a document another tool reads: `goss_grade_cdl_read`, `goss_grade_cdl_write`,
+  `goss_grade_cdl_apply` and `goss_grade_clf_apply`.
+
+- A headset's own numbers go straight in. The projection its field of view asks for and the
+  matrix a pose makes come from the engine rather than from each app's own arithmetic, through
+  `goss_xr_view_projection` and `goss_xr_pose_matrix`.
+
+- Heard speech is bound to the person who said it, and a reading the engine does not recognise
+  says so rather than guessing: `goss_fusion_associate_sound` reports no speaker where two mouths
+  are too alike to choose between, and `goss_fusion_reading_strangeness` reports both how far
+  from expected a reading sits and whether that is far enough to abstain.
+
+- The face the engine draws reads and draws at 128 cells square from a corpus seven times larger:
+  a face it never saw is redrawn 0.1549 away, two people's codes sit 0.4907 apart, and the same
+  face under a different light and a small shift sits 0.1018 from its own code, nearly five times
+  nearer itself than anybody else.
+
+- A scene document is carried rather than counted. The reader composes rotations as well as
+  translation and scale, a quaternion orient among them, and reads the mesh arrays themselves, the
+  material bound to a prim, what a prim is for and whether it is drawn, whether the stage asks for
+  it to be instanced, the variant set it carries and the layer it defers until something asks for
+  it. A host reads one mesh out of a stage, its points, its face corners and the transform it
+  carries, through `goss_scene_usd_mesh`.
+
+- The matte is measured on a set that does not move: every patch named and digested, nothing in it
+  trained on, half drawn here at a seed the trainer never uses and half cut from openly licensed
+  photographs with their rights recorded beside them. The first reading it gives is an honest one:
+  the model reads 0.8406 overlap on the drawn half and 0.2396 on the photographed half, which says
+  plainly that it has never been trained on a photograph.
+
 - The learned matte leaks a third less than it did while keeping what it recovers: on pictures it
   never saw it takes 0.0239 of what belongs to whoever else is in the window, against 0.0395
   before, keeps 0.8848 of its own person at 0.8396 overlap, and still answers 0.7758 of the cells

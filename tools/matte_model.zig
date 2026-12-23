@@ -148,9 +148,19 @@ pub fn forget(self: *Net) void {
 }
 
 /// Moves the weights by what the batch gathered.
+/// Moves the weights by what the batch gathered, with the step held to a
+/// length: one batch of hard lessons can gather a slope steep enough to throw
+/// every weight past where any picture is, and a held step cannot.
 pub fn apply(self: *Net, rate: f32) void {
+    var length: f32 = 0;
+    for (self.slope_block[0..weight_count]) |gathered| length += gathered * gathered;
+    length = @sqrt(length);
+    if (!std.math.isFinite(length)) return;
+    // Only a step long enough to be a spike is held; an ordinary one is left
+    // alone, because holding every step is a slower way to learn.
+    const held = if (length > 10.0) rate * 10.0 / length else rate;
     for (self.block[0..weight_count], self.slope_block[0..weight_count]) |*weight, gathered| {
-        weight.* -= rate * gathered;
+        weight.* -= held * gathered;
     }
 }
 

@@ -1135,6 +1135,28 @@ public final class GossAutoCut: @unchecked Sendable {
         return out
     }
 
+    /// One mesh a scene document carries: the points, how many corners each
+    /// face has, which point each corner is, and the transform the prim
+    /// carries. The counts come back first, so the buffers are sized from the
+    /// document rather than guessed.
+    func sceneMesh(_ document: String, at index: UInt32) throws -> (points: [Float], faceCounts: [UInt32], indices: [UInt32], transform: [Float]) {
+        var bytes = Array(document.utf8)
+        var pointCount: UInt32 = 0
+        var faceCount: UInt32 = 0
+        var indexCount: UInt32 = 0
+        var transform = [Float](repeating: 0, count: 16)
+        try bytes.withUnsafeMutableBufferPointer { buffer in
+            try checked(goss_scene_usd_mesh(self.engine.handle, buffer.baseAddress, buffer.count, index, nil, 0, &pointCount, nil, 0, &faceCount, nil, 0, &indexCount, &transform))
+        }
+        var points = [Float](repeating: 0, count: Int(pointCount))
+        var faceCounts = [UInt32](repeating: 0, count: Int(faceCount))
+        var indices = [UInt32](repeating: 0, count: Int(indexCount))
+        try bytes.withUnsafeMutableBufferPointer { buffer in
+            try checked(goss_scene_usd_mesh(self.engine.handle, buffer.baseAddress, buffer.count, index, &points, points.count, &pointCount, &faceCounts, faceCounts.count, &faceCount, &indices, indices.count, &indexCount, &transform))
+        }
+        return (points, faceCounts, indices, transform)
+    }
+
     /// The imported material as the JSON a lens carries, so a document is
     /// packaged and drawn the way an authored material is.
     func materialXToGlf(_ document: String) throws -> String {
@@ -1250,6 +1272,122 @@ public final class GossAutoCut: @unchecked Sendable {
         var cut = GossCut()
         try checked(goss_engine_autocut_cut_at(engine.handle, handle, index, &cut))
         return cut
+    }
+
+    /// A colour decision list read into the slopes, offsets and powers it
+    /// carries plus its saturation, with a count of what the document said
+    /// and this engine has no place for.
+    public func readGrade(_ document: String) throws -> (slope: [Float], offset: [Float], power: [Float], saturation: Float, unsupported: UInt32) {
+        var bytes = Array(document.utf8)
+        var slope = [Float](repeating: 0, count: 3)
+        var offset = [Float](repeating: 0, count: 3)
+        var power = [Float](repeating: 0, count: 3)
+        var saturation: Float = 0
+        var unsupported: UInt32 = 0
+        try bytes.withUnsafeMutableBufferPointer { buffer in
+            try checked(goss_grade_cdl_read(self.engine.handle, buffer.baseAddress, buffer.count, &slope, &offset, &power, &saturation, &unsupported))
+        }
+        return (slope, offset, power, saturation, unsupported)
+    }
+
+    /// The same grade written back as the published document.
+    public func writeGrade(slope: [Float], offset: [Float], power: [Float], saturation: Float) throws -> String {
+        var needed = 0
+        try checked(goss_grade_cdl_write(self.engine.handle, slope, offset, power, saturation, nil, 0, &needed))
+        var out = [UInt8](repeating: 0, count: needed)
+        try out.withUnsafeMutableBufferPointer { o in
+            try checked(goss_grade_cdl_write(self.engine.handle, slope, offset, power, saturation, o.baseAddress, o.count, &needed))
+        }
+        return String(decoding: out, as: UTF8.self)
+    }
+
+    /// One colour through a grade, in the published order.
+    public func applyGrade(slope: [Float], offset: [Float], power: [Float], saturation: Float, rgb: [Float]) throws -> [Float] {
+        var out = [Float](repeating: 0, count: 3)
+        try checked(goss_grade_cdl_apply(slope, offset, power, saturation, rgb, &out))
+        return out
+    }
+
+    /// A colour through a published look-up document.
+    public func applyLookDocument(_ document: String, rgb: [Float]) throws -> (rgb: [Float], unsupported: UInt32) {
+        var bytes = Array(document.utf8)
+        var out = [Float](repeating: 0, count: 3)
+        var unsupported: UInt32 = 0
+        try bytes.withUnsafeMutableBufferPointer { buffer in
+            try checked(goss_grade_clf_apply(self.engine.handle, buffer.baseAddress, buffer.count, rgb, &out, &unsupported))
+        }
+        return (out, unsupported)
+    }
+
+    /// The projection a headset's own field of view asks for.
+    public func viewProjection(left: Float, right: Float, up: Float, down: Float, near: Float, far: Float) throws -> [Float] {
+        var out = [Float](repeating: 0, count: 16)
+        try checked(goss_xr_view_projection([left, right, up, down], near, far, &out))
+        return out
+    }
+
+    /// A pose as the matrix a renderer multiplies by.
+    public func poseMatrix(orientation: [Float], position: [Float]) throws -> [Float] {
+        var out = [Float](repeating: 0, count: 16)
+        try checked(goss_xr_pose_matrix(orientation, position, &out))
+        return out
+    }
+
+    /// Which person in frame heard speech belongs to. Nobody placed reads as
+    /// no speaker, which is not the same as a speaker with no confidence.
+    public func associateSound(level: Float, mouths: [Float], ids: [UInt32]) -> (speaker: UInt32?, confidence: Float, ambiguous: Bool) {
+        var speaker: UInt32 = 0
+        var confidence: Float = 0
+        var ambiguous: UInt32 = 0
+        let status = goss_fusion_associate_sound(level, mouths, ids, mouths.count, &speaker, &confidence, &ambiguous)
+        return (status == GOSS_OK ? speaker : nil, confidence, ambiguous != 0)
+    }
+
+    /// How strange a reading is, and whether that is strange enough to say
+    /// nothing at all.
+    public func readingStrangeness(reading: [Float], mean: [Float], spread: [Float], past: Float) throws -> (strangeness: Float, abstains: Bool) {
+        var strangeness: Float = 0
+        var abstains: UInt32 = 0
+        try checked(goss_fusion_reading_strangeness(reading, mean, spread, reading.count, past, &strangeness, &abstains))
+        return (strangeness, abstains != 0)
+    }
+
+    /// How many effects a published plugin bundle carries.
+    public func effectBundleCount(path: String) throws -> UInt32 {
+        var bytes = Array(path.utf8)
+        var count: UInt32 = 0
+        try bytes.withUnsafeMutableBufferPointer { buffer in
+            try checked(goss_fx_bundle_count(buffer.baseAddress, buffer.count, &count))
+        }
+        return count
+    }
+
+    /// One effect's own identifier out of a bundle, as the plugin states it.
+    public func effectBundleIdentifier(path: String, at index: UInt32) throws -> String {
+        var bytes = Array(path.utf8)
+        var needed = 0
+        try bytes.withUnsafeMutableBufferPointer { buffer in
+            try checked(goss_fx_bundle_identifier(buffer.baseAddress, buffer.count, index, nil, 0, &needed))
+        }
+        var out = [UInt8](repeating: 0, count: needed)
+        try bytes.withUnsafeMutableBufferPointer { buffer in
+            try out.withUnsafeMutableBufferPointer { o in
+                try checked(goss_fx_bundle_identifier(buffer.baseAddress, buffer.count, index, o.baseAddress, o.count, &needed))
+            }
+        }
+        return String(decoding: out, as: UTF8.self)
+    }
+
+    /// A frame through one effect of a published bundle.
+    public func effectBundleRender(path: String, at index: UInt32, width: UInt32, height: UInt32, rgba: [UInt8]) throws -> [UInt8] {
+        var bytes = Array(path.utf8)
+        var out = [UInt8](repeating: 0, count: Int(width) * Int(height) * 4)
+        try bytes.withUnsafeMutableBufferPointer { buffer in
+            try out.withUnsafeMutableBufferPointer { o in
+                try checked(goss_fx_bundle_render(self.engine.handle, buffer.baseAddress, buffer.count, index, width, height, rgba, o.baseAddress))
+            }
+        }
+        return out
     }
 
     /// Every cut of a plan, in order.

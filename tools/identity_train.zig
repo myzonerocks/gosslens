@@ -332,8 +332,12 @@ fn exportOnnx(gpa: std.mem.Allocator, net: *const model.Net) ![]u8 {
     defer arena_state.deinit();
     const a = arena_state.allocator();
 
-    const steps = [_]i64{ 96, 48, 24, 12, 6 };
-    const widths = [_]i64{ 3, 16, 24, 32, 48 };
+    var steps: [5]i64 = undefined;
+    var widths: [5]i64 = undefined;
+    for (model.steps, model.widths, 0..) |step, width, at| {
+        steps[at] = @intCast(step);
+        widths[at] = @intCast(width);
+    }
     const code_width: i64 = model.code;
     const flat_width: i64 = model.flat;
     var g: Pb = .{ .a = a };

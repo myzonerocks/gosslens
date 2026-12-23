@@ -60,6 +60,7 @@ const geo = @import("geo");
 const world_mesh = @import("world_mesh");
 const navmesh = @import("navmesh");
 const spatial = @import("spatial");
+const fx_host = @import("fx_host");
 /// The built-in font, re-exported so a proof draws a scene with the engine's own
 /// glyphs rather than a second module over the same file.
 pub const font = @import("font");
@@ -873,6 +874,18 @@ pub const abi_functions = [_][]const u8{
     "goss_status goss_timing_progress(const goss_timing *timing, int64_t local_us, float *out_progress, uint32_t *out_iteration, uint32_t *out_applies)",
     "goss_status goss_material_read_materialx(goss_engine *engine, const uint8_t *document, size_t document_len, uint32_t *out_nodes, uint32_t *out_mapped, uint32_t *out_unmapped, uint32_t *out_imported)",
     "goss_status goss_scene_read_usd(goss_engine *engine, const uint8_t *document, size_t document_len, goss_scene_read *out_read)",
+    "goss_status goss_scene_usd_mesh(goss_engine *engine, const uint8_t *document, size_t document_len, uint32_t mesh_index, float *out_points, size_t points_capacity, uint32_t *out_point_count, uint32_t *out_face_counts, size_t face_capacity, uint32_t *out_face_count, uint32_t *out_indices, size_t indices_capacity, uint32_t *out_index_count, float *out_transform)",
+    "goss_status goss_grade_cdl_read(goss_engine *engine, const uint8_t *document, size_t document_len, float *out_slope, float *out_offset, float *out_power, float *out_saturation, uint32_t *out_unsupported)",
+    "goss_status goss_grade_cdl_write(goss_engine *engine, const float *slope, const float *offset, const float *power, float saturation, uint8_t *out_document, size_t out_capacity, size_t *out_len)",
+    "goss_status goss_grade_cdl_apply(const float *slope, const float *offset, const float *power, float saturation, const float *in_rgb, float *out_rgb)",
+    "goss_status goss_grade_clf_apply(goss_engine *engine, const uint8_t *document, size_t document_len, const float *in_rgb, float *out_rgb, uint32_t *out_unsupported)",
+    "goss_status goss_xr_view_projection(const float *angles, float near, float far, float *out_matrix)",
+    "goss_status goss_xr_pose_matrix(const float *orientation, const float *position, float *out_matrix)",
+    "goss_status goss_fusion_associate_sound(float sound_level, const float *speaker_mouths, const uint32_t *speaker_ids, size_t speaker_count, uint32_t *out_speaker, float *out_confidence, uint32_t *out_ambiguous)",
+    "goss_status goss_fusion_reading_strangeness(const float *reading, const float *mean, const float *spread, size_t count, float past, float *out_strangeness, uint32_t *out_abstains)",
+    "goss_status goss_fx_bundle_count(const uint8_t *path, size_t path_len, uint32_t *out_count)",
+    "goss_status goss_fx_bundle_identifier(const uint8_t *path, size_t path_len, uint32_t index, uint8_t *out_identifier, size_t out_capacity, size_t *out_len)",
+    "goss_status goss_fx_bundle_render(goss_engine *engine, const uint8_t *path, size_t path_len, uint32_t index, uint32_t width, uint32_t height, const uint8_t *in_rgba, uint8_t *out_rgba)",
     "goss_status goss_material_materialx_to_glf(goss_engine *engine, const uint8_t *document, size_t document_len, uint8_t *out, size_t capacity, size_t *out_len)",
     "goss_status goss_lens_verify_package(const uint8_t *bytes, size_t len, const uint8_t *public_key, size_t key_len, const uint8_t *signature, size_t signature_len, uint32_t *out_verified)",
     "goss_status goss_svg_render(goss_engine *engine, const uint8_t *document, size_t document_len, uint32_t width, uint32_t height, uint8_t *out_rgba)",
@@ -21149,8 +21162,16 @@ pub const SceneRead = extern struct {
     /// Points and faces the meshes state between them.
     points: u32 = 0,
     faces: u32 = 0,
-    /// Prims pointing at another layer or asset, which a host resolves.
+    /// Prims pointing at another layer or asset, which a host resolves, and
+    /// those deferring one until something asks for it.
     references: u32 = 0,
+    payloads: u32 = 0,
+    /// Prims a material is bound to, prims the stage asks to be instanced,
+    /// prims carrying a variant set, and prims the stage does not draw.
+    bound: u32 = 0,
+    instanced: u32 = 0,
+    variant_sets: u32 = 0,
+    hidden: u32 = 0,
     /// What the document held that this reader does not carry.
     unsupported: u32 = 0,
     /// The stage's own units: 0 Y up, 1 Z up, and metres per unit.
@@ -21182,9 +21203,69 @@ pub export fn goss_scene_read_usd(engine: ?*Engine, document: ?[*]const u8, docu
         held.points += prim.points;
         held.faces += prim.faces;
         if (prim.reference.len > 0) held.references += 1;
+        if (prim.payload.len > 0) held.payloads += 1;
+        if (prim.material.len > 0) held.bound += 1;
+        if (prim.instanceable) held.instanced += 1;
+        if (prim.variant_set.len > 0) held.variant_sets += 1;
+        if (!prim.visible) held.hidden += 1;
     }
     out.* = held;
     return .ok;
+}
+
+/// One mesh out of a scene document, as the points and corners a builder needs:
+/// the counts always come back so a caller can size its buffers from them, and
+/// whatever fits is written. The transform the prim carries comes with it,
+/// because a mesh in the wrong place is the wrong mesh.
+pub export fn goss_scene_usd_mesh(
+    engine: ?*Engine,
+    document: ?[*]const u8,
+    document_len: usize,
+    mesh_index: u32,
+    out_points: ?[*]f32,
+    points_capacity: usize,
+    out_point_count: ?*u32,
+    out_face_counts: ?[*]u32,
+    face_capacity: usize,
+    out_face_count: ?*u32,
+    out_indices: ?[*]u32,
+    indices_capacity: usize,
+    out_index_count: ?*u32,
+    out_transform: ?*[16]f32,
+) Status {
+    const e = engine orelse return .invalid_argument;
+    const src = document orelse return .invalid_argument;
+    if (document_len == 0 or document_len > 64 << 20) return .invalid_argument;
+
+    var arena_state = std.heap.ArenaAllocator.init(e.gpa);
+    defer arena_state.deinit();
+    const stage = media.usd.read(arena_state.allocator(), src[0..document_len]) catch return .invalid_argument;
+
+    var seen: u32 = 0;
+    for (stage.prims) |prim| {
+        if (prim.kind != .mesh) continue;
+        if (seen != mesh_index) {
+            seen += 1;
+            continue;
+        }
+        if (out_point_count) |held| held.* = @intCast(prim.point_values.len);
+        if (out_face_count) |held| held.* = @intCast(prim.face_counts.len);
+        if (out_index_count) |held| held.* = @intCast(prim.face_indices.len);
+        if (out_points) |into| for (0..@min(points_capacity, prim.point_values.len)) |i| {
+            into[i] = prim.point_values[i];
+        };
+        if (out_face_counts) |into| for (0..@min(face_capacity, prim.face_counts.len)) |i| {
+            into[i] = prim.face_counts[i];
+        };
+        if (out_indices) |into| for (0..@min(indices_capacity, prim.face_indices.len)) |i| {
+            into[i] = prim.face_indices[i];
+        };
+        if (out_transform) |into| for (0..16) |i| {
+            into[i] = @floatCast(prim.transform[i]);
+        };
+        return .ok;
+    }
+    return .not_found;
 }
 
 /// A document's own type name as this engine spells it. A document type this
@@ -31638,4 +31719,306 @@ test "a drawing is drawn, with its own gradient across it" {
     try t.expectEqual(@as(u8, 0), out[gap + 3]);
 
     try t.expectEqual(Status.invalid_argument, goss_svg_render(engine, "<html/>", 7, side, side, out.ptr));
+}
+
+/// A colour decision list read into the three slopes, offsets and powers it
+/// carries plus its saturation. What the document said and this engine has no
+/// place for is counted, so a caller knows the grade is partial.
+pub export fn goss_grade_cdl_read(
+    engine: ?*Engine,
+    document: ?[*]const u8,
+    document_len: usize,
+    out_slope: ?*[3]f32,
+    out_offset: ?*[3]f32,
+    out_power: ?*[3]f32,
+    out_saturation: ?*f32,
+    out_unsupported: ?*u32,
+) Status {
+    const e = engine orelse return .invalid_argument;
+    const src = document orelse return .invalid_argument;
+    if (document_len == 0 or document_len > 16 << 20) return .invalid_argument;
+
+    var arena_state = std.heap.ArenaAllocator.init(e.gpa);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var unsupported: std.ArrayListUnmanaged([]const u8) = .empty;
+    const held = media.grade.readCdl(arena, src[0..document_len], &unsupported) catch return .invalid_argument;
+    if (out_slope) |into| for (0..3) |i| {
+        into[i] = @floatCast(held.slope[i]);
+    };
+    if (out_offset) |into| for (0..3) |i| {
+        into[i] = @floatCast(held.offset[i]);
+    };
+    if (out_power) |into| for (0..3) |i| {
+        into[i] = @floatCast(held.power[i]);
+    };
+    if (out_saturation) |into| into.* = @floatCast(held.saturation);
+    if (out_unsupported) |into| into.* = @intCast(unsupported.items.len);
+    return .ok;
+}
+
+/// The same grade written back out as the published document, so a round trip
+/// through this engine is one another tool can read.
+pub export fn goss_grade_cdl_write(
+    engine: ?*Engine,
+    slope: ?*const [3]f32,
+    offset: ?*const [3]f32,
+    power: ?*const [3]f32,
+    saturation: f32,
+    out_document: ?[*]u8,
+    out_capacity: usize,
+    out_len: ?*usize,
+) Status {
+    const e = engine orelse return .invalid_argument;
+    const s = slope orelse return .invalid_argument;
+    const o = offset orelse return .invalid_argument;
+    const p = power orelse return .invalid_argument;
+
+    var arena_state = std.heap.ArenaAllocator.init(e.gpa);
+    defer arena_state.deinit();
+    const held: media.grade.Correction = .{
+        .slope = .{ s[0], s[1], s[2] },
+        .offset = .{ o[0], o[1], o[2] },
+        .power = .{ p[0], p[1], p[2] },
+        .saturation = saturation,
+    };
+    const document = media.grade.writeCdl(arena_state.allocator(), held) catch return .out_of_memory;
+    if (out_len) |into| into.* = document.len;
+    if (out_document) |into| {
+        if (out_capacity < document.len) return .invalid_argument;
+        @memcpy(into[0..document.len], document);
+    }
+    return .ok;
+}
+
+/// One colour through a grade, in the order the published formula states:
+/// slope, offset, power, then saturation about the luminance it defines.
+pub export fn goss_grade_cdl_apply(
+    slope: ?*const [3]f32,
+    offset: ?*const [3]f32,
+    power: ?*const [3]f32,
+    saturation: f32,
+    in_rgb: ?*const [3]f32,
+    out_rgb: ?*[3]f32,
+) Status {
+    const s = slope orelse return .invalid_argument;
+    const o = offset orelse return .invalid_argument;
+    const p = power orelse return .invalid_argument;
+    const from = in_rgb orelse return .invalid_argument;
+    const into = out_rgb orelse return .invalid_argument;
+
+    const held: media.grade.Correction = .{
+        .slope = .{ s[0], s[1], s[2] },
+        .offset = .{ o[0], o[1], o[2] },
+        .power = .{ p[0], p[1], p[2] },
+        .saturation = saturation,
+    };
+    const answer = held.apply(.{ from[0], from[1], from[2] });
+    for (0..3) |i| into[i] = @floatCast(answer[i]);
+    return .ok;
+}
+
+/// A colour through a published look-up document. The engine reads the
+/// document's own table rather than resampling it, so a look authored
+/// elsewhere lands where its author put it.
+pub export fn goss_grade_clf_apply(
+    engine: ?*Engine,
+    document: ?[*]const u8,
+    document_len: usize,
+    in_rgb: ?*const [3]f32,
+    out_rgb: ?*[3]f32,
+    out_unsupported: ?*u32,
+) Status {
+    const e = engine orelse return .invalid_argument;
+    const src = document orelse return .invalid_argument;
+    const from = in_rgb orelse return .invalid_argument;
+    const into = out_rgb orelse return .invalid_argument;
+    if (document_len == 0 or document_len > 64 << 20) return .invalid_argument;
+
+    var arena_state = std.heap.ArenaAllocator.init(e.gpa);
+    defer arena_state.deinit();
+    var unsupported: std.ArrayListUnmanaged([]const u8) = .empty;
+    const lut = media.grade.readClf(arena_state.allocator(), src[0..document_len], &unsupported) catch return .invalid_argument;
+    const answer = lut.apply1d(.{ from[0], from[1], from[2] });
+    for (0..3) |i| into[i] = @floatCast(answer[i]);
+    if (out_unsupported) |held| held.* = @intCast(unsupported.items.len);
+    return .ok;
+}
+
+/// The projection a headset's own field of view asks for. The four angles are
+/// the published ones, signed from the view axis, so a runtime's numbers go in
+/// without being reshaped first.
+pub export fn goss_xr_view_projection(
+    angles: ?*const [4]f32,
+    near: f32,
+    far: f32,
+    out_matrix: ?*[16]f32,
+) Status {
+    const a = angles orelse return .invalid_argument;
+    const into = out_matrix orelse return .invalid_argument;
+    if (!(near > 0) or !(far > near)) return .invalid_argument;
+    const held: spatial.xr.Fov = .{ .left = a[0], .right = a[1], .up = a[2], .down = a[3] };
+    into.* = held.projection(near, far);
+    return .ok;
+}
+
+/// A pose as the matrix a renderer multiplies by: the orientation is the
+/// published quaternion order, x y z w.
+pub export fn goss_xr_pose_matrix(
+    orientation: ?*const [4]f32,
+    position: ?*const [3]f32,
+    out_matrix: ?*[16]f32,
+) Status {
+    const q = orientation orelse return .invalid_argument;
+    const p = position orelse return .invalid_argument;
+    const into = out_matrix orelse return .invalid_argument;
+    const held: spatial.xr.Pose = .{
+        .orientation = .{ q[0], q[1], q[2], q[3] },
+        .position = .{ p[0], p[1], p[2] },
+    };
+    into.* = held.matrix();
+    return .ok;
+}
+
+/// Which of the people in frame heard speech belongs to: the loudest mouth
+/// wins, but only where it is far enough ahead of the next to mean anything.
+/// A sound the engine cannot place reports no speaker rather than a guess.
+pub export fn goss_fusion_associate_sound(
+    sound_level: f32,
+    speaker_mouths: ?[*]const f32,
+    speaker_ids: ?[*]const u32,
+    speaker_count: usize,
+    out_speaker: ?*u32,
+    out_confidence: ?*f32,
+    out_ambiguous: ?*u32,
+) Status {
+    const mouths = speaker_mouths orelse return .invalid_argument;
+    const ids = speaker_ids orelse return .invalid_argument;
+    if (speaker_count == 0 or speaker_count > 64) return .invalid_argument;
+
+    var speakers: [64]perception_mod.fusion.Speaker = undefined;
+    for (0..speaker_count) |i| speakers[i] = .{ .id = ids[i], .mouth = mouths[i] };
+    const answer = perception_mod.fusion.associate(sound_level, speakers[0..speaker_count]);
+    if (out_confidence) |held| held.* = answer.confidence;
+    if (out_ambiguous) |held| held.* = @intFromBool(answer.ambiguous);
+    if (answer.speaker) |who| {
+        if (out_speaker) |held| held.* = who;
+        return .ok;
+    }
+    return .not_found;
+}
+
+/// How strange a reading is against what the engine expects, and whether that
+/// is strange enough to say nothing. One number and one decision, from the
+/// same place, so a caller cannot read them apart.
+pub export fn goss_fusion_reading_strangeness(
+    reading: ?[*]const f32,
+    mean: ?[*]const f32,
+    spread: ?[*]const f32,
+    count: usize,
+    past: f32,
+    out_strangeness: ?*f32,
+    out_abstains: ?*u32,
+) Status {
+    const r = reading orelse return .invalid_argument;
+    const m = mean orelse return .invalid_argument;
+    const s = spread orelse return .invalid_argument;
+    if (count == 0 or count > 4096) return .invalid_argument;
+
+    const held = perception_mod.fusion.strangeness(r[0..count], m[0..count], s[0..count]);
+    if (out_strangeness) |into| into.* = held;
+    if (out_abstains) |into| into.* = @intFromBool(perception_mod.fusion.abstains(r[0..count], m[0..count], s[0..count], past));
+    return .ok;
+}
+
+/// How many effects a published plugin bundle carries. A target with no loader
+/// for somebody else's code says unsupported, which is not the same as a
+/// bundle that holds nothing.
+pub export fn goss_fx_bundle_count(
+    path: ?[*]const u8,
+    path_len: usize,
+    out_count: ?*u32,
+) Status {
+    const p = path orelse return .invalid_argument;
+    if (path_len == 0 or path_len > 4096) return .invalid_argument;
+    if (!fx_host.Bundle.loadable) return .unsupported;
+    const into = out_count orelse return .invalid_argument;
+
+    var bundle = fx_host.Bundle.open(p[0..path_len]) catch |err| return switch (err) {
+        error.NoBundle => .not_found,
+        else => .unsupported,
+    };
+    defer bundle.close();
+    into.* = @intCast(@max(bundle.count, 0));
+    return .ok;
+}
+
+/// One effect's own identifier out of a bundle, as the plugin states it.
+pub export fn goss_fx_bundle_identifier(
+    path: ?[*]const u8,
+    path_len: usize,
+    index: u32,
+    out_identifier: ?[*]u8,
+    out_capacity: usize,
+    out_len: ?*usize,
+) Status {
+    const p = path orelse return .invalid_argument;
+    if (path_len == 0 or path_len > 4096) return .invalid_argument;
+    if (!fx_host.Bundle.loadable) return .unsupported;
+
+    var bundle = fx_host.Bundle.open(p[0..path_len]) catch return .not_found;
+    defer bundle.close();
+    const plugin = bundle.plugin(@intCast(index)) catch return .not_found;
+    const named = std.mem.span(plugin.pluginIdentifier);
+    if (out_len) |held| held.* = named.len;
+    if (out_identifier) |into| {
+        if (out_capacity < named.len) return .invalid_argument;
+        @memcpy(into[0..named.len], named);
+    }
+    return .ok;
+}
+
+/// A frame through one effect of a published bundle, in the filter context:
+/// the engine owns both pictures and the plugin draws into the second. The
+/// window is the whole frame, which is what a single still asks for.
+pub export fn goss_fx_bundle_render(
+    engine: ?*Engine,
+    path: ?[*]const u8,
+    path_len: usize,
+    index: u32,
+    width: u32,
+    height: u32,
+    in_rgba: ?[*]const u8,
+    out_rgba: ?[*]u8,
+) Status {
+    const e = engine orelse return .invalid_argument;
+    const p = path orelse return .invalid_argument;
+    const source = in_rgba orelse return .invalid_argument;
+    const into = out_rgba orelse return .invalid_argument;
+    if (path_len == 0 or path_len > 4096) return .invalid_argument;
+    if (width == 0 or height == 0 or width > 16384 or height > 16384) return .invalid_argument;
+    if (!fx_host.Bundle.loadable) return .unsupported;
+
+    const count: usize = @as(usize, width) * @as(usize, height) * 4;
+    const held = e.gpa.alloc(u8, count) catch return .out_of_memory;
+    defer e.gpa.free(held);
+    @memcpy(held, source[0..count]);
+
+    var bundle = fx_host.Bundle.open(p[0..path_len]) catch return .not_found;
+    defer bundle.close();
+    const plugin = bundle.plugin(@intCast(index)) catch return .not_found;
+
+    const host = fx_host.Host.init(e.gpa) catch return .out_of_memory;
+    defer host.deinit();
+    const effect = host.open(plugin) catch return .unsupported;
+    defer host.close(effect);
+    host.live = effect;
+    defer host.live = null;
+
+    effect.describe("OfxImageEffectContextFilter") catch return .unsupported;
+    effect.create() catch return .unsupported;
+    effect.bind("Source", .{ .pixels = held, .width = width, .height = height, .row_bytes = width * 4 }) catch return .out_of_memory;
+    effect.bind("Output", .{ .pixels = into[0..count], .width = width, .height = height, .row_bytes = width * 4 }) catch return .out_of_memory;
+    effect.render(0, .{ 0, 0, @intCast(width), @intCast(height) }) catch return .unsupported;
+    return .ok;
 }

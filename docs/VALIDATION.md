@@ -852,6 +852,21 @@ relief the ageing draws early and at the end: it holds. Mid-session the subject
 is held off to one side, and the relief is on them rather than where they had
 been, against none at all across the frame from them.
 
+## An effect written by somebody else, run by this engine
+
+A professional effect is a plugin on a published contract, and a host that
+cannot run one is not interoperable. The engine answers that contract: a
+plugin asks for the property, image effect and memory suites by name, defines
+its clips, and is driven through describe, describe in context, create,
+render and destroy. The frame it renders into is the engine's own; a plugin is
+an effect the engine calls, never a second renderer.
+
+The proof runs a plugin written to the published contract and compiled beside
+the engine: it inverts colour and leaves alpha, and the suite checks every
+channel of every pixel against that, rather than checking that a call
+returned. What is still owed on this line is third-party plugins with rights
+to run them, which this machine does not have.
+
 ## A matte that learned which person is which
 
 Keying by the line a person's body runs along is geometry: it cannot see that
@@ -922,12 +937,15 @@ nothing whenever the keyed person changes or the feed skips.
 A swap that pastes a photograph carries no identity of its own. The engine now
 carries a model trained here: a face is read into a code of what that person
 looks like, and the face drawn back out of that code is what is worn. The picture is read and drawn in
-colour, through layers that halve and double it rather than one flat list of
-numbers, because a face drawn from a flat list reads as a smudge. On faces it
-was never shown, a face is redrawn 0.1661 away on a unit scale while two
-people's codes sit 0.6212 apart, and the same face under a different light and
-a small shift sits 0.1449 from its own code, four times nearer itself than
-anybody else, so the code carries the person rather than the picture.
+colour at 128 cells square, through layers that halve and double it rather
+than one flat list of numbers, because a face drawn from a flat list reads as
+a smudge. On faces it was never shown, a face is redrawn 0.1549 away on a unit
+scale while two people's codes sit 0.4907 apart, and the same face under a
+different light and a small shift sits 0.1018 from its own code: nearly five
+times nearer itself than anybody else, which is what it means for a code to
+carry the person rather than the picture. The faces it learns from are cut by
+the engine's own tool from openly licensed pictures, each with its licence and
+author recorded beside it.
 
 In the suite a lens names the model on its swap and the worn face moves 2.614
 levels away from the same donor worn as a picture. Because the drawing is a
@@ -1506,3 +1524,30 @@ it. Two rules follow, and both are tested:
   in range, which is what a tone map promises.
 - Moving between two high dynamic range profiles does not tone map, because the
   highlights have somewhere to go.
+
+## Somebody else's plugin, through this host
+
+The effect host is proved by running an effect this project did not write. The
+published contract's own repository is pinned by commit, its headers are
+translated once into the engine, and its Invert example is compiled from that
+tree unmodified and driven through the host end to end.
+
+What the run exercises: the plugin's own identifier read back from its
+structure, the suites it asks for by name and version, load, describe, describe
+in context, create instance, a bound source and output image, render over a
+window, and the inverse written into all four channels. A second effect,
+written here against the same headers, adds two sources, a parameter read at the
+time being rendered, a region of definition and an identity answer.
+
+Translating the published headers rather than transcribing them is what the run
+is for. A transcription had eight entries where the property suite publishes
+eighteen, in a different order, and every suite function a plugin called
+arrived at the wrong one. Nothing short of a real plugin shows that.
+
+What the contract defines and this host does not yet answer:
+- Interacts, custom parameter drawing and keyboard or pointer events.
+- Progress, timeline and message suites past their stubs.
+- Pixel depths other than eight bit per channel, and the clip preferences
+  negotiation that would choose between them.
+- Sequence render, per frame fetching across a sequence, and tiled render
+  requests larger than the bound image.

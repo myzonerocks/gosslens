@@ -33,7 +33,7 @@ extern "C" {
 #endif
 
 #define GOSS_ABI_MAJOR 0u
-#define GOSS_ABI_MINOR 733u
+#define GOSS_ABI_MINOR 751u
 /* Advances with every approved incompatible change, which the pre-1.0 migration
  * permits. The major alone cannot separate two incompatible surfaces in one
  * pre-1.0 line, so a caller built against another revision is refused. */
@@ -1641,6 +1641,11 @@ typedef struct goss_scene_read {
   uint32_t points;
   uint32_t faces;
   uint32_t references;
+  uint32_t payloads;
+  uint32_t bound;
+  uint32_t instanced;
+  uint32_t variant_sets;
+  uint32_t hidden;
   uint32_t unsupported;
   uint32_t up_axis;
   float metres_per_unit;
@@ -1650,6 +1655,58 @@ typedef struct goss_scene_read {
  * holds: the prims carried, the geometry they state, the layers they point at,
  * and what the reader did not carry. Reading is not building. */
 goss_status goss_scene_read_usd(goss_engine *engine, const uint8_t *document, size_t document_len, goss_scene_read *out_read);
+
+/* Any-thread. One mesh out of a scene document as the points and corners a
+   builder needs, with the transform the prim carries. The counts always come
+   back, so a caller sizes its buffers from them and calls again. */
+goss_status goss_scene_usd_mesh(goss_engine *engine, const uint8_t *document, size_t document_len, uint32_t mesh_index, float *out_points, size_t points_capacity, uint32_t *out_point_count, uint32_t *out_face_counts, size_t face_capacity, uint32_t *out_face_count, uint32_t *out_indices, size_t indices_capacity, uint32_t *out_index_count, float *out_transform);
+
+/* Any-thread. A colour decision list read into the slopes, offsets and powers
+   it carries plus its saturation. What the document said and this engine has no
+   place for is counted, so a caller knows the grade is partial. */
+goss_status goss_grade_cdl_read(goss_engine *engine, const uint8_t *document, size_t document_len, float *out_slope, float *out_offset, float *out_power, float *out_saturation, uint32_t *out_unsupported);
+
+/* Any-thread. The same grade written back out as the published document, so a
+   round trip through this engine is one another tool can read. */
+goss_status goss_grade_cdl_write(goss_engine *engine, const float *slope, const float *offset, const float *power, float saturation, uint8_t *out_document, size_t out_capacity, size_t *out_len);
+
+/* Any-thread. One colour through a grade, in the published order: slope,
+   offset, power, then saturation about the luminance it defines. */
+goss_status goss_grade_cdl_apply(const float *slope, const float *offset, const float *power, float saturation, const float *in_rgb, float *out_rgb);
+
+/* Any-thread. A colour through a published look-up document, read from the
+   document's own table rather than resampled. */
+goss_status goss_grade_clf_apply(goss_engine *engine, const uint8_t *document, size_t document_len, const float *in_rgb, float *out_rgb, uint32_t *out_unsupported);
+
+/* Any-thread. The projection a headset's own field of view asks for. The four
+   angles are the published ones, left, right, up then down, signed from the
+   view axis. */
+goss_status goss_xr_view_projection(const float *angles, float near, float far, float *out_matrix);
+
+/* Any-thread. A pose as the matrix a renderer multiplies by. The orientation
+   is the published quaternion order, x y z w. */
+goss_status goss_xr_pose_matrix(const float *orientation, const float *position, float *out_matrix);
+
+/* Any-thread. Which person in frame heard speech belongs to: the loudest
+   mouth wins, but only where it is far enough ahead of the next to mean
+   anything. A sound the engine cannot place reports no speaker. */
+goss_status goss_fusion_associate_sound(float sound_level, const float *speaker_mouths, const uint32_t *speaker_ids, size_t speaker_count, uint32_t *out_speaker, float *out_confidence, uint32_t *out_ambiguous);
+
+/* Any-thread. How strange a reading is against what the engine expects, and
+   whether that is strange enough to say nothing. */
+goss_status goss_fusion_reading_strangeness(const float *reading, const float *mean, const float *spread, size_t count, float past, float *out_strangeness, uint32_t *out_abstains);
+
+/* Any-thread. How many effects a published plugin bundle carries. A target
+   with no loader for somebody else's code reports unsupported, which is not a
+   bundle that holds nothing. */
+goss_status goss_fx_bundle_count(const uint8_t *path, size_t path_len, uint32_t *out_count);
+
+/* Any-thread. One effect's own identifier out of a bundle, as it states it. */
+goss_status goss_fx_bundle_identifier(const uint8_t *path, size_t path_len, uint32_t index, uint8_t *out_identifier, size_t out_capacity, size_t *out_len);
+
+/* Any-thread. A frame through one effect of a published bundle, in the filter
+   context: the engine owns both pictures and the plugin draws into the second. */
+goss_status goss_fx_bundle_render(goss_engine *engine, const uint8_t *path, size_t path_len, uint32_t index, uint32_t width, uint32_t height, const uint8_t *in_rgba, uint8_t *out_rgba);
 
 goss_status goss_material_read_materialx(goss_engine *engine, const uint8_t *document, size_t document_len, uint32_t *out_nodes, uint32_t *out_mapped, uint32_t *out_unmapped, uint32_t *out_imported);
 

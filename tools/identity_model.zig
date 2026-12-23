@@ -14,8 +14,8 @@ pub const code = engine.code;
 pub const flat = engine.flat;
 pub const weight_count = engine.weight_count;
 
-const steps = [_]usize{ 96, 48, 24, 12, 6 };
-const widths = [_]usize{ 3, 16, 24, 32, 48 };
+pub const steps = engine.steps;
+pub const widths = engine.widths;
 
 const Down0 = conv.Layer(steps[0], widths[0], widths[1]);
 const Down1 = conv.Layer(steps[1], widths[1], widths[2]);

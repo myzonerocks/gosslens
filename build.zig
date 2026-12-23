@@ -283,7 +283,34 @@ pub fn build(b: *std.Build) void {
         voice_train.root_module.addImport("wav", voice_wav_module);
         const voice_train_run = b.addRunArtifact(voice_train);
         voice_train_run.setCwd(b.path("."));
-        voice_train_run.addArgs(&.{ "/private/tmp/speech/wav", ".models/voice_convert.onnx", "40" });
+        voice_train_run.addArgs(&.{ "/private/tmp/speech/wav", ".models/voice_convert.onnx", "16" });
+        const voice_samples = b.addExecutable(.{
+            .name = "gosslens-voice-samples",
+            .root_module = b.createModule(.{
+                .root_source_file = b.path("tools/voice_samples.zig"),
+                .target = target,
+                .optimize = .ReleaseFast,
+            }),
+        });
+        voice_samples.root_module.addImport("wav", voice_wav_module);
+        voice_samples.root_module.addImport("voice_convert", voiceConvertModule(b, target, .ReleaseFast));
+        voice_samples.root_module.addImport("formant", formantModule(b, target, optimize, fftModule(b, target, optimize)));
+        const voice_samples_run = b.addRunArtifact(voice_samples);
+        voice_samples_run.setCwd(b.path("."));
+        b.step("voice-samples", "Write held-back speech beside the same words in another voice, for a listener").dependOn(&voice_samples_run.step);
+
+        const evaluation_report = b.addExecutable(.{
+            .name = "gosslens-evaluation-report",
+            .root_module = b.createModule(.{
+                .root_source_file = b.path("tools/evaluation_report.zig"),
+                .target = target,
+                .optimize = optimize,
+            }),
+        });
+        const evaluation_report_run = b.addRunArtifact(evaluation_report);
+        evaluation_report_run.setCwd(b.path("."));
+        b.step("evaluation-report", "Read back what independent participants answered, with its spread and exclusions").dependOn(&evaluation_report_run.step);
+
         b.step("voice-train", "Train the engine's own voice conversion and write it as ONNX").dependOn(&voice_train_run.step);
 
         // And the engine's own identity face, trained from the same kind of
@@ -327,7 +354,7 @@ pub fn build(b: *std.Build) void {
 
         const identity_train_run = b.addRunArtifact(identity_train);
         identity_train_run.setCwd(b.path("."));
-        identity_train_run.addArgs(&.{ "/private/tmp/faces-colour", ".models/identity_face.onnx", "90" });
+        identity_train_run.addArgs(&.{ "/private/tmp/faces-colour", ".models/identity_face.onnx", "36" });
         b.step("identity-train", "Train the engine's own identity face and write it as ONNX").dependOn(&identity_train_run.step);
 
         // And the instance matte: which pixels are this person's rather than
@@ -352,7 +379,7 @@ pub fn build(b: *std.Build) void {
         matte_train.root_module.addImport("png", pngModule(b, target, optimize));
         const matte_train_run = b.addRunArtifact(matte_train);
         matte_train_run.setCwd(b.path("."));
-        matte_train_run.addArgs(&.{ "/private/tmp/matte-patches", ".models/instance_matte.onnx", "180", "/private/tmp/matte-drawn" });
+        matte_train_run.addArgs(&.{ "/private/tmp/matte-patches", ".models/instance_matte.onnx", "120", "/private/tmp/matte-drawn" });
         const matte_cut = b.addExecutable(.{
             .name = "gosslens-matte-cut",
             .root_module = b.createModule(.{
@@ -367,6 +394,21 @@ pub fn build(b: *std.Build) void {
         const matte_cut_run = b.addRunArtifact(matte_cut);
         matte_cut_run.setCwd(b.path("."));
         b.step("matte-cut", "Cut instance-matte patches out of licensed photographs and their person masks").dependOn(&matte_cut_run.step);
+
+        const matte_eval = b.addExecutable(.{
+            .name = "gosslens-matte-eval",
+            .root_module = b.createModule(.{
+                .root_source_file = b.path("tools/matte_eval.zig"),
+                .target = target,
+                .optimize = .ReleaseFast,
+            }),
+        });
+        matte_eval.root_module.addImport("instance_matte", matte_engine_module);
+        matte_eval.root_module.addImport("png", pngModule(b, target, optimize));
+        const matte_eval_run = b.addRunArtifact(matte_eval);
+        matte_eval_run.setCwd(b.path("."));
+        if (b.option([]const []const u8, "eval-args", "what to pass the evaluator")) |given| matte_eval_run.addArgs(given);
+        b.step("matte-eval", "Measure a matte against the frozen evaluation set").dependOn(&matte_eval_run.step);
 
         const matte_corpus = b.addExecutable(.{
             .name = "gosslens-matte-corpus",
@@ -770,6 +812,7 @@ pub fn build(b: *std.Build) void {
     abi_module.addImport("perception", perceptionModule(b, target, optimize));
     abi_module.addImport("safety", safetyModule(b, target, optimize));
     abi_module.addImport("spatial", spatialModule(b, target, optimize, math_module));
+    abi_module.addImport("fx_host", fxHostModule(b, target, optimize));
     abi_module.addImport("navmesh", navmeshModule(b, target, optimize));
     abi_module.addImport("text", textModule(b, target, optimize));
     abi_module.addImport("memory", memoryModule(b, target, optimize));
@@ -1043,6 +1086,13 @@ pub fn build(b: *std.Build) void {
     const screen_capture_tests = b.addTest(.{ .root_module = screenCaptureModule(b, target, optimize) });
     const memory_core_tests = b.addTest(.{ .root_module = memoryModule(b, target, optimize) });
     const spatial_core_tests = b.addTest(.{ .root_module = spatialModule(b, target, optimize, math_module) });
+    // The spatial session's own tests: a headset or a browser session drives
+    // the engine through this, and nothing else is a root for it.
+    const xr_tests = b.addTest(.{ .root_module = b.createModule(.{
+        .root_source_file = b.path("core/spatial/xr.zig"),
+        .target = target,
+        .optimize = optimize,
+    }) });
     // The determinism gate: the same input stream must produce the same records.
     const determinism_tests = b.addTest(.{ .root_module = b.createModule(.{
         .root_source_file = b.path("harness/determinism.zig"),
@@ -1154,6 +1204,37 @@ pub fn build(b: *std.Build) void {
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = voiceConvertModule(b, target, optimize) })).step);
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = identityFaceModule(b, target, optimize) })).step);
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = instanceMatteModule(b, target, optimize) })).step);
+    // The image-effect host, driven by real plugins compiled beside it. Its own
+    // module instance rather than the engine's: those plugins belong to the
+    // proof, not to the engine.
+    const fx_host_tests = b.addTest(.{ .root_module = b.createModule(.{
+        .root_source_file = b.path("core/fx/fx_host.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{.{ .name = "ofx_c", .module = fxHeaders(b, target, optimize).createModule() }},
+    }) });
+    fx_host_tests.root_module.addIncludePath(b.path(".vendor/openfx/include"));
+    fx_host_tests.root_module.addCSourceFile(.{ .file = b.path("examples/openfx-reference/dissolve.c"), .flags = &.{"-std=c11"} });
+    // The upstream project's own example plugin, unmodified, compiled from the
+    // pinned tree: an effect somebody else wrote, run by this host.
+    fx_host_tests.root_module.addCSourceFile(.{ .file = b.path(".vendor/openfx/Examples/Invert/invert.cpp"), .flags = &.{ "-std=c++17", "-DOFX_EXTENSIONS_NUKE=0" } });
+    fx_host_tests.root_module.link_libc = true;
+    fx_host_tests.root_module.link_libcpp = true;
+    test_step.dependOn(&b.addRunArtifact(fx_host_tests).step);
+    test_step.dependOn(&b.addRunArtifact(xr_tests).step);
+    // The grading interchange's own tests: a correction and a look file read
+    // and written, which nothing else roots.
+    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = b.createModule(.{
+        .root_source_file = b.path("core/media/grade.zig"),
+        .target = target,
+        .optimize = optimize,
+    }) })).step);
+    // One timeline across everything perceived, which nothing else roots.
+    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = b.createModule(.{
+        .root_source_file = b.path("core/perception/fusion.zig"),
+        .target = target,
+        .optimize = optimize,
+    }) })).step);
     ci_step.dependOn(test_step);
     test_step.dependOn(&b.addRunArtifact(spec_tests).step);
     // The catalogue's own checks run with the rest: an avatar whose proportions
@@ -1679,6 +1760,7 @@ pub fn build(b: *std.Build) void {
         abi_tracking_module.addImport("perception", perceptionModule(b, target, optimize));
         abi_tracking_module.addImport("safety", safetyModule(b, target, optimize));
         abi_tracking_module.addImport("spatial", spatialModule(b, target, optimize, math_module));
+        abi_tracking_module.addImport("fx_host", fxHostModule(b, target, optimize));
         abi_tracking_module.addImport("navmesh", navmeshModule(b, target, optimize));
         abi_tracking_module.addImport("text", textModule(b, target, optimize));
         abi_tracking_module.addImport("memory", memoryModule(b, target, optimize));
@@ -2107,6 +2189,7 @@ pub fn build(b: *std.Build) void {
         abi_wasm.addImport("perception", perceptionModule(b, wasm_target, .small));
         abi_wasm.addImport("safety", safetyModule(b, wasm_target, .small));
         abi_wasm.addImport("spatial", spatialModule(b, wasm_target, .small, math_wasm));
+        abi_wasm.addImport("fx_host", fxHostModule(b, wasm_target, .small));
         abi_wasm.addImport("navmesh", navmeshModule(b, wasm_target, .small));
         abi_wasm.addImport("text", textModule(b, wasm_target, .small));
         abi_wasm.addImport("memory", memoryModule(b, wasm_target, .small));
@@ -2354,6 +2437,7 @@ pub fn build(b: *std.Build) void {
         abi_conformance_module.addImport("perception", perceptionModule(b, target, optimize));
         abi_conformance_module.addImport("safety", safetyModule(b, target, optimize));
         abi_conformance_module.addImport("spatial", spatialModule(b, target, optimize, math_module));
+        abi_conformance_module.addImport("fx_host", fxHostModule(b, target, optimize));
         abi_conformance_module.addImport("navmesh", navmeshModule(b, target, optimize));
         abi_conformance_module.addImport("text", textModule(b, target, optimize));
         abi_conformance_module.addImport("memory", memoryModule(b, target, optimize));
@@ -2937,6 +3021,7 @@ fn addAndroidSlice(b: *std.Build, abi_target: AndroidAbi, sysroot: []const u8, o
     abi_android.addImport("perception", perceptionModule(b, android_target, optimize));
     abi_android.addImport("safety", safetyModule(b, android_target, optimize));
     abi_android.addImport("spatial", spatialModule(b, android_target, optimize, math_android));
+    abi_android.addImport("fx_host", fxHostModule(b, android_target, optimize));
     abi_android.addImport("navmesh", navmeshModule(b, android_target, optimize));
     const fft_abi_android = fftModule(b, android_target, optimize);
     abi_android.addImport("audio_analysis", audioAnalysisModule(b, android_target, optimize, fft_abi_android));
@@ -3477,6 +3562,29 @@ fn navmeshModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.
 }
 
 /// Spatial semantics: what a plane is, and the placement questions asked of it.
+/// The image-effect host and the published headers it speaks. Translated once
+/// per target and memoised, because both the engine and the host's own tests
+/// read the same structures.
+fn fxHeaders(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) *std.Build.Step.TranslateC {
+    const headers = b.addTranslateC(.{
+        .root_source_file = b.path("core/fx/openfx_c.h"),
+        .target = target,
+        .optimize = optimize,
+    });
+    headers.addIncludePath(b.path(".vendor/openfx/include"));
+    return headers;
+}
+
+fn fxHostModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) *std.Build.Module {
+    const key = b.fmt("goss-fx-host-{s}-{s}", .{ target.result.zigTriple(b.allocator) catch "t", @tagName(optimize) });
+    return memoModule(b, key, .{
+        .root_source_file = b.path("core/fx/fx_host.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{.{ .name = "ofx_c", .module = fxHeaders(b, target, optimize).createModule() }},
+    });
+}
+
 fn spatialModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, math: *std.Build.Module) *std.Build.Module {
     const key = b.fmt("goss-spatial-{s}-{s}", .{ target.result.zigTriple(b.allocator) catch "t", @tagName(optimize) });
     return memoModule(b, key, .{
@@ -6106,6 +6214,7 @@ fn addIosStepImpl(b: *std.Build, optimize: std.builtin.OptimizeMode, shaderc_exe
     abi_ios.addImport("perception", perceptionModule(b, ios_target, optimize));
     abi_ios.addImport("safety", safetyModule(b, ios_target, optimize));
     abi_ios.addImport("spatial", spatialModule(b, ios_target, optimize, math_ios));
+    abi_ios.addImport("fx_host", fxHostModule(b, ios_target, optimize));
     abi_ios.addImport("navmesh", navmeshModule(b, ios_target, optimize));
     abi_ios.addImport("text", textModule(b, ios_target, optimize));
     abi_ios.addImport("memory", memoryModule(b, ios_target, optimize));
@@ -6771,6 +6880,7 @@ fn addWasmEmscriptenStep(b: *std.Build, step: *std.Build.Step, shaderc_exe: ?*st
     abi_em.addImport("perception", perceptionModule(b, em_target, .small));
     abi_em.addImport("safety", safetyModule(b, em_target, .small));
     abi_em.addImport("spatial", spatialModule(b, em_target, .small, math_em));
+    abi_em.addImport("fx_host", fxHostModule(b, em_target, .small));
     abi_em.addImport("navmesh", navmeshModule(b, em_target, .small));
     abi_em.addImport("text", textModule(b, em_target, .small));
     abi_em.addImport("memory", memoryModule(b, em_target, .small));

@@ -6,15 +6,15 @@
 const std = @import("std");
 pub const conv = @import("conv.zig");
 
-pub const side: usize = 96;
+pub const side: usize = 128;
 pub const channels: usize = 3;
 pub const pixels: usize = side * side * channels;
-pub const code: usize = 64;
+pub const code: usize = 96;
 
 /// The ladder the picture is read down and drawn back up: the cells a step
 /// holds and the channels it carries.
-const steps = [_]usize{ 96, 48, 24, 12, 6 };
-const widths = [_]usize{ 3, 16, 24, 32, 48 };
+pub const steps = [_]usize{ 128, 64, 32, 16, 8 };
+pub const widths = [_]usize{ 3, 20, 28, 40, 56 };
 pub const narrow: usize = steps[steps.len - 1];
 pub const deep: usize = widths[widths.len - 1];
 pub const flat: usize = narrow * narrow * deep;
