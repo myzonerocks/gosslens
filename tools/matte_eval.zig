@@ -46,12 +46,9 @@ fn readPatch(gpa: std.mem.Allocator, io: std.Io, root: []const u8, name: []const
     if (image.width != matte.side or mask.width != matte.side or theirs.width != matte.side) return null;
 
     var patch: Patch = .{ .name = name, .in = @splat(0), .want = @splat(0), .others = @splat(0), .drawn_here = drawn_here };
+    matte.fillPicture(image.pixels, &patch.in);
     for (0..matte.pixels) |i| {
         const at = i * 4;
-        const lit = 0.299 * @as(f32, @floatFromInt(image.pixels[at])) +
-            0.587 * @as(f32, @floatFromInt(image.pixels[at + 1])) +
-            0.114 * @as(f32, @floatFromInt(image.pixels[at + 2]));
-        patch.in[i] = lit / 255.0 - 0.5;
         patch.want[i] = @as(f32, @floatFromInt(mask.pixels[at])) / 255.0;
         patch.others[i] = @as(f32, @floatFromInt(theirs.pixels[at])) / 255.0;
     }
@@ -60,7 +57,7 @@ fn readPatch(gpa: std.mem.Allocator, io: std.Io, root: []const u8, name: []const
     readLine(told, &head, &hip);
     var near: [matte.pixels]f32 = undefined;
     matte.nearness(head, hip, &near);
-    @memcpy(patch.in[matte.pixels..], &near);
+    @memcpy(patch.in[matte.pixels..][0..matte.pixels], &near);
     return patch;
 }
 
@@ -153,22 +150,33 @@ pub fn main(init: std.process.Init) !u8 {
     var args = try std.process.Args.Iterator.initAllocator(init.minimal.args, gpa);
     _ = args.next();
     const mode = args.next() orelse "--read";
-    const listing_path = "spec/matte-benchmark.txt";
+    // Two sets, never mixed: the frozen one is read as often as a change needs
+    // reading, the sealed one is read at the end and every read is recorded.
+    const sealed = std.mem.endsWith(u8, mode, "-sealed");
+    const listing_path = if (sealed) "spec/matte-final.txt" else "spec/matte-benchmark.txt";
+    const ledger_path = "spec/matte-final-reads.txt";
 
-    if (std.mem.eql(u8, mode, "--write")) {
+    if (std.mem.startsWith(u8, mode, "--write")) {
         // Freezing the set: every patch under the given roots, named and
         // digested, so a later run reads the same pictures or says it cannot.
         var listing: std.Io.Writer.Allocating = .init(gpa);
-        try listing.writer.writeAll(
-            \\# The frozen set the instance matte is measured on. Each line is a
-            \\# patch and the digest of the picture, the alpha, the other people
-            \\# in it and the body line handed in beside them. The drawn ones come
-            \\# from this engine's own drawing; the photographed ones from openly
-            \\# licensed pictures and their published person masks. A line names
-            \\# the corpus, never a path, so the set is the same wherever it is kept.
+        try listing.writer.writeAll(if (sealed)
+            \\# The sealed set the instance matte is judged on once a version is finished.
+            \\# Nothing here is in the frozen set or in any training corpus: it comes from
+            \\# a split neither has touched. Every read is appended to
+            \\# spec/matte-final-reads.txt, so tuning against it would be plain to see.
+            \\
+        else
+            \\# The frozen set the instance matte is measured on: each line a patch and the
+            \\# digest of its picture, alpha, other people and body line. Drawn ones come
+            \\# from this engine, photographed ones from openly licensed pictures and their
+            \\# published masks. A line names the corpus, never a path.
             \\
         );
+        // A sealed line the frozen set already holds is not sealed at all.
+        const frozen = std.Io.Dir.cwd().readFileAlloc(io, "spec/matte-benchmark.txt", gpa, .limited(16 << 20)) catch "";
         var written: usize = 0;
+        var overlapping: usize = 0;
         while (args.next()) |root| {
             const drawn_here = std.mem.indexOf(u8, root, "drawn") != null;
             const corpus: []const u8 = if (drawn_here) "drawn" else "photographed";
@@ -181,17 +189,25 @@ pub fn main(init: std.process.Init) !u8 {
                 var digest: [64]u8 = undefined;
                 const patch = try readPatch(gpa, io, root, name, drawn_here, &digest);
                 if (patch == null) continue;
+                // By digest, never by name: the drawer numbers its patches from
+                // zero whatever seed it draws at, so names collide across sets
+                // that hold entirely different pictures.
+                if (sealed and std.mem.indexOf(u8, frozen, &digest) != null) {
+                    overlapping += 1;
+                    continue;
+                }
                 try listing.writer.print("{s} {s} {s}\n", .{ corpus, name, digest });
                 written += 1;
             }
         }
         try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = listing_path, .data = listing.writer.buffered() });
-        std.debug.print("matte_eval: froze {d} patch(es) into {s}\n", .{ written, listing_path });
+        std.debug.print("matte_eval: froze {d} patch(es) into {s}, {d} left out as already frozen\n", .{ written, listing_path, overlapping });
         return 0;
     }
 
     const model_path = args.next() orelse ".models/instance_matte.onnx";
     const bytes = try std.Io.Dir.cwd().readFileAlloc(io, model_path, gpa, .limited(32 << 20));
+    const model_digest = digestOf(bytes);
     var net = matte.read(gpa, bytes) orelse {
         std.debug.print("matte_eval: {s} is not a matte this engine reads\n", .{model_path});
         return 1;
@@ -252,7 +268,28 @@ pub fn main(init: std.process.Init) !u8 {
         both.cells += held.cells;
         both.counted += held.counted;
     }
-    both.say("the frozen set");
+    both.say(if (sealed) "the sealed set" else "the frozen set");
+    if (sealed) {
+        // Every read recorded, whatever it said: a set judged in private is
+        // not a sealed set, and a reading nobody can count is not evidence.
+        const had = std.Io.Dir.cwd().readFileAlloc(io, ledger_path, gpa, .limited(1 << 20)) catch
+            \\# Every read of the sealed set, in order. The digest is the model read, so
+            \\# a version judged twice, or many versions judged in a row, is plain here.
+            \\
+        ;
+        var ledger: std.Io.Writer.Allocating = .init(gpa);
+        try ledger.writer.writeAll(had);
+        const seen = std.mem.indexOf(u8, had, &model_digest) != null;
+        try ledger.writer.print("{s} drawn {d:.0} patch(es) overlap {d:.4} photographed {d:.0} patch(es) overlap {d:.4}\n", .{
+            model_digest,
+            drawn_score.counted,
+            if (drawn_score.counted > 0) drawn_score.overlap / drawn_score.counted else 0,
+            shot_score.counted,
+            if (shot_score.counted > 0) shot_score.overlap / shot_score.counted else 0,
+        });
+        try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = ledger_path, .data = ledger.writer.buffered() });
+        if (seen) std.debug.print("matte_eval: this model has read the sealed set before; the reading stands, the repeat is recorded\n", .{});
+    }
     if (missing > 0 or changed > 0) {
         std.debug.print("matte_eval: {d} patch(es) of the set are missing and {d} differ from what was frozen\n", .{ missing, changed });
     }

@@ -44,7 +44,7 @@ fn gatherShare(one: *model.Net, patches: []const Patch, share: []const usize, lo
     const rand = prng.random();
     for (share) |at| {
         var dressed = patches[at];
-        if (rand.float(f32) < 0.35) @memset(dressed.in[model.pixels..], 0);
+        if (rand.float(f32) < 0.35) @memset(dressed.in[model.pixels..][0..model.pixels], 0);
         if (rand.boolean()) mirror(&dressed);
         loss.* += model.gather(one, &dressed.in, &dressed.want, &dressed.others, .{});
     }
@@ -56,8 +56,9 @@ fn mirror(patch: *Patch) void {
         for (0..model.side / 2) |column| {
             const near_side = row * model.side + column;
             const far_side = row * model.side + (model.side - 1 - column);
-            std.mem.swap(f32, &patch.in[near_side], &patch.in[far_side]);
-            std.mem.swap(f32, &patch.in[model.pixels + near_side], &patch.in[model.pixels + far_side]);
+            inline for (0..model.engine.planes) |plane| {
+                std.mem.swap(f32, &patch.in[plane * model.pixels + near_side], &patch.in[plane * model.pixels + far_side]);
+            }
             std.mem.swap(f32, &patch.want[near_side], &patch.want[far_side]);
             std.mem.swap(f32, &patch.others[near_side], &patch.others[far_side]);
         }
@@ -101,12 +102,9 @@ fn readPatches(gpa: std.mem.Allocator, io: std.Io, root: []const u8, drawn_here:
         if (mask.width != model.side or mask.height != model.side) continue;
 
         var patch: Patch = undefined;
+        model.engine.fillPicture(image.pixels, &patch.in);
         for (0..model.pixels) |i| {
             const at = i * 4;
-            const lit = 0.299 * @as(f32, @floatFromInt(image.pixels[at])) +
-                0.587 * @as(f32, @floatFromInt(image.pixels[at + 1])) +
-                0.114 * @as(f32, @floatFromInt(image.pixels[at + 2]));
-            patch.in[i] = lit / 255.0 - 0.5;
             patch.want[i] = @as(f32, @floatFromInt(mask.pixels[at])) / 255.0;
             patch.others[i] = @as(f32, @floatFromInt(theirs.pixels[at])) / 255.0;
         }
@@ -124,7 +122,7 @@ fn readPatches(gpa: std.mem.Allocator, io: std.Io, root: []const u8, drawn_here:
         };
         var near: [model.pixels]f32 = undefined;
         model.nearness(head, hip, &near);
-        @memcpy(patch.in[model.pixels..], &near);
+        @memcpy(patch.in[model.pixels..][0..model.pixels], &near);
         // The picture, not the person: two people cut from one photograph
         // belong on the same side of the split.
         const cut = std.mem.indexOfScalar(u8, stem, '_') orelse stem.len;
@@ -158,6 +156,10 @@ pub fn main(init: std.process.Init) !u8 {
     // is known exactly rather than annotated, and where an arm reaching
     // across somebody is a case the model meets rather than guesses.
     const drawn = args.next() orelse "/private/tmp/matte-drawn";
+    // The step for one lesson. A wider first layer gathers a longer gradient
+    // from the same picture, so what the model reads decides this rather than
+    // a number written once and left.
+    const given_rate: f32 = if (args.next()) |n| try std.fmt.parseFloat(f32, n) else 1.5;
     readPatches(gpa, io, drawn, true, &patches) catch {}; // failure ignored: the count below says whether there is enough to learn from
     std.debug.print("matte_train: {d} photographed and {d} drawn\n", .{ photographed, patches.items.len - photographed });
     if (patches.items.len < 200) {
@@ -205,7 +207,9 @@ pub fn main(init: std.process.Init) !u8 {
 
     // A batch is gathered across the machine's own cores and applied once,
     // so a round costs what one core would cost divided by them.
-    const hands = @max(1, @min(std.Thread.getCpuCount() catch 1, 6));
+    // Every core the machine has, less one for whatever else is running: a
+    // round is hours of arithmetic and a held-back core buys nothing.
+    const hands = @max(1, (std.Thread.getCpuCount() catch 2) - 1);
     const crew = try gpa.alloc(model.Net, hands);
     defer gpa.free(crew);
     for (crew) |*one| one.* = try model.Net.init(gpa);
@@ -214,7 +218,7 @@ pub fn main(init: std.process.Init) !u8 {
 
     // The step is taken on the batch's mean gradient, so the rate is the
     // rate for one lesson rather than for all of them at once.
-    var rate: f32 = 1.5;
+    var rate: f32 = given_rate;
     for (0..rounds) |round| {
         prng.random().shuffle(usize, order);
         var loss: f64 = 0;
@@ -545,7 +549,7 @@ fn exportOnnx(gpa: std.mem.Allocator, net: *const model.Net) ![]u8 {
             try attributeInt(a, "group", 1),
         }));
         try g.bytesField(1, try nodeWith(a, "LeakyRelu", &.{drawn}, &.{answered}, &.{try attributeFloat(a, "alpha", 0.1)}));
-        const reading: i64 = if (step == 0) 2 else channels;
+        const reading: i64 = if (step == 0) model.engine.planes else channels;
         const w = if (step == 0) net.net.first_w else net.net.middle_w[step - 1];
         const b = if (step == 0) net.net.first_b else net.net.middle_b[step - 1];
         try g.bytesField(5, try initializer(a, weights, &.{ channels, reading, 3, 3 }, try convWeights(a, w, @intCast(reading))));
@@ -562,7 +566,7 @@ fn exportOnnx(gpa: std.mem.Allocator, net: *const model.Net) ![]u8 {
     try g.bytesField(5, try initializer(a, "hw", &.{ 1, channels, 1, 1 }, net.net.head_w));
     try g.bytesField(5, try initializer(a, "hb", &.{1}, net.net.head_b));
 
-    try g.bytesField(11, try valueInfo(a, "patch", &.{ 1, 2, wide, wide }));
+    try g.bytesField(11, try valueInfo(a, "patch", &.{ 1, model.engine.planes, wide, wide }));
     try g.bytesField(12, try valueInfo(a, "alpha", &.{ 1, 1, wide, wide }));
     try g.bytesField(2, "goss.matte.instance");
 

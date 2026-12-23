@@ -317,6 +317,8 @@ export interface GossFaceOut {
 }
 
 export const GOSS_POSE_LANDMARK_COUNT = 33;
+/** How many amounts a body sculpt carries. */
+export const GOSS_BODY_SCULPT_COUNT = 13;
 export const GOSS_BODY_MAX = 4;
 const POSE_RESULT_BYTES = 688;
 const PET_RESULT_BYTES = 320;
@@ -6117,6 +6119,37 @@ export class GossSession {
     const status = this.mod.ccall("goss_session_worn_fit", "number", ["number", "number", "number", "number", "number"], [this.handle, joint, ptr, ptr + 4, ptr + 8]) as number;
     if (status !== 0) return { metres: 0, sigma: 0, known: false };
     return { metres: this.mod.HEAPF32[ptr >> 2], sigma: this.mod.HEAPF32[(ptr + 4) >> 2], known: this.mod.HEAPU32[(ptr + 8) >> 2] !== 0 };
+  }
+
+  /// Which way the picture moved since the last frame and how much of it moved
+  /// rather than changed. Null where nothing moved.
+  cameraMotion(): { across: number; down: number; speed: number } | null {
+    const ptr = this.scratch(16);
+    const status = this.mod.ccall("goss_session_camera_motion", "number", ["number", "number", "number", "number", "number"], [this.handle, ptr, ptr + 4, ptr + 8, ptr + 12]) as number;
+    if (status !== 0) return null;
+    const view = new DataView(this.mod.HEAPU8.buffer, ptr, 16);
+    if (view.getUint32(12, true) === 0) return null;
+    return { across: view.getFloat32(0, true), down: view.getFloat32(4, true), speed: view.getFloat32(8, true) };
+  }
+
+  /// The build the engine reads off the subject, in the order a lens states
+  /// its body sculpt. Null until all three bands are measured.
+  bodyBuild(): Float32Array | null {
+    const bytes = GOSS_BODY_SCULPT_COUNT * 4;
+    const outPtr = this.mod.ccall("goss_alloc", "number", ["number"], [bytes]) as number;
+    const knownPtr = this.mod.ccall("goss_alloc", "number", ["number"], [4]) as number;
+    const status = this.mod.ccall("goss_session_body_build", "number", ["number", "number", "number", "number"], [this.handle, outPtr, GOSS_BODY_SCULPT_COUNT, knownPtr]) as number;
+    const known = new DataView(this.mod.HEAPU8.buffer, knownPtr, 4).getUint32(0, true);
+    const held = status === 0 && known !== 0 ? new Float32Array(this.mod.HEAPU8.buffer.slice(outPtr, outPtr + bytes)) : null;
+    this.mod.ccall("goss_free", null, ["number", "number"], [outPtr, bytes]);
+    this.mod.ccall("goss_free", null, ["number", "number"], [knownPtr, 4]);
+    return held;
+  }
+
+  /// Whether the body sculpt and the garments over it follow the measured
+  /// build rather than the one the lens states.
+  fitToMeasuredBody(on: boolean): boolean {
+    return this.mod.ccall("goss_session_fit_to_measured_body", "number", ["number", "number"], [this.handle, on ? 1 : 0]) === 0;
   }
 
   /// How far across the person in frame is at the chest, the waist or the hip,

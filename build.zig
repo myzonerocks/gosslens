@@ -299,6 +299,25 @@ pub fn build(b: *std.Build) void {
         voice_samples_run.setCwd(b.path("."));
         b.step("voice-samples", "Write held-back speech beside the same words in another voice, for a listener").dependOn(&voice_samples_run.step);
 
+        // The same kit's other half: faces the model never saw, beside what it
+        // drew from them, so a person judges the likeness rather than a number.
+        const face_samples = b.addExecutable(.{
+            .name = "gosslens-face-samples",
+            .root_module = b.createModule(.{
+                .root_source_file = b.path("tools/face_samples.zig"),
+                .target = target,
+                .optimize = .ReleaseFast,
+            }),
+        });
+        face_samples.root_module.addImport("identity_face", identityFaceModule(b, target, optimize));
+        face_samples.root_module.addImport("png", pngModule(b, target, optimize));
+        const face_samples_run = b.addRunArtifact(face_samples);
+        face_samples_run.setCwd(b.path("."));
+        if (b.option([]const []const u8, "face-sample-args", "Where the faces are, which model, where the pairs go, and how many")) |given| {
+            face_samples_run.addArgs(given);
+        }
+        b.step("face-samples", "Write held-back faces beside what the model drew from them, for a viewer").dependOn(&face_samples_run.step);
+
         const evaluation_report = b.addExecutable(.{
             .name = "gosslens-evaluation-report",
             .root_module = b.createModule(.{
@@ -379,7 +398,11 @@ pub fn build(b: *std.Build) void {
         matte_train.root_module.addImport("png", pngModule(b, target, optimize));
         const matte_train_run = b.addRunArtifact(matte_train);
         matte_train_run.setCwd(b.path("."));
-        matte_train_run.addArgs(&.{ "/private/tmp/matte-patches", ".models/instance_matte.onnx", "120", "/private/tmp/matte-drawn" });
+        if (b.option([]const []const u8, "train-args", "Where the trainer reads, where it writes, how many rounds, and what else to read")) |given| {
+            matte_train_run.addArgs(given);
+        } else {
+            matte_train_run.addArgs(&.{ "/private/tmp/matte-patches", ".models/instance_matte.onnx", "120", "/private/tmp/matte-drawn" });
+        }
         const matte_cut = b.addExecutable(.{
             .name = "gosslens-matte-cut",
             .root_module = b.createModule(.{
@@ -393,6 +416,9 @@ pub fn build(b: *std.Build) void {
         matte_cut.root_module.addImport("photo", photoModule(b, target, optimize, null));
         const matte_cut_run = b.addRunArtifact(matte_cut);
         matte_cut_run.setCwd(b.path("."));
+        if (b.option([]const []const u8, "cut-args", "Where the cutter reads pictures and masks and writes patches")) |given| {
+            matte_cut_run.addArgs(given);
+        }
         b.step("matte-cut", "Cut instance-matte patches out of licensed photographs and their person masks").dependOn(&matte_cut_run.step);
 
         const matte_eval = b.addExecutable(.{
@@ -422,7 +448,11 @@ pub fn build(b: *std.Build) void {
         matte_corpus.root_module.addImport("png", pngModule(b, target, optimize));
         const matte_corpus_run = b.addRunArtifact(matte_corpus);
         matte_corpus_run.setCwd(b.path("."));
-        matte_corpus_run.addArgs(&.{ "/private/tmp/matte-drawn", "2500", "3735928559" });
+        if (b.option([]const []const u8, "corpus-args", "Where the drawer writes, how many scenes, and at what seed")) |given| {
+            matte_corpus_run.addArgs(given);
+        } else {
+            matte_corpus_run.addArgs(&.{ "/private/tmp/matte-drawn", "2500", "3735928559" });
+        }
         b.step("matte-corpus", "Draw the engine's own instance-matte training scenes").dependOn(&matte_corpus_run.step);
 
         b.step("matte-train", "Train the engine's own instance matte and write it as ONNX").dependOn(&matte_train_run.step);

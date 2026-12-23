@@ -33,7 +33,7 @@ extern "C" {
 #endif
 
 #define GOSS_ABI_MAJOR 0u
-#define GOSS_ABI_MINOR 751u
+#define GOSS_ABI_MINOR 754u
 /* Advances with every approved incompatible change, which the pre-1.0 migration
  * permits. The major alone cannot separate two incompatible surfaces in one
  * pre-1.0 line, so a caller built against another revision is refused. */
@@ -1664,6 +1664,24 @@ goss_status goss_scene_usd_mesh(goss_engine *engine, const uint8_t *document, si
 /* Any-thread. A colour decision list read into the slopes, offsets and powers
    it carries plus its saturation. What the document said and this engine has no
    place for is counted, so a caller knows the grade is partial. */
+/* Any-thread. Which way the picture moved since the last frame and how much of
+   it moved rather than changed, which is the motion a composited scene is
+   already smeared along. Known is zero where nothing moved. */
+goss_status goss_session_camera_motion(goss_session *session, float *out_across, float *out_down, float *out_speed, uint32_t *out_known);
+
+/* How many amounts a body sculpt carries, which is how large a buffer
+   goss_session_body_build fills. */
+#define GOSS_BODY_SCULPT_COUNT 13u
+
+/* Any-thread. The build the engine reads off the subject, in the same order a
+   lens states its body sculpt, as the amounts that would take a plain body to
+   this one. Known is zero until all three bands have been measured. */
+goss_status goss_session_body_build(goss_session *session, float *out_amounts, size_t capacity, uint32_t *out_known);
+
+/* Any-thread. Whether a body sculpt and the garments over it follow the
+   measured build rather than the one the lens states. Off until asked. */
+goss_status goss_session_fit_to_measured_body(goss_session *session, uint32_t enabled);
+
 goss_status goss_grade_cdl_read(goss_engine *engine, const uint8_t *document, size_t document_len, float *out_slope, float *out_offset, float *out_power, float *out_saturation, uint32_t *out_unsupported);
 
 /* Any-thread. The same grade written back out as the published document, so a

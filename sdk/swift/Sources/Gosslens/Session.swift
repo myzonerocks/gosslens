@@ -668,6 +668,34 @@ public final class GossSession: @unchecked Sendable {
         return (metres, sigma, known != 0)
     }
 
+    /// Which way the picture moved since the last frame and how much of it
+    /// moved rather than changed. Nil where nothing moved.
+    public func cameraMotion() -> (across: Float, down: Float, speed: Float)? {
+        var across: Float = 0
+        var down: Float = 0
+        var speed: Float = 0
+        var known: UInt32 = 0
+        guard goss_session_camera_motion(handle, &across, &down, &speed, &known) == GOSS_OK, known != 0 else { return nil }
+        return (across, down, speed)
+    }
+
+    /// The build the engine reads off the subject, in the order a lens states
+    /// its body sculpt. Nothing is stated until all three bands are measured,
+    /// so the answer is nil rather than a row of zeroes.
+    public func bodyBuild() -> [Float]? {
+        var amounts = [Float](repeating: 0, count: Int(GOSS_BODY_SCULPT_COUNT))
+        var known: UInt32 = 0
+        guard goss_session_body_build(handle, &amounts, amounts.count, &known) == GOSS_OK else { return nil }
+        return known != 0 ? amounts : nil
+    }
+
+    /// Whether the body sculpt and the garments over it follow the measured
+    /// build rather than the one the lens states.
+    @discardableResult
+    public func fitToMeasuredBody(_ on: Bool) -> Bool {
+        return goss_session_fit_to_measured_body(handle, on ? 1 : 0) == GOSS_OK
+    }
+
     /// Where the face the active lens wears came from: 0 none, 1 synthetic,
     /// 2 an original creation, 3 a consented likeness, and whether the lens
     /// asks for the change to be disclosed.

@@ -11,9 +11,11 @@ published methods use, and sends back one file. Nothing is uploaded.
 
 ## Running one round
 
-1. Build the samples the kit plays: `zig build voice-samples` writes held-back
-   recordings beside the same words carried onto another voice, and
-   `LISTEN.md` beside them names where each came from and under what licence.
+1. Build the samples the kit plays. `zig build voice-samples` writes held-back
+   recordings beside the same words carried onto another voice; `zig build
+   face-samples` writes held-back faces beside what the model drew from them.
+   Each writes `samples.json`, which the page reads, and a listing naming where
+   every sample came from and under what licence.
 2. Copy `listen.html` next to those files.
 3. Send the folder to a participant, or open it yourself only to check that it
    plays; a person who built the models is not an independent participant.

@@ -7,7 +7,11 @@ const std = @import("std");
 
 pub const side: usize = 64;
 pub const pixels: usize = side * side;
-pub const input: usize = pixels * 2;
+/// What a patch hands in: the light and how near the body line runs. Colour
+/// was tried as two more planes and measured worse on the frozen set, 0.1999
+/// against 0.4088 on photographs, so it is not carried.
+pub const planes: usize = 2;
+pub const input: usize = pixels * planes;
 
 /// Under this an answer is noise rather than a reading, so the matte carries
 /// nothing there; above it the matte carries the answer itself.
@@ -20,11 +24,24 @@ pub const chan: usize = 16;
 pub const taps: usize = 9;
 pub const dilations = [_]usize{ 1, 2, 4, 8, 16 };
 pub const middles = dilations.len - 1;
-pub const w_first: usize = taps * 2 * chan;
+pub const w_first: usize = taps * planes * chan;
 pub const w_middle: usize = taps * chan * chan;
 pub const weight_count: usize = w_first + chan + middles * (w_middle + chan) + chan + 1;
 
 const V = @Vector(chan, f32);
+
+/// The picture's own plane out of straight RGBA, in the published BT.601
+/// weights. The body line is the plane after it and belongs to whoever
+/// measured it, so it is left alone here.
+pub fn fillPicture(rgba: []const u8, out: *[input]f32) void {
+    for (0..pixels) |i| {
+        const at = i * 4;
+        const lit = 0.299 * @as(f32, @floatFromInt(rgba[at])) +
+            0.587 * @as(f32, @floatFromInt(rgba[at + 1])) +
+            0.114 * @as(f32, @floatFromInt(rgba[at + 2]));
+        out[i] = lit / 255.0 - 0.5;
+    }
+}
 
 /// Where a tap reads from, held at the patch's edge rather than falling off it.
 fn tapAt(row: usize, column: usize, ty: isize, tx: isize, dilation: usize) usize {
@@ -62,8 +79,7 @@ pub const Net = struct {
         self.* = .{};
     }
 
-    /// The first layer, which is the one that reads the two channels the
-    /// engine hands in: the patch's own light and how near the body line runs.
+    /// The first layer, the one that reads the planes the engine hands in.
     pub fn readFirst(self: *const Net, in: *const [input]f32, out: []f32) void {
         for (0..side) |row| {
             for (0..side) |column| {
@@ -72,8 +88,10 @@ pub const Net = struct {
                 for ([_]isize{ -1, 0, 1 }) |ty| {
                     for ([_]isize{ -1, 0, 1 }) |tx| {
                         const from = tapAt(row, column, ty, tx, dilations[0]);
-                        acc += @as(V, @splat(in[from])) * vec(self.first_w, (tap * 2) * chan);
-                        acc += @as(V, @splat(in[pixels + from])) * vec(self.first_w, (tap * 2 + 1) * chan);
+                        inline for (0..planes) |plane| {
+                            acc += @as(V, @splat(in[plane * pixels + from])) *
+                                vec(self.first_w, (tap * planes + plane) * chan);
+                        }
                         tap += 1;
                     }
                 }
@@ -245,7 +263,7 @@ fn readTensor(bytes: []const u8, net: *Net) bool {
         if (f.field == 9 and f.wire == 2) raw = f.bytes;
     }
     if (name.len == 0 or raw.len < 4) return false;
-    if (std.mem.eql(u8, name, "w0")) return fillConv(raw, net.first_w, 2);
+    if (std.mem.eql(u8, name, "w0")) return fillConv(raw, net.first_w, planes);
     if (std.mem.eql(u8, name, "b0")) return fill(raw, net.first_b);
     for (0..middles) |which| {
         var named: [4]u8 = undefined;
@@ -309,7 +327,7 @@ test "the instance matte reads back and answers for the person it was told about
     }
     var near: [pixels]f32 = undefined;
     nearness(.{ 0.3, 0.25 }, .{ 0.3, 0.7 }, &near);
-    @memcpy(in[pixels..], &near);
+    @memcpy(in[pixels..][0..pixels], &near);
     var out: [pixels]f32 = undefined;
     net.matte(&in, &out);
     var kept_left: f32 = 0;

@@ -2695,6 +2695,12 @@ object Gosslens {
         session: Long,
     ): Int
 
+    internal external fun nativeCameraMotion(session: Long, out: ByteBuffer): Int
+
+    internal external fun nativeBodyBuild(session: Long, out: ByteBuffer): Int
+
+    internal external fun nativeFitToMeasuredBody(session: Long, enabled: Int): Int
+
     internal external fun nativeGradeCdlRead(engine: Long, document: ByteBuffer, documentLen: Int, out: ByteBuffer): Int
 
     internal external fun nativeGradeCdlWrite(engine: Long, grade: ByteBuffer, out: ByteBuffer?, capacity: Int): Int
@@ -3641,6 +3647,9 @@ object Gosslens {
     const val HAND_MAX = 2
     const val HAND_RESULT_BYTES = 560
     const val POSE_LANDMARK_COUNT = 33
+
+    /** How many amounts a body sculpt carries. */
+    const val BODY_SCULPT_COUNT = 13
     const val POSE_RESULT_BYTES = 688
     const val PET_LANDMARK_COUNT = 17
     const val PET_RESULT_BYTES = 320
@@ -7428,6 +7437,27 @@ private val wornSizeBuffer: ByteBuffer =
         wornFitBuffer.rewind()
         return FloatArray(2) { wornFitBuffer.getFloat(it * 4) }
     }
+
+    /** Which way the picture moved since the last frame and how much of it
+     * moved rather than changed. Null where nothing moved. */
+    fun cameraMotion(): FloatArray? {
+        val out = ByteBuffer.allocateDirect(16).order(ByteOrder.nativeOrder())
+        if (Gosslens.nativeCameraMotion(handle, out) != 1) return null
+        return FloatArray(3) { out.getFloat(it * 4) }
+    }
+
+    /** The build the engine reads off the subject, in the order a lens states
+     * its body sculpt. Null until all three bands are measured. */
+    fun bodyBuild(): FloatArray? {
+        val out = ByteBuffer.allocateDirect(Gosslens.BODY_SCULPT_COUNT * 4).order(ByteOrder.nativeOrder())
+        if (Gosslens.nativeBodyBuild(handle, out) != 1) return null
+        return FloatArray(Gosslens.BODY_SCULPT_COUNT) { out.getFloat(it * 4) }
+    }
+
+    /** Whether the body sculpt and the garments over it follow the measured
+     * build rather than the one the lens states. */
+    fun fitToMeasuredBody(on: Boolean): Boolean =
+        Gosslens.nativeFitToMeasuredBody(handle, if (on) 1 else 0) == 0
 
     fun identityChange(): Pair<Int, Boolean> {
         if (Gosslens.nativeIdentityChange(handle, identityBuffer) != 0) return Pair(0, true)

@@ -1255,6 +1255,29 @@ export fn Java_com_gosslens_Gosslens_nativeBodyGirth(env: *JniEnv, cls: jobject,
     return @intCast(known);
 }
 
+export fn Java_com_gosslens_Gosslens_nativeCameraMotion(env: *JniEnv, cls: jobject, session: i64, out_buffer: jobject) i32 {
+    _ = cls;
+    const bytes = getDirectBufferAddress(env, out_buffer) orelse return -1;
+    const out: [*]f32 = @ptrCast(@alignCast(bytes));
+    var known: u32 = 0;
+    if (abi.goss_session_camera_motion(sessionFromHandle(session), &out[0], &out[1], &out[2], &known) != .ok) return -1;
+    return @intCast(known);
+}
+
+export fn Java_com_gosslens_Gosslens_nativeBodyBuild(env: *JniEnv, cls: jobject, session: i64, out_buffer: jobject) i32 {
+    _ = cls;
+    const bytes = getDirectBufferAddress(env, out_buffer) orelse return -1;
+    const out: [*]f32 = @ptrCast(@alignCast(bytes));
+    var known: u32 = 0;
+    if (abi.goss_session_body_build(sessionFromHandle(session), out, 16, &known) != .ok) return -1;
+    return @intCast(known);
+}
+
+export fn Java_com_gosslens_Gosslens_nativeFitToMeasuredBody(env: *JniEnv, cls: jobject, session: i64, enabled: i32) i32 {
+    _ = cls;
+    return @backingInt(abi.goss_session_fit_to_measured_body(sessionFromHandle(session), @intCast(@max(enabled, 0))));
+}
+
 export fn Java_com_gosslens_Gosslens_nativeIdentityChange(env: *JniEnv, cls: jobject, session: i64, out_buffer: jobject) i32 {
     _ = cls;
     const bytes = getDirectBufferAddress(env, out_buffer) orelse return -1;

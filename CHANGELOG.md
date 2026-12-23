@@ -11,6 +11,30 @@ A release moves that section under its tag with the date, and the release notes 
   touch or key rather than ending the preview. Chromium, firefox and webkit each draw through the
   real path.
 
+- A garment follows the person wearing it. The engine reads a build off the
+  three bands it measures across the subject and states it as the amounts a body
+  sculpt takes, so a lens fitted for a plain figure is fitted to whoever is in
+  frame instead: `goss_session_body_build` and `goss_session_fit_to_measured_body`.
+  The wearer's limbs now reach the solver as well, several points along every
+  segment the tracking reports rather than one at the middle of four, so a
+  sleeve has an elbow to rest on and a trouser leg has a shin. A garment also
+  stays on through a dropped frame: the last figure it was carried onto stands
+  in for a third of a second, then the sheet is let go rather than pinned to
+  somebody who has left.
+
+- How the picture moved since the last frame is published rather than kept
+  inside: `goss_session_camera_motion` reports the direction and how much of the
+  frame moved rather than changed, which is the same reading a composited scene
+  is already smeared along, so a host matches its own drawing to it instead of
+  estimating the motion again.
+
+- The matte is judged twice over, on a frozen set while it is being changed and
+  on a sealed set once a version is finished. The sealed one holds 1,749 patches
+  that share no picture with the frozen one, drawn at a seed neither the trainer
+  nor the benchmark uses and photographed from a published split neither has
+  read, and every reading of it is recorded so a model tuned against it would be
+  plain to see.
+
 - An effect somebody else wrote runs inside this engine. The published image-effect contract is
   answered from the project's own headers rather than a transcription of them: a plugin asks for
   the property, image effect, parameter, memory and threading suites by name, defines its clips

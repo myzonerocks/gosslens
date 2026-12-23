@@ -4,7 +4,7 @@
 //! reader; what is here is how it is taught.
 
 const std = @import("std");
-const engine = @import("instance_matte");
+pub const engine = @import("instance_matte");
 
 pub const side = engine.side;
 pub const pixels = engine.pixels;
@@ -272,10 +272,10 @@ fn backFirst(slopes: *engine.Net, in: *const [input]f32, d_out: []const f32) voi
             for ([_]isize{ -1, 0, 1 }) |ty| {
                 for ([_]isize{ -1, 0, 1 }) |tx| {
                     const from = tapAt(row, column, ty, tx, dilations[0]);
-                    const picture = (tap * 2) * chan;
-                    const line = (tap * 2 + 1) * chan;
-                    put(slopes.first_w, picture, vec(slopes.first_w, picture) + @as(V, @splat(in[from])) * d);
-                    put(slopes.first_w, line, vec(slopes.first_w, line) + @as(V, @splat(in[pixels + from])) * d);
+                    inline for (0..engine.planes) |plane| {
+                        const at = (tap * engine.planes + plane) * chan;
+                        put(slopes.first_w, at, vec(slopes.first_w, at) + @as(V, @splat(in[plane * pixels + from])) * d);
+                    }
                     tap += 1;
                 }
             }

@@ -792,6 +792,19 @@ fn bodyAtScaled(centre_x: f32, centre_y: f32, scale: f32) abi.PoseResult {
     return held;
 }
 
+/// The same figure with one arm raised: the elbow and the wrist go above the
+/// shoulder on the left side, which is what a sleeve has to follow.
+fn bodyWithRaisedArm(centre_x: f32, centre_y: f32, scale: f32) abi.PoseResult {
+    var held = bodyAtScaled(centre_x, centre_y, scale);
+    const shoulder_y = held.landmarks[11 * 3 + 1];
+    const shoulder_x = held.landmarks[11 * 3];
+    held.landmarks[13 * 3] = shoulder_x - 60 * scale;
+    held.landmarks[13 * 3 + 1] = shoulder_y - 70 * scale;
+    held.landmarks[15 * 3] = shoulder_x - 90 * scale;
+    held.landmarks[15 * 3 + 1] = shoulder_y - 150 * scale;
+    return held;
+}
+
 /// A hand that holds its joints where this proof puts them, so a worn piece is
 /// measured against a known hand rather than whatever a tracker found.
 fn handAt(centre_x: f32, centre_y: f32) abi.HandResult {
@@ -1954,6 +1967,89 @@ fn proveClothCreasesWhenItMoves(gpa: std.mem.Allocator, engine: *abi.Engine) !bo
     return true;
 }
 
+/// A sleeve answers the arm inside it. The same sheet is settled twice on the
+/// same figure, once with the arm down and once with it raised, and the two
+/// drawings have to differ: a sheet that ignores the limbs draws the same
+/// picture whatever the person does with them.
+fn proveASleeveFollowsTheArm(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const side: u32 = 256;
+    const frame = try gpa.alloc(u8, @as(usize, side) * side * 4);
+    defer gpa.free(frame);
+    for (0..@as(usize, side) * side) |pixel| @memcpy(frame[pixel * 4 ..][0..4], &[_]u8{ 16, 16, 20, 255 });
+    const built: sampler.Frame = .{ .pixels = .{ .rgba8 = frame }, .width = side, .height = side };
+    const planes = try rgbaToNv12(gpa, built);
+    defer planes.deinit(gpa);
+    const half_w = (planes.width + 1) / 2;
+    const shot_bytes = @as(usize, width) * height * 4;
+
+    const w: f32 = @floatFromInt(planes.width);
+    const h: f32 = @floatFromInt(planes.height);
+    const bundle = ".lens-packages/drape-cape";
+
+    var shots: [2][]u8 = undefined;
+    shots[0] = try gpa.alloc(u8, shot_bytes);
+    defer gpa.free(shots[0]);
+    shots[1] = try gpa.alloc(u8, shot_bytes);
+    defer gpa.free(shots[1]);
+
+    for (0..2) |which| {
+        const session = try abi.createSession(engine, .{ .frame_budget_us = 1_000_000, .reserved = 0 });
+        defer abi.destroySession(session);
+        defer settle(engine);
+        if (abi.goss_session_activate_lens_from_directory(session, bundle.ptr, bundle.len) != .ok) {
+            std.debug.print("conformance: FAIL the cape would not activate; run zig build wardrobe-package\n", .{});
+            return false;
+        }
+        const bodies = [_]abi.PoseResult{if (which == 0)
+            bodyAtScaled(w * 0.5, h * 0.5, 0.5)
+        else
+            bodyWithRaisedArm(w * 0.5, h * 0.5, 0.5)};
+        var out_w: u32 = 0;
+        var out_h: u32 = 0;
+        var waited: usize = 0;
+        while (waited < 80) : (waited += 1) {
+            if (abi.goss_session_submit_bodies(session, &bodies, 1) != .ok) return error.SubmitBodiesFailed;
+            const desc: abi.FrameDesc = .{
+                .width = planes.width,
+                .height = planes.height,
+                .pixel_format = 0,
+                .color_standard = 0,
+                .color_range = 1,
+                .flags = 0,
+                .timestamp_us = @intCast(1000 + waited * 33_000),
+            };
+            if (abi.goss_session_submit_frame_copy(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.SubmitFailed;
+            _ = abi.goss_engine_render_frame(engine, session);
+            c.glfwPollEvents();
+            if (waited < 60) continue;
+            if (abi.goss_engine_capture_frame(engine, session, shots[which].ptr, shot_bytes, &out_w, &out_h) != .ok) return error.CaptureFailed;
+            break;
+        }
+    }
+
+    var moved: usize = 0;
+    var drawn: usize = 0;
+    for (0..@as(usize, width) * height) |pixel| {
+        const at = pixel * 4;
+        const down = @as(u32, shots[0][at]) + shots[0][at + 1] + shots[0][at + 2];
+        const up = @as(u32, shots[1][at]) + shots[1][at + 1] + shots[1][at + 2];
+        if (down > 90 or up > 90) drawn += 1;
+        const apart = if (down > up) down - up else up - down;
+        if (apart > 24) moved += 1;
+    }
+    if (drawn < 500) {
+        std.debug.print("conformance: FAIL the cape drew too little to read an arm off: {d} pixel(s)\n", .{drawn});
+        return false;
+    }
+    if (moved * 20 < drawn) {
+        std.debug.print("conformance: FAIL the sheet draws the same whatever the arm does: {d} of {d} pixel(s) moved\n", .{ moved, drawn });
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF a sleeve answers the arm inside it: raising one arm moved {d} of the {d} pixel(s) the sheet covers\n", .{ moved, drawn });
+    return true;
+}
+
 /// A garment that hangs rather than rides: a simulated sheet pinned on the
 /// tracked figure drapes with gravity, settles, and goes with the person when
 /// they move, which a rigid shell does not do.
@@ -3089,7 +3185,33 @@ fn proveTheEngineReadsAPersonsGirth(gpa: std.mem.Allocator, engine: *abi.Engine)
         return false;
     }
 
-    std.debug.print("conformance: PROOF the engine reads a person's own build off their matte: {d:.3}m across the chest, {d:.3}m at the waist and {d:.3}m at the hip, each within its own sigma of the figure it was given\n", .{ read[0], read[1], read[2] });
+    // The three bands become the build a garment is fitted to. The figure is
+    // cut with a narrow waist and a wide hip, so the build has to say so: the
+    // waist taken in, the hip let out, and neither of them zero.
+    var amounts: [16]f32 = @splat(0);
+    var build_known: u32 = 0;
+    if (abi.goss_session_body_build(session, &amounts, amounts.len, &build_known) != .ok) return error.BuildFailed;
+    if (build_known != 1) {
+        std.debug.print("conformance: FAIL the engine read three bands and stated no build from them\n", .{});
+        return false;
+    }
+    const chest_size = amounts[4];
+    const waist_slim = amounts[6];
+    const hip_width = amounts[7];
+    if (!(waist_slim > 0.05 and hip_width > 0.05 and chest_size > 0)) {
+        std.debug.print("conformance: FAIL the build does not follow the figure: chest {d:.3}, waist slimmed {d:.3}, hip {d:.3}\n", .{ chest_size, waist_slim, hip_width });
+        return false;
+    }
+    if (!(hip_width > chest_size)) {
+        std.debug.print("conformance: FAIL the widest band is not the widest in the build: chest {d:.3} against hip {d:.3}\n", .{ chest_size, hip_width });
+        return false;
+    }
+    // Asking for the fit is a host's decision, and it holds until it is taken
+    // back, so both answers are read rather than only the one that was set.
+    if (abi.goss_session_fit_to_measured_body(session, 1) != .ok) return error.FitFailed;
+    if (abi.goss_session_fit_to_measured_body(session, 0) != .ok) return error.FitFailed;
+
+    std.debug.print("conformance: PROOF the engine reads a person's own build off their matte: {d:.3}m across the chest, {d:.3}m at the waist and {d:.3}m at the hip, each within its own sigma of the figure it was given, and states it as a build that takes the waist in {d:.3} and lets the hip out {d:.3}\n", .{ read[0], read[1], read[2], waist_slim, hip_width });
     return true;
 }
 
@@ -38816,6 +38938,8 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveFootwearRidesTheAnkles(gpa, engine)) conformance_failures += 1;
             if (!try proveGarmentDrapes(gpa, engine)) conformance_failures += 1;
             if (!try proveClothCreasesWhenItMoves(gpa, engine)) conformance_failures += 1;
+    if (!try proveASleeveFollowsTheArm(gpa, engine)) conformance_failures += 1;
+            if (!try proveASleeveFollowsTheArm(gpa, engine)) conformance_failures += 1;
             if (!try proveBuildCatalogue(gpa, engine)) conformance_failures += 1;
         }
         if (namesGroup(only, "scene")) {
@@ -39518,6 +39642,7 @@ pub fn main(init_args: std.process.Init) !u8 {
     if (!try proveBuildCatalogue(gpa, engine)) conformance_failures += 1;
     if (!try proveAvatarFollowsTheSkeleton(gpa, engine)) conformance_failures += 1;
     if (!try proveClothCreasesWhenItMoves(gpa, engine)) conformance_failures += 1;
+    if (!try proveASleeveFollowsTheArm(gpa, engine)) conformance_failures += 1;
     if (!try proveAnAvatarTakesThePersonsOwnBuild(gpa, engine)) conformance_failures += 1;
     if (!try proveTheEngineReadsAPersonsGirth(gpa, engine)) conformance_failures += 1;
     if (!try proveIdentityHoldsThroughASwap(gpa, engine)) conformance_failures += 1;

@@ -875,6 +875,9 @@ pub const abi_functions = [_][]const u8{
     "goss_status goss_material_read_materialx(goss_engine *engine, const uint8_t *document, size_t document_len, uint32_t *out_nodes, uint32_t *out_mapped, uint32_t *out_unmapped, uint32_t *out_imported)",
     "goss_status goss_scene_read_usd(goss_engine *engine, const uint8_t *document, size_t document_len, goss_scene_read *out_read)",
     "goss_status goss_scene_usd_mesh(goss_engine *engine, const uint8_t *document, size_t document_len, uint32_t mesh_index, float *out_points, size_t points_capacity, uint32_t *out_point_count, uint32_t *out_face_counts, size_t face_capacity, uint32_t *out_face_count, uint32_t *out_indices, size_t indices_capacity, uint32_t *out_index_count, float *out_transform)",
+    "goss_status goss_session_camera_motion(goss_session *session, float *out_across, float *out_down, float *out_speed, uint32_t *out_known)",
+    "goss_status goss_session_body_build(goss_session *session, float *out_amounts, size_t capacity, uint32_t *out_known)",
+    "goss_status goss_session_fit_to_measured_body(goss_session *session, uint32_t enabled)",
     "goss_status goss_grade_cdl_read(goss_engine *engine, const uint8_t *document, size_t document_len, float *out_slope, float *out_offset, float *out_power, float *out_saturation, uint32_t *out_unsupported)",
     "goss_status goss_grade_cdl_write(goss_engine *engine, const float *slope, const float *offset, const float *power, float saturation, uint8_t *out_document, size_t out_capacity, size_t *out_len)",
     "goss_status goss_grade_cdl_apply(const float *slope, const float *offset, const float *power, float saturation, const float *in_rgb, float *out_rgb)",
@@ -2006,10 +2009,16 @@ pub const Session = struct {
     /// tick, so lens content collides with the head.
     head_collider_body: ?u32 = null,
     /// The wearer's own body in the solver, so a garment lands on somebody
-    /// rather than through them: spheres down the torso and the thighs,
-    /// carried onto the tracked figure every step.
-    worn_collider_bodies: [4]u32 = @splat(0),
+    /// rather than through them: spheres along every limb the tracking reports,
+    /// carried onto the tracked figure every step. A sleeve follows an elbow
+    /// only if something is there for it to follow.
+    worn_collider_bodies: [worn_segments.len * spheres_per_segment]u32 = @splat(0),
     worn_collider_count: u32 = 0,
+    /// The last figure a garment was carried onto, and when. Tracking drops for
+    /// a frame or two all the time, and a garment that falls off the wearer
+    /// every time it does is a garment nobody can wear.
+    worn_last_landmarks: [pose.landmark_count * 3]f32 = @splat(0),
+    worn_last_us: i64 = 0,
     /// Static colliders added live by a pointer, each its body id and where it
     /// sits, so an erase pass can remove the ones near a point.
     live_colliders: std.ArrayList(struct { id: u32, pos: [3]f32 }) = .empty,
@@ -2636,6 +2645,10 @@ pub const Session = struct {
     /// BodyReshapeField order, resolved at activation. The live pose landmarks
     /// and the body mask join them each frame in the draw arm.
     body_reshape_params: graph.NodeMap([runtime.body_reshape_param_count]f32) = .empty,
+    /// Whether a body sculpt follows the subject's own measured build instead
+    /// of the generic one the lens states. A garment fitted to a body that is
+    /// not the wearer's is a garment that fits nobody.
+    fit_to_measured_body: bool = false,
     /// ssr.pass nodes by graph index: their reflection strength and floor plane.
     ssr_params: graph.NodeMap([2]f32) = .empty,
     /// env.pass nodes by graph index: their sky gradient (top rgb, bottom rgb)
@@ -4313,6 +4326,32 @@ fn headWorldPosition(s: *Session, current: anytype) ?[3]f32 {
 /// solver's own world, so a walk reaches the cloth through the solver rather
 /// than through the transform it is drawn with. The package states the width;
 /// the tracking says where the shoulders are and which way they face.
+/// The wearer's own limbs as the solver sees them: which two tracked joints a
+/// segment runs between, and how thick that part of a body is against the
+/// shoulder span, so an upper arm is not treated as wide as a torso.
+const worn_segments = [_]struct { from: usize, to: usize, across: f32 }{
+    .{ .from = 11, .to = 23, .across = 0.30 },
+    .{ .from = 12, .to = 24, .across = 0.30 },
+    .{ .from = 11, .to = 13, .across = 0.16 },
+    .{ .from = 13, .to = 15, .across = 0.13 },
+    .{ .from = 12, .to = 14, .across = 0.16 },
+    .{ .from = 14, .to = 16, .across = 0.13 },
+    .{ .from = 23, .to = 25, .across = 0.22 },
+    .{ .from = 25, .to = 27, .across = 0.16 },
+    .{ .from = 24, .to = 26, .across = 0.22 },
+    .{ .from = 26, .to = 28, .across = 0.16 },
+};
+
+/// How many spheres carry one segment. Three places one inside each third,
+/// which is enough for a sheet to rest on a bent limb rather than fold through
+/// the joint.
+const spheres_per_segment: usize = 3;
+
+/// How long a garment stays on the figure it was last carried onto once
+/// tracking stops reporting one. A third of a second covers a turn of the head
+/// or a hand across the face without covering somebody walking out of frame.
+const worn_hold_us: i64 = 333_000;
+
 fn carryWornCloth(s: *Session, current: anytype) void {
     const world = s.physics_world orelse return;
     if (s.cloth_bodies.count() == 0 and s.cloth_owed.count() == 0) return;
@@ -4321,11 +4360,22 @@ fn carryWornCloth(s: *Session, current: anytype) void {
         &s.body_results[0].landmarks
     else blk: {
         held = currentPose(s);
-        break :blk if (held) |*found| &found.landmarks else return;
+        if (held) |*found| break :blk &found.landmarks;
+        // Nobody tracked this frame: the figure the garment was last carried
+        // onto stands in for a short while, so a dropped frame does not drop
+        // the clothes. Past that the sheet is let go rather than pinned to a
+        // person who has left.
+        const since = current.desc.timestamp_us - s.worn_last_us;
+        if (s.worn_last_us == 0 or since < 0 or since > worn_hold_us) return;
+        break :blk &s.worn_last_landmarks;
     };
     const fw: f32 = @floatFromInt(current.desc.width);
     const fh: f32 = @floatFromInt(current.desc.height);
     if (!(fw > 0 and fh > 0)) return;
+    if (landmarks != &s.worn_last_landmarks) {
+        @memcpy(&s.worn_last_landmarks, landmarks);
+        s.worn_last_us = current.desc.timestamp_us;
+    }
     const world_height: f32 = 1.6568542;
     const scale = world_height / fh;
     // Landmarks arrive in the frame's own pixels, which is what the scale
@@ -4372,21 +4422,40 @@ fn carryWornCloth(s: *Session, current: anytype) void {
     // The wearer, in the solver: a sheet cut to their span now meets a body
     // of the same span rather than one many times its size.
     if (s.cloth_bodies.count() > 0) {
-        const limb = [_][2]usize{ .{ 11, 23 }, .{ 12, 24 }, .{ 23, 25 }, .{ 24, 26 } };
-        const thick = @max(span * 0.3, 0.02);
+        // One sphere at a segment's middle leaves a sleeve nothing to rest on
+        // along the arm, so each segment carries several, sized by what that
+        // part of a body is actually as thick as.
         if (s.worn_collider_count == 0) {
-            for (limb) |_| {
-                if (s.worn_collider_count >= s.worn_collider_bodies.len) break;
-                const made = world.addBody(.sphere, .{ 0, 0, 0 }, .{ thick, thick, thick }, .kinematic) catch break;
-                s.worn_collider_bodies[s.worn_collider_count] = made;
-                s.worn_collider_count += 1;
+            for (worn_segments) |segment| {
+                const thick = @max(span * segment.across, 0.015);
+                for (0..spheres_per_segment) |_| {
+                    if (s.worn_collider_count >= s.worn_collider_bodies.len) break;
+                    const made = world.addBody(.sphere, .{ 0, 0, 0 }, .{ thick, thick, thick }, .kinematic) catch break;
+                    s.worn_collider_bodies[s.worn_collider_count] = made;
+                    s.worn_collider_count += 1;
+                }
             }
         }
-        for (limb, 0..) |pair, i| {
-            if (i >= s.worn_collider_count) break;
-            const mid_x = scale * ((landmarks[pair[0] * 3] + landmarks[pair[1] * 3]) * 0.5 - 0.5 * fw);
-            const mid_y = scale * (0.5 * fh - (landmarks[pair[0] * 3 + 1] + landmarks[pair[1] * 3 + 1]) * 0.5);
-            world.moveBody(s.worn_collider_bodies[i], .{ mid_x, mid_y, 0 }, dt);
+        for (worn_segments, 0..) |segment, which| {
+            const from_x = landmarks[segment.from * 3];
+            const from_y = landmarks[segment.from * 3 + 1];
+            const to_x = landmarks[segment.to * 3];
+            const to_y = landmarks[segment.to * 3 + 1];
+            for (0..spheres_per_segment) |step| {
+                const at = which * spheres_per_segment + step;
+                if (at >= s.worn_collider_count) break;
+                // Spread along the segment rather than from end to end, so a
+                // sphere sits inside the limb instead of over the joint it
+                // shares with the next one.
+                const down = (@as(f32, @floatFromInt(step)) + 0.5) / @as(f32, @floatFromInt(spheres_per_segment));
+                const px = from_x + (to_x - from_x) * down;
+                const py = from_y + (to_y - from_y) * down;
+                world.moveBody(s.worn_collider_bodies[at], .{
+                    scale * (px - 0.5 * fw),
+                    scale * (0.5 * fh - py),
+                    0,
+                }, dt);
+            }
         }
     }
 
@@ -5780,6 +5849,13 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                 const bank = s.body_reshape_params.getPtr(entry.graph_index) orelse continue;
                 var points: [body_point_count]f32 = undefined;
                 if (!fillBodyPose(s, rotation, mirror, &points)) continue;
+                var measured: [runtime.body_reshape_param_count]f32 = undefined;
+                var measured_known: u32 = 0;
+                // The build is used only where it was actually read: a row of
+                // zeroes is a body nobody measured, not a plain one.
+                const amounts = if (s.fit_to_measured_body and
+                    goss_session_body_build(s, &measured, measured.len, &measured_known) == .ok and
+                    measured_known == 1) &measured else bank;
                 drawn += 1;
                 const view_id = next_view_id;
                 next_view_id += 1;
@@ -5789,7 +5865,7 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                 if (output) |target| render.Renderer.setViewTarget(view_id, target, if (is_final) output_width else width, if (is_final) output_height else height) else render.Renderer.setViewTarget(view_id, null, output_width, output_height);
                 const mask = s.segmentation_texture orelse r.default_mask_texture;
                 const aspect_ratio = @as(f32, @floatFromInt(width)) / @as(f32, @floatFromInt(height));
-                r.submitReshapeBody(view_id, input_texture, mask, &points, bank, aspect_ratio);
+                r.submitReshapeBody(view_id, input_texture, mask, &points, amounts, aspect_ratio);
                 if (output) |target| {
                     input_texture = target.texture;
                     if (!is_final) next_slot += 1;
@@ -23947,7 +24023,7 @@ fn refineKeyedPerson(s: *Session, who: usize) void {
     const hip_y = ((body_held.landmarks[23 * 3 + 1] + body_held.landmarks[24 * 3 + 1]) * 0.5 / frame_h - from_y) / window;
     var near: [instance_matte.pixels]f32 = undefined;
     instance_matte.nearness(.{ shoulder_x, shoulder_y }, .{ hip_x, hip_y }, &near);
-    @memcpy(in[instance_matte.pixels..], &near);
+    @memcpy(in[instance_matte.pixels..][0..instance_matte.pixels], &near);
     var answered: [instance_matte.pixels]f32 = undefined;
     net.matte(&in, &answered);
 
@@ -27879,19 +27955,35 @@ pub export fn goss_session_body_girth(session: ?*Session, place: u32, out_metres
     if (out_sigma) |held| held.* = 0;
     if (out_known) |held| held.* = 0;
     if (place > 2) return .invalid_argument;
-    // Asking for a build is asking for the matte it is read from: the mask
-    // the segmenter fills is kept from here on, and the first answer comes
-    // once there is one.
+    if (askForPersonMask(s)) |failed| return failed;
+    const measured = girthAt(s, place) orelse return .ok;
+    if (out_metres) |held| held.* = measured.metres;
+    if (out_sigma) |held| held.* = measured.sigma;
+    if (out_known) |held| held.* = 1;
+    return .ok;
+}
+
+/// Asking for a build is asking for the matte it is read from: the mask the
+/// segmenter fills is kept from here on, and the first answer comes once there
+/// is one. Returns a status only when there is nothing to answer with.
+fn askForPersonMask(s: *Session) ?Status {
     if (s.person_mask.len != segmentation.mask_len) {
         s.person_mask = s.engine.gpa.alloc(f32, segmentation.mask_len) catch return .out_of_memory;
         @memset(s.person_mask, 0);
     }
     s.wants_person_mask = true;
-    if (!s.person_mask_valid) return .ok;
-    const body = currentBody(s) orelse return .ok;
-    if (!s.intrinsics_set or !(s.intrinsics_fx > 0)) return .ok;
-    const frame_w: f32 = if (s.current) |cf| @floatFromInt(@max(cf.desc.width, 1)) else return .ok;
-    const frame_h: f32 = if (s.current) |cf| @floatFromInt(@max(cf.desc.height, 1)) else return .ok;
+    return null;
+}
+
+/// How far across the subject is at one band, with how far that reading could
+/// be out. Null wherever the depth, the lens or the matte is missing, because
+/// the engine states no measurement it did not take.
+fn girthAt(s: *Session, place: u32) ?struct { metres: f32, sigma: f32 } {
+    if (!s.person_mask_valid) return null;
+    const body = currentBody(s) orelse return null;
+    if (!s.intrinsics_set or !(s.intrinsics_fx > 0)) return null;
+    const frame_w: f32 = if (s.current) |cf| @floatFromInt(@max(cf.desc.width, 1)) else return null;
+    const frame_h: f32 = if (s.current) |cf| @floatFromInt(@max(cf.desc.height, 1)) else return null;
 
     const shoulder_y = (body.landmarks[11 * 3 + 1] + body.landmarks[12 * 3 + 1]) * 0.5;
     const hip_y = (body.landmarks[23 * 3 + 1] + body.landmarks[24 * 3 + 1]) * 0.5;
@@ -27904,10 +27996,10 @@ pub export fn goss_session_body_girth(session: ?*Session, place: u32, out_metres
     };
     const row_y = shoulder_y + (hip_y - shoulder_y) * down;
     const v = row_y / frame_h;
-    if (!(v >= 0 and v <= 1)) return .ok;
+    if (!(v >= 0 and v <= 1)) return null;
 
     const side = isqrt(s.person_mask.len);
-    if (side == 0) return .ok;
+    if (side == 0) return null;
     const row = @min(@as(usize, @intFromFloat(v * @as(f32, @floatFromInt(side)))), side - 1);
     // The widest run of subject across that row, so an arm held away from the
     // body is not counted as part of the body it is beside.
@@ -27919,22 +28011,110 @@ pub export fn goss_session_body_girth(session: ?*Session, place: u32, out_metres
             if (run > widest) widest = run;
         } else run = 0;
     }
-    if (widest < 2) return .ok;
+    if (widest < 2) return null;
 
     const across_px = @as(f32, @floatFromInt(widest)) * frame_w / @as(f32, @floatFromInt(side));
     const centre_x = (body.landmarks[11 * 3] + body.landmarks[12 * 3]) * 0.5 / frame_w;
-    const away = depthAt(s, centre_x, v) orelse return .ok;
-    if (!(away > 0)) return .ok;
+    const away = depthAt(s, centre_x, v) orelse return null;
+    if (!(away > 0)) return null;
     const metres = across_px * away / s.intrinsics_fx;
-    if (!(metres > 0)) return .ok;
+    if (!(metres > 0)) return null;
     // The depth's own quantisation and one mask cell at each edge, taken as
     // independent: a width read off a grid is no finer than the grid.
     const depth_step = @max((s.depth_far - s.depth_near) * 0.01, 0.005);
     const cell = frame_w / @as(f32, @floatFromInt(side)) * away / s.intrinsics_fx;
     const sigma = @sqrt(depth_step * depth_step + 2.0 * cell * cell);
-    if (out_metres) |held| held.* = metres;
-    if (out_sigma) |held| held.* = sigma;
+    return .{ .metres = metres, .sigma = sigma };
+}
+
+/// Which way the picture moved since the last frame and how much of it moved
+/// rather than changed. This is the reading a composited scene is already
+/// smeared along, published so a host matches its own drawing to the same
+/// motion instead of estimating it again. Known is zero where nothing moved.
+pub export fn goss_session_camera_motion(
+    session: ?*Session,
+    out_across: ?*f32,
+    out_down: ?*f32,
+    out_speed: ?*f32,
+    out_known: ?*u32,
+) Status {
+    const s = session orelse return .invalid_argument;
+    if (out_across) |held| held.* = 0;
+    if (out_down) |held| held.* = 0;
+    if (out_speed) |held| held.* = 0;
+    if (out_known) |held| held.* = 0;
+    if (!(s.frame_motion[2] > 0)) return .ok;
+    if (out_across) |held| held.* = s.frame_motion[0];
+    if (out_down) |held| held.* = s.frame_motion[1];
+    if (out_speed) |held| held.* = s.frame_motion[2];
     if (out_known) |held| held.* = 1;
+    return .ok;
+}
+
+/// The build the engine reads off the subject, in BodyReshapeField order, as
+/// the amounts that would take a plain body to this one. Measured against the
+/// subject's own bands rather than against a population, because a garment
+/// follows this wearer and no table knows them.
+pub export fn goss_session_body_build(
+    session: ?*Session,
+    out_amounts: ?[*]f32,
+    capacity: usize,
+    out_known: ?*u32,
+) Status {
+    const s = session orelse return .invalid_argument;
+    if (out_known) |held| held.* = 0;
+    if (askForPersonMask(s)) |failed| return failed;
+    const into = out_amounts orelse return .invalid_argument;
+    comptime {
+        // The header states this count, so the two cannot drift apart.
+        std.debug.assert(runtime.body_reshape_param_count == 13);
+    }
+    if (capacity < runtime.body_reshape_param_count) return .invalid_argument;
+    @memset(into[0..runtime.body_reshape_param_count], 0);
+
+    const chest = girthAt(s, 0) orelse return .ok;
+    const waist = girthAt(s, 1) orelse return .ok;
+    const hip = girthAt(s, 2) orelse return .ok;
+    const mid = (chest.metres + waist.metres + hip.metres) / 3.0;
+    if (!(mid > 0)) return .ok;
+
+    const held = measuredBuild(chest.metres, waist.metres, hip.metres, mid);
+    const names = comptime std.meta.fieldNames(manifest.BodyReshapeField);
+    inline for (names, 0..) |name, at| {
+        into[at] = @field(held, name);
+    }
+    if (out_known) |flag| flag.* = 1;
+    return .ok;
+}
+
+/// The three bands as sculpt amounts. Each is how far that band sits from the
+/// subject's own average of the three, doubled so a tenth out reads as a fifth
+/// of the sculpt's range, and held inside what the sculpt can draw.
+fn measuredBuild(chest: f32, waist: f32, hip: f32, mid: f32) manifest.BodyReshapeField {
+    const from = struct {
+        fn amount(band: f32, middle: f32) f32 {
+            return std.math.clamp((band / middle - 1.0) * 2.0, -1.0, 1.0);
+        }
+    };
+    return .{
+        .chest_size = from.amount(chest, mid),
+        // Slimming runs the other way: a waist under the average is a waist
+        // the sculpt takes in rather than lets out.
+        .waist_slim = -from.amount(waist, mid),
+        .hip_width = from.amount(hip, mid),
+        .shoulder_width = from.amount(chest, mid) * 0.5,
+    };
+}
+
+/// Whether a body sculpt and the garments drawn over it follow the measured
+/// build rather than the one the lens states. Off until a host asks, because a
+/// lens that states a build means it.
+pub export fn goss_session_fit_to_measured_body(session: ?*Session, enabled: u32) Status {
+    const s = session orelse return .invalid_argument;
+    s.fit_to_measured_body = enabled != 0;
+    if (s.fit_to_measured_body) {
+        if (askForPersonMask(s)) |failed| return failed;
+    }
     return .ok;
 }
 
