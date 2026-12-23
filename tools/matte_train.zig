@@ -39,6 +39,11 @@ fn readFloat(text: []const u8, key: []const u8, at: usize) ?f32 {
 /// the lessons arrive without their guidance, so the matte learns to tell
 /// people apart from the picture, and half arrive mirrored, so neither the
 /// reach nor the person is learned as belonging to one side.
+/// How the batch judges a reading, handed in rather than fixed: the weight on
+/// taking a neighbour's cell was set when leakage was the fault and now trades
+/// overlap away as a run goes on, which only a run that can change it shows.
+var judgement: model.Judgement = .{};
+
 fn gatherShare(one: *model.Net, patches: []const Patch, share: []const usize, loss: *f64, seed: u64) void {
     var prng = std.Random.DefaultPrng.init(seed);
     const rand = prng.random();
@@ -46,7 +51,7 @@ fn gatherShare(one: *model.Net, patches: []const Patch, share: []const usize, lo
         var dressed = patches[at];
         if (rand.float(f32) < 0.35) @memset(dressed.in[model.pixels..][0..model.pixels], 0);
         if (rand.boolean()) mirror(&dressed);
-        loss.* += model.gather(one, &dressed.in, &dressed.want, &dressed.others, .{});
+        loss.* += model.gather(one, &dressed.in, &dressed.want, &dressed.others, judgement);
     }
 }
 
@@ -136,11 +141,40 @@ fn readPatches(gpa: std.mem.Allocator, io: std.Io, root: []const u8, drawn_here:
     }
 }
 
-/// What the model reads on the photographs it was held back from, as overlap
-/// alone: enough to tell a better round from a worse one without running the
-/// whole report every ten rounds.
-fn heldBackOverlap(net: *model.Net, held_back: []const Patch) f64 {
+/// How near a checkpoint stands to every acceptance target at once, read on
+/// the development patches it was held back from. Overlap alone rewarded a
+/// round that traded the arm away, and the frozen benchmark is not for picking
+/// candidates: a set read often enough to choose by is no longer independent.
+const Standing = struct {
+    overlap: f64 = 0,
+    leaked: f64 = 1,
+    recovered: f64 = 0,
+    calibration: f64 = 1,
+
+    /// The fraction of each target met, averaged. A target already met counts
+    /// once and no more, so a checkpoint cannot buy one measure with another.
+    fn score(self: Standing) f64 {
+        const met = [_]f64{
+            @min(self.overlap / 0.95, 1.0),
+            if (self.leaked > 0) @min(0.005 / self.leaked, 1.0) else 1.0,
+            @min(self.recovered / 0.90, 1.0),
+            if (self.calibration > 0) @min(0.01 / self.calibration, 1.0) else 1.0,
+        };
+        var total: f64 = 0;
+        for (met) |one| total += one;
+        return total / @as(f64, @floatFromInt(met.len));
+    }
+};
+
+fn heldBackStanding(net: *model.Net, held_back: []const Patch) Standing {
     var overlap: f64 = 0;
+    var leaked: f64 = 0;
+    var leaked_of: f64 = 0;
+    var recovered: f64 = 0;
+    var astray_cells: f64 = 0;
+    var said: [10]f64 = @splat(0);
+    var was: [10]f64 = @splat(0);
+    var in_band: [10]f64 = @splat(0);
     var counted: f64 = 0;
     var out: [model.pixels]f32 = undefined;
     for (held_back) |patch| {
@@ -148,15 +182,47 @@ fn heldBackOverlap(net: *model.Net, held_back: []const Patch) f64 {
         net.net.matte(&patch.in, &out);
         var both: f64 = 0;
         var either: f64 = 0;
-        for (out, patch.want) |o, w| {
+        var theirs: f64 = 0;
+        var took: f64 = 0;
+        for (out, patch.want, patch.others, 0..) |o, w, other, i| {
             const mine: f64 = if (o < model.engine.floor) 0 else o;
             both += mine * w;
             either += @max(mine, @as(f64, w));
+            const only_theirs = other * (1 - w);
+            theirs += only_theirs;
+            took += only_theirs * mine;
+            // The cells the body line puts elsewhere, which is the arm reached
+            // across measured where it actually is.
+            if (w > 0.5 and patch.in[model.pixels + i] < 0.25) {
+                astray_cells += 1;
+                recovered += mine;
+            }
+            const band = @min(@as(usize, @intFromFloat(@max(o, 0) * 10)), 9);
+            said[band] += o;
+            was[band] += w;
+            in_band[band] += 1;
         }
         if (either > 0) overlap += both / either;
+        if (theirs > 0) {
+            leaked += took / theirs;
+            leaked_of += 1;
+        }
         counted += 1;
     }
-    return if (counted > 0) overlap / counted else 0;
+    if (counted < 1) return .{};
+    var calibration: f64 = 0;
+    var cells: f64 = 0;
+    for (said, was, in_band) |s_band, w_band, n| {
+        if (n < 1) continue;
+        calibration += @abs(s_band - w_band);
+        cells += n;
+    }
+    return .{
+        .overlap = overlap / counted,
+        .leaked = if (leaked_of > 0) leaked / leaked_of else 0,
+        .recovered = if (astray_cells > 0) recovered / astray_cells else 0,
+        .calibration = if (cells > 0) calibration / cells else 1,
+    };
 }
 
 pub fn main(init: std.process.Init) !u8 {
@@ -182,6 +248,7 @@ pub fn main(init: std.process.Init) !u8 {
     // from the same picture, so what the model reads decides this rather than
     // a number written once and left.
     const given_rate: f32 = if (args.next()) |n| try std.fmt.parseFloat(f32, n) else 1.5;
+    if (args.next()) |n| judgement.leakage = try std.fmt.parseFloat(f32, n);
     // Whatever follows is another corpus of photographs. Real pictures are the
     // one thing that has moved the photographed half, so reading several roots
     // costs nothing and the alternative is copying directories around.
@@ -235,18 +302,20 @@ pub fn main(init: std.process.Init) !u8 {
     // round, because it is the case the model is being built for.
     var ordering: std.ArrayList(usize) = .empty;
     defer ordering.deinit(gpa);
-    // A photograph used to be read twice because there were far fewer of them
-    // than drawings. That only holds while they are the minority: doubling a
-    // majority buys nothing and doubles every round.
+    // Whichever half is the minority is read twice, so the model is not taught
+    // mostly one kind of picture. Tripling the photographs made the frozen set
+    // worse, not better, which is what an unbalanced round does.
     var real: usize = 0;
     for (0..learn_from) |i| {
         if (!patches.items[i].drawn) real += 1;
     }
     const double_real = real * 2 < learn_from;
+    const double_drawn = (learn_from - real) * 2 < learn_from;
     for (0..learn_from) |i| {
         const held = patches.items[i];
         try ordering.append(gpa, i);
         if (double_real and !held.drawn) try ordering.append(gpa, i);
+        if (double_drawn and held.drawn) try ordering.append(gpa, i);
         if (held.astray > 20) try ordering.append(gpa, i);
     }
     const order = ordering.items;
@@ -266,8 +335,8 @@ pub fn main(init: std.process.Init) !u8 {
     // The step is taken on the batch's mean gradient, so the rate is the
     // rate for one lesson rather than for all of them at once.
     var rate: f32 = given_rate;
-    // The best a checkpoint has read on the held-back photographs, which is the
-    // half the targets are set against.
+    // The best any checkpoint has stood against every acceptance target at
+    // once, on the development patches rather than the frozen benchmark.
     var best: f64 = 0;
     for (0..rounds) |round| {
         prng.random().shuffle(usize, order);
@@ -303,15 +372,16 @@ pub fn main(init: std.process.Init) !u8 {
         // a later round is not always a better model: one traded six points of
         // overlap for arm recovery and overwrote the round that had them both.
         if (round > 0 and round % 10 == 0) {
-            const now = heldBackOverlap(&net, patches.items[learn_from..]);
+            const standing = heldBackStanding(&net, patches.items[learn_from..]);
+            const now = standing.score();
             if (now > best) {
                 best = now;
                 const held = exportOnnx(gpa, &net) catch continue;
                 defer gpa.free(held);
                 std.Io.Dir.cwd().writeFile(io, .{ .sub_path = out_path, .data = held }) catch continue;
-                std.debug.print("matte_train: round {d} overlap {d:.4} on the held-back photographs, written to {s}\n", .{ round, now, out_path });
+                std.debug.print("matte_train: round {d} stands {d:.4} of the targets, overlap {d:.4} leaked {d:.4} arm {d:.4} calibration {d:.4}, written to {s}\n", .{ round, now, standing.overlap, standing.leaked, standing.recovered, standing.calibration, out_path });
             } else {
-                std.debug.print("matte_train: round {d} overlap {d:.4} against the best {d:.4}, not written\n", .{ round, now, best });
+                std.debug.print("matte_train: round {d} stands {d:.4} against the best {d:.4}, overlap {d:.4} arm {d:.4}, not written\n", .{ round, now, best, standing.overlap, standing.recovered });
             }
         }
     }

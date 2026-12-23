@@ -11,6 +11,18 @@ A release moves that section under its tag with the date, and the release notes 
   touch or key rather than ending the preview. Chromium, firefox and webkit each draw through the
   real path.
 
+- A printed garment stays printed. The clothing transfer is taught on cloth
+  that is striped, checked and spotted as well as plain, and a stripe handed to
+  it comes back as a stripe: 40.2 between rows of the drawn cloth, where cloth
+  averaged to one colour would read nothing. Printed cloth is measurably harder
+  than plain, 0.1904 off inside the garment against 0.1706, and the untouched
+  region held at 0.1020.
+
+- A matte candidate is chosen by how near it stands to every acceptance target
+  at once, read on the patches the run held back. Choosing by overlap alone
+  rewarded a round that traded the reached arm away, and choosing against the
+  frozen set would stop that set being independent.
+
 - Fabric behaves like what it is made of. A garment states how stiff its cloth
   is and the solver gives by that rather than by one number for every garment,
   so the soft veil carries 17.205 of relief a pixel against the stiff cape's

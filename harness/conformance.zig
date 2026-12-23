@@ -2441,6 +2441,81 @@ fn proveASkirtAnswersTheLegs(gpa: std.mem.Allocator, engine: *abi.Engine) !bool 
     return true;
 }
 
+/// A printed garment stays printed. The transfer is handed a striped cloth and
+/// the drawing has to carry stripes: cloth that came back as one flat colour
+/// has averaged the print away, which is the easiest thing for a model that
+/// only learned plain garments to do.
+fn provePatternSurvivesTheTransfer(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const model = std.Io.Dir.cwd().readFileAlloc(harness_io, ".models/wardrobe_transfer.onnx", gpa, .limited(32 << 20)) catch {
+        std.debug.print("conformance: FAIL no wardrobe transfer model; run zig build wardrobe-transfer-train\n", .{});
+        return false;
+    };
+    defer gpa.free(model);
+
+    const side: u32 = 64;
+    const cells = @as(usize, side) * side;
+    const wearer = try gpa.alloc(u8, cells * 4);
+    defer gpa.free(wearer);
+    const garment = try gpa.alloc(u8, cells * 4);
+    defer gpa.free(garment);
+    const mask = try gpa.alloc(u8, cells * 4);
+    defer gpa.free(mask);
+    const drawn = try gpa.alloc(u8, cells * 4);
+    defer gpa.free(drawn);
+
+    // A striped cloth, the stripes running across, so a row of the drawing has
+    // to rise and fall down the patch rather than hold one value.
+    const stripe_rows: usize = 6;
+    for (0..side) |row| {
+        for (0..side) |column| {
+            const at = (row * side + column) * 4;
+            const on_body = column > side / 4 and column < side * 3 / 4;
+            const under_garment = on_body and row > side / 8 and row < side * 5 / 8;
+            @memcpy(wearer[at..][0..4], if (on_body)
+                &[_]u8{ 182, 150, 132, 255 }
+            else
+                &[_]u8{ 30, 32, 38, 255 });
+            @memcpy(mask[at..][0..4], &[_]u8{ if (under_garment) 255 else 0, 0, 0, 255 });
+            const inked = (row / stripe_rows) % 2 == 0;
+            @memcpy(garment[at..][0..4], if (inked)
+                &[_]u8{ 230, 230, 240, 255 }
+            else
+                &[_]u8{ 30, 40, 150, 255 });
+        }
+    }
+
+    if (abi.goss_wardrobe_transfer(engine, model.ptr, model.len, wearer.ptr, garment.ptr, mask.ptr, side, side, drawn.ptr) != .ok) {
+        std.debug.print("conformance: FAIL the transfer refused a printed garment\n", .{});
+        return false;
+    }
+
+    // Down the middle of the cloth: how far each row sits from the row two
+    // above it, which a stripe makes large and a flat fill makes nothing.
+    var swing: u64 = 0;
+    var rows_read: u64 = 0;
+    const middle = side / 2;
+    for (side / 8 + 2..side * 5 / 8) |row| {
+        const at = (row * side + middle) * 4;
+        const above = ((row - 2) * side + middle) * 4;
+        var apart: u64 = 0;
+        for (0..3) |channel| {
+            const a = drawn[at + channel];
+            const b = drawn[above + channel];
+            apart += if (a > b) a - b else b - a;
+        }
+        swing += apart;
+        rows_read += 1;
+    }
+    const mean_swing = @as(f64, @floatFromInt(swing)) / @as(f64, @floatFromInt(@max(rows_read, 1)));
+    if (mean_swing < 20.0) {
+        std.debug.print("conformance: FAIL the print was averaged away: {d:.1} between rows of the drawn cloth\n", .{mean_swing});
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF a printed garment stays printed through the transfer: {d:.1} between rows of the drawn cloth over {d} row(s)\n", .{ mean_swing, rows_read });
+    return true;
+}
+
 /// A garment carried through a movement rather than settled in each pose. The
 /// figure strides, sits down and stands up again without the solver ever being
 /// let settle, and the cloth has to answer every frame: move while the body
@@ -39670,10 +39745,12 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveASleeveFollowsTheArm(gpa, engine)) conformance_failures += 1;
             if (!try proveAGarmentAnswersEveryPose(gpa, engine)) conformance_failures += 1;
     if (!try proveNeuralWardrobeTransfer(gpa, engine)) conformance_failures += 1;
+    if (!try provePatternSurvivesTheTransfer(gpa, engine)) conformance_failures += 1;
     if (!try proveAGarmentHoldsThroughAMovement(gpa, engine)) conformance_failures += 1;
     if (!try proveASkirtAnswersTheLegs(gpa, engine)) conformance_failures += 1;
     if (!try proveFabricStiffnessShowsInTheFolds(gpa, engine)) conformance_failures += 1;
             if (!try proveNeuralWardrobeTransfer(gpa, engine)) conformance_failures += 1;
+            if (!try provePatternSurvivesTheTransfer(gpa, engine)) conformance_failures += 1;
             if (!try proveAGarmentHoldsThroughAMovement(gpa, engine)) conformance_failures += 1;
             if (!try proveASkirtAnswersTheLegs(gpa, engine)) conformance_failures += 1;
             if (!try proveFabricStiffnessShowsInTheFolds(gpa, engine)) conformance_failures += 1;

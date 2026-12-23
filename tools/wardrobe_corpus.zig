@@ -18,7 +18,16 @@ const Garment = struct {
     reach: f32,
     flare: f32,
     weave: f32,
+    /// What the cloth is printed with, which the transfer has to carry across
+    /// rather than average away into one colour.
+    pattern: Pattern,
+    /// The second colour a pattern is printed in, and how wide its repeat is
+    /// as a fraction of the patch.
+    ink: [3]f32,
+    repeat: f32,
 };
+
+const Pattern = enum { plain, stripes, checks, spots };
 
 fn randomGarment(rand: std.Random) Garment {
     return .{
@@ -26,6 +35,32 @@ fn randomGarment(rand: std.Random) Garment {
         .reach = 0.55 + rand.float(f32) * 0.35,
         .flare = 0.85 + rand.float(f32) * 0.5,
         .weave = rand.float(f32) * 0.35,
+        .pattern = rand.enumValue(Pattern),
+        .ink = .{ rand.float(f32) * 0.85 + 0.05, rand.float(f32) * 0.85 + 0.05, rand.float(f32) * 0.85 + 0.05 },
+        .repeat = 0.06 + rand.float(f32) * 0.14,
+    };
+}
+
+/// The colour the cloth is at one point, which is its own colour where it is
+/// plain and the ink where the print covers it. A transfer that averaged a
+/// stripe away would answer the first and never the second.
+fn clothAt(garment: Garment, x: f32, y: f32) [3]f32 {
+    const weave = garment.weave * @sin(y * @as(f32, @floatFromInt(side)) * 0.7);
+    const inked = switch (garment.pattern) {
+        .plain => false,
+        .stripes => @mod(y, garment.repeat * 2) < garment.repeat,
+        .checks => (@mod(x, garment.repeat * 2) < garment.repeat) != (@mod(y, garment.repeat * 2) < garment.repeat),
+        .spots => blk: {
+            const cx = @mod(x, garment.repeat * 2) - garment.repeat;
+            const cy = @mod(y, garment.repeat * 2) - garment.repeat;
+            break :blk cx * cx + cy * cy < garment.repeat * garment.repeat * 0.3;
+        },
+    };
+    const base = if (inked) garment.ink else garment.rgb;
+    return .{
+        std.math.clamp(base[0] + weave, 0, 1),
+        std.math.clamp(base[1] + weave, 0, 1),
+        std.math.clamp(base[2] + weave, 0, 1),
     };
 }
 
@@ -82,12 +117,7 @@ fn drawFigure(figure: Figure, wearing: ?Garment, rgba: []u8, mask: ?[]f32, rand:
                         // body is.
                         const spread = half * (1.0 + (garment.flare - 1.0) * down);
                         if (@abs(x - 0.5) <= spread) {
-                            const weave = garment.weave * @sin(y * @as(f32, @floatFromInt(side)) * 0.7);
-                            colour = .{
-                                std.math.clamp(garment.rgb[0] + weave, 0, 1),
-                                std.math.clamp(garment.rgb[1] + weave, 0, 1),
-                                std.math.clamp(garment.rgb[2] + weave, 0, 1),
-                            };
+                            colour = clothAt(garment, x, y);
                             covered = 1;
                         }
                     }
@@ -109,9 +139,9 @@ fn drawReference(garment: Garment, rgba: []u8, mask: []u8) void {
             const x = (@as(f32, @floatFromInt(column)) + 0.5) / @as(f32, @floatFromInt(side));
             const at = (row * side + column) * 4;
             const inside = y > 0.15 and y < 0.15 + garment.reach * 0.7 and @abs(x - 0.5) < 0.22 * garment.flare;
-            const weave = garment.weave * @sin(y * @as(f32, @floatFromInt(side)) * 0.7);
+            const cloth = clothAt(garment, x, y);
             for (0..3) |channel| {
-                const held = if (inside) std.math.clamp(garment.rgb[channel] + weave, 0, 1) else 0.94;
+                const held = if (inside) cloth[channel] else 0.94;
                 rgba[at + channel] = @intFromFloat(std.math.clamp(held * 255.0, 0, 255));
             }
             rgba[at + 3] = 255;
@@ -158,7 +188,7 @@ pub fn main(init: std.process.Init) !u8 {
         // about carrying a garment across, so it is drawn again.
         var apart: f32 = 0;
         for (had.rgb, want.rgb) |a, b| apart += @abs(a - b);
-        if (apart < 0.3) continue;
+        if (apart < 0.3 and had.pattern == want.pattern) continue;
 
         drawFigure(figure, had, wearing, null, rand);
         drawReference(want, reference, reference_mask);
