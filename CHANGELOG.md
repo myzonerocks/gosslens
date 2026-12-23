@@ -11,6 +11,16 @@ A release moves that section under its tag with the date, and the release notes 
   touch or key rather than ending the preview. Chromium, firefox and webkit each draw through the
   real path.
 
+- Fabric behaves like what it is made of. A garment states how stiff its cloth
+  is and the solver gives by that rather than by one number for every garment,
+  so the soft veil carries 17.205 of relief a pixel against the stiff cape's
+  6.452. Every drape in the catalogue states its own.
+
+- A skirt hangs from the hips. Every worn sheet used to be pinned at the
+  shoulder line, which makes a skirt a dress and leaves it answering the legs
+  only by accident: it now reads 4,928 pixels of cloth below the waist against
+  2,127, and both crossing the legs and taking a stride move it.
+
 - A worn piece says whether the size it states was taken off the real product
   or is the nominal figure a standard gives for its kind, through
   `goss_session_worn_size`. A nominal figure and a measurement are both sizes

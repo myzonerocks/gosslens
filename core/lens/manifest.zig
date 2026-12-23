@@ -256,6 +256,14 @@ pub const ClothField = struct {
     /// surface another sheet rests on rather than passes through. Zero leaves
     /// it as one layer.
     thickness: f32 = 0,
+    /// How stiff the fabric is, zero to one, where one is the stiffest the
+    /// solver draws. Denim holds a fold a silk does not, and a sheet that
+    /// states nothing is left at the solver's own middle.
+    stiffness: f32 = 0,
+    /// Whether the sheet hangs from the hips rather than the shoulders. A
+    /// skirt pinned at the shoulders is a dress, and answers the legs under it
+    /// only by accident.
+    from_hip: bool = false,
 };
 
 pub const HairField = struct {
@@ -4552,6 +4560,23 @@ fn parseNodes(arena: std.mem.Allocator, diags: *Diagnostics, path: *PathStack, a
                     };
                     if (read >= 0 and read <= 0.5) field.thickness = read else {
                         try diags.add(path.slice(), "cloth thickness must be a number 0..0.5", .{});
+                        ok = false;
+                    }
+                }
+                if (getField(cloth_value.object, "from_hip")) |v| {
+                    if (v == .bool) field.from_hip = v.bool else {
+                        try diags.add(path.slice(), "cloth from_hip must be a boolean", .{});
+                        ok = false;
+                    }
+                }
+                if (getField(cloth_value.object, "stiffness")) |v| {
+                    const read: f32 = switch (v) {
+                        .float => |f| @floatCast(f),
+                        .integer => |n| @floatFromInt(n),
+                        else => -1,
+                    };
+                    if (read >= 0 and read <= 1) field.stiffness = read else {
+                        try diags.add(path.slice(), "cloth stiffness must be a number 0..1", .{});
                         ok = false;
                     }
                 }

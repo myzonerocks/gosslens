@@ -2262,6 +2262,90 @@ fn proveASleeveFollowsTheArm(gpa: std.mem.Allocator, engine: *abi.Engine) !bool 
     return true;
 }
 
+/// Fabric answers what it is made of. The stiffest drape in the catalogue and
+/// the softest are settled on the same figure, and the soft one has to carry
+/// more relief than the stiff one: a solver with one give for every garment
+/// draws both the same, which is what this catches.
+fn proveFabricStiffnessShowsInTheFolds(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const side: u32 = 256;
+    const frame = try gpa.alloc(u8, @as(usize, side) * side * 4);
+    defer gpa.free(frame);
+    for (0..@as(usize, side) * side) |pixel| @memcpy(frame[pixel * 4 ..][0..4], &[_]u8{ 16, 16, 20, 255 });
+    const built: sampler.Frame = .{ .pixels = .{ .rgba8 = frame }, .width = side, .height = side };
+    const planes = try rgbaToNv12(gpa, built);
+    defer planes.deinit(gpa);
+    const half_w = (planes.width + 1) / 2;
+    const shot_bytes = @as(usize, width) * height * 4;
+    const into = try gpa.alloc(u8, shot_bytes);
+    defer gpa.free(into);
+
+    const w: f32 = @floatFromInt(planes.width);
+    const h: f32 = @floatFromInt(planes.height);
+    // The cape states 0.6 and the veil 0.08, which is the widest the catalogue
+    // spans between one fabric and another.
+    const bundles = [2][]const u8{ ".lens-packages/drape-cape", ".lens-packages/drape-veil" };
+    const named = [2][]const u8{ "the stiff cape", "the soft veil" };
+    var relief: [2]f64 = @splat(0);
+    var lit: [2]usize = @splat(0);
+
+    for (bundles, 0..) |bundle, which| {
+        const session = try abi.createSession(engine, .{ .frame_budget_us = 1_000_000, .reserved = 0 });
+        defer abi.destroySession(session);
+        defer settle(engine);
+        if (abi.goss_session_activate_lens_from_directory(session, bundle.ptr, bundle.len) != .ok) {
+            std.debug.print("conformance: FAIL {s} would not activate; run zig build wardrobe-package\n", .{named[which]});
+            return false;
+        }
+        const bodies = [_]abi.PoseResult{bodyAtScaled(w * 0.5, h * 0.5, 0.5)};
+        var out_w: u32 = 0;
+        var out_h: u32 = 0;
+        var waited: usize = 0;
+        while (waited < 90) : (waited += 1) {
+            if (abi.goss_session_submit_bodies(session, &bodies, 1) != .ok) return error.SubmitBodiesFailed;
+            const desc: abi.FrameDesc = .{
+                .width = planes.width,
+                .height = planes.height,
+                .pixel_format = 0,
+                .color_standard = 0,
+                .color_range = 1,
+                .flags = 0,
+                .timestamp_us = @intCast(1000 + waited * 33_000),
+            };
+            if (abi.goss_session_submit_frame_copy(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.SubmitFailed;
+            _ = abi.goss_engine_render_frame(engine, session);
+            c.glfwPollEvents();
+            if (waited < 70) continue;
+            if (abi.goss_engine_capture_frame(engine, session, into.ptr, shot_bytes, &out_w, &out_h) != .ok) return error.CaptureFailed;
+            break;
+        }
+        // Relief inside the cloth: how far a pixel sits from the one beside it,
+        // which is what a fold reads as once the sheet is shaded by its own
+        // geometry.
+        for (1..height - 1) |row| {
+            for (1..width - 2) |column| {
+                const at = (row * width + column) * 4;
+                const right = (row * width + column + 1) * 4;
+                if (@as(u32, into[at]) + into[at + 1] + into[at + 2] < 90) continue;
+                lit[which] += 1;
+                relief[which] += @abs(@as(f64, @floatFromInt(into[at + 2])) - @as(f64, @floatFromInt(into[right + 2])));
+            }
+        }
+        if (lit[which] < 400) {
+            std.debug.print("conformance: FAIL {s} drew too little to read a fold off: {d} pixel(s)\n", .{ named[which], lit[which] });
+            return false;
+        }
+        relief[which] /= @floatFromInt(lit[which]);
+    }
+
+    if (!(relief[1] > relief[0])) {
+        std.debug.print("conformance: FAIL fabric makes no difference to the folds: {d:.3} relief on {s} against {d:.3} on {s}\n", .{ relief[0], named[0], relief[1], named[1] });
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF fabric answers what it is made of: {d:.3} relief a pixel on {s} against {d:.3} on {s}, over {d} and {d} pixel(s) of cloth\n", .{ relief[1], named[1], relief[0], named[0], lit[1], lit[0] });
+    return true;
+}
+
 /// A skirt answers the legs under it. A cape hangs from the shoulders and says
 /// nothing about legs, so this settles the skirt package instead and reads only
 /// the lower half of the frame, where a skirt is: crossing the legs and taking
@@ -39588,9 +39672,11 @@ pub fn main(init_args: std.process.Init) !u8 {
     if (!try proveNeuralWardrobeTransfer(gpa, engine)) conformance_failures += 1;
     if (!try proveAGarmentHoldsThroughAMovement(gpa, engine)) conformance_failures += 1;
     if (!try proveASkirtAnswersTheLegs(gpa, engine)) conformance_failures += 1;
+    if (!try proveFabricStiffnessShowsInTheFolds(gpa, engine)) conformance_failures += 1;
             if (!try proveNeuralWardrobeTransfer(gpa, engine)) conformance_failures += 1;
             if (!try proveAGarmentHoldsThroughAMovement(gpa, engine)) conformance_failures += 1;
             if (!try proveASkirtAnswersTheLegs(gpa, engine)) conformance_failures += 1;
+            if (!try proveFabricStiffnessShowsInTheFolds(gpa, engine)) conformance_failures += 1;
             if (!try proveBuildCatalogue(gpa, engine)) conformance_failures += 1;
         }
         if (namesGroup(only, "scene")) {

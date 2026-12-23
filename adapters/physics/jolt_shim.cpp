@@ -676,7 +676,7 @@ extern "C" int32_t goss_physics_body_pose(void* handle, uint32_t body, float* ou
 // Adds a cols x rows cloth grid spanning width x height metres at the
 // world position pos, top row pinned. Returns the soft body id, or
 // UINT32_MAX. Vertices are row-major (cols*rows) for mesh reader order.
-extern "C" uint32_t goss_physics_add_cloth(void* handle, uint32_t cols, uint32_t rows, float width, float height, const float* pos) {
+extern "C" uint32_t goss_physics_add_cloth(void* handle, uint32_t cols, uint32_t rows, float width, float height, const float* pos, float compliance) {
   auto* world = static_cast<World*>(handle);
   if (world == nullptr || pos == nullptr || cols < 2 || rows < 2 || !allFinite({width, height, pos[0], pos[1], pos[2]})) return UINT32_MAX;
   JPH::Ref<JPH::SoftBodySharedSettings> shared = nothrowNew<JPH::SoftBodySharedSettings>();
@@ -696,7 +696,11 @@ extern "C" uint32_t goss_physics_add_cloth(void* handle, uint32_t cols, uint32_t
       shared->AddFace(JPH::SoftBodySharedSettings::Face(b, c, d));
     }
   }
-  JPH::SoftBodySharedSettings::VertexAttributes attr(1.0e-4f, 1.0e-4f, 1.0e-4f);
+  // How far the cloth gives under a newton: a stiff fabric gives less than a
+  // soft one, which is the difference between denim and silk. Zero or less
+  // asks for the engine's own middle.
+  const float give = (compliance > 0.0f && std::isfinite(compliance)) ? compliance : 1.0e-4f;
+  JPH::SoftBodySharedSettings::VertexAttributes attr(give, give, give);
   shared->CreateConstraints(&attr, 1);
   shared->Optimize();
   JPH::SoftBodyCreationSettings settings(shared, JPH::RVec3(pos[0], pos[1], pos[2]), JPH::Quat::sIdentity(), layer_moving);

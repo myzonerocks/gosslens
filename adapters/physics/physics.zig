@@ -43,7 +43,7 @@ extern fn goss_physics_constrain_fixed(handle: *anyopaque, a: u32, b: u32) i32;
 extern fn goss_physics_constrain_hinge(handle: *anyopaque, a: u32, b: u32, pivot: *const [3]f32, axis: *const [3]f32) i32;
 extern fn goss_physics_constrain_spring(handle: *anyopaque, a: u32, b: u32, point_a: *const [3]f32, point_b: *const [3]f32, rest_length: f32, frequency: f32, damping: f32) i32;
 extern fn goss_physics_body_move(handle: *anyopaque, body: u32, pos: *const [3]f32, dt: f32) void;
-extern fn goss_physics_add_cloth(handle: *anyopaque, cols: u32, rows: u32, width: f32, height: f32, pos: *const [3]f32) u32;
+extern fn goss_physics_add_cloth(handle: *anyopaque, cols: u32, rows: u32, width: f32, height: f32, pos: *const [3]f32, compliance: f32) u32;
 extern fn goss_physics_cloth_layer(handle: *anyopaque, body: u32, radius: f32, stride: u32) u32;
 extern fn goss_physics_cloth_carry(handle: *anyopaque, body: u32, indices: [*]const u32, positions: [*]const f32, count: u32, dt_seconds: f32) u32;
 extern fn goss_physics_add_softbody(handle: *anyopaque, verts: [*]const f32, vert_count: u32, faces: [*]const u32, face_count: u32, pressure: f32, pin_top: u32, pos: *const [3]f32) u32;
@@ -171,8 +171,10 @@ pub const World = struct {
     }
 
     /// Adds a pinned-top cloth grid; its deformed vertices drive a mesh.
-    pub fn addCloth(world: World, cols: u32, rows: u32, width: f32, height: f32, position: [3]f32) !u32 {
-        const id = goss_physics_add_cloth(world.handle, cols, rows, width, height, &position);
+    /// `compliance` is how far the cloth gives under a newton: a stiff fabric
+    /// gives less than a soft one. Zero asks for the solver's own middle.
+    pub fn addCloth(world: World, cols: u32, rows: u32, width: f32, height: f32, position: [3]f32, compliance: f32) !u32 {
+        const id = goss_physics_add_cloth(world.handle, cols, rows, width, height, &position, compliance);
         if (id == invalid_body) return error.BodyAddFailed;
         return id;
     }
@@ -628,7 +630,7 @@ test "a chained pendant follows a moved kinematic anchor" {
 test "a pinned cloth grid drapes and reads back deformed vertices" {
     const world = try World.create(-9.81);
     defer world.destroy();
-    const cloth = try world.addCloth(6, 6, 1.0, 1.0, .{ 0, 0, 0 });
+    const cloth = try world.addCloth(6, 6, 1.0, 1.0, .{ 0, 0, 0 }, 0);
     var i: usize = 0;
     while (i < 180) : (i += 1) world.step(1.0 / 60.0);
     var verts: [36 * 3]f32 = undefined;
@@ -659,9 +661,9 @@ test "a cloth draped over another rests on it rather than through it" {
         defer world.destroy();
         // The sheet below hangs with its own top row pinned; the sheet above
         // is pinned higher and long enough that its free rows reach it.
-        const under = try world.addCloth(8, 8, 1.2, 0.5, .{ 0, 0.2, 0 });
+        const under = try world.addCloth(8, 8, 1.2, 0.5, .{ 0, 0.2, 0 }, 0);
         if (layered) try t.expect(world.clothLayer(under, 0.09, 1) > 0);
-        const over = try world.addCloth(8, 8, 0.6, 0.9, .{ 0, 0.9, 0 });
+        const over = try world.addCloth(8, 8, 0.6, 0.9, .{ 0, 0.9, 0 }, 0);
         for (0..420) |_| world.step(1.0 / 60.0);
         var verts: [64 * 3]f32 = undefined;
         const n = world.clothRead(over, &verts);
@@ -679,7 +681,7 @@ test "a drape answers the walk it is carried on" {
     defer world.destroy();
     const cols: u32 = 10;
     const rows: u32 = 8;
-    const cloth = try world.addCloth(cols, rows, 1.0, 1.0, .{ 0, 0.6, 0 });
+    const cloth = try world.addCloth(cols, rows, 1.0, 1.0, .{ 0, 0.6, 0 }, 0);
     // The pinned row is the top one, which is what a garment hangs from.
     var pinned: [cols]u32 = undefined;
     for (0..cols) |i| pinned[i] = @intCast((rows - 1) * cols + i);

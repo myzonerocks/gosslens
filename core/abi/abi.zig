@@ -2040,10 +2040,13 @@ pub const Session = struct {
     cloth_width: graph.NodeMap(f32) = .empty,
     /// A worn sheet is cut to the person wearing it, so its package's own
     /// numbers wait here until somebody is tracked to cut it against.
-    cloth_owed: graph.NodeMap([5]f32) = .empty,
+    cloth_owed: graph.NodeMap([7]f32) = .empty,
     /// The sheets the solver is carrying on a person this frame: those are
     /// drawn where the solver put them rather than placed by a transform.
     cloth_carried: graph.NodeMap(void) = .empty,
+    /// Which sheets hang from the hips rather than the shoulders, by graph
+    /// index, so a skirt is pinned where a skirt belongs.
+    cloth_hung_from_hip: graph.NodeMap(bool) = .empty,
     /// Hair nodes: the solver hair id and its strand render mesh, by
     /// graph index. Hair is driven by the tracked head pose.
     hair_ids: graph.NodeMap(u32) = .empty,
@@ -4331,6 +4334,15 @@ fn headWorldPosition(s: *Session, current: anytype) ?[3]f32 {
 /// solver's own world, so a walk reaches the cloth through the solver rather
 /// than through the transform it is drawn with. The package states the width;
 /// the tracking says where the shoulders are and which way they face.
+/// What a stated stiffness means to the solver: how far the cloth gives under
+/// a newton. The softest fabric gives ten times what the stiffest does, and a
+/// sheet that states nothing is left at the solver's own middle.
+fn clothGive(stiffness: f32) f32 {
+    if (!(stiffness > 0)) return 0;
+    const held = std.math.clamp(stiffness, 0, 1);
+    return 3.0e-4 - held * 2.7e-4;
+}
+
 /// The wearer's own limbs as the solver sees them: which two tracked joints a
 /// segment runs between, and how thick that part of a body is against the
 /// shoulder span, so an upper arm is not treated as wide as a torso.
@@ -4384,8 +4396,18 @@ fn carryWornCloth(s: *Session, current: anytype) void {
     const scale = world_height / fh;
     // Landmarks arrive in the frame's own pixels, which is what the scale
     // below carries into the world the solver works in.
-    const left = [3]f32{ landmarks[11 * 3], landmarks[11 * 3 + 1], 0 };
-    const right = [3]f32{ landmarks[12 * 3], landmarks[12 * 3 + 1], 0 };
+    // Which line the sheets hang from. They are carried together, so a lens
+    // mixing a skirt and a cape hangs each from its own: the hip line is used
+    // when every sheet being carried asks for it.
+    var from_hip = s.cloth_bodies.count() > 0 or s.cloth_owed.count() > 0;
+    var hips = s.cloth_hung_from_hip.iterator();
+    while (hips.next()) |one| {
+        if (!one.value_ptr.*) from_hip = false;
+    }
+    if (s.cloth_hung_from_hip.count() == 0) from_hip = false;
+    const shoulder_joints: [2]usize = if (from_hip) .{ 23, 24 } else .{ 11, 12 };
+    const left = [3]f32{ landmarks[shoulder_joints[0] * 3], landmarks[shoulder_joints[0] * 3 + 1], 0 };
+    const right = [3]f32{ landmarks[shoulder_joints[1] * 3], landmarks[shoulder_joints[1] * 3 + 1], 0 };
     const centre = [2]f32{ scale * ((left[0] + right[0]) * 0.5 - 0.5 * fw), scale * (0.5 * fh - (left[1] + right[1]) * 0.5) };
     var along = [2]f32{ (right[0] - left[0]) * scale, -(right[1] - left[1]) * scale };
     const span = @sqrt(along[0] * along[0] + along[1] * along[1]);
@@ -4412,13 +4434,14 @@ fn carryWornCloth(s: *Session, current: anytype) void {
             // A sheet is built with its pinned row at the top of its own
             // height, so it is placed a height below the shoulders and the
             // first carry has nothing to drag.
-            const made = world.addCloth(cols, rows, want[2] * fit, want[3] * fit, .{ centre[0], centre[1] - want[3] * fit, 0 }) catch continue;
+            const made = world.addCloth(cols, rows, want[2] * fit, want[3] * fit, .{ centre[0], centre[1] - want[3] * fit, 0 }, clothGive(want[5])) catch continue;
             if (want[4] > 0) _ = world.clothLayer(made, want[4] * fit, 1);
             s.cloth_bodies.put(s.engine.gpa, node, made) catch {
                 world.removeBody(made);
                 continue;
             };
             s.cloth_width.put(s.engine.gpa, node, want[2] * fit) catch {}; // failure ignored: the carry falls back to the package's own width
+            s.cloth_hung_from_hip.put(s.engine.gpa, node, want[6] != 0) catch {}; // failure ignored: a sheet nobody recorded hangs from the shoulders
         }
         s.cloth_owed.clearRetainingCapacity();
     }
@@ -7754,6 +7777,7 @@ pub fn destroySession(session: *Session) void {
     session.cloth_width.deinit(session.engine.gpa);
     session.cloth_owed.deinit(session.engine.gpa);
     session.cloth_carried.deinit(session.engine.gpa);
+    session.cloth_hung_from_hip.deinit(session.engine.gpa);
     session.hair_ids.deinit(session.engine.gpa);
     session.hair_meshes.deinit(session.engine.gpa);
     session.hair_vcount.deinit(session.engine.gpa);
@@ -17599,6 +17623,7 @@ fn destroyMeshFaceState(session: *Session) void {
     session.cloth_width.clearRetainingCapacity();
     session.cloth_owed.clearRetainingCapacity();
     session.cloth_carried.clearRetainingCapacity();
+    session.cloth_hung_from_hip.clearRetainingCapacity();
     if (session.physics_world) |world| world.destroy();
     session.physics_world = null;
     session.physics_bodies.clearRetainingCapacity();
@@ -26665,7 +26690,7 @@ fn createModelLoaders(session: *Session, gpa: std.mem.Allocator, bundle_path: []
                     // them tracked; its numbers wait and the mesh is made now
                     // so the first cut has somewhere to draw.
                     const worn = model.body_anchor;
-                    const body = if (worn) physics.invalid_body else world.addCloth(cloth.cols, cloth.rows, cloth.width, cloth.height, .{ 0, 0.4, 0 }) catch physics.invalid_body;
+                    const body = if (worn) physics.invalid_body else world.addCloth(cloth.cols, cloth.rows, cloth.width, cloth.height, .{ 0, 0.4, 0 }, clothGive(cloth.stiffness)) catch physics.invalid_body;
                     if (worn) {
                         if (session.engine.renderer) |*r| {
                             if (r.createLitClothMesh(cloth.cols, cloth.rows)) |mesh| {
@@ -26681,6 +26706,8 @@ fn createModelLoaders(session: *Session, gpa: std.mem.Allocator, bundle_path: []
                                         cloth.width,
                                         cloth.height,
                                         cloth.thickness,
+                                        cloth.stiffness,
+                                        if (cloth.from_hip) 1 else 0,
                                     }) catch break :keep false;
                                     reserveFrameStage(session, model.graph_index, @as(usize, cloth.cols) * cloth.rows * 3);
                                     break :keep true;

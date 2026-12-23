@@ -909,11 +909,14 @@ const Drape = struct {
 };
 
 const drapes = [_]Drape{
-    .{ .id = "drape-cape", .name = "Cape", .cloth = "\"cols\": 14, \"rows\": 10, \"width\": 1.6, \"height\": 1.3" },
-    .{ .id = "drape-shawl", .name = "Shawl", .cloth = "\"cols\": 12, \"rows\": 8, \"width\": 1.3, \"height\": 0.8" },
-    .{ .id = "drape-skirt", .name = "Skirt", .cloth = "\"cols\": 16, \"rows\": 8, \"width\": 1.2, \"height\": 0.9" },
-    .{ .id = "drape-scarf", .name = "Scarf", .cloth = "\"cols\": 8, \"rows\": 16, \"width\": 0.4, \"height\": 1.6" },
-    .{ .id = "drape-veil", .name = "Veil", .cloth = "\"cols\": 12, \"rows\": 12, \"width\": 1.0, \"height\": 1.2" },
+    // Each states how stiff its fabric is: a wool cape holds a fold a silk
+    // veil does not, and the solver gives by that rather than by one number
+    // for every garment.
+    .{ .id = "drape-cape", .name = "Cape", .cloth = "\"cols\": 14, \"rows\": 10, \"width\": 1.6, \"height\": 1.3, \"stiffness\": 0.6" },
+    .{ .id = "drape-shawl", .name = "Shawl", .cloth = "\"cols\": 12, \"rows\": 8, \"width\": 1.3, \"height\": 0.8, \"stiffness\": 0.35" },
+    .{ .id = "drape-skirt", .name = "Skirt", .cloth = "\"cols\": 16, \"rows\": 8, \"width\": 1.2, \"height\": 0.9, \"stiffness\": 0.45, \"from_hip\": true" },
+    .{ .id = "drape-scarf", .name = "Scarf", .cloth = "\"cols\": 8, \"rows\": 16, \"width\": 0.4, \"height\": 1.6, \"stiffness\": 0.2" },
+    .{ .id = "drape-veil", .name = "Veil", .cloth = "\"cols\": 12, \"rows\": 12, \"width\": 1.0, \"height\": 1.2, \"stiffness\": 0.08" },
     // An under layer states its own thickness, so a drape worn over it rests
     // on it rather than hanging through it.
     .{ .id = "drape-underlayer", .name = "Under Layer", .cloth = "\"cols\": 14, \"rows\": 8, \"width\": 1.3, \"height\": 0.6, \"thickness\": 0.05" },
