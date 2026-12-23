@@ -19,17 +19,18 @@ const SpeakingAs = struct {
     }
 };
 
-fn sayAs(gpa: std.mem.Allocator, samples: []const f32, net: *const voice_convert.Net, who: u8, rate: u32, spent_ns: *u64) ![]f32 {
+fn sayAs(gpa: std.mem.Allocator, io: std.Io, samples: []const f32, net: *const voice_convert.Net, who: u8, rate: u32, spent_ns: *u64) ![]f32 {
     const out = try gpa.alloc(f32, samples.len);
     var speaking: SpeakingAs = .{ .net = net, .who = who };
     const conversion: formant.Conversion = .{ .context = &speaking, .run = SpeakingAs.run, .amount = 1.0 };
     var channel: formant.Channel = undefined;
     channel.reset();
-    var timer = try std.time.Timer.start();
+    const started = std.Io.Clock.awake.now(io);
     for (samples, out) |in, *held| {
         held.* = formant.processSampleConverted(&channel, in, 1.0, .{}, @floatFromInt(rate), conversion);
     }
-    spent_ns.* += timer.read();
+    const spent = started.durationTo(std.Io.Clock.awake.now(io)).nanoseconds;
+    spent_ns.* += @intCast(@max(spent, 0));
     return out;
 }
 
@@ -97,7 +98,7 @@ pub fn main(init: std.process.Init) !u8 {
             // Whose voice it is carried onto: the next one along, so the pairs
             // across the set cover the catalogue rather than one voice.
             who = @intCast((@as(usize, who) + 1) % voice_convert.voices);
-            const said = try sayAs(gpa, sound.samples, &net, who, sound.sample_rate, &spent_ns);
+            const said = try sayAs(gpa, io, sound.samples, &net, who, sound.sample_rate, &spent_ns);
             const stem = entry.name[0 .. entry.name.len - 4];
             const original_out = try std.fmt.allocPrint(gpa, "{s}/{s}.wav", .{ out_root, stem });
             const said_out = try std.fmt.allocPrint(gpa, "{s}/{s}-as-voice-{d}.wav", .{ out_root, stem, who });
