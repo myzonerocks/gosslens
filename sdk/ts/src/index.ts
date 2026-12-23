@@ -3054,12 +3054,10 @@ export class GossAutoCut {
 export class GossEngine {
   private captureInFlight = false;
   private canvas: HTMLCanvasElement | null = null;
-  /// Only set on the WebGL2 build - bgfx's WebGPU backend binds the
-  /// canvas to a 'webgpu' context instead, and a canvas can only ever
-  /// bind one context type for its lifetime. capturePixels() branches
-  /// on this: readPixels when set, goss_engine_capture_frame otherwise.
-  /// The canvas's own WebGL2 context once the renderer is up: the context a page-made
-  /// texture for the zero-copy frame road must be created in. Null on the WebGPU build.
+  /// The canvas's own WebGL2 context once the renderer is up, which a page-made
+  /// texture must be created in, and null on the WebGPU build: a canvas binds
+  /// one context type for its lifetime. capturePixels() branches on it, reading
+  /// pixels when set and asking the engine for the frame otherwise.
   gl: WebGL2RenderingContext | null = null;
   /// bgfx's HTML5 backend keeps referencing the canvas selector string
   /// for the renderer's life, so the engine owns it and frees it in
