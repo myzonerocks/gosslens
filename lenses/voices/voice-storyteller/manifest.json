@@ -1,0 +1,13 @@
+{
+  "glf": "1.0",
+  "id": "goss.voice.voice-storyteller",
+  "version": "1.0.0",
+  "display_name": "Storyteller",
+  "engine_compat": ">=0.5",
+  "capabilities": [],
+  "parameters": [],
+  "nodes": [
+    {"id": "voice", "type": "voice.transform", "inputs": {"frame": "camera"}, "params": {}, "voice": {"pitch": 0.96, "formant": 0.92, "robot": 0, "tilt": 0, "nasal": 0, "chest": 0, "tune": 0, "scale": "chromatic", "key": 0, "separate": "off", "separate_strength": 1}}
+  ],
+  "triggers": []
+}

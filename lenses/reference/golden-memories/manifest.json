@@ -1,0 +1,50 @@
+{
+  "glf": "1.0",
+  "id": "goss.reference.golden-memories",
+  "version": "1.0.0",
+  "display_name": "Golden Memories",
+  "engine_compat": ">=0.5",
+  "capabilities": [],
+  "parameters": [],
+  "nodes": [
+    {
+      "id": "golden",
+      "type": "grade.pass",
+      "inputs": {
+        "frame": "camera"
+      },
+      "params": {},
+      "grade": {
+        "exposure": 0.08,
+        "contrast": 1.08,
+        "saturation": 0.95,
+        "temperature": 0.22
+      }
+    },
+    {
+      "id": "glow",
+      "type": "bloom.pass",
+      "inputs": {
+        "frame": "golden"
+      },
+      "params": {},
+      "bloom": {
+        "threshold": 0.72,
+        "intensity": 0.5
+      }
+    },
+    {
+      "id": "edges",
+      "type": "vignette.pass",
+      "inputs": {
+        "frame": "glow"
+      },
+      "params": {},
+      "vignette": {
+        "strength": 0.35,
+        "radius": 0.82
+      }
+    }
+  ],
+  "triggers": []
+}

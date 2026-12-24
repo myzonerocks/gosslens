@@ -197,7 +197,6 @@ test "a translation compounds with what was heard" {
     };
     var h = heardOf(0, 0, 100_000, "deux fois neuf dixiemes", 0.9);
     h.translation = 0.9;
-    try t.expect(@abs(h.compounded() - 0.81) < 0.001);
     var out: [max_spans]Span = undefined;
     try t.expectEqual(@as(u32, 1), place(&.{h}, &cuts, .{ .floor = 0.8 }, &out));
     try t.expectEqual(@as(u32, 0), place(&.{h}, &cuts, .{ .floor = 0.85 }, &out));

@@ -5,6 +5,7 @@
 
 const std = @import("std");
 const pcm = @import("pcm.zig");
+const image = @import("image");
 const media = @import("media");
 
 const c = @import("c");
@@ -57,8 +58,10 @@ pub const Frame = struct {
     native_texture: *anyopaque,
 };
 
-// The surface-input color format constant from MediaCodecInfo.
+// The surface-input color format constant from MediaCodecInfo, and the
+// semi-planar buffer format a cpu frame is converted into.
 const color_format_surface: i32 = 0x7F000789;
+const color_format_nv12: i32 = 21;
 // AACObjectLC from MediaCodecInfo.CodecProfileLevel.
 const aac_profile_lc: i32 = 2;
 
@@ -84,7 +87,7 @@ pub const Recording = struct {
     const State = struct {
         codec: *c.AMediaCodec,
         muxer: *c.AMediaMuxer,
-        window: *anyopaque,
+        window: ?*anyopaque,
         fd: c_int,
         track: i32 = -1,
         audio_codec: ?*c.AMediaCodec = null,
@@ -97,6 +100,10 @@ pub const Recording = struct {
         pending_bytes: usize = 0,
         muxing: bool = false,
         failed: bool = false,
+        /// Set once the video encoder has been moved off its input surface to
+        /// take cpu pixels instead, which is what an offline export submits.
+        buffer_input: bool = false,
+        packed_rows: []u8 = &.{},
     };
 
     pub fn start(path: []const u8, config: Config) Error!Recording {
@@ -151,7 +158,9 @@ pub const Recording = struct {
     pub fn beginFrame(recording: *Recording) Error!Frame {
         const state: *State = @ptrCast(@alignCast(recording.handle));
         if (state.failed) return error.FrameFailed;
-        return .{ .token = recording.handle, .native_texture = state.window };
+        // A recording moved to cpu frames has no surface to vend.
+        const window = state.window orelse return error.FrameFailed;
+        return .{ .token = recording.handle, .native_texture = window };
     }
 
     /// Drains whatever the encoders have ready into the muxer; the
@@ -170,6 +179,111 @@ pub const Recording = struct {
     /// up on the first call, so a session that never submits audio muxes
     /// video-only exactly as before; audio arriving after the muxer has
     /// already started without its track is refused, and counted upstream.
+    /// Writes one frame from cpu pixels, which is what an offline export has.
+    /// The encoder moves off its input surface on the first such frame, and
+    /// the pixels are converted through the kit's own NV12 conversion.
+    pub fn submitRgba(recording: *Recording, rgba: []const u8, stride: u32, timestamp_us: i64) Error!void {
+        const state: *State = @ptrCast(@alignCast(recording.handle));
+        if (state.failed) return error.FrameFailed;
+        const width = recording.config.width;
+        const height = recording.config.height;
+        if (width == 0 or height == 0 or stride < width * 4) return error.FrameFailed;
+        if (rgba.len < @as(usize, stride) * height) return error.FrameFailed;
+        try useBufferInput(state, recording.config);
+
+        const row = @as(usize, width) * 4;
+        const tight = if (stride == row) rgba else blk: {
+            // The converter reads tightly packed rows, so a padded submission
+            // is compacted once into a scratch this recording keeps.
+            if (state.packed_rows.len < row * height) {
+                if (state.packed_rows.len > 0) std.heap.c_allocator.free(state.packed_rows);
+                state.packed_rows = std.heap.c_allocator.alloc(u8, row * height) catch return error.FrameFailed;
+            }
+            for (0..height) |y| {
+                @memcpy(state.packed_rows[y * row ..][0..row], rgba[y * stride ..][0..row]);
+            }
+            break :blk state.packed_rows[0 .. row * height];
+        };
+
+        const y_bytes = @as(usize, width) * height;
+        const uv_bytes = ((@as(usize, width) + 1) / 2) * 2 * ((@as(usize, height) + 1) / 2);
+        var index = c.AMediaCodec_dequeueInputBuffer(state.codec, 100_000);
+        var waits: u32 = 0;
+        while (index < 0) : (waits += 1) {
+            if (waits > 200) {
+                state.failed = true;
+                return error.FrameFailed;
+            }
+            try drain(state, false);
+            index = c.AMediaCodec_dequeueInputBuffer(state.codec, 100_000);
+        }
+        var capacity: usize = 0;
+        const buffer = c.AMediaCodec_getInputBuffer(state.codec, @intCast(index), &capacity) orelse {
+            state.failed = true;
+            return error.FrameFailed;
+        };
+        if (capacity < y_bytes + uv_bytes) {
+            state.failed = true;
+            return error.FrameFailed;
+        }
+        const into: [*]u8 = @ptrCast(buffer);
+        image.argbToNv12(tight, width, height, .bt601, .video, into[0..y_bytes], into[y_bytes..][0..uv_bytes]) catch {
+            state.failed = true;
+            return error.FrameFailed;
+        };
+        const stamp: u64 = @intCast(@max(timestamp_us, 0));
+        if (c.AMediaCodec_queueInputBuffer(state.codec, @intCast(index), 0, y_bytes + uv_bytes, stamp, 0) != c.AMEDIA_OK) {
+            state.failed = true;
+            return error.FrameFailed;
+        }
+        try drain(state, false);
+        if (state.audio_codec != null) try drainAudio(state, false);
+        recording.committed += 1;
+    }
+
+    /// Moves the video encoder from its input surface to buffer input. Only a
+    /// recording that has encoded nothing yet can move, which is where an
+    /// offline export begins.
+    fn useBufferInput(state: *State, config: Config) Error!void {
+        if (state.buffer_input) return;
+        if (state.track >= 0 or state.muxing) {
+            state.failed = true;
+            return error.FrameFailed;
+        }
+        _ = c.AMediaCodec_stop(state.codec); // result ignored: replaced below either way
+        _ = c.AMediaCodec_delete(state.codec); // result ignored: nothing to do about a failed delete
+        if (state.window) |w| c.ANativeWindow_release(@ptrCast(w));
+        state.window = null;
+
+        const mime: [:0]const u8 = if (config.codec == .hevc) "video/hevc" else "video/avc";
+        const codec = c.AMediaCodec_createEncoderByType(mime.ptr) orelse {
+            state.failed = true;
+            return error.FrameFailed;
+        };
+        errdefer _ = c.AMediaCodec_delete(codec);
+        const format = c.AMediaFormat_new() orelse {
+            state.failed = true;
+            return error.FrameFailed;
+        };
+        defer _ = c.AMediaFormat_delete(format);
+        c.AMediaFormat_setString(format, c.AMEDIAFORMAT_KEY_MIME, mime.ptr);
+        c.AMediaFormat_setInt32(format, c.AMEDIAFORMAT_KEY_WIDTH, @intCast(config.width));
+        c.AMediaFormat_setInt32(format, c.AMEDIAFORMAT_KEY_HEIGHT, @intCast(config.height));
+        c.AMediaFormat_setInt32(format, c.AMEDIAFORMAT_KEY_COLOR_FORMAT, color_format_nv12);
+        const bitrate: i32 = if (config.bitrate_bps == 0) 8_000_000 else @intCast(config.bitrate_bps);
+        c.AMediaFormat_setInt32(format, c.AMEDIAFORMAT_KEY_BIT_RATE, bitrate);
+        c.AMediaFormat_setInt32(format, c.AMEDIAFORMAT_KEY_FRAME_RATE, 30);
+        c.AMediaFormat_setInt32(format, c.AMEDIAFORMAT_KEY_I_FRAME_INTERVAL, 1);
+        if (c.AMediaCodec_configure(codec, format, null, null, c.AMEDIACODEC_CONFIGURE_FLAG_ENCODE) != c.AMEDIA_OK or
+            c.AMediaCodec_start(codec) != c.AMEDIA_OK)
+        {
+            state.failed = true;
+            return error.FrameFailed;
+        }
+        state.codec = codec;
+        state.buffer_input = true;
+    }
+
     pub fn submitAudio(recording: *Recording, samples: []const f32, frame_count: u32, sample_rate: u32, channels: u32, timestamp_us: i64) Error!void {
         _ = timestamp_us;
         const state: *State = @ptrCast(@alignCast(recording.handle));
@@ -190,10 +304,18 @@ pub const Recording = struct {
         // past its end.
         const total = @min(@as(usize, frame_count) * channels, samples.len);
         while (offset < total) {
-            const index = c.AMediaCodec_dequeueInputBuffer(codec, 10_000);
-            if (index < 0) {
-                state.failed = true;
-                return error.FrameFailed;
+            // An export feeds a whole file's audio as fast as the codec takes
+            // it, so every input buffer can be in flight at once. Draining what
+            // is ready hands them back; only a codec that stays quiet fails.
+            var index = c.AMediaCodec_dequeueInputBuffer(codec, 10_000);
+            var waits: u32 = 0;
+            while (index < 0) : (waits += 1) {
+                if (waits > 200) {
+                    state.failed = true;
+                    return error.FrameFailed;
+                }
+                try drainAudio(state, false);
+                index = c.AMediaCodec_dequeueInputBuffer(codec, 10_000);
             }
             var capacity: usize = 0;
             const buffer = c.AMediaCodec_getInputBuffer(codec, @intCast(index), &capacity) orelse {
@@ -231,7 +353,8 @@ pub const Recording = struct {
                 _ = c.AMediaCodec_delete(ac); // result ignored: nothing to do about a failed delete at teardown
             }
             _ = c.AMediaMuxer_delete(state.muxer); // result ignored: nothing to do about a failed delete at teardown
-            c.ANativeWindow_release(@ptrCast(state.window));
+            if (state.window) |w| c.ANativeWindow_release(@ptrCast(w));
+            if (state.packed_rows.len > 0) std.heap.c_allocator.free(state.packed_rows);
             _ = std.os.linux.close(state.fd);
             freePending(state);
             std.heap.c_allocator.destroy(state);
@@ -245,7 +368,13 @@ pub const Recording = struct {
                 try drainAudio(state, true);
             }
         }
-        if (c.AMediaCodec_signalEndOfInputStream(state.codec) != c.AMEDIA_OK) return error.FinishFailed;
+        if (state.buffer_input) {
+            const index = c.AMediaCodec_dequeueInputBuffer(state.codec, 100_000);
+            if (index < 0) return error.FinishFailed;
+            if (c.AMediaCodec_queueInputBuffer(state.codec, @intCast(index), 0, 0, 0, c.AMEDIACODEC_BUFFER_FLAG_END_OF_STREAM) != c.AMEDIA_OK) return error.FinishFailed;
+        } else if (c.AMediaCodec_signalEndOfInputStream(state.codec) != c.AMEDIA_OK) {
+            return error.FinishFailed;
+        }
         try drain(state, true);
         if (state.muxing) {
             if (c.AMediaMuxer_stop(state.muxer) != c.AMEDIA_OK) return error.FinishFailed;

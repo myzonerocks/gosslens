@@ -58,6 +58,50 @@ pub const NodeKind = enum {
     output, // (vec4) -> the material colour, the graph root
 };
 
+/// What a MaterialX category means here. The standard library is larger than
+/// this engine's own node set; a category outside the table is reported by
+/// whoever reads the document rather than guessed at.
+pub fn kindForCategory(category: []const u8) ?NodeKind {
+    const table = [_]struct { name: []const u8, kind: NodeKind }{
+        .{ .name = "texcoord", .kind = .uv },
+        .{ .name = "time", .kind = .time },
+        .{ .name = "constant", .kind = .constant },
+        .{ .name = "image", .kind = .sample },
+        .{ .name = "tiledimage", .kind = .sample },
+        .{ .name = "add", .kind = .add },
+        .{ .name = "subtract", .kind = .subtract },
+        .{ .name = "multiply", .kind = .multiply },
+        .{ .name = "divide", .kind = .divide },
+        .{ .name = "power", .kind = .power },
+        .{ .name = "min", .kind = .min },
+        .{ .name = "max", .kind = .max },
+        .{ .name = "atan2", .kind = .atan2 },
+        .{ .name = "dotproduct", .kind = .dot },
+        .{ .name = "distance", .kind = .distance },
+        .{ .name = "normalize", .kind = .normalize },
+        .{ .name = "magnitude", .kind = .length },
+        .{ .name = "clamp", .kind = .clamp },
+        .{ .name = "absval", .kind = .abs },
+        .{ .name = "floor", .kind = .floor },
+        .{ .name = "sin", .kind = .sin },
+        .{ .name = "cos", .kind = .cos },
+        .{ .name = "sqrt", .kind = .sqrt },
+        .{ .name = "modulo", .kind = .mod },
+        .{ .name = "mix", .kind = .mix },
+        .{ .name = "smoothstep", .kind = .smoothstep },
+        .{ .name = "refract", .kind = .refract },
+        .{ .name = "extract", .kind = .split },
+        .{ .name = "combine3", .kind = .combine3 },
+        .{ .name = "combine4", .kind = .combine4 },
+        .{ .name = "normalmap", .kind = .normalize },
+        .{ .name = "output", .kind = .output },
+    };
+    for (table) |entry| {
+        if (std.mem.eql(u8, entry.name, category)) return entry.kind;
+    }
+    return null;
+}
+
 pub const Node = struct {
     kind: NodeKind,
     /// Node indices this node reads, in the order its kind expects.
@@ -882,4 +926,18 @@ test "an unknown node kind is rejected" {
     var arena = std.heap.ArenaAllocator.init(t.allocator);
     defer arena.deinit();
     try t.expectError(error.UnknownKind, parse(arena.allocator(), parsed.value));
+}
+
+test "a MaterialX category maps to the node this engine draws for it" {
+    try std.testing.expectEqual(NodeKind.multiply, kindForCategory("multiply").?);
+    try std.testing.expectEqual(NodeKind.sample, kindForCategory("image").?);
+    try std.testing.expectEqual(NodeKind.uv, kindForCategory("texcoord").?);
+    try std.testing.expectEqual(NodeKind.length, kindForCategory("magnitude").?);
+    try std.testing.expectEqual(NodeKind.split, kindForCategory("extract").?);
+
+    // A category outside the table resolves to nothing, so a reader reports it
+    // rather than drawing something arbitrary in its place.
+    try std.testing.expect(kindForCategory("standard_surface") == null);
+    try std.testing.expect(kindForCategory("noise3d") == null);
+    try std.testing.expect(kindForCategory("") == null);
 }

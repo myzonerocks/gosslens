@@ -190,6 +190,71 @@ pub fn paint(cov: Coverage, rgba: []u8, color: [4]u8) void {
     }
 }
 
+/// A colour that changes across the frame, which is what a gradient paints
+/// with: the ramp's own ends in the same coordinates the coverage is in, and
+/// the stops between them.
+pub const Ramp = struct {
+    pub const Stop = struct { offset: f32, color: [4]u8 };
+    /// A linear ramp runs from `from` to `to`; a radial one runs out from
+    /// `from` to the radius in `to[0]`.
+    radial: bool = false,
+    from: [2]f32,
+    to: [2]f32,
+    stops: []const Stop,
+
+    fn at(self: Ramp, x: f32, y: f32) [4]u8 {
+        if (self.stops.len == 0) return .{ 0, 0, 0, 0 };
+        const position = if (self.radial) blk: {
+            const radius = @max(self.to[0], 0.000001);
+            break :blk @sqrt((x - self.from[0]) * (x - self.from[0]) + (y - self.from[1]) * (y - self.from[1])) / radius;
+        } else blk: {
+            const dx = self.to[0] - self.from[0];
+            const dy = self.to[1] - self.from[1];
+            const length = dx * dx + dy * dy;
+            if (length <= 0.000001) break :blk 0;
+            break :blk ((x - self.from[0]) * dx + (y - self.from[1]) * dy) / length;
+        };
+        const held = std.math.clamp(position, 0, 1);
+        if (held <= self.stops[0].offset) return self.stops[0].color;
+        for (1..self.stops.len) |index| {
+            const left = self.stops[index - 1];
+            const right = self.stops[index];
+            if (held > right.offset) continue;
+            const span = right.offset - left.offset;
+            const fraction = if (span <= 0) 0 else (held - left.offset) / span;
+            var out: [4]u8 = undefined;
+            for (0..4) |channel| {
+                const a: f32 = @floatFromInt(left.color[channel]);
+                const b: f32 = @floatFromInt(right.color[channel]);
+                out[channel] = @intFromFloat(@round(std.math.clamp(a + (b - a) * fraction, 0, 255)));
+            }
+            return out;
+        }
+        return self.stops[self.stops.len - 1].color;
+    }
+};
+
+/// Paints coverage with a colour that changes across the frame rather than one
+/// colour everywhere, which is what a drawing's own gradient asks for.
+pub fn paintRamp(cov: Coverage, rgba: []u8, ramp: Ramp) void {
+    for (0..cov.height) |row| {
+        for (0..cov.width) |column| {
+            const index = row * cov.width + column;
+            const c = cov.data[index];
+            if (c == 0) continue;
+            const color = ramp.at(@floatFromInt(column), @floatFromInt(row));
+            const a: u32 = (@as(u32, c) * color[3]) / 255;
+            if (a == 0) continue;
+            const dst = rgba[index * 4 ..][0..4];
+            const inv = 255 - a;
+            dst[0] = @intCast((@as(u32, color[0]) * a + @as(u32, dst[0]) * inv) / 255);
+            dst[1] = @intCast((@as(u32, color[1]) * a + @as(u32, dst[1]) * inv) / 255);
+            dst[2] = @intCast((@as(u32, color[2]) * a + @as(u32, dst[2]) * inv) / 255);
+            dst[3] = @intCast(@min(255, @as(u32, dst[3]) + a - (@as(u32, dst[3]) * a) / 255));
+        }
+    }
+}
+
 /// Offsets every point of a contour outward along the average of its edge
 /// normals by `half_width`, so a closed shape gets a stroke band when the
 /// outset and the original are filled even-odd together. Appends to `out`.
@@ -277,4 +342,25 @@ test "paint composites coverage as colour over the buffer and refuses an oversiz
     try t.expectEqual(@as(u8, 255), rgba[3]);
     const two = [_]Point{ .{ .x = 0, .y = 0 }, .{ .x = 1, .y = 1 } };
     try t.expectEqual(@as(?Coverage, null), try fill(t.allocator, &.{&two}, 4, 4, .non_zero));
+}
+
+test "a ramp reads its colour where the drawing says it changes" {
+    const stops = [_]Ramp.Stop{
+        .{ .offset = 0, .color = .{ 255, 0, 0, 255 } },
+        .{ .offset = 1, .color = .{ 0, 0, 255, 255 } },
+    };
+    const ramp: Ramp = .{ .from = .{ 0, 0 }, .to = .{ 100, 0 }, .stops = &stops };
+    try std.testing.expectEqual(@as(u8, 255), ramp.at(0, 0)[0]);
+    try std.testing.expectEqual(@as(u8, 255), ramp.at(100, 0)[2]);
+    const middle = ramp.at(50, 0);
+    try std.testing.expect(middle[0] > 100 and middle[0] < 160);
+    try std.testing.expect(middle[2] > 100 and middle[2] < 160);
+    // Past either end the ramp holds its own ends rather than running on.
+    try std.testing.expectEqual(@as(u8, 255), ramp.at(-50, 0)[0]);
+    try std.testing.expectEqual(@as(u8, 255), ramp.at(400, 0)[2]);
+
+    // A radial ramp runs out from its centre to its radius.
+    const radial: Ramp = .{ .radial = true, .from = .{ 50, 50 }, .to = .{ 50, 0 }, .stops = &stops };
+    try std.testing.expectEqual(@as(u8, 255), radial.at(50, 50)[0]);
+    try std.testing.expectEqual(@as(u8, 255), radial.at(100, 50)[2]);
 }

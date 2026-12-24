@@ -1,0 +1,626 @@
+{
+  "edition": "glf-1.0",
+  "note": "The fields each node type's own settings object carries, generated from the engine's own structs. A document may carry a field outside this schema; it is reported and ignored rather than guessed at. The build checks this file against those structs, so one changing without the other fails.",
+  "settings": [
+    { "type": "grade.pass", "key": "grade", "fields": [
+      { "name": "exposure", "kind": "number", "required": false, "default": 0 },
+      { "name": "contrast", "kind": "number", "required": false, "default": 1 },
+      { "name": "saturation", "kind": "number", "required": false, "default": 1 },
+      { "name": "temperature", "kind": "number", "required": false, "default": 0 },
+      { "name": "brightness", "kind": "number", "required": false, "default": 0 },
+      { "name": "hue", "kind": "number", "required": false, "default": 0 },
+      { "name": "tint", "kind": "number", "required": false, "default": 0 },
+      { "name": "grayscale", "kind": "number", "required": false, "default": 0 },
+      { "name": "invert", "kind": "number", "required": false, "default": 0 },
+      { "name": "posterize", "kind": "number", "required": false, "default": 0 },
+      { "name": "mask_channel", "kind": "integer", "required": false, "default": null }
+    ]},
+    { "type": "dehaze.pass", "key": "dehaze", "fields": [
+      { "name": "strength", "kind": "number", "required": false, "default": 1 }
+    ]},
+    { "type": "relight.pass", "key": "relight", "fields": [
+      { "name": "strength", "kind": "number", "required": false, "default": 1 },
+      { "name": "angle", "kind": "number", "required": false, "default": 0 }
+    ]},
+    { "type": "glare.pass", "key": "glare", "fields": [
+      { "name": "strength", "kind": "number", "required": false, "default": 1 },
+      { "name": "threshold", "kind": "number", "required": false, "default": 0.8 }
+    ]},
+    { "type": "vignette.pass", "key": "vignette", "fields": [
+      { "name": "strength", "kind": "number", "required": false, "default": 0.5 },
+      { "name": "radius", "kind": "number", "required": false, "default": 0.5 }
+    ]},
+    { "type": "fxaa.pass", "key": "fxaa", "fields": [
+      { "name": "strength", "kind": "number", "required": false, "default": 1 },
+      { "name": "threshold", "kind": "number", "required": false, "default": 0.0625 }
+    ]},
+    { "type": "taa.pass", "key": "taa", "fields": [
+      { "name": "blend", "kind": "number", "required": false, "default": 0.9 },
+      { "name": "clamp", "kind": "boolean", "required": false, "default": true }
+    ]},
+    { "type": "grain.pass", "key": "grain", "fields": [
+      { "name": "amount", "kind": "number", "required": false, "default": 0.1 },
+      { "name": "size", "kind": "number", "required": false, "default": 2 },
+      { "name": "seed", "kind": "number", "required": false, "default": 1 },
+      { "name": "animated", "kind": "boolean", "required": false, "default": true }
+    ]},
+    { "type": "flare.pass", "key": "flare", "fields": [
+      { "name": "threshold", "kind": "number", "required": false, "default": 0.8 },
+      { "name": "intensity", "kind": "number", "required": false, "default": 0.6 },
+      { "name": "ghosts", "kind": "number", "required": false, "default": 4 },
+      { "name": "streak", "kind": "number", "required": false, "default": 0.5 }
+    ]},
+    { "type": "volume.pass", "key": "volume", "fields": [
+      { "name": "mode", "kind": "string", "required": false, "default": null },
+      { "name": "x", "kind": "number", "required": false, "default": 0 },
+      { "name": "y", "kind": "number", "required": false, "default": 0 },
+      { "name": "w", "kind": "number", "required": false, "default": 1 },
+      { "name": "h", "kind": "number", "required": false, "default": 1 },
+      { "name": "density", "kind": "number", "required": false, "default": 0.8 },
+      { "name": "speed", "kind": "number", "required": false, "default": 0.3 },
+      { "name": "color", "kind": "array", "required": false, "default": null }
+    ]},
+    { "type": "lowlight.pass", "key": "lowlight", "fields": [
+      { "name": "strength", "kind": "number", "required": false, "default": 0.6 },
+      { "name": "denoise", "kind": "number", "required": false, "default": 0.5 }
+    ]},
+    { "type": "undistort.pass", "key": "undistort", "fields": [
+      { "name": "strength", "kind": "number", "required": false, "default": 1 }
+    ]},
+    { "type": "awb.pass", "key": "awb", "fields": [
+      { "name": "strength", "kind": "number", "required": false, "default": 1 }
+    ]},
+    { "type": "stabilize.pass", "key": "stabilize", "fields": [
+      { "name": "strength", "kind": "number", "required": false, "default": 1 }
+    ]},
+    { "type": "zoom.pass", "key": "zoom", "fields": [
+      { "name": "factor", "kind": "number", "required": false, "default": 1 },
+      { "name": "cx", "kind": "number", "required": false, "default": 0.5 },
+      { "name": "cy", "kind": "number", "required": false, "default": 0.5 }
+    ]},
+    { "type": "dereflect.pass", "key": "dereflect", "fields": [
+      { "name": "strength", "kind": "number", "required": false, "default": 1 }
+    ]},
+    { "type": "harmonize.pass", "key": "harmonize", "fields": [
+      { "name": "strength", "kind": "number", "required": false, "default": 1 },
+      { "name": "direction", "kind": "integer", "required": false, "default": 0 }
+    ]},
+    { "type": "inpaint.pass", "key": "inpaint", "fields": [
+      { "name": "mask_channel", "kind": "integer", "required": false, "default": 7 },
+      { "name": "radius", "kind": "number", "required": false, "default": 0.08 },
+      { "name": "coherence", "kind": "number", "required": false, "default": 0 }
+    ]},
+    { "type": "rolling.pass", "key": "rolling", "fields": [
+      { "name": "strength", "kind": "number", "required": false, "default": 1 },
+      { "name": "readout", "kind": "number", "required": false, "default": 0.02 }
+    ]},
+    { "type": "parallax.pass", "key": "parallax", "fields": [
+      { "name": "amount", "kind": "number", "required": false, "default": 0.02 },
+      { "name": "focus", "kind": "number", "required": false, "default": 0.5 },
+      { "name": "fill", "kind": "integer", "required": false, "default": 0 }
+    ]},
+    { "type": "bloom.pass", "key": "bloom", "fields": [
+      { "name": "threshold", "kind": "number", "required": false, "default": 0.7 },
+      { "name": "intensity", "kind": "number", "required": false, "default": 0.6 }
+    ]},
+    { "type": "dof.pass", "key": "dof", "fields": [
+      { "name": "focus", "kind": "number", "required": false, "default": 0.5 },
+      { "name": "strength", "kind": "number", "required": false, "default": 4 },
+      { "name": "f_number", "kind": "number", "required": false, "default": 0 },
+      { "name": "focal_mm", "kind": "number", "required": false, "default": 50 },
+      { "name": "sensor_mm", "kind": "number", "required": false, "default": 24 }
+    ]},
+    { "type": "fog.pass", "key": "fog", "fields": [
+      { "name": "r", "kind": "number", "required": false, "default": 0.7 },
+      { "name": "g", "kind": "number", "required": false, "default": 0.75 },
+      { "name": "b", "kind": "number", "required": false, "default": 0.8 },
+      { "name": "density", "kind": "number", "required": false, "default": 1 }
+    ]},
+    { "type": "outline.pass", "key": "outline", "fields": [
+      { "name": "r", "kind": "number", "required": false, "default": 0 },
+      { "name": "g", "kind": "number", "required": false, "default": 0 },
+      { "name": "b", "kind": "number", "required": false, "default": 0 },
+      { "name": "threshold", "kind": "number", "required": false, "default": 0.08 },
+      { "name": "mask_channel", "kind": "integer", "required": false, "default": null }
+    ]},
+    { "type": "occluder.pass", "key": "occluder", "fields": [
+      { "name": "expand", "kind": "number", "required": false, "default": 0 },
+      { "name": "softness", "kind": "number", "required": false, "default": 0.02 },
+      { "name": "mask_channel", "kind": "integer", "required": false, "default": 7 }
+    ]},
+    { "type": "blend.pass", "key": "blend", "fields": [
+      { "name": "min_confidence", "kind": "number", "required": false, "default": 0 },
+      { "name": "fallback", "kind": "string", "required": false, "default": null },
+      { "name": "match", "kind": "string", "required": false, "default": null },
+      { "name": "shadow_x", "kind": "number", "required": false, "default": 0 },
+      { "name": "shadow_y", "kind": "number", "required": false, "default": 1 },
+      { "name": "shadow_reach", "kind": "number", "required": false, "default": 6 },
+      { "name": "shadow_strength", "kind": "number", "required": false, "default": 0.45 },
+      { "name": "relight", "kind": "number", "required": false, "default": 0 },
+      { "name": "look", "kind": "number", "required": false, "default": 0 },
+      { "name": "reflect", "kind": "number", "required": false, "default": 0 },
+      { "name": "parallax", "kind": "number", "required": false, "default": 0 },
+      { "name": "stand_at", "kind": "number", "required": false, "default": 1 },
+      { "name": "person", "kind": "integer", "required": false, "default": -1 },
+      { "name": "person_model", "kind": "string", "required": false, "default": "" },
+      { "name": "region", "kind": "integer", "required": false, "default": 0 },
+      { "name": "focus", "kind": "number", "required": false, "default": 0 }
+    ]},
+    { "type": "cutout.pass", "key": "cutout", "fields": [
+      { "name": "r", "kind": "number", "required": false, "default": 0 },
+      { "name": "g", "kind": "number", "required": false, "default": 0 },
+      { "name": "b", "kind": "number", "required": false, "default": 0 },
+      { "name": "softness", "kind": "number", "required": false, "default": 0.02 },
+      { "name": "mask_channel", "kind": "integer", "required": false, "default": 7 }
+    ]},
+    { "type": "tint.pass", "key": "tint", "fields": [
+      { "name": "r", "kind": "number", "required": false, "default": 0 },
+      { "name": "g", "kind": "number", "required": false, "default": 0 },
+      { "name": "b", "kind": "number", "required": false, "default": 0 },
+      { "name": "opacity", "kind": "number", "required": false, "default": 0.5 },
+      { "name": "mask_channel", "kind": "integer", "required": false, "default": null },
+      { "name": "from_reference", "kind": "boolean", "required": false, "default": false },
+      { "name": "blend", "kind": "string", "required": false, "default": null },
+      { "name": "finish", "kind": "string", "required": false, "default": null }
+    ]},
+    { "type": "smooth.pass", "key": "smooth", "fields": [
+      { "name": "amount", "kind": "number", "required": false, "default": 0.5 },
+      { "name": "mask_channel", "kind": "integer", "required": false, "default": null }
+    ]},
+    { "type": "retouch.pass", "key": "retouch", "fields": [
+      { "name": "mode", "kind": "string", "required": false, "default": null },
+      { "name": "amount", "kind": "number", "required": false, "default": 0.5 },
+      { "name": "mask_channel", "kind": "integer", "required": false, "default": null },
+      { "name": "lines", "kind": "number", "required": false, "default": 0 },
+      { "name": "texture", "kind": "number", "required": false, "default": 0 }
+    ]},
+    { "type": "matte.refine", "key": "matte", "fields": [
+      { "name": "radius", "kind": "number", "required": false, "default": 2 },
+      { "name": "sensitivity", "kind": "number", "required": false, "default": 8 },
+      { "name": "strength", "kind": "number", "required": false, "default": 1 },
+      { "name": "mask_channel", "kind": "integer", "required": false, "default": null }
+    ]},
+    { "type": "matte.hair", "key": "hair_matte", "fields": [
+      { "name": "radius", "kind": "number", "required": false, "default": 2.5 },
+      { "name": "sensitivity", "kind": "number", "required": false, "default": 12 },
+      { "name": "strength", "kind": "number", "required": false, "default": 1 }
+    ]},
+    { "type": "stylize.pass", "key": "stylize", "fields": [
+      { "name": "mode", "kind": "string", "required": false, "default": null },
+      { "name": "strength", "kind": "number", "required": false, "default": 1 },
+      { "name": "threshold", "kind": "number", "required": false, "default": 0.2 },
+      { "name": "levels", "kind": "number", "required": false, "default": 10 }
+    ]},
+    { "type": "edge.pass", "key": "edge", "fields": [
+      { "name": "mode", "kind": "string", "required": false, "default": null },
+      { "name": "low_threshold", "kind": "number", "required": false, "default": 0.1 },
+      { "name": "high_threshold", "kind": "number", "required": false, "default": 0.5 },
+      { "name": "blur_radius", "kind": "number", "required": false, "default": 4 },
+      { "name": "strength", "kind": "number", "required": false, "default": 1 },
+      { "name": "invert", "kind": "boolean", "required": false, "default": false }
+    ]},
+    { "type": "warp.pass", "key": "warp", "fields": [
+      { "name": "mode", "kind": "string", "required": false, "default": null },
+      { "name": "center_x", "kind": "number", "required": false, "default": 0.5 },
+      { "name": "center_y", "kind": "number", "required": false, "default": 0.5 },
+      { "name": "radius", "kind": "number", "required": false, "default": 0.25 },
+      { "name": "strength", "kind": "number", "required": false, "default": 1 },
+      { "name": "refractive_index", "kind": "number", "required": false, "default": 0.71 },
+      { "name": "aspect_auto", "kind": "boolean", "required": false, "default": true },
+      { "name": "symmetry", "kind": "boolean", "required": false, "default": false },
+      { "name": "symmetry_x", "kind": "number", "required": false, "default": 0.5 },
+      { "name": "points", "kind": "array", "required": false, "default": null },
+      { "name": "point_count", "kind": "integer", "required": false, "default": 0 },
+      { "name": "mask_channel", "kind": "integer", "required": false, "default": null }
+    ]},
+    { "type": "reshape.bank", "key": "reshape", "fields": [
+      { "name": "nose_width", "kind": "number", "required": false, "default": 0 },
+      { "name": "nose_bridge_width", "kind": "number", "required": false, "default": 0 },
+      { "name": "nose_bridge_height", "kind": "number", "required": false, "default": 0 },
+      { "name": "nose_tip_size", "kind": "number", "required": false, "default": 0 },
+      { "name": "nose_tip_height", "kind": "number", "required": false, "default": 0 },
+      { "name": "nose_length", "kind": "number", "required": false, "default": 0 },
+      { "name": "nostril_size", "kind": "number", "required": false, "default": 0 },
+      { "name": "nose_scale", "kind": "number", "required": false, "default": 0 },
+      { "name": "jaw_width", "kind": "number", "required": false, "default": 0 },
+      { "name": "jaw_slim", "kind": "number", "required": false, "default": 0 },
+      { "name": "jaw_left", "kind": "number", "required": false, "default": 0 },
+      { "name": "jaw_right", "kind": "number", "required": false, "default": 0 },
+      { "name": "jaw_angle", "kind": "number", "required": false, "default": 0 },
+      { "name": "jaw_height", "kind": "number", "required": false, "default": 0 },
+      { "name": "jaw_v_line", "kind": "number", "required": false, "default": 0 },
+      { "name": "chin_length", "kind": "number", "required": false, "default": 0 },
+      { "name": "chin_width", "kind": "number", "required": false, "default": 0 },
+      { "name": "chin_point", "kind": "number", "required": false, "default": 0 },
+      { "name": "chin_height", "kind": "number", "required": false, "default": 0 },
+      { "name": "chin_forward", "kind": "number", "required": false, "default": 0 },
+      { "name": "chin_size", "kind": "number", "required": false, "default": 0 },
+      { "name": "lip_size", "kind": "number", "required": false, "default": 0 },
+      { "name": "lip_width", "kind": "number", "required": false, "default": 0 },
+      { "name": "lip_height", "kind": "number", "required": false, "default": 0 },
+      { "name": "lip_upper", "kind": "number", "required": false, "default": 0 },
+      { "name": "lip_lower", "kind": "number", "required": false, "default": 0 },
+      { "name": "mouth_position", "kind": "number", "required": false, "default": 0 },
+      { "name": "mouth_corner", "kind": "number", "required": false, "default": 0 },
+      { "name": "cupid_bow", "kind": "number", "required": false, "default": 0 },
+      { "name": "philtrum_length", "kind": "number", "required": false, "default": 0 },
+      { "name": "cheek_fullness_l", "kind": "number", "required": false, "default": 0 },
+      { "name": "cheek_fullness_r", "kind": "number", "required": false, "default": 0 },
+      { "name": "cheek_slim_l", "kind": "number", "required": false, "default": 0 },
+      { "name": "cheek_slim_r", "kind": "number", "required": false, "default": 0 },
+      { "name": "cheekbone_height", "kind": "number", "required": false, "default": 0 },
+      { "name": "cheekbone_width", "kind": "number", "required": false, "default": 0 },
+      { "name": "cheek_lower_slim", "kind": "number", "required": false, "default": 0 },
+      { "name": "cheek_scale", "kind": "number", "required": false, "default": 0 },
+      { "name": "brow_height_l", "kind": "number", "required": false, "default": 0 },
+      { "name": "brow_height_r", "kind": "number", "required": false, "default": 0 },
+      { "name": "brow_tilt", "kind": "number", "required": false, "default": 0 },
+      { "name": "brow_thickness", "kind": "number", "required": false, "default": 0 },
+      { "name": "brow_distance", "kind": "number", "required": false, "default": 0 },
+      { "name": "brow_peak", "kind": "number", "required": false, "default": 0 },
+      { "name": "forehead_height", "kind": "number", "required": false, "default": 0 },
+      { "name": "forehead_width", "kind": "number", "required": false, "default": 0 },
+      { "name": "forehead_round", "kind": "number", "required": false, "default": 0 },
+      { "name": "forehead_size", "kind": "number", "required": false, "default": 0 },
+      { "name": "eye_size_l", "kind": "number", "required": false, "default": 0 },
+      { "name": "eye_size_r", "kind": "number", "required": false, "default": 0 },
+      { "name": "eye_width", "kind": "number", "required": false, "default": 0 },
+      { "name": "eye_height", "kind": "number", "required": false, "default": 0 },
+      { "name": "eye_distance", "kind": "number", "required": false, "default": 0 },
+      { "name": "eye_tilt", "kind": "number", "required": false, "default": 0 },
+      { "name": "eye_inner_corner", "kind": "number", "required": false, "default": 0 },
+      { "name": "eye_outer_corner", "kind": "number", "required": false, "default": 0 },
+      { "name": "eye_lower", "kind": "number", "required": false, "default": 0 },
+      { "name": "eye_scale", "kind": "number", "required": false, "default": 0 },
+      { "name": "face_slim", "kind": "number", "required": false, "default": 0 },
+      { "name": "face_width", "kind": "number", "required": false, "default": 0 },
+      { "name": "face_length", "kind": "number", "required": false, "default": 0 },
+      { "name": "face_v_shape", "kind": "number", "required": false, "default": 0 },
+      { "name": "temple_width", "kind": "number", "required": false, "default": 0 },
+      { "name": "face_scale", "kind": "number", "required": false, "default": 0 },
+      { "name": "face_symmetry", "kind": "number", "required": false, "default": 0 },
+      { "name": "face_overall", "kind": "number", "required": false, "default": 0 },
+      { "name": "eye_fold", "kind": "number", "required": false, "default": 0 },
+      { "name": "eye_hood", "kind": "number", "required": false, "default": 0 },
+      { "name": "eye_depth", "kind": "number", "required": false, "default": 0 },
+      { "name": "jaw_slack", "kind": "number", "required": false, "default": 0 }
+    ]},
+    { "type": "reshape.body", "key": "body", "fields": [
+      { "name": "height", "kind": "number", "required": false, "default": 0 },
+      { "name": "head_size", "kind": "number", "required": false, "default": 0 },
+      { "name": "neck_length", "kind": "number", "required": false, "default": 0 },
+      { "name": "shoulder_width", "kind": "number", "required": false, "default": 0 },
+      { "name": "chest_size", "kind": "number", "required": false, "default": 0 },
+      { "name": "torso_slim", "kind": "number", "required": false, "default": 0 },
+      { "name": "waist_slim", "kind": "number", "required": false, "default": 0 },
+      { "name": "hip_width", "kind": "number", "required": false, "default": 0 },
+      { "name": "arm_slim", "kind": "number", "required": false, "default": 0 },
+      { "name": "leg_length", "kind": "number", "required": false, "default": 0 },
+      { "name": "leg_slim", "kind": "number", "required": false, "default": 0 },
+      { "name": "stoop", "kind": "number", "required": false, "default": 0 },
+      { "name": "shoulder_roll", "kind": "number", "required": false, "default": 0 }
+    ]},
+    { "type": "trail.pass", "key": "trail", "fields": [
+      { "name": "amount", "kind": "number", "required": false, "default": 0.6 }
+    ]},
+    { "type": "ssr.pass", "key": "ssr", "fields": [
+      { "name": "strength", "kind": "number", "required": false, "default": 0.5 },
+      { "name": "plane", "kind": "number", "required": false, "default": 0.66 }
+    ]},
+    { "type": "env.pass", "key": "env", "fields": [
+      { "name": "top_r", "kind": "number", "required": false, "default": 0.25 },
+      { "name": "top_g", "kind": "number", "required": false, "default": 0.5 },
+      { "name": "top_b", "kind": "number", "required": false, "default": 0.9 },
+      { "name": "bottom_r", "kind": "number", "required": false, "default": 0.85 },
+      { "name": "bottom_g", "kind": "number", "required": false, "default": 0.9 },
+      { "name": "bottom_b", "kind": "number", "required": false, "default": 0.98 },
+      { "name": "intensity", "kind": "number", "required": false, "default": 1 }
+    ]},
+    { "type": "sprite.2d", "key": "sprite", "fields": [
+      { "name": "x", "kind": "number", "required": false, "default": 0 },
+      { "name": "y", "kind": "number", "required": false, "default": 0 },
+      { "name": "w", "kind": "number", "required": false, "default": 1 },
+      { "name": "h", "kind": "number", "required": false, "default": 1 },
+      { "name": "opacity", "kind": "number", "required": false, "default": 1 },
+      { "name": "interaction", "kind": "object", "required": false, "default": null },
+      { "name": "opacity_param", "kind": "string", "required": false, "default": "" },
+      { "name": "x_param", "kind": "string", "required": false, "default": "" },
+      { "name": "y_param", "kind": "string", "required": false, "default": "" },
+      { "name": "w_param", "kind": "string", "required": false, "default": "" },
+      { "name": "h_param", "kind": "string", "required": false, "default": "" },
+      { "name": "source", "kind": "string", "required": false, "default": "" },
+      { "name": "crop", "kind": "array", "required": false, "default": null },
+      { "name": "crop_x_param", "kind": "string", "required": false, "default": "" },
+      { "name": "crop_y_param", "kind": "string", "required": false, "default": "" },
+      { "name": "crop_w_param", "kind": "string", "required": false, "default": "" },
+      { "name": "crop_h_param", "kind": "string", "required": false, "default": "" },
+      { "name": "frames", "kind": "integer", "required": false, "default": 1 },
+      { "name": "fps", "kind": "number", "required": false, "default": 12 },
+      { "name": "play", "kind": "string", "required": false, "default": null },
+      { "name": "rotation", "kind": "number", "required": false, "default": 0 },
+      { "name": "rotation_param", "kind": "string", "required": false, "default": "" },
+      { "name": "mask_channel", "kind": "integer", "required": false, "default": null },
+      { "name": "mask_mode", "kind": "string", "required": false, "default": null },
+      { "name": "mask_strength", "kind": "number", "required": false, "default": 1 },
+      { "name": "mask_strength_param", "kind": "string", "required": false, "default": "" },
+      { "name": "anchor_face", "kind": "integer", "required": false, "default": -1 },
+      { "name": "cutout_channel", "kind": "integer", "required": false, "default": -1 },
+      { "name": "cutout_softness", "kind": "number", "required": false, "default": 0.02 },
+      { "name": "cutout_whole", "kind": "boolean", "required": false, "default": false }
+    ]},
+    { "type": "text.2d", "key": "text", "fields": [
+      { "name": "content", "kind": "string", "required": false, "default": "" },
+      { "name": "x", "kind": "number", "required": false, "default": 0 },
+      { "name": "y", "kind": "number", "required": false, "default": 0 },
+      { "name": "w", "kind": "number", "required": false, "default": 1 },
+      { "name": "h", "kind": "number", "required": false, "default": 0.2 },
+      { "name": "opacity", "kind": "number", "required": false, "default": 1 },
+      { "name": "r", "kind": "integer", "required": false, "default": 255 },
+      { "name": "g", "kind": "integer", "required": false, "default": 255 },
+      { "name": "b", "kind": "integer", "required": false, "default": 255 },
+      { "name": "opacity_param", "kind": "string", "required": false, "default": "" },
+      { "name": "rotation", "kind": "number", "required": false, "default": 0 },
+      { "name": "rotation_param", "kind": "string", "required": false, "default": "" },
+      { "name": "gradient", "kind": "string", "required": false, "default": null },
+      { "name": "shadow", "kind": "boolean", "required": false, "default": false },
+      { "name": "stroke", "kind": "string", "required": false, "default": null },
+      { "name": "depth", "kind": "number", "required": false, "default": 0 },
+      { "name": "wrap", "kind": "integer", "required": false, "default": 0 },
+      { "name": "bend", "kind": "number", "required": false, "default": 0 },
+      { "name": "anchor_face", "kind": "integer", "required": false, "default": -1 },
+      { "name": "content_source", "kind": "string", "required": false, "default": "" },
+      { "name": "countdown_seconds", "kind": "number", "required": false, "default": 0 },
+      { "name": "font", "kind": "string", "required": false, "default": "" },
+      { "name": "size", "kind": "number", "required": false, "default": 48 }
+    ]},
+    { "type": "shape.2d", "key": "shape", "fields": [
+      { "name": "path", "kind": "string", "required": false, "default": [] },
+      { "name": "fill", "kind": "array", "required": false, "default": null },
+      { "name": "stroke", "kind": "array", "required": false, "default": null },
+      { "name": "stroke_width", "kind": "number", "required": false, "default": 0 },
+      { "name": "even_odd", "kind": "boolean", "required": false, "default": false },
+      { "name": "resolution", "kind": "integer", "required": false, "default": 256 },
+      { "name": "x", "kind": "number", "required": false, "default": 0 },
+      { "name": "y", "kind": "number", "required": false, "default": 0 },
+      { "name": "w", "kind": "number", "required": false, "default": 1 },
+      { "name": "h", "kind": "number", "required": false, "default": 1 },
+      { "name": "opacity", "kind": "number", "required": false, "default": 1 },
+      { "name": "opacity_param", "kind": "string", "required": false, "default": "" },
+      { "name": "rotation", "kind": "number", "required": false, "default": 0 },
+      { "name": "rotation_param", "kind": "string", "required": false, "default": "" }
+    ]},
+    { "type": "video.texture", "key": "video", "fields": [
+      { "name": "source", "kind": "string", "required": false, "default": "" },
+      { "name": "x", "kind": "number", "required": false, "default": 0 },
+      { "name": "y", "kind": "number", "required": false, "default": 0 },
+      { "name": "w", "kind": "number", "required": false, "default": 1 },
+      { "name": "h", "kind": "number", "required": false, "default": 1 },
+      { "name": "opacity", "kind": "number", "required": false, "default": 1 },
+      { "name": "fps", "kind": "number", "required": false, "default": 30 },
+      { "name": "loop", "kind": "boolean", "required": false, "default": true }
+    ]},
+    { "type": "layout.composite", "key": "layout", "fields": [
+      { "name": "arrangement", "kind": "integer", "required": false, "default": 4 },
+      { "name": "key", "kind": "integer", "required": false, "default": 0 },
+      { "name": "chroma", "kind": "array", "required": false, "default": null },
+      { "name": "similarity", "kind": "number", "required": false, "default": 0 },
+      { "name": "opacity", "kind": "number", "required": false, "default": 1 }
+    ]},
+    { "type": "meter.2d", "key": "meter", "fields": [
+      { "name": "mode", "kind": "string", "required": false, "default": null },
+      { "name": "x", "kind": "number", "required": false, "default": 0.05 },
+      { "name": "y", "kind": "number", "required": false, "default": 0.8 },
+      { "name": "w", "kind": "number", "required": false, "default": 0.9 },
+      { "name": "h", "kind": "number", "required": false, "default": 0.15 },
+      { "name": "opacity", "kind": "number", "required": false, "default": 1 },
+      { "name": "r", "kind": "integer", "required": false, "default": 255 },
+      { "name": "g", "kind": "integer", "required": false, "default": 255 },
+      { "name": "b", "kind": "integer", "required": false, "default": 255 },
+      { "name": "bars", "kind": "integer", "required": false, "default": 8 },
+      { "name": "opacity_param", "kind": "string", "required": false, "default": "" }
+    ]},
+    { "type": "paint.face", "key": "paint", "fields": [
+      { "name": "opacity", "kind": "number", "required": false, "default": 1 },
+      { "name": "mask_channel", "kind": "integer", "required": false, "default": null },
+      { "name": "blend", "kind": "string", "required": false, "default": null }
+    ]},
+    { "type": "face.swap", "key": "swap", "fields": [
+      { "name": "opacity", "kind": "number", "required": false, "default": 1 },
+      { "name": "feather", "kind": "number", "required": false, "default": 0.5 },
+      { "name": "mask_channel", "kind": "integer", "required": false, "default": null },
+      { "name": "identity", "kind": "string", "required": false, "default": null },
+      { "name": "disclose", "kind": "boolean", "required": false, "default": true },
+      { "name": "model", "kind": "string", "required": false, "default": "" }
+    ]},
+    { "type": "mesh.lashes", "key": "lashes", "fields": [
+      { "name": "r", "kind": "number", "required": false, "default": 0.02 },
+      { "name": "g", "kind": "number", "required": false, "default": 0.02 },
+      { "name": "b", "kind": "number", "required": false, "default": 0.03 },
+      { "name": "opacity", "kind": "number", "required": false, "default": 1 },
+      { "name": "length", "kind": "number", "required": false, "default": 0.6 },
+      { "name": "curl", "kind": "number", "required": false, "default": 0.25 }
+    ]},
+    { "type": "ml.infer", "key": "ml", "fields": [
+      { "name": "model", "kind": "string", "required": true, "default": null },
+      { "name": "input_width", "kind": "integer", "required": false, "default": 0 },
+      { "name": "input_height", "kind": "integer", "required": false, "default": 0 },
+      { "name": "outputs", "kind": "string", "required": true, "default": null },
+      { "name": "mask", "kind": "object", "required": false, "default": null },
+      { "name": "style", "kind": "object", "required": false, "default": null },
+      { "name": "depth", "kind": "object", "required": false, "default": null },
+      { "name": "detect", "kind": "object", "required": false, "default": null },
+      { "name": "aux_reference", "kind": "string", "required": false, "default": "" },
+      { "name": "temporal", "kind": "boolean", "required": false, "default": false },
+      { "name": "input_range", "kind": "string", "required": false, "default": null },
+      { "name": "input_mean", "kind": "array", "required": false, "default": null },
+      { "name": "input_std", "kind": "array", "required": false, "default": null },
+      { "name": "input_bgr", "kind": "boolean", "required": false, "default": false }
+    ]},
+    { "type": "temporal.fuse", "key": "temporal", "fields": [
+      { "name": "model", "kind": "string", "required": true, "default": null },
+      { "name": "frames", "kind": "integer", "required": false, "default": 2 },
+      { "name": "mode", "kind": "string", "required": false, "default": null },
+      { "name": "source", "kind": "string", "required": false, "default": null },
+      { "name": "phase", "kind": "number", "required": false, "default": 0.5 },
+      { "name": "sprite", "kind": "string", "required": true, "default": null }
+    ]},
+    { "type": "diffusion", "key": "diffusion", "fields": [
+      { "name": "encoder", "kind": "string", "required": true, "default": null },
+      { "name": "unet", "kind": "string", "required": true, "default": null },
+      { "name": "decoder", "kind": "string", "required": true, "default": null },
+      { "name": "text_embedding", "kind": "string", "required": false, "default": "" },
+      { "name": "sprite", "kind": "string", "required": true, "default": null },
+      { "name": "steps", "kind": "integer", "required": false, "default": 4 },
+      { "name": "strength", "kind": "number", "required": false, "default": 0.6 },
+      { "name": "seed", "kind": "integer", "required": false, "default": 0 },
+      { "name": "coherence", "kind": "number", "required": false, "default": 0 }
+    ]},
+    { "type": "splat.cloud", "key": "splat", "fields": [
+      { "name": "model", "kind": "string", "required": true, "default": null },
+      { "name": "source", "kind": "string", "required": false, "default": null },
+      { "name": "draw", "kind": "string", "required": false, "default": null },
+      { "name": "point", "kind": "number", "required": false, "default": 6 },
+      { "name": "r", "kind": "number", "required": false, "default": 0.9 },
+      { "name": "g", "kind": "number", "required": false, "default": 0.85 },
+      { "name": "b", "kind": "number", "required": false, "default": 0.8 },
+      { "name": "colored", "kind": "boolean", "required": false, "default": false },
+      { "name": "placement", "kind": "string", "required": false, "default": null },
+      { "name": "portal", "kind": "array", "required": false, "default": null }
+    ]},
+    { "type": "model.gltf", "key": "controller", "fields": [
+      { "name": "speed", "kind": "number", "required": false, "default": 1 },
+      { "name": "gravity", "kind": "number", "required": false, "default": 9.8 },
+      { "name": "jump_speed", "kind": "number", "required": false, "default": 3 },
+      { "name": "jump_event", "kind": "string", "required": false, "default": "" },
+      { "name": "floor", "kind": "number", "required": false, "default": 0 },
+      { "name": "bounds", "kind": "number", "required": false, "default": 5 }
+    ]},
+    { "type": "model.gltf", "key": "path", "fields": [
+      { "name": "points", "kind": "string", "required": false, "default": [] },
+      { "name": "duration", "kind": "number", "required": false, "default": 1 },
+      { "name": "loop", "kind": "boolean", "required": false, "default": true }
+    ]},
+    { "type": "model.gltf", "key": "particles", "fields": [
+      { "name": "count", "kind": "integer", "required": true, "default": null },
+      { "name": "gravity", "kind": "number", "required": true, "default": null },
+      { "name": "speed", "kind": "number", "required": true, "default": null },
+      { "name": "lifetime", "kind": "number", "required": true, "default": null },
+      { "name": "fade", "kind": "boolean", "required": false, "default": false },
+      { "name": "cool", "kind": "array", "required": false, "default": null },
+      { "name": "size", "kind": "integer", "required": false, "default": 0 },
+      { "name": "glow", "kind": "boolean", "required": false, "default": false },
+      { "name": "sprite", "kind": "string", "required": false, "default": null },
+      { "name": "pattern", "kind": "string", "required": false, "default": "fountain" },
+      { "name": "color", "kind": "array", "required": false, "default": null },
+      { "name": "speed_spread", "kind": "number", "required": false, "default": 0 },
+      { "name": "lifetime_spread", "kind": "number", "required": false, "default": 0 },
+      { "name": "drag", "kind": "number", "required": false, "default": 0 },
+      { "name": "wind", "kind": "array", "required": false, "default": null },
+      { "name": "turbulence", "kind": "number", "required": false, "default": 0 },
+      { "name": "curl", "kind": "number", "required": false, "default": 0 },
+      { "name": "bounce", "kind": "number", "required": false, "default": 0.5 },
+      { "name": "attract", "kind": "array", "required": false, "default": null },
+      { "name": "attract_strength", "kind": "number", "required": false, "default": 0 },
+      { "name": "vortex", "kind": "number", "required": false, "default": 0 },
+      { "name": "floor", "kind": "number", "required": false, "default": null },
+      { "name": "stretch", "kind": "number", "required": false, "default": 0 },
+      { "name": "frames", "kind": "integer", "required": false, "default": 1 },
+      { "name": "trail", "kind": "integer", "required": false, "default": 0 },
+      { "name": "ribbon", "kind": "boolean", "required": false, "default": false },
+      { "name": "oneshot", "kind": "boolean", "required": false, "default": false },
+      { "name": "size_end", "kind": "integer", "required": false, "default": null },
+      { "name": "spin", "kind": "number", "required": false, "default": 0 },
+      { "name": "colliders", "kind": "string", "required": false, "default": [] },
+      { "name": "box_colliders", "kind": "string", "required": false, "default": [] },
+      { "name": "plane_colliders", "kind": "string", "required": false, "default": [] },
+      { "name": "mesh", "kind": "boolean", "required": false, "default": false },
+      { "name": "mesh_shape", "kind": "string", "required": false, "default": "octahedron" },
+      { "name": "sub_count", "kind": "integer", "required": false, "default": 0 },
+      { "name": "sub_speed", "kind": "number", "required": false, "default": 3 },
+      { "name": "sub_lifetime", "kind": "number", "required": false, "default": 0.8 },
+      { "name": "gpu", "kind": "boolean", "required": false, "default": false },
+      { "name": "sph", "kind": "boolean", "required": false, "default": false },
+      { "name": "instanced", "kind": "boolean", "required": false, "default": false }
+    ]},
+    { "type": "model.gltf", "key": "cloth", "fields": [
+      { "name": "cols", "kind": "integer", "required": true, "default": null },
+      { "name": "rows", "kind": "integer", "required": true, "default": null },
+      { "name": "width", "kind": "number", "required": true, "default": null },
+      { "name": "height", "kind": "number", "required": true, "default": null },
+      { "name": "thickness", "kind": "number", "required": false, "default": 0 },
+      { "name": "stiffness", "kind": "number", "required": false, "default": 0 },
+      { "name": "from_hip", "kind": "boolean", "required": false, "default": false }
+    ]},
+    { "type": "model.gltf", "key": "hair", "fields": [
+      { "name": "strands", "kind": "integer", "required": true, "default": null },
+      { "name": "verts", "kind": "integer", "required": true, "default": null },
+      { "name": "length", "kind": "number", "required": true, "default": null },
+      { "name": "spread", "kind": "number", "required": false, "default": 0.5 }
+    ]},
+    { "type": "model.gltf", "key": "sway", "fields": [
+      { "name": "stiffness", "kind": "number", "required": false, "default": 6 },
+      { "name": "damping", "kind": "number", "required": false, "default": 0.5 },
+      { "name": "reach", "kind": "number", "required": false, "default": 0.5 }
+    ]},
+    { "type": "model.gltf", "key": "balloon", "fields": [
+      { "name": "radius", "kind": "number", "required": true, "default": null },
+      { "name": "subdivisions", "kind": "integer", "required": true, "default": null },
+      { "name": "pressure", "kind": "number", "required": true, "default": null },
+      { "name": "pinned", "kind": "boolean", "required": false, "default": true }
+    ]},
+    { "type": "audio.infer", "key": "audio", "fields": [
+      { "name": "model", "kind": "string", "required": true, "default": null },
+      { "name": "outputs", "kind": "string", "required": true, "default": null },
+      { "name": "caption", "kind": "object", "required": false, "default": null },
+      { "name": "diarize", "kind": "object", "required": false, "default": null },
+      { "name": "translate", "kind": "object", "required": false, "default": null },
+      { "name": "dub", "kind": "object", "required": false, "default": null }
+    ]},
+    { "type": "audio.infer", "key": "caption", "fields": [
+      { "name": "tensor", "kind": "integer", "required": false, "default": 0 },
+      { "name": "labels", "kind": "string", "required": true, "default": null }
+    ]},
+    { "type": "audio.infer", "key": "diarize", "fields": [
+      { "name": "embed_tensor", "kind": "integer", "required": false, "default": 0 },
+      { "name": "max_speakers", "kind": "integer", "required": false, "default": 8 },
+      { "name": "threshold", "kind": "number", "required": false, "default": 0.75 },
+      { "name": "param", "kind": "string", "required": true, "default": null }
+    ]},
+    { "type": "audio.infer", "key": "translate", "fields": [
+      { "name": "decoder", "kind": "string", "required": true, "default": null },
+      { "name": "tokens", "kind": "string", "required": true, "default": null },
+      { "name": "memory_tensor", "kind": "integer", "required": false, "default": 0 },
+      { "name": "max_tokens", "kind": "integer", "required": false, "default": 48 },
+      { "name": "bos", "kind": "integer", "required": false, "default": 0 },
+      { "name": "eos", "kind": "integer", "required": false, "default": 1 }
+    ]},
+    { "type": "audio.infer", "key": "dub", "fields": [
+      { "name": "model", "kind": "string", "required": true, "default": null },
+      { "name": "rate", "kind": "integer", "required": false, "default": 22050 }
+    ]},
+    { "type": "audio.enhance", "key": "enhance", "fields": [
+      { "name": "strength", "kind": "number", "required": false, "default": 1 },
+      { "name": "echo", "kind": "number", "required": false, "default": 0 },
+      { "name": "echo_ms", "kind": "number", "required": false, "default": 40 },
+      { "name": "dereverb", "kind": "number", "required": false, "default": 0 },
+      { "name": "dereverb_ms", "kind": "number", "required": false, "default": 30 },
+      { "name": "agc", "kind": "number", "required": false, "default": 0 }
+    ]},
+    { "type": "voice.transform", "key": "voice", "fields": [
+      { "name": "pitch", "kind": "number", "required": false, "default": 1 },
+      { "name": "formant", "kind": "number", "required": false, "default": 1 },
+      { "name": "robot", "kind": "number", "required": false, "default": 0 },
+      { "name": "tilt", "kind": "number", "required": false, "default": 0 },
+      { "name": "nasal", "kind": "number", "required": false, "default": 0 },
+      { "name": "chest", "kind": "number", "required": false, "default": 0 },
+      { "name": "tune", "kind": "number", "required": false, "default": 0 },
+      { "name": "scale", "kind": "integer", "required": false, "default": 0 },
+      { "name": "key", "kind": "integer", "required": false, "default": 0 },
+      { "name": "separate", "kind": "integer", "required": false, "default": 0 },
+      { "name": "separate_strength", "kind": "number", "required": false, "default": 1 },
+      { "name": "convert", "kind": "string", "required": false, "default": "" },
+      { "name": "convert_voice", "kind": "integer", "required": false, "default": 0 },
+      { "name": "convert_amount", "kind": "number", "required": false, "default": 1 }
+    ]}
+  ]
+}

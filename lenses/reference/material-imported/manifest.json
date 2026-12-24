@@ -1,0 +1,14 @@
+{
+  "glf": "1.0",
+  "id": "kit.reference.material-imported",
+  "version": "1.0.0",
+  "display_name": "Imported Material",
+  "engine_compat": ">=0.5",
+  "capabilities": [],
+  "parameters": [],
+  "nodes": [
+    {"id": "mat", "type": "shader.pass", "inputs": {"frame": "camera"}, "params": {},
+     "material": {"nodes":[{"kind":"uv","type":"vec2","inputs":[]},{"kind":"texture","name":"texColor"},{"kind":"sample","type":"vec4","inputs":[1,0]},{"kind":"constant","type":"vec4","inputs":[],"params":[1.04,0.98,0.9,1]},{"kind":"multiply","type":"vec4","inputs":[2,3]},{"kind":"output","inputs":[4]}],"output":5}}
+  ],
+  "triggers": []
+}

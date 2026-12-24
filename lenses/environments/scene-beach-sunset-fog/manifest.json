@@ -1,0 +1,13 @@
+{
+  "glf": "1.0",
+  "id": "goss.environment.scene-beach-sunset-fog",
+  "version": "1.0.0",
+  "display_name": "Beach, Sunset, Fog",
+  "engine_compat": ">=0.5",
+  "capabilities": ["segmentation"],
+  "parameters": [],
+  "nodes": [
+    {"id": "backdrop", "type": "blend.pass", "inputs": {"frame": "camera"}, "params": {}}
+  ],
+  "triggers": []
+}

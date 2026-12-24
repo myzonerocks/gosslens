@@ -1,0 +1,86 @@
+{
+  "edition": "glf-1.0",
+  "cases": [
+    {
+      "name": "the smallest conforming lens",
+      "expect": "accept",
+      "document": "{\"glf\":\"1.0\",\"id\":\"org.goss.spec.minimal\",\"version\":\"1.0.0\",\"engine_compat\":\">=0.5\",\"display_name\":\"Minimal\",\"capabilities\":[],\"parameters\":[],\"nodes\":[],\"triggers\":[]}",
+      "fields": {
+        "id": "org.goss.spec.minimal",
+        "version": "1.0.0",
+        "display_name": "Minimal",
+        "parameters": 0,
+        "nodes": 0,
+        "triggers": 0
+      }
+    },
+    {
+      "name": "a lens that declares, draws and moves",
+      "expect": "accept",
+      "document": "{\"glf\":\"1.0\",\"id\":\"org.goss.spec.full\",\"version\":\"2.0.1\",\"display_name\":\"Full\",\"engine_compat\":\">=0.5\",\"capabilities\":[\"face\",\"hands\"],\"parameters\":[{\"name\":\"glow\",\"type\":\"float\",\"default\":0.2,\"min\":0,\"max\":1}],\"nodes\":[{\"id\":\"badge\",\"type\":\"sprite.2d\",\"inputs\":{\"frame\":\"camera\"},\"params\":{},\"sprite\":{\"x\":0.25,\"y\":0.1,\"w\":0.5,\"h\":0.3}}],\"triggers\":[{\"when\":\"start\",\"action\":{\"kind\":\"param_ramp\",\"target\":\"glow\",\"to\":1,\"duration_ms\":200}}]}",
+      "fields": {
+        "id": "org.goss.spec.full",
+        "version": "2.0.1",
+        "capabilities": 2,
+        "parameters": 1,
+        "nodes": 1,
+        "triggers": 1
+      }
+    },
+    {
+      "name": "a top-level array is not a lens",
+      "expect": "refuse",
+      "document": "[{\"glf\":\"1.0\",\"id\":\"a.b\",\"version\":\"1.0.0\",\"display_name\":\"x\"}]"
+    },
+    {
+      "name": "a document that is not json",
+      "expect": "refuse",
+      "document": "{\"glf\":"
+    },
+    {
+      "name": "a missing glf line",
+      "expect": "refuse",
+      "document": "{\"id\":\"a.b\",\"version\":\"1.0.0\",\"display_name\":\"x\",\"capabilities\":[],\"parameters\":[],\"nodes\":[],\"triggers\":[]}"
+    },
+    {
+      "name": "a glf line this edition does not read",
+      "expect": "refuse",
+      "document": "{\"glf\":\"2.0\",\"id\":\"a.b\",\"version\":\"1.0.0\",\"engine_compat\":\">=0.5\",\"display_name\":\"x\",\"capabilities\":[],\"parameters\":[],\"nodes\":[],\"triggers\":[]}"
+    },
+    {
+      "name": "a missing id",
+      "expect": "refuse",
+      "document": "{\"glf\":\"1.0\",\"version\":\"1.0.0\",\"engine_compat\":\">=0.5\",\"display_name\":\"x\",\"capabilities\":[],\"parameters\":[],\"nodes\":[],\"triggers\":[]}"
+    },
+    {
+      "name": "a missing display name",
+      "expect": "refuse",
+      "document": "{\"glf\":\"1.0\",\"id\":\"a.b\",\"version\":\"1.0.0\",\"engine_compat\":\">=0.5\",\"capabilities\":[],\"parameters\":[],\"nodes\":[],\"triggers\":[]}"
+    },
+    {
+      "name": "a capability this edition does not define",
+      "expect": "refuse",
+      "document": "{\"glf\":\"1.0\",\"id\":\"a.b\",\"version\":\"1.0.0\",\"engine_compat\":\">=0.5\",\"display_name\":\"x\",\"capabilities\":[\"telepathy\"],\"parameters\":[],\"nodes\":[],\"triggers\":[]}"
+    },
+    {
+      "name": "an input naming a node the document does not declare",
+      "expect": "refuse",
+      "document": "{\"glf\":\"1.0\",\"id\":\"a.b\",\"version\":\"1.0.0\",\"engine_compat\":\">=0.5\",\"display_name\":\"x\",\"capabilities\":[],\"parameters\":[],\"nodes\":[{\"id\":\"a\",\"type\":\"beauty.reshape\",\"inputs\":{\"frame\":\"nonexistent\"},\"params\":{}}],\"triggers\":[]}"
+    },
+    {
+      "name": "two nodes under one id",
+      "expect": "refuse",
+      "document": "{\"glf\":\"1.0\",\"id\":\"a.b\",\"version\":\"1.0.0\",\"engine_compat\":\">=0.5\",\"display_name\":\"x\",\"capabilities\":[],\"parameters\":[],\"nodes\":[{\"id\":\"a\",\"type\":\"grade.pass\",\"inputs\":{},\"params\":{}},{\"id\":\"a\",\"type\":\"blur.pass\",\"inputs\":{},\"params\":{}}],\"triggers\":[]}"
+    },
+    {
+      "name": "a parameter with no type",
+      "expect": "refuse",
+      "document": "{\"glf\":\"1.0\",\"id\":\"a.b\",\"version\":\"1.0.0\",\"engine_compat\":\">=0.5\",\"display_name\":\"x\",\"capabilities\":[],\"parameters\":[{\"name\":\"p\",\"default\":1}],\"nodes\":[],\"triggers\":[]}"
+    },
+    {
+      "name": "a trigger driving a parameter the lens does not declare",
+      "expect": "refuse",
+      "document": "{\"glf\":\"1.0\",\"id\":\"a.b\",\"version\":\"1.0.0\",\"engine_compat\":\">=0.5\",\"display_name\":\"x\",\"capabilities\":[],\"parameters\":[],\"nodes\":[],\"triggers\":[{\"when\":\"start\",\"action\":{\"kind\":\"param_ramp\",\"target\":\"absent\",\"to\":1,\"duration_ms\":100}}]}"
+    }
+  ]
+}

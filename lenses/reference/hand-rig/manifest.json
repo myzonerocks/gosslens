@@ -1,0 +1,13 @@
+{
+  "glf": "1.0",
+  "id": "kit.reference.hand-rig",
+  "version": "1.0.0",
+  "display_name": "Hand Rig",
+  "engine_compat": ">=0.16",
+  "capabilities": ["hands"],
+  "parameters": [],
+  "nodes": [
+    {"id": "hand", "type": "model.gltf", "inputs": {"frame": "camera"}, "params": {}, "anchor": "body"}
+  ],
+  "triggers": []
+}

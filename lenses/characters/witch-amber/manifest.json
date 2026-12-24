@@ -1,0 +1,24 @@
+{
+  "glf": "1.0",
+  "id": "goss.character.witch-amber",
+  "version": "1.0.0",
+  "display_name": "Amber Witch",
+  "engine_compat": ">=0.5",
+  "capabilities": ["face", "segmentation", "audio_level"],
+  "light": {"direction": [0.0, -0.25, -1.0], "color": [1.0, 0.98, 0.94], "intensity": 0.85, "ambient": 0.3},
+  "parameters": [],
+  "nodes": [
+    {"id": "sculpt", "type": "reshape.bank", "inputs": {"frame": "camera"}, "params": {}, "reshape": {"nose_length": 0.35, "nose_tip_height": -0.35, "chin_point": 0.4, "chin_length": 0.25, "brow_tilt": 0.3, "face_overall": 0.35, "cheekbone_width": 0.4}},
+    {"id": "skin", "type": "mesh.face", "inputs": {"frame": "sculpt"}, "params": {}},
+    {"id": "body", "type": "tint.pass", "inputs": {"frame": "skin"}, "params": {}, "tint": {"color": [0.82, 0.66, 0.42], "opacity": 0.7, "mask": "body_skin"}},
+    {"id": "hands", "type": "tint.pass", "inputs": {"frame": "body"}, "params": {}, "tint": {"color": [0.82, 0.66, 0.42], "opacity": 0.7, "mask": "hand"}},
+    {"id": "hair", "type": "tint.pass", "inputs": {"frame": "hands"}, "params": {}, "tint": {"color": [0.44, 0.3, 0.14], "opacity": 0.8, "mask": "hair"}},
+    {"id": "mouth", "type": "tint.pass", "inputs": {"frame": "hair"}, "params": {}, "tint": {"color": [0.5, 0.2, 0.25], "opacity": 0.65, "mask": "lips"}},
+    {"id": "eyes", "type": "tint.pass", "inputs": {"frame": "mouth"}, "params": {}, "tint": {"color": [0.88, 0.66, 0.24], "opacity": 0.75, "mask": "iris"}},
+    {"id": "mane", "type": "model.gltf", "inputs": {"frame": "eyes"}, "params": {}, "anchor": "face"},
+    {"id": "strands", "type": "occluder.pass", "inputs": {"frame": "mane"}, "params": {}, "occluder": {"expand": 0.0, "softness": 0.03, "mask": "hair_matte"}},
+    {"id": "voice", "type": "voice.transform", "inputs": {"frame": "camera"}, "params": {}, "voice": {"pitch": 1.15, "formant": 1.05, "robot": 0}},
+    {"id": "look", "type": "grade.pass", "inputs": {"frame": "strands"}, "params": {}, "grade": {"exposure": 0, "contrast": 1.1, "saturation": 0.95, "temperature": -0.08, "hue": 0}}
+  ],
+  "triggers": []
+}

@@ -226,6 +226,9 @@ const Gate = struct {
     arena: Allocator,
     io: Io,
     violations: std.ArrayList([]const u8) = .empty,
+    /// Files this run looked at. A clean gate that says nothing is
+    /// indistinguishable from one that examined nothing.
+    examined: usize = 0,
 
     fn flag(g: *Gate, comptime fmt: []const u8, args: anytype) !void {
         try g.violations.append(g.arena, try std.fmt.allocPrint(g.arena, fmt, args));
@@ -377,6 +380,7 @@ const Gate = struct {
         var lines = std.mem.splitScalar(u8, out, '\n');
         while (lines.next()) |line| {
             if (std.mem.startsWith(u8, line, "+++ ")) {
+                g.examined += 1;
                 try g.flagOverlongCommentBlock(current_path, run_len, run_first);
                 run_len = 0;
                 const rest = line["+++ ".len..];
@@ -1087,6 +1091,85 @@ const Gate = struct {
     // layout, so the projection reports its byte count instead of its fields and the
     // baseline pins nothing. The lens section sat that way with a document describing
     // a third thing. Both directions are checked: declared and unwritten is as bad.
+    fn textOf(value: ?std.json.Value) ?[]const u8 {
+        const v = value orelse return null;
+        return switch (v) {
+            .string => |t| if (t.len == 0) null else t,
+            else => null,
+        };
+    }
+
+    fn checkStandardsRegister(g: *Gate) !void {
+        const path = "docs/standards-register.json";
+        const src = Io.Dir.cwd().readFileAlloc(g.io, path, g.arena, .limited(max_file_scan_bytes)) catch {
+            try g.flag("unreadable: '{s}' could not be read, so this check saw nothing; a check that cannot see its subject is not a check", .{path});
+            return;
+        };
+        var parsed = std.json.parseFromSlice(std.json.Value, g.arena, src, .{}) catch {
+            try g.flag("standards-register: '{s}' is not readable as json", .{path});
+            return;
+        };
+        defer parsed.deinit();
+        const entries = switch (parsed.value) {
+            .object => |root| root.get("entries") orelse {
+                try g.flag("standards-register: no entries", .{});
+                return;
+            },
+            else => {
+                try g.flag("standards-register: the register is not an object", .{});
+                return;
+            },
+        };
+        const list = switch (entries) {
+            .array => |a| a.items,
+            else => {
+                try g.flag("standards-register: entries is not a list", .{});
+                return;
+            },
+        };
+        for (list) |item| {
+            const entry = switch (item) {
+                .object => |o| o,
+                else => {
+                    try g.flag("standards-register: an entry is not an object", .{});
+                    continue;
+                },
+            };
+            const id = textOf(entry.get("id")) orelse {
+                try g.flag("standards-register: an entry has no id", .{});
+                continue;
+            };
+            for ([_][]const u8{ "domain", "specification", "publisher", "edition", "url", "class", "status", "scope", "licensing" }) |field| {
+                if (textOf(entry.get(field)) == null) {
+                    try g.flag("standards-register: '{s}' has no {s}", .{ id, field });
+                }
+            }
+            const status = textOf(entry.get("status")) orelse continue;
+            var known = false;
+            for ([_][]const u8{ "intent", "partial", "qualified", "unsupported" }) |allowed| {
+                if (std.mem.eql(u8, status, allowed)) known = true;
+            }
+            if (!known) {
+                try g.flag("standards-register: '{s}' claims status '{s}', which is not one the register defines", .{ id, status });
+            }
+            const tests = switch (entry.get("tests") orelse .null) {
+                .array => |a| a.items.len,
+                else => 0,
+            };
+            if (std.mem.eql(u8, status, "qualified")) {
+                if (tests == 0) {
+                    try g.flag("standards-register: '{s}' says qualified and names no test; evidence is what qualified means", .{id});
+                }
+                if (std.mem.eql(u8, textOf(entry.get("edition")) orelse "", "unpinned")) {
+                    try g.flag("standards-register: '{s}' says qualified against an unpinned edition", .{id});
+                }
+            }
+            if (std.mem.eql(u8, status, "intent") and tests != 0) {
+                try g.flag("standards-register: '{s}' says intent and names a test; it is at least partial", .{id});
+            }
+        }
+    }
+
     fn checkRecordSections(g: *Gate) !void {
         const schema_src = Io.Dir.cwd().readFileAlloc(g.io, "core/perception/schema.zig", g.arena, .limited(max_file_scan_bytes)) catch {
             try g.flag("unreadable: 'core/perception/schema.zig' could not be read, so this check saw nothing; a check that cannot see its subject is not a check", .{});
@@ -1639,6 +1722,7 @@ pub fn main(init: std.process.Init) !u8 {
 
     if (std.mem.eql(u8, mode, "--staged")) {
         const paths = try g.stagedPaths();
+        g.examined = paths.len;
         const prose_paths = try g.withAuthoredDocs(paths);
         try g.checkIgnoreIntegrity();
         try g.checkInbound(paths);
@@ -1658,12 +1742,14 @@ pub fn main(init: std.process.Init) !u8 {
         try g.checkUnexplainedRefusals(paths);
         try g.checkDeferralProse(paths);
         try g.checkCountProse(paths);
+        try g.checkStandardsRegister();
         try g.checkRecordSections();
         try g.checkEventCoverage();
         try g.checkCapabilityCoverage();
         try g.checkAbiWirings();
     } else if (std.mem.eql(u8, mode, "--tree")) {
         const paths = try g.trackedPaths();
+        g.examined = paths.len;
         const prose_paths = try g.withAuthoredDocs(paths);
         try g.checkIgnoreIntegrity();
         try g.checkInbound(paths);
@@ -1682,6 +1768,7 @@ pub fn main(init: std.process.Init) !u8 {
         try g.checkUnexplainedRefusals(paths);
         try g.checkDeferralProse(paths);
         try g.checkCountProse(paths);
+        try g.checkStandardsRegister();
         try g.checkRecordSections();
         try g.checkEventCoverage();
         try g.checkCapabilityCoverage();
@@ -1736,6 +1823,7 @@ pub fn main(init: std.process.Init) !u8 {
         std.debug.print("gate: {d} violation(s)\n", .{g.violations.items.len});
         return 1;
     }
+    std.debug.print("gate: {s} clean over {d} file(s)\n", .{ mode, g.examined });
     return 0;
 }
 
@@ -1875,6 +1963,14 @@ fn forbiddenExtension(path: []const u8) ?[]const u8 {
     // The web demo's own beauty LUT textures - same reasoning, real
     // bundle content copied in once rather than fetched or built.
     if (std.mem.startsWith(u8, path, "sdk/ts/demo/res/") and std.mem.endsWith(u8, path, ".png")) {
+        return null;
+    }
+    // The README's own film and loops: finished pieces made once and tracked,
+    // the one place a webp or an mp4 belongs. Everywhere else they are a
+    // fetched or built artifact.
+    if (std.mem.startsWith(u8, path, "showcase/") and
+        (std.mem.endsWith(u8, path, ".webp") or std.mem.endsWith(u8, path, ".mp4")))
+    {
         return null;
     }
     // Gradle's own bootstrap stub, not a build output - JitPack (and

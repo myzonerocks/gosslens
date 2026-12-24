@@ -1,0 +1,22 @@
+{
+  "glf": "1.0",
+  "id": "goss.character.human-hooded-eyes-t03",
+  "version": "1.0.0",
+  "display_name": "Hooded Eyes Tone 3",
+  "engine_compat": ">=0.5",
+  "capabilities": ["face", "segmentation", "audio_level"],
+  "light": {"direction": [0.0, -0.25, -1.0], "color": [1.0, 0.98, 0.94], "intensity": 0.85, "ambient": 0.3},
+  "parameters": [],
+  "nodes": [
+    {"id": "sculpt", "type": "reshape.bank", "inputs": {"frame": "camera"}, "params": {}, "reshape": {"eye_hood": 0.45, "brow_height_l": -0.15, "brow_height_r": -0.15, "eye_size_l": -0.1, "eye_size_r": -0.1, "jaw_angle": 0.15, "face_overall": 0.05, "cheekbone_width": 0}},
+    {"id": "skin", "type": "mesh.face", "inputs": {"frame": "sculpt"}, "params": {}},
+    {"id": "body", "type": "tint.pass", "inputs": {"frame": "skin"}, "params": {}, "tint": {"color": [0.969, 0.918, 0.816], "opacity": 0.7, "mask": "body_skin"}},
+    {"id": "hands", "type": "tint.pass", "inputs": {"frame": "body"}, "params": {}, "tint": {"color": [0.969, 0.918, 0.816], "opacity": 0.7, "mask": "hand"}},
+    {"id": "hair", "type": "tint.pass", "inputs": {"frame": "hands"}, "params": {}, "tint": {"color": [0.478, 0.322, 0.188], "opacity": 0.8, "mask": "hair"}},
+    {"id": "mouth", "type": "tint.pass", "inputs": {"frame": "hair"}, "params": {}, "tint": {"color": [0.5, 0.2, 0.25], "opacity": 0.65, "mask": "lips"}},
+    {"id": "eyes", "type": "tint.pass", "inputs": {"frame": "mouth"}, "params": {}, "tint": {"color": [0.46, 0.36, 0.26], "opacity": 0.75, "mask": "iris"}},
+    {"id": "voice", "type": "voice.transform", "inputs": {"frame": "camera"}, "params": {}, "voice": {"pitch": 0.94, "formant": 0.98, "robot": 0}},
+    {"id": "look", "type": "grade.pass", "inputs": {"frame": "eyes"}, "params": {}, "grade": {"exposure": 0, "contrast": 1.02, "saturation": 1, "temperature": 0, "hue": 0}}
+  ],
+  "triggers": []
+}

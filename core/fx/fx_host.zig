@@ -1,0 +1,1109 @@
+//! The host side of the published image-effect contract: it answers the suites
+//! a plugin asks for, holds the property sets both sides read and write, and
+//! drives a plugin through describe, create, render and destroy. The frame a
+//! plugin renders into is the engine's own.
+
+const std = @import("std");
+const builtin = @import("builtin");
+const fx = @import("openfx.zig");
+
+pub const Error = error{ OutOfMemory, Refused, NoPlugin, Describe, Render, NoBundle };
+
+/// A plugin library on disk, opened by the two entry points the contract
+/// publishes. Loading somebody else's code needs a loader, so a target
+/// without one says so rather than pretending the shelf is empty.
+pub const Bundle = struct {
+    library: std.DynLib,
+    count: i32,
+    at: *const fn (i32) callconv(.c) ?*const fx.c.OfxPlugin,
+
+    pub const loadable = builtin.target.ofmt != .wasm;
+
+    pub fn open(path: []const u8) Error!Bundle {
+        if (!loadable) return error.NoBundle;
+        var library = std.DynLib.open(path) catch return error.NoBundle;
+        const number = library.lookup(*const fn () callconv(.c) i32, "OfxGetNumberOfPlugins") orelse {
+            library.close();
+            return error.NoPlugin;
+        };
+        const at = library.lookup(*const fn (i32) callconv(.c) ?*const fx.c.OfxPlugin, "OfxGetPlugin") orelse {
+            library.close();
+            return error.NoPlugin;
+        };
+        return .{ .library = library, .count = number(), .at = at };
+    }
+
+    pub fn plugin(self: *Bundle, index: i32) Error!*const fx.c.OfxPlugin {
+        if (index < 0 or index >= self.count) return error.NoPlugin;
+        return self.at(index) orelse error.NoPlugin;
+    }
+
+    pub fn close(self: *Bundle) void {
+        self.library.close();
+    }
+};
+
+/// One image handed across the boundary: the pixels the engine owns, said in
+/// the terms the contract uses to describe them.
+pub const Image = struct {
+    pixels: []u8,
+    width: u32,
+    height: u32,
+    row_bytes: u32,
+    /// Four channels of eight bits, which is what this host offers today and
+    /// what it tells a plugin it offers.
+    depth: []const u8 = fx.depth.byte,
+    components: []const u8 = fx.components.rgba,
+};
+
+/// A clip as the plugin sees it: a name, and the image behind it this frame.
+/// A clip can hold more than one frame, which is what a plugin asking for
+/// another time is answered from.
+const Clip = struct {
+    name: []const u8,
+    properties: fx.Properties,
+    image: ?Image = null,
+    frames: std.ArrayListUnmanaged(Held) = .empty,
+
+    /// One frame of this clip, at the time it belongs to.
+    const Held = struct { at: f64, image: Image };
+
+    fn at(self: *const Clip, when: f64) ?Image {
+        var nearest: ?Image = self.image;
+        var distance: f64 = std.math.floatMax(f64);
+        for (self.frames.items) |held| {
+            const apart = @abs(held.at - when);
+            if (apart < distance) {
+                distance = apart;
+                nearest = held.image;
+            }
+        }
+        return nearest;
+    }
+};
+
+/// One parameter a plugin declared: what it is, what it holds now, and the
+/// keyframes a host moves it through.
+const Param = struct {
+    name: []const u8,
+    properties: fx.Properties,
+    value: f64 = 0,
+    text: ?[]u8 = null,
+    keys: std.ArrayListUnmanaged(Key) = .empty,
+
+    /// One value a parameter passes through at a time.
+    const Key = struct { at: f64, value: f64 };
+
+    /// What the parameter is worth at a time: the keyframes either side of it
+    /// read across, which is how an animated parameter reads between them.
+    fn at(self: *const Param, when: f64) f64 {
+        if (self.keys.items.len == 0) return self.value;
+        var before: ?Key = null;
+        var after: ?Key = null;
+        for (self.keys.items) |key| {
+            if (key.at <= when and (before == null or key.at > before.?.at)) before = key;
+            if (key.at >= when and (after == null or key.at < after.?.at)) after = key;
+        }
+        if (before == null) return after.?.value;
+        if (after == null) return before.?.value;
+        const span = after.?.at - before.?.at;
+        if (span <= 0) return before.?.value;
+        const along = (when - before.?.at) / span;
+        return before.?.value + (after.?.value - before.?.value) * along;
+    }
+};
+
+/// Everything one loaded plugin holds while a host is using it.
+pub const Effect = struct {
+    gpa: std.mem.Allocator,
+    plugin: *const fx.c.OfxPlugin,
+    host_struct: fx.c.OfxHost,
+    host_properties: fx.Properties,
+    descriptor: fx.Properties,
+    instance: fx.Properties,
+    clips: std.ArrayListUnmanaged(*Clip) = .empty,
+    params: std.ArrayListUnmanaged(*Param) = .empty,
+    /// The property sets handed out during a call, kept so a handle a plugin
+    /// still holds is never a dangling one.
+    scratch: std.ArrayListUnmanaged(*fx.Properties) = .empty,
+    created: bool = false,
+    /// The time the call in flight is at, which is what an animated parameter
+    /// and a clip reaching for another frame are read against.
+    at_time: f64 = 0,
+    /// Whether the host has asked for the render in flight to be abandoned,
+    /// which a plugin reads inside its own loop.
+    cancelled: bool = false,
+
+    pub fn deinit(self: *Effect) void {
+        if (self.created) {
+            _ = self.call(fx.action.destroy_instance, @ptrCast(&self.instance), null, null);
+            self.created = false;
+        }
+        _ = self.call(fx.action.unload, null, null, null);
+        for (self.clips.items) |clip| {
+            clip.properties.deinit();
+            clip.frames.deinit(self.gpa);
+            self.gpa.free(clip.name);
+            self.gpa.destroy(clip);
+        }
+        self.clips.deinit(self.gpa);
+        for (self.params.items) |held| {
+            held.properties.deinit();
+            held.keys.deinit(self.gpa);
+            if (held.text) |text| self.gpa.free(text);
+            self.gpa.free(held.name);
+            self.gpa.destroy(held);
+        }
+        self.params.deinit(self.gpa);
+        for (self.scratch.items) |held| {
+            held.deinit();
+            self.gpa.destroy(held);
+        }
+        self.scratch.deinit(self.gpa);
+        self.instance.deinit();
+        self.descriptor.deinit();
+        self.host_properties.deinit();
+    }
+
+    fn call(self: *Effect, named: []const u8, handle: fx.Handle, in_args: fx.Handle, out_args: fx.Handle) i32 {
+        var buffer: [96]u8 = @splat(0);
+        if (named.len >= buffer.len) return @backingInt(fx.Status.failed);
+        @memcpy(buffer[0..named.len], named);
+        const held: [*:0]const u8 = @ptrCast(&buffer);
+        return self.plugin.mainEntry.?(held, @ptrCast(handle), @ptrCast(in_args), @ptrCast(out_args));
+    }
+
+    fn scratchSet(self: *Effect) !*fx.Properties {
+        const held = try self.gpa.create(fx.Properties);
+        held.* = fx.Properties.init(self.gpa);
+        try self.scratch.append(self.gpa, held);
+        return held;
+    }
+
+    fn clipNamed(self: *Effect, named: []const u8) ?*Clip {
+        for (self.clips.items) |clip| {
+            if (std.mem.eql(u8, clip.name, named)) return clip;
+        }
+        return null;
+    }
+
+    fn paramNamed(self: *Effect, named: []const u8) ?*Param {
+        for (self.params.items) |held| {
+            if (std.mem.eql(u8, held.name, named)) return held;
+        }
+        return null;
+    }
+
+    /// What a plugin declared, so a host can show it and store it: the name,
+    /// what kind it is, and what it starts at.
+    pub fn parameters(self: *Effect) []const *Param {
+        return self.params.items;
+    }
+
+    /// Sets a parameter a host owns, which the plugin reads back at render.
+    pub fn setParam(self: *Effect, named: []const u8, value: f64) Error!void {
+        const held = self.paramNamed(named) orelse return error.Refused;
+        held.value = value;
+    }
+
+    /// Moves a parameter through a value at a time, which is what makes it
+    /// animated rather than set once.
+    pub fn keyParam(self: *Effect, named: []const u8, at_time: f64, value: f64) Error!void {
+        const held = self.paramNamed(named) orelse return error.Refused;
+        try held.keys.append(self.gpa, .{ .at = at_time, .value = value });
+    }
+
+    /// Binds an image to a clip at a time, so a plugin reaching for another
+    /// frame is answered from what the host holds rather than refused.
+    pub fn bindAt(self: *Effect, clip_name: []const u8, at_time: f64, image: Image) Error!void {
+        try self.bind(clip_name, image);
+        const clip = self.clipNamed(clip_name) orelse return error.Refused;
+        try clip.frames.append(self.gpa, .{ .at = at_time, .image = image });
+    }
+
+    /// Asks the plugin what it would draw over, and whether it would draw at
+    /// all: a plugin that says it is the identity at this time saves the host
+    /// the render.
+    pub fn regionOfDefinition(self: *Effect, at_time: f64) Error![4]f64 {
+        var in_args = fx.Properties.init(self.gpa);
+        defer in_args.deinit();
+        try in_args.setDouble(fx.prop.time, &.{at_time});
+        var out_args = fx.Properties.init(self.gpa);
+        defer out_args.deinit();
+        const status = self.call(fx.action.get_region_of_definition, @ptrCast(&self.instance), @ptrCast(&in_args), @ptrCast(&out_args));
+        if (status != 0 and status != @backingInt(fx.Status.reply_default)) return error.Render;
+        var held: [4]f64 = .{ 0, 0, 0, 0 };
+        for (0..4) |at| held[at] = out_args.double(fx.prop.region_of_definition, at) orelse 0;
+        return held;
+    }
+
+    pub fn isIdentity(self: *Effect, at_time: f64) Error!?[]const u8 {
+        var in_args = fx.Properties.init(self.gpa);
+        defer in_args.deinit();
+        try in_args.setDouble(fx.prop.time, &.{at_time});
+        var out_args = fx.Properties.init(self.gpa);
+        defer out_args.deinit();
+        const status = self.call(fx.action.is_identity, @ptrCast(&self.instance), @ptrCast(&in_args), @ptrCast(&out_args));
+        if (status == @backingInt(fx.Status.reply_default)) return null;
+        if (status != 0) return error.Render;
+        const named = out_args.text("OfxPropName") orelse return null;
+        return try self.gpa.dupe(u8, named);
+    }
+
+    /// A plugin may leave an action it does not trap to the host, and the
+    /// contract spells that reply apart from a failure.
+    fn handled(status: fx.c.OfxStatus) bool {
+        return status == fx.c.kOfxStatOK or status == @as(fx.c.OfxStatus, @backingInt(fx.Status.reply_default));
+    }
+
+    /// Describes the plugin, then describes it again in the context this host
+    /// uses it in, which is the order the contract states.
+    pub fn describe(self: *Effect, in_context: []const u8) Error!void {
+        if (!handled(self.call(fx.action.describe, @ptrCast(&self.descriptor), null, null))) return error.Describe;
+        var in_args = fx.Properties.init(self.gpa);
+        defer in_args.deinit();
+        try in_args.setText(fx.prop.context, in_context);
+        if (!handled(self.call(fx.action.describe_in_context, @ptrCast(&self.descriptor), @ptrCast(&in_args), null))) return error.Describe;
+    }
+
+    /// Makes the instance a render runs against.
+    pub fn create(self: *Effect) Error!void {
+        if (!handled(self.call(fx.action.create_instance, @ptrCast(&self.instance), null, null))) return error.Describe;
+        self.created = true;
+    }
+
+    /// Binds an image to a clip by name for this frame.
+    pub fn bind(self: *Effect, clip_name: []const u8, image: Image) Error!void {
+        if (self.clipNamed(clip_name)) |clip| {
+            clip.image = image;
+            return;
+        }
+        const clip = try self.gpa.create(Clip);
+        clip.* = .{ .name = try self.gpa.dupe(u8, clip_name), .properties = fx.Properties.init(self.gpa), .image = image };
+        try self.clips.append(self.gpa, clip);
+    }
+
+    /// Renders one frame through the plugin over the window given.
+    pub fn render(self: *Effect, at_time: f64, window: [4]i32) Error!void {
+        var in_args = fx.Properties.init(self.gpa);
+        defer in_args.deinit();
+        try in_args.setDouble(fx.prop.time, &.{at_time});
+        try in_args.setInt(fx.prop.render_window, &window);
+        self.at_time = at_time;
+        if (self.call(fx.action.render, @ptrCast(&self.instance), @ptrCast(&in_args), null) != 0) return error.Render;
+    }
+};
+
+/// The one host in a process, which every effect it loads points back at.
+pub const Host = struct {
+    gpa: std.mem.Allocator,
+    properties: fx.Properties,
+    /// The effect a suite call is being made on behalf of, set for the length
+    /// of a call, because the contract hands a plugin only its own handles.
+    live: ?*Effect = null,
+
+    var only: ?*Host = null;
+
+    pub fn init(gpa: std.mem.Allocator) !*Host {
+        const held = try gpa.create(Host);
+        held.* = .{ .gpa = gpa, .properties = fx.Properties.init(gpa) };
+        try held.properties.setText(fx.prop.name, "goss.engine");
+        try held.properties.setText(fx.prop.label, "Gosslens");
+        try held.properties.setInt("OfxImageEffectHostPropIsBackground", &.{0});
+        try held.properties.setInt("OfxImageEffectPropSupportsMultipleClipDepths", &.{0});
+        only = held;
+        return held;
+    }
+
+    pub fn deinit(self: *Host) void {
+        self.properties.deinit();
+        if (only == self) only = null;
+        self.gpa.destroy(self);
+    }
+
+    /// Loads one plugin out of a library the caller already opened, by the
+    /// entry points the contract publishes.
+    pub fn open(self: *Host, plugin: *const fx.c.OfxPlugin) Error!*Effect {
+        if (!std.mem.eql(u8, std.mem.span(plugin.pluginApi), std.mem.span(@as([*:0]const u8, fx.c.kOfxImageEffectPluginApi)))) return error.Refused;
+        if (plugin.apiVersion != 1) return error.Refused;
+        const effect = try self.gpa.create(Effect);
+        effect.* = .{
+            .gpa = self.gpa,
+            .plugin = plugin,
+            .host_struct = .{ .host = @ptrCast(&self.properties), .fetchSuite = fetchSuite },
+            .host_properties = fx.Properties.init(self.gpa),
+            .descriptor = fx.Properties.init(self.gpa),
+            .instance = fx.Properties.init(self.gpa),
+        };
+        plugin.setHost.?(&effect.host_struct);
+        if (!Effect.handled(effect.call(fx.action.load, null, null, null))) {
+            effect.deinit();
+            self.gpa.destroy(effect);
+            return error.Refused;
+        }
+        return effect;
+    }
+
+    pub fn close(self: *Host, effect: *Effect) void {
+        effect.deinit();
+        self.gpa.destroy(effect);
+    }
+};
+
+/// What a plugin asks for by name. A suite this host does not answer comes
+/// back as nothing, which the contract says a plugin must survive.
+fn fetchSuite(host: ?*fx.c.OfxPropertySetStruct, suite_name: [*c]const u8, suite_version: c_int) callconv(.c) ?*const anyopaque {
+    _ = host;
+    const named = std.mem.span(suite_name);
+    if (suite_version != 1) return null;
+    if (std.mem.eql(u8, named, std.mem.span(@as([*:0]const u8, fx.c.kOfxPropertySuite)))) return @ptrCast(&property_suite);
+    if (std.mem.eql(u8, named, std.mem.span(@as([*:0]const u8, fx.c.kOfxImageEffectSuite)))) return @ptrCast(&effect_suite);
+    if (std.mem.eql(u8, named, std.mem.span(@as([*:0]const u8, fx.c.kOfxParameterSuite)))) return @ptrCast(&parameter_suite);
+    if (std.mem.eql(u8, named, std.mem.span(@as([*:0]const u8, fx.c.kOfxMemorySuite)))) return @ptrCast(&memory_suite);
+    if (std.mem.eql(u8, named, std.mem.span(@as([*:0]const u8, fx.c.kOfxMultiThreadSuite)))) return @ptrCast(&thread_suite);
+    // A suite this host does not answer comes back as nothing, which the
+    // contract says a plugin must survive.
+    return null;
+}
+
+/// The property suite, as the contract publishes it: every function it names,
+/// in the order it names them, because a plugin calls them by position.
+fn asProperties(handle: fx.Handle) ?*fx.Properties {
+    return @ptrCast(@alignCast(handle orelse return null));
+}
+
+fn setPointer(handle: ?*fx.c.OfxPropertySetStruct, name: [*c]const u8, at: c_int, value: ?*anyopaque) callconv(.c) fx.c.OfxStatus {
+    _ = at;
+    const held = asProperties(@ptrCast(handle)) orelse return fx.c.kOfxStatErrBadIndex;
+    held.setPointer(std.mem.span(name), value) catch return fx.c.kOfxStatErrMemory;
+    return fx.c.kOfxStatOK;
+}
+
+fn setPointerN(handle: ?*fx.c.OfxPropertySetStruct, name: [*c]const u8, count: c_int, values: [*c]const ?*anyopaque) callconv(.c) fx.c.OfxStatus {
+    const held = asProperties(@ptrCast(handle)) orelse return fx.c.kOfxStatErrBadIndex;
+    if (count < 1) return fx.c.kOfxStatOK;
+    held.setPointer(std.mem.span(name), values[0]) catch return fx.c.kOfxStatErrMemory;
+    return fx.c.kOfxStatOK;
+}
+
+fn setString(handle: ?*fx.c.OfxPropertySetStruct, name: [*c]const u8, at: c_int, value: [*c]const u8) callconv(.c) fx.c.OfxStatus {
+    _ = at;
+    const held = asProperties(@ptrCast(handle)) orelse return fx.c.kOfxStatErrBadIndex;
+    held.setText(std.mem.span(name), std.mem.span(value)) catch return fx.c.kOfxStatErrMemory;
+    return fx.c.kOfxStatOK;
+}
+
+fn setStringN(handle: ?*fx.c.OfxPropertySetStruct, name: [*c]const u8, count: c_int, values: [*c]const [*c]const u8) callconv(.c) fx.c.OfxStatus {
+    if (count < 1) return fx.c.kOfxStatOK;
+    return setString(handle, name, 0, values[0]);
+}
+
+fn setDouble(handle: ?*fx.c.OfxPropertySetStruct, name: [*c]const u8, at: c_int, value: f64) callconv(.c) fx.c.OfxStatus {
+    const held = asProperties(@ptrCast(handle)) orelse return fx.c.kOfxStatErrBadIndex;
+    const named = std.mem.span(name);
+    var values: [16]f64 = @splat(0);
+    const wide = @max(@as(usize, @intCast(@max(at, 0))) + 1, 1);
+    for (0..@min(wide, values.len)) |i| values[i] = held.double(named, i) orelse 0;
+    if (at >= 0 and @as(usize, @intCast(at)) < values.len) values[@intCast(at)] = value;
+    held.setDouble(named, values[0..@min(wide, values.len)]) catch return fx.c.kOfxStatErrMemory;
+    return fx.c.kOfxStatOK;
+}
+
+fn setDoubleN(handle: ?*fx.c.OfxPropertySetStruct, name: [*c]const u8, count: c_int, values: [*c]const f64) callconv(.c) fx.c.OfxStatus {
+    const held = asProperties(@ptrCast(handle)) orelse return fx.c.kOfxStatErrBadIndex;
+    if (count < 0) return fx.c.kOfxStatErrValue;
+    held.setDouble(std.mem.span(name), values[0..@intCast(count)]) catch return fx.c.kOfxStatErrMemory;
+    return fx.c.kOfxStatOK;
+}
+
+fn setInt(handle: ?*fx.c.OfxPropertySetStruct, name: [*c]const u8, at: c_int, value: c_int) callconv(.c) fx.c.OfxStatus {
+    const held = asProperties(@ptrCast(handle)) orelse return fx.c.kOfxStatErrBadIndex;
+    const named = std.mem.span(name);
+    var values: [16]i32 = @splat(0);
+    const wide = @max(@as(usize, @intCast(@max(at, 0))) + 1, 1);
+    for (0..@min(wide, values.len)) |i| values[i] = held.int(named, i) orelse 0;
+    if (at >= 0 and @as(usize, @intCast(at)) < values.len) values[@intCast(at)] = @intCast(value);
+    held.setInt(named, values[0..@min(wide, values.len)]) catch return fx.c.kOfxStatErrMemory;
+    return fx.c.kOfxStatOK;
+}
+
+fn setIntN(handle: ?*fx.c.OfxPropertySetStruct, name: [*c]const u8, count: c_int, values: [*c]const c_int) callconv(.c) fx.c.OfxStatus {
+    const held = asProperties(@ptrCast(handle)) orelse return fx.c.kOfxStatErrBadIndex;
+    if (count < 0) return fx.c.kOfxStatErrValue;
+    var room: [16]i32 = @splat(0);
+    const wide = @min(@as(usize, @intCast(count)), room.len);
+    for (0..wide) |i| room[i] = @intCast(values[i]);
+    held.setInt(std.mem.span(name), room[0..wide]) catch return fx.c.kOfxStatErrMemory;
+    return fx.c.kOfxStatOK;
+}
+
+fn getPointer(handle: ?*fx.c.OfxPropertySetStruct, name: [*c]const u8, at: c_int, out: [*c]?*anyopaque) callconv(.c) fx.c.OfxStatus {
+    _ = at;
+    const held = asProperties(@ptrCast(handle)) orelse return fx.c.kOfxStatErrBadIndex;
+    out[0] = held.pointer(std.mem.span(name));
+    return fx.c.kOfxStatOK;
+}
+
+fn getPointerN(handle: ?*fx.c.OfxPropertySetStruct, name: [*c]const u8, count: c_int, out: [*c]?*anyopaque) callconv(.c) fx.c.OfxStatus {
+    if (count < 1) return fx.c.kOfxStatOK;
+    return getPointer(handle, name, 0, out);
+}
+
+fn getString(handle: ?*fx.c.OfxPropertySetStruct, name: [*c]const u8, at: c_int, out: [*c][*c]u8) callconv(.c) fx.c.OfxStatus {
+    _ = at;
+    const held = asProperties(@ptrCast(handle)) orelse return fx.c.kOfxStatErrBadIndex;
+    const named = std.mem.span(name);
+    const value = held.text(named) orelse return fx.c.kOfxStatErrUnknown;
+    // The host owns what it hands back, so it is kept with the property set
+    // rather than written onto a stack that is about to go.
+    const sentinel = held.gpa.allocSentinel(u8, value.len, 0) catch return fx.c.kOfxStatErrMemory;
+    @memcpy(sentinel, value);
+    held.setText(named, sentinel) catch {
+        held.gpa.free(sentinel);
+        return fx.c.kOfxStatErrMemory;
+    };
+    held.gpa.free(sentinel);
+    out[0] = @ptrCast(@constCast(held.text(named).?.ptr));
+    return fx.c.kOfxStatOK;
+}
+
+fn getStringN(handle: ?*fx.c.OfxPropertySetStruct, name: [*c]const u8, count: c_int, out: [*c][*c]u8) callconv(.c) fx.c.OfxStatus {
+    if (count < 1) return fx.c.kOfxStatOK;
+    return getString(handle, name, 0, out);
+}
+
+fn getDouble(handle: ?*fx.c.OfxPropertySetStruct, name: [*c]const u8, at: c_int, out: [*c]f64) callconv(.c) fx.c.OfxStatus {
+    const held = asProperties(@ptrCast(handle)) orelse return fx.c.kOfxStatErrBadIndex;
+    out[0] = held.double(std.mem.span(name), @intCast(@max(at, 0))) orelse return fx.c.kOfxStatErrUnknown;
+    return fx.c.kOfxStatOK;
+}
+
+fn getDoubleN(handle: ?*fx.c.OfxPropertySetStruct, name: [*c]const u8, count: c_int, out: [*c]f64) callconv(.c) fx.c.OfxStatus {
+    const held = asProperties(@ptrCast(handle)) orelse return fx.c.kOfxStatErrBadIndex;
+    const named = std.mem.span(name);
+    var at: usize = 0;
+    while (at < @as(usize, @intCast(@max(count, 0)))) : (at += 1) {
+        out[at] = held.double(named, at) orelse return fx.c.kOfxStatErrUnknown;
+    }
+    return fx.c.kOfxStatOK;
+}
+
+fn getInt(handle: ?*fx.c.OfxPropertySetStruct, name: [*c]const u8, at: c_int, out: [*c]c_int) callconv(.c) fx.c.OfxStatus {
+    const held = asProperties(@ptrCast(handle)) orelse return fx.c.kOfxStatErrBadIndex;
+    out[0] = held.int(std.mem.span(name), @intCast(@max(at, 0))) orelse return fx.c.kOfxStatErrUnknown;
+    return fx.c.kOfxStatOK;
+}
+
+fn getIntN(handle: ?*fx.c.OfxPropertySetStruct, name: [*c]const u8, count: c_int, out: [*c]c_int) callconv(.c) fx.c.OfxStatus {
+    const held = asProperties(@ptrCast(handle)) orelse return fx.c.kOfxStatErrBadIndex;
+    const named = std.mem.span(name);
+    var at: usize = 0;
+    while (at < @as(usize, @intCast(@max(count, 0)))) : (at += 1) {
+        out[at] = held.int(named, at) orelse return fx.c.kOfxStatErrUnknown;
+    }
+    return fx.c.kOfxStatOK;
+}
+
+fn propReset(handle: ?*fx.c.OfxPropertySetStruct, name: [*c]const u8) callconv(.c) fx.c.OfxStatus {
+    const held = asProperties(@ptrCast(handle)) orelse return fx.c.kOfxStatErrBadIndex;
+    held.clear(std.mem.span(name));
+    return fx.c.kOfxStatOK;
+}
+
+fn propDimension(handle: ?*fx.c.OfxPropertySetStruct, name: [*c]const u8, out: [*c]c_int) callconv(.c) fx.c.OfxStatus {
+    const held = asProperties(@ptrCast(handle)) orelse return fx.c.kOfxStatErrBadIndex;
+    out[0] = @intCast(held.dimension(std.mem.span(name)));
+    return fx.c.kOfxStatOK;
+}
+
+const property_suite: fx.c.OfxPropertySuiteV1 = .{
+    .propSetPointer = setPointer,
+    .propSetString = setString,
+    .propSetDouble = setDouble,
+    .propSetInt = setInt,
+    .propSetPointerN = setPointerN,
+    .propSetStringN = setStringN,
+    .propSetDoubleN = setDoubleN,
+    .propSetIntN = setIntN,
+    .propGetPointer = getPointer,
+    .propGetString = getString,
+    .propGetDouble = getDouble,
+    .propGetInt = getInt,
+    .propGetPointerN = getPointerN,
+    .propGetStringN = getStringN,
+    .propGetDoubleN = getDoubleN,
+    .propGetIntN = getIntN,
+    .propReset = propReset,
+    .propGetDimension = propDimension,
+};
+
+/// The image effect suite, as the contract publishes it. What this host does
+/// not yet answer says so by its own status rather than by doing nothing.
+fn effectPropertySet(effect: ?*fx.c.OfxImageEffectStruct, out: [*c]?*fx.c.OfxPropertySetStruct) callconv(.c) fx.c.OfxStatus {
+    out[0] = @ptrCast(effect);
+    return fx.c.kOfxStatOK;
+}
+
+fn effectParamSet(effect: ?*fx.c.OfxImageEffectStruct, out: [*c]?*fx.c.OfxParamSetStruct) callconv(.c) fx.c.OfxStatus {
+    out[0] = @ptrCast(effect);
+    return fx.c.kOfxStatOK;
+}
+
+fn defineClip(effect: ?*fx.c.OfxImageEffectStruct, name: [*c]const u8, out: [*c]?*fx.c.OfxPropertySetStruct) callconv(.c) fx.c.OfxStatus {
+    _ = effect;
+    const live = Host.only orelse return fx.c.kOfxStatFailed;
+    const held = live.live orelse return fx.c.kOfxStatFailed;
+    const named = std.mem.span(name);
+    if (held.clipNamed(named)) |clip| {
+        out[0] = @ptrCast(&clip.properties);
+        return fx.c.kOfxStatOK;
+    }
+    const clip = held.gpa.create(Clip) catch return fx.c.kOfxStatErrMemory;
+    clip.* = .{
+        .name = held.gpa.dupe(u8, named) catch return fx.c.kOfxStatErrMemory,
+        .properties = fx.Properties.init(held.gpa),
+    };
+    held.clips.append(held.gpa, clip) catch return fx.c.kOfxStatErrMemory;
+    out[0] = @ptrCast(&clip.properties);
+    return fx.c.kOfxStatOK;
+}
+
+fn clipHandle(effect: ?*fx.c.OfxImageEffectStruct, name: [*c]const u8, out: [*c]?*fx.c.OfxImageClipStruct, out_properties: [*c]?*fx.c.OfxPropertySetStruct) callconv(.c) fx.c.OfxStatus {
+    var held: ?*fx.c.OfxPropertySetStruct = null;
+    const status = defineClip(effect, name, @ptrCast(&held));
+    out[0] = @ptrCast(held);
+    if (out_properties != null) out_properties[0] = held;
+    return status;
+}
+
+fn clipPropertySet(clip: ?*fx.c.OfxImageClipStruct, out: [*c]?*fx.c.OfxPropertySetStruct) callconv(.c) fx.c.OfxStatus {
+    out[0] = @ptrCast(clip);
+    return fx.c.kOfxStatOK;
+}
+
+fn clipImage(clip: ?*fx.c.OfxImageClipStruct, at_time: fx.c.OfxTime, region: [*c]const fx.c.OfxRectD, out: [*c]?*fx.c.OfxPropertySetStruct) callconv(.c) fx.c.OfxStatus {
+    const live = Host.only orelse return fx.c.kOfxStatFailed;
+    const held = live.live orelse return fx.c.kOfxStatFailed;
+    const properties: *fx.Properties = @ptrCast(@alignCast(clip orelse return fx.c.kOfxStatErrBadIndex));
+    for (held.clips.items) |one| {
+        if (&one.properties != properties) continue;
+        const image = one.at(at_time) orelse return fx.c.kOfxStatFailed;
+        // The region a plugin asks for is answered where it asks for less
+        // than the whole image: the bounds say what the data covers, and the
+        // pointer starts at the first pixel inside them.
+        var from_x: i32 = 0;
+        var from_y: i32 = 0;
+        var to_x: i32 = @intCast(image.width);
+        var to_y: i32 = @intCast(image.height);
+        if (region != null) {
+            from_x = @max(from_x, @as(i32, @intFromFloat(@floor(region[0].x1))));
+            from_y = @max(from_y, @as(i32, @intFromFloat(@floor(region[0].y1))));
+            to_x = @min(to_x, @as(i32, @intFromFloat(@ceil(region[0].x2))));
+            to_y = @min(to_y, @as(i32, @intFromFloat(@ceil(region[0].y2))));
+            if (to_x <= from_x or to_y <= from_y) return fx.c.kOfxStatFailed;
+        }
+        const starts = @as(usize, @intCast(from_y)) * image.row_bytes + @as(usize, @intCast(from_x)) * 4;
+        const answer = held.scratchSet() catch return fx.c.kOfxStatErrMemory;
+        answer.setPointer(fx.prop.data, @ptrCast(image.pixels.ptr + starts)) catch return fx.c.kOfxStatErrMemory;
+        answer.setInt(fx.prop.row_bytes, &.{@intCast(image.row_bytes)}) catch return fx.c.kOfxStatErrMemory;
+        answer.setInt(fx.prop.bounds, &.{ from_x, from_y, to_x, to_y }) catch return fx.c.kOfxStatErrMemory;
+        answer.setInt("OfxImagePropRegionOfDefinition", &.{ 0, 0, @intCast(image.width), @intCast(image.height) }) catch return fx.c.kOfxStatErrMemory;
+        answer.setText(fx.prop.pixel_depth, image.depth) catch return fx.c.kOfxStatErrMemory;
+        answer.setText(fx.prop.components, image.components) catch return fx.c.kOfxStatErrMemory;
+        answer.setText("OfxImageEffectPropPreMultiplication", "OfxImageUnPreMultiplied") catch return fx.c.kOfxStatErrMemory;
+        answer.setDouble("OfxImageEffectPropRenderScale", &.{ 1, 1 }) catch return fx.c.kOfxStatErrMemory;
+        answer.setDouble("OfxImagePropPixelAspectRatio", &.{1}) catch return fx.c.kOfxStatErrMemory;
+        answer.setText("OfxImagePropField", "OfxImageFieldNone") catch return fx.c.kOfxStatErrMemory;
+        answer.setText("OfxImagePropUniqueIdentifier", one.name) catch return fx.c.kOfxStatErrMemory;
+        out[0] = @ptrCast(answer);
+        return fx.c.kOfxStatOK;
+    }
+    return fx.c.kOfxStatFailed;
+}
+
+fn releaseImage(image: ?*fx.c.OfxPropertySetStruct) callconv(.c) fx.c.OfxStatus {
+    _ = image;
+    return fx.c.kOfxStatOK;
+}
+
+fn clipRegionOfDefinition(clip: ?*fx.c.OfxImageClipStruct, at_time: fx.c.OfxTime, out: [*c]fx.c.OfxRectD) callconv(.c) fx.c.OfxStatus {
+    const live = Host.only orelse return fx.c.kOfxStatFailed;
+    const held = live.live orelse return fx.c.kOfxStatFailed;
+    const properties: *fx.Properties = @ptrCast(@alignCast(clip orelse return fx.c.kOfxStatErrBadIndex));
+    for (held.clips.items) |one| {
+        if (&one.properties != properties) continue;
+        const image = one.at(at_time) orelse return fx.c.kOfxStatFailed;
+        out[0] = .{ .x1 = 0, .y1 = 0, .x2 = @floatFromInt(image.width), .y2 = @floatFromInt(image.height) };
+        return fx.c.kOfxStatOK;
+    }
+    return fx.c.kOfxStatFailed;
+}
+
+/// Whether the host wants the render abandoned. A host that never cancels
+/// still has to answer, because a plugin asks inside its own loop.
+fn abortRender(effect: ?*fx.c.OfxImageEffectStruct) callconv(.c) c_int {
+    _ = effect;
+    const live = Host.only orelse return 0;
+    const held = live.live orelse return 0;
+    return if (held.cancelled) 1 else 0;
+}
+
+fn imageMemoryAlloc(effect: ?*fx.c.OfxImageEffectStruct, bytes: usize, out: [*c]?*fx.c.OfxImageMemoryStruct) callconv(.c) fx.c.OfxStatus {
+    _ = effect;
+    const live = Host.only orelse return fx.c.kOfxStatFailed;
+    const held = live.gpa.alignedAlloc(u8, .of(usize), bytes + @sizeOf(usize)) catch return fx.c.kOfxStatErrMemory;
+    std.mem.writeInt(usize, held[0..@sizeOf(usize)], bytes + @sizeOf(usize), .little);
+    out[0] = @ptrCast(held.ptr + @sizeOf(usize));
+    return fx.c.kOfxStatOK;
+}
+
+fn imageMemoryFree(handle: ?*fx.c.OfxImageMemoryStruct) callconv(.c) fx.c.OfxStatus {
+    return memoryFree(@ptrCast(handle));
+}
+
+fn imageMemoryLock(handle: ?*fx.c.OfxImageMemoryStruct, out: [*c]?*anyopaque) callconv(.c) fx.c.OfxStatus {
+    out[0] = @ptrCast(handle);
+    return fx.c.kOfxStatOK;
+}
+
+fn imageMemoryUnlock(handle: ?*fx.c.OfxImageMemoryStruct) callconv(.c) fx.c.OfxStatus {
+    _ = handle;
+    return fx.c.kOfxStatOK;
+}
+
+const effect_suite: fx.c.OfxImageEffectSuiteV1 = .{
+    .getPropertySet = effectPropertySet,
+    .getParamSet = effectParamSet,
+    .clipDefine = defineClip,
+    .clipGetHandle = clipHandle,
+    .clipGetPropertySet = clipPropertySet,
+    .clipGetImage = clipImage,
+    .clipReleaseImage = releaseImage,
+    .clipGetRegionOfDefinition = clipRegionOfDefinition,
+    .abort = abortRender,
+    .imageMemoryAlloc = imageMemoryAlloc,
+    .imageMemoryFree = imageMemoryFree,
+    .imageMemoryLock = imageMemoryLock,
+    .imageMemoryUnlock = imageMemoryUnlock,
+};
+
+/// The parameter suite, as the contract publishes it: a plugin declares what
+/// a host should show, reads it back at a time, and moves it through keys.
+/// What this host does not carry answers with the contract's own status.
+fn paramFor(handle: ?*fx.c.OfxParamStruct) ?*Param {
+    const live = Host.only orelse return null;
+    const held = live.live orelse return null;
+    const properties: *fx.Properties = @ptrCast(@alignCast(handle orelse return null));
+    for (held.params.items) |one| {
+        if (&one.properties == properties) return one;
+    }
+    return null;
+}
+
+fn paramDefine(params: ?*fx.c.OfxParamSetStruct, kind: [*c]const u8, name: [*c]const u8, out: [*c]?*fx.c.OfxPropertySetStruct) callconv(.c) fx.c.OfxStatus {
+    _ = params;
+    const live = Host.only orelse return fx.c.kOfxStatFailed;
+    const held = live.live orelse return fx.c.kOfxStatFailed;
+    const named = std.mem.span(name);
+    if (held.paramNamed(named)) |one| {
+        if (out != null) out[0] = @ptrCast(&one.properties);
+        return fx.c.kOfxStatOK;
+    }
+    const one = held.gpa.create(Param) catch return fx.c.kOfxStatErrMemory;
+    one.* = .{
+        .name = held.gpa.dupe(u8, named) catch return fx.c.kOfxStatErrMemory,
+        .properties = fx.Properties.init(held.gpa),
+    };
+    one.properties.setText(fx.param.kind, std.mem.span(kind)) catch return fx.c.kOfxStatErrMemory;
+    one.properties.setText(fx.prop.name, named) catch return fx.c.kOfxStatErrMemory;
+    held.params.append(held.gpa, one) catch return fx.c.kOfxStatErrMemory;
+    if (out != null) out[0] = @ptrCast(&one.properties);
+    return fx.c.kOfxStatOK;
+}
+
+fn paramHandle(params: ?*fx.c.OfxParamSetStruct, name: [*c]const u8, out: [*c]?*fx.c.OfxParamStruct, out_properties: [*c]?*fx.c.OfxPropertySetStruct) callconv(.c) fx.c.OfxStatus {
+    const live = Host.only orelse return fx.c.kOfxStatFailed;
+    const held = live.live orelse return fx.c.kOfxStatFailed;
+    const one = held.paramNamed(std.mem.span(name)) orelse {
+        var made: ?*fx.c.OfxPropertySetStruct = null;
+        const status = paramDefine(params, "OfxParamTypeDouble", name, @ptrCast(&made));
+        out[0] = @ptrCast(made);
+        if (out_properties != null) out_properties[0] = made;
+        return status;
+    };
+    out[0] = @ptrCast(&one.properties);
+    if (out_properties != null) out_properties[0] = @ptrCast(&one.properties);
+    return fx.c.kOfxStatOK;
+}
+
+fn paramSetProperties(params: ?*fx.c.OfxParamSetStruct, out: [*c]?*fx.c.OfxPropertySetStruct) callconv(.c) fx.c.OfxStatus {
+    out[0] = @ptrCast(params);
+    return fx.c.kOfxStatOK;
+}
+
+fn paramProperties(param: ?*fx.c.OfxParamStruct, out: [*c]?*fx.c.OfxPropertySetStruct) callconv(.c) fx.c.OfxStatus {
+    out[0] = @ptrCast(param);
+    return fx.c.kOfxStatOK;
+}
+
+/// The contract reads a value through a variadic call, so the host takes the
+/// pointer the plugin passed and writes what the parameter is worth.
+fn paramGetValue(param: ?*fx.c.OfxParamStruct, ...) callconv(.c) fx.c.OfxStatus {
+    const live = Host.only orelse return fx.c.kOfxStatFailed;
+    const held = live.live orelse return fx.c.kOfxStatFailed;
+    const one = paramFor(param) orelse return fx.c.kOfxStatErrBadIndex;
+    var args = @cVaStart();
+    defer @cVaEnd(&args);
+    const into = @cVaArg(&args, [*c]f64);
+    into[0] = one.at(held.at_time);
+    return fx.c.kOfxStatOK;
+}
+
+fn paramGetValueAtTime(param: ?*fx.c.OfxParamStruct, when: fx.c.OfxTime, ...) callconv(.c) fx.c.OfxStatus {
+    const one = paramFor(param) orelse return fx.c.kOfxStatErrBadIndex;
+    var args = @cVaStart();
+    defer @cVaEnd(&args);
+    const into = @cVaArg(&args, [*c]f64);
+    into[0] = one.at(when);
+    return fx.c.kOfxStatOK;
+}
+
+fn paramSetValue(param: ?*fx.c.OfxParamStruct, ...) callconv(.c) fx.c.OfxStatus {
+    const one = paramFor(param) orelse return fx.c.kOfxStatErrBadIndex;
+    var args = @cVaStart();
+    defer @cVaEnd(&args);
+    one.value = @cVaArg(&args, f64);
+    return fx.c.kOfxStatOK;
+}
+
+fn paramSetValueAtTime(param: ?*fx.c.OfxParamStruct, when: fx.c.OfxTime, ...) callconv(.c) fx.c.OfxStatus {
+    const live = Host.only orelse return fx.c.kOfxStatFailed;
+    const held = live.live orelse return fx.c.kOfxStatFailed;
+    const one = paramFor(param) orelse return fx.c.kOfxStatErrBadIndex;
+    var args = @cVaStart();
+    defer @cVaEnd(&args);
+    const value = @cVaArg(&args, f64);
+    one.keys.append(held.gpa, .{ .at = when, .value = value }) catch return fx.c.kOfxStatErrMemory;
+    return fx.c.kOfxStatOK;
+}
+
+fn paramKeyCount(param: ?*fx.c.OfxParamStruct, out: [*c]c_uint) callconv(.c) fx.c.OfxStatus {
+    const one = paramFor(param) orelse return fx.c.kOfxStatErrBadIndex;
+    out[0] = @intCast(one.keys.items.len);
+    return fx.c.kOfxStatOK;
+}
+
+fn paramKeyTime(param: ?*fx.c.OfxParamStruct, at: c_uint, out: [*c]fx.c.OfxTime) callconv(.c) fx.c.OfxStatus {
+    const one = paramFor(param) orelse return fx.c.kOfxStatErrBadIndex;
+    if (at >= one.keys.items.len) return fx.c.kOfxStatErrBadIndex;
+    out[0] = one.keys.items[at].at;
+    return fx.c.kOfxStatOK;
+}
+
+fn paramKeyIndex(param: ?*fx.c.OfxParamStruct, when: fx.c.OfxTime, direction: c_int, out: [*c]c_int) callconv(.c) fx.c.OfxStatus {
+    const one = paramFor(param) orelse return fx.c.kOfxStatErrBadIndex;
+    for (one.keys.items, 0..) |key, at| {
+        const matches = switch (direction) {
+            0 => key.at == when,
+            1 => key.at > when,
+            else => key.at < when,
+        };
+        if (matches) {
+            out[0] = @intCast(at);
+            return fx.c.kOfxStatOK;
+        }
+    }
+    return fx.c.kOfxStatFailed;
+}
+
+fn paramDeleteKey(param: ?*fx.c.OfxParamStruct, when: fx.c.OfxTime) callconv(.c) fx.c.OfxStatus {
+    const one = paramFor(param) orelse return fx.c.kOfxStatErrBadIndex;
+    for (one.keys.items, 0..) |key, at| {
+        if (key.at != when) continue;
+        _ = one.keys.orderedRemove(at);
+        return fx.c.kOfxStatOK;
+    }
+    return fx.c.kOfxStatFailed;
+}
+
+fn paramDeleteAllKeys(param: ?*fx.c.OfxParamStruct) callconv(.c) fx.c.OfxStatus {
+    const one = paramFor(param) orelse return fx.c.kOfxStatErrBadIndex;
+    one.keys.clearRetainingCapacity();
+    return fx.c.kOfxStatOK;
+}
+
+fn paramCopy(into: ?*fx.c.OfxParamStruct, from: ?*fx.c.OfxParamStruct, offset: fx.c.OfxTime, range: [*c]const fx.c.OfxRangeD) callconv(.c) fx.c.OfxStatus {
+    _ = range;
+    const live = Host.only orelse return fx.c.kOfxStatFailed;
+    const held = live.live orelse return fx.c.kOfxStatFailed;
+    const target = paramFor(into) orelse return fx.c.kOfxStatErrBadIndex;
+    const source = paramFor(from) orelse return fx.c.kOfxStatErrBadIndex;
+    target.value = source.value;
+    target.keys.clearRetainingCapacity();
+    for (source.keys.items) |key| {
+        target.keys.append(held.gpa, .{ .at = key.at + offset, .value = key.value }) catch return fx.c.kOfxStatErrMemory;
+    }
+    return fx.c.kOfxStatOK;
+}
+
+/// A host that keeps no undo stack still answers, because a plugin brackets
+/// its own edits with these and a missing answer reads as a failure.
+fn paramEditBegin(params: ?*fx.c.OfxParamSetStruct, name: [*c]const u8) callconv(.c) fx.c.OfxStatus {
+    _ = params;
+    _ = name;
+    return fx.c.kOfxStatOK;
+}
+
+fn paramEditEnd(params: ?*fx.c.OfxParamSetStruct) callconv(.c) fx.c.OfxStatus {
+    _ = params;
+    return fx.c.kOfxStatOK;
+}
+
+/// Reading a slope or an area under an animated parameter is not something
+/// this host answers yet, and it says so rather than returning a wrong number.
+fn paramDerivative(param: ?*fx.c.OfxParamStruct, when: fx.c.OfxTime, ...) callconv(.c) fx.c.OfxStatus {
+    _ = param;
+    _ = when;
+    return fx.c.kOfxStatErrMissingHostFeature;
+}
+
+fn paramIntegral(param: ?*fx.c.OfxParamStruct, from: fx.c.OfxTime, to: fx.c.OfxTime, ...) callconv(.c) fx.c.OfxStatus {
+    _ = param;
+    _ = from;
+    _ = to;
+    return fx.c.kOfxStatErrMissingHostFeature;
+}
+
+const parameter_suite: fx.c.OfxParameterSuiteV1 = .{
+    .paramDefine = paramDefine,
+    .paramGetHandle = paramHandle,
+    .paramSetGetPropertySet = paramSetProperties,
+    .paramGetPropertySet = paramProperties,
+    .paramGetValue = paramGetValue,
+    .paramGetValueAtTime = paramGetValueAtTime,
+    .paramGetDerivative = paramDerivative,
+    .paramGetIntegral = paramIntegral,
+    .paramSetValue = paramSetValue,
+    .paramSetValueAtTime = paramSetValueAtTime,
+    .paramGetNumKeys = paramKeyCount,
+    .paramGetKeyTime = paramKeyTime,
+    .paramGetKeyIndex = paramKeyIndex,
+    .paramDeleteKey = paramDeleteKey,
+    .paramDeleteAllKeys = paramDeleteAllKeys,
+    .paramCopy = paramCopy,
+    .paramEditBegin = paramEditBegin,
+    .paramEditEnd = paramEditEnd,
+};
+
+/// The memory suite, answered out of the host's own allocator so a plugin's
+/// allocations are bounded by the engine rather than by the process.
+fn memoryAlloc(handle: ?*anyopaque, bytes: usize, out: [*c]?*anyopaque) callconv(.c) fx.c.OfxStatus {
+    _ = handle;
+    const live = Host.only orelse return fx.c.kOfxStatFailed;
+    const held = live.gpa.alignedAlloc(u8, .of(usize), bytes + @sizeOf(usize)) catch return fx.c.kOfxStatErrMemory;
+    // The length is kept in front of what the plugin is given, so a free can
+    // hand the allocator back exactly what it lent.
+    std.mem.writeInt(usize, held[0..@sizeOf(usize)], bytes + @sizeOf(usize), .little);
+    out[0] = @ptrCast(held.ptr + @sizeOf(usize));
+    return fx.c.kOfxStatOK;
+}
+
+fn memoryFree(pointer: ?*anyopaque) callconv(.c) fx.c.OfxStatus {
+    const live = Host.only orelse return fx.c.kOfxStatFailed;
+    const held: [*]u8 = @ptrCast(@alignCast(pointer orelse return fx.c.kOfxStatOK));
+    const start = held - @sizeOf(usize);
+    const bytes = std.mem.readInt(usize, start[0..@sizeOf(usize)], .little);
+    live.gpa.free(@as([*]align(@alignOf(usize)) u8, @alignCast(start))[0..bytes]);
+    return fx.c.kOfxStatOK;
+}
+
+const memory_suite: fx.c.OfxMemorySuiteV1 = .{ .memoryAlloc = memoryAlloc, .memoryFree = memoryFree };
+
+/// The threading suite. The engine owns its own threads, so a plugin asking
+/// to be spread across them is run on the calling thread and told there is
+/// one, which the contract allows and a plugin must handle.
+fn multiThread(kernel: ?*const fn (c_uint, c_uint, ?*anyopaque) callconv(.c) void, threads: c_uint, arguments: ?*anyopaque) callconv(.c) fx.c.OfxStatus {
+    const run = kernel orelse return fx.c.kOfxStatErrValue;
+    run(0, @max(threads, 1), arguments);
+    return fx.c.kOfxStatOK;
+}
+
+fn threadCount(out: [*c]c_uint) callconv(.c) fx.c.OfxStatus {
+    out[0] = 1;
+    return fx.c.kOfxStatOK;
+}
+
+fn threadIndex(out: [*c]c_uint) callconv(.c) fx.c.OfxStatus {
+    out[0] = 0;
+    return fx.c.kOfxStatOK;
+}
+
+fn spawnedThread() callconv(.c) c_int {
+    return 0;
+}
+
+fn mutexCreate(out: [*c]?*fx.c.OfxMutex, count: c_int) callconv(.c) fx.c.OfxStatus {
+    _ = count;
+    const live = Host.only orelse return fx.c.kOfxStatFailed;
+    const held = live.gpa.create(std.atomic.Mutex) catch return fx.c.kOfxStatErrMemory;
+    held.* = .unlocked;
+    out[0] = @ptrCast(held);
+    return fx.c.kOfxStatOK;
+}
+
+fn mutexDestroy(handle: ?*const fx.c.OfxMutex) callconv(.c) fx.c.OfxStatus {
+    const live = Host.only orelse return fx.c.kOfxStatFailed;
+    const held: *std.atomic.Mutex = @ptrCast(@alignCast(@constCast(handle orelse return fx.c.kOfxStatOK)));
+    live.gpa.destroy(held);
+    return fx.c.kOfxStatOK;
+}
+
+fn mutexLock(handle: ?*const fx.c.OfxMutex) callconv(.c) fx.c.OfxStatus {
+    const held: *std.atomic.Mutex = @ptrCast(@alignCast(@constCast(handle orelse return fx.c.kOfxStatErrBadIndex)));
+    // The engine runs a plugin on the calling thread, so a lock it asks for
+    // is held by spinning rather than by parking a thread that is not there.
+    while (!held.tryLock()) std.atomic.spinLoopHint();
+    return fx.c.kOfxStatOK;
+}
+
+fn mutexUnlock(handle: ?*const fx.c.OfxMutex) callconv(.c) fx.c.OfxStatus {
+    const held: *std.atomic.Mutex = @ptrCast(@alignCast(@constCast(handle orelse return fx.c.kOfxStatErrBadIndex)));
+    held.unlock();
+    return fx.c.kOfxStatOK;
+}
+
+fn mutexTryLock(handle: ?*const fx.c.OfxMutex) callconv(.c) fx.c.OfxStatus {
+    const held: *std.atomic.Mutex = @ptrCast(@alignCast(@constCast(handle orelse return fx.c.kOfxStatErrBadIndex)));
+    return if (held.tryLock()) fx.c.kOfxStatOK else fx.c.kOfxStatFailed;
+}
+
+const thread_suite: fx.c.OfxMultiThreadSuiteV1 = .{
+    .multiThread = multiThread,
+    .multiThreadNumCPUs = threadCount,
+    .multiThreadIndex = threadIndex,
+    .multiThreadIsSpawnedThread = spawnedThread,
+    .mutexCreate = mutexCreate,
+    .mutexDestroy = mutexDestroy,
+    .mutexLock = mutexLock,
+    .mutexUnLock = mutexUnlock,
+    .mutexTryLock = mutexTryLock,
+};
+
+const t = std.testing;
+
+/// The plugin a test drives: the same entry points a shared library publishes,
+/// linked in rather than opened, so the contract is exercised without a file.
+extern fn OfxGetNumberOfPlugins() callconv(.c) i32;
+extern fn OfxGetPlugin(index: i32) callconv(.c) ?*const fx.c.OfxPlugin;
+extern fn OfxGetPluginDissolve(index: i32) callconv(.c) ?*const fx.c.OfxPlugin;
+
+test "the upstream project's own plugin, unmodified, renders through this host" {
+    if (OfxGetNumberOfPlugins() < 1) return error.SkipZigTest;
+    const plugin = OfxGetPlugin(0) orelse return error.NoPlugin;
+    // It is the upstream example, by its own identifier, not one written here.
+    try t.expectEqualStrings("uk.co.thefoundry.OfxInvertExample", std.mem.span(plugin.pluginIdentifier));
+
+    const host = try Host.init(t.allocator);
+    defer host.deinit();
+    const effect = try host.open(plugin);
+    defer host.close(effect);
+    host.live = effect;
+    defer host.live = null;
+
+    try effect.describe(fx.context.filter);
+    try effect.create();
+
+    // A picture with a known answer: upstream inverts all four channels,
+    // alpha included, so every channel is checked rather than a count.
+    const side: u32 = 8;
+    var source: [8 * 8 * 4]u8 = undefined;
+    var drawn: [8 * 8 * 4]u8 = @splat(0);
+    for (0..side * side) |at| {
+        source[at * 4 + 0] = @intCast(at % 256);
+        source[at * 4 + 1] = @intCast((at * 3) % 256);
+        source[at * 4 + 2] = @intCast((at * 7) % 256);
+        source[at * 4 + 3] = 200;
+    }
+    try effect.bind(std.mem.span(@as([*:0]const u8, fx.c.kOfxImageEffectSimpleSourceClipName)), .{ .pixels = &source, .width = side, .height = side, .row_bytes = side * 4 });
+    try effect.bind(std.mem.span(@as([*:0]const u8, fx.c.kOfxImageEffectOutputClipName)), .{ .pixels = &drawn, .width = side, .height = side, .row_bytes = side * 4 });
+    try effect.render(0, .{ 0, 0, @intCast(side), @intCast(side) });
+
+    for (0..side * side * 4) |at| {
+        try t.expectEqual(@as(u8, 255) - source[at], drawn[at]);
+    }
+}
+
+test "a transition plugin reads an animated parameter and joins two sources" {
+    const plugin = OfxGetPluginDissolve(0) orelse return error.NoPlugin;
+    const host = try Host.init(t.allocator);
+    defer host.deinit();
+    const effect = try host.open(plugin);
+    defer host.close(effect);
+    host.live = effect;
+    defer host.live = null;
+
+    try effect.describe(fx.context.transition);
+    try effect.create();
+
+    // The parameter the plugin declared is the one the host now holds.
+    try t.expect(effect.parameters().len == 1);
+    try t.expectEqualStrings("Transition", effect.parameters()[0].name);
+
+    const side: u32 = 4;
+    var from: [4 * 4 * 4]u8 = @splat(0);
+    var to: [4 * 4 * 4]u8 = @splat(255);
+    var drawn: [4 * 4 * 4]u8 = @splat(0);
+    try effect.bind("SourceFrom", .{ .pixels = &from, .width = side, .height = side, .row_bytes = side * 4 });
+    try effect.bind("SourceTo", .{ .pixels = &to, .width = side, .height = side, .row_bytes = side * 4 });
+    try effect.bind("Output", .{ .pixels = &drawn, .width = side, .height = side, .row_bytes = side * 4 });
+
+    // Nothing drawn at the start, everything at the end, and the halfway
+    // frame between them: the parameter animates and the plugin reads it.
+    try effect.keyParam("Transition", 0, 0);
+    try effect.keyParam("Transition", 10, 1);
+
+    // Where the transition has not started the plugin says the host may take
+    // its first source untouched rather than render at all.
+    const standing = try effect.isIdentity(0);
+    try t.expect(standing != null);
+    t.allocator.free(standing.?);
+
+    try effect.render(5, .{ 0, 0, @intCast(side), @intCast(side) });
+    for (0..side * side * 4) |at| try t.expectApproxEqAbs(@as(f32, 128), @as(f32, @floatFromInt(drawn[at])), 1);
+
+    try effect.render(10, .{ 0, 0, @intCast(side), @intCast(side) });
+    for (0..side * side * 4) |at| try t.expectEqual(@as(u8, 255), drawn[at]);
+
+    // What the effect covers comes from the source it was given.
+    const covered = try effect.regionOfDefinition(5);
+    try t.expectApproxEqAbs(@as(f64, @floatFromInt(side)), covered[2], 0.001);
+}
+
+test "a clip answers the frame a plugin asks for rather than only the last one" {
+    const plugin = OfxGetPluginDissolve(0) orelse return error.NoPlugin;
+    const host = try Host.init(t.allocator);
+    defer host.deinit();
+    const effect = try host.open(plugin);
+    defer host.close(effect);
+    host.live = effect;
+    defer host.live = null;
+    try effect.describe(fx.context.transition);
+    try effect.create();
+
+    const side: u32 = 2;
+    var early: [2 * 2 * 4]u8 = @splat(10);
+    var late: [2 * 2 * 4]u8 = @splat(200);
+    var other: [2 * 2 * 4]u8 = @splat(0);
+    var drawn: [2 * 2 * 4]u8 = @splat(0);
+    try effect.bindAt("SourceFrom", 0, .{ .pixels = &early, .width = side, .height = side, .row_bytes = side * 4 });
+    try effect.bindAt("SourceFrom", 20, .{ .pixels = &late, .width = side, .height = side, .row_bytes = side * 4 });
+    try effect.bind("SourceTo", .{ .pixels = &other, .width = side, .height = side, .row_bytes = side * 4 });
+    try effect.bind("Output", .{ .pixels = &drawn, .width = side, .height = side, .row_bytes = side * 4 });
+    try effect.setParam("Transition", 0);
+
+    // At the later time the earlier frame is not what comes back.
+    try effect.render(20, .{ 0, 0, @intCast(side), @intCast(side) });
+    try t.expectEqual(@as(u8, 200), drawn[0]);
+    try effect.render(0, .{ 0, 0, @intCast(side), @intCast(side) });
+    try t.expectEqual(@as(u8, 10), drawn[0]);
+}

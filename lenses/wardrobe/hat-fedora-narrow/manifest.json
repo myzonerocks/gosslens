@@ -1,0 +1,15 @@
+{
+  "glf": "1.0",
+  "id": "goss.wardrobe.hat-fedora-narrow",
+  "version": "1.0.0",
+  "display_name": "Hat, Fedora, Narrow",
+  "engine_compat": ">=0.5",
+  "capabilities": ["face", "segmentation"],
+  "light": {"direction": [0.0, -0.25, -1.0], "color": [1.0, 0.98, 0.94], "intensity": 0.85, "ambient": 0.3},
+  "parameters": [],
+  "nodes": [
+    {"id": "worn", "type": "model.gltf", "inputs": {"frame": "camera"}, "params": {}, "anchor": "face", "size_mm": 475.6},
+    {"id": "strands", "type": "occluder.pass", "inputs": {"frame": "worn"}, "params": {}, "occluder": {"expand": 0.0, "softness": 0.03, "mask": "hair_matte"}}
+  ],
+  "triggers": []
+}

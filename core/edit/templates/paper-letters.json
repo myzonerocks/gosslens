@@ -1,0 +1,35 @@
+{
+  "get": "1.0",
+  "id": "goss.alpha.paper-letters",
+  "version": "1.0.0",
+  "display_name": "Paper Letters",
+  "cadence": [
+    4,
+    4,
+    2
+  ],
+  "transitions": [
+    {
+      "kind": "wipe",
+      "beats": 0.75
+    }
+  ],
+  "palette": [
+    "wipe"
+  ],
+  "order": "given",
+  "clips": {
+    "min": 3,
+    "max": 20
+  },
+  "photo_motion": "pan_right",
+  "motion_amount": 0.06,
+  "speed": 0.95,
+  "start": "downbeat",
+  "music": {
+    "tempo_min": 64,
+    "tempo_max": 96,
+    "energy_min": 0.1,
+    "energy_max": 0.5
+  }
+}

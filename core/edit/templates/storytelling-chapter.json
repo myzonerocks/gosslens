@@ -1,0 +1,41 @@
+{
+  "get": "1.0",
+  "id": "goss.alpha.storytelling-chapter",
+  "version": "1.0.0",
+  "display_name": "Storytelling Chapter",
+  "cadence": [
+    8,
+    4,
+    4,
+    2,
+    8
+  ],
+  "transitions": [
+    {
+      "kind": "crossfade",
+      "beats": 1.5
+    },
+    {
+      "kind": "cut"
+    }
+  ],
+  "palette": [
+    "crossfade",
+    "cut"
+  ],
+  "order": "build",
+  "clips": {
+    "min": 5,
+    "max": 36
+  },
+  "photo_motion": "zoom_in",
+  "motion_amount": 0.08,
+  "speed": 0.9,
+  "start": "section",
+  "music": {
+    "tempo_min": 54,
+    "tempo_max": 94,
+    "energy_min": 0.05,
+    "energy_max": 0.5
+  }
+}

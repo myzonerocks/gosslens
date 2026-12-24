@@ -1,0 +1,35 @@
+{
+  "get": "1.0",
+  "id": "goss.alpha.photobooth-strip",
+  "version": "1.0.0",
+  "display_name": "Photo Booth Strip",
+  "cadence": [
+    1,
+    1,
+    1,
+    1
+  ],
+  "transitions": [
+    {
+      "kind": "cut"
+    }
+  ],
+  "palette": [
+    "cut"
+  ],
+  "order": "given",
+  "clips": {
+    "min": 4,
+    "max": 12
+  },
+  "photo_motion": "none",
+  "motion_amount": 0.0,
+  "speed": 1.0,
+  "start": "beat",
+  "music": {
+    "tempo_min": 100,
+    "tempo_max": 150,
+    "energy_min": 0.4,
+    "energy_max": 0.9
+  }
+}

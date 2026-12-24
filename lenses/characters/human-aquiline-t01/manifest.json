@@ -1,0 +1,22 @@
+{
+  "glf": "1.0",
+  "id": "goss.character.human-aquiline-t01",
+  "version": "1.0.0",
+  "display_name": "Aquiline Tone 1",
+  "engine_compat": ">=0.5",
+  "capabilities": ["face", "segmentation", "audio_level"],
+  "light": {"direction": [0.0, -0.25, -1.0], "color": [1.0, 0.98, 0.94], "intensity": 0.85, "ambient": 0.3},
+  "parameters": [],
+  "nodes": [
+    {"id": "sculpt", "type": "reshape.bank", "inputs": {"frame": "camera"}, "params": {}, "reshape": {"nose_bridge_height": 0.35, "nose_length": 0.25, "nose_tip_height": -0.15, "lip_size": 0.05, "cheekbone_height": 0.2, "face_overall": 0.02, "cheekbone_width": -0.05}},
+    {"id": "skin", "type": "mesh.face", "inputs": {"frame": "sculpt"}, "params": {}},
+    {"id": "body", "type": "tint.pass", "inputs": {"frame": "skin"}, "params": {}, "tint": {"color": [0.965, 0.929, 0.894], "opacity": 0.7, "mask": "body_skin"}},
+    {"id": "hands", "type": "tint.pass", "inputs": {"frame": "body"}, "params": {}, "tint": {"color": [0.965, 0.929, 0.894], "opacity": 0.7, "mask": "hand"}},
+    {"id": "hair", "type": "tint.pass", "inputs": {"frame": "hands"}, "params": {}, "tint": {"color": [0.776, 0.651, 0.471], "opacity": 0.8, "mask": "hair"}},
+    {"id": "mouth", "type": "tint.pass", "inputs": {"frame": "hair"}, "params": {}, "tint": {"color": [0.5, 0.2, 0.25], "opacity": 0.65, "mask": "lips"}},
+    {"id": "eyes", "type": "tint.pass", "inputs": {"frame": "mouth"}, "params": {}, "tint": {"color": [0.42, 0.58, 0.46], "opacity": 0.75, "mask": "iris"}},
+    {"id": "voice", "type": "voice.transform", "inputs": {"frame": "camera"}, "params": {}, "voice": {"pitch": 0.96, "formant": 0.99, "robot": 0}},
+    {"id": "look", "type": "grade.pass", "inputs": {"frame": "eyes"}, "params": {}, "grade": {"exposure": 0, "contrast": 1.03, "saturation": 1, "temperature": 0, "hue": 0}}
+  ],
+  "triggers": []
+}

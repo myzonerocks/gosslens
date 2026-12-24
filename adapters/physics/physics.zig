@@ -43,10 +43,12 @@ extern fn goss_physics_constrain_fixed(handle: *anyopaque, a: u32, b: u32) i32;
 extern fn goss_physics_constrain_hinge(handle: *anyopaque, a: u32, b: u32, pivot: *const [3]f32, axis: *const [3]f32) i32;
 extern fn goss_physics_constrain_spring(handle: *anyopaque, a: u32, b: u32, point_a: *const [3]f32, point_b: *const [3]f32, rest_length: f32, frequency: f32, damping: f32) i32;
 extern fn goss_physics_body_move(handle: *anyopaque, body: u32, pos: *const [3]f32, dt: f32) void;
-extern fn goss_physics_add_cloth(handle: *anyopaque, cols: u32, rows: u32, width: f32, height: f32, pos: *const [3]f32) u32;
+extern fn goss_physics_add_cloth(handle: *anyopaque, cols: u32, rows: u32, width: f32, height: f32, pos: *const [3]f32, compliance: f32) u32;
+extern fn goss_physics_cloth_layer(handle: *anyopaque, body: u32, radius: f32, stride: u32) u32;
+extern fn goss_physics_cloth_carry(handle: *anyopaque, body: u32, indices: [*]const u32, positions: [*]const f32, count: u32, dt_seconds: f32) u32;
 extern fn goss_physics_add_softbody(handle: *anyopaque, verts: [*]const f32, vert_count: u32, faces: [*]const u32, face_count: u32, pressure: f32, pin_top: u32, pos: *const [3]f32) u32;
 extern fn goss_physics_cloth_read(handle: *anyopaque, body: u32, out: [*]f32, max_vertices: u32) u32;
-extern fn goss_physics_add_hair(handle: *anyopaque, strand_count: u32, verts: u32, length: f32) u32;
+extern fn goss_physics_add_hair(handle: *anyopaque, strand_count: u32, verts: u32, length: f32, self_push: f32) u32;
 extern fn goss_physics_remove_hair(handle: *anyopaque, hair_id: u32) u32;
 extern fn goss_physics_hair_update(handle: *anyopaque, hair_id: u32, head_transform: [*]const f32, dt: f32) void;
 extern fn goss_physics_hair_read(handle: *anyopaque, hair_id: u32, out: [*]f32, max_vertices: u32) u32;
@@ -169,8 +171,10 @@ pub const World = struct {
     }
 
     /// Adds a pinned-top cloth grid; its deformed vertices drive a mesh.
-    pub fn addCloth(world: World, cols: u32, rows: u32, width: f32, height: f32, position: [3]f32) !u32 {
-        const id = goss_physics_add_cloth(world.handle, cols, rows, width, height, &position);
+    /// `compliance` is how far the cloth gives under a newton: a stiff fabric
+    /// gives less than a soft one. Zero asks for the solver's own middle.
+    pub fn addCloth(world: World, cols: u32, rows: u32, width: f32, height: f32, position: [3]f32, compliance: f32) !u32 {
+        const id = goss_physics_add_cloth(world.handle, cols, rows, width, height, &position, compliance);
         if (id == invalid_body) return error.BodyAddFailed;
         return id;
     }
@@ -185,6 +189,22 @@ pub const World = struct {
         return id;
     }
 
+    /// Gives a cloth a surface another cloth can rest on: spheres of `radius`
+    /// metres on every `stride`-th vertex, carried onto those vertices at each
+    /// step. Returns how many it made.
+    pub fn clothLayer(world: World, body: u32, radius: f32, stride: u32) u32 {
+        return goss_physics_cloth_layer(world.handle, body, radius, stride);
+    }
+
+    /// Carries a cloth's pinned vertices with whoever wears it: the named
+    /// vertices are placed in world space and the velocity they moved at goes
+    /// with them, so the sheet answers the walk rather than being teleported.
+    pub fn clothCarry(world: World, body: u32, indices: []const u32, positions: []const f32, dt_seconds: f32) u32 {
+        const count: u32 = @intCast(@min(indices.len, positions.len / 3));
+        if (count == 0) return 0;
+        return goss_physics_cloth_carry(world.handle, body, indices.ptr, positions.ptr, count, dt_seconds);
+    }
+
     /// Reads the cloth's deformed world-space vertices (3 floats each)
     /// into out; returns the vertex count.
     pub fn clothRead(world: World, body: u32, out: []f32) u32 {
@@ -193,8 +213,10 @@ pub const World = struct {
 
     /// Adds a clump of strand_count strands, each `verts` long and
     /// `length` metres, rooted near the head. Returns a hair id.
-    pub fn addHair(world: World, strand_count: u32, verts: u32, length: f32) !u32 {
-        const id = goss_physics_add_hair(world.handle, strand_count, verts, length);
+    /// self_push is how hard strands that crowd each other push apart; zero
+    /// lets them pass through one another.
+    pub fn addHair(world: World, strand_count: u32, verts: u32, length: f32, self_push: f32) !u32 {
+        const id = goss_physics_add_hair(world.handle, strand_count, verts, length, self_push);
         if (id == invalid_body) return error.BodyAddFailed;
         return id;
     }
@@ -608,7 +630,7 @@ test "a chained pendant follows a moved kinematic anchor" {
 test "a pinned cloth grid drapes and reads back deformed vertices" {
     const world = try World.create(-9.81);
     defer world.destroy();
-    const cloth = try world.addCloth(6, 6, 1.0, 1.0, .{ 0, 0, 0 });
+    const cloth = try world.addCloth(6, 6, 1.0, 1.0, .{ 0, 0, 0 }, 0);
     var i: usize = 0;
     while (i < 180) : (i += 1) world.step(1.0 / 60.0);
     var verts: [36 * 3]f32 = undefined;
@@ -620,10 +642,101 @@ test "a pinned cloth grid drapes and reads back deformed vertices" {
     try t.expect(top_y - bottom_y > 0.3);
 }
 
+test "a cloth draped over another rests on it rather than through it" {
+    // Two sheets, the lower one pinned and given a surface of its own, the
+    // upper one dropped onto it. The solver collides cloth with shapes rather
+    // than with cloth, so the layer below has to bring a shape with it.
+    const lowest = struct {
+        fn of(verts: []const f32, count: u32) f32 {
+            var held: f32 = 1e9;
+            for (0..count) |i| held = @min(held, verts[i * 3 + 1]);
+            return held;
+        }
+    }.of;
+
+    var rested: f32 = 0;
+    var through: f32 = 0;
+    for ([_]bool{ false, true }) |layered| {
+        const world = try World.create(-9.81);
+        defer world.destroy();
+        // The sheet below hangs with its own top row pinned; the sheet above
+        // is pinned higher and long enough that its free rows reach it.
+        const under = try world.addCloth(8, 8, 1.2, 0.5, .{ 0, 0.2, 0 }, 0);
+        if (layered) try t.expect(world.clothLayer(under, 0.09, 1) > 0);
+        const over = try world.addCloth(8, 8, 0.6, 0.9, .{ 0, 0.9, 0 }, 0);
+        for (0..420) |_| world.step(1.0 / 60.0);
+        var verts: [64 * 3]f32 = undefined;
+        const n = world.clothRead(over, &verts);
+        try t.expectEqual(@as(u32, 64), n);
+        if (layered) rested = lowest(&verts, n) else through = lowest(&verts, n);
+    }
+    // The sheet that had something to land on stops higher than the one that
+    // fell through the layer below it.
+    if (!(rested > through + 0.02)) std.debug.print("cloth layers: rested {d:.4} against {d:.4} unlayered\n", .{ rested, through });
+    try t.expect(rested > through + 0.02);
+}
+
+test "a drape answers the walk it is carried on" {
+    const world = try World.create(-9.81);
+    defer world.destroy();
+    const cols: u32 = 10;
+    const rows: u32 = 8;
+    const cloth = try world.addCloth(cols, rows, 1.0, 1.0, .{ 0, 0.6, 0 }, 0);
+    // The pinned row is the top one, which is what a garment hangs from.
+    var pinned: [cols]u32 = undefined;
+    for (0..cols) |i| pinned[i] = @intCast((rows - 1) * cols + i);
+    for (0..120) |_| world.step(1.0 / 60.0);
+
+    var settled: [cols * rows * 3]f32 = undefined;
+    _ = world.clothRead(cloth, &settled);
+    const hem_at = struct {
+        fn of(verts: []const f32, columns: u32) f32 {
+            var sum: f32 = 0;
+            for (0..columns) |i| sum += verts[i * 3];
+            return sum / @as(f32, @floatFromInt(columns));
+        }
+    }.of;
+    const hem_before = hem_at(&settled, cols);
+
+    // Walk the shoulders a third of a metre sideways over half a second.
+    var at: [cols * 3]f32 = undefined;
+    for (0..120) |frame| {
+        const walked = 0.33 * @min(1.0, @as(f32, @floatFromInt(frame)) / 30.0);
+        for (0..cols) |i| {
+            at[i * 3 + 0] = walked + 1.0 * (@as(f32, @floatFromInt(i)) / @as(f32, @floatFromInt(cols - 1)) - 0.5);
+            at[i * 3 + 1] = 1.6;
+            at[i * 3 + 2] = 0;
+        }
+        try t.expectEqual(cols, world.clothCarry(cloth, &pinned, &at, 1.0 / 60.0));
+        world.step(1.0 / 60.0);
+    }
+    var walked_verts: [cols * rows * 3]f32 = undefined;
+    _ = world.clothRead(cloth, &walked_verts);
+    const hem_after = hem_at(&walked_verts, cols);
+    // The hem follows the shoulders rather than staying where it hung.
+    if (!(hem_after - hem_before > 0.1)) std.debug.print("drape walk: hem {d:.4} from {d:.4}\n", .{ hem_after, hem_before });
+    try t.expect(hem_after - hem_before > 0.1);
+}
+
+test "hair reads back at the density it was asked for, not the density it is simulated at" {
+    const world = try World.create(-9.81);
+    defer world.destroy();
+    const strands: u32 = 40;
+    const verts: u32 = 16;
+    const hair = try world.addHair(strands, verts, 0.5, 0);
+    const identity = [16]f32{ 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
+    for (0..30) |_| world.hairUpdate(hair, identity, 1.0 / 60.0);
+    var held: [strands * verts * 3]f32 = undefined;
+    const n = world.hairRead(hair, &held);
+    // A solver that simulates a tenth of the strands and carries the rest
+    // reads back every one of them, not the tenth.
+    try t.expect(n > strands * verts / 4);
+}
+
 test "a hair clump hangs and reads back strand vertices" {
     const world = try World.create(-9.81);
     defer world.destroy();
-    const hair = try world.addHair(2, 16, 0.5);
+    const hair = try world.addHair(2, 16, 0.5, 0);
     var i: usize = 0;
     const identity = [16]f32{ 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
     while (i < 60) : (i += 1) world.hairUpdate(hair, identity, 1.0 / 60.0);
@@ -636,6 +749,39 @@ test "a hair clump hangs and reads back strand vertices" {
     try t.expect(min_y < 0.4);
 }
 
+test "strands that crowd each other push apart" {
+    // The same clump shaken the same way twice, once with the strands allowed
+    // to pass through one another and once pushing apart: a clump that pushes
+    // keeps more of its own width instead of collapsing into a rope.
+    const shaken = struct {
+        fn of(self_push: f32) !f32 {
+            const world = try World.create(-9.81);
+            defer world.destroy();
+            const hair = try world.addHair(24, 16, 0.5, self_push);
+            var stamp = [16]f32{ 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
+            for (0..180) |step| {
+                const at = @as(f32, @floatFromInt(step)) / 60.0;
+                stamp[12] = @sin(at * 12.0) * 0.12;
+                world.hairUpdate(hair, stamp, 1.0 / 60.0);
+            }
+            var verts: [24 * 16 * 3]f32 = undefined;
+            const n = world.hairRead(hair, &verts);
+            var widest: f32 = 0;
+            for (0..n) |v| {
+                for (v + 1..n) |other| {
+                    const dx = verts[v * 3] - verts[other * 3];
+                    const dz = verts[v * 3 + 2] - verts[other * 3 + 2];
+                    widest = @max(widest, dx * dx + dz * dz);
+                }
+            }
+            return @sqrt(widest);
+        }
+    }.of;
+    const passing = try shaken(0);
+    const pushing = try shaken(0.9);
+    try t.expect(pushing > passing);
+}
+
 test "hair survives a second world lifecycle and removal tombstones the id" {
     const identity = [16]f32{ 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
     var verts: [64 * 3]f32 = undefined;
@@ -645,7 +791,7 @@ test "hair survives a second world lifecycle and removal tombstones the id" {
     while (pass < 2) : (pass += 1) {
         const world = try World.create(-9.81);
         defer world.destroy();
-        const hair = try world.addHair(1, 8, 0.4);
+        const hair = try world.addHair(1, 8, 0.4, 0);
         world.hairUpdate(hair, identity, 1.0 / 60.0);
         try t.expect(world.hairRead(hair, &verts) > 0);
         try t.expect(world.removeHair(hair));
@@ -655,7 +801,7 @@ test "hair survives a second world lifecycle and removal tombstones the id" {
         try t.expect(!world.removeHair(hair));
         world.hairUpdate(hair, identity, 1.0 / 60.0);
         // New hair after a removal still gets a fresh, working slot.
-        const again = try world.addHair(1, 8, 0.4);
+        const again = try world.addHair(1, 8, 0.4, 0);
         try t.expect(world.hairRead(again, &verts) > 0);
     }
 }

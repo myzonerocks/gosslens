@@ -1,0 +1,13 @@
+{
+  "glf": "1.0",
+  "id": "goss.wardrobe.build-long-limb",
+  "version": "1.0.0",
+  "display_name": "Long Limbed",
+  "engine_compat": ">=0.5",
+  "capabilities": ["segmentation"],
+  "parameters": [],
+  "nodes": [
+    {"id": "build", "type": "reshape.body", "inputs": {"frame": "camera"}, "params": {}, "body": {"leg_length": 0.35, "arm_slim": 0.15, "neck_length": 0.2}}
+  ],
+  "triggers": []
+}

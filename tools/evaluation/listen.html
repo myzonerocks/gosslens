@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Blinded evaluation</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --ground: #fbfaf7;
+    --ink: #16161a;
+    --quiet: #5c5c66;
+    --edge: #dcdad3;
+    --mark: #3c4fa0;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --ground: #16161a; --ink: #f2f1ee; --quiet: #a3a2ab; --edge: #33333c; --mark: #93a4ef; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--ground); color: var(--ink); font: 16px/1.5 system-ui, sans-serif; }
+  main { max-width: 46rem; margin: 0 auto; padding: 2rem 1.25rem 4rem; }
+  h1 { font-size: 1.5rem; margin: 0 0 .25rem; }
+  p.quiet { color: var(--quiet); margin: 0 0 1.5rem; }
+  section { border: 1px solid var(--edge); border-radius: .5rem; padding: 1rem 1.25rem; margin: 0 0 1rem; }
+  h2 { font-size: 1rem; margin: 0 0 .75rem; }
+  audio, img, video { width: 100%; border-radius: .25rem; }
+  .scale { display: flex; gap: .5rem; align-items: center; margin: .5rem 0; flex-wrap: wrap; }
+  .scale span { min-width: 12rem; }
+  .scale label { display: inline-flex; gap: .25rem; align-items: center; }
+  button { font: inherit; padding: .6rem 1.1rem; border-radius: .35rem; border: 1px solid var(--mark); background: var(--mark); color: #fff; cursor: pointer; }
+  button.quiet { background: transparent; color: var(--mark); }
+  .done { color: var(--quiet); }
+  .count { font-variant-numeric: tabular-nums; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Blinded evaluation</h1>
+  <p class="quiet">Nothing here is uploaded. Your answers stay on this machine until you save them and send the file back yourself. You are not told which system made which sample, and the order changes every time this page is opened.</p>
+
+  <section id="consent">
+    <h2>Before you start</h2>
+    <p>Taking part is optional and you can stop at any point. No recording of you is made. Your answers are saved as a file you choose to send. Please do not take part if you worked on these models.</p>
+    <p><label><input type="checkbox" id="agreed"> I have read this and I am taking part voluntarily.</label></p>
+    <p><label>Anything about your listening or viewing setup worth knowing (optional): <input id="setup" size="30"></label></p>
+    <button id="begin">Begin</button>
+  </section>
+
+  <div id="round" hidden></div>
+
+  <section id="finish" hidden>
+    <h2>Finished</h2>
+    <p>You scored <span class="count" id="scored">0</span> samples. Save the file and send it back.</p>
+    <button id="save">Save answers</button>
+  </section>
+</main>
+<script>
+  // The samples this round plays. The manifest is written beside the samples
+  // by the tool that made them; without it the page says so rather than
+  // playing nothing.
+  const questions = {
+    sound: [
+      ["natural", "Does it sound like a person talking?"],
+      ["clear", "Could you write down what was said?"],
+      ["same", "Does it stay the same voice throughout?"],
+      ["clean", "Free of buzzing, clicking or smearing?"],
+    ],
+    picture: [
+      ["likeness", "Does it look like the same person?"],
+      ["detail", "Does the skin and hair carry real detail?"],
+      ["edges", "Are the edges clean against what is behind?"],
+      ["steady", "Does it hold still rather than crawl?"],
+    ],
+  };
+
+  const answers = [];
+  let samples = [];
+  let at = 0;
+
+  function shuffled(list) {
+    const held = list.slice();
+    for (let i = held.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [held[i], held[j]] = [held[j], held[i]];
+    }
+    return held;
+  }
+
+  async function load() {
+    try {
+      const answer = await fetch("samples.json");
+      const held = await answer.json();
+      // Every sample is shown under a label that says nothing about which
+      // system made it, and a repeat of one sample goes in to see whether a
+      // participant answers it the same way twice.
+      samples = shuffled(held.samples.map((one, index) => ({ ...one, label: "Sample " + (index + 1) })));
+      if (samples.length > 3) samples.splice(Math.floor(samples.length / 2), 0, { ...samples[0], repeat: true });
+    } catch (err) {
+      samples = [];
+    }
+  }
+
+  function draw() {
+    const into = document.getElementById("round");
+    if (at >= samples.length) {
+      into.hidden = true;
+      document.getElementById("finish").hidden = false;
+      document.getElementById("scored").textContent = String(answers.length);
+      return;
+    }
+    const one = samples[at];
+    const kind = one.kind === "picture" ? "picture" : "sound";
+    const rows = questions[kind].map(([key, asked]) => `
+      <div class="scale"><span>${asked}</span>${[1, 2, 3, 4, 5].map((n) => `
+        <label><input type="radio" name="${key}" value="${n}"> ${n}</label>`).join("")}</div>`).join("");
+    const media = kind === "picture"
+      ? (one.file.endsWith(".mp4") ? `<video controls src="${one.file}"></video>` : `<img alt="" src="${one.file}">`)
+      : `<audio controls src="${one.file}"></audio>`;
+    into.innerHTML = `<section>
+        <h2>${one.label} <span class="done">(${at + 1} of ${samples.length})</span></h2>
+        ${media}
+        ${rows}
+        <p class="quiet">1 is bad, 5 is excellent. Answer every line.</p>
+        <button id="next">Next</button>
+      </section>`;
+    into.hidden = false;
+    document.getElementById("next").addEventListener("click", () => {
+      const held = { label: one.label, file: one.file, kind, repeat: Boolean(one.repeat), scores: {} };
+      let missing = false;
+      for (const [key] of questions[kind]) {
+        const picked = into.querySelector(`input[name="${key}"]:checked`);
+        if (!picked) { missing = true; break; }
+        held.scores[key] = Number(picked.value);
+      }
+      if (missing) { alert("Please answer every line before moving on."); return; }
+      answers.push(held);
+      at += 1;
+      draw();
+    });
+  }
+
+  document.getElementById("begin").addEventListener("click", async () => {
+    if (!document.getElementById("agreed").checked) { alert("Please confirm you are taking part voluntarily."); return; }
+    await load();
+    if (samples.length === 0) {
+      document.getElementById("round").innerHTML = "<section><h2>No samples here</h2><p>This page needs a samples.json beside it, written by the tool that makes the samples.</p></section>";
+      document.getElementById("round").hidden = false;
+      return;
+    }
+    document.getElementById("consent").hidden = true;
+    draw();
+  });
+
+  document.getElementById("save").addEventListener("click", () => {
+    const held = {
+      taken_at: new Date().toISOString(),
+      setup: document.getElementById("setup").value,
+      answers,
+    };
+    const blob = new Blob([JSON.stringify(held, null, 2)], { type: "application/json" });
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.download = "evaluation-answers.json";
+    link.click();
+  });
+</script>
+</body>
+</html>

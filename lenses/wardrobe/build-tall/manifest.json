@@ -1,0 +1,13 @@
+{
+  "glf": "1.0",
+  "id": "goss.wardrobe.build-tall",
+  "version": "1.0.0",
+  "display_name": "Tall",
+  "engine_compat": ">=0.5",
+  "capabilities": ["segmentation"],
+  "parameters": [],
+  "nodes": [
+    {"id": "build", "type": "reshape.body", "inputs": {"frame": "camera"}, "params": {}, "body": {"height": 0.35, "leg_length": 0.3, "neck_length": 0.15}}
+  ],
+  "triggers": []
+}

@@ -1,0 +1,70 @@
+{
+  "glf": "1.0",
+  "id": "studio.northlight.aurora-nights",
+  "version": "1.0.0",
+  "display_name": "Aurora Nights",
+  "engine_compat": ">=0.5",
+  "capabilities": [],
+  "parameters": [
+    {
+      "name": "shimmer",
+      "type": "float",
+      "default": 0.4,
+      "min": 0.0,
+      "max": 1.0
+    }
+  ],
+  "nodes": [
+    {
+      "id": "cool",
+      "type": "grade.pass",
+      "inputs": {
+        "frame": "camera"
+      },
+      "params": {},
+      "grade": {
+        "exposure": -0.04,
+        "contrast": 1.12,
+        "saturation": 1.18,
+        "temperature": -0.2,
+        "tint": 0.06
+      }
+    },
+    {
+      "id": "halo",
+      "type": "bloom.pass",
+      "inputs": {
+        "frame": "cool"
+      },
+      "params": {},
+      "bloom": {
+        "threshold": 0.6,
+        "intensity": 0.65
+      }
+    },
+    {
+      "id": "edges",
+      "type": "vignette.pass",
+      "inputs": {
+        "frame": "halo"
+      },
+      "params": {},
+      "vignette": {
+        "strength": 0.5,
+        "radius": 0.74
+      }
+    }
+  ],
+  "triggers": [
+    {
+      "when": "timer('aurora') >= 0.1",
+      "action": {
+        "kind": "param_ramp",
+        "target": "shimmer",
+        "to": 0.9,
+        "duration_ms": 800,
+        "curve": "ease_in_out_sine"
+      }
+    }
+  ]
+}

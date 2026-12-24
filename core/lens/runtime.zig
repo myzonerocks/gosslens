@@ -22,7 +22,7 @@ const graph = @import("graph");
 const manifest = @import("manifest");
 const trigger = @import("trigger");
 const logic = @import("logic");
-const animation = @import("animation");
+pub const animation = @import("animation");
 
 /// The beauty engine's six settable effects, named independently of
 /// adapters/beauty.zig's own Effect enum - core/lens has no adapter
@@ -39,7 +39,10 @@ pub const EffectSlot = enum(u3) {
 
 pub const NodeType = enum { beauty_face, beauty_reshape, beauty_lipstick, beauty_blusher, shader_pass, lut_pass, blend_pass, blur_pass, grade_pass, dehaze_pass, relight_pass, glare_pass, vignette_pass, fxaa_pass, taa_pass, grain_pass, flare_pass, volume_pass, lowlight_pass, undistort_pass, awb_pass, stabilize_pass, zoom_pass, dereflect_pass, harmonize_pass, inpaint_pass, rolling_pass, parallax_pass, bloom_pass, dof_pass, fog_pass, outline_pass, occluder_pass, cutout_pass, tint_pass, smooth_pass, retouch_pass, matte_refine, stylize_pass, edge_pass, warp_pass, reshape_bank, reshape_body, trail_pass, ssr_pass, env_pass, model_gltf, mesh_face, mesh_lashes, paint_face, draw_board, layout_composite, sprite_2d, text_2d, video_texture, meter_2d, shape_2d, matte_hair, face_swap, splat_cloud };
 
-fn parseNodeType(type_str: []const u8) ?NodeType {
+/// The node type a document's name resolves to, or none. The catalogue in
+/// spec/glf/1.0/nodes.json is checked against this in the build, so a type in
+/// one and not the other is a build failure rather than a surprise.
+pub fn parseNodeType(type_str: []const u8) ?NodeType {
     if (std.mem.eql(u8, type_str, "beauty.face")) return .beauty_face;
     if (std.mem.eql(u8, type_str, "beauty.reshape")) return .beauty_reshape;
     if (std.mem.eql(u8, type_str, "beauty.lipstick")) return .beauty_lipstick;
@@ -106,7 +109,7 @@ fn parseNodeType(type_str: []const u8) ?NodeType {
 /// A behavior node drives parameters or a sprite's texture each tick and draws
 /// nothing itself, so it never joins the composite chain: the script, the logic
 /// graph, the ml.infer model, the audio.infer model, and the diffusion restyle.
-fn isBehaviorNode(type_str: []const u8) bool {
+pub fn isBehaviorNode(type_str: []const u8) bool {
     return std.mem.eql(u8, type_str, "script") or
         std.mem.eql(u8, type_str, "logic.graph") or
         std.mem.eql(u8, type_str, "ml.infer") or
@@ -188,6 +191,11 @@ const LensNode = struct {
     talk: bool = false,
     body_anchor: bool = false,
     pet_anchor: bool = false,
+    hand_anchor: bool = false,
+    hand_joint: i32 = 0,
+    body_joint: i32 = -1,
+    fit: bool = false,
+    sway: ?manifest.SwayField = null,
     skeleton_anchor: bool = false,
     world_anchor: bool = false,
     physics: ?manifest.PhysicsBody = null,
@@ -258,6 +266,9 @@ const LensNode = struct {
     /// .occluder_pass only: the node's silhouette expand, edge softness, and
     /// the head-matte channel it reveals.
     occluder: ?manifest.OccluderField = null,
+    /// .blend_pass only: the matte confidence the node refuses to composite
+    /// below.
+    blend: ?manifest.BlendField = null,
     /// .cutout_pass only: the node's background color, edge softness, and the
     /// face-matte channel it keeps.
     cutout: ?manifest.CutoutField = null,
@@ -368,6 +379,11 @@ pub const ModelNode = struct {
     talk: bool = false,
     body_anchor: bool = false,
     pet_anchor: bool = false,
+    hand_anchor: bool = false,
+    hand_joint: i32 = 0,
+    body_joint: i32 = -1,
+    fit: bool = false,
+    sway: ?manifest.SwayField = null,
     skeleton_anchor: bool = false,
     world_anchor: bool = false,
     physics: ?manifest.PhysicsBody = null,
@@ -422,6 +438,13 @@ pub const FaceSwapNode = struct {
     mask_channel: ?u8,
     opacity: f32,
     feather: f32,
+    /// Where the worn face came from, and whether the document asks for the
+    /// change to be disclosed to whoever sees it.
+    identity: ?manifest.IdentitySource,
+    /// The identity model the donor is drawn through, empty for a donor worn
+    /// as the picture it is.
+    model: []const u8 = "",
+    disclose: bool,
 };
 
 /// One sprite.2d node ready for the caller to load and draw - which graph
@@ -777,7 +800,7 @@ pub const SmoothPassNode = struct {
 /// suppression).
 pub const RetouchPassNode = struct {
     graph_index: graph.NodeIndex,
-    params: [2]f32,
+    params: [4]f32,
     mask_channel: ?u8,
 };
 
@@ -1355,7 +1378,7 @@ pub const Lens = struct {
             const node = self.findNode(graph_index) orelse continue;
             if (node.node_type != .dof_pass) continue;
             const d = node.dof orelse manifest.DofField{};
-            try out.append(gpa, .{ .graph_index = node.graph_index, .focus = d.focus, .strength = d.strength });
+            try out.append(gpa, .{ .graph_index = node.graph_index, .focus = d.focus, .strength = d.effectiveStrength() });
         }
         return out.toOwnedSlice(gpa);
     }
@@ -1401,6 +1424,23 @@ pub const Lens = struct {
             if (node.node_type != .occluder_pass) continue;
             const o = node.occluder orelse manifest.OccluderField{};
             try out.append(gpa, .{ .graph_index = node.graph_index, .params = .{ o.expand, o.softness }, .mask_channel = o.mask_channel });
+        }
+        return out.toOwnedSlice(gpa);
+    }
+
+    /// Every blend.pass node's own confidence floor, in execution order, so a
+    /// composite that cannot trust its matte holds the camera frame instead.
+    pub const BlendConfidenceNode = struct { graph_index: graph.NodeIndex, min_confidence: f32, covers: bool, matches_camera: bool, cast: [4]f32, relight: f32, look: f32, reflect: f32, parallax: f32, stand_at: f32, person: i32, region: u8, focus: f32, person_model: []const u8 = "" };
+
+    pub fn blendConfidenceNodes(self: *const Lens, gpa: std.mem.Allocator, g: *graph.Graph) ![]BlendConfidenceNode {
+        const order = try g.executionOrder();
+        var out: std.ArrayList(BlendConfidenceNode) = .empty;
+        errdefer out.deinit(gpa);
+        for (order) |graph_index| {
+            const node = self.findNode(graph_index) orelse continue;
+            if (node.node_type != .blend_pass) continue;
+            const b = node.blend orelse manifest.BlendField{};
+            try out.append(gpa, .{ .graph_index = node.graph_index, .min_confidence = b.min_confidence, .covers = b.fallback == .cover, .matches_camera = b.match == .camera, .cast = .{ b.shadow_x, b.shadow_y, b.shadow_reach, b.shadow_strength }, .relight = b.relight, .look = b.look, .reflect = b.reflect, .parallax = b.parallax, .stand_at = b.stand_at, .person = b.person, .region = b.region, .focus = b.focus, .person_model = b.person_model });
         }
         return out.toOwnedSlice(gpa);
     }
@@ -1460,7 +1500,7 @@ pub const Lens = struct {
             const node = self.findNode(graph_index) orelse continue;
             if (node.node_type != .retouch_pass) continue;
             const rf = node.retouch orelse manifest.RetouchField{};
-            try out.append(gpa, .{ .graph_index = node.graph_index, .params = .{ @floatFromInt(@backingInt(rf.mode)), rf.amount }, .mask_channel = rf.mask_channel });
+            try out.append(gpa, .{ .graph_index = node.graph_index, .params = .{ @floatFromInt(@backingInt(rf.mode)), rf.amount, rf.lines, rf.texture }, .mask_channel = rf.mask_channel });
         }
         return out.toOwnedSlice(gpa);
     }
@@ -1664,7 +1704,7 @@ pub const Lens = struct {
         for (order) |graph_index| {
             const node = self.findNode(graph_index) orelse continue;
             if (node.node_type != .model_gltf) continue;
-            try out.append(gpa, .{ .graph_index = node.graph_index, .model_stem = node.asset_stem.?, .node_id = node.asset_stem.?, .face_anchor = node.face_anchor, .face_index = node.face_index, .retarget = node.retarget, .talk = node.talk, .body_anchor = node.body_anchor, .pet_anchor = node.pet_anchor, .skeleton_anchor = node.skeleton_anchor, .world_anchor = node.world_anchor, .physics = node.physics, .cloth = node.cloth, .balloon = node.balloon, .hair = node.hair, .particles = node.particles, .control = node.control, .controller = node.controller });
+            try out.append(gpa, .{ .graph_index = node.graph_index, .model_stem = node.asset_stem.?, .node_id = node.asset_stem.?, .face_anchor = node.face_anchor, .face_index = node.face_index, .retarget = node.retarget, .talk = node.talk, .body_anchor = node.body_anchor, .pet_anchor = node.pet_anchor, .hand_anchor = node.hand_anchor, .hand_joint = node.hand_joint, .body_joint = node.body_joint, .fit = node.fit, .sway = node.sway, .skeleton_anchor = node.skeleton_anchor, .world_anchor = node.world_anchor, .physics = node.physics, .cloth = node.cloth, .balloon = node.balloon, .hair = node.hair, .particles = node.particles, .control = node.control, .controller = node.controller });
         }
         return out.toOwnedSlice(gpa);
     }
@@ -1726,7 +1766,7 @@ pub const Lens = struct {
             const node = self.findNode(graph_index) orelse continue;
             if (node.node_type != .face_swap) continue;
             const sf = node.swap orelse manifest.SwapField{};
-            try out.append(gpa, .{ .graph_index = node.graph_index, .donor_stem = node.asset_stem.?, .mask_channel = sf.mask_channel, .opacity = sf.opacity, .feather = sf.feather });
+            try out.append(gpa, .{ .graph_index = node.graph_index, .donor_stem = node.asset_stem.?, .mask_channel = sf.mask_channel, .opacity = sf.opacity, .feather = sf.feather, .identity = sf.identity, .disclose = sf.disclose, .model = sf.model });
         }
         return out.toOwnedSlice(gpa);
     }
@@ -2289,6 +2329,11 @@ pub fn activate(gpa: std.mem.Allocator, g: *graph.Graph, camera_node: graph.Node
             .retarget = node_type == .model_gltf and node.retarget,
             .talk = node_type == .model_gltf and node.talk,
             .body_anchor = node_type == .model_gltf and node.body_anchor,
+            .hand_anchor = node_type == .model_gltf and node.hand_anchor,
+            .hand_joint = node.hand_joint,
+            .body_joint = node.body_joint,
+            .fit = node.fit,
+            .sway = if (node_type == .model_gltf) node.sway else null,
             .pet_anchor = node_type == .model_gltf and node.pet_anchor,
             .skeleton_anchor = node_type == .model_gltf and node.skeleton_anchor,
             .world_anchor = node_type == .model_gltf and node.world_anchor,
@@ -2334,6 +2379,7 @@ pub fn activate(gpa: std.mem.Allocator, g: *graph.Graph, camera_node: graph.Node
             .fog = if (node_type == .fog_pass) node.fog else null,
             .outline = if (node_type == .outline_pass) node.outline else null,
             .occluder = if (node_type == .occluder_pass) node.occluder else null,
+            .blend = if (node_type == .blend_pass) node.blend else null,
             .cutout = if (node_type == .cutout_pass) node.cutout else null,
             .tint = if (node_type == .tint_pass) node.tint else null,
             .smooth = if (node_type == .smooth_pass) node.smooth else null,

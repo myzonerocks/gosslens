@@ -88,11 +88,49 @@ pub fn warpEnvelope(env: []const f32, out: []f32, ratio: f32) void {
     }
 }
 
+/// What a voice is made of past its pitch: how the spectral envelope is
+/// tilted, how much is pushed into the nasal band, and how much into the
+/// chest. Each runs minus one to one with zero leaving the envelope alone.
+pub const Timbre = struct {
+    tilt: f32 = 0,
+    nasal: f32 = 0,
+    chest: f32 = 0,
+
+    pub fn silent(self: Timbre) bool {
+        return self.tilt == 0 and self.nasal == 0 and self.chest == 0;
+    }
+
+    /// The gain, in log magnitude, this timbre puts on one bin of the
+    /// envelope. The bands are the ones a voice is described by: the chest
+    /// around 250 Hz, the nasal band around 2.5 kHz, and the tilt across all
+    /// of it.
+    fn gainAt(self: Timbre, bin: usize, rate: f32) f32 {
+        const hz = @as(f32, @floatFromInt(bin)) * rate / @as(f32, @floatFromInt(block));
+        const across = std.math.clamp(hz / 6000.0, 0, 1);
+        var gain = self.tilt * (across - 0.5) * 1.4;
+        gain += self.chest * @exp(-((hz - 250.0) * (hz - 250.0)) / (2.0 * 220.0 * 220.0)) * 1.1;
+        gain += self.nasal * @exp(-((hz - 2500.0) * (hz - 2500.0)) / (2.0 * 900.0 * 900.0)) * 1.1;
+        return gain;
+    }
+};
+
+/// How many bands a trained conversion reads a voice in. The envelope is
+/// folded into these, converted, and unfolded back onto the bins.
+pub const convert_bands: usize = 32;
+
+/// A voice the caller has trained, carried in as the call that converts one
+/// envelope shape into another so this module stays free of the net itself.
+pub const Conversion = struct {
+    context: *const anyopaque,
+    run: *const fn (context: *const anyopaque, shape: *const [convert_bands]f32, out: *[convert_bands]f32) void,
+    amount: f32 = 1,
+};
+
 /// Transforms one block: window, FFT, split the log-magnitude into a liftered
-/// envelope and a residual, warp the envelope by `ratio`, and reapply it as a
-/// per-bin gain that keeps the original phase. Returns the resynthesis-windowed
-/// time block for overlap-add. All scratch is on the stack.
-fn transformBlock(frame: *const [block]f32, ratio: f32, out: *[block]f32) void {
+/// envelope and a residual, warp the envelope by `ratio`, shape it by the
+/// timbre, convert it onto another voice where one is given, and reapply it
+/// as a per-bin gain that keeps the original phase.
+fn transformBlock(frame: *const [block]f32, ratio: f32, timbre: Timbre, rate: f32, convert: ?Conversion, out: *[block]f32) void {
     var re: [block]f32 = undefined;
     var im: [block]f32 = @splat(0);
     for (0..block) |i| re[i] = frame[i] * hann[i];
@@ -119,10 +157,32 @@ fn transformBlock(frame: *const [block]f32, ratio: f32, out: *[block]f32) void {
     var warped: [half + 1]f32 = undefined;
     warpEnvelope(&env, &warped, ratio);
 
+    // The trained voice, where the caller gave one: the envelope's own shape
+    // goes in and the voice's shape comes back, and what changed is carried
+    // onto the bins as one more gain.
+    var moved: [convert_bands]f32 = @splat(0);
+    if (convert) |voice| {
+        const per = half / convert_bands;
+        var shape: [convert_bands]f32 = undefined;
+        var mean: f32 = 0;
+        for (&shape, 0..) |*band, b| {
+            var acc: f32 = 0;
+            for (0..per) |i| acc += warped[b * per + i];
+            band.* = acc / @as(f32, @floatFromInt(per));
+            mean += band.*;
+        }
+        mean /= @as(f32, @floatFromInt(convert_bands));
+        for (&shape) |*band| band.* -= mean;
+        var said: [convert_bands]f32 = undefined;
+        voice.run(voice.context, &shape, &said);
+        for (&moved, said, shape) |*m, a, b| m.* = (a - b) * voice.amount;
+    }
+
     // Reapply as a gain that moves the formants but keeps the harmonic residual
     // and each bin's phase; mirror the gain onto the conjugate upper half.
     for (0..half + 1) |k| {
-        const g = @exp(warped[k] - env[k]);
+        const band = @min(k * convert_bands / @max(half, 1), convert_bands - 1);
+        const g = @exp(warped[k] - env[k] + timbre.gainAt(k, rate) + moved[band]);
         re[k] *= g;
         im[k] *= g;
         if (k > 0 and k < half) {
@@ -139,11 +199,11 @@ fn transformBlock(frame: *const [block]f32, ratio: f32, out: *[block]f32) void {
 /// Runs the block whose newest sample just landed: it reads the last `block`
 /// inputs from the ring, transforms them, overlaps the result into the
 /// accumulator, and moves the finished hop into the output queue.
-fn runBlock(ch: *Channel, ratio: f32) void {
+fn runBlock(ch: *Channel, ratio: f32, timbre: Timbre, rate: f32, convert: ?Conversion) void {
     var frame: [block]f32 = undefined;
     for (0..block) |i| frame[i] = ch.ring[(ch.w + i) % block];
     var out: [block]f32 = undefined;
-    transformBlock(&frame, ratio, &out);
+    transformBlock(&frame, ratio, timbre, rate, convert, &out);
     for (0..block) |i| ch.ola[i] += out[i];
 
     // The oldest hop is complete: queue it, then slide the accumulator down.
@@ -161,12 +221,23 @@ fn runBlock(ch: *Channel, ratio: f32) void {
 /// by one block. Before the first block fills, the dry sample passes through so
 /// the effect ramps in rather than opening on silence.
 pub fn processSample(ch: *Channel, x: f32, ratio: f32) f32 {
+    return processSampleShaped(ch, x, ratio, .{}, 48000);
+}
+
+/// The same stream with the envelope shaped by a timbre as well as warped by
+/// the ratio, which is what tells one voice from another at the same pitch.
+pub fn processSampleShaped(ch: *Channel, x: f32, ratio: f32, timbre: Timbre, rate: f32) f32 {
+    return processSampleConverted(ch, x, ratio, timbre, rate, null);
+}
+
+/// The same, with a voice the caller trained carried onto the envelope.
+pub fn processSampleConverted(ch: *Channel, x: f32, ratio: f32, timbre: Timbre, rate: f32, convert: ?Conversion) f32 {
     ch.ring[ch.w] = x;
     ch.w = (ch.w + 1) % block;
     ch.since += 1;
     if (ch.since == hop) {
         ch.since = 0;
-        runBlock(ch, ratio);
+        runBlock(ch, ratio, timbre, rate, convert);
     }
     if (!ch.primed or ch.out_len == 0) return x;
     const y = ch.out_q[ch.out_head];
@@ -176,6 +247,37 @@ pub fn processSample(ch: *Channel, x: f32, ratio: f32) f32 {
 }
 
 const t = std.testing;
+
+test "a timbre moves the balance of a voice without moving its pitch" {
+    const rate: f32 = 48000;
+    const band = struct {
+        /// How much energy a shaped tone carries low against high.
+        fn balance(timbre: Timbre) f32 {
+            var ch = Channel{};
+            var low: f32 = 0;
+            var high: f32 = 0;
+            var phase: f32 = 0;
+            // A buzz with harmonics across both bands, so a tilt has something
+            // to move rather than one tone to scale.
+            for (0..block * 8) |i| {
+                phase += 2.0 * std.math.pi * 150.0 / rate;
+                const x = @sin(phase) * 0.5 + @sin(phase * 3.0) * 0.3 + @sin(phase * 17.0) * 0.2;
+                const y = processSampleShaped(&ch, x, 1.0, timbre, rate);
+                if (i < block * 4) continue;
+                const at = @as(f32, @floatFromInt(i)) / rate;
+                low += @abs(y * @sin(2.0 * std.math.pi * 150.0 * at));
+                high += @abs(y * @sin(2.0 * std.math.pi * 2550.0 * at));
+            }
+            return low / @max(high, 1e-6);
+        }
+    }.balance;
+
+    const flat = band(.{});
+    const bright = band(.{ .tilt = 0.9 });
+    const chesty = band(.{ .chest = 0.9 });
+    try t.expect(bright < flat);
+    try t.expect(chesty > flat);
+}
 
 test "the overlap-add reconstructs a tone unchanged at a ratio of one" {
     var ch = Channel{};

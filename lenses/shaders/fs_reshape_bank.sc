@@ -5,7 +5,7 @@ $input v_texcoord0
 SAMPLER2D(s_texColor, 0);
 uniform vec4 u_reshapeParams;   // x aspect ratio, y presence, z falloff softness
 uniform vec4 u_facePoints[53];  // 106 tracked contour points, two per vec4
-uniform vec4 u_reshapeBank[17]; // 66 per-region sculpt amounts, four per vec4
+uniform vec4 u_reshapeBank[18]; // the per-region sculpt amounts, four per vec4
 uniform vec4 u_reshapeHubs;     // forehead center xy, nose-bridge midpoint zw
 
 // pushRegion slides samples near a center along a direction, faded to zero at
@@ -21,9 +21,12 @@ vec2 pushRegion(vec2 coord, vec2 center, vec2 dir, float amt, float rad, float a
 
 vec2 scaleRegion(vec2 coord, vec2 center, float rad, float amt, float aspect)
 {
-	float w = distance(vec2(coord.x, coord.y / aspect), vec2(center.x, center.y / aspect)) / rad;
-	w = 1.0 - (1.0 - w * w) * amt;
-	w = clamp(w, 0.0, 1.0);
+	// The scale fades to none at the radius, so a region grows or shrinks
+	// inside its own circle. Without the fade a negative amount reached past
+	// the radius and dragged the whole frame toward one sample.
+	float d = distance(vec2(coord.x, coord.y / aspect), vec2(center.x, center.y / aspect)) / rad;
+	float fall = clamp(1.0 - d, 0.0, 1.0);
+	float w = clamp(1.0 - amt * fall, 0.05, 4.0);
 	return center + (coord - center) * w;
 }
 
@@ -63,6 +66,10 @@ void main()
 	vec2 rightEyeOuter = u_facePoints[37].zw;
 	vec2 leftEyeInner = u_facePoints[39].xy;
 	vec2 rightEyeInner = u_facePoints[39].zw;
+	// Between the eye and the brow is where the upper lid sits; the contour
+	// carries the eye and the brow, and the lid is the span between them.
+	vec2 leftEyeTop = mix(leftEye, u_facePoints[17].zw, 0.45);
+	vec2 rightEyeTop = mix(rightEye, u_facePoints[20].xy, 0.45);
 	vec2 leftBrow = u_facePoints[17].zw;
 	vec2 leftBrowInner = u_facePoints[18].zw;
 	vec2 leftBrowOuter = u_facePoints[16].zw;
@@ -118,6 +125,28 @@ void main()
 	uv = pullTo(uv, leftJawMid, faceMid, u_reshapeBank[16].x * 0.5, faceRad, aspect);
 	uv = pullTo(uv, rightJawMid, faceMid, u_reshapeBank[16].x * 0.5, faceRad, aspect);
 	uv = scaleRegion(uv, faceMid, faceRad, u_reshapeBank[16].y * 0.3, aspect);
+
+	// The upper lid: a crease lifted or smoothed, an outer lid drawn down
+	// over the lash line, and an eye set deep or left prominent.
+	uv = pushRegion(uv, leftEyeTop, pY * 1.3, u_reshapeBank[16].z, eyeRad * 0.95, aspect);
+	uv = pushRegion(uv, rightEyeTop, pY * 1.3, u_reshapeBank[16].z, eyeRad * 0.95, aspect);
+	uv = pushRegion(uv, leftEyeOuter, pY * 1.2, u_reshapeBank[16].w, eyeRad * 1.0, aspect);
+	uv = pushRegion(uv, rightEyeOuter, pY * 1.2, u_reshapeBank[16].w, eyeRad * 1.0, aspect);
+	// A deep-set eye is the brow line carried over it, which stays inside a
+	// radius; scaling a region by a negative amount would reach the whole
+	// frame, so the depth is drawn by the lid above instead.
+	uv = pullTo(uv, leftEyeTop, leftEye, u_reshapeBank[17].x * 0.4, eyeRad, aspect);
+	uv = pullTo(uv, rightEyeTop, rightEye, u_reshapeBank[17].x * 0.4, eyeRad, aspect);
+	uv = pushRegion(uv, leftBrow, pY * 0.5, u_reshapeBank[17].x * 0.5, foreRad * 0.6, aspect);
+	uv = pushRegion(uv, rightBrow, pY * 0.5, u_reshapeBank[17].x * 0.5, foreRad * 0.6, aspect);
+
+	// The jawline giving way to its own weight: the corners and the chin
+	// fall and spread, which is what slimming cannot stand in for.
+	uv = pushRegion(uv, leftJawMid, -pY * 1.1, u_reshapeBank[17].y, jawRad, aspect);
+	uv = pushRegion(uv, rightJawMid, -pY * 1.1, u_reshapeBank[17].y, jawRad, aspect);
+	uv = pushRegion(uv, leftJawMid, -pX * 0.5, u_reshapeBank[17].y, jawRad * 0.9, aspect);
+	uv = pushRegion(uv, rightJawMid, pX * 0.5, u_reshapeBank[17].y, jawRad * 0.9, aspect);
+	uv = pushRegion(uv, chin, -pY * 0.8, u_reshapeBank[17].y, jawRad * 0.8, aspect);
 
 	// Nose.
 	uv = pushRegion(uv, leftNostril, pX * 0.8, u_reshapeBank[0].x, noseRad * 0.7, aspect);

@@ -1,0 +1,23 @@
+{
+  "glf": "1.0",
+  "id": "goss.character.stonekin-marble",
+  "version": "1.0.0",
+  "display_name": "Marble Stonekin",
+  "engine_compat": ">=0.5",
+  "capabilities": ["face", "segmentation", "audio_level"],
+  "light": {"direction": [0.0, -0.25, -1.0], "color": [1.0, 0.98, 0.94], "intensity": 0.85, "ambient": 0.3},
+  "parameters": [],
+  "nodes": [
+    {"id": "sculpt", "type": "reshape.bank", "inputs": {"frame": "camera"}, "params": {}, "reshape": {"jaw_width": 0.45, "forehead_width": 0.35, "nose_scale": 0.3, "chin_width": 0.35, "brow_thickness": 0.4, "face_overall": 0.096, "cheek_scale": 0.03}},
+    {"id": "skin", "type": "mesh.face", "inputs": {"frame": "sculpt"}, "params": {}},
+    {"id": "body", "type": "tint.pass", "inputs": {"frame": "skin"}, "params": {}, "tint": {"color": [0.88, 0.88, 0.86], "opacity": 0.7, "mask": "body_skin"}},
+    {"id": "hands", "type": "tint.pass", "inputs": {"frame": "body"}, "params": {}, "tint": {"color": [0.88, 0.88, 0.86], "opacity": 0.7, "mask": "hand"}},
+    {"id": "eyes", "type": "tint.pass", "inputs": {"frame": "hands"}, "params": {}, "tint": {"color": [0.6, 0.6, 0.62], "opacity": 0.75, "mask": "iris"}},
+    {"id": "mane", "type": "model.gltf", "inputs": {"frame": "eyes"}, "params": {}, "anchor": "face"},
+    {"id": "strands", "type": "occluder.pass", "inputs": {"frame": "mane"}, "params": {}, "occluder": {"expand": 0.0, "softness": 0.03, "mask": "hair_matte"}},
+    {"id": "build", "type": "reshape.body", "inputs": {"frame": "strands"}, "params": {}, "body": {"shoulder_width": 0.45, "chest_size": 0.35}},
+    {"id": "voice", "type": "voice.transform", "inputs": {"frame": "camera"}, "params": {}, "voice": {"pitch": 0.6, "formant": 0.74, "robot": 0.15}},
+    {"id": "look", "type": "grade.pass", "inputs": {"frame": "build"}, "params": {}, "grade": {"exposure": 0, "contrast": 1.16, "saturation": 0.72, "temperature": 0, "hue": 0}}
+  ],
+  "triggers": []
+}

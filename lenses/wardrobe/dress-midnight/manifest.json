@@ -1,0 +1,13 @@
+{
+  "glf": "1.0",
+  "id": "goss.wardrobe.dress-midnight",
+  "version": "1.0.0",
+  "display_name": "Midnight Dress",
+  "engine_compat": ">=0.5",
+  "capabilities": ["segmentation"],
+  "parameters": [],
+  "nodes": [
+    {"id": "recolour", "type": "tint.pass", "inputs": {"frame": "camera"}, "params": {}, "tint": {"color": [0.12, 0.14, 0.26], "opacity": 0.75, "mask": "dress", "blend": "normal", "finish": "matte"}}
+  ],
+  "triggers": []
+}

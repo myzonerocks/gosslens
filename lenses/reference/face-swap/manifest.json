@@ -7,7 +7,7 @@
   "capabilities": ["face"],
   "parameters": [],
   "nodes": [
-    {"id": "donor", "type": "face.swap", "inputs": {"frame": "camera"}, "params": {}, "swap": {"opacity": 1.0, "feather": 0.5}}
+    {"id": "donor", "type": "face.swap", "inputs": {"frame": "camera"}, "params": {}, "swap": {"opacity": 1.0, "feather": 0.5, "identity": "synthetic", "disclose": true}}
   ],
   "triggers": []
 }

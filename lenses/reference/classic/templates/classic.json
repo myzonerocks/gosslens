@@ -1,0 +1,40 @@
+{
+  "get": "1.0",
+  "id": "goss.reference.classic",
+  "version": "1.0.0",
+  "display_name": "Classic",
+  "cadence": [
+    2,
+    2,
+    2,
+    4
+  ],
+  "transitions": [
+    {
+      "kind": "cut"
+    },
+    {
+      "kind": "crossfade",
+      "beats": 0.5
+    }
+  ],
+  "palette": [
+    "cut",
+    "crossfade"
+  ],
+  "order": "given",
+  "clips": {
+    "min": 3,
+    "max": 40
+  },
+  "photo_motion": "auto",
+  "motion_amount": 0.06,
+  "speed": 1.0,
+  "start": "downbeat",
+  "music": {
+    "tempo_min": 80,
+    "tempo_max": 132,
+    "energy_min": 0.2,
+    "energy_max": 0.8
+  }
+}

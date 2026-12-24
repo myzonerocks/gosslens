@@ -28,8 +28,10 @@ their ranges and host bindings, nodes with their wiring and draw order, triggers
 and scenes.
 
 `validate` runs the validator over the bundle: layout, sizes and file types,
-the manifest, cross references, shaders compiled for every profile, assets and
-models. With `--package` it also writes the compiled package directory the
+the manifest, cross references, shaders compiled for every profile, assets,
+models and any edit templates under `templates/`, each read through the
+engine's own parser so a package cannot carry one the engine would refuse at
+registration. With `--package` it also writes the compiled package directory the
 engine activates.
 
 `pack` validates and packages, then writes `<out>/<name>.glens`, a zip of the

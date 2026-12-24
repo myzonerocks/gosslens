@@ -1,0 +1,40 @@
+{
+  "get": "1.0",
+  "id": "goss.alpha.beat-sync-pop",
+  "version": "1.0.0",
+  "display_name": "Beat Sync Pop",
+  "cadence": [
+    1,
+    1,
+    1,
+    1
+  ],
+  "transitions": [
+    {
+      "kind": "cut"
+    },
+    {
+      "kind": "flash",
+      "beats": 0.2
+    }
+  ],
+  "palette": [
+    "cut",
+    "flash"
+  ],
+  "order": "given",
+  "clips": {
+    "min": 8,
+    "max": 64
+  },
+  "photo_motion": "zoom_in",
+  "motion_amount": 0.12,
+  "speed": 1.0,
+  "start": "beat",
+  "music": {
+    "tempo_min": 100,
+    "tempo_max": 150,
+    "energy_min": 0.5,
+    "energy_max": 1.0
+  }
+}

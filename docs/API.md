@@ -137,7 +137,8 @@ file must move together.
 |---|---|---|
 | `goss_abi_version` | `Gosslens.abiVersion()` | all SDKs |
 | `goss_lens_capabilities_missing` | `Gosslens.lensCapabilitiesMissing(manifestJson)`, the rails a lens declares that this build lacks, so a catalogue filters before activating rather than activating to find out | all SDKs |
-| `goss_abi_check` | `Gosslens.abiCheck()`, the caller passing the major it was built against and the engine refusing another one, which every SDK asks at engine creation rather than leaving a caller to remember | all SDKs |
+| `goss_abi_check` | `Gosslens.abiCheck()`, the caller passing the major and the compatibility revision it was built against and the engine refusing another one, which every SDK asks at engine creation rather than leaving a caller to remember. Naming no revision is refused: while the major is zero that is the same value a caller saying nothing would send | all SDKs |
+| `goss_abi_compat` | `Gosslens.abiCompat()`, the compatibility revision this build implements. It advances with every approved incompatible change while the major stays at zero | all SDKs |
 | `goss_capabilities` | `Gosslens.capabilities()`, which rails this build compiled real as `GOSS_CAP_*` bits, so a stub library is told apart from the full one before any bytes are fed | all SDKs |
 | `goss_color_yuv_to_rgb` | `Gosslens.yuvToRgb(colorStandard, colorRange)`, returning the conversion matrix | all SDKs |
 | `goss_solve_two_bone_ik` | `Gosslens.solveTwoBoneIk(root, upperLen, lowerLen, target, pole)`, analytic two-bone IK returning the mid joint and end positions; an out-of-reach target extends the limb straight at it | all SDKs |
@@ -258,6 +259,7 @@ the capability is present on all three platforms; only the mechanism differs.
 | `goss_engine_recording_pause` | `recordingPause()`, holds the recording clock: frames submitted while paused are not written and the output has no gap, so a pause and resume pair is a clip boundary rather than a hole the rest of the file drifts behind | all SDKs |
 | `goss_engine_recording_resume` | `recordingResume()`, starts the clock again from the next frame's stamp | all SDKs |
 | `goss_session_report_interruption` | `reportInterruption(kind)`, a break the host saw and the engine cannot: camera lost, audio route changed, backgrounded, thermal stop. The gap it leaves is accounted for as the break rather than counted as drift | all SDKs |
+| `goss_engine_recording_submit_rgba` | `recordingSubmitRgba(rgba, stride, timestampUs)`, one frame of an offline export from rendered pixels and the timestamp it belongs at, rather than a texture and a clock | all SDKs |
 | `goss_engine_recording_read_report` | `recordingReport()`, the output duration with pauses removed, the clips, the declared breaks, the measured drift, and the frame and drop counts | all SDKs |
 | `goss_session_submit_audio` | `submitAudio(session, samples, frameCount, sampleRate, channels, timestampUs)`, feeding level and beat triggers always and the recording's audio track where the backend muxes audio. The engine resamples to the microphone ring's own fixed rate, so an audio.infer model reads the same window whatever rate the device submits - a caller passes the hardware rate rather than converting first | Swift and Kotlin |
 | _(SDK helper, no C entry)_ | `GossMicInput`: taps the platform microphone, or on web the stream the page already holds so no second microphone is asked for, and submits it, at the rate the platform granted, into one reused buffer. The web SDK had it; Swift and Kotlin now do too, under the same name, so practice, live and capture do not each write their own. Deliberately does not request permission or touch the platform audio session - the app owns that policy and a call may already hold the microphone | all SDKs |
@@ -315,6 +317,7 @@ the capability is present on all three platforms; only the mechanism differs.
 | ABI function | Public operation | Scope |
 |---|---|---|
 | `goss_session_report_frame` | `reportFrame(frameTimeUs, thermal)`, hands the engine one finished frame's whole-pipeline time and the platform's thermal pressure and returns the rung now in effect. This is the ladder's only clock: deriving the period from camera timestamps was tried and removed, because a 30fps camera sits exactly on a 33.3ms budget and walked every session to passthrough. A pool that turned a frame-path request away counts as pressure here too, whatever the clock said | all SDKs |
+| `goss_session_frame_cost` | `frameCost()`, what this session's frames have cost and how many went over its budget | any |
 | `goss_session_degrade_level` | `degradeLevel()`, the rung in effect. A rung is what the engine is doing, not a label: strides lengthen on face, hand, pose, segmentation and ml.infer, then the segmenter stops, then the beauty chain drops to smoothing and tone, then the lens chain stops and the camera draws straight through. Capture and recording keep their full frame rate on every rung | all SDKs |
 
 ### Face tracking
@@ -362,6 +365,17 @@ TS; only the underlying worker differs by build.
 | `goss_session_submit_faces` | `submitFaces(faces, count)`, submits the faces tracked this frame for the multi-face path; count past `GOSS_FACE_MAX` clamps, zero clears back to the single tracker, and a face-anchored model fans out to every submitted face | native tracking path |
 | `goss_session_face_count` | `faceCount()`, how many faces the last `submitFaces` kept, zero to `GOSS_FACE_MAX`; zero also means no multi-face path this frame | native tracking path |
 | `goss_session_face_result_at` | `faceResultAt(index, result)`, reads the index-th submitted face; a caller loops zero to the count to visit every face | native tracking path |
+| `goss_session_set_voice_bypass` | `setVoiceBypass(on)`, turns the lens's voice transform off or back on without touching what it draws, crossfaded so a switch mid-word does not click | audio path |
+| `goss_session_voice_bypassed` | `voiceBypassed()`, whether the lens's voice is bypassed right now | audio path |
+| `goss_session_frame_look` | `frameLook()`, how sharp and grainy the submitted footage reads | graph |
+| `goss_session_matte_confidence` | `matteConfidence()`, how sure the subject matte a composite keys through is, the model's own certainty when the matte is one the engine learned | graph |
+| `goss_session_frame_tone` | `frameTone()`, the average colour the footage is and how far that average can be trusted | graph |
+| `goss_session_frame_depth_of_field` | `frameDepthOfField()`, how shallow the footage's own depth of field reads | graph |
+| `goss_session_visemes` | `visemes()`, how much of each mouth shape the audio is speaking | audio path |
+| `goss_session_identity_change` | `identityChange()`, where the face the lens wears came from and whether to disclose it | graph |
+| `goss_session_worn_fit` | `wornFit(joint)`, the measured size of the part a piece rides, with its sigma, or unknown | graph |
+| `goss_session_body_girth` | `bodyGirth(place)`, how far across the person is at the chest, waist or hip, with its sigma | graph |
+| `goss_session_worn_size` | `wornSize(node)`, how wide the real piece a node draws is in millimetres as the document stated it, and whether that was taken off the product or is the nominal figure for its kind | graph |
 | `goss_session_face_track_id` | `faceTrackId(index)`, the stable id of the index-th face, kept with the same person across frames as the submission order shuffles | native tracking path |
 | `goss_session_submit_bodies` | `submitBodies(bodies, count)`, submits the bodies tracked this frame for the multi-person path; count past `GOSS_BODY_MAX` clamps, zero clears the path, and a body below the tracked presence or with no landmarks drops | native tracking path |
 | `goss_session_submit_hands` | `submitHands(hands)`, submits the hands the host's own tracker found so hand signals, gestures, and joints work with no built-in worker; submitted hands win over the worker while set, and null clears the path | all SDKs |
@@ -531,9 +545,9 @@ bitmask over (`mask_channels` in
 [core/lens/manifest.zig](../core/lens/manifest.zig)), are `person`,
 `background`, `hair`, `body_skin`, `face_skin`, `clothes`, `others`, `head`,
 `hand`, `lips`, `eyes`, `brows`, `iris`, `teeth`, `contour`, `highlight`,
-`lash_line`, `under_eye`, `nasolabial`, `sclera`, and `t_zone`. The person and
-multiclass channels ride the segmenter; the rest ride the face and hand
-landmarks instead.
+`lash_line`, `under_eye`, `nasolabial`, `sclera`, `t_zone`, and `neck`. The
+person and multiclass channels ride the segmenter; the rest ride the face and
+hand landmarks instead, from the worker or from the host's own submissions.
 
 ## Web tracking module
 
@@ -572,7 +586,78 @@ switches between them with no further measurement. The template format is
 | `goss_engine_analyze_sound` | `analyzeSound(samples, sampleRate, channels, id)`, measures a track once into a descriptor: its beat grid, where its passages change and how it feels. Run at ingest and stored beside the track, so choosing a song later needs no audio | all SDKs |
 | `goss_engine_measure_photo` | `measurePhoto(rgba, width, height)`, the quality, focus point and feel of one still, so a camera roll is ranked without opening an edit | all SDKs |
 | `goss_engine_template_count` / `goss_engine_template_at` | `templateCount()` / `templateAt(index)`, the templates this engine can cut with, which is how a host draws the row a viewer picks from | all SDKs |
-| `goss_engine_template_register` | `registerTemplate(json)`, adds an authored template and returns its index; a malformed template is refused whole | all SDKs |
+| `goss_engine_template_register` | `registerTemplate(json)`, adds an authored template and returns its index; a malformed template is refused whole, and an id already held is replaced only by a later version | all SDKs |
+| `goss_engine_autocut_frame_at` | `autoCutFrameAt(handle, timeValue, timeRate)`, the reel at an explicit time as a value over a rate, holding the outgoing source, the incoming source and how far through the join the frame is; a seek answers the same whatever order the times are asked in | all SDKs |
+| `goss_engine_autocut_to_vtt` | `autoCutToVtt(handle)`, the reel's captions as WebVTT, a timed-text format any player reads; captions are a track of the project rather than a reported loss | all SDKs |
+| `goss_project_open` / `goss_project_close` | `openProject()` / `closeProject(project)`, the canonical editable object | all SDKs |
+| `goss_project_from_autocut` | `projectFromAutoCut(handle, prefix)`, the plan an automatic edit built, as a project a person can open and move | all SDKs |
+| `goss_project_from_otio` | `projectFromOtio(json)`, a project read from an interchange document, with what the subset could not carry counted | all SDKs |
+| `goss_project_to_otio` | `projectToOtio(project)`, the project as an interchange document | all SDKs |
+| `goss_project_template_pin` | `projectTemplatePin(project)`, the template a project was drawn by and the digest it had then, so a template replaced afterwards does not silently change an open project | all SDKs |
+| `goss_project_pin_resource` | `projectPinResource(project, kind, name, digest)`, a package or an asset a project resolved, with the digest it had then | all SDKs |
+| `goss_project_resource_count` / `goss_project_resource_at` | `projectResourceCount(project)` / `projectResourceAt(project, index)`, what a project was built from, so drift in a registry is visible rather than silent | all SDKs |
+| `goss_project_add_track` | `projectAddTrack(project, kind, name)`, a track of pictures or sound | all SDKs |
+| `goss_project_add_clip` | `projectAddClip(project, track, index, name, media, start, end, rate)`, a clip at a position, or at the end | all SDKs |
+| `goss_project_add_text` / `goss_project_add_effect` / `goss_project_track_role` | `projectAddText(track, index, text, start, end, rate)`, `projectAddEffect(track, index, effect, timeScalar)`, `projectTrackRole(track)`: a text item carries the words to draw on a text track, an effect hangs on the clip at an index with the scalar a linear retime reads, and a role says what a track carries. The interchange edition has kinds only for video and audio, so text, graphics and effect tracks ride a video track with the role written in its metadata | all SDKs |
+| `goss_project_frame_at` / `goss_project_export_walk` / `goss_project_media_at` | `projectFrameAt(timeValue, timeRate)`, `projectExportWalk(...)`, `projectMediaAt(item)`: the reel the project describes, answered from the project's own tracks rather than from a plan kept beside it, so an edited project renders and exports as itself. The item index a frame reports resolves to the media name the document carries | all SDKs |
+| `goss_project_read_capabilities` | `projectCapabilities()`, what this build of the project API can do, read from its own limits: the track roles it edits, how many tracks and children it holds, the transitions it draws and imports, and the interchange edition it reads and writes | all SDKs |
+| `goss_project_set_transition` | `projectSetTransition(project, track, index, transition, inValue, outValue, rate)`, a join before a clip, by the name the registry carries | all SDKs |
+| `goss_project_remove_child` / `goss_project_move_child` | `projectRemoveChild(...)` / `projectMoveChild(...)`, the two edits a timeline drag is made of | all SDKs |
+| `goss_project_track_count` / `goss_project_track_at` | `projectTrackCount(project)` / `projectTrackAt(project, track)`, the tracks and what each carries | all SDKs |
+| `goss_project_clip_at` | `projectClipAt(project, track, index)`, one clip, gap or transition of a track | all SDKs |
+| `goss_engine_autocut_audio_open` / `goss_engine_autocut_audio_close` | `openAudioBed(handle, sampleRate, channels)` / `closeAudioBed(bed)`, a reel's audio being assembled | all SDKs |
+| `goss_engine_autocut_audio_add` | `audioBedAdd(bed, item, samples, frames)`, one item's audio, or the chosen track with `GOSS_AUTOCUT_MUSIC_ITEM` | all SDKs |
+| `goss_audio_keep_part` | `audioKeepPart(part, strength, channels, samples, frames)`, one part of a sound kept: harmonic holds a pitch, percussive does not | all SDKs |
+| `goss_engine_autocut_audio_add_bus` / `goss_engine_autocut_audio_route` / `goss_engine_autocut_audio_route_music` | `audioBedAddBus(...)`, `audioBedRoute(...)`, `audioBedRouteMusic(...)`: a reel's audio mixes through buses rather than one bus. A bus carries its own level and may feed another, an item feeds a bus and may send to a second at a level, and the music takes a route of its own. A bus of -1 is the mix itself, and a bus feeding one already carried goes to the mix rather than round a circle | all SDKs |
+| `goss_engine_autocut_audio_mix` | `audioBedMix(bed)`, every cut's audio placed where the plan puts it and at the gain it gave, the music ducked under it, with the programme loudness of the result | all SDKs |
+| `goss_muxer_open` / `goss_muxer_close` | `openMuxer()` / `closeMuxer(handle)`, a file being written; closing without finishing cancels an export and leaves no partial file | all SDKs |
+| `goss_muxer_add_track` | `muxerAddTrack(handle, kind, timescale, codec, configKind, config, width, height, channels, sampleRate)`, declares a track and the decoder configuration its samples need | all SDKs |
+| `goss_muxer_add_sample` | `muxerAddSample(handle, track, bytes, duration, sync, compositionOffset)`, one encoded sample with the composition offset a reordering codec reports, copied so an encoder may reuse its buffer at once | all SDKs |
+| `goss_muxer_finish` | `muxerFinish(handle)`, the finished container bytes, written from the samples fed so far | all SDKs |
+| `goss_engine_autocut_bind_media` / `goss_engine_autocut_set_decoder_budget` / `goss_engine_autocut_advance` / `goss_engine_autocut_frame_bgra` | `autoCutBindMedia(item, path)`, `autoCutSetDecoderBudget(capacity, prefetchUs)`, `autoCutAdvance(whenUs)`, `autoCutFrame(item, whenUs)`: a reel names more media than a machine holds decoders for, so the scheduler decides what is open at an instant, reading ahead by the prefetch the host set. A step reports what opened, what closed, what the budget could not hold and what it holds now; a frame is decoded by seeking inside media the scheduler already holds, and an item nothing holds open is refused rather than opened behind the budget's back | all SDKs |
+| `goss_engine_autocut_reel_frame_bgra` | `autoCutReelFrame(whenUs, side)`, one side of the reel at an instant (0 outgoing, 1 incoming) decoded from media the scheduler holds open, read where the cut's own speed ramp puts it rather than at a time the host worked out | all SDKs |
+| `goss_engine_autocut_export_walk` | `autoCutExportWalk(handle, rateNumerator, rateDenominator, sampleRate)`, how many frames and samples an export covers at an exact cadence, so 30000/1001 is itself and a frame index never drifts | all SDKs |
+| `goss_engine_autocut_live_sources` | `autoCutLiveSources(handle, fromValue, toValue, timeRate, capacity)`, the media a reel needs resident over a time range, so a host binds textures for the overlapping cuts rather than for the whole project | all SDKs |
+| `goss_reading_decide` | `readingDecide(score, calibration, threshold)`, a threshold comparison that abstains on a reading nothing measured, so reliability is never inferred from a model's own number | all SDKs |
+| `goss_color_upsample_chroma` / `goss_color_downsample_chroma` | `colorUpsampleChroma(...)` / `colorDownsampleChroma(...)`, a subsampled chroma plane read back at full resolution and written back at its own size. The siting is part of the question: BT.601 puts chroma on the first luma sample of a pair and BT.709 and BT.2020 put it between the two, and reading one as the other shifts colour at every edge | all SDKs |
+| `goss_color_orient_frame` | `colorOrientFrame(width, height, orientation, rgba)`, a frame drawn the way it is meant to be seen, by the EXIF arrangement a file carries. A quarter turn swaps the frame's axes, and the size it lands at is reported so a caller allocates for it | all SDKs |
+| `goss_color_convert_frame` | `colorConvertFrame(fromSpace, fromTransfer, toSpace, toTransfer, toneMapPeak, width, height, rgba)`, a whole frame moved between spaces and transfer functions, alpha untouched | all SDKs |
+| `goss_color_convert` | `colorConvert(fromSpace, fromTransfer, toSpace, toTransfer, rgb)`, one RGB triple moved between spaces and transfer functions through linear light, which is converting rather than tagging. The spaces are sRGB, Display-P3, Rec.2020, ACES2065-1 and ACEScg, and a move between two different whites adapts rather than pretending they are the same | all SDKs |
+| `goss_engine_autocut_checkpoint` | `autoCutCheckpoint(handle, timeValue, timeRate, warmupUs, frameUs)`, where a renderer must start and how many frames to run first when an effect depends on what came before; the window never crosses a cut | all SDKs |
+| `goss_engine_autocut_render_frame` | `autoCutRenderFrame(handle, timeValue, timeRate, width, height, from, to)`, the reel's own frame at a time, each side read through its cut's rectangle and wearing its cut's exposure and white balance | all SDKs |
+| `goss_session_set_join_texture` | `setJoinTexture(name)`, binds a defined source as the texture an imported transition named for itself, the one texture beyond the two frames such a shader may read. An empty name unbinds it, and a source nobody defined is refused | all SDKs |
+| `goss_session_set_join_import` | `setJoinImport(importId, knob)`, draws the join through one of the imported transitions with the knob its author declared, rather than a registry recipe. The id is one-based in import order and zero goes back to the registry | all SDKs |
+| `goss_session_set_join_layers` | `setJoinLayers(fromRect, toRect, fromExposure, fromWhiteBalance, toExposure, toWhiteBalance)`, what each side of a join reads and wears, which are a cut's own fields | all SDKs |
+| `goss_session_set_join` / `goss_session_clear_join` | `setJoin(from, to, transition, progress)` / `clearJoin()`, two defined sources joined at the head of the composite by the transition's own recipe, which is the same arithmetic the reference uses. A join mixes in the encoding the frames carry, with each side's alpha carried straight rather than multiplied into its colour; moving between encodings is what the colour ops are for | all SDKs |
+| `goss_composite_join` | `compositeJoin(transition, progress, width, height, from, to)`, one frame of a join composed on the CPU from the transition's own sampling, which is the reference a GPU path is held to | all SDKs |
+| `goss_composite_blend` | `compositeBlend(mode, backdrop, source)`, one source colour over one backdrop colour by the W3C compositing and blending formulas, so a host drawing its own overlay uses the engine's arithmetic | all SDKs |
+| `goss_lens_verify_package` | `verifyPackage(bytes, publicKey, signature)`, whether a package is the one its author signed, which is what a host asks before anything inside it runs. A malformed key or signature is refused as an argument; bytes that simply do not verify answer no | all SDKs |
+| `goss_svg_render` | `renderDrawing(document, width, height)`, a drawing drawn rather than described: every shape it carries, placed by the view box into the pixels asked for, filled with its own colour or the gradient it names. Patterns, text and images stay named rather than drawn | all SDKs |
+| `goss_lottie_render_frame` | `renderAnimationFrame(document, frame, width, height)`, one frame of an animation document drawn rather than described: every shape layer live at that frame, through its own transform, filled with the colour its author gave. Strokes, text, masks and mattes are not drawn and the reader names them | all SDKs |
+| `goss_lottie_archive_count` / `goss_lottie_archive_animation` | `lottieArchiveCount(bytes)` / `lottieArchiveAnimation(bytes, index)`, the animations a dotLottie archive carries and one of them as the document it is, so the reader that reads a bare document reads an archived one too | all SDKs |
+| `goss_material_materialx_to_glf` | `materialXToGlf(document)`, the imported material as the JSON a lens carries, so a document becomes a material packaged and drawn through the same path an authored one takes. A document naming anything this engine does not draw writes nothing rather than a graph with a hole in it | all SDKs |
+| `goss_scene_read_usd` | `readScene(document)`, what a scene document holds in its text form: the prims this engine carries, the geometry they state, the layers and assets they point at, the stage's own units, and how much of it the reader did not carry. Reading is not building: a host resolves the references and builds what it wants | all SDKs |
+| `goss_scene_usd_mesh` | `sceneMesh(document, index)`, one mesh out of a scene document as the points, face corners and indices a builder needs, with the transform the prim carries | graph |
+| `goss_wardrobe_transfer` | `wardrobeTransfer(model, wearer, garment, garmentMask, width, height, occluder)`, the garment in one picture drawn onto the person in another through the learned transfer, keeping the wearer's own alpha and whatever the occluder marks in front of the cloth | all SDKs |
+| `goss_session_camera_motion` | `cameraMotion()`, which way the picture moved since the last frame and how much of it moved rather than changed, so a host matches its own drawing to the motion the engine already smears a scene along | all SDKs |
+| `goss_session_reset_tracking` | `resetTracking()`, forgets everyone the session is tracking and keeps every model, so a camera switch or a new clip starts from nobody rather than from the last person seen | all SDKs |
+| `goss_session_body_build` | `bodyBuild()`, the build the engine reads off the subject in the order a lens states its body sculpt, so a garment follows this wearer rather than a generic body. Nothing is stated until all three bands are measured | all SDKs |
+| `goss_session_fit_to_measured_body` | `fitToMeasuredBody(on)`, whether the body sculpt and the garments over it follow the measured build instead of the one the lens states | all SDKs |
+| `goss_grade_cdl_read` / `goss_grade_cdl_write` | `readGrade(document)` / `writeGrade(grade)`, a colour decision list read into the slopes, offsets, powers and saturation it carries, and written back as the document another tool reads | all SDKs |
+| `goss_grade_cdl_apply` | `applyGrade(grade, rgb)`, one colour through a grade in the published order: slope, offset, power, then saturation about the luminance it defines | all SDKs |
+| `goss_grade_clf_apply` | `applyLookDocument(document, rgb)`, a colour through a published look-up document, read from the document's own table rather than resampled | all SDKs |
+| `goss_xr_view_projection` | `viewProjection(fov, near, far)`, the projection a headset's own field of view asks for, from the four published angles signed from the view axis | all SDKs |
+| `goss_xr_pose_matrix` | `poseMatrix(orientation, position)`, a pose as the matrix a renderer multiplies by, the orientation in the published quaternion order | all SDKs |
+| `goss_fusion_associate_sound` | `associateSound(level, mouths, ids)`, which person in frame heard speech belongs to, and how far ahead of the next that answer is | all SDKs |
+| `goss_fusion_reading_strangeness` | `readingStrangeness(reading, mean, spread, past)`, how strange a reading is against what the engine expects, and whether that is strange enough to say nothing | all SDKs |
+| `goss_fx_bundle_count` / `goss_fx_bundle_identifier` | `effectBundleCount(path)` / `effectBundleIdentifier(path, index)`, the effects a published plugin bundle carries and what each calls itself. A target with no loader for somebody else's code reports unsupported | all SDKs |
+| `goss_fx_bundle_render` | `effectBundleRender(path, index, width, height, rgba)`, a frame through one effect of a published bundle in the filter context, the engine owning both pictures | all SDKs |
+| `goss_material_read_materialx` | `readMaterialX(document)`, how much of a material document this engine draws: nodes held, nodes mapped, nodes not, and whether the mapped part builds and validates as a graph | all SDKs |
+| `goss_timing_progress` | `timingProgress(timing, localUs)`, a time resolved against a delay, a duration, iterations, a direction, a fill and an easing, by the W3C profile | all SDKs |
+| `goss_edit_transition_register` | `registerTransition(name, otioType, overlaps, behaviour, angle, reach, color)`, a transition added by name and recipe, so the registry grows without this table, the header or any SDK changing | all SDKs |
+| `goss_edit_transition_sample` | `transitionSample(id, u, v, progress)`, what a transition draws at one point and one instant, so a host drawing its own frames joins two shots the way the engine would | all SDKs |
+| `goss_engine_template_by_id` | `templateById(id)`, the index of the template registered under an id, which is the identity a template keeps while an index moves | all SDKs |
+| `goss_engine_template_digest` | `templateDigest(index)`, the digest of a template as parsed, so two spellings of one template answer alike and two templates are told apart by content | all SDKs |
 | `goss_engine_autocut_open` / `goss_engine_autocut_close` | `openAutoCut()` / `closeAutoCut(handle)`, an edit that holds what it measured until it is closed | all SDKs |
 | `goss_engine_autocut_add_photo` | `autoCutAddPhoto(handle, rgba, width, height)`, adds a still, measured as it arrives, and returns the item index | all SDKs |
 | `goss_engine_autocut_add_clip` / `goss_engine_autocut_clip_frame` | `autoCutAddClip(handle)` then `autoCutClipFrame(handle, item, rgba, width, height, timestampUs)`, a clip and its frames in time order. Each shot the clip holds stands as a candidate in its own right, so one clip may be cut to at several moments and a host need not split it by hand; a cut still names the item the host added | all SDKs |
@@ -583,7 +668,9 @@ switches between them with no further measurement. The template format is
 | `goss_engine_autocut_shot_count` / `goss_engine_autocut_shot_at` | `autoCutShotCount(handle, item)` / `autoCutShotAt(handle, item, index)`, the shots a clip was found to hold, so an editor builds a shot list without planning a cut | all SDKs |
 | `goss_engine_autocut_plan` | `autoCutPlan(handle, templateId, soundIndex, seed)`, builds the edit. An empty template id lets the engine choose the template that suits the media and the music, and no sound index lets it choose the track. The plan names the template it was cut with as an index into the row `templateAt` walks, so a caller that let the engine choose reads back what it chose | all SDKs |
 | `goss_engine_autocut_attach_model` | `attachModel(handle, modelBytes, binding)`, attaches a model that measures what the engine cannot: a learned aesthetic score, where a subject actually is, a tagger's read of the feel. It runs on every still added after it and on each shot of a clip rather than once per clip, writing only the hints the binding names. Beyond the hint slots the binding may name a subject box, a shot type read from three class scores, whether a face is in frame, and a small embedding that similarity between shots is measured on. A TFLite or ONNX net chosen by its own bytes, loaded under the same bounds an authored lens model gets. Each hint names an output tensor and element, and whether to clamp that output or put it through a logistic curve, which is what a model emitting logits needs | all SDKs |
-| `goss_engine_autocut_to_lens` | `toLens(handle, sourcePrefix)`, the plan written as a lens the engine draws itself: one sprite per cut reads the host source named `<prefix><item>` through its crop, and the lens's own `reel` timer ramps each cut in at its time. A host defines and feeds those sources, activates the lens, and records through the capture path as usual | all SDKs |
+| `goss_engine_autocut_to_otio` | `timeline(sourcePrefix)`, the plan as an OpenTimelineIO document: a clip per cut keeping the identity the planner gave it, the transitions between them, the chosen track, and the speed ramp, colour stops, gain and reframe path written as a binding beside them. Answers how many losses it reported, so a caller never assumes fidelity it was not given | all SDKs |
+| `goss_edit_imported_transition_count` / `goss_edit_imported_transition_name` | `importedTransitionNames()`, the transitions this build imported from upstream-contract files, in the order their ids follow. The id a session's join import takes is one-based in this order | all SDKs |
+| `goss_edit_transition_count` / `goss_edit_transition_name` / `goss_edit_transition_by_name` | `transitionNames()` / `transitionId(name)`, the transitions this build draws, by the stable name a template and a document carry. The id is an index into this build and must not be written down: resolve a name at run time instead | all SDKs |
 | `goss_engine_autocut_cut_at` | `autoCutCutAt(handle, index)`, one cut of the plan: which item, the source range, where it sits on the timeline, the transition in, the rate at each end, the bounded exposure and white-balance stops that hold a reel together across mixed light, the gain on the clip's own sound, and the smoothed path of source rectangles the move runs through | all SDKs |
 | `goss_engine_autocut_set_shot_hint` | `autoCutSetShotHint(handle, item, subject, shotType, facePresent, embedding)`, gives one item the richer read a learned pass would otherwise fill, so a host with its own tagger gets ordering, variety and a reframe that holds a face without attaching a model. An empty embedding leaves similarity unmeasured, and neighbours are never called alike on nothing | all SDKs |
 | `goss_engine_autocut_attach_recognizer` | `attachRecognizer(handle, modelBytes, dictionary, binding)`, attaches a recogniser that hears a clip's own sound, with the dictionary its classes name, one token a line and the blank left out. A line left empty is a class that says nothing, which a recogniser's own start, end and unknown markers are, and it must keep its place or every class after it shifts. Each word comes back as its own span at the moment the decode says its characters sat. What it says is decoded with the same greedy CTC the frame reader uses and placed as caption spans, so the engine captions an edit rather than each host captioning it differently. A host that already has a recogniser adds captions directly and attaches nothing | all SDKs |
@@ -600,15 +687,18 @@ The plan is an edit decision list, not a render. A host draws it with the
 primitives the engine already has, and the plan says exactly what each one
 needs:
 
-1. Reset a lens timer at playback start and feed `timer('reel')` into
-   `tickLens`, so a trigger can fire at a cut's own time.
-2. For each cut, upload its media into a named source with
-   `submitSourceFrame` and composite it with `setLayout` or a lens node.
-3. Read the cut's `transition` and `transitionUs` to pick between a hard cut
-   and a ramped blend; `setSourceComposite` carries the opacity.
-4. Read `fromRect` and `toRect` and interpolate across the cut: those are the
-   normalized source rectangles the frame is read through, which is the move.
-5. Record the result through the capture path as usual.
+1. Ask `autoCutExportWalk` for the cadence: how many frames the export covers
+   and how many samples sit beside them, at an exact rate.
+2. For each frame, ask `autoCutFrameAt` what is live at that instant and
+   `autoCutLiveSources` what to keep decoded; the scheduler's answer is the
+   same however the time was reached.
+3. Hand the decoded media to `autoCutRenderFrame`, which reads each side
+   through its cut's rectangle, applies its exposure and white balance, and
+   joins the two by the cut's own transition.
+4. Build the sound with `openAudioBed`, `audioBedAdd` and `audioBedMix`, which
+   places each cut's audio at its own sample and at the gain the plan gave it.
+5. Feed the encoded frames and samples to a muxer and finish the file, or
+   close the muxer to cancel without leaving a partial one.
 
 A host that only wants the decision, such as a video editor putting the cut
 list on its own timeline, stops after reading the cuts.

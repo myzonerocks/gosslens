@@ -117,6 +117,504 @@ pub fn build(b: *std.Build) void {
         check.setCwd(b.path("."));
         check.addArgs(&.{ "--check", "tools/snapshot-baseline.txt" });
         b.step("schema-check", "Check the snapshot schema against its baseline").dependOn(&check.step);
+
+        // The interchange oracle: a document this engine wrote, read by the
+        // upstream implementation. Skips loudly when upstream is absent.
+        const otio_dump = b.addExecutable(.{
+            .name = "gosslens-otio-dump",
+            .root_module = b.createModule(.{
+                .root_source_file = b.path("tools/otio_dump.zig"),
+                .target = target,
+                .optimize = optimize,
+                .imports = &.{.{ .name = "edit", .module = editModule(b, target, optimize, fftModule(b, target, optimize)) }},
+            }),
+        });
+        const write_document = b.addRunArtifact(otio_dump);
+        const document = write_document.captureStdOut(.{});
+        const oracle = b.addSystemCommand(&.{ "python3", "tools/otio_oracle.py" });
+        oracle.setCwd(b.path("."));
+        oracle.addFileArg(document);
+        b.step("otio-oracle", "Read a document this engine wrote with the upstream implementation").dependOn(&oracle.step);
+
+        // The per-type node field schema, written from the engine's own
+        // structs so the published edition cannot drift from the parser.
+        const node_fields = b.addExecutable(.{
+            .name = "gosslens-node-fields",
+            .root_module = b.createModule(.{
+                .root_source_file = b.path("tools/node_fields_dump.zig"),
+                .target = target,
+                .optimize = optimize,
+            }),
+        });
+        {
+            const schema_manifest = b.createModule(.{
+                .root_source_file = b.path("core/lens/manifest.zig"),
+                .target = target,
+                .optimize = optimize,
+            });
+            schema_manifest.addImport("material", b.createModule(.{
+                .root_source_file = b.path("core/material/graph.zig"),
+                .target = target,
+                .optimize = optimize,
+            }));
+            node_fields.root_module.addImport("manifest", schema_manifest);
+        }
+        const write_fields = b.addRunArtifact(node_fields);
+        write_fields.setCwd(b.path("."));
+        write_fields.addArg("spec/glf/1.0/node-fields.json");
+        b.step("node-fields", "Write the per-type node field schema the lens edition publishes").dependOn(&write_fields.step);
+
+        // The inventory: every subsystem and adapter against the register that
+        // governs it, walked rather than listed by hand.
+        const inventory = b.addExecutable(.{
+            .name = "gosslens-inventory",
+            .root_module = b.createModule(.{
+                .root_source_file = b.path("tools/inventory_dump.zig"),
+                .target = target,
+                .optimize = optimize,
+            }),
+        });
+        const inventory_run = b.addRunArtifact(inventory);
+        inventory_run.setCwd(b.path("."));
+        inventory_run.addArg("docs/INVENTORY.md");
+        b.step("inventory", "Write the subsystem and adapter inventory against the standards register").dependOn(&inventory_run.step);
+
+        // The reference packages' artwork, generated from a seed rather than
+        // drawn by hand, so a package can say where its pictures came from.
+        const artwork = b.addExecutable(.{
+            .name = "gosslens-package-artwork",
+            .root_module = b.createModule(.{
+                .root_source_file = b.path("tools/package_artwork.zig"),
+                .target = target,
+                .optimize = optimize,
+                .imports = &.{.{ .name = "png", .module = b.createModule(.{ .root_source_file = b.path("core/media/png.zig"), .target = target, .optimize = optimize }) }},
+            }),
+        });
+        // The character catalogue: one table, a package per character, each
+        // over node types the engine already carries.
+        const characters = b.addExecutable(.{
+            .name = "gosslens-character-catalogue",
+            .root_module = b.createModule(.{
+                .root_source_file = b.path("tools/character_catalogue.zig"),
+                .target = target,
+                .optimize = optimize,
+                .imports = &.{
+                    .{ .name = "png", .module = b.createModule(.{ .root_source_file = b.path("core/media/png.zig"), .target = target, .optimize = optimize }) },
+                    .{ .name = "face_topology", .module = b.createModule(.{ .root_source_file = b.path("core/tracking/face_mesh_topology.zig"), .target = target, .optimize = optimize }) },
+                    .{ .name = "mesh", .module = meshBuildModule(b, target, optimize) },
+                    .{ .name = "face_geometry", .module = b.createModule(.{
+                        .root_source_file = b.path("core/tracking/face_geometry.zig"),
+                        .target = target,
+                        .optimize = optimize,
+                        .imports = &.{.{ .name = "math", .module = b.createModule(.{ .root_source_file = b.path("core/math/math.zig"), .target = target, .optimize = optimize }) }},
+                    }) },
+                },
+            }),
+        });
+        const ensembles = b.addExecutable(.{
+            .name = "gosslens-ensemble-catalogue",
+            .root_module = b.createModule(.{
+                .root_source_file = b.path("tools/ensemble_catalogue.zig"),
+                .target = target,
+                .optimize = optimize,
+            }),
+        });
+        const ensembles_run = b.addRunArtifact(ensembles);
+        ensembles_run.setCwd(b.path("."));
+        b.step("ensemble-catalogue", "Write every whole look from the ensemble table").dependOn(&ensembles_run.step);
+        const ensembles_check = b.addRunArtifact(ensembles);
+        ensembles_check.setCwd(b.path("."));
+        ensembles_check.addArg("--check");
+        b.step("ensemble-check", "Check every whole look against the ensemble table").dependOn(&ensembles_check.step);
+
+        const environments = b.addExecutable(.{
+            .name = "gosslens-environment-catalogue",
+            .root_module = b.createModule(.{
+                .root_source_file = b.path("tools/environment_catalogue.zig"),
+                .target = target,
+                .optimize = optimize,
+                .imports = &.{.{ .name = "png", .module = b.createModule(.{ .root_source_file = b.path("core/media/png.zig"), .target = target, .optimize = optimize }) }},
+            }),
+        });
+        const environments_run = b.addRunArtifact(environments);
+        environments_run.setCwd(b.path("."));
+        b.step("environment-catalogue", "Write every backdrop from the environment table").dependOn(&environments_run.step);
+        const environments_check = b.addRunArtifact(environments);
+        environments_check.setCwd(b.path("."));
+        environments_check.addArg("--check");
+        b.step("environment-check", "Check every backdrop against the environment table").dependOn(&environments_check.step);
+
+        const voices = b.addExecutable(.{
+            .name = "gosslens-voice-catalogue",
+            .root_module = b.createModule(.{
+                .root_source_file = b.path("tools/voice_catalogue.zig"),
+                .target = target,
+                .optimize = optimize,
+            }),
+        });
+        const voices_run = b.addRunArtifact(voices);
+        voices_run.setCwd(b.path("."));
+        b.step("voice-catalogue", "Write every voice from the voice table").dependOn(&voices_run.step);
+        const voices_check = b.addRunArtifact(voices);
+        voices_check.setCwd(b.path("."));
+        voices_check.addArg("--check");
+        b.step("voice-check", "Check every voice against the voice table").dependOn(&voices_check.step);
+
+        // The engine's own voice conversion: trained here from speech, and
+        // written as the ONNX the voice path runs.
+        const voice_model_module = b.createModule(.{
+            .root_source_file = b.path("tools/voice_model.zig"),
+            .target = target,
+            .optimize = optimize,
+        });
+        const voice_wav_module = wavModule(b, target, optimize);
+        voice_model_module.addImport("fft", fftModule(b, target, optimize));
+        voice_model_module.addImport("wav", voice_wav_module);
+        voice_model_module.addImport("voice_convert", voiceConvertModule(b, target, .ReleaseFast));
+        const voice_train = b.addExecutable(.{
+            .name = "gosslens-voice-train",
+            .root_module = b.createModule(.{
+                .root_source_file = b.path("tools/voice_train.zig"),
+                .target = target,
+                .optimize = .ReleaseFast,
+            }),
+        });
+        voice_train.root_module.addImport("voice_model", voice_model_module);
+        voice_train.root_module.addImport("wav", voice_wav_module);
+        const voice_train_run = b.addRunArtifact(voice_train);
+        voice_train_run.setCwd(b.path("."));
+        voice_train_run.addArgs(&.{ "/private/tmp/speech/wav", ".models/voice_convert.onnx", "16" });
+        const voice_samples = b.addExecutable(.{
+            .name = "gosslens-voice-samples",
+            .root_module = b.createModule(.{
+                .root_source_file = b.path("tools/voice_samples.zig"),
+                .target = target,
+                .optimize = .ReleaseFast,
+            }),
+        });
+        voice_samples.root_module.addImport("wav", voice_wav_module);
+        voice_samples.root_module.addImport("voice_convert", voiceConvertModule(b, target, .ReleaseFast));
+        voice_samples.root_module.addImport("formant", formantModule(b, target, optimize, fftModule(b, target, optimize)));
+        const voice_samples_run = b.addRunArtifact(voice_samples);
+        voice_samples_run.setCwd(b.path("."));
+        b.step("voice-samples", "Write held-back speech beside the same words in another voice, for a listener").dependOn(&voice_samples_run.step);
+
+        // The same kit's other half: faces the model never saw, beside what it
+        // drew from them, so a person judges the likeness rather than a number.
+        const face_samples = b.addExecutable(.{
+            .name = "gosslens-face-samples",
+            .root_module = b.createModule(.{
+                .root_source_file = b.path("tools/face_samples.zig"),
+                .target = target,
+                .optimize = .ReleaseFast,
+            }),
+        });
+        face_samples.root_module.addImport("identity_face", identityFaceModule(b, target, optimize));
+        face_samples.root_module.addImport("png", pngModule(b, target, optimize));
+        const face_samples_run = b.addRunArtifact(face_samples);
+        face_samples_run.setCwd(b.path("."));
+        if (b.option([]const []const u8, "face-sample-args", "Where the faces are, which model, where the pairs go, and how many")) |given| {
+            face_samples_run.addArgs(given);
+        }
+        b.step("face-samples", "Write held-back faces beside what the model drew from them, for a viewer").dependOn(&face_samples_run.step);
+
+        const evaluation_report = b.addExecutable(.{
+            .name = "gosslens-evaluation-report",
+            .root_module = b.createModule(.{
+                .root_source_file = b.path("tools/evaluation_report.zig"),
+                .target = target,
+                .optimize = optimize,
+            }),
+        });
+        const evaluation_report_run = b.addRunArtifact(evaluation_report);
+        evaluation_report_run.setCwd(b.path("."));
+        b.step("evaluation-report", "Read back what independent participants answered, with its spread and exclusions").dependOn(&evaluation_report_run.step);
+
+        b.step("voice-train", "Train the engine's own voice conversion and write it as ONNX").dependOn(&voice_train_run.step);
+
+        // And the engine's own identity face, trained from the same kind of
+        // openly licensed pictures the content head was.
+        const identity_engine_module = identityFaceModule(b, target, .ReleaseFast);
+        const identity_model_module = b.createModule(.{
+            .root_source_file = b.path("tools/identity_model.zig"),
+            .target = target,
+            .optimize = .ReleaseFast,
+        });
+        const identity_train = b.addExecutable(.{
+            .name = "gosslens-identity-train",
+            .root_module = b.createModule(.{
+                .root_source_file = b.path("tools/identity_train.zig"),
+                .target = target,
+                .optimize = .ReleaseFast,
+            }),
+        });
+        identity_model_module.addImport("identity_face", identity_engine_module);
+        identity_train.root_module.addImport("identity_model", identity_model_module);
+        identity_train.root_module.addImport("identity_face", identity_engine_module);
+        identity_train.root_module.addImport("png", pngModule(b, target, optimize));
+        const face_cut = b.addExecutable(.{
+            .name = "gosslens-face-cut",
+            .root_module = b.createModule(.{
+                .root_source_file = b.path("tools/face_cut.zig"),
+                .target = target,
+                .optimize = .ReleaseFast,
+            }),
+        });
+        face_cut.root_module.addImport("identity_model", identity_model_module);
+        face_cut.root_module.addImport("png", pngModule(b, target, optimize));
+        face_cut.root_module.addImport("photo", photoModule(b, target, optimize, null));
+        const face_cut_run = b.addRunArtifact(face_cut);
+        face_cut_run.setCwd(b.path("."));
+        b.step("face-cut", "Cut identity training faces out of licensed pictures").dependOn(&face_cut_run.step);
+
+        const identity_train_run = b.addRunArtifact(identity_train);
+        identity_train_run.setCwd(b.path("."));
+        identity_train_run.addArgs(&.{ "/private/tmp/faces-colour", ".models/identity_face.onnx", "36" });
+        b.step("identity-train", "Train the engine's own identity face and write it as ONNX").dependOn(&identity_train_run.step);
+
+        // And the instance matte: which pixels are this person's rather than
+        // whoever is standing beside them.
+        const matte_engine_module = instanceMatteModule(b, target, .ReleaseFast);
+        const matte_model_module = b.createModule(.{
+            .root_source_file = b.path("tools/matte_model.zig"),
+            .target = target,
+            .optimize = .ReleaseFast,
+            .imports = &.{.{ .name = "instance_matte", .module = matte_engine_module }},
+        });
+        const matte_train = b.addExecutable(.{
+            .name = "gosslens-matte-train",
+            .root_module = b.createModule(.{
+                .root_source_file = b.path("tools/matte_train.zig"),
+                .target = target,
+                .optimize = .ReleaseFast,
+            }),
+        });
+        matte_train.root_module.addImport("matte_model", matte_model_module);
+        matte_train.root_module.addImport("instance_matte", matte_engine_module);
+        matte_train.root_module.addImport("png", pngModule(b, target, optimize));
+        const matte_train_run = b.addRunArtifact(matte_train);
+        matte_train_run.setCwd(b.path("."));
+        if (b.option([]const []const u8, "train-args", "Where the trainer reads, where it writes, how many rounds, and what else to read")) |given| {
+            matte_train_run.addArgs(given);
+        } else {
+            matte_train_run.addArgs(&.{ "/private/tmp/matte-patches", ".models/instance_matte.onnx", "120", "/private/tmp/matte-drawn" });
+        }
+        const matte_cut = b.addExecutable(.{
+            .name = "gosslens-matte-cut",
+            .root_module = b.createModule(.{
+                .root_source_file = b.path("tools/matte_cut.zig"),
+                .target = target,
+                .optimize = .ReleaseFast,
+            }),
+        });
+        matte_cut.root_module.addImport("matte_model", matte_model_module);
+        matte_cut.root_module.addImport("png", pngModule(b, target, optimize));
+        matte_cut.root_module.addImport("photo", photoModule(b, target, optimize, null));
+        const matte_cut_run = b.addRunArtifact(matte_cut);
+        matte_cut_run.setCwd(b.path("."));
+        if (b.option([]const []const u8, "cut-args", "Where the cutter reads pictures and masks and writes patches")) |given| {
+            matte_cut_run.addArgs(given);
+        }
+        b.step("matte-cut", "Cut instance-matte patches out of licensed photographs and their person masks").dependOn(&matte_cut_run.step);
+
+        const matte_eval = b.addExecutable(.{
+            .name = "gosslens-matte-eval",
+            .root_module = b.createModule(.{
+                .root_source_file = b.path("tools/matte_eval.zig"),
+                .target = target,
+                .optimize = .ReleaseFast,
+            }),
+        });
+        matte_eval.root_module.addImport("instance_matte", matte_engine_module);
+        matte_eval.root_module.addImport("png", pngModule(b, target, optimize));
+        const matte_eval_run = b.addRunArtifact(matte_eval);
+        matte_eval_run.setCwd(b.path("."));
+        if (b.option([]const []const u8, "eval-args", "what to pass the evaluator")) |given| matte_eval_run.addArgs(given);
+        b.step("matte-eval", "Measure a matte against the frozen evaluation set").dependOn(&matte_eval_run.step);
+
+        const matte_corpus = b.addExecutable(.{
+            .name = "gosslens-matte-corpus",
+            .root_module = b.createModule(.{
+                .root_source_file = b.path("tools/matte_corpus.zig"),
+                .target = target,
+                .optimize = .ReleaseFast,
+            }),
+        });
+        matte_corpus.root_module.addImport("matte_model", matte_model_module);
+        matte_corpus.root_module.addImport("png", pngModule(b, target, optimize));
+        const matte_corpus_run = b.addRunArtifact(matte_corpus);
+        matte_corpus_run.setCwd(b.path("."));
+        if (b.option([]const []const u8, "corpus-args", "Where the drawer writes, how many scenes, and at what seed")) |given| {
+            matte_corpus_run.addArgs(given);
+        } else {
+            matte_corpus_run.addArgs(&.{ "/private/tmp/matte-drawn", "2500", "3735928559" });
+        }
+        b.step("matte-corpus", "Draw the engine's own instance-matte training scenes").dependOn(&matte_corpus_run.step);
+
+        // Neural clothing transfer: the lessons the engine draws for it, the
+        // training run, and the model it writes.
+        const wardrobe_transfer_module = wardrobeTransferModule(b, target, .ReleaseFast);
+        const wardrobe_model_module = b.createModule(.{
+            .root_source_file = b.path("tools/wardrobe_model.zig"),
+            .target = target,
+            .optimize = .ReleaseFast,
+        });
+        wardrobe_model_module.addImport("wardrobe_transfer", wardrobe_transfer_module);
+        const wardrobe_corpus = b.addExecutable(.{
+            .name = "gosslens-wardrobe-corpus",
+            .root_module = b.createModule(.{
+                .root_source_file = b.path("tools/wardrobe_corpus.zig"),
+                .target = target,
+                .optimize = .ReleaseFast,
+            }),
+        });
+        wardrobe_corpus.root_module.addImport("wardrobe_transfer", wardrobe_transfer_module);
+        wardrobe_corpus.root_module.addImport("png", pngModule(b, target, optimize));
+        const wardrobe_corpus_run = b.addRunArtifact(wardrobe_corpus);
+        wardrobe_corpus_run.setCwd(b.path("."));
+        if (b.option([]const []const u8, "wardrobe-corpus-args", "Where the lessons go, how many, and at what seed")) |given| {
+            wardrobe_corpus_run.addArgs(given);
+        }
+        b.step("wardrobe-corpus", "Draw the lessons the neural clothing transfer is taught on").dependOn(&wardrobe_corpus_run.step);
+
+        const wardrobe_train = b.addExecutable(.{
+            .name = "gosslens-wardrobe-train",
+            .root_module = b.createModule(.{
+                .root_source_file = b.path("tools/wardrobe_train.zig"),
+                .target = target,
+                .optimize = .ReleaseFast,
+            }),
+        });
+        wardrobe_train.root_module.addImport("wardrobe_model", wardrobe_model_module);
+        wardrobe_train.root_module.addImport("png", pngModule(b, target, optimize));
+        const wardrobe_train_run = b.addRunArtifact(wardrobe_train);
+        wardrobe_train_run.setCwd(b.path("."));
+        if (b.option([]const []const u8, "wardrobe-train-args", "Where the lessons are, where the model goes, how many rounds, and the step")) |given| {
+            wardrobe_train_run.addArgs(given);
+        }
+        b.step("wardrobe-transfer-train", "Train the neural clothing transfer and write it as ONNX").dependOn(&wardrobe_train_run.step);
+
+        b.step("matte-train", "Train the engine's own instance matte and write it as ONNX").dependOn(&matte_train_run.step);
+
+        const wardrobe = b.addExecutable(.{
+            .name = "gosslens-wardrobe-catalogue",
+            .root_module = b.createModule(.{
+                .root_source_file = b.path("tools/wardrobe_catalogue.zig"),
+                .target = target,
+                .optimize = optimize,
+                .imports = &.{
+                    .{ .name = "mesh", .module = meshBuildModule(b, target, optimize) },
+                    .{ .name = "face_geometry", .module = b.createModule(.{
+                        .root_source_file = b.path("core/tracking/face_geometry.zig"),
+                        .target = target,
+                        .optimize = optimize,
+                        .imports = &.{.{ .name = "math", .module = b.createModule(.{ .root_source_file = b.path("core/math/math.zig"), .target = target, .optimize = optimize }) }},
+                    }) },
+                },
+            }),
+        });
+        const wardrobe_run = b.addRunArtifact(wardrobe);
+        wardrobe_run.setCwd(b.path("."));
+        b.step("wardrobe-catalogue", "Write every worn piece from the wardrobe table").dependOn(&wardrobe_run.step);
+        const wardrobe_check = b.addRunArtifact(wardrobe);
+        wardrobe_check.setCwd(b.path("."));
+        wardrobe_check.addArg("--check");
+        b.step("wardrobe-check", "Check every worn piece against the wardrobe table").dependOn(&wardrobe_check.step);
+
+        const characters_run = b.addRunArtifact(characters);
+        characters_run.setCwd(b.path("."));
+        b.step("character-catalogue", "Write every character package from the catalogue table").dependOn(&characters_run.step);
+        const characters_check = b.addRunArtifact(characters);
+        characters_check.setCwd(b.path("."));
+        characters_check.addArg("--check");
+        b.step("character-check", "Check every character package against the catalogue table").dependOn(&characters_check.step);
+
+        // Every generated reference asset, from one table rather than a file
+        // per asset: the morph quad, the clips, the skinned body, the shadow
+        // ground, the backdrop, the environment map, the gif and the font.
+        const reference_assets = b.addExecutable(.{
+            .name = "gosslens-reference-assets",
+            .root_module = b.createModule(.{
+                .root_source_file = b.path("tools/reference_assets.zig"),
+                .target = target,
+                .optimize = optimize,
+                .imports = &.{.{ .name = "ttf", .module = b.createModule(.{ .root_source_file = b.path("core/text/ttf.zig"), .target = target, .optimize = optimize }) }},
+            }),
+        });
+        const reference_assets_run = b.addRunArtifact(reference_assets);
+        reference_assets_run.setCwd(b.path("."));
+        b.step("reference-assets", "Write every generated reference-lens asset").dependOn(&reference_assets_run.step);
+        const reference_assets_check = b.addRunArtifact(reference_assets);
+        reference_assets_check.setCwd(b.path("."));
+        reference_assets_check.addArg("--check");
+        b.step("reference-assets-check", "Check every generated reference-lens asset against its builder").dependOn(&reference_assets_check.step);
+
+        const artwork_step = b.step("package-artwork", "Generate the reference packages' artwork from their seeds");
+        for ([_][]const u8{ "paper-memories", "holiday-cinema" }) |package| {
+            const run = b.addRunArtifact(artwork);
+            run.setCwd(b.path("."));
+            run.addArg(b.fmt("lenses/reference/{s}/assets", .{package}));
+            artwork_step.dependOn(&run.step);
+        }
+
+        // One corpus photograph as raw rows, which is the frame a device probe
+        // submits: the decode happens here, the bytes travel.
+        const frame_dump = b.addExecutable(.{
+            .name = "gosslens-frame-dump",
+            .root_module = b.createModule(.{
+                .root_source_file = b.path("tools/frame_dump.zig"),
+                .target = target,
+                .optimize = optimize,
+            }),
+        });
+        attachC(b, frame_dump.root_module, "stb", "harness/stb_c.h");
+        frame_dump.root_module.addCSourceFile(.{ .file = b.path("harness/stb_image_impl.c"), .flags = &.{ "-std=c99", "-fno-sanitize=undefined" } });
+        frame_dump.root_module.link_libc = true;
+        const frame_dump_run = b.addRunArtifact(frame_dump);
+        frame_dump_run.setCwd(b.path("."));
+        b.step("frame-dump", "Write a corpus photograph out as the raw frame a device probe submits").dependOn(&frame_dump_run.step);
+
+        // Scoring a labelled corpus with the engine's own classifier, through
+        // the engine's own runtime, built fast because a thousand images
+        // through a classifier is a measurement run.
+        const corpus_score = b.addExecutable(.{
+            .name = "gosslens-corpus-score",
+            .root_module = b.createModule(.{
+                .root_source_file = b.path("tools/corpus_score.zig"),
+                .target = target,
+                .optimize = .ReleaseFast,
+            }),
+        });
+        const score_math = b.createModule(.{ .root_source_file = b.path("core/math/math.zig"), .target = target, .optimize = .ReleaseFast });
+        corpus_score.root_module.addImport("ml_infer", mlInferOnnxModule(b, target, .ReleaseFast, score_math, mlTensorModule(b, target, .ReleaseFast), trackingCoreModules(b, target, .ReleaseFast, score_math).sampler));
+        attachC(b, corpus_score.root_module, "stb", "harness/stb_c.h");
+        corpus_score.root_module.addCSourceFile(.{ .file = b.path("harness/stb_image_impl.c"), .flags = &.{ "-std=c99", "-fno-sanitize=undefined" } });
+        corpus_score.root_module.link_libc = true;
+        const score_run = b.addRunArtifact(corpus_score);
+        score_run.setCwd(b.path("."));
+        score_run.addArg(".models/content_classifier.onnx");
+        score_run.addArg(b.option([]const u8, "corpus", "A labelled corpus to score") orelse ".models/measure-validation");
+        score_run.addArg("zig-out/corpus-scores.json");
+        // The head's own output order, which is the order its binding carries.
+        score_run.addArg("context.medical,danger.activity,hazard.fire,hazard.smoke,regulated.alcohol,regulated.drugs,regulated.tobacco,weapon.handgun,weapon.knife,weapon.ordnance,weapon.other,weapon.rifle");
+        b.step("corpus-score", "Score a labelled corpus with the engine's own classifier").dependOn(&score_run.step);
+
+        // The transition library, qualified file by file. The library is the
+        // caller's own checkout, so the lane skips loudly when it is absent.
+        const qualify_exe = b.addExecutable(.{
+            .name = "gosslens-transition-qualify",
+            .root_module = b.createModule(.{
+                .root_source_file = b.path("tools/transition_qualify.zig"),
+                .target = target,
+                .optimize = optimize,
+                .imports = &.{.{ .name = "edit", .module = editModule(b, target, optimize, fftModule(b, target, optimize)) }},
+            }),
+        });
+        const qualify = b.addRunArtifact(qualify_exe);
+        qualify.setCwd(b.path("."));
+        qualify.addArg(b.option([]const u8, "transition-library", "Directory of upstream transition shaders to qualify") orelse "lenses/transitions");
+        qualify.addArg("zig-out/transition-qualification.json");
+        b.step("transition-qualify", "Qualify a library of upstream transition shaders file by file").dependOn(&qualify.step);
         ci_step.dependOn(&check.step);
 
         const update = b.addRunArtifact(schema_dump);
@@ -377,11 +875,12 @@ pub fn build(b: *std.Build) void {
     abi_module.addImport("gif", gifModule(b, target, optimize));
     abi_module.addImport("jpeg", jpegModule(b, target, optimize));
     abi_module.addImport("color", colorModule(b, target, optimize));
-    abi_module.addImport("media_recording", recordingModule(b, target, optimize, math_module));
+    abi_module.addImport("media_recording", recordingModule(b, target, optimize, math_module, null));
     abi_module.addImport("media", mediaCoreModule(b, target, optimize, math_module));
     abi_module.addImport("perception", perceptionModule(b, target, optimize));
     abi_module.addImport("safety", safetyModule(b, target, optimize));
     abi_module.addImport("spatial", spatialModule(b, target, optimize, math_module));
+    abi_module.addImport("fx_host", fxHostModule(b, target, optimize));
     abi_module.addImport("navmesh", navmeshModule(b, target, optimize));
     abi_module.addImport("text", textModule(b, target, optimize));
     abi_module.addImport("memory", memoryModule(b, target, optimize));
@@ -396,10 +895,15 @@ pub fn build(b: *std.Build) void {
     abi_module.addImport("music", musicModule(b, target, optimize));
     abi_module.addImport("barcode", barcodeModule(b, target, optimize));
     abi_module.addImport("medialib", medialibModule(b, target, optimize));
+    abi_module.addImport("archive", bundle_module);
     abi_module.addImport("edit", editModule(b, target, optimize, fft_abi_module));
     abi_module.addImport("qr", qrModule(b, target, optimize));
     abi_module.addImport("flash", flashModule(b, target, optimize));
     abi_module.addImport("formant", formantModule(b, target, optimize, fft_abi_module));
+    abi_module.addImport("voice_convert", voiceConvertModule(b, target, optimize));
+    abi_module.addImport("identity_face", identityFaceModule(b, target, optimize));
+    abi_module.addImport("wardrobe_transfer", wardrobeTransferModule(b, target, optimize));
+    abi_module.addImport("instance_matte", instanceMatteModule(b, target, optimize));
     abi_module.addImport("pitch", pitchModule(b, target, optimize));
     abi_module.addImport("separate", separateModule(b, target, optimize, fft_abi_module));
     abi_module.addImport("fingerprint", fingerprintModule(b, target, optimize, fft_abi_module));
@@ -476,6 +980,7 @@ pub fn build(b: *std.Build) void {
             .{ .name = "trigger", .module = lens_trigger_module },
             .{ .name = "material", .module = material_module },
             .{ .name = "compat", .module = zig_compat_module },
+            .{ .name = "edit", .module = editModule(b, target, optimize, fftModule(b, target, optimize)) },
         },
     });
     const lens_validator_exe = b.addExecutable(.{
@@ -503,6 +1008,62 @@ pub fn build(b: *std.Build) void {
     const cli_selftest = b.addRunArtifact(cli_exe);
     cli_selftest.setCwd(b.path("."));
     cli_selftest.addArgs(&.{ "selftest", "zig-out/cli-selftest" });
+    // The benchmark package itself, packed and signed: the artwork, the lens
+    // and the template travel as one archive a host can check before it runs.
+    const paper_pack = b.addRunArtifact(cli_exe);
+    paper_pack.setCwd(b.path("."));
+    paper_pack.addArgs(&.{ "pack", "lenses/reference/paper-memories", "zig-out/packages" });
+    const paper_keygen = b.addRunArtifact(cli_exe);
+    paper_keygen.setCwd(b.path("."));
+    paper_keygen.addArgs(&.{ "keygen", "zig-out/packages/paper-memories.key" });
+    paper_keygen.step.dependOn(&paper_pack.step);
+    const paper_sign = b.addRunArtifact(cli_exe);
+    paper_sign.setCwd(b.path("."));
+    paper_sign.addArgs(&.{ "sign", "zig-out/packages/paper-memories.glens", "zig-out/packages/paper-memories.key" });
+    paper_sign.step.dependOn(&paper_keygen.step);
+    const paper_verify = b.addRunArtifact(cli_exe);
+    paper_verify.setCwd(b.path("."));
+    paper_verify.addArgs(&.{ "verify", "zig-out/packages/paper-memories.glens", "zig-out/packages/paper-memories.key.pub" });
+    paper_verify.step.dependOn(&paper_sign.step);
+    b.step("paper-package", "Pack, sign and verify the benchmark package").dependOn(&paper_verify.step);
+
+    // The same package read by an independent consumer: the standard library's
+    // own zip reader and JSON parser, nothing of this project's.
+    const interop = b.addSystemCommand(&.{ "python3", "tools/package_interop.py", "zig-out/packages/paper-memories.glens" });
+    interop.setCwd(b.path("."));
+    interop.step.dependOn(&paper_verify.step);
+    b.step("package-interop", "Read a package with an independent consumer's own tools").dependOn(&interop.step);
+
+    // What a third party runs on a bundle of their own before they ship it,
+    // ending in a read by tools none of this project wrote.
+    const accept_bundle = b.option([]const u8, "accept-bundle", "The bundle directory a developer submits for acceptance") orelse "lenses/reference/paper-memories";
+    const accept_name = std.fs.path.basename(accept_bundle);
+    const accept_validate = b.addRunArtifact(lens_validator_exe);
+    accept_validate.setCwd(b.path("."));
+    accept_validate.addArg(accept_bundle);
+    const accept_pack = b.addRunArtifact(cli_exe);
+    accept_pack.setCwd(b.path("."));
+    accept_pack.addArgs(&.{ "pack", accept_bundle, "zig-out/accept" });
+    accept_pack.step.dependOn(&accept_validate.step);
+    const accept_glens = b.fmt("zig-out/accept/{s}.glens", .{accept_name});
+    const accept_key = b.fmt("zig-out/accept/{s}.key", .{accept_name});
+    const accept_keygen = b.addRunArtifact(cli_exe);
+    accept_keygen.setCwd(b.path("."));
+    accept_keygen.addArgs(&.{ "keygen", accept_key });
+    accept_keygen.step.dependOn(&accept_pack.step);
+    const accept_sign = b.addRunArtifact(cli_exe);
+    accept_sign.setCwd(b.path("."));
+    accept_sign.addArgs(&.{ "sign", accept_glens, accept_key });
+    accept_sign.step.dependOn(&accept_keygen.step);
+    const accept_verify = b.addRunArtifact(cli_exe);
+    accept_verify.setCwd(b.path("."));
+    accept_verify.addArgs(&.{ "verify", accept_glens, b.fmt("{s}.pub", .{accept_key}) });
+    accept_verify.step.dependOn(&accept_sign.step);
+    const accept_read = b.addSystemCommand(&.{ "python3", "tools/package_interop.py", accept_glens });
+    accept_read.setCwd(b.path("."));
+    accept_read.step.dependOn(&accept_verify.step);
+    b.step("developer-accept", "Validate, pack, sign, verify and independently read a developer's bundle (-Daccept-bundle=<dir>)").dependOn(&accept_read.step);
+
     const cli_proof_step = b.step("cli-proof", "Drive the gosslens cli end to end on a scratch bundle");
     cli_proof_step.dependOn(&cli_selftest.step);
     ci_step.dependOn(&cli_selftest.step);
@@ -533,6 +1094,16 @@ pub fn build(b: *std.Build) void {
     // shader bytecode alongside the source) - the
     // tracking harness activates from there to prove shader.pass nodes
     // against a real packaged bundle, not a hand-built one.
+    // The editing path proved in a real browser: the page imports stills,
+    // plans a reel, opens it as a project and paces an export over the wasm
+    // core, and the proof reads the result off the page.
+    {
+        const bundle = b.addSystemCommand(&.{ "/bin/sh", "-c", "cd sdk/ts/demo && bun build ./edit-page.ts --outfile=./edit.js --format=esm" });
+        const prove = b.addSystemCommand(&.{ "/bin/sh", "-c", "cd sdk/ts/demo && bun run edit-prove.ts" });
+        prove.step.dependOn(&bundle.step);
+        b.step("web-edit-prove", "Prove the editing path in a real browser over the wasm core").dependOn(&prove.step);
+    }
+
     const lens_package_reference_step = b.step("lens-package-reference", "Package every bundle under lenses/reference/ into .lens-packages/");
     for (listReferenceLenses(b)) |lens_dir| {
         const run = b.addRunArtifact(lens_validator_exe);
@@ -541,6 +1112,48 @@ pub fn build(b: *std.Build) void {
         run.addArg("--package");
         run.addArg(b.fmt(".lens-packages/{s}", .{std.fs.path.basename(lens_dir)}));
         lens_package_reference_step.dependOn(&run.step);
+    }
+
+    // Every character package built the same way a reference lens is, from the
+    // same validator, so a character is a package a client can activate.
+    const ensemble_package_step = b.step("ensemble-package", "Package every whole look into .lens-packages/");
+    for (listLensesUnder(b, "lenses/ensembles")) |lens_dir| {
+        const run = b.addRunArtifact(lens_validator_exe);
+        run.setCwd(b.path("."));
+        run.addArg(lens_dir);
+        run.addArg("--package");
+        run.addArg(b.fmt(".lens-packages/{s}", .{std.fs.path.basename(lens_dir)}));
+        ensemble_package_step.dependOn(&run.step);
+    }
+
+    const environment_package_step = b.step("environment-package", "Package every backdrop into .lens-packages/");
+    for (listLensesUnder(b, "lenses/environments")) |lens_dir| {
+        const run = b.addRunArtifact(lens_validator_exe);
+        run.setCwd(b.path("."));
+        run.addArg(lens_dir);
+        run.addArg("--package");
+        run.addArg(b.fmt(".lens-packages/{s}", .{std.fs.path.basename(lens_dir)}));
+        environment_package_step.dependOn(&run.step);
+    }
+
+    const wardrobe_package_step = b.step("wardrobe-package", "Package every worn piece into .lens-packages/");
+    for (listLensesUnder(b, "lenses/wardrobe")) |lens_dir| {
+        const run = b.addRunArtifact(lens_validator_exe);
+        run.setCwd(b.path("."));
+        run.addArg(lens_dir);
+        run.addArg("--package");
+        run.addArg(b.fmt(".lens-packages/{s}", .{std.fs.path.basename(lens_dir)}));
+        wardrobe_package_step.dependOn(&run.step);
+    }
+
+    const character_package_step = b.step("character-package", "Package every character into .lens-packages/");
+    for (listLensesUnder(b, "lenses/characters")) |lens_dir| {
+        const run = b.addRunArtifact(lens_validator_exe);
+        run.setCwd(b.path("."));
+        run.addArg(lens_dir);
+        run.addArg("--package");
+        run.addArg(b.fmt(".lens-packages/{s}", .{std.fs.path.basename(lens_dir)}));
+        character_package_step.dependOn(&run.step);
     }
 
     // Every packaged lens zipped and each archive checked the way a client checks
@@ -572,6 +1185,13 @@ pub fn build(b: *std.Build) void {
     const screen_capture_tests = b.addTest(.{ .root_module = screenCaptureModule(b, target, optimize) });
     const memory_core_tests = b.addTest(.{ .root_module = memoryModule(b, target, optimize) });
     const spatial_core_tests = b.addTest(.{ .root_module = spatialModule(b, target, optimize, math_module) });
+    // The spatial session's own tests: a headset or a browser session drives
+    // the engine through this, and nothing else is a root for it.
+    const xr_tests = b.addTest(.{ .root_module = b.createModule(.{
+        .root_source_file = b.path("core/spatial/xr.zig"),
+        .target = target,
+        .optimize = optimize,
+    }) });
     // The determinism gate: the same input stream must produce the same records.
     const determinism_tests = b.addTest(.{ .root_module = b.createModule(.{
         .root_source_file = b.path("harness/determinism.zig"),
@@ -595,6 +1215,20 @@ pub fn build(b: *std.Build) void {
     const run_media_harness = b.addRunArtifact(media_harness);
     media_harness_step.dependOn(&run_media_harness.step);
     ci_step.dependOn(&run_media_harness.step);
+    // The published specifications check themselves: every vector beside an
+    // edition's text runs against the implementation that claims to read it.
+    const spec_tests = b.addTest(.{ .root_module = b.createModule(.{
+        .root_source_file = b.path("spec/conformance.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{
+            .{ .name = "edit", .module = editModule(b, target, optimize, fftModule(b, target, optimize)) },
+            .{ .name = "lens_manifest", .module = lens_manifest_module },
+            .{ .name = "lens_runtime", .module = lens_runtime_module },
+            .{ .name = "perception", .module = perceptionModule(b, target, optimize) },
+        },
+    }) });
+
     const quiet_tests = b.addTest(.{ .root_module = quietModule(b, target, optimize) });
     const gate_tests = b.addTest(.{ .root_module = gate_module });
     const api_check_tests = b.addTest(.{ .root_module = api_check_module });
@@ -665,7 +1299,59 @@ pub fn build(b: *std.Build) void {
     const lens_animation_tests = b.addTest(.{ .root_module = lens_animation_module });
     const lens_runtime_tests = b.addTest(.{ .root_module = lens_runtime_module });
     const test_step = b.step("test", "Run all tests");
+    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = voiceConvertModule(b, target, optimize) })).step);
+    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = identityFaceModule(b, target, optimize) })).step);
+    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = wardrobeTransferModule(b, target, optimize) })).step);
+    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = instanceMatteModule(b, target, optimize) })).step);
+    // The image-effect host, driven by real plugins compiled beside it. Its own
+    // module instance rather than the engine's: those plugins belong to the
+    // proof, not to the engine.
+    const fx_host_tests = b.addTest(.{ .root_module = b.createModule(.{
+        .root_source_file = b.path("core/fx/fx_host.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{.{ .name = "ofx_c", .module = fxHeaders(b, target, optimize).createModule() }},
+    }) });
+    fx_host_tests.root_module.addIncludePath(b.path(".vendor/openfx/include"));
+    fx_host_tests.root_module.addCSourceFile(.{ .file = b.path("examples/openfx-reference/dissolve.c"), .flags = &.{"-std=c11"} });
+    // The upstream project's own example plugin, unmodified, compiled from the
+    // pinned tree: an effect somebody else wrote, run by this host.
+    fx_host_tests.root_module.addCSourceFile(.{ .file = b.path(".vendor/openfx/Examples/Invert/invert.cpp"), .flags = &.{ "-std=c++17", "-DOFX_EXTENSIONS_NUKE=0" } });
+    fx_host_tests.root_module.link_libc = true;
+    fx_host_tests.root_module.link_libcpp = true;
+    test_step.dependOn(&b.addRunArtifact(fx_host_tests).step);
+    test_step.dependOn(&b.addRunArtifact(xr_tests).step);
+    // The grading interchange's own tests: a correction and a look file read
+    // and written, which nothing else roots.
+    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = b.createModule(.{
+        .root_source_file = b.path("core/media/grade.zig"),
+        .target = target,
+        .optimize = optimize,
+    }) })).step);
+    // One timeline across everything perceived, which nothing else roots.
+    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = b.createModule(.{
+        .root_source_file = b.path("core/perception/fusion.zig"),
+        .target = target,
+        .optimize = optimize,
+    }) })).step);
     ci_step.dependOn(test_step);
+    test_step.dependOn(&b.addRunArtifact(spec_tests).step);
+    // The catalogue's own checks run with the rest: an avatar whose proportions
+    // drift out of a person's range is one table edit away.
+    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = b.createModule(.{
+        .root_source_file = b.path("tools/wardrobe_catalogue.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{
+            .{ .name = "mesh", .module = meshBuildModule(b, target, optimize) },
+            .{ .name = "face_geometry", .module = b.createModule(.{
+                .root_source_file = b.path("core/tracking/face_geometry.zig"),
+                .target = target,
+                .optimize = optimize,
+                .imports = &.{.{ .name = "math", .module = b.createModule(.{ .root_source_file = b.path("core/math/math.zig"), .target = target, .optimize = optimize }) }},
+            }) },
+        },
+    }) })).step);
     test_step.dependOn(&b.addRunArtifact(media_core_tests).step);
     test_step.dependOn(&b.addRunArtifact(perception_tests).step);
     test_step.dependOn(&b.addRunArtifact(safety_tests).step);
@@ -937,6 +1623,7 @@ pub fn build(b: *std.Build) void {
             .{ .name = "manifest", .module = lens_manifest_module },
             .{ .name = "trigger", .module = lens_trigger_module },
             .{ .name = "compat", .module = zig_compat_module },
+            .{ .name = "edit", .module = editModule(b, target, optimize, fftModule(b, target, optimize)) },
         },
     });
     const lens_test_options = b.addOptions();
@@ -1006,6 +1693,21 @@ pub fn build(b: *std.Build) void {
     // The tracking harness stands the face pipeline up on the host: model
     // bundle in, engines interrogated, decode exercised end to end.
     const tracking_step = b.step("tracking-harness", "Build and run the tracking harness (face pipeline on host)");
+    // The editing benchmark: import, edit, seek and export, each measured
+    // over the templates this build ships and held to a budget.
+    const edit_bench_exe = b.addExecutable(.{
+        .name = "gosslens-edit-bench",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("harness/edit_bench.zig"),
+            .target = target,
+            .optimize = optimize,
+            .imports = &.{.{ .name = "abi", .module = abi_module }},
+        }),
+    });
+    const edit_bench_run = b.addRunArtifact(edit_bench_exe);
+    edit_bench_run.setCwd(b.path("."));
+    b.step("edit-bench", "Measure import, edit, seek and export over the templates this build ships").dependOn(&edit_bench_run.step);
+
     const bench_step = b.step("bench", "Run every built-in tracker over the pinned dataset subsets and hold accuracy and latency to floors");
     if (have_inference_stack and flatc_exe != null) {
         const runtime_module = b.createModule(.{
@@ -1152,11 +1854,12 @@ pub fn build(b: *std.Build) void {
         abi_tracking_module.addImport("gif", gifModule(b, target, optimize));
         abi_tracking_module.addImport("jpeg", jpegModule(b, target, optimize));
         abi_tracking_module.addImport("color", colorModule(b, target, optimize));
-        abi_tracking_module.addImport("media_recording", recordingModule(b, target, optimize, math_module));
+        abi_tracking_module.addImport("media_recording", recordingModule(b, target, optimize, math_module, null));
         abi_tracking_module.addImport("media", mediaCoreModule(b, target, optimize, math_module));
         abi_tracking_module.addImport("perception", perceptionModule(b, target, optimize));
         abi_tracking_module.addImport("safety", safetyModule(b, target, optimize));
         abi_tracking_module.addImport("spatial", spatialModule(b, target, optimize, math_module));
+        abi_tracking_module.addImport("fx_host", fxHostModule(b, target, optimize));
         abi_tracking_module.addImport("navmesh", navmeshModule(b, target, optimize));
         abi_tracking_module.addImport("text", textModule(b, target, optimize));
         abi_tracking_module.addImport("memory", memoryModule(b, target, optimize));
@@ -1171,10 +1874,15 @@ pub fn build(b: *std.Build) void {
         abi_tracking_module.addImport("music", musicModule(b, target, optimize));
         abi_tracking_module.addImport("barcode", barcodeModule(b, target, optimize));
         abi_tracking_module.addImport("medialib", medialibModule(b, target, optimize));
+        abi_tracking_module.addImport("archive", bundle_module);
         abi_tracking_module.addImport("edit", editModule(b, target, optimize, fft_abi_tracking_module));
         abi_tracking_module.addImport("qr", qrModule(b, target, optimize));
         abi_tracking_module.addImport("flash", flashModule(b, target, optimize));
         abi_tracking_module.addImport("formant", formantModule(b, target, optimize, fft_abi_tracking_module));
+        abi_tracking_module.addImport("voice_convert", voiceConvertModule(b, target, optimize));
+        abi_tracking_module.addImport("identity_face", identityFaceModule(b, target, optimize));
+        abi_tracking_module.addImport("wardrobe_transfer", wardrobeTransferModule(b, target, optimize));
+        abi_tracking_module.addImport("instance_matte", instanceMatteModule(b, target, optimize));
         abi_tracking_module.addImport("pitch", pitchModule(b, target, optimize));
         abi_tracking_module.addImport("separate", separateModule(b, target, optimize, fft_abi_tracking_module));
         abi_tracking_module.addImport("fingerprint", fingerprintModule(b, target, optimize, fft_abi_tracking_module));
@@ -1364,12 +2072,13 @@ pub fn build(b: *std.Build) void {
     // the TS SDK runs inside a worker, synchronous per frame.
     const tracking_wasm_step = b.step("tracking-wasm", "Build the web tracking module (wasm32-wasi)");
     if (have_inference_stack and flatc_exe != null) {
-        // The pinned build enables both simd sets globally for wasm, and the
-        // kernel configs select at compile time accordingly.
+        // Plain SIMD only: relaxed SIMD is a module one browser engine
+        // refuses to parse at all, which locked that whole engine out of the
+        // web build. The kernel configs select at compile time accordingly.
         const wasi_target = b.resolveTargetQuery(.{
             .cpu_arch = .wasm32,
             .os_tag = .wasi,
-            .cpu_features_add = std.Target.wasm.featureSet(&.{ .simd128, .relaxed_simd }),
+            .cpu_features_add = std.Target.wasm.featureSet(&.{.simd128}),
         });
         // Small mode: the web pays for bytes before it pays for cycles, and
         // the kernels keep their own inner-loop structure either way.
@@ -1575,11 +2284,12 @@ pub fn build(b: *std.Build) void {
         abi_wasm.addImport("gif", gifModule(b, wasm_target, .small));
         abi_wasm.addImport("jpeg", jpegModule(b, wasm_target, .small));
         abi_wasm.addImport("color", colorModule(b, wasm_target, .small));
-        abi_wasm.addImport("media_recording", recordingModule(b, wasm_target, .small, math_wasm));
+        abi_wasm.addImport("media_recording", recordingModule(b, wasm_target, .small, math_wasm, null));
         abi_wasm.addImport("media", mediaCoreModule(b, wasm_target, .small, math_wasm));
         abi_wasm.addImport("perception", perceptionModule(b, wasm_target, .small));
         abi_wasm.addImport("safety", safetyModule(b, wasm_target, .small));
         abi_wasm.addImport("spatial", spatialModule(b, wasm_target, .small, math_wasm));
+        abi_wasm.addImport("fx_host", fxHostModule(b, wasm_target, .small));
         abi_wasm.addImport("navmesh", navmeshModule(b, wasm_target, .small));
         abi_wasm.addImport("text", textModule(b, wasm_target, .small));
         abi_wasm.addImport("memory", memoryModule(b, wasm_target, .small));
@@ -1594,10 +2304,15 @@ pub fn build(b: *std.Build) void {
         abi_wasm.addImport("music", musicModule(b, wasm_target, .small));
         abi_wasm.addImport("barcode", barcodeModule(b, wasm_target, .small));
         abi_wasm.addImport("medialib", medialibModule(b, wasm_target, .small));
+        abi_wasm.addImport("archive", b.createModule(.{ .root_source_file = b.path("core/tracking/bundle.zig"), .target = wasm_target, .optimize = .small }));
         abi_wasm.addImport("edit", editModule(b, wasm_target, .small, fft_abi_wasm));
         abi_wasm.addImport("qr", qrModule(b, wasm_target, .small));
         abi_wasm.addImport("flash", flashModule(b, wasm_target, .small));
         abi_wasm.addImport("formant", formantModule(b, wasm_target, .small, fft_abi_wasm));
+        abi_wasm.addImport("voice_convert", voiceConvertModule(b, wasm_target, .small));
+        abi_wasm.addImport("identity_face", identityFaceModule(b, wasm_target, .small));
+        abi_wasm.addImport("wardrobe_transfer", wardrobeTransferModule(b, wasm_target, .small));
+        abi_wasm.addImport("instance_matte", instanceMatteModule(b, wasm_target, .small));
         abi_wasm.addImport("pitch", pitchModule(b, wasm_target, .small));
         abi_wasm.addImport("separate", separateModule(b, wasm_target, .small, fft_abi_wasm));
         abi_wasm.addImport("fingerprint", fingerprintModule(b, wasm_target, .small, fft_abi_wasm));
@@ -1724,6 +2439,7 @@ pub fn build(b: *std.Build) void {
                 .{ .name = "math", .module = math_module },
                 .{ .name = "makeup_mesh", .module = makeup_mesh_module },
                 .{ .name = "face_mesh_topology", .module = face_mesh_topology_module },
+                .{ .name = "face_geometry", .module = face_geometry_core_module },
                 .{ .name = "lash_mesh", .module = lash_mesh_module },
             },
         });
@@ -1817,11 +2533,12 @@ pub fn build(b: *std.Build) void {
         abi_conformance_module.addImport("gif", gifModule(b, target, optimize));
         abi_conformance_module.addImport("jpeg", conformance_jpeg_module);
         abi_conformance_module.addImport("color", conformance_color_module);
-        abi_conformance_module.addImport("media_recording", recordingModule(b, target, optimize, math_module));
+        abi_conformance_module.addImport("media_recording", recordingModule(b, target, optimize, math_module, null));
         abi_conformance_module.addImport("media", mediaCoreModule(b, target, optimize, math_module));
         abi_conformance_module.addImport("perception", perceptionModule(b, target, optimize));
         abi_conformance_module.addImport("safety", safetyModule(b, target, optimize));
         abi_conformance_module.addImport("spatial", spatialModule(b, target, optimize, math_module));
+        abi_conformance_module.addImport("fx_host", fxHostModule(b, target, optimize));
         abi_conformance_module.addImport("navmesh", navmeshModule(b, target, optimize));
         abi_conformance_module.addImport("text", textModule(b, target, optimize));
         abi_conformance_module.addImport("memory", memoryModule(b, target, optimize));
@@ -1836,10 +2553,15 @@ pub fn build(b: *std.Build) void {
         abi_conformance_module.addImport("music", musicModule(b, target, optimize));
         abi_conformance_module.addImport("barcode", conformance_barcode_module);
         abi_conformance_module.addImport("medialib", conformance_medialib_module);
+        abi_conformance_module.addImport("archive", bundle_module);
         abi_conformance_module.addImport("edit", editModule(b, target, optimize, fft_abi_conformance_module));
         abi_conformance_module.addImport("qr", conformance_qr_module);
         abi_conformance_module.addImport("flash", flashModule(b, target, optimize));
         abi_conformance_module.addImport("formant", formantModule(b, target, optimize, fft_abi_conformance_module));
+        abi_conformance_module.addImport("voice_convert", voiceConvertModule(b, target, optimize));
+        abi_conformance_module.addImport("identity_face", identityFaceModule(b, target, optimize));
+        abi_conformance_module.addImport("wardrobe_transfer", wardrobeTransferModule(b, target, optimize));
+        abi_conformance_module.addImport("instance_matte", instanceMatteModule(b, target, optimize));
         abi_conformance_module.addImport("pitch", pitchModule(b, target, optimize));
         abi_conformance_module.addImport("separate", separateModule(b, target, optimize, fft_abi_conformance_module));
         abi_conformance_module.addImport("fingerprint", fingerprintModule(b, target, optimize, fft_abi_conformance_module));
@@ -1995,6 +2717,9 @@ pub fn build(b: *std.Build) void {
             },
         });
         conformance_module.addImport("wav", wavModule(b, target, optimize));
+        // The container reader, so a proof reads a written file with the
+        // engine's own reader rather than a decoder's summary of it.
+        conformance_module.addImport("media", mediaCoreModule(b, target, optimize, math_module));
         if (host_asset) |am| conformance_module.addImport("image", am.image);
         conformance_module.addImport("png", conformance_png_module);
         conformance_module.addImport("gif", gifModule(b, target, optimize));
@@ -2009,6 +2734,7 @@ pub fn build(b: *std.Build) void {
         // The same module instance the render backend imports: one file, one
         // module, so the strip geometry the proof checks is the one drawn.
         conformance_module.addImport("lash_mesh", lash_mesh_module);
+        conformance_module.addImport("face_geometry", face_geometry_core_module);
         // The face mesh topology the swap proof reads: the same feather and
         // landmark projection the renderer draws with.
         conformance_module.addImport("face_mesh_topology", face_mesh_topology_module);
@@ -2214,6 +2940,101 @@ fn addAndroidStep(b: *std.Build, optimize: std.builtin.OptimizeMode, shaderc_exe
     // under its jniLibs directory.
     // One slice at a time: linking a slice holds the whole vendored tree at
     // once, and two of those together is more memory than a 16 GB runner has.
+    // The device probe for the offline export: the composite's own cpu pixels
+    // through the platform encoder, then the file read back to measure how far
+    // the two tracks ended up apart.
+    {
+        const triple = androidTriple(.aarch64);
+        const probe_target = b.resolveTargetQuery(.{ .cpu_arch = .aarch64, .os_tag = .linux, .abi = .android, .android_api_level = 29 });
+        // A probe is built safe rather than fast: it measures a device, and a
+        // measurement that trips an overflow silently measures nothing.
+        const probe_optimize: std.builtin.OptimizeMode = .ReleaseSafe;
+        const math_probe = b.createModule(.{ .root_source_file = b.path("core/math/math.zig"), .target = probe_target, .optimize = probe_optimize });
+        const image_probe = realAssetModules(b, probe_target, probe_optimize, null).image;
+        const probe_module = b.createModule(.{
+            .root_source_file = b.path("harness/export_sync.zig"),
+            .target = probe_target,
+            .optimize = probe_optimize,
+            .link_libc = true,
+            .imports = &.{
+                .{ .name = "media_recording", .module = recordingModule(b, probe_target, probe_optimize, math_probe, image_probe) },
+                .{ .name = "media", .module = mediaCoreModule(b, probe_target, probe_optimize, math_probe) },
+            },
+        });
+        addNdkPaths(b, probe_module, sysroot, triple);
+        for ([_][]const u8{ "mediandk", "android", "log" }) |lib| probe_module.linkSystemLibrary(lib, .{});
+        const probe_exe = b.addExecutable(.{ .name = "gosslens-export-sync", .root_module = probe_module });
+        probe_exe.setLibCFile(androidLibcFile(b, "android-libc-export-sync.txt", sysroot, triple));
+        const probe_install = b.addInstallArtifact(probe_exe, .{ .dest_dir = .{ .override = .{ .custom = "android/probe" } } });
+        b.step("android-export-sync", "Build the device probe that exports from cpu frames and measures track sync").dependOn(&probe_install.step);
+
+        // The playback side of the same question: the scheduler against real
+        // decoders, with a reel of more media than the budget holds.
+        const decode_module = b.createModule(.{
+            .root_source_file = b.path("harness/reel_decode.zig"),
+            .target = probe_target,
+            .optimize = probe_optimize,
+            .link_libc = true,
+            .imports = &.{
+                .{ .name = "media_recording", .module = recordingModule(b, probe_target, probe_optimize, math_probe, image_probe) },
+                .{ .name = "media_video", .module = mediaVideoModule(b, probe_target, probe_optimize, image_probe) },
+                .{ .name = "edit", .module = editModule(b, probe_target, probe_optimize, fftModule(b, probe_target, probe_optimize)) },
+                .{ .name = "media", .module = mediaCoreModule(b, probe_target, probe_optimize, math_probe) },
+            },
+        });
+        addNdkPaths(b, decode_module, sysroot, triple);
+        for ([_][]const u8{ "mediandk", "android", "log" }) |lib| decode_module.linkSystemLibrary(lib, .{});
+        const decode_exe = b.addExecutable(.{ .name = "gosslens-reel-decode", .root_module = decode_module });
+        decode_exe.setLibCFile(androidLibcFile(b, "android-libc-reel-decode.txt", sysroot, triple));
+        const decode_install = b.addInstallArtifact(decode_exe, .{ .dest_dir = .{ .override = .{ .custom = "android/probe" } } });
+        b.step("android-reel-decode", "Build the device probe that drives the scheduler against real decoders").dependOn(&decode_install.step);
+
+        // The benchmark slice on a device, through the library a host links
+        // rather than through the engine's own sources.
+        const slice_module = b.createModule(.{
+            .root_source_file = b.path("harness/slice_device.zig"),
+            .target = probe_target,
+            .optimize = probe_optimize,
+            .link_libc = true,
+        });
+        addNdkPaths(b, slice_module, sysroot, triple);
+        for ([_][]const u8{ "log", "dl" }) |lib| slice_module.linkSystemLibrary(lib, .{});
+        const slice_exe = b.addExecutable(.{ .name = "gosslens-slice-device", .root_module = slice_module });
+        slice_exe.setLibCFile(androidLibcFile(b, "android-libc-slice-device.txt", sysroot, triple));
+        const slice_install = b.addInstallArtifact(slice_exe, .{ .dest_dir = .{ .override = .{ .custom = "android/probe" } } });
+        b.step("android-slice", "Build the device probe that runs the benchmark slice through the shipped library").dependOn(&slice_install.step);
+
+        // The whole pipeline on a device: tracking, segmentation, the draw and
+        // the handoff, measured frame by frame at camera cadence.
+        const pipeline_module = b.createModule(.{
+            .root_source_file = b.path("harness/pipeline_device.zig"),
+            .target = probe_target,
+            .optimize = probe_optimize,
+            .link_libc = true,
+        });
+        addNdkPaths(b, pipeline_module, sysroot, triple);
+        for ([_][]const u8{ "log", "dl" }) |lib| pipeline_module.linkSystemLibrary(lib, .{});
+        const pipeline_exe = b.addExecutable(.{ .name = "gosslens-pipeline-device", .root_module = pipeline_module });
+        pipeline_exe.setLibCFile(androidLibcFile(b, "android-libc-pipeline-device.txt", sysroot, triple));
+        const pipeline_install = b.addInstallArtifact(pipeline_exe, .{ .dest_dir = .{ .override = .{ .custom = "android/probe" } } });
+        b.step("android-pipeline", "Build the device probe that measures the whole pipeline frame by frame").dependOn(&pipeline_install.step);
+
+        // The drawing passes on a device, through a window a reader consumes
+        // rather than a screen the process does not have.
+        const render_module = b.createModule(.{
+            .root_source_file = b.path("harness/render_device.zig"),
+            .target = probe_target,
+            .optimize = probe_optimize,
+            .link_libc = true,
+        });
+        addNdkPaths(b, render_module, sysroot, triple);
+        for ([_][]const u8{ "log", "dl" }) |lib| render_module.linkSystemLibrary(lib, .{});
+        const render_exe = b.addExecutable(.{ .name = "gosslens-render-device", .root_module = render_module });
+        render_exe.setLibCFile(androidLibcFile(b, "android-libc-render-device.txt", sysroot, triple));
+        const render_install = b.addInstallArtifact(render_exe, .{ .dest_dir = .{ .override = .{ .custom = "android/probe" } } });
+        b.step("android-render", "Build the device probe that draws a join and every benchmark family on a device").dependOn(&render_install.step);
+    }
+
     var earlier: ?*std.Build.Step = null;
     for ([_]AndroidAbi{
         .{ .cpu = .aarch64, .dir = "arm64-v8a" },
@@ -2247,6 +3068,7 @@ fn addAndroidSlice(b: *std.Build, abi_target: AndroidAbi, sysroot: []const u8, o
     const graph_android = b.createModule(.{ .root_source_file = b.path("core/graph/graph.zig"), .target = android_target, .optimize = optimize });
     const makeup_mesh_android = b.createModule(.{ .root_source_file = b.path("core/tracking/makeup_mesh.zig"), .target = android_target, .optimize = optimize });
     const face_mesh_topology_android = b.createModule(.{ .root_source_file = b.path("core/tracking/face_mesh_topology.zig"), .target = android_target, .optimize = optimize });
+    const tracking_cores_android = trackingCoreModules(b, android_target, optimize, math_android);
     const lash_mesh_android = b.createModule(.{ .root_source_file = b.path("core/tracking/lash_mesh.zig"), .target = android_target, .optimize = optimize });
     const render_android = b.createModule(.{
         .root_source_file = b.path("adapters/bgfx/render.zig"),
@@ -2256,6 +3078,7 @@ fn addAndroidSlice(b: *std.Build, abi_target: AndroidAbi, sysroot: []const u8, o
             .{ .name = "math", .module = math_android },
             .{ .name = "makeup_mesh", .module = makeup_mesh_android },
             .{ .name = "face_mesh_topology", .module = face_mesh_topology_android },
+            .{ .name = "face_geometry", .module = tracking_cores_android.face_geometry },
             .{ .name = "lash_mesh", .module = lash_mesh_android },
         },
     });
@@ -2284,7 +3107,6 @@ fn addAndroidSlice(b: *std.Build, abi_target: AndroidAbi, sysroot: []const u8, o
     });
     const libc_txt = androidLibcFile(b, b.fmt("android-libc-{s}.txt", .{abi_target.dir}), sysroot, abi_triple);
 
-    const tracking_cores_android = trackingCoreModules(b, android_target, optimize, math_android);
     abi_android.addImport("face", tracking_cores_android.face);
     abi_android.addImport("hand", tracking_cores_android.hand);
     abi_android.addImport("pose", tracking_cores_android.pose);
@@ -2296,11 +3118,12 @@ fn addAndroidSlice(b: *std.Build, abi_target: AndroidAbi, sysroot: []const u8, o
     abi_android.addImport("gif", gifModule(b, android_target, optimize));
     abi_android.addImport("jpeg", jpegModule(b, android_target, optimize));
     abi_android.addImport("color", colorModule(b, android_target, optimize));
-    abi_android.addImport("media_recording", recordingModule(b, android_target, optimize, math_android));
+
     abi_android.addImport("media", mediaCoreModule(b, android_target, optimize, math_android));
     abi_android.addImport("perception", perceptionModule(b, android_target, optimize));
     abi_android.addImport("safety", safetyModule(b, android_target, optimize));
     abi_android.addImport("spatial", spatialModule(b, android_target, optimize, math_android));
+    abi_android.addImport("fx_host", fxHostModule(b, android_target, optimize));
     abi_android.addImport("navmesh", navmeshModule(b, android_target, optimize));
     const fft_abi_android = fftModule(b, android_target, optimize);
     abi_android.addImport("audio_analysis", audioAnalysisModule(b, android_target, optimize, fft_abi_android));
@@ -2309,6 +3132,7 @@ fn addAndroidSlice(b: *std.Build, abi_target: AndroidAbi, sysroot: []const u8, o
     abi_android.addImport("music", musicModule(b, android_target, optimize));
     abi_android.addImport("barcode", barcodeModule(b, android_target, optimize));
     abi_android.addImport("medialib", medialibModule(b, android_target, optimize));
+    abi_android.addImport("archive", tracking_cores_android.bundle);
     abi_android.addImport("edit", editModule(b, android_target, optimize, fft_abi_android));
     abi_android.addImport("text", textModule(b, android_target, optimize));
     abi_android.addImport("memory", memoryModule(b, android_target, optimize));
@@ -2317,6 +3141,10 @@ fn addAndroidSlice(b: *std.Build, abi_target: AndroidAbi, sysroot: []const u8, o
     abi_android.addImport("qr", qrModule(b, android_target, optimize));
     abi_android.addImport("flash", flashModule(b, android_target, optimize));
     abi_android.addImport("formant", formantModule(b, android_target, optimize, fft_abi_android));
+    abi_android.addImport("voice_convert", voiceConvertModule(b, android_target, optimize));
+    abi_android.addImport("identity_face", identityFaceModule(b, android_target, optimize));
+    abi_android.addImport("wardrobe_transfer", wardrobeTransferModule(b, android_target, optimize));
+    abi_android.addImport("instance_matte", instanceMatteModule(b, android_target, optimize));
     abi_android.addImport("pitch", pitchModule(b, android_target, optimize));
     abi_android.addImport("separate", separateModule(b, android_target, optimize, fft_abi_android));
     abi_android.addImport("fingerprint", fingerprintModule(b, android_target, optimize, fft_abi_android));
@@ -2504,6 +3332,7 @@ fn addAndroidSlice(b: *std.Build, abi_target: AndroidAbi, sysroot: []const u8, o
     // Now that the android image adapter exists, wire the video decoder and
     // the HEIC photo encoder that convert through it.
     abi_android.addImport("media_video", mediaVideoModule(b, android_target, optimize, android_asset.image));
+    abi_android.addImport("media_recording", recordingModule(b, android_target, optimize, math_android, android_asset.image));
     abi_android.addImport("photo", photoModule(b, android_target, optimize, android_asset.image));
     render_android.addImport("image", android_asset.image);
     abi_android.addImport("asset", android_asset.asset);
@@ -2681,6 +3510,37 @@ fn fftModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.buil
     return b.createModule(.{ .root_source_file = b.path("core/media/fft.zig"), .target = target, .optimize = optimize });
 }
 
+fn instanceMatteModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) *std.Build.Module {
+    return b.createModule(.{ .root_source_file = b.path("core/media/instance_matte.zig"), .target = target, .optimize = optimize });
+}
+
+/// The convolution layers both learned pictures are built from. One module, so
+/// the same file is never claimed by two of them.
+fn convModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) *std.Build.Module {
+    const key = b.fmt("goss-conv-{s}-{s}", .{ target.result.zigTriple(b.allocator) catch "t", @tagName(optimize) });
+    return memoModule(b, key, .{
+        .root_source_file = b.path("core/media/conv.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+}
+
+fn wardrobeTransferModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) *std.Build.Module {
+    const m = b.createModule(.{ .root_source_file = b.path("core/media/wardrobe_transfer.zig"), .target = target, .optimize = optimize });
+    m.addImport("conv", convModule(b, target, optimize));
+    return m;
+}
+
+fn identityFaceModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) *std.Build.Module {
+    const m = b.createModule(.{ .root_source_file = b.path("core/media/identity_face.zig"), .target = target, .optimize = optimize });
+    m.addImport("conv", convModule(b, target, optimize));
+    return m;
+}
+
+fn voiceConvertModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) *std.Build.Module {
+    return b.createModule(.{ .root_source_file = b.path("core/media/voice_convert.zig"), .target = target, .optimize = optimize });
+}
+
 fn formantModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, fft_m: *std.Build.Module) *std.Build.Module {
     const m = b.createModule(.{ .root_source_file = b.path("core/media/formant.zig"), .target = target, .optimize = optimize });
     m.addImport("fft", fft_m);
@@ -2824,6 +3684,29 @@ fn navmeshModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.
 }
 
 /// Spatial semantics: what a plane is, and the placement questions asked of it.
+/// The image-effect host and the published headers it speaks. Translated once
+/// per target and memoised, because both the engine and the host's own tests
+/// read the same structures.
+fn fxHeaders(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) *std.Build.Step.TranslateC {
+    const headers = b.addTranslateC(.{
+        .root_source_file = b.path("core/fx/openfx_c.h"),
+        .target = target,
+        .optimize = optimize,
+    });
+    headers.addIncludePath(b.path(".vendor/openfx/include"));
+    return headers;
+}
+
+fn fxHostModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) *std.Build.Module {
+    const key = b.fmt("goss-fx-host-{s}-{s}", .{ target.result.zigTriple(b.allocator) catch "t", @tagName(optimize) });
+    return memoModule(b, key, .{
+        .root_source_file = b.path("core/fx/fx_host.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{.{ .name = "ofx_c", .module = fxHeaders(b, target, optimize).createModule() }},
+    });
+}
+
 fn spatialModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, math: *std.Build.Module) *std.Build.Module {
     const key = b.fmt("goss-spatial-{s}-{s}", .{ target.result.zigTriple(b.allocator) catch "t", @tagName(optimize) });
     return memoModule(b, key, .{
@@ -3169,9 +4052,12 @@ fn mediaVideoModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: s
 // Video recording rides the platform's own encoder and muxer; targets
 // without a landed backend get the stub, which reports the capability
 // honestly absent rather than pretending.
-fn recordingModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, math: *std.Build.Module) *std.Build.Module {
+fn recordingModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, math: *std.Build.Module, image_module: ?*std.Build.Module) *std.Build.Module {
     const apple = target.result.os.tag == .macos or target.result.os.tag == .ios;
-    const android = target.result.abi.isAndroid();
+    // Android converts an export's cpu frames to NV12 through the image
+    // adapter, the kit's one conversion authority, so the backend needs that
+    // module; without it the stub stands in and reports the absence.
+    const android = target.result.abi.isAndroid() and image_module != null;
     const root = if (apple)
         "adapters/media/recording.zig"
     else if (android)
@@ -3189,6 +4075,7 @@ fn recordingModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: st
     module.addImport("perception", perceptionModule(b, target, optimize));
     module.addImport("safety", safetyModule(b, target, optimize));
     if (android) {
+        module.addImport("image", image_module.?);
         // Translation-only sysroot includes: link_libc here would mix
         // zig's bundled bionic headers with the sysroot's and conflict;
         // libc itself links at the shared-library level.
@@ -4675,6 +5562,21 @@ fn buildTfliteLib(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std
         .ios => "minimal_logging_ios.cc",
         else => if (target.result.abi.isAndroid()) "minimal_logging_android.cc" else "minimal_logging_default.cc",
     };
+    // Android asks for the neural networks delegate by name, so it is built
+    // there; every other target keeps the delegate-free tflite, whose stubs
+    // answer the same calls with "no delegate here".
+    const android_nnapi = target.result.abi.isAndroid();
+    if (android_nnapi) {
+        for ([_][]const u8{
+            "delegates/nnapi/nnapi_delegate.cc",
+            "delegates/nnapi/nnapi_delegate_c_api.cc",
+            "delegates/nnapi/quant_lstm_sup.cc",
+            "nnapi/nnapi_implementation.cc",
+            "nnapi/nnapi_util.cc",
+        }) |file| {
+            sources.append(b.allocator, b.fmt(".vendor/litert/tflite/{s}", .{file})) catch @panic("oom");
+        }
+    }
     for ([_][]const u8{
         "delegates/nnapi/nnapi_delegate_disabled.cc",
         "nnapi/nnapi_implementation_disabled.cc",
@@ -4685,6 +5587,7 @@ fn buildTfliteLib(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std
         "profiling/telemetry/c/telemetry_setting_internal.cc",
         "kernels/internal/utils/sparsity_format_converter.cc",
     }) |file| {
+        if (android_nnapi and (std.mem.indexOf(u8, file, "nnapi") != null)) continue;
         sources.append(b.allocator, b.fmt(".vendor/litert/tflite/{s}", .{file})) catch @panic("oom");
     }
     sources.append(b.allocator, b.fmt(".vendor/litert/tflite/{s}", .{logging_source})) catch @panic("oom");
@@ -4923,8 +5826,8 @@ fn swiftTypecheckCommand(b: *std.Build) ?*std.Build.Step.Run {
     _ = b.runAllowFail(&.{ "xcrun", "swiftc", "--version" }, &swift_code, .ignore) catch return null;
     if (swift_code != 0) return null;
     const cmd = b.addSystemCommand(&.{
-        "/bin/sh",                                                                                                                                                                          "-c",
-        b.fmt("xcrun swiftc -typecheck -swift-version 6 -sdk {s} -target arm64-apple-ios17.0-simulator -I sdk/swift/Sources/CGosslens/include sdk/swift/Sources/Gosslens/*.swift", .{sdk}),
+        "/bin/sh",                                                                                                                                                                                                     "-c",
+        b.fmt("xcrun swiftc -typecheck -swift-version 6 -sdk {s} -target arm64-apple-ios17.0-simulator -I sdk/swift/Sources/CGosslens/include sdk/swift/Sources/Gosslens/*.swift sdk/swift/Examples/*.swift", .{sdk}),
     });
     cmd.setCwd(b.path("."));
     cmd.setName("swiftc -typecheck (sdk/swift)");
@@ -5215,8 +6118,18 @@ fn listFiles(b: *std.Build, dir_path: []const u8, suffix: []const u8) ?[][]const
 // Every immediate subdirectory of lenses/reference/ is one reference
 // lens bundle. Missing the directory entirely (a fresh checkout before
 // any reference lens exists) is not an error - an empty list.
+/// The mesh writer both catalogues build their geometry with.
+fn meshBuildModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) *std.Build.Module {
+    return b.createModule(.{ .root_source_file = b.path("tools/mesh_build.zig"), .target = target, .optimize = optimize });
+}
+
 fn listReferenceLenses(b: *std.Build) [][]const u8 {
-    const dir_path = "lenses/reference";
+    return listLensesUnder(b, "lenses/reference");
+}
+
+/// Every bundle directly under a directory, in name order, which is what both
+/// the reference lenses and the character catalogue are packaged from.
+fn listLensesUnder(b: *std.Build, dir_path: []const u8) [][]const u8 {
     var dir = openDirFromRoot(b, dir_path) orelse return &.{};
     defer dir.close(b.graph.io);
     var lenses: std.ArrayList([]const u8) = .empty;
@@ -5371,6 +6284,7 @@ fn addIosStepImpl(b: *std.Build, optimize: std.builtin.OptimizeMode, shaderc_exe
         .optimize = optimize,
     });
     const face_mesh_topology_ios = b.createModule(.{ .root_source_file = b.path("core/tracking/face_mesh_topology.zig"), .target = ios_target, .optimize = optimize });
+    const tracking_cores_ios = trackingCoreModules(b, ios_target, optimize, math_ios);
     const lash_mesh_ios = b.createModule(.{ .root_source_file = b.path("core/tracking/lash_mesh.zig"), .target = ios_target, .optimize = optimize });
     const render_ios = b.createModule(.{
         .root_source_file = b.path("adapters/bgfx/render.zig"),
@@ -5380,6 +6294,7 @@ fn addIosStepImpl(b: *std.Build, optimize: std.builtin.OptimizeMode, shaderc_exe
             .{ .name = "math", .module = math_ios },
             .{ .name = "makeup_mesh", .module = makeup_mesh_ios },
             .{ .name = "face_mesh_topology", .module = face_mesh_topology_ios },
+            .{ .name = "face_geometry", .module = tracking_cores_ios.face_geometry },
             .{ .name = "lash_mesh", .module = lash_mesh_ios },
         },
     });
@@ -5405,7 +6320,6 @@ fn addIosStepImpl(b: *std.Build, optimize: std.builtin.OptimizeMode, shaderc_exe
             .{ .name = "render", .module = render_ios },
         },
     });
-    const tracking_cores_ios = trackingCoreModules(b, ios_target, optimize, math_ios);
     abi_ios.addImport("face", tracking_cores_ios.face);
     abi_ios.addImport("hand", tracking_cores_ios.hand);
     abi_ios.addImport("pose", tracking_cores_ios.pose);
@@ -5417,11 +6331,12 @@ fn addIosStepImpl(b: *std.Build, optimize: std.builtin.OptimizeMode, shaderc_exe
     abi_ios.addImport("gif", gifModule(b, ios_target, optimize));
     abi_ios.addImport("jpeg", jpegModule(b, ios_target, optimize));
     abi_ios.addImport("color", colorModule(b, ios_target, optimize));
-    abi_ios.addImport("media_recording", recordingModule(b, ios_target, optimize, math_ios));
+    abi_ios.addImport("media_recording", recordingModule(b, ios_target, optimize, math_ios, null));
     abi_ios.addImport("media", mediaCoreModule(b, ios_target, optimize, math_ios));
     abi_ios.addImport("perception", perceptionModule(b, ios_target, optimize));
     abi_ios.addImport("safety", safetyModule(b, ios_target, optimize));
     abi_ios.addImport("spatial", spatialModule(b, ios_target, optimize, math_ios));
+    abi_ios.addImport("fx_host", fxHostModule(b, ios_target, optimize));
     abi_ios.addImport("navmesh", navmeshModule(b, ios_target, optimize));
     abi_ios.addImport("text", textModule(b, ios_target, optimize));
     abi_ios.addImport("memory", memoryModule(b, ios_target, optimize));
@@ -5436,10 +6351,15 @@ fn addIosStepImpl(b: *std.Build, optimize: std.builtin.OptimizeMode, shaderc_exe
     abi_ios.addImport("music", musicModule(b, ios_target, optimize));
     abi_ios.addImport("barcode", barcodeModule(b, ios_target, optimize));
     abi_ios.addImport("medialib", medialibModule(b, ios_target, optimize));
+    abi_ios.addImport("archive", tracking_cores_ios.bundle);
     abi_ios.addImport("edit", editModule(b, ios_target, optimize, fft_abi_ios));
     abi_ios.addImport("qr", qrModule(b, ios_target, optimize));
     abi_ios.addImport("flash", flashModule(b, ios_target, optimize));
     abi_ios.addImport("formant", formantModule(b, ios_target, optimize, fft_abi_ios));
+    abi_ios.addImport("voice_convert", voiceConvertModule(b, ios_target, optimize));
+    abi_ios.addImport("identity_face", identityFaceModule(b, ios_target, optimize));
+    abi_ios.addImport("wardrobe_transfer", wardrobeTransferModule(b, ios_target, optimize));
+    abi_ios.addImport("instance_matte", instanceMatteModule(b, ios_target, optimize));
     abi_ios.addImport("pitch", pitchModule(b, ios_target, optimize));
     abi_ios.addImport("separate", separateModule(b, ios_target, optimize, fft_abi_ios));
     abi_ios.addImport("fingerprint", fingerprintModule(b, ios_target, optimize, fft_abi_ios));
@@ -6031,6 +6951,7 @@ fn addWasmEmscriptenStep(b: *std.Build, step: *std.Build.Step, shaderc_exe: ?*st
     const shader_blobs_em = addShaderBlobs(b, shaderc_exe.?, em_target, .small);
     const makeup_mesh_em = b.createModule(.{ .root_source_file = b.path("core/tracking/makeup_mesh.zig"), .target = em_target, .optimize = .small });
     const face_mesh_topology_em = b.createModule(.{ .root_source_file = b.path("core/tracking/face_mesh_topology.zig"), .target = em_target, .optimize = .small });
+    const tracking_cores_em = emTrackingCores(b, em_target, math_em);
     const lash_mesh_em = b.createModule(.{ .root_source_file = b.path("core/tracking/lash_mesh.zig"), .target = em_target, .optimize = .small });
     const render_em = b.createModule(.{
         .root_source_file = b.path("adapters/bgfx/render.zig"),
@@ -6041,6 +6962,7 @@ fn addWasmEmscriptenStep(b: *std.Build, step: *std.Build.Step, shaderc_exe: ?*st
             .{ .name = "shader_blobs", .module = shader_blobs_em },
             .{ .name = "makeup_mesh", .module = makeup_mesh_em },
             .{ .name = "face_mesh_topology", .module = face_mesh_topology_em },
+            .{ .name = "face_geometry", .module = tracking_cores_em.face_geometry },
             .{ .name = "lash_mesh", .module = lash_mesh_em },
         },
     });
@@ -6065,7 +6987,6 @@ fn addWasmEmscriptenStep(b: *std.Build, step: *std.Build.Step, shaderc_exe: ?*st
     // the em++ link step regardless, same as render_em's own
     // sysroot include path below.
     abi_em.link_libc = true;
-    const tracking_cores_em = emTrackingCores(b, em_target, math_em);
     abi_em.addImport("face", tracking_cores_em.face);
     abi_em.addImport("hand", tracking_cores_em.hand);
     abi_em.addImport("pose", tracking_cores_em.pose);
@@ -6077,11 +6998,12 @@ fn addWasmEmscriptenStep(b: *std.Build, step: *std.Build.Step, shaderc_exe: ?*st
     abi_em.addImport("gif", gifModule(b, em_target, .small));
     abi_em.addImport("jpeg", jpegModule(b, em_target, .small));
     abi_em.addImport("color", colorModule(b, em_target, .small));
-    abi_em.addImport("media_recording", recordingModule(b, em_target, .small, math_em));
+    abi_em.addImport("media_recording", recordingModule(b, em_target, .small, math_em, null));
     abi_em.addImport("media", mediaCoreModule(b, em_target, .small, math_em));
     abi_em.addImport("perception", perceptionModule(b, em_target, .small));
     abi_em.addImport("safety", safetyModule(b, em_target, .small));
     abi_em.addImport("spatial", spatialModule(b, em_target, .small, math_em));
+    abi_em.addImport("fx_host", fxHostModule(b, em_target, .small));
     abi_em.addImport("navmesh", navmeshModule(b, em_target, .small));
     abi_em.addImport("text", textModule(b, em_target, .small));
     abi_em.addImport("memory", memoryModule(b, em_target, .small));
@@ -6096,10 +7018,15 @@ fn addWasmEmscriptenStep(b: *std.Build, step: *std.Build.Step, shaderc_exe: ?*st
     abi_em.addImport("music", musicModule(b, em_target, .small));
     abi_em.addImport("barcode", barcodeModule(b, em_target, .small));
     abi_em.addImport("medialib", medialibModule(b, em_target, .small));
+    abi_em.addImport("archive", b.createModule(.{ .root_source_file = b.path("core/tracking/bundle.zig"), .target = em_target, .optimize = .small }));
     abi_em.addImport("edit", editModule(b, em_target, .small, fft_abi_em));
     abi_em.addImport("qr", qrModule(b, em_target, .small));
     abi_em.addImport("flash", flashModule(b, em_target, .small));
     abi_em.addImport("formant", formantModule(b, em_target, .small, fft_abi_em));
+    abi_em.addImport("voice_convert", voiceConvertModule(b, em_target, .small));
+    abi_em.addImport("identity_face", identityFaceModule(b, em_target, .small));
+    abi_em.addImport("wardrobe_transfer", wardrobeTransferModule(b, em_target, .small));
+    abi_em.addImport("instance_matte", instanceMatteModule(b, em_target, .small));
     abi_em.addImport("pitch", pitchModule(b, em_target, .small));
     abi_em.addImport("separate", separateModule(b, em_target, .small, fft_abi_em));
     abi_em.addImport("fingerprint", fingerprintModule(b, em_target, .small, fft_abi_em));
@@ -6348,6 +7275,7 @@ fn addWasmEmscriptenCoreSmokeStep(b: *std.Build, step: *std.Build.Step, shaderc_
     const shader_blobs_em = addShaderBlobs(b, shaderc_tool, em_target, .small);
     const makeup_mesh_em = b.createModule(.{ .root_source_file = b.path("core/tracking/makeup_mesh.zig"), .target = em_target, .optimize = .small });
     const face_mesh_topology_em = b.createModule(.{ .root_source_file = b.path("core/tracking/face_mesh_topology.zig"), .target = em_target, .optimize = .small });
+    const face_geometry_em = b.createModule(.{ .root_source_file = b.path("core/tracking/face_geometry.zig"), .target = em_target, .optimize = .small });
     const lash_mesh_em = b.createModule(.{ .root_source_file = b.path("core/tracking/lash_mesh.zig"), .target = em_target, .optimize = .small });
     const render_em = b.createModule(.{
         .root_source_file = b.path("adapters/bgfx/render.zig"),
@@ -6358,6 +7286,7 @@ fn addWasmEmscriptenCoreSmokeStep(b: *std.Build, step: *std.Build.Step, shaderc_
             .{ .name = "shader_blobs", .module = shader_blobs_em },
             .{ .name = "makeup_mesh", .module = makeup_mesh_em },
             .{ .name = "face_mesh_topology", .module = face_mesh_topology_em },
+            .{ .name = "face_geometry", .module = face_geometry_em },
             .{ .name = "lash_mesh", .module = lash_mesh_em },
         },
     });
@@ -6415,12 +7344,51 @@ fn addWasmEmscriptenCoreSmokeStep(b: *std.Build, step: *std.Build.Step, shaderc_
 fn addShaderBlobs(b: *std.Build, shaderc_exe: *std.Build.Step.Compile, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) *std.Build.Module {
     const wf = b.addWriteFiles();
     var source: std.ArrayList(u8) = .empty;
-    const shaders = [_]struct {
+
+    // The reference import: an upstream-contract shader taken through the same
+    // importer a package's own import uses, then compiled for every backend
+    // like any other shader here.
+    const import_exe = b.addExecutable(.{
+        .name = "gosslens-transition-import",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("tools/transition_import.zig"),
+            .target = b.graph.host,
+            .optimize = .Debug,
+            .imports = &.{.{ .name = "edit", .module = editModule(b, b.graph.host, .Debug, fftModule(b, b.graph.host, .Debug)) }},
+        }),
+    });
+    const import_run = b.addRunArtifact(import_exe);
+    import_run.setCwd(b.path("."));
+    import_run.addFileArg(b.path("lenses/transitions/fade.glsl"));
+    const imported_pass = import_run.addOutputFileArg("fs_transition_fade.sc");
+
+    // The qualified look shaders, each taken through the same importer, plus
+    // one from the library whose author's own helper function must compile.
+    const look_imports = [_]struct { stem: []const u8, path: []const u8 }{
+        .{ .stem = "paper_tear", .path = "lenses/transitions/paper_tear.glsl" },
+        .{ .stem = "film_burn", .path = "lenses/transitions/film_burn.glsl" },
+        .{ .stem = "digital_glitch", .path = "lenses/transitions/digital_glitch.glsl" },
+        .{ .stem = "luma_wipe", .path = "lenses/transitions/luma_wipe.glsl" },
+        .{ .stem = "swirl", .path = "spec/transition/1.0/library/swirl.glsl" },
+    };
+    var look_passes: [look_imports.len]std.Build.LazyPath = undefined;
+    for (look_imports, 0..) |look, at| {
+        const run = b.addRunArtifact(import_exe);
+        run.setCwd(b.path("."));
+        run.addFileArg(b.path(look.path));
+        look_passes[at] = run.addOutputFileArg(b.fmt("fs_transition_{s}.sc", .{look.stem}));
+    }
+
+    const Shader = struct {
         name: []const u8,
         kind: []const u8,
         source_dir: []const u8 = "adapters/bgfx/shaders",
         varyingdef: []const u8 = "adapters/bgfx/shaders/varying.def.sc",
-    }{
+        generated: ?std.Build.LazyPath = null,
+    };
+    const fixed_shaders = [_]Shader{
+        .{ .name = "fs_transition_fade", .kind = "fragment", .source_dir = "lenses/shaders", .varyingdef = "lenses/shaders/varying.def.sc", .generated = imported_pass },
+
         .{ .name = "vs_preview", .kind = "vertex" },
         .{ .name = "fs_preview_rgba", .kind = "fragment" },
         .{ .name = "fs_preview_nv12", .kind = "fragment" },
@@ -6439,6 +7407,10 @@ fn addShaderBlobs(b: *std.Build, shaderc_exe: *std.Build.Step.Compile, target: s
         // blend.pass's own fixed fragment shader, same reasoning as
         // fs_lut_pass above.
         .{ .name = "fs_blend_pass", .kind = "fragment", .source_dir = "lenses/shaders", .varyingdef = "lenses/shaders/varying.def.sc" },
+        // One frame of a join between two shots, by the transition registry's
+        // recipe. The same arithmetic as the CPU reference, so a preview and
+        // an export are the same edit.
+        .{ .name = "fs_join_pass", .kind = "fragment", .source_dir = "lenses/shaders", .varyingdef = "lenses/shaders/varying.def.sc" },
         // beauty.face's smooth effect blends toward this separable
         // blur, run twice (horizontal then vertical) by the two
         // different u_blurStep values the caller submits it with, same
@@ -6610,11 +7582,27 @@ fn addShaderBlobs(b: *std.Build, shaderc_exe: *std.Build.Step.Compile, target: s
             source.appendSlice(b.allocator, b.fmt("pub const {s}_{s} = @embedFile(\"{s}\");\n", .{ compute.name, be.tag, out_name })) catch @panic("oom");
         }
     }
-    for (shaders) |shader| {
+    var shaders: std.ArrayList(Shader) = .empty;
+    shaders.appendSlice(b.allocator, &fixed_shaders) catch @panic("oom");
+    for (look_imports, look_passes) |look, pass| {
+        shaders.append(b.allocator, .{
+            .name = b.fmt("fs_transition_{s}", .{look.stem}),
+            .kind = "fragment",
+            .source_dir = "lenses/shaders",
+            .varyingdef = "lenses/shaders/varying.def.sc",
+            .generated = pass,
+        }) catch @panic("oom");
+    }
+
+    for (shaders.items) |shader| {
         for (profiles) |profile| {
             const run = b.addRunArtifact(shaderc_exe);
             run.addArg("-f");
-            run.addFileArg(b.path(b.fmt("{s}/{s}.sc", .{ shader.source_dir, shader.name })));
+            if (shader.generated) |path| {
+                run.addFileArg(path);
+            } else {
+                run.addFileArg(b.path(b.fmt("{s}/{s}.sc", .{ shader.source_dir, shader.name })));
+            }
             run.addArg("-o");
             const out_name = b.fmt("{s}.{s}.bin", .{ shader.name, profile.tag });
             const out = run.addOutputFileArg(out_name);

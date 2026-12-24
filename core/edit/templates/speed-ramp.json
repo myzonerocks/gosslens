@@ -1,0 +1,40 @@
+{
+  "get": "1.0",
+  "id": "goss.alpha.speed-ramp",
+  "version": "1.0.0",
+  "display_name": "Speed Ramp",
+  "cadence": [
+    0.5,
+    0.5,
+    1,
+    2
+  ],
+  "transitions": [
+    {
+      "kind": "zoom",
+      "beats": 0.25
+    },
+    {
+      "kind": "cut"
+    }
+  ],
+  "palette": [
+    "zoom",
+    "cut"
+  ],
+  "order": "given",
+  "clips": {
+    "min": 6,
+    "max": 48
+  },
+  "photo_motion": "zoom_out",
+  "motion_amount": 0.18,
+  "speed": 1.3,
+  "start": "beat",
+  "music": {
+    "tempo_min": 120,
+    "tempo_max": 175,
+    "energy_min": 0.55,
+    "energy_max": 1.0
+  }
+}

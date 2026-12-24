@@ -32,6 +32,8 @@ pub const PoseTracking = struct {
     frame_ready: std.Io.Condition = .init,
     pending: PendingFrame = .{},
     stop: bool = false,
+    /// Set by a reset and read by the worker before its next frame.
+    reset_pending: bool = false,
     /// The host's filter, copied into the core under the mutex per frame.
     filter_params: core_mod.smoothing_params_type = .{},
 
@@ -128,6 +130,16 @@ pub fn setFilter(tracking: *PoseTracking, params: core_mod.smoothing_params_type
     tracking.filter_params = params;
 }
 
+/// Forgets whoever was being tracked, keeping the models: the next frame is
+/// read from nobody, and until it is computed there is no result at all.
+pub fn reset(tracking: *PoseTracking) void {
+    const io = tracking.io_state.io();
+    tracking.mutex.lockUncancelable(io);
+    defer tracking.mutex.unlock(io);
+    tracking.reset_pending = true;
+    tracking.core.published.store(0, .release);
+}
+
 pub fn readResult(tracking: *PoseTracking, out: *pose.Result) bool {
     return tracking.core.readResult(out);
 }
@@ -151,6 +163,10 @@ fn workerMain(tracking: *PoseTracking) void {
             std.mem.swap(PendingFrame, &frame, &tracking.pending);
             tracking.pending.fresh = false;
             tracking.core.filter_params = tracking.filter_params;
+            if (tracking.reset_pending) {
+                tracking.reset_pending = false;
+                tracking.core.forget();
+            }
         }
         tracking.core.compute(.{
             .width = frame.width,

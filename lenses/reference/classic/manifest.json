@@ -1,0 +1,37 @@
+{
+  "glf": "1.0",
+  "id": "goss.reference.classic",
+  "version": "1.0.0",
+  "display_name": "Classic",
+  "engine_compat": ">=0.5",
+  "capabilities": [],
+  "parameters": [],
+  "nodes": [
+    {
+      "id": "clean",
+      "type": "grade.pass",
+      "inputs": {
+        "frame": "camera"
+      },
+      "params": {},
+      "grade": {
+        "exposure": 0.02,
+        "contrast": 1.04,
+        "saturation": 1.02
+      }
+    },
+    {
+      "id": "edges",
+      "type": "vignette.pass",
+      "inputs": {
+        "frame": "clean"
+      },
+      "params": {},
+      "vignette": {
+        "strength": 0.18,
+        "radius": 0.9
+      }
+    }
+  ],
+  "triggers": []
+}

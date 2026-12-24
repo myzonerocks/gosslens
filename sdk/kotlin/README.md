@@ -1,7 +1,8 @@
 # Gosslens - Kotlin SDK
 
-Kotlin SDK for [Gosslens](../../include/gosslens.h), real-time visual plumbing
-behind one C ABI. It wraps the engine as `GossEngine`, `GossSession`, and `Gosslens`, the same
+Kotlin SDK for [Gosslens](../../include/gosslens.h): real-time multimodal
+perception, creation and interaction, one core behind a unified C ABI that
+connects any model to cameras, video, audio, text, screens and sensors. It wraps the engine as `GossEngine`, `GossSession`, and `Gosslens`, the same
 names the [Swift](../swift/README.md) and [TypeScript](../ts/README.md) SDKs use.
 
 The engine ships as one shared library, `libgosslens.so`, that links the whole
@@ -504,13 +505,13 @@ seed always plan the same edit. The template format is
 val edit = engine.openAutoCut() ?: return
 for (photo in photos) edit.addPhoto(photo.rgba, photo.width, photo.height)
 val track = edit.addSound(1, samples, 44_100, 1)
-val plan = edit.plan(templateId = "goss.template.punch", soundIndex = track)
+val plan = edit.plan(templateId = "goss.alpha.beat-sync-pop", soundIndex = track)
 for (cut in edit.cuts(plan)) println("${cut.item} ${cut.startUs} ${cut.endUs}")
 
 // A model of your own sharpens what the engine measured, or the plan is
 // written as a lens the engine draws itself.
 edit.attachModel(modelBuffer, modelLen, tensor = intArrayOf(1), index = intArrayOf(0))
-val lensJson = edit.toLens("item")
+val project = engine.projectFromAutoCut(autocut)
 edit.close()
 ```
 

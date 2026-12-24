@@ -16,7 +16,7 @@ pub const IndexBufferHandle = struct { idx: u16 = invalid_handle };
 /// abi.zig's contour slicing compiles identically against the stub.
 pub const face_point_vec4_count = 53;
 pub const body_reshape_points_vec4_count = 3;
-pub const body_reshape_bank_vec4_count = 3;
+pub const body_reshape_bank_vec4_count = 4;
 
 // Format constants mirrored so the export layer compiles identically
 // against the stub and the real binding.
@@ -384,13 +384,61 @@ pub const Renderer = struct {
         _ = lut_texture;
     }
 
-    pub fn submitBlendPass(r: *Renderer, view_id: u16, input_texture: TextureHandle, background_texture: TextureHandle, mask_texture: TextureHandle, strength: f32) void {
+    pub const BlendScene = struct {
+        background: TextureHandle,
+        depth: ?TextureHandle = null,
+        strands: ?TextureHandle = null,
+        ground: bool = false,
+        strength: f32 = 1,
+        camera: [3]f32 = .{ 1, 0, 0 },
+        cast: [4]f32 = .{ 0, 1, 6, 0.45 },
+        relight: [4]f32 = .{ 0, 0, 0, 0 },
+        look: [3]f32 = .{ 0, 0, 0 },
+        reflect: f32 = 0,
+        smear: [3]f32 = .{ 0, 0, 0 },
+        tone: [4]f32 = .{ 0, 0, 0, 0 },
+        certainty: f32 = 1,
+        covers: bool = false,
+        stand_at: f32 = 1,
+        focus: f32 = 0,
+        person: i32 = -1,
+        people: [4][4]f32 = @splat(.{ 0, 0, 0, 0 }),
+        people_count: u32 = 0,
+        region: ?TextureHandle = null,
+    };
+
+    pub fn submitBlendPass(r: *Renderer, view_id: u16, input_texture: TextureHandle, mask_texture: TextureHandle, scene: BlendScene) void {
         _ = r;
         _ = view_id;
         _ = input_texture;
-        _ = background_texture;
         _ = mask_texture;
-        _ = strength;
+        _ = scene;
+    }
+
+    pub fn submitJoinPass(r: *Renderer, view_id: u16, from_texture: TextureHandle, to_texture: TextureHandle, recipe: [4]f32, flash_color: [3]f32, from_rect: [4]f32, to_rect: [4]f32, grade: [4]f32) void {
+        _ = r;
+        _ = view_id;
+        _ = from_texture;
+        _ = to_texture;
+        _ = recipe;
+        _ = flash_color;
+        _ = from_rect;
+        _ = to_rect;
+        _ = grade;
+    }
+
+    pub const ImportedTransition = enum(u8) { fade, paper_tear, film_burn, digital_glitch, luma_wipe, swirl };
+
+    pub fn submitImportedTransitionPass(r: *Renderer, view_id: u16, which: ImportedTransition, from_texture: TextureHandle, to_texture: TextureHandle, recipe: [4]f32, ratio: f32, knob: [4]f32, auxiliary: ?TextureHandle) void {
+        _ = auxiliary;
+        _ = r;
+        _ = view_id;
+        _ = which;
+        _ = ratio;
+        _ = from_texture;
+        _ = to_texture;
+        _ = recipe;
+        _ = knob;
     }
 
     pub fn submitBlurPass(r: *Renderer, view_id: u16, input_texture: TextureHandle, step: [2]f32) void {
@@ -472,13 +520,16 @@ pub const Renderer = struct {
         _ = softness;
     }
 
-    pub fn submitRetouchPass(r: *Renderer, view_id: u16, input_texture: TextureHandle, mask_texture: TextureHandle, mode: f32, amount: f32) void {
+    pub fn submitRetouchPass(r: *Renderer, view_id: u16, input_texture: TextureHandle, mask_texture: TextureHandle, mode: f32, amount: f32, lines: f32, angle: f32, texture: f32) void {
         _ = r;
         _ = view_id;
         _ = input_texture;
         _ = mask_texture;
         _ = mode;
         _ = amount;
+        _ = lines;
+        _ = angle;
+        _ = texture;
     }
 
     pub fn submitMatteRefinePass(r: *Renderer, view_id: u16, input_texture: TextureHandle, matte_texture: TextureHandle, params: [3]f32) void {
@@ -831,7 +882,7 @@ pub const Renderer = struct {
         _ = big_eye_amount;
     }
 
-    pub fn submitReshapeBank(r: *Renderer, view_id: u16, input_texture: TextureHandle, face_points: *const [face_point_vec4_count * 4]f32, hubs: [4]f32, bank: *const [66]f32, aspect_ratio: f32) void {
+    pub fn submitReshapeBank(r: *Renderer, view_id: u16, input_texture: TextureHandle, face_points: *const [face_point_vec4_count * 4]f32, hubs: [4]f32, bank: *const [70]f32, aspect_ratio: f32) void {
         _ = r;
         _ = view_id;
         _ = input_texture;
@@ -841,7 +892,7 @@ pub const Renderer = struct {
         _ = aspect_ratio;
     }
 
-    pub fn submitReshapeBody(r: *Renderer, view_id: u16, input_texture: TextureHandle, mask_texture: TextureHandle, points: *const [body_reshape_points_vec4_count * 4]f32, bank: *const [11]f32, aspect_ratio: f32) void {
+    pub fn submitReshapeBody(r: *Renderer, view_id: u16, input_texture: TextureHandle, mask_texture: TextureHandle, points: *const [body_reshape_points_vec4_count * 4]f32, bank: []const f32, aspect_ratio: f32) void {
         _ = r;
         _ = view_id;
         _ = input_texture;
@@ -983,6 +1034,30 @@ pub const Renderer = struct {
         _ = model_matrix;
     }
 
+    pub const body_occluder_bound = 32;
+
+    pub fn beginChain(r: *Renderer) void {
+        _ = r;
+    }
+
+    pub fn setBodyOccluder(r: *Renderer, bones: []const math.Mat4) void {
+        _ = r;
+        _ = bones;
+    }
+
+    pub fn clearBodyOccluder(r: *Renderer) void {
+        _ = r;
+    }
+
+    pub fn setHeadOccluder(r: *Renderer, head_to_world: math.Mat4) void {
+        _ = r;
+        _ = head_to_world;
+    }
+
+    pub fn clearHeadOccluder(r: *Renderer) void {
+        _ = r;
+    }
+
     pub fn submitLitModel(r: *Renderer, blit_view: u8, mesh_view: u8, input_texture: TextureHandle, mesh: ModelMesh, model_matrix: math.Mat4, base_color: [4]f32, light: [16]f32, material: [8]f32, aspect_ratio: f32, shadow: ?ShadowBinding, env: ?EnvBinding) void {
         _ = shadow;
         _ = env;
@@ -998,7 +1073,7 @@ pub const Renderer = struct {
         _ = aspect_ratio;
     }
 
-    pub fn drawLitModelMesh(r: *Renderer, mesh_view: u8, mesh: ModelMesh, model_matrix: math.Mat4, base_color: [4]f32, light: [8]f32, material: [8]f32, aspect_ratio: f32, shadow: ?ShadowBinding, env: ?EnvBinding) void {
+    pub fn drawLitModelMesh(r: *Renderer, mesh_view: u8, mesh: ModelMesh, model_matrix: math.Mat4, base_color: [4]f32, light: [16]f32, material: [8]f32, aspect_ratio: f32, shadow: ?ShadowBinding, env: ?EnvBinding) void {
         _ = shadow;
         _ = env;
         _ = r;
@@ -1151,7 +1226,23 @@ pub const Renderer = struct {
         index_buffer: TextureHandle = .{},
         vertex_count: u32 = 0,
         index_count: u32 = 0,
+        lit: bool = false,
     };
+
+    pub fn createLitClothMesh(r: *Renderer, cols: u32, rows: u32) !ClothMesh {
+        _ = r;
+        _ = cols;
+        _ = rows;
+        return .{};
+    }
+
+    pub fn updateLitClothMesh(r: *Renderer, mesh: ClothMesh, positions: []const f32, cols: u32, rows: u32) void {
+        _ = r;
+        _ = mesh;
+        _ = positions;
+        _ = cols;
+        _ = rows;
+    }
 
     pub fn createClothMesh(r: *Renderer, cols: u32, rows: u32) !ClothMesh {
         _ = r;
@@ -1318,7 +1409,8 @@ pub const Renderer = struct {
         _ = aspect_ratio;
     }
 
-    pub fn submitCloth(r: *Renderer, blit_view: u8, mesh_view: u8, input_texture: TextureHandle, mesh: ClothMesh, base_color: [4]f32, aspect_ratio: f32) void {
+    pub fn submitCloth(r: *Renderer, blit_view: u8, mesh_view: u8, input_texture: TextureHandle, mesh: ClothMesh, base_color: [4]f32, aspect_ratio: f32, worn_on: ?math.Mat4, light: [16]f32) void {
+        _ = worn_on;
         _ = r;
         _ = blit_view;
         _ = mesh_view;
@@ -1326,6 +1418,7 @@ pub const Renderer = struct {
         _ = mesh;
         _ = base_color;
         _ = aspect_ratio;
+        _ = light;
     }
 
     pub fn submitModelWithCamera(r: *Renderer, blit_view: u8, mesh_view: u8, input_texture: TextureHandle, mesh: ModelMesh, model_matrix: math.Mat4, view: math.Mat4, projection: math.Mat4, base_color: [4]f32) void {

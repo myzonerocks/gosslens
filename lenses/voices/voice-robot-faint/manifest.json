@@ -1,0 +1,13 @@
+{
+  "glf": "1.0",
+  "id": "goss.voice.voice-robot-faint",
+  "version": "1.0.0",
+  "display_name": "Robot, Faint",
+  "engine_compat": ">=0.5",
+  "capabilities": [],
+  "parameters": [],
+  "nodes": [
+    {"id": "voice", "type": "voice.transform", "inputs": {"frame": "camera"}, "params": {}, "voice": {"pitch": 1, "formant": 1, "robot": 0.22, "tilt": 0, "nasal": 0, "chest": 0, "tune": 0, "scale": "chromatic", "key": 0, "separate": "off", "separate_strength": 1}}
+  ],
+  "triggers": []
+}

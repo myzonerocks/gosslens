@@ -1,0 +1,26 @@
+{
+  "glf": "1.0",
+  "id": "goss.character.demon-teal",
+  "version": "1.0.0",
+  "display_name": "Teal Demon",
+  "engine_compat": ">=0.5",
+  "capabilities": ["face", "segmentation", "audio_level"],
+  "light": {"direction": [0.0, -0.25, -1.0], "color": [1.0, 0.98, 0.94], "intensity": 0.85, "ambient": 0.3},
+  "parameters": [],
+  "nodes": [
+    {"id": "sculpt", "type": "reshape.bank", "inputs": {"frame": "camera"}, "params": {}, "reshape": {"brow_peak": 0.5, "brow_tilt": 0.45, "eye_tilt": 0.35, "jaw_angle": 0.3, "chin_point": 0.25, "cheekbone_height": 0.3, "face_overall": 0.38, "cheekbone_width": 0.45}},
+    {"id": "skin", "type": "mesh.face", "inputs": {"frame": "sculpt"}, "params": {}},
+    {"id": "body", "type": "tint.pass", "inputs": {"frame": "skin"}, "params": {}, "tint": {"color": [0.56, 0.72, 0.72], "opacity": 0.7, "mask": "body_skin"}},
+    {"id": "hands", "type": "tint.pass", "inputs": {"frame": "body"}, "params": {}, "tint": {"color": [0.56, 0.72, 0.72], "opacity": 0.7, "mask": "hand"}},
+    {"id": "eyes", "type": "tint.pass", "inputs": {"frame": "hands"}, "params": {}, "tint": {"color": [0.3, 0.64, 0.66], "opacity": 0.75, "mask": "iris"}},
+    {"id": "teeth", "type": "tint.pass", "inputs": {"frame": "eyes"}, "params": {}, "tint": {"color": [0.82, 0.8, 0.66], "opacity": 0.5, "mask": "teeth"}},
+    {"id": "parts", "type": "model.gltf", "inputs": {"frame": "teeth"}, "params": {}, "anchor": "face"},
+    {"id": "strands", "type": "occluder.pass", "inputs": {"frame": "parts"}, "params": {}, "occluder": {"expand": 0.0, "softness": 0.03, "mask": "hair_matte"}},
+    {"id": "wing00", "type": "model.gltf", "inputs": {"frame": "strands"}, "params": {}, "anchor": "body", "body_joint": 11, "sway": {"stiffness": 7, "damping": 0.22, "reach": 0.4}},
+    {"id": "wing01", "type": "model.gltf", "inputs": {"frame": "wing00"}, "params": {}, "anchor": "body", "body_joint": 12, "sway": {"stiffness": 7, "damping": 0.22, "reach": 0.4}},
+    {"id": "tail10", "type": "model.gltf", "inputs": {"frame": "wing01"}, "params": {}, "anchor": "body", "body_joint": 23, "sway": {"stiffness": 3.5, "damping": 0.35, "reach": 0.6}},
+    {"id": "voice", "type": "voice.transform", "inputs": {"frame": "camera"}, "params": {}, "voice": {"pitch": 0.65, "formant": 0.78, "robot": 0.15}},
+    {"id": "look", "type": "grade.pass", "inputs": {"frame": "tail10"}, "params": {}, "grade": {"exposure": 0, "contrast": 1.18, "saturation": 1.05, "temperature": 0.1, "hue": 0}}
+  ],
+  "triggers": []
+}

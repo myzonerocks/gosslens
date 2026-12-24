@@ -152,6 +152,10 @@ fn runTool(live: *Live, arena: std.mem.Allocator, name: []const u8, arguments: ?
     if (std.mem.eql(u8, name, "plan_edit")) return planEdit(live, arguments, w);
     if (std.mem.eql(u8, name, "read_cuts")) return readCuts(live, w);
     if (std.mem.eql(u8, name, "read_captions")) return readCaptions(live, w);
+    if (std.mem.eql(u8, name, "export_timeline")) return exportTimeline(arena, live, arguments, w);
+    if (std.mem.eql(u8, name, "export_captions")) return exportCaptions(arena, live, w);
+    if (std.mem.eql(u8, name, "frame_at")) return frameAt(live, arguments, w);
+    if (std.mem.eql(u8, name, "export_walk")) return exportWalk(live, arguments, w);
     if (std.mem.eql(u8, name, "close_edit")) return closeEdit(live, w);
     if (std.mem.eql(u8, name, "activate_lens")) return activateLens(arena, live, arguments, w);
     if (std.mem.eql(u8, name, "set_info")) return setInfo(live, arguments, w);
@@ -1200,6 +1204,87 @@ fn readCuts(live: *Live, w: *std.Io.Writer) !bool {
 
 /// What the plan placed, on the reel's own clock. A host draws these; the
 /// engine decided only which cut carries each span and where it lands.
+fn exportTimeline(arena: std.mem.Allocator, live: *Live, arguments: ?std.json.Value, w: *std.Io.Writer) !bool {
+    const engine = (try editOrNull(live, w)) orelse return true;
+    const prefix = stringArg(arguments, "source_prefix") orelse "item";
+    var needed: usize = 0;
+    var losses: u32 = 0;
+    if (abi.goss_engine_autocut_to_otio(engine, live.autocut, prefix.ptr, prefix.len, null, 0, &needed, &losses) != .ok) {
+        try w.writeAll("the engine would not write the timeline");
+        return true;
+    }
+    const document = try arena.alloc(u8, needed);
+    if (abi.goss_engine_autocut_to_otio(engine, live.autocut, prefix.ptr, prefix.len, document.ptr, document.len, &needed, &losses) != .ok) {
+        try w.writeAll("the engine would not write the timeline");
+        return true;
+    }
+    try w.print("{{\"losses\":{d},\"document\":", .{losses});
+    try std.json.Stringify.value(document, .{}, w);
+    try w.writeAll("}");
+    return false;
+}
+
+fn exportCaptions(arena: std.mem.Allocator, live: *Live, w: *std.Io.Writer) !bool {
+    const engine = (try editOrNull(live, w)) orelse return true;
+    var needed: usize = 0;
+    if (abi.goss_engine_autocut_to_vtt(engine, live.autocut, null, 0, &needed) != .ok) {
+        try w.writeAll("the engine would not write the captions");
+        return true;
+    }
+    const vtt = try arena.alloc(u8, needed);
+    if (abi.goss_engine_autocut_to_vtt(engine, live.autocut, vtt.ptr, vtt.len, &needed) != .ok) {
+        try w.writeAll("the engine would not write the captions");
+        return true;
+    }
+    try std.json.Stringify.value(vtt, .{}, w);
+    return false;
+}
+
+fn frameAt(live: *Live, arguments: ?std.json.Value, w: *std.Io.Writer) !bool {
+    const engine = (try editOrNull(live, w)) orelse return true;
+    const value = intArg(arguments, "value") orelse 0;
+    const rate = intArg(arguments, "rate") orelse 1_000_000;
+    var frame: abi.AutoCutFrame = .{};
+    if (abi.goss_engine_autocut_frame_at(engine, live.autocut, value, rate, &frame) != .ok) {
+        try w.writeAll("the engine would not read the reel at that time");
+        return true;
+    }
+    try w.print(
+        "{{\"transition\":{d},\"progress\":{d:.4},\"from\":",
+        .{ frame.transition, frame.progress },
+    );
+    if (frame.from_valid != 0) {
+        try w.print("{{\"item\":{d},\"cut\":{d},\"source_us\":{d},\"speed\":{d:.4}}}", .{ frame.from_item, frame.from_cut, frame.from_source_us, frame.from_speed });
+    } else try w.writeAll("null");
+    try w.writeAll(",\"to\":");
+    if (frame.to_valid != 0) {
+        try w.print("{{\"item\":{d},\"cut\":{d},\"source_us\":{d},\"speed\":{d:.4}}}", .{ frame.to_item, frame.to_cut, frame.to_source_us, frame.to_speed });
+    } else try w.writeAll("null");
+    try w.writeAll("}");
+    return false;
+}
+
+fn exportWalk(live: *Live, arguments: ?std.json.Value, w: *std.Io.Writer) !bool {
+    const engine = (try editOrNull(live, w)) orelse return true;
+    const numerator = intArg(arguments, "rate_numerator") orelse 30;
+    const denominator = intArg(arguments, "rate_denominator") orelse 1;
+    const sample_rate = intArg(arguments, "sample_rate") orelse 48_000;
+    var walk: abi.ExportWalk = .{};
+    if (abi.goss_engine_autocut_export_walk(engine, live.autocut, numerator, denominator, sample_rate, &walk) != .ok) {
+        try w.writeAll("the engine would not plan that export");
+        return true;
+    }
+    try w.print("{{\"frames\":{d},\"samples\":{d},\"duration_value\":{d},\"duration_rate\":{d},\"rate_numerator\":{d},\"rate_denominator\":{d}}}", .{
+        walk.frames,
+        walk.samples,
+        walk.duration_value,
+        walk.duration_rate,
+        walk.rate_numerator,
+        walk.rate_denominator,
+    });
+    return false;
+}
+
 fn readCaptions(live: *Live, w: *std.Io.Writer) !bool {
     const engine = (try editOrNull(live, w)) orelse return true;
     var count: u32 = 0;

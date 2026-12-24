@@ -7,9 +7,13 @@ and no code: a template plus a set of pictures plus a track is an edit, and the
 same three inputs always produce the same cut on every platform the engine
 targets.
 
-This file is the format's public contract. The reference parser is
-[core/edit/template.zig](../core/edit/template.zig); where this document and the
-parser disagree, the parser is the format and this document is the bug. The
+The format is defined by its published edition,
+[spec/get/1.0/get-1.0.md](../spec/get/1.0/get-1.0.md), and the test vectors
+beside it. Where the edition and an implementation disagree, the implementation
+is the defect. This document is the guide to writing one; the edition is what a
+reader must obey. The reference reader is
+[core/edit/template.zig](../core/edit/template.zig), and it runs every vector
+the edition carries. The
 templates the engine ships are in
 [core/edit/templates/](../core/edit/templates/) and are themselves the
 format's worked examples. Nothing here depends on a hosted service, and a
@@ -23,7 +27,7 @@ A template is one JSON object with these top-level fields.
 |---|---|---|
 | `get` | yes | Format version, `"1.x"`. This runtime reads the `1` line. |
 | `id` | yes | Stable reverse-DNS identifier, e.g. `com.example.punchy`. Up to 48 bytes. |
-| `version` | no | The template's own semantic version. |
+| `version` | no | The template's own version, dotted digits up to 15 bytes. It is read as numbers, so `1.10.0` is past `1.9.0`. |
 | `display_name` | no | Human-facing name, up to 48 bytes. Defaults to the id. |
 | `cadence` | yes | How many beats each cut lasts, as a list that repeats. |
 | `transitions` | no | How each cut opens, as a list that repeats alongside the cadence. |
@@ -36,8 +40,11 @@ A template is one JSON object with these top-level fields.
 | `start` | no | Where in the track the first cut lands. |
 | `music` | no | The tempo and energy the template suits, which is how a track is chosen for it. |
 
-Anything the parser does not recognise is refused. A template that fails to
-parse is refused whole: no half-read template ever reaches the planner.
+A member the format does not define is refused, so a misspelling is a refusal
+rather than a silent default. A member repeated inside one object is refused. A
+list longer than the format carries is refused rather than shortened, and a
+number outside its range is refused rather than clamped. A template that fails
+to parse is refused whole: no half-read template ever reaches the planner.
 
 ## Cadence
 
@@ -59,8 +66,9 @@ Up to 16 entries.
 "transitions": [{"kind": "cut"}, {"kind": "crossfade", "beats": 0.5}]
 ```
 
-One entry per cut, repeating the same way the cadence does. `kind` is one of
-`cut`, `crossfade`, `wipe`, `slide`, `flash` or `zoom`. `beats` is how long the
+One entry per cut, repeating the same way the cadence does. `kind` is a transition this build draws, by name. Ask the engine which
+names it knows rather than writing an index down: the names are the contract
+and the numbers are not. `beats` is how long the
 transition takes, from `0` to `8`, defaulting to `0`.
 
 Two rules the planner enforces rather than the author:
@@ -206,7 +214,7 @@ licensing. Those belong to whoever ships the music.
 ```jsonc
 {
   "get": "1.0",
-  "id": "goss.template.punch",
+  "id": "goss.alpha.beat-sync-pop",
   "version": "1.0.0",
   "display_name": "Punch",
   "cadence": [1, 1, 2],
@@ -237,3 +245,16 @@ A host hands the JSON to `goss_engine_template_register` and the engine returns
 the index it took. The built-ins are already registered, and
 `goss_engine_template_count` with `goss_engine_template_at` is how a host draws
 the row a viewer picks from. See [API.md](API.md) for the calls.
+
+## Registration
+
+An id is the identity a template keeps; the index an engine hands back is that
+engine's alone and moves as templates arrive. Ask for a template by id when the
+answer has to survive a restart.
+
+Registering an id the engine already holds is governed by the version. A later
+version replaces the one held, at the same index, so a host that ships an
+update does not leave two templates answering one name. The same version is
+accepted only when it is the same template: a digest is taken over the template
+as parsed, not as written, so reformatting changes nothing and a changed value
+is refused. An earlier version is refused.

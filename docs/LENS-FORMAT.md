@@ -6,9 +6,13 @@ else: no code ships in a lens, only data the engine interprets. The same
 document runs byte-identically on every platform the engine targets, because the
 runtime that reads it is the same Zig core everywhere.
 
-This file is the format's public contract. The reference parser is
-[core/lens/manifest.zig](../core/lens/manifest.zig); where this document and the
-parser disagree, the parser is the format and this document is the bug. The
+The format is defined by its published edition,
+[spec/glf/1.0/glf-1.0.md](../spec/glf/1.0/glf-1.0.md), and the test vectors
+beside it. Where the edition and an implementation disagree, the implementation
+is the defect. This document is the guide to writing a lens; the edition is what
+a reader must obey. The reference reader is
+[core/lens/manifest.zig](../core/lens/manifest.zig), and it runs every vector
+the edition carries. The
 format is versioned so a lens authored today keeps working, and it is meant to be
 forked: nothing here depends on a hosted service.
 
@@ -76,6 +80,90 @@ adds its own fields. The types group into a few families:
 - **Logic**: `logic.graph` and the scripting node - deterministic per-tick
   computation with no ambient authority.
 
+A content node says what it rides with `anchor`: `face` puts it on the tracked
+face, `body` on the tracked figure, `skeleton` once per bone, `pet` on a tracked
+pet's head, `world` on the tracked world, and `hand` on one joint of every
+tracked hand. A hand-anchored model also carries `hand_joint`, the index of the
+joint in the tracked hand's own landmark order, and draws there turned by that
+joint's own bone: a ring sits on its finger, a watch on the wrist, a nail on a
+fingertip. A body-anchored model may also carry `body_joint`, the index of the
+joint in the tracked body's own landmark order: it then rides that joint, turned
+by the bone that reaches it, so a shoe sits on an ankle, a bag on a shoulder and
+a brace on a knee. A body-anchored model may instead carry `fit`, which places
+it by the figure's measured shoulders and torso, so a garment is as wide as the
+person it is worn by. A model with no anchor draws where its own pose puts it.
+
+A `reshape.bank` node sculpts the upper lid as well as the rest of the face:
+`eye_fold` runs from a smooth lid to a deep crease, `eye_hood` draws the outer
+lid down over the lash line, and `eye_depth` sets the eye deep or prominent.
+`jaw_slack` lets the jawline give way to its own weight, the corners and chin
+falling and spreading, which is the part of ageing slimming cannot stand in
+for.
+
+A `voice.transform` node carries `pitch`, `formant` and `robot`, and past
+those a timbre: `tilt` runs the voice bright or dark across its whole
+envelope, `nasal` and `chest` move what sits in those two bands. A voice at
+the same pitch with another timbre is another voice.
+
+A worn `model.gltf` node may carry `size_mm`: how wide the real piece is
+across the part it is sized by, a frame's lens width or a watch case. The
+engine publishes what the document stated and measures the body part the piece
+rides separately, so a host has both halves of a fit and the engine invents
+neither.
+
+A `face.swap` node says whose face it wears: `identity` is `synthetic`,
+`original` or `consented`, and `disclose` says whether the change should be
+shown to whoever sees it. A swap that names no identity is refused, and a host
+reads back what the lens declared.
+
+A `retouch.pass` node carries four modes: `blemish` evens small spots inside
+its mask, `shine` mattes a highlight, `age` deepens what the skin already
+carries, and `youth` evens it further and lifts it, so ageing and rejuvenation
+are one control at either end, and both reach the `neck` under the jaw as
+well as the face above it. An `age` retouch also takes `lines`: how deeply
+it draws the creases the named region folds into, running the way that
+region's own lines run, and `texture`: how much of the skin's own fine grain
+it carries, drawn from each pixel's place so it holds still rather than
+crawling frame to frame.
+
+A `blend.pass` node's scene may also ship `assets/<stem>-depth.png`, a
+greyscale depth where white is nearest; `stand_at` then says how deep into it
+the subject stands, and anything nearer draws over them. A node's scene is
+`assets/<stem>.png`, or `assets/<stem>.gif` for a scene that moves: the clip plays on the lens clock at its own rate, so a
+replaced background is a place rather than a photograph of one.
+
+A `blend.pass` node may carry `blend` with a `min_confidence`: how much of the
+subject matte has to be decisive before the composite draws. A reading just above it composes
+proportionally rather than snapping on, so a matte wandering across the floor
+does not flicker the frame. Below it the pass takes its `fallback`, which is `frame` to keep the camera frame or `cover` to
+draw the backdrop whole, so a room somebody is hiding stays hidden when the
+matte goes soft. It may also carry `match`: `camera` places the scene by the
+submitted focal length and gravity, so a long lens sees less of it and a tilted
+phone moves its horizon, while `none` draws it as the flat picture it is. A
+`shadow` block says where the subject's contact shadow falls: a `direction`,
+how far it `reach`es and how dark it lands, so the ground under a subject
+matches the light in the scene behind them.
+A `region` names the matte channel the scene replaces, `sky` or `ground` or
+any other channel, leaving the rest of the frame as filmed. A `person` index keys one of several people in frame, counted from zero in
+submission order: a matte pixel belongs to whoever stands nearest it, and
+everybody else gives way to the scene. A `relight` amount lets the scene's own light shape the subject in front of
+it, a `reflect` amount throws the scene's colour back onto the side of the
+subject facing it, a `parallax` amount slides the scene against where the
+subject stands so the room answers them, and a `look` amount draws the scene to the softness, grain, motion, tone and
+depth of field the engine reads off the submitted footage, so a composite
+belongs to one camera. A `focus` states a depth of field of its own, and the
+scene takes whichever of the two leaves more of the room soft. The tone match
+carries the reading's own certainty: footage at the top or bottom of the
+sensor's range has lost the colour it held, and the scene moves by what the
+average is worth rather than by all of it.
+
+An anchored model that hangs rather than rides carries `sway`: a spring with a
+`stiffness`, a `damping` and a `reach`, so an earring trails the head, catches
+up when it stops, and never leaves the body it hangs from.
+
+A node member this edition does not define is refused, naming the member: a
+misspelled anchor used to draw nothing and say nothing.
+
 Every node takes `"optional": true` to declare itself best effort: a resource it
 cannot draw without then degrades that node, and activation still answers that the
 lens is ready. Without it a node that loses its shader, asset or model makes
@@ -83,8 +171,17 @@ activation answer `GOSS_LENS_NODE_FAILED`, with the node and the reason readable
 from the node reports. The lens decides which of its nodes it can live without;
 the engine no longer assumes all of them.
 
-The authoritative list of node types and their fields is the parser; this
-document names the families rather than pinning a count that grows.
+The node types are listed in
+[spec/glf/1.0/nodes.json](../spec/glf/1.0/nodes.json), and the fields each
+type's own settings object carries are in
+[spec/glf/1.0/node-fields.json](../spec/glf/1.0/node-fields.json): the name,
+the kind, whether a document must carry it and the default it takes otherwise.
+Both are checked against the engine's own registry and structs in the build,
+and the field schema is written from those structs by `zig build node-fields`
+rather than kept by hand. This document names the families and what their
+fields mean. A node whose type is outside the catalogue never draws:
+activation names that node and the reason, and fails unless the node declared
+itself optional.
 
 ## Triggers
 
@@ -134,6 +231,17 @@ content is placed in the submitted world pose. Given the same lens, the same
 inputs, and the same frame timings, the engine produces the same bytes out on
 every platform; the conformance harness pins this for the generative and tracking
 paths, and any drift is a conformance failure, not a tolerance.
+
+## What a package carries
+
+A bundle is `manifest.json` beside `shaders/`, `assets/`, `sounds/`,
+`components/` and `templates/`. A template under `templates/` is an edit
+template in the format
+[spec/get/1.0/get-1.0.md](../spec/get/1.0/get-1.0.md) describes, so one package
+can carry both the look a lens draws and the way an edit is paced.
+[lenses/reference/paper-memories](../lenses/reference/paper-memories) is the
+reference: a paper grade, grain and a vignette beside the template that paces
+the reel they grade.
 
 ## Trust boundary
 

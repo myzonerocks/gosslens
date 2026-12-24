@@ -1,0 +1,13 @@
+{
+  "glf": "1.0",
+  "id": "goss.wardrobe.dress-rose",
+  "version": "1.0.0",
+  "display_name": "Rose Dress",
+  "engine_compat": ">=0.5",
+  "capabilities": ["segmentation"],
+  "parameters": [],
+  "nodes": [
+    {"id": "recolour", "type": "tint.pass", "inputs": {"frame": "camera"}, "params": {}, "tint": {"color": [0.78, 0.44, 0.52], "opacity": 0.75, "mask": "dress", "blend": "normal", "finish": "matte"}}
+  ],
+  "triggers": []
+}

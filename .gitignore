@@ -5,10 +5,13 @@
 # file says. The source gate keeps this list in step with the tree.
 !adapters/**
 !core/**
+!examples/**
 !harness/**
 !include/**
 !lenses/**
 !sdk/**
+!showcase/**
+!spec/**
 !third_party/**
 !tools/**
 !site/
@@ -73,6 +76,7 @@ sdk/ts/dist/
 sdk/ts/demo/dist.js
 sdk/ts/demo/tracking-worker.js
 sdk/ts/demo/track.js
+sdk/ts/demo/edit.js
 sdk/ts/demo/track-worker.js
 sdk/ts/demo/gosslens_web.js
 sdk/ts/demo/gosslens_web.wasm
@@ -100,6 +104,9 @@ sdk/kotlin/demo/src/main/assets/
 !sdk/ts/demo/res/*.png
 *.webp
 *.bmp
+# The README's own film and loops are finished pieces, made once and tracked.
+!showcase/*.webp
+!showcase/*.mp4
 
 # The flake shell for direnv is tracked; a local override goes in .envrc.local.
 !.envrc

@@ -1,0 +1,424 @@
+{
+  "edition": "transition-1.0",
+  "tolerance": 0.0005,
+  "cases": [
+    {
+      "name": "cut at the start is the outgoing frame untouched",
+      "transition": "cut",
+      "uv": [
+        0.25,
+        0.75
+      ],
+      "progress": 0.0,
+      "from_uv": [
+        0.25,
+        0.75
+      ],
+      "to_uv": [
+        0.25,
+        0.75
+      ],
+      "mix": 0.0,
+      "flash": 0.0
+    },
+    {
+      "name": "cut at the end is the incoming frame untouched",
+      "transition": "cut",
+      "uv": [
+        0.25,
+        0.75
+      ],
+      "progress": 1.0,
+      "from_uv": [
+        0.25,
+        0.75
+      ],
+      "to_uv": [
+        0.25,
+        0.75
+      ],
+      "mix": 1.0,
+      "flash": 0.0
+    },
+    {
+      "name": "crossfade at the start is the outgoing frame untouched",
+      "transition": "crossfade",
+      "uv": [
+        0.25,
+        0.75
+      ],
+      "progress": 0.0,
+      "from_uv": [
+        0.25,
+        0.75
+      ],
+      "to_uv": [
+        0.25,
+        0.75
+      ],
+      "mix": 0.0,
+      "flash": 0.0
+    },
+    {
+      "name": "crossfade at the end is the incoming frame untouched",
+      "transition": "crossfade",
+      "uv": [
+        0.25,
+        0.75
+      ],
+      "progress": 1.0,
+      "from_uv": [
+        0.25,
+        0.75
+      ],
+      "to_uv": [
+        0.25,
+        0.75
+      ],
+      "mix": 1.0,
+      "flash": 0.0
+    },
+    {
+      "name": "wipe at the start is the outgoing frame untouched",
+      "transition": "wipe",
+      "uv": [
+        0.25,
+        0.75
+      ],
+      "progress": 0.0,
+      "from_uv": [
+        0.25,
+        0.75
+      ],
+      "to_uv": [
+        0.25,
+        0.75
+      ],
+      "mix": 0.0,
+      "flash": 0.0
+    },
+    {
+      "name": "wipe at the end is the incoming frame untouched",
+      "transition": "wipe",
+      "uv": [
+        0.25,
+        0.75
+      ],
+      "progress": 1.0,
+      "from_uv": [
+        0.25,
+        0.75
+      ],
+      "to_uv": [
+        0.25,
+        0.75
+      ],
+      "mix": 1.0,
+      "flash": 0.0
+    },
+    {
+      "name": "slide at the start is the outgoing frame untouched",
+      "transition": "slide",
+      "uv": [
+        0.25,
+        0.75
+      ],
+      "progress": 0.0,
+      "from_uv": [
+        0.25,
+        0.75
+      ],
+      "to_uv": [
+        -0.75,
+        0.75
+      ],
+      "mix": 0.0,
+      "flash": 0.0
+    },
+    {
+      "name": "slide at the end is the incoming frame untouched",
+      "transition": "slide",
+      "uv": [
+        0.25,
+        0.75
+      ],
+      "progress": 1.0,
+      "from_uv": [
+        1.25,
+        0.75
+      ],
+      "to_uv": [
+        0.25,
+        0.75
+      ],
+      "mix": 1.0,
+      "flash": 0.0
+    },
+    {
+      "name": "flash at the start is the outgoing frame untouched",
+      "transition": "flash",
+      "uv": [
+        0.25,
+        0.75
+      ],
+      "progress": 0.0,
+      "from_uv": [
+        0.25,
+        0.75
+      ],
+      "to_uv": [
+        0.25,
+        0.75
+      ],
+      "mix": 0.0,
+      "flash": 0.0
+    },
+    {
+      "name": "flash at the end is the incoming frame untouched",
+      "transition": "flash",
+      "uv": [
+        0.25,
+        0.75
+      ],
+      "progress": 1.0,
+      "from_uv": [
+        0.25,
+        0.75
+      ],
+      "to_uv": [
+        0.25,
+        0.75
+      ],
+      "mix": 1.0,
+      "flash": 0.0
+    },
+    {
+      "name": "zoom at the start is the outgoing frame untouched",
+      "transition": "zoom",
+      "uv": [
+        0.25,
+        0.75
+      ],
+      "progress": 0.0,
+      "from_uv": [
+        0.25,
+        0.75
+      ],
+      "to_uv": [
+        0.325,
+        0.675
+      ],
+      "mix": 0.0,
+      "flash": 0.0
+    },
+    {
+      "name": "zoom at the end is the incoming frame untouched",
+      "transition": "zoom",
+      "uv": [
+        0.25,
+        0.75
+      ],
+      "progress": 1.0,
+      "from_uv": [
+        0.325,
+        0.675
+      ],
+      "to_uv": [
+        0.25,
+        0.75
+      ],
+      "mix": 1.0,
+      "flash": 0.0
+    },
+    {
+      "name": "a crossfade blends evenly at the middle",
+      "transition": "crossfade",
+      "uv": [
+        0.5,
+        0.5
+      ],
+      "progress": 0.5,
+      "from_uv": [
+        0.5,
+        0.5
+      ],
+      "to_uv": [
+        0.5,
+        0.5
+      ],
+      "mix": 0.5,
+      "flash": 0.0
+    },
+    {
+      "name": "a cut has no middle",
+      "transition": "cut",
+      "uv": [
+        0.5,
+        0.5
+      ],
+      "progress": 0.49,
+      "from_uv": [
+        0.5,
+        0.5
+      ],
+      "to_uv": [
+        0.5,
+        0.5
+      ],
+      "mix": 0.0,
+      "flash": 0.0
+    },
+    {
+      "name": "a wipe has crossed the left edge at the middle",
+      "transition": "wipe",
+      "uv": [
+        0.25,
+        0.5
+      ],
+      "progress": 0.5,
+      "from_uv": [
+        0.25,
+        0.5
+      ],
+      "to_uv": [
+        0.25,
+        0.5
+      ],
+      "mix": 1.0,
+      "flash": 0.0
+    },
+    {
+      "name": "a wipe has not reached the right edge at the middle",
+      "transition": "wipe",
+      "uv": [
+        0.75,
+        0.5
+      ],
+      "progress": 0.5,
+      "from_uv": [
+        0.75,
+        0.5
+      ],
+      "to_uv": [
+        0.75,
+        0.5
+      ],
+      "mix": 0.0,
+      "flash": 0.0
+    },
+    {
+      "name": "a slide moves both frames",
+      "transition": "slide",
+      "uv": [
+        0.25,
+        0.5
+      ],
+      "progress": 0.5,
+      "from_uv": [
+        0.75,
+        0.5
+      ],
+      "to_uv": [
+        -0.25,
+        0.5
+      ],
+      "mix": 0.0,
+      "flash": 0.0
+    },
+    {
+      "name": "a slide has handed the right half over at the middle",
+      "transition": "slide",
+      "uv": [
+        0.75,
+        0.5
+      ],
+      "progress": 0.5,
+      "from_uv": [
+        1.25,
+        0.5
+      ],
+      "to_uv": [
+        0.25,
+        0.5
+      ],
+      "mix": 1.0,
+      "flash": 0.0
+    },
+    {
+      "name": "a flash peaks white at the middle",
+      "transition": "flash",
+      "uv": [
+        0.5,
+        0.5
+      ],
+      "progress": 0.5,
+      "from_uv": [
+        0.5,
+        0.5
+      ],
+      "to_uv": [
+        0.5,
+        0.5
+      ],
+      "mix": 1.0,
+      "flash": 1.0
+    },
+    {
+      "name": "a flash is half white a quarter through",
+      "transition": "flash",
+      "uv": [
+        0.5,
+        0.5
+      ],
+      "progress": 0.25,
+      "from_uv": [
+        0.5,
+        0.5
+      ],
+      "to_uv": [
+        0.5,
+        0.5
+      ],
+      "mix": 0.0,
+      "flash": 0.5
+    },
+    {
+      "name": "a zoom pushes the outgoing frame in",
+      "transition": "zoom",
+      "uv": [
+        1.0,
+        0.5
+      ],
+      "progress": 0.5,
+      "from_uv": [
+        0.925,
+        0.5
+      ],
+      "to_uv": [
+        0.925,
+        0.5
+      ],
+      "mix": 0.5,
+      "flash": 0.0
+    },
+    {
+      "name": "a zoom leaves the centre still",
+      "transition": "zoom",
+      "uv": [
+        0.5,
+        0.5
+      ],
+      "progress": 0.5,
+      "from_uv": [
+        0.5,
+        0.5
+      ],
+      "to_uv": [
+        0.5,
+        0.5
+      ],
+      "mix": 0.5,
+      "flash": 0.0
+    }
+  ]
+}

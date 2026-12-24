@@ -11,6 +11,7 @@ const image = @import("image");
 const blobs = @import("shader_blobs");
 const makeup_mesh = @import("makeup_mesh");
 const face_mesh_topology = @import("face_mesh_topology");
+const face_geometry = @import("face_geometry");
 const lash_mesh = @import("lash_mesh");
 
 /// How many lash strands the fragment stage combs across one eye's strip,
@@ -36,12 +37,12 @@ pub const face_point_vec4_count = 53;
 /// fs_reshape_bank.sc packs its sixty-six per-region sculpt amounts four per
 /// vec4 into u_reshapeBank, so seventeen vec4s cover them with two slots to
 /// spare, indexed only by compile-time constants for essl safety.
-pub const face_reshape_bank_vec4_count = 17;
+pub const face_reshape_bank_vec4_count = 18;
 
 /// fs_reshape_body.sc packs six pose points two per vec4 into u_bodyPoints and
 /// its eleven body sculpt amounts four per vec4 into u_bodyBank.
 pub const body_reshape_points_vec4_count = 3;
-pub const body_reshape_bank_vec4_count = 3;
+pub const body_reshape_bank_vec4_count = 4;
 
 /// A named alias for bgfx's own texture handle, matching the stub
 /// module's TextureHandle - lets callers that need to name the type
@@ -175,6 +176,10 @@ pub const Renderer = struct {
     /// this rather than per upload, which is what makes a slot outlive the two
     /// frames bgfx may still read it over however many uploads a frame makes.
     frame_counter: u64 = 0,
+    /// Which chain this is: a capture renders the same chain again inside one
+    /// bgfx frame, and each run has to clear its own depth rather than inherit
+    /// what the run before it left.
+    chain_pass: u64 = 0,
     /// Persistent CPU rings the camera-upload paths reference through
     /// bgfx_make_ref rather than a per-frame bgfx_alloc; each slot outlives
     /// the frames bgfx needs it, grown on a size change, freed in deinit.
@@ -191,7 +196,29 @@ pub const Renderer = struct {
     nv12_program: c.bgfx_program_handle_t,
     lut_program: c.bgfx_program_handle_t,
     blend_program: c.bgfx_program_handle_t,
+    join_program: c.bgfx_program_handle_t,
+    join_params_uniform: c.bgfx_uniform_handle_t,
+    join_from_rect_uniform: c.bgfx_uniform_handle_t,
+    join_to_rect_uniform: c.bgfx_uniform_handle_t,
+    join_grade_uniform: c.bgfx_uniform_handle_t,
+    imported_transition_programs: [std.enums.values(ImportedTransition).len]c.bgfx_program_handle_t,
+    imported_knob_uniform: c.bgfx_uniform_handle_t,
+    join_color_uniform: c.bgfx_uniform_handle_t,
     blend_params_uniform: c.bgfx_uniform_handle_t,
+    blend_camera_uniform: c.bgfx_uniform_handle_t,
+    blend_ground_uniform: c.bgfx_uniform_handle_t,
+    blend_relight_uniform: c.bgfx_uniform_handle_t,
+    blend_reflect_uniform: c.bgfx_uniform_handle_t,
+    blend_depth_uniform: c.bgfx_uniform_handle_t,
+    blend_smear_uniform: c.bgfx_uniform_handle_t,
+    blend_tone_uniform: c.bgfx_uniform_handle_t,
+    blend_trust_uniform: c.bgfx_uniform_handle_t,
+    blend_who_uniform: c.bgfx_uniform_handle_t,
+    blend_region_uniform: c.bgfx_uniform_handle_t,
+    tex_region: c.bgfx_uniform_handle_t,
+    blend_people_uniform: c.bgfx_uniform_handle_t,
+    tex_scene_depth: c.bgfx_uniform_handle_t,
+    blend_look_uniform: c.bgfx_uniform_handle_t,
     blur_program: c.bgfx_program_handle_t,
     dof_program: c.bgfx_program_handle_t,
     fog_program: c.bgfx_program_handle_t,
@@ -324,7 +351,20 @@ pub const Renderer = struct {
     tex_lut: c.bgfx_uniform_handle_t,
     tex_sprite: c.bgfx_uniform_handle_t,
     tex_background: c.bgfx_uniform_handle_t,
+    /// The slot an imported transition's own texture binds to, which is the
+    /// one texture beyond the two frames such a shader may name.
+    tex_imported: c.bgfx_uniform_handle_t,
     tex_mask: c.bgfx_uniform_handle_t,
+    /// The strand matte a composite refines its subject edge with.
+    tex_strands: c.bgfx_uniform_handle_t,
+    /// Whether this node's mesh view has had its depth cleared yet.
+    mesh_depth_view: ?c.bgfx_view_id_t = null,
+    mesh_depth_pass: u64 = 0,
+    head_occluder: ?math.Mat4 = null,
+    /// The tracked body's own bones, as the transforms that place one unit
+    /// limb on each, so geometry behind a torso or an arm is hidden by it.
+    body_occluder: [body_occluder_bound]math.Mat4 = undefined,
+    body_occluder_count: usize = 0,
     tex_generated: c.bgfx_uniform_handle_t,
     tex_mean: c.bgfx_uniform_handle_t,
     tex_lookup_gray: c.bgfx_uniform_handle_t,
@@ -344,6 +384,7 @@ pub const Renderer = struct {
     cutout_uniform: c.bgfx_uniform_handle_t,
     smooth_uniform: c.bgfx_uniform_handle_t,
     retouch_uniform: c.bgfx_uniform_handle_t,
+    retouch_skin_uniform: c.bgfx_uniform_handle_t,
     matte_refine_uniform: c.bgfx_uniform_handle_t,
     stylize_uniform: c.bgfx_uniform_handle_t,
     edge_uniform: c.bgfx_uniform_handle_t,
@@ -427,6 +468,13 @@ pub const Renderer = struct {
         return c.BGFX_RENDERER_TYPE_COUNT;
     }
 
+/// Which backend a device run asks for, where a surface handed to a process
+/// with no screen is one the platform's Vulkan swapchain refuses.
+fn glesNamed() bool {
+    const named = std.c.getenv("GOSS_RENDER_BACKEND") orelse return false;
+    return std.mem.eql(u8, std.mem.sliceTo(named, 0), "gles");
+}
+
     pub fn init(gpa: std.mem.Allocator, options: InitOptions) !Renderer {
         var bgfx_init: c.bgfx_init_t = undefined;
         c.bgfx_init_ctor(&bgfx_init);
@@ -436,7 +484,7 @@ pub const Renderer = struct {
         // when either is missing.
         var vk_context: if (is_android) ?android_vk.Context else void = if (is_android) null else {};
         if (is_android) {
-            if (@import("vulkan_probe.zig").vulkanReady()) {
+            if (!glesNamed() and @import("vulkan_probe.zig").vulkanReady()) {
                 vk_context = android_vk.Context.init() catch null;
             }
         }
@@ -484,6 +532,18 @@ pub const Renderer = struct {
             } else {
                 return error.RendererInit;
             }
+        }
+        // A backend that reports itself as something else never came up: the
+        // surface refused it. Android falls back to the declared GL path
+        // rather than drawing through a renderer that is not there.
+        if (is_android and bgfx_init.type == c.BGFX_RENDERER_TYPE_VULKAN and c.bgfx_get_renderer_type() != c.BGFX_RENDERER_TYPE_VULKAN) {
+            c.bgfx_shutdown();
+            if (vk_context) |*ctx| ctx.deinit();
+            vk_context = null;
+            bgfx_init.type = c.BGFX_RENDERER_TYPE_OPENGLES;
+            bgfx_init.platformData.context = null;
+            _ = c.bgfx_render_frame(-1);
+            if (!c.bgfx_init(&bgfx_init)) return error.RendererInit;
         }
         errdefer c.bgfx_shutdown();
 
@@ -543,6 +603,11 @@ pub const Renderer = struct {
         };
         const lut_program = try loadLutProgram();
         const blend_program = try loadBlendProgram();
+        const join_program = try loadJoinProgram();
+        var imported_transition_programs: [std.enums.values(ImportedTransition).len]c.bgfx_program_handle_t = undefined;
+        for (std.enums.values(ImportedTransition), 0..) |which, at| {
+            imported_transition_programs[at] = try loadImportedTransitionProgram(which);
+        }
         const blur_program = try loadBlurProgram();
         const dof_program = try loadDofProgram();
         const fog_program = try loadFogProgram();
@@ -675,7 +740,29 @@ pub const Renderer = struct {
             .nv12_program = nv12_program,
             .lut_program = lut_program,
             .blend_program = blend_program,
+            .join_program = join_program,
+            .join_params_uniform = c.bgfx_create_uniform("u_joinParams", c.BGFX_UNIFORM_TYPE_VEC4, 1),
+            .join_from_rect_uniform = c.bgfx_create_uniform("u_joinFromRect", c.BGFX_UNIFORM_TYPE_VEC4, 1),
+            .join_to_rect_uniform = c.bgfx_create_uniform("u_joinToRect", c.BGFX_UNIFORM_TYPE_VEC4, 1),
+            .join_grade_uniform = c.bgfx_create_uniform("u_joinGrade", c.BGFX_UNIFORM_TYPE_VEC4, 1),
+            .imported_transition_programs = imported_transition_programs,
+            .imported_knob_uniform = c.bgfx_create_uniform("u_softness", c.BGFX_UNIFORM_TYPE_VEC4, 1),
+            .join_color_uniform = c.bgfx_create_uniform("u_joinColor", c.BGFX_UNIFORM_TYPE_VEC4, 1),
             .blend_params_uniform = c.bgfx_create_uniform("u_blendParams", c.BGFX_UNIFORM_TYPE_VEC4, 1),
+            .blend_camera_uniform = c.bgfx_create_uniform("u_blendCamera", c.BGFX_UNIFORM_TYPE_VEC4, 1),
+            .blend_ground_uniform = c.bgfx_create_uniform("u_blendGround", c.BGFX_UNIFORM_TYPE_VEC4, 1),
+            .blend_relight_uniform = c.bgfx_create_uniform("u_blendRelight", c.BGFX_UNIFORM_TYPE_VEC4, 1),
+            .blend_reflect_uniform = c.bgfx_create_uniform("u_blendReflect", c.BGFX_UNIFORM_TYPE_VEC4, 1),
+            .blend_depth_uniform = c.bgfx_create_uniform("u_blendDepth", c.BGFX_UNIFORM_TYPE_VEC4, 1),
+            .blend_smear_uniform = c.bgfx_create_uniform("u_blendSmear", c.BGFX_UNIFORM_TYPE_VEC4, 1),
+            .blend_tone_uniform = c.bgfx_create_uniform("u_blendTone", c.BGFX_UNIFORM_TYPE_VEC4, 1),
+            .blend_trust_uniform = c.bgfx_create_uniform("u_blendTrust", c.BGFX_UNIFORM_TYPE_VEC4, 1),
+            .blend_who_uniform = c.bgfx_create_uniform("u_blendWho", c.BGFX_UNIFORM_TYPE_VEC4, 1),
+            .blend_region_uniform = c.bgfx_create_uniform("u_blendRegion", c.BGFX_UNIFORM_TYPE_VEC4, 1),
+            .tex_region = c.bgfx_create_uniform("s_texRegion", c.BGFX_UNIFORM_TYPE_SAMPLER, 1),
+            .blend_people_uniform = c.bgfx_create_uniform("u_blendPeople", c.BGFX_UNIFORM_TYPE_VEC4, 4),
+            .tex_scene_depth = c.bgfx_create_uniform("s_texSceneDepth", c.BGFX_UNIFORM_TYPE_SAMPLER, 1),
+            .blend_look_uniform = c.bgfx_create_uniform("u_blendLook", c.BGFX_UNIFORM_TYPE_VEC4, 1),
             .blur_program = blur_program,
             .dof_program = dof_program,
             .fog_program = fog_program,
@@ -789,7 +876,9 @@ pub const Renderer = struct {
             .tex_lut = c.bgfx_create_uniform("s_texLut", c.BGFX_UNIFORM_TYPE_SAMPLER, 1),
             .tex_sprite = c.bgfx_create_uniform("s_texSprite", c.BGFX_UNIFORM_TYPE_SAMPLER, 1),
             .tex_background = c.bgfx_create_uniform("s_texBackground", c.BGFX_UNIFORM_TYPE_SAMPLER, 1),
+            .tex_imported = c.bgfx_create_uniform("s_texImported", c.BGFX_UNIFORM_TYPE_SAMPLER, 1),
             .tex_mask = c.bgfx_create_uniform("s_texMask", c.BGFX_UNIFORM_TYPE_SAMPLER, 1),
+            .tex_strands = c.bgfx_create_uniform("s_texStrands", c.BGFX_UNIFORM_TYPE_SAMPLER, 1),
             .tex_generated = c.bgfx_create_uniform("s_generated", c.BGFX_UNIFORM_TYPE_SAMPLER, 1),
             .tex_mean = c.bgfx_create_uniform("s_texMean", c.BGFX_UNIFORM_TYPE_SAMPLER, 1),
             .tex_lookup_gray = c.bgfx_create_uniform("s_texLookupGray", c.BGFX_UNIFORM_TYPE_SAMPLER, 1),
@@ -809,6 +898,7 @@ pub const Renderer = struct {
             .cutout_uniform = c.bgfx_create_uniform("u_cutout", c.BGFX_UNIFORM_TYPE_VEC4, 1),
             .smooth_uniform = c.bgfx_create_uniform("u_smooth", c.BGFX_UNIFORM_TYPE_VEC4, 1),
             .retouch_uniform = c.bgfx_create_uniform("u_retouch", c.BGFX_UNIFORM_TYPE_VEC4, 1),
+            .retouch_skin_uniform = c.bgfx_create_uniform("u_retouchSkin", c.BGFX_UNIFORM_TYPE_VEC4, 1),
             .matte_refine_uniform = c.bgfx_create_uniform("u_matteRefine", c.BGFX_UNIFORM_TYPE_VEC4, 1),
             .stylize_uniform = c.bgfx_create_uniform("u_stylize", c.BGFX_UNIFORM_TYPE_VEC4, 1),
             .edge_uniform = c.bgfx_create_uniform("u_edge", c.BGFX_UNIFORM_TYPE_VEC4, 1),
@@ -923,6 +1013,37 @@ pub const Renderer = struct {
             c.BGFX_RENDERER_TYPE_WEBGPU => loadProgram(blobs.vs_lens_pass_wgsl, blobs.fs_blend_pass_wgsl),
             else => error.RendererUnsupported,
         };
+    }
+
+    /// One frame of a join between two shots: the transition registry's recipe
+    /// drawn on the gpu, from the same arithmetic the cpu reference uses.
+    pub fn loadJoinProgram() !c.bgfx_program_handle_t {
+        return switch (c.bgfx_get_renderer_type()) {
+            c.BGFX_RENDERER_TYPE_METAL => loadProgram(blobs.vs_lens_pass_metal, blobs.fs_join_pass_metal),
+            c.BGFX_RENDERER_TYPE_VULKAN => loadProgram(blobs.vs_lens_pass_spirv, blobs.fs_join_pass_spirv),
+            c.BGFX_RENDERER_TYPE_OPENGLES => loadProgram(blobs.vs_lens_pass_essl, blobs.fs_join_pass_essl),
+            c.BGFX_RENDERER_TYPE_WEBGPU => loadProgram(blobs.vs_lens_pass_wgsl, blobs.fs_join_pass_wgsl),
+            else => error.RendererUnsupported,
+        };
+    }
+
+    /// The transitions compiled from upstream-contract files by the build's
+    /// own importer. Each tag names the file it came from.
+    pub const ImportedTransition = enum(u8) { fade, paper_tear, film_burn, digital_glitch, luma_wipe, swirl };
+
+    pub fn loadImportedTransitionProgram(which: ImportedTransition) !c.bgfx_program_handle_t {
+        switch (which) {
+            inline else => |named| {
+                const stem = "fs_transition_" ++ @tagName(named);
+                return switch (c.bgfx_get_renderer_type()) {
+                    c.BGFX_RENDERER_TYPE_METAL => loadProgram(blobs.vs_lens_pass_metal, @field(blobs, stem ++ "_metal")),
+                    c.BGFX_RENDERER_TYPE_VULKAN => loadProgram(blobs.vs_lens_pass_spirv, @field(blobs, stem ++ "_spirv")),
+                    c.BGFX_RENDERER_TYPE_OPENGLES => loadProgram(blobs.vs_lens_pass_essl, @field(blobs, stem ++ "_essl")),
+                    c.BGFX_RENDERER_TYPE_WEBGPU => loadProgram(blobs.vs_lens_pass_wgsl, @field(blobs, stem ++ "_wgsl")),
+                    else => error.RendererUnsupported,
+                };
+            },
+        }
     }
 
     /// beauty.face's smooth effect blur input - one program, run twice
@@ -1626,6 +1747,7 @@ pub const Renderer = struct {
         c.bgfx_destroy_texture(r.default_mask_texture);
         c.bgfx_destroy_texture(r.zero_mask_texture);
         c.bgfx_destroy_texture(r.default_sprite_texture);
+        c.bgfx_destroy_uniform(r.tex_imported);
         c.bgfx_destroy_uniform(r.tex_color);
         c.bgfx_destroy_uniform(r.tex_y);
         c.bgfx_destroy_uniform(r.tex_uv);
@@ -1633,6 +1755,7 @@ pub const Renderer = struct {
         c.bgfx_destroy_uniform(r.tex_sprite);
         c.bgfx_destroy_uniform(r.tex_background);
         c.bgfx_destroy_uniform(r.tex_mask);
+        c.bgfx_destroy_uniform(r.tex_strands);
         c.bgfx_destroy_uniform(r.tex_generated);
         c.bgfx_destroy_uniform(r.tex_mean);
         c.bgfx_destroy_uniform(r.tex_lookup_gray);
@@ -1694,6 +1817,7 @@ pub const Renderer = struct {
         c.bgfx_destroy_uniform(r.tint_uniform);
         c.bgfx_destroy_uniform(r.smooth_uniform);
         c.bgfx_destroy_uniform(r.retouch_uniform);
+        c.bgfx_destroy_uniform(r.retouch_skin_uniform);
         c.bgfx_destroy_uniform(r.sim_params_uniform);
         c.bgfx_destroy_uniform(r.sim_params2_uniform);
         c.bgfx_destroy_uniform(r.sim_params3_uniform);
@@ -1705,7 +1829,29 @@ pub const Renderer = struct {
         c.bgfx_destroy_program(r.nv12_program);
         c.bgfx_destroy_program(r.lut_program);
         c.bgfx_destroy_program(r.blend_program);
+        c.bgfx_destroy_program(r.join_program);
+        for (r.imported_transition_programs) |program| c.bgfx_destroy_program(program);
+        c.bgfx_destroy_uniform(r.imported_knob_uniform);
+        c.bgfx_destroy_uniform(r.join_params_uniform);
+        c.bgfx_destroy_uniform(r.join_from_rect_uniform);
+        c.bgfx_destroy_uniform(r.join_to_rect_uniform);
+        c.bgfx_destroy_uniform(r.join_grade_uniform);
+        c.bgfx_destroy_uniform(r.join_color_uniform);
         c.bgfx_destroy_uniform(r.blend_params_uniform);
+        c.bgfx_destroy_uniform(r.blend_camera_uniform);
+        c.bgfx_destroy_uniform(r.blend_ground_uniform);
+        c.bgfx_destroy_uniform(r.blend_relight_uniform);
+        c.bgfx_destroy_uniform(r.blend_reflect_uniform);
+        c.bgfx_destroy_uniform(r.blend_depth_uniform);
+        c.bgfx_destroy_uniform(r.blend_smear_uniform);
+        c.bgfx_destroy_uniform(r.blend_tone_uniform);
+        c.bgfx_destroy_uniform(r.blend_trust_uniform);
+        c.bgfx_destroy_uniform(r.blend_who_uniform);
+        c.bgfx_destroy_uniform(r.blend_region_uniform);
+        c.bgfx_destroy_uniform(r.tex_region);
+        c.bgfx_destroy_uniform(r.blend_people_uniform);
+        c.bgfx_destroy_uniform(r.tex_scene_depth);
+        c.bgfx_destroy_uniform(r.blend_look_uniform);
         c.bgfx_destroy_program(r.blur_program);
         c.bgfx_destroy_program(r.dof_program);
         c.bgfx_destroy_program(r.fog_program);
@@ -2283,10 +2429,36 @@ pub const Renderer = struct {
     }
 
     pub fn createOffscreenTarget(width: u16, height: u16) !OffscreenTarget {
+        if (targetWithDepth(width, height, c.BGFX_TEXTURE_FORMAT_RGBA8, 0)) |held| return held;
         const framebuffer = c.bgfx_create_frame_buffer(width, height, c.BGFX_TEXTURE_FORMAT_RGBA8, c.BGFX_SAMPLER_U_CLAMP | c.BGFX_SAMPLER_V_CLAMP);
         if (framebuffer.idx == invalid_handle) return error.FrameBufferCreate;
         const texture = c.bgfx_get_texture(framebuffer, 0);
         return .{ .framebuffer = framebuffer, .texture = texture };
+    }
+
+    /// A chain target with a depth attachment, so a solid drawn into it is
+    /// ordered by depth rather than by submission. Colour stays attachment
+    /// zero, which is what every later pass samples. Null where the backend
+    /// will not carry the depth format, and the caller draws without it.
+    fn targetWithDepth(width: u16, height: u16, format: c.bgfx_texture_format_t, extra: u64) ?OffscreenTarget {
+        const caps = c.bgfx_get_caps();
+        const depth_format: c.bgfx_texture_format_t = c.BGFX_TEXTURE_FORMAT_D24S8;
+        if ((caps.*.formats[@intCast(depth_format)] & @as(u32, c.BGFX_CAPS_FORMAT_TEXTURE_FRAMEBUFFER)) == 0) return null;
+        const colour = c.bgfx_create_texture_2d(width, height, false, 1, format, c.BGFX_TEXTURE_RT | extra | c.BGFX_SAMPLER_U_CLAMP | c.BGFX_SAMPLER_V_CLAMP, null, 0);
+        if (colour.idx == invalid_handle) return null;
+        const depth = c.bgfx_create_texture_2d(width, height, false, 1, depth_format, c.BGFX_TEXTURE_RT_WRITE_ONLY | extra, null, 0);
+        if (depth.idx == invalid_handle) {
+            c.bgfx_destroy_texture(colour);
+            return null;
+        }
+        var attachments = [2]c.bgfx_texture_handle_t{ colour, depth };
+        const framebuffer = c.bgfx_create_frame_buffer_from_handles(2, &attachments, true);
+        if (framebuffer.idx == invalid_handle) {
+            c.bgfx_destroy_texture(colour);
+            c.bgfx_destroy_texture(depth);
+            return null;
+        }
+        return .{ .framebuffer = framebuffer, .texture = colour };
     }
 
     /// A half-float (RGBA16F) offscreen target for HDR compositing, so a pass
@@ -2299,6 +2471,7 @@ pub const Renderer = struct {
         const formats = caps.*.formats;
         const fmt_flags: u32 = formats[fmt_idx];
         if ((fmt_flags & @as(u32, c.BGFX_CAPS_FORMAT_TEXTURE_FRAMEBUFFER)) == 0) return createOffscreenTarget(width, height);
+        if (targetWithDepth(width, height, c.BGFX_TEXTURE_FORMAT_RGBA16F, 0)) |held| return held;
         const framebuffer = c.bgfx_create_frame_buffer(width, height, c.BGFX_TEXTURE_FORMAT_RGBA16F, c.BGFX_SAMPLER_U_CLAMP | c.BGFX_SAMPLER_V_CLAMP);
         if (framebuffer.idx == invalid_handle) return createOffscreenTarget(width, height);
         const texture = c.bgfx_get_texture(framebuffer, 0);
@@ -2317,6 +2490,7 @@ pub const Renderer = struct {
             else => return if (hdr) createOffscreenTargetHdr(width, height) else createOffscreenTarget(width, height),
         };
         const format: c.bgfx_texture_format_t = if (hdr) c.BGFX_TEXTURE_FORMAT_RGBA16F else c.BGFX_TEXTURE_FORMAT_RGBA8;
+        if (targetWithDepth(width, height, format, msaa_flag)) |held| return held;
         const framebuffer = c.bgfx_create_frame_buffer(width, height, format, msaa_flag | c.BGFX_SAMPLER_U_CLAMP | c.BGFX_SAMPLER_V_CLAMP);
         if (framebuffer.idx == invalid_handle) return if (hdr) createOffscreenTargetHdr(width, height) else createOffscreenTarget(width, height);
         const texture = c.bgfx_get_texture(framebuffer, 0);
@@ -2560,15 +2734,143 @@ pub const Renderer = struct {
     /// view_id: the frame on unit 0, the lens's own background image on
     /// unit 1, the session's current segmentation mask on unit 2, the
     /// one fixed blend_program every blend.pass node shares.
-    pub fn submitBlendPass(r: *Renderer, view_id: c.bgfx_view_id_t, input_texture: c.bgfx_texture_handle_t, background_texture: c.bgfx_texture_handle_t, mask_texture: c.bgfx_texture_handle_t, strength: f32) void {
+    /// Composites a subject onto a background. A strand matte refines the
+    /// subject's own edge; grounding casts its shape onto what it stands on.
+    /// Everything a composite draws its scene by, so the submit takes one
+    /// scene rather than a dozen loose parameters.
+    pub const BlendScene = struct {
+        background: c.bgfx_texture_handle_t,
+        depth: ?c.bgfx_texture_handle_t = null,
+        strands: ?c.bgfx_texture_handle_t = null,
+        ground: bool = false,
+        strength: f32 = 1,
+        camera: [3]f32 = .{ 1, 0, 0 },
+        cast: [4]f32 = .{ 0, 1, 6, 0.45 },
+        relight: [4]f32 = .{ 0, 0, 0, 0 },
+        look: [3]f32 = .{ 0, 0, 0 },
+        reflect: f32 = 0,
+        /// Which way the scene smears and how far, from the footage's own
+        /// motion: a scene that stays sharp while the camera moves reads as a
+        /// sticker on the lens.
+        smear: [3]f32 = .{ 0, 0, 0 },
+        /// How far the scene's own colour is moved toward the footage's, as
+        /// the difference between the two averages with the reach in .w.
+        tone: [4]f32 = .{ 0, 0, 0, 0 },
+        /// How far the matte is trusted, from the floor the node set: a
+        /// composite does not snap on at that floor, it eases in across it.
+        certainty: f32 = 1,
+        /// What an untrusted matte gives way to: the backdrop whole for a
+        /// composite that covers, the camera's own frame otherwise.
+        covers: bool = false,
+        stand_at: f32 = 1,
+        /// How shallow the scene is drawn: what is far from where the subject
+        /// stands goes soft, which is what a lens wide open does.
+        focus: f32 = 0,
+        /// Which tracked person is keyed, or -1 for everybody, and where each
+        /// of them stands in the frame as a point zero to one.
+        person: i32 = -1,
+        /// Where each person in frame runs: the line from their shoulders to
+        /// their hips, which is what a pixel is keyed against.
+        people: [4][4]f32 = @splat(.{ 0, 0, 0, 0 }),
+        people_count: u32 = 0,
+        /// The part of the frame the scene may replace, when the composite
+        /// named one; null replaces everything the subject is not.
+        region: ?c.bgfx_texture_handle_t = null,
+    };
+
+    pub fn submitBlendPass(r: *Renderer, view_id: c.bgfx_view_id_t, input_texture: c.bgfx_texture_handle_t, mask_texture: c.bgfx_texture_handle_t, scene: BlendScene) void {
         if (!r.setupFullScreenQuad(view_id, 0, false)) return;
         c.bgfx_set_texture(0, r.tex_color, input_texture, std.math.maxInt(u32));
-        c.bgfx_set_texture(1, r.tex_background, background_texture, std.math.maxInt(u32));
+        c.bgfx_set_texture(1, r.tex_background, scene.background, std.math.maxInt(u32));
         c.bgfx_set_texture(2, r.tex_mask, mask_texture, std.math.maxInt(u32));
-        var params = [4]f32{ strength, 0, 0, 0 };
+        c.bgfx_set_texture(3, r.tex_strands, scene.strands orelse mask_texture, std.math.maxInt(u32));
+        c.bgfx_set_texture(4, r.tex_scene_depth, scene.depth orelse mask_texture, std.math.maxInt(u32));
+        c.bgfx_set_texture(5, r.tex_region, scene.region orelse mask_texture, std.math.maxInt(u32));
+        // The texel the pass steps by when it looks outside the subject for
+        // the frame behind it: without it the fringe keeps the old background.
+        var params = [4]f32{
+            scene.strength,
+            if (r.width > 0) 1.0 / @as(f32, @floatFromInt(r.width)) else 0,
+            if (r.height > 0) 1.0 / @as(f32, @floatFromInt(r.height)) else 0,
+            @as(f32, if (scene.strands != null) 1 else 0) + @as(f32, if (scene.ground) 2 else 0),
+        };
         c.bgfx_set_uniform(r.blend_params_uniform, &params, 1);
+        // How the scene is placed by the camera filming it: a zoom from the
+        // focal length and a shift from where the horizon sits.
+        var placed = [4]f32{ scene.camera[0], scene.camera[1], scene.camera[2], 0 };
+        c.bgfx_set_uniform(r.blend_camera_uniform, &placed, 1);
+        var cast_params = scene.cast;
+        c.bgfx_set_uniform(r.blend_ground_uniform, &cast_params, 1);
+        var relight_params = scene.relight;
+        c.bgfx_set_uniform(r.blend_relight_uniform, &relight_params, 1);
+        var reflect_params = [4]f32{ scene.reflect, 0, 0, 0 };
+        // Where the subject stands in the scene's own depth, and whether the
+        // scene shipped a depth at all for anything to stand behind.
+        var depth_params = [4]f32{ scene.stand_at, if (scene.depth != null) 1 else 0, scene.focus, 0 };
+        c.bgfx_set_uniform(r.blend_depth_uniform, &depth_params, 1);
+        var region_params = [4]f32{ if (scene.region != null) 1 else 0, 0, 0, 0 };
+        c.bgfx_set_uniform(r.blend_region_uniform, &region_params, 1);
+        var who = [4]f32{ @floatFromInt(scene.person), @floatFromInt(scene.people_count), 0, 0 };
+        c.bgfx_set_uniform(r.blend_who_uniform, &who, 1);
+        var people: [4][4]f32 = @splat(.{ 0, 0, 0, 0 });
+        for (scene.people, 0..) |at, i| people[i] = at;
+        c.bgfx_set_uniform(r.blend_people_uniform, &people, 4);
+        c.bgfx_set_uniform(r.blend_reflect_uniform, &reflect_params, 1);
+        var look_params = [4]f32{ scene.look[0], scene.look[1], scene.look[2], 0 };
+        var smear_params = [4]f32{ scene.smear[0], scene.smear[1], scene.smear[2], 0 };
+        c.bgfx_set_uniform(r.blend_smear_uniform, &smear_params, 1);
+        var tone_params = scene.tone;
+        c.bgfx_set_uniform(r.blend_tone_uniform, &tone_params, 1);
+        var trust = [4]f32{ scene.certainty, if (scene.covers) 1 else 0, 0, 0 };
+        c.bgfx_set_uniform(r.blend_trust_uniform, &trust, 1);
+        c.bgfx_set_uniform(r.blend_look_uniform, &look_params, 1);
         c.bgfx_set_state(c.BGFX_STATE_WRITE_RGB | c.BGFX_STATE_WRITE_A, 0);
         c.bgfx_submit(view_id, r.blend_program, 0, c.BGFX_DISCARD_ALL);
+    }
+
+    /// Draws one frame of a join into view_id: the outgoing frame on unit 0,
+    /// the incoming frame on unit 1, and the recipe as (behaviour, progress,
+    /// angle, reach) with the flash colour beside it.
+    pub fn submitJoinPass(r: *Renderer, view_id: c.bgfx_view_id_t, from_texture: c.bgfx_texture_handle_t, to_texture: c.bgfx_texture_handle_t, recipe: [4]f32, flash_color: [3]f32, from_rect: [4]f32, to_rect: [4]f32, grade: [4]f32) void {
+        if (!r.setupFullScreenQuad(view_id, 0, false)) return;
+        c.bgfx_set_texture(0, r.tex_color, from_texture, std.math.maxInt(u32));
+        c.bgfx_set_texture(1, r.tex_background, to_texture, std.math.maxInt(u32));
+        var params = recipe;
+        c.bgfx_set_uniform(r.join_params_uniform, &params, 1);
+        var color = [4]f32{ flash_color[0], flash_color[1], flash_color[2], 1 };
+        c.bgfx_set_uniform(r.join_color_uniform, &color, 1);
+        var from_box = from_rect;
+        var to_box = to_rect;
+        var stops = grade;
+        c.bgfx_set_uniform(r.join_from_rect_uniform, &from_box, 1);
+        c.bgfx_set_uniform(r.join_to_rect_uniform, &to_box, 1);
+        c.bgfx_set_uniform(r.join_grade_uniform, &stops, 1);
+        c.bgfx_set_state(c.BGFX_STATE_WRITE_RGB | c.BGFX_STATE_WRITE_A, 0);
+        c.bgfx_submit(view_id, r.join_program, 0, c.BGFX_DISCARD_ALL);
+    }
+
+    /// Draws one frame of an imported transition: the same frame reads and
+    /// progress the join pass carries, plus the knobs the shader's own author
+    /// declared, bound by name.
+    pub fn submitImportedTransitionPass(r: *Renderer, view_id: c.bgfx_view_id_t, which: ImportedTransition, from_texture: c.bgfx_texture_handle_t, to_texture: c.bgfx_texture_handle_t, recipe: [4]f32, ratio: f32, knob: [4]f32, auxiliary: ?c.bgfx_texture_handle_t) void {
+        if (!r.setupFullScreenQuad(view_id, 0, false)) return;
+        c.bgfx_set_texture(0, r.tex_color, from_texture, std.math.maxInt(u32));
+        c.bgfx_set_texture(1, r.tex_background, to_texture, std.math.maxInt(u32));
+        // The texture an imported shader named for itself, where the host
+        // bound one. A shader that names none never reads this slot.
+        c.bgfx_set_texture(2, r.tex_imported, auxiliary orelse from_texture, std.math.maxInt(u32));
+        // The upstream dialect reads the frame's aspect ratio where the
+        // engine's own pass carries a recipe angle, so the slot is rebound.
+        var params = recipe;
+        params[2] = ratio;
+        c.bgfx_set_uniform(r.join_params_uniform, &params, 1);
+        var whole = [4]f32{ 0, 0, 1, 1 };
+        c.bgfx_set_uniform(r.join_from_rect_uniform, &whole, 1);
+        c.bgfx_set_uniform(r.join_to_rect_uniform, &whole, 1);
+        var knobs = knob;
+        c.bgfx_set_uniform(r.imported_knob_uniform, &knobs, 1);
+        c.bgfx_set_state(c.BGFX_STATE_WRITE_RGB | c.BGFX_STATE_WRITE_A, 0);
+        c.bgfx_submit(view_id, r.imported_transition_programs[@intFromEnum(which)], 0, c.BGFX_DISCARD_ALL);
     }
 
     /// Draws one pass of beauty.face's separable blur input into
@@ -2699,12 +3001,14 @@ pub const Renderer = struct {
     /// Runs one selective skin filter over view_id: the frame on unit 0 and the
     /// mask on unit 1, scaled by amount. mode 0 is a wider edge-aware smooth that
     /// evens spots, mode 1 pulls bright pixels back toward the local mean.
-    pub fn submitRetouchPass(r: *Renderer, view_id: c.bgfx_view_id_t, input_texture: c.bgfx_texture_handle_t, mask_texture: c.bgfx_texture_handle_t, mode: f32, amount: f32) void {
+    pub fn submitRetouchPass(r: *Renderer, view_id: c.bgfx_view_id_t, input_texture: c.bgfx_texture_handle_t, mask_texture: c.bgfx_texture_handle_t, mode: f32, amount: f32, lines: f32, angle: f32, texture: f32) void {
         if (!r.setupFullScreenQuad(view_id, 0, false)) return;
         c.bgfx_set_texture(0, r.tex_color, input_texture, std.math.maxInt(u32));
         c.bgfx_set_texture(1, r.tex_depth, mask_texture, std.math.maxInt(u32));
-        const params = [4]f32{ mode, amount, 0, 0 };
+        const params = [4]f32{ mode, amount, lines, angle };
         c.bgfx_set_uniform(r.retouch_uniform, &params, 1);
+        const skin = [4]f32{ texture, 0, 0, 0 };
+        c.bgfx_set_uniform(r.retouch_skin_uniform, &skin, 1);
         c.bgfx_set_state(c.BGFX_STATE_WRITE_RGB | c.BGFX_STATE_WRITE_A, 0);
         c.bgfx_submit(view_id, r.retouch_program, 0, c.BGFX_DISCARD_ALL);
     }
@@ -3196,7 +3500,7 @@ pub const Renderer = struct {
     /// reuses fs_beauty_reshape.sc's u_facePoints contour and u_reshapeParams
     /// header (aspect, presence, softness), adds the two derived anchors in
     /// u_reshapeHubs, and the sixty-six sculpt amounts padded into u_reshapeBank.
-    pub fn submitReshapeBank(r: *Renderer, view_id: c.bgfx_view_id_t, input_texture: c.bgfx_texture_handle_t, face_points: *const [face_point_vec4_count * 4]f32, hubs: [4]f32, bank: *const [66]f32, aspect_ratio: f32) void {
+    pub fn submitReshapeBank(r: *Renderer, view_id: c.bgfx_view_id_t, input_texture: c.bgfx_texture_handle_t, face_points: *const [face_point_vec4_count * 4]f32, hubs: [4]f32, bank: *const [70]f32, aspect_ratio: f32) void {
         if (!r.setupFullScreenQuad(view_id, 0, false)) return;
         c.bgfx_set_texture(0, r.tex_color, input_texture, std.math.maxInt(u32));
         const header = [4]f32{ aspect_ratio, 1.0, 1.0, 0.0 };
@@ -3204,7 +3508,7 @@ pub const Renderer = struct {
         c.bgfx_set_uniform(r.reshape_hubs_uniform, &hubs, 1);
         c.bgfx_set_uniform(r.face_points_uniform, face_points, face_point_vec4_count);
         var slots: [face_reshape_bank_vec4_count * 4]f32 = @splat(0);
-        @memcpy(slots[0..66], bank);
+        @memcpy(slots[0..70], bank);
         c.bgfx_set_uniform(r.reshape_bank_uniform, &slots, face_reshape_bank_vec4_count);
         c.bgfx_set_state(c.BGFX_STATE_WRITE_RGB | c.BGFX_STATE_WRITE_A, 0);
         c.bgfx_submit(view_id, r.reshape_bank_program, 0, c.BGFX_DISCARD_ALL);
@@ -3213,7 +3517,7 @@ pub const Renderer = struct {
     /// Draws one reshape.body node: a full-screen warp that sculpts the figure
     /// along the pose axis inside the body mask, so the background stays put.
     /// points holds six pose points (two per vec4), bank the eleven amounts.
-    pub fn submitReshapeBody(r: *Renderer, view_id: c.bgfx_view_id_t, input_texture: c.bgfx_texture_handle_t, mask_texture: c.bgfx_texture_handle_t, points: *const [body_reshape_points_vec4_count * 4]f32, bank: *const [11]f32, aspect_ratio: f32) void {
+    pub fn submitReshapeBody(r: *Renderer, view_id: c.bgfx_view_id_t, input_texture: c.bgfx_texture_handle_t, mask_texture: c.bgfx_texture_handle_t, points: *const [body_reshape_points_vec4_count * 4]f32, bank: []const f32, aspect_ratio: f32) void {
         if (!r.setupFullScreenQuad(view_id, 0, false)) return;
         c.bgfx_set_texture(0, r.tex_color, input_texture, std.math.maxInt(u32));
         c.bgfx_set_texture(1, r.tex_mask, mask_texture, std.math.maxInt(u32));
@@ -3221,7 +3525,7 @@ pub const Renderer = struct {
         c.bgfx_set_uniform(r.body_params_uniform, &header, 1);
         c.bgfx_set_uniform(r.body_points_uniform, points, body_reshape_points_vec4_count);
         var slots: [body_reshape_bank_vec4_count * 4]f32 = @splat(0);
-        @memcpy(slots[0..11], bank);
+        @memcpy(slots[0..@min(bank.len, slots.len)], bank[0..@min(bank.len, slots.len)]);
         c.bgfx_set_uniform(r.body_bank_uniform, &slots, body_reshape_bank_vec4_count);
         c.bgfx_set_state(c.BGFX_STATE_WRITE_RGB | c.BGFX_STATE_WRITE_A, 0);
         c.bgfx_submit(view_id, r.reshape_body_program, 0, c.BGFX_DISCARD_ALL);
@@ -3404,6 +3708,9 @@ pub const Renderer = struct {
         index_buffer: c.bgfx_index_buffer_handle_t,
         vertex_count: u32,
         index_count: u32,
+        /// A lit sheet carries a normal per vertex and draws through the lit
+        /// program, so the folds the solver makes are shaded.
+        lit: bool = false,
     };
 
     /// Strand hair drawn as line segments: a dynamic position buffer
@@ -3627,8 +3934,14 @@ pub const Renderer = struct {
     /// the shared POSITION+TEXCOORD0 layout, texcoord zero) and a
     /// static index buffer of the grid's two-triangles-per-cell.
     pub fn createClothMesh(r: *Renderer, cols: u32, rows: u32) !ClothMesh {
+        return r.createClothMeshIn(cols, rows, &r.layout, false);
+    }
+
+    /// The same sheet in whichever vertex layout the caller draws it with: a
+    /// flat sheet carries positions alone, a lit one a normal beside them.
+    fn createClothMeshIn(r: *Renderer, cols: u32, rows: u32, vlayout: *const c.bgfx_vertex_layout_t, lit: bool) !ClothMesh {
         const vertex_count = cols * rows;
-        const position_buffer = c.bgfx_create_dynamic_vertex_buffer(vertex_count, &r.layout, c.BGFX_BUFFER_ALLOW_RESIZE);
+        const position_buffer = c.bgfx_create_dynamic_vertex_buffer(vertex_count, vlayout, c.BGFX_BUFFER_ALLOW_RESIZE);
         var indices: std.ArrayList(u32) = .empty;
         defer indices.deinit(r.gpa);
         var y: u32 = 0;
@@ -3643,7 +3956,7 @@ pub const Renderer = struct {
             }
         }
         const index_buffer = c.bgfx_create_index_buffer(c.bgfx_copy(indices.items.ptr, @intCast(indices.items.len * @sizeOf(u32))), c.BGFX_BUFFER_INDEX32);
-        return .{ .position_buffer = position_buffer, .index_buffer = index_buffer, .vertex_count = vertex_count, .index_count = @intCast(indices.items.len) };
+        return .{ .position_buffer = position_buffer, .index_buffer = index_buffer, .vertex_count = vertex_count, .index_count = @intCast(indices.items.len), .lit = lit };
     }
 
     /// Like createClothMesh but for an arbitrary closed surface: a dynamic
@@ -3653,6 +3966,51 @@ pub const Renderer = struct {
         const position_buffer = c.bgfx_create_dynamic_vertex_buffer(vertex_count, &r.layout, c.BGFX_BUFFER_ALLOW_RESIZE);
         const index_buffer = c.bgfx_create_index_buffer(c.bgfx_copy(indices.ptr, @intCast(indices.len * @sizeOf(u32))), c.BGFX_BUFFER_INDEX32);
         return .{ .position_buffer = position_buffer, .index_buffer = index_buffer, .vertex_count = vertex_count, .index_count = @intCast(indices.len) };
+    }
+
+    /// A cloth mesh that carries its own normals, so the folds the solver
+    /// makes are shaded rather than drawn as one flat silhouette.
+    pub fn createLitClothMesh(r: *Renderer, cols: u32, rows: u32) !ClothMesh {
+        return r.createClothMeshIn(cols, rows, &r.lit_model_layout, true);
+    }
+
+    /// Uploads the solver's vertices with a normal per vertex, taken from the
+    /// grid's own neighbours, which is what makes a fold read as a fold.
+    pub fn updateLitClothMesh(r: *Renderer, mesh: ClothMesh, positions: []const f32, cols: u32, rows: u32) void {
+        const count = @min(positions.len / 3, mesh.vertex_count);
+        if (cols < 2 or rows < 2) return;
+        const interleaved = r.uploadFloats(mesh.position_buffer, count * 8) orelse return;
+        for (0..count) |i| {
+            const x = i % cols;
+            const y = i / cols;
+            const right = if (x + 1 < cols) i + 1 else i - 1;
+            const down = if (y + 1 < rows) i + cols else i -| cols;
+            if (right >= count or down >= count) {
+                interleaved[i * 8 ..][0..8].* = .{ positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2], 0, 0, 1, 0, 0 };
+                continue;
+            }
+            const ax = positions[right * 3] - positions[i * 3];
+            const ay = positions[right * 3 + 1] - positions[i * 3 + 1];
+            const az = positions[right * 3 + 2] - positions[i * 3 + 2];
+            const bx = positions[down * 3] - positions[i * 3];
+            const by = positions[down * 3 + 1] - positions[i * 3 + 1];
+            const bz = positions[down * 3 + 2] - positions[i * 3 + 2];
+            var nx = ay * bz - az * by;
+            var ny = az * bx - ax * bz;
+            var nz = ax * by - ay * bx;
+            const length = @sqrt(nx * nx + ny * ny + nz * nz);
+            if (length > 1e-6) {
+                nx /= length;
+                ny /= length;
+                nz /= length;
+            } else {
+                nx = 0;
+                ny = 0;
+                nz = 1;
+            }
+            interleaved[i * 8 ..][0..8].* = .{ positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2], nx, ny, nz, 0, 0 };
+        }
+        commitFloats(mesh.position_buffer, interleaved);
     }
 
     /// Uploads the solver's world-space vertices (three floats each)
@@ -3725,18 +4083,34 @@ pub const Renderer = struct {
     /// Draws a cloth mesh through the model program and camera - the
     /// dynamic-buffer sibling of submitModel; vertices are already in
     /// world space so the model matrix is identity.
-    pub fn submitCloth(r: *Renderer, blit_view: c.bgfx_view_id_t, mesh_view: c.bgfx_view_id_t, input_texture: c.bgfx_texture_handle_t, mesh: ClothMesh, base_color: [4]f32, aspect_ratio: f32) void {
+    pub fn submitCloth(r: *Renderer, blit_view: c.bgfx_view_id_t, mesh_view: c.bgfx_view_id_t, input_texture: c.bgfx_texture_handle_t, mesh: ClothMesh, base_color: [4]f32, aspect_ratio: f32, worn_on: ?math.Mat4, light: [16]f32) void {
         r.submitShaderPass(blit_view, r.passthroughProgram(), input_texture, r.default_mask_texture);
 
         const eye: math.Vec3 = .{ 0.0, 0.0, 2.0 };
         const view = math.Mat4.lookAt(eye, .{ 0.0, 0.0, 0.0 }, .{ 0.0, 1.0, 0.0 });
         const proj = r.tiledProjection(math.Mat4.perspective(math.scalar.radians(45.0), aspect_ratio, 0.1, 10.0, .zero_to_one));
         c.bgfx_set_view_transform(mesh_view, &view.cols, &proj.cols);
-        const model = math.Mat4.identity;
+        r.clearMeshDepth(mesh_view);
+        // A sheet worn on a figure is placed by that figure; a sheet with
+        // nobody to hang on keeps its own world place.
+        var model = worn_on orelse math.Mat4.identity;
         _ = c.bgfx_set_transform(&model.cols, 1);
         c.bgfx_set_dynamic_vertex_buffer(0, mesh.position_buffer, 0, mesh.vertex_count);
         c.bgfx_set_index_buffer(mesh.index_buffer, 0, mesh.index_count);
         c.bgfx_set_uniform(r.model_color_uniform, &base_color, 1);
+        if (mesh.lit) {
+            // Lit cloth shades its own folds through the same uniforms a lit
+            // model draws with, so a crease reads as a crease.
+            var light_params = light;
+            c.bgfx_set_uniform(r.light_uniform, &light_params, 4);
+            var material_params = [8]f32{ 0, 0, 0, 0, 0.9, 0, 0, 0 };
+            c.bgfx_set_uniform(r.material_uniform, &material_params, 2);
+            r.bindShadow(null);
+            r.bindEnv(null);
+            c.bgfx_set_state(c.BGFX_STATE_WRITE_RGB | c.BGFX_STATE_WRITE_A | c.BGFX_STATE_WRITE_Z | c.BGFX_STATE_DEPTH_TEST_LESS, 0);
+            c.bgfx_submit(mesh_view, r.model_lit_program, 0, c.BGFX_DISCARD_ALL);
+            return;
+        }
         c.bgfx_set_state(c.BGFX_STATE_WRITE_RGB | c.BGFX_STATE_WRITE_A, 0);
         c.bgfx_submit(mesh_view, r.model_program, 0, c.BGFX_DISCARD_ALL);
     }
@@ -3949,7 +4323,217 @@ pub const Renderer = struct {
     /// attachment, real future work this lens does not need.
     pub fn submitModel(r: *Renderer, blit_view: c.bgfx_view_id_t, mesh_view: c.bgfx_view_id_t, input_texture: c.bgfx_texture_handle_t, mesh: ModelMesh, model_matrix: math.Mat4, base_color: [4]f32, aspect_ratio: f32) void {
         r.submitShaderPass(blit_view, r.passthroughProgram(), input_texture, r.default_mask_texture);
+        // Each node's meshes share one view and one depth buffer; the next node
+        // gets its own view, so a chain still composites in its own order.
         r.drawModelMesh(mesh_view, mesh, model_matrix, base_color, aspect_ratio);
+    }
+
+    /// The cranium the canonical face sits on: the landmarks cover the face's
+    /// front only, so a piece turned behind the head needs the volume behind
+    /// that surface to hide against. It stops behind the nose and above the
+    /// jaw, which the face sheet itself already covers.
+    const head_proxy_rings = 12;
+    const head_proxy_segments = 16;
+    const HeadProxy = struct {
+        positions: [head_proxy_rings * head_proxy_segments * 5]f32,
+        indices: [(head_proxy_rings - 1) * head_proxy_segments * 6]u16,
+    };
+    const head_proxy = buildHeadProxy();
+
+    fn buildHeadProxy() HeadProxy {
+        @setEvalBranchQuota(100_000);
+        const centre = [3]f32{ 0.0, 0.8, -2.0 };
+        const radii = [3]f32{ 6.9, 7.6, 7.0 };
+        var built: HeadProxy = undefined;
+        for (0..head_proxy_rings) |ring| {
+            const lift = std.math.pi * @as(f32, @floatFromInt(ring)) / @as(f32, @floatFromInt(head_proxy_rings - 1));
+            for (0..head_proxy_segments) |segment| {
+                const turn = std.math.tau * @as(f32, @floatFromInt(segment)) / @as(f32, @floatFromInt(head_proxy_segments));
+                const at = (ring * head_proxy_segments + segment) * 5;
+                built.positions[at] = centre[0] + radii[0] * @sin(lift) * @cos(turn);
+                built.positions[at + 1] = centre[1] + radii[1] * @cos(lift);
+                built.positions[at + 2] = centre[2] + radii[2] * @sin(lift) * @sin(turn);
+                built.positions[at + 3] = 0;
+                built.positions[at + 4] = 0;
+            }
+        }
+        var written: usize = 0;
+        for (0..head_proxy_rings - 1) |ring| {
+            for (0..head_proxy_segments) |segment| {
+                const next = (segment + 1) % head_proxy_segments;
+                const a: u16 = @intCast(ring * head_proxy_segments + segment);
+                const b: u16 = @intCast(ring * head_proxy_segments + next);
+                const cc: u16 = @intCast((ring + 1) * head_proxy_segments + segment);
+                const d: u16 = @intCast((ring + 1) * head_proxy_segments + next);
+                built.indices[written..][0..6].* = .{ a, b, d, a, d, cc };
+                written += 6;
+            }
+        }
+        return built;
+    }
+
+    /// Writes the skull volume into the depth already holding the face, under
+    /// the same head transform.
+    fn submitHeadProxy(r: *Renderer, mesh_view: c.bgfx_view_id_t, head: math.Mat4) void {
+        const vertex_count: u32 = head_proxy_rings * head_proxy_segments;
+        const index_count: u32 = (head_proxy_rings - 1) * head_proxy_segments * 6;
+        if (c.bgfx_get_avail_transient_vertex_buffer(vertex_count, &r.layout) < vertex_count) return;
+        if (c.bgfx_get_avail_transient_index_buffer(index_count, false) < index_count) return;
+        var tvb: c.bgfx_transient_vertex_buffer_t = undefined;
+        var tib: c.bgfx_transient_index_buffer_t = undefined;
+        c.bgfx_alloc_transient_vertex_buffer(&tvb, vertex_count, &r.layout);
+        c.bgfx_alloc_transient_index_buffer(&tib, index_count, false);
+        const vertices: [*]f32 = @ptrCast(@alignCast(tvb.data));
+        @memcpy(vertices[0..head_proxy.positions.len], &head_proxy.positions);
+        const indices: [*]u16 = @ptrCast(@alignCast(tib.data));
+        @memcpy(indices[0..head_proxy.indices.len], &head_proxy.indices);
+        c.bgfx_set_transient_vertex_buffer(0, &tvb, 0, vertex_count);
+        c.bgfx_set_transient_index_buffer(&tib, 0, index_count);
+        _ = c.bgfx_set_transform(&head.cols, 1);
+        c.bgfx_set_uniform(r.model_color_uniform, &[4]f32{ 0, 0, 0, 1 }, 1);
+        c.bgfx_set_state(c.BGFX_STATE_WRITE_Z | c.BGFX_STATE_DEPTH_TEST_LESS, 0);
+        c.bgfx_submit(mesh_view, r.model_program, 0, c.BGFX_DISCARD_ALL);
+    }
+
+    /// Starts a chain: every mesh view it uses clears depth once, however many
+    /// chains a frame carries.
+    pub fn beginChain(r: *Renderer) void {
+        r.chain_pass +%= 1;
+        r.mesh_depth_view = null;
+    }
+
+    /// A node's mesh view clears depth before its first draw and keeps the
+    /// frame the blit already painted. The tracked head goes in with that
+    /// clear, so geometry behind a face is hidden by it.
+    fn clearMeshDepth(r: *Renderer, mesh_view: c.bgfx_view_id_t) void {
+        if (r.mesh_depth_pass == r.chain_pass and r.mesh_depth_view == mesh_view) return;
+        c.bgfx_set_view_clear(mesh_view, c.BGFX_CLEAR_DEPTH, 0, 1.0, 0);
+        // The occluder has to reach the depth buffer before the meshes test
+        // against it, so the view keeps the order it was submitted in.
+        c.bgfx_set_view_mode(mesh_view, c.BGFX_VIEW_MODE_SEQUENTIAL);
+        r.mesh_depth_view = mesh_view;
+        r.mesh_depth_pass = r.chain_pass;
+        r.submitBodyOccluder(mesh_view);
+        const head = r.head_occluder orelse return;
+        const count = face_mesh_topology.vertex_count;
+        if (c.bgfx_get_avail_transient_vertex_buffer(count, &r.layout) < count) return;
+        var tvb: c.bgfx_transient_vertex_buffer_t = undefined;
+        c.bgfx_alloc_transient_vertex_buffer(&tvb, count, &r.layout);
+        const vertices: [*]f32 = @ptrCast(@alignCast(tvb.data));
+        // The canonical face in the space the anchor placed the mesh in: the
+        // head pose carries both, so the two agree in depth by construction
+        // rather than by a tracker's own z scale.
+        for (face_mesh_topology.vertex_landmarks, 0..) |landmark, at| {
+            const from = @as(usize, landmark) * 3;
+            vertices[at * 5] = face_geometry.canonical_positions[from];
+            vertices[at * 5 + 1] = face_geometry.canonical_positions[from + 1];
+            vertices[at * 5 + 2] = face_geometry.canonical_positions[from + 2];
+            vertices[at * 5 + 3] = 0;
+            vertices[at * 5 + 4] = 0;
+        }
+        c.bgfx_set_transient_vertex_buffer(0, &tvb, 0, count);
+        c.bgfx_set_index_buffer(r.face_mesh_index_buffer, 0, @intCast(face_mesh_topology.triangle_indices.len));
+        _ = c.bgfx_set_transform(&head.cols, 1);
+        c.bgfx_set_uniform(r.model_color_uniform, &[4]f32{ 0, 0, 0, 1 }, 1);
+        c.bgfx_set_state(c.BGFX_STATE_WRITE_Z | c.BGFX_STATE_DEPTH_TEST_LESS, 0);
+        c.bgfx_submit(mesh_view, r.model_program, 0, c.BGFX_DISCARD_ALL);
+        r.submitHeadProxy(mesh_view, head);
+    }
+
+    /// How many bones a body occluder carries: the skeleton's own bones with
+    /// room for the torso block, and for both tracked hands behind them.
+    pub const body_occluder_bound = 32;
+
+    /// One limb: a six-sided tube along y from the joint to the one it
+    /// reaches, built once because every bone is the same tube under its own
+    /// transform.
+    const limb_rings = 2;
+    const limb_segments = 6;
+    const limb = buildLimb();
+
+    const Limb = struct {
+        positions: [limb_rings * limb_segments * 5]f32,
+        indices: [(limb_rings - 1) * limb_segments * 6]u16,
+    };
+
+    fn buildLimb() Limb {
+        @setEvalBranchQuota(10_000);
+        var built: Limb = undefined;
+        for (0..limb_rings) |ring| {
+            const along: f32 = if (ring == 0) -1.0 else 1.0;
+            for (0..limb_segments) |segment| {
+                const turn = std.math.tau * @as(f32, @floatFromInt(segment)) / @as(f32, @floatFromInt(limb_segments));
+                const at = (ring * limb_segments + segment) * 5;
+                built.positions[at] = @cos(turn);
+                built.positions[at + 1] = along;
+                built.positions[at + 2] = @sin(turn);
+                built.positions[at + 3] = 0;
+                built.positions[at + 4] = 0;
+            }
+        }
+        var written: usize = 0;
+        for (0..limb_rings - 1) |ring| {
+            for (0..limb_segments) |segment| {
+                const next = (segment + 1) % limb_segments;
+                const a: u16 = @intCast(ring * limb_segments + segment);
+                const b: u16 = @intCast(ring * limb_segments + next);
+                const cc: u16 = @intCast((ring + 1) * limb_segments + segment);
+                const d: u16 = @intCast((ring + 1) * limb_segments + next);
+                built.indices[written..][0..6].* = .{ a, b, d, a, d, cc };
+                written += 6;
+            }
+        }
+        return built;
+    }
+
+    /// Writes the tracked body's own limbs into the depth the meshes test
+    /// against, so a wing behind a torso goes behind it.
+    fn submitBodyOccluder(r: *Renderer, mesh_view: c.bgfx_view_id_t) void {
+        if (r.body_occluder_count == 0) return;
+        const vertex_count: u32 = limb_rings * limb_segments;
+        const index_count: u32 = (limb_rings - 1) * limb_segments * 6;
+        for (r.body_occluder[0..r.body_occluder_count]) |bone| {
+            if (c.bgfx_get_avail_transient_vertex_buffer(vertex_count, &r.layout) < vertex_count) return;
+            if (c.bgfx_get_avail_transient_index_buffer(index_count, false) < index_count) return;
+            var tvb: c.bgfx_transient_vertex_buffer_t = undefined;
+            var tib: c.bgfx_transient_index_buffer_t = undefined;
+            c.bgfx_alloc_transient_vertex_buffer(&tvb, vertex_count, &r.layout);
+            c.bgfx_alloc_transient_index_buffer(&tib, index_count, false);
+            const vertices: [*]f32 = @ptrCast(@alignCast(tvb.data));
+            @memcpy(vertices[0..limb.positions.len], &limb.positions);
+            const indices: [*]u16 = @ptrCast(@alignCast(tib.data));
+            @memcpy(indices[0..limb.indices.len], &limb.indices);
+            c.bgfx_set_transient_vertex_buffer(0, &tvb, 0, vertex_count);
+            c.bgfx_set_transient_index_buffer(&tib, 0, index_count);
+            var held = bone;
+            _ = c.bgfx_set_transform(&held.cols, 1);
+            c.bgfx_set_uniform(r.model_color_uniform, &[4]f32{ 0, 0, 0, 1 }, 1);
+            c.bgfx_set_state(c.BGFX_STATE_WRITE_Z | c.BGFX_STATE_DEPTH_TEST_LESS, 0);
+            c.bgfx_submit(mesh_view, r.model_program, 0, c.BGFX_DISCARD_ALL);
+        }
+    }
+
+    /// The bones an anchored draw hides behind, each as the transform that
+    /// places one unit limb on it. Set before a node's draws, cleared after.
+    pub fn setBodyOccluder(r: *Renderer, bones: []const math.Mat4) void {
+        const kept = @min(bones.len, body_occluder_bound);
+        @memcpy(r.body_occluder[0..kept], bones[0..kept]);
+        r.body_occluder_count = kept;
+    }
+
+    pub fn clearBodyOccluder(r: *Renderer) void {
+        r.body_occluder_count = 0;
+    }
+
+    /// The tracked head an anchored draw hides behind, as the transform that
+    /// carries the canonical face into the world the meshes draw in. Set
+    /// before a node's draws, cleared after them.
+    pub fn setHeadOccluder(r: *Renderer, head_to_world: math.Mat4) void {
+        r.head_occluder = head_to_world;
+    }
+
+    pub fn clearHeadOccluder(r: *Renderer) void {
+        r.head_occluder = null;
     }
 
     /// The mesh half of submitModel, without the frame blit. The multi-face
@@ -3960,11 +4544,16 @@ pub const Renderer = struct {
         const view = math.Mat4.lookAt(eye, .{ 0.0, 0.0, 0.0 }, .{ 0.0, 1.0, 0.0 });
         const proj = r.tiledProjection(math.Mat4.perspective(math.scalar.radians(45.0), aspect_ratio, 0.1, 10.0, .zero_to_one));
         c.bgfx_set_view_transform(mesh_view, &view.cols, &proj.cols);
+        // A mesh is a solid: its own far side belongs behind its near one, and
+        // two meshes in one view belong in the order their depths put them.
+        // The view clears depth before its first draw and keeps the frame the
+        // blit already painted.
+        r.clearMeshDepth(mesh_view);
         _ = c.bgfx_set_transform(&model_matrix.cols, 1);
         setModelVertexBuffer(mesh);
         c.bgfx_set_index_buffer(mesh.index_buffer, 0, mesh.index_count);
         c.bgfx_set_uniform(r.model_color_uniform, &base_color, 1);
-        c.bgfx_set_state(c.BGFX_STATE_WRITE_RGB | c.BGFX_STATE_WRITE_A, 0);
+        c.bgfx_set_state(c.BGFX_STATE_WRITE_RGB | c.BGFX_STATE_WRITE_A | c.BGFX_STATE_WRITE_Z | c.BGFX_STATE_DEPTH_TEST_LESS | c.BGFX_STATE_CULL_CW, 0);
         c.bgfx_submit(mesh_view, r.model_program, 0, c.BGFX_DISCARD_ALL);
     }
 
@@ -4076,6 +4665,7 @@ pub const Renderer = struct {
         const view = math.Mat4.lookAt(eye, .{ 0.0, 0.0, 0.0 }, .{ 0.0, 1.0, 0.0 });
         const proj = r.tiledProjection(math.Mat4.perspective(math.scalar.radians(45.0), aspect_ratio, 0.1, 10.0, .zero_to_one));
         c.bgfx_set_view_transform(mesh_view, &view.cols, &proj.cols);
+        r.clearMeshDepth(mesh_view);
         _ = c.bgfx_set_transform(&model_matrix.cols, 1);
         setModelVertexBuffer(mesh);
         c.bgfx_set_index_buffer(mesh.index_buffer, 0, mesh.index_count);
@@ -4086,7 +4676,7 @@ pub const Renderer = struct {
         c.bgfx_set_uniform(r.material_uniform, &material_params, 2);
         r.bindShadow(shadow);
         r.bindEnv(env);
-        c.bgfx_set_state(c.BGFX_STATE_WRITE_RGB | c.BGFX_STATE_WRITE_A, 0);
+        c.bgfx_set_state(c.BGFX_STATE_WRITE_RGB | c.BGFX_STATE_WRITE_A | c.BGFX_STATE_WRITE_Z | c.BGFX_STATE_DEPTH_TEST_LESS | c.BGFX_STATE_CULL_CW, 0);
         c.bgfx_submit(mesh_view, r.model_lit_program, 0, c.BGFX_DISCARD_ALL);
     }
 

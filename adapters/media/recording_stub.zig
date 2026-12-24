@@ -64,6 +64,16 @@ pub const Recording = struct {
         return error.FrameFailed;
     }
 
+    /// Writes one frame from cpu pixels. This build records nothing, so the
+    /// call is refused rather than silently dropped.
+    pub fn submitRgba(recording: *Recording, rgba: []const u8, stride: u32, timestamp_us: i64) Error!void {
+        _ = recording;
+        _ = rgba;
+        _ = stride;
+        _ = timestamp_us;
+        return error.FrameFailed;
+    }
+
     pub fn submitAudio(recording: *Recording, samples: []const f32, frame_count: u32, sample_rate: u32, channels: u32, timestamp_us: i64) Error!void {
         _ = recording;
         _ = samples;
