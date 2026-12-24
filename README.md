@@ -58,7 +58,7 @@ its answer back on the picture through [the MCP server](docs/MCP.md).
 
 ## Before you start
 
-Star the repository to be told about new releases, and read
+[Star the repository](https://github.com/myzonerocks/gosslens) to be told about new releases, and read
 [the API](docs/API.md) for the calls behind everything above.
 
 ## Install
