@@ -165,8 +165,6 @@ pub const Net = struct {
     }
 };
 
-/// The prior channel the net reads beside the picture: one where a pixel sits
-/// on the line the person's body runs along, falling away from it.
 /// Where the shoulders and hips of a masked person are, as the centre of mass
 /// of two bands of their own alpha at the fractions of their height the drawn
 /// corpus uses. This is a training and diagnostic line: at runtime the line
@@ -229,7 +227,6 @@ pub fn nearness(head: [2]f32, hip: [2]f32, out: *[pixels]f32) void {
 }
 
 /// Reads the model back out of the ONNX the trainer wrote.
-
 /// Reads the model back out of the ONNX the trainer wrote.
 pub fn read(gpa: std.mem.Allocator, bytes: []const u8) ?Net {
     var graph: []const u8 = &.{};

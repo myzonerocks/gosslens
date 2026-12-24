@@ -35,15 +35,15 @@ fn readFloat(text: []const u8, key: []const u8, at: usize) ?f32 {
     return std.fmt.parseFloat(f32, text[i..j]) catch null;
 }
 
-/// One hand's share of a batch, gathered into that hand's own net. A third of
-/// the lessons arrive without their guidance, so the matte learns to tell
-/// people apart from the picture, and half arrive mirrored, so neither the
-/// reach nor the person is learned as belonging to one side.
 /// How the batch judges a reading, handed in rather than fixed: the weight on
 /// taking a neighbour's cell was set when leakage was the fault and now trades
 /// overlap away as a run goes on, which only a run that can change it shows.
 var judgement: model.Judgement = .{};
 
+/// One hand's share of a batch, gathered into that hand's own net. A third of
+/// the lessons arrive without their guidance, so the matte learns to tell
+/// people apart from the picture, and half arrive mirrored, so neither the
+/// reach nor the person is learned as belonging to one side.
 fn gatherShare(one: *model.Net, patches: []const Patch, share: []const usize, loss: *f64, seed: u64) void {
     var prng = std.Random.DefaultPrng.init(seed);
     const rand = prng.random();
@@ -249,7 +249,6 @@ pub fn main(init: std.process.Init) !u8 {
     const rounds: usize = if (args.next()) |n| try std.fmt.parseInt(usize, n, 10) else 24;
     // The drawn set is read after the rounds, so the argument order stays
     // root, model, rounds, drawn.
-
 
     var patches: std.ArrayList(Patch) = .empty;
     defer patches.deinit(gpa);

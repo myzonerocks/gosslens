@@ -942,8 +942,6 @@ fn handAt(centre_x: f32, centre_y: f32) abi.HandResult {
     return held;
 }
 
-/// A face-shaped set of landmarks around a centre, big enough for a head pose
-/// to fit it, so a proof can put two people in one frame without a tracker.
 /// The canonical face's depth at its centre, so a fixture's z is centred on
 /// the head the way the face tracker's own is: the nose toward the camera,
 /// the back of the head away, the middle at the body's plane.
@@ -954,6 +952,8 @@ fn canonicalFaceCentreZ() f32 {
     return total / @as(f32, @floatFromInt(count));
 }
 
+/// A face-shaped set of landmarks around a centre, big enough for a head pose
+/// to fit it, so a proof can put two people in one frame without a tracker.
 fn faceAround(centre_x: f32, centre_y: f32, size: f32, timestamp_us: i64) abi.FaceResult {
     return faceRolled(centre_x, centre_y, size, 0, timestamp_us);
 }
@@ -9780,8 +9780,6 @@ fn proveWalkingSubject(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     return true;
 }
 
-/// Hair is shaded per strand: a lit strand is brighter where it faces the
-/// light and darker where it turns away, which is what tells a head of hair
 /// Hair is shaded per strand: a lit strand is brighter where it faces the
 /// light. The same hair is drawn under a light from the left and then from
 /// the right, and the half of the hair nearer the light has to be the

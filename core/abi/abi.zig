@@ -4332,10 +4332,6 @@ fn headWorldPosition(s: *Session, current: anytype) ?[3]f32 {
     return .{ scale * (h.cols[3][0] - 0.5 * fw), scale * (0.5 * fh - h.cols[3][1]), -scale * h.cols[3][2] };
 }
 
-/// Places a worn sheet's pinned top row on the tracked shoulders, in the
-/// solver's own world, so a walk reaches the cloth through the solver rather
-/// than through the transform it is drawn with. The package states the width;
-/// the tracking says where the shoulders are and which way they face.
 /// What a stated stiffness means to the solver: how far the cloth gives under
 /// a newton. The softest fabric gives ten times what the stiffest does, and a
 /// sheet that states nothing is left at the solver's own middle.
@@ -4396,8 +4392,6 @@ fn carryWornCloth(s: *Session, current: anytype) void {
     if (s.body_count > 0) s.worn_last_us = current.desc.timestamp_us;
     const world_height: f32 = 1.6568542;
     const scale = world_height / fh;
-    // Landmarks arrive in the frame's own pixels, which is what the scale
-    // below carries into the world the solver works in.
     // Which line the sheets hang from. They are carried together, so a lens
     // mixing a skirt and a cape hangs each from its own: the hip line is used
     // when every sheet being carried asks for it.
@@ -14836,13 +14830,6 @@ pub fn injectPersonMaskCpu(session: *Session, mask: *const [segmentation.mask_le
     session.person_mask_valid = true;
 }
 
-/// The mean alpha the keyed matte carries over a window of the frame, so a
-/// proof can read what the composite was actually given rather than inferring
-/// it from the light that came out.
-/// A harness hook: the instance matte run over one patch with a line the
-/// caller chose, so a proof can hand it the line a tracker gave and the line
-/// the fixture carries and measure them against the same alpha. The engine's
-/// own frame path builds the same planes from the same model.
 /// The tracker's newest answer for the harness, nobody included: the public
 /// read holds the last body through a blink, which is right for a lens and
 /// hides from a proof which frame the worker has reached.
@@ -14851,6 +14838,10 @@ pub fn harnessPoseFrame(s: *Session, out: *pose.Result) bool {
     return tracking.pose_worker.readResult(worker, out);
 }
 
+/// A harness hook: the instance matte run over one patch with a line the
+/// caller chose, so a proof can hand it the line a tracker gave and the line
+/// the fixture carries and measure them against the same alpha. The engine's
+/// own frame path builds the same planes from the same model.
 pub fn harnessMatteWithLine(gpa: std.mem.Allocator, model_bytes: []const u8, rgba: []const u8, head: [2]f32, hip: [2]f32, out: *[instance_matte.pixels]f32) bool {
     var net = instance_matte.read(gpa, model_bytes) orelse return false;
     defer net.deinit(gpa);
@@ -28187,10 +28178,6 @@ pub export fn goss_wardrobe_transfer(
     return .ok;
 }
 
-/// Which way the picture moved since the last frame and how much of it moved
-/// rather than changed. This is the reading a composited scene is already
-/// smeared along, published so a host matches its own drawing to the same
-/// motion instead of estimating it again. Known is zero where nothing moved.
 /// Forgets everyone the session is tracking, keeping every model: the body
 /// worker, the face identities and the held body start from nobody, which
 /// is what a camera switch or a new clip needs.
@@ -28203,6 +28190,10 @@ pub export fn goss_session_reset_tracking(session: ?*Session) Status {
     return .ok;
 }
 
+/// Which way the picture moved since the last frame and how much of it moved
+/// rather than changed. This is the reading a composited scene is already
+/// smeared along, published so a host matches its own drawing to the same
+/// motion instead of estimating it again. Known is zero where nothing moved.
 pub export fn goss_session_camera_motion(
     session: ?*Session,
     out_across: ?*f32,
