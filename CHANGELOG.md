@@ -5,6 +5,10 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- The Kotlin SDK reads as its own lint writes it: four doc comments that had
+  outlived their declarations are gone and the file carries the layout the
+  gate checks, with nothing of the API changed.
+
 ## v0.19.0 (2026-12-24)
 
 - What this release does not claim, measured rather than assumed: the
