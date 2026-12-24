@@ -1258,7 +1258,7 @@ export fn Java_com_gosslens_Gosslens_nativeBodyGirth(env: *JniEnv, cls: jobject,
     return @intCast(known);
 }
 
-export fn Java_com_gosslens_Gosslens_nativeWardrobeTransfer(env: *JniEnv, cls: jobject, engine: i64, model: jobject, model_len: i32, wearer: jobject, garment: jobject, garment_mask: jobject, width: i32, height: i32, out: jobject) i32 {
+export fn Java_com_gosslens_Gosslens_nativeWardrobeTransfer(env: *JniEnv, cls: jobject, engine: i64, model: jobject, model_len: i32, wearer: jobject, garment: jobject, garment_mask: jobject, occluder: jobject, width: i32, height: i32, out: jobject) i32 {
     _ = cls;
     const raw = getDirectBufferAddress(env, model) orelse return @backingInt(abi.Status.invalid_argument);
     const worn = getDirectBufferAddress(env, wearer) orelse return @backingInt(abi.Status.invalid_argument);
@@ -1272,6 +1272,7 @@ export fn Java_com_gosslens_Gosslens_nativeWardrobeTransfer(env: *JniEnv, cls: j
         worn,
         piece,
         shape,
+        getDirectBufferAddress(env, occluder),
         @intCast(@max(width, 0)),
         @intCast(@max(height, 0)),
         into,

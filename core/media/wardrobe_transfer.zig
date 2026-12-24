@@ -95,11 +95,14 @@ pub const Net = struct {
 };
 
 /// Composites what the net drew over the wearer by the coverage it stated, so
-/// a pixel the garment does not cover comes back exactly as it went in.
-pub fn compose(drawn: *const [pixels]f32, wearer: []const u8, into: []u8) void {
+/// a pixel the garment does not cover comes back exactly as it went in. Where
+/// an occluder is given, whatever it marks is in front of the cloth and keeps
+/// the wearer's own pixel however much coverage the net stated.
+pub fn compose(drawn: *const [pixels]f32, wearer: []const u8, occluder: ?[]const u8, into: []u8) void {
     const cells = side * side;
     for (0..cells) |i| {
-        const covers = std.math.clamp(drawn[channels * cells + i], 0, 1);
+        const in_front: f32 = if (occluder) |held| @as(f32, @floatFromInt(held[i * 4])) / 255.0 else 0;
+        const covers = std.math.clamp(drawn[channels * cells + i], 0, 1) * (1.0 - in_front);
         for (0..channels) |c| {
             const cloth = (drawn[c * cells + i] + 0.5) * 255.0;
             const under: f32 = @floatFromInt(wearer[i * 4 + c]);
@@ -291,8 +294,8 @@ test "the wardrobe transfer reads back and draws the garment it was handed" {
     defer t.allocator.free(drew_first);
     const drew_second = try t.allocator.alloc(u8, cells * 4);
     defer t.allocator.free(drew_second);
-    compose(&first, wearer, drew_first);
-    compose(&second, wearer, drew_second);
+    compose(&first, wearer, null, drew_first);
+    compose(&second, wearer, null, drew_second);
 
     var inside_apart: u32 = 0;
     var outside_apart: u32 = 0;

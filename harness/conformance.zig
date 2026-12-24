@@ -2131,7 +2131,7 @@ fn proveNeuralWardrobeTransfer(gpa: std.mem.Allocator, engine: *abi.Engine) !boo
             @memcpy(garment[i * 4 ..][0..3], &rgb);
             garment[i * 4 + 3] = 255;
         }
-        if (abi.goss_wardrobe_transfer(engine, model.ptr, model.len, wearer.ptr, garment.ptr, mask.ptr, side, side, drawn[which].ptr) != .ok) {
+        if (abi.goss_wardrobe_transfer(engine, model.ptr, model.len, wearer.ptr, garment.ptr, mask.ptr, null, side, side, drawn[which].ptr) != .ok) {
             std.debug.print("conformance: FAIL the transfer refused a patch it should draw\n", .{});
             return false;
         }
@@ -2441,6 +2441,88 @@ fn proveASkirtAnswersTheLegs(gpa: std.mem.Allocator, engine: *abi.Engine) !bool 
     return true;
 }
 
+/// A hand in front of a transferred garment stays in front of it. The same
+/// transfer is run twice, once with a band of the patch marked as an occluder,
+/// and inside that band the answer has to be the wearer's own pixels exactly
+/// while the cloth around it is unchanged.
+fn proveTheTransferKeepsAnOccluderInFront(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const model = std.Io.Dir.cwd().readFileAlloc(harness_io, ".models/wardrobe_transfer.onnx", gpa, .limited(32 << 20)) catch {
+        std.debug.print("conformance: FAIL no wardrobe transfer model; run zig build wardrobe-transfer-train\n", .{});
+        return false;
+    };
+    defer gpa.free(model);
+
+    const side: u32 = 64;
+    const cells = @as(usize, side) * side;
+    const wearer = try gpa.alloc(u8, cells * 4);
+    defer gpa.free(wearer);
+    const garment = try gpa.alloc(u8, cells * 4);
+    defer gpa.free(garment);
+    const mask = try gpa.alloc(u8, cells * 4);
+    defer gpa.free(mask);
+    const front = try gpa.alloc(u8, cells * 4);
+    defer gpa.free(front);
+    const plain = try gpa.alloc(u8, cells * 4);
+    defer gpa.free(plain);
+    const blocked = try gpa.alloc(u8, cells * 4);
+    defer gpa.free(blocked);
+
+    // A hand across the middle of the garment, which is the band the wearer's
+    // own pixels have to survive.
+    const hand_from = side * 5 / 16;
+    const hand_to = side * 7 / 16;
+    for (0..side) |row| {
+        for (0..side) |column| {
+            const at = (row * side + column) * 4;
+            const on_body = column > side / 4 and column < side * 3 / 4;
+            const under_garment = on_body and row > side / 8 and row < side * 5 / 8;
+            const in_hand = row >= hand_from and row < hand_to and on_body;
+            @memcpy(wearer[at..][0..4], if (in_hand)
+                &[_]u8{ 210, 170, 140, 255 }
+            else if (on_body)
+                &[_]u8{ 182, 150, 132, 255 }
+            else
+                &[_]u8{ 30, 32, 38, 255 });
+            @memcpy(mask[at..][0..4], &[_]u8{ if (under_garment) 255 else 0, 0, 0, 255 });
+            @memcpy(garment[at..][0..4], &[_]u8{ 40, 60, 200, 255 });
+            @memcpy(front[at..][0..4], &[_]u8{ if (in_hand) 255 else 0, 0, 0, 255 });
+        }
+    }
+
+    if (abi.goss_wardrobe_transfer(engine, model.ptr, model.len, wearer.ptr, garment.ptr, mask.ptr, null, side, side, plain.ptr) != .ok) return error.TransferFailed;
+    if (abi.goss_wardrobe_transfer(engine, model.ptr, model.len, wearer.ptr, garment.ptr, mask.ptr, front.ptr, side, side, blocked.ptr) != .ok) return error.TransferFailed;
+
+    // Inside the hand: exactly the wearer. Outside it: exactly what the
+    // transfer drew without an occluder, because an occluder changes what is in
+    // front of the cloth and nothing else.
+    var covered_by_cloth: usize = 0;
+    for (0..cells) |i| {
+        const at = i * 4;
+        const in_hand = front[at] > 128;
+        for (0..3) |channel| {
+            if (in_hand) {
+                if (blocked[at + channel] != wearer[at + channel]) {
+                    std.debug.print("conformance: FAIL cloth was drawn over the occluder\n", .{});
+                    return false;
+                }
+            } else if (blocked[at + channel] != plain[at + channel]) {
+                std.debug.print("conformance: FAIL the occluder changed the cloth around it\n", .{});
+                return false;
+            }
+        }
+        if (in_hand and plain[at] != wearer[at]) covered_by_cloth += 1;
+    }
+    // The fixture has to be one where cloth really was drawn over the hand
+    // without the occluder, or the check above could not fail.
+    if (covered_by_cloth < 50) {
+        std.debug.print("conformance: FAIL nothing was drawn over the hand to begin with, so this proves nothing: {d} pixel(s)\n", .{covered_by_cloth});
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF a hand in front of a transferred garment stays in front of it: {d} pixel(s) the cloth had taken come back as the wearer's own, and the cloth around them is untouched\n", .{covered_by_cloth});
+    return true;
+}
+
 /// The clothing transfer holds still when the picture does. The same wearer is
 /// handed in twice unchanged and then once shifted a pixel, and the drawing has
 /// to repeat exactly for the first and move with the shift rather than crawl:
@@ -2491,7 +2573,7 @@ fn proveTheTransferHoldsStill(gpa: std.mem.Allocator, engine: *abi.Engine) !bool
 
     const handed = [3][]const u8{ wearer, wearer, shifted };
     for (handed, 0..) |one, which| {
-        if (abi.goss_wardrobe_transfer(engine, model.ptr, model.len, one.ptr, garment.ptr, mask.ptr, side, side, drawn[which].ptr) != .ok) {
+        if (abi.goss_wardrobe_transfer(engine, model.ptr, model.len, one.ptr, garment.ptr, mask.ptr, null, side, side, drawn[which].ptr) != .ok) {
             std.debug.print("conformance: FAIL the transfer refused a frame it should draw\n", .{});
             return false;
         }
@@ -2573,7 +2655,7 @@ fn provePatternSurvivesTheTransfer(gpa: std.mem.Allocator, engine: *abi.Engine) 
         }
     }
 
-    if (abi.goss_wardrobe_transfer(engine, model.ptr, model.len, wearer.ptr, garment.ptr, mask.ptr, side, side, drawn.ptr) != .ok) {
+    if (abi.goss_wardrobe_transfer(engine, model.ptr, model.len, wearer.ptr, garment.ptr, mask.ptr, null, side, side, drawn.ptr) != .ok) {
         std.debug.print("conformance: FAIL the transfer refused a printed garment\n", .{});
         return false;
     }
@@ -39836,12 +39918,14 @@ pub fn main(init_args: std.process.Init) !u8 {
     if (!try proveNeuralWardrobeTransfer(gpa, engine)) conformance_failures += 1;
     if (!try provePatternSurvivesTheTransfer(gpa, engine)) conformance_failures += 1;
     if (!try proveTheTransferHoldsStill(gpa, engine)) conformance_failures += 1;
+    if (!try proveTheTransferKeepsAnOccluderInFront(gpa, engine)) conformance_failures += 1;
     if (!try proveAGarmentHoldsThroughAMovement(gpa, engine)) conformance_failures += 1;
     if (!try proveASkirtAnswersTheLegs(gpa, engine)) conformance_failures += 1;
     if (!try proveFabricStiffnessShowsInTheFolds(gpa, engine)) conformance_failures += 1;
             if (!try proveNeuralWardrobeTransfer(gpa, engine)) conformance_failures += 1;
             if (!try provePatternSurvivesTheTransfer(gpa, engine)) conformance_failures += 1;
             if (!try proveTheTransferHoldsStill(gpa, engine)) conformance_failures += 1;
+            if (!try proveTheTransferKeepsAnOccluderInFront(gpa, engine)) conformance_failures += 1;
             if (!try proveAGarmentHoldsThroughAMovement(gpa, engine)) conformance_failures += 1;
             if (!try proveASkirtAnswersTheLegs(gpa, engine)) conformance_failures += 1;
             if (!try proveFabricStiffnessShowsInTheFolds(gpa, engine)) conformance_failures += 1;

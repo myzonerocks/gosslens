@@ -1275,11 +1275,12 @@ public final class GossAutoCut: @unchecked Sendable {
     }
 
     /// The garment in one picture drawn onto the person in another, through
-    /// the learned transfer. Every picture is the same size, straight RGBA.
-    public func wardrobeTransfer(model: [UInt8], wearer: [UInt8], garment: [UInt8], garmentMask: [UInt8], width: UInt32, height: UInt32) throws -> [UInt8] {
+    /// the learned transfer. Every picture is the same size, straight RGBA, and
+    /// whatever the occluder marks stays in front of the cloth.
+    public func wardrobeTransfer(model: [UInt8], wearer: [UInt8], garment: [UInt8], garmentMask: [UInt8], occluder: [UInt8]? = nil, width: UInt32, height: UInt32) throws -> [UInt8] {
         var out = [UInt8](repeating: 0, count: Int(width) * Int(height) * 4)
         try out.withUnsafeMutableBufferPointer { o in
-            try checked(goss_wardrobe_transfer(self.engine.handle, model, model.count, wearer, garment, garmentMask, width, height, o.baseAddress))
+            try checked(goss_wardrobe_transfer(self.engine.handle, model, model.count, wearer, garment, garmentMask, occluder, width, height, o.baseAddress))
         }
         return out
     }

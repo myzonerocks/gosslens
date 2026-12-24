@@ -11,6 +11,11 @@ A release moves that section under its tag with the date, and the release notes 
   touch or key rather than ending the preview. Chromium, firefox and webkit each draw through the
   real path.
 
+- A hand in front of a transferred garment stays in front of it. The transfer
+  takes an optional occluder, and whatever it marks keeps the wearer's own
+  pixels however much cloth the model drew there: 248 pixels the cloth had
+  taken come back as the hand, with the cloth around them untouched.
+
 - The clothing transfer holds still when the picture does: the same frame draws
   the same answer to the byte, and a one pixel shift moves the drawn cloth by
   14.9 rather than jumping, which is what a feed needs from it.

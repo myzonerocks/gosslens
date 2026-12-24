@@ -876,7 +876,7 @@ pub const abi_functions = [_][]const u8{
     "goss_status goss_material_read_materialx(goss_engine *engine, const uint8_t *document, size_t document_len, uint32_t *out_nodes, uint32_t *out_mapped, uint32_t *out_unmapped, uint32_t *out_imported)",
     "goss_status goss_scene_read_usd(goss_engine *engine, const uint8_t *document, size_t document_len, goss_scene_read *out_read)",
     "goss_status goss_scene_usd_mesh(goss_engine *engine, const uint8_t *document, size_t document_len, uint32_t mesh_index, float *out_points, size_t points_capacity, uint32_t *out_point_count, uint32_t *out_face_counts, size_t face_capacity, uint32_t *out_face_count, uint32_t *out_indices, size_t indices_capacity, uint32_t *out_index_count, float *out_transform)",
-    "goss_status goss_wardrobe_transfer(goss_engine *engine, const uint8_t *model_bytes, size_t model_len, const uint8_t *wearer_rgba, const uint8_t *garment_rgba, const uint8_t *garment_mask_rgba, uint32_t width, uint32_t height, uint8_t *out_rgba)",
+    "goss_status goss_wardrobe_transfer(goss_engine *engine, const uint8_t *model_bytes, size_t model_len, const uint8_t *wearer_rgba, const uint8_t *garment_rgba, const uint8_t *garment_mask_rgba, const uint8_t *occluder_rgba, uint32_t width, uint32_t height, uint8_t *out_rgba)",
     "goss_status goss_session_camera_motion(goss_session *session, float *out_across, float *out_down, float *out_speed, uint32_t *out_known)",
     "goss_status goss_session_body_build(goss_session *session, float *out_amounts, size_t capacity, uint32_t *out_known)",
     "goss_status goss_session_fit_to_measured_body(goss_session *session, uint32_t enabled)",
@@ -1018,7 +1018,7 @@ pub const abi_functions = [_][]const u8{
 // Raised by hand when a signature changes rather than a count: an operation
 // that gained an out parameter is an ABI change neither the op list nor the
 // field list can see.
-const abi_minor_floor: u16 = 35;
+const abi_minor_floor: u16 = 36;
 const abi_functions_at_floor = 96;
 const abi_surface_fields_at_floor = 233;
 /// Every field of every struct crossing the ABI. A field appended to one of them
@@ -28075,6 +28075,7 @@ pub export fn goss_wardrobe_transfer(
     wearer_rgba: ?[*]const u8,
     garment_rgba: ?[*]const u8,
     garment_mask_rgba: ?[*]const u8,
+    occluder_rgba: ?[*]const u8,
     width: u32,
     height: u32,
     out_rgba: ?[*]u8,
@@ -28093,11 +28094,13 @@ pub export fn goss_wardrobe_transfer(
 
     const side = wardrobe_transfer.side;
     const cells = side * side;
-    const held = e.gpa.alloc(u8, cells * 4 * 3) catch return .out_of_memory;
+    const held = e.gpa.alloc(u8, cells * 4 * 4) catch return .out_of_memory;
     defer e.gpa.free(held);
+    @memset(held, 0);
     const sampled_wearer = held[0 .. cells * 4];
     const sampled_garment = held[cells * 4 .. cells * 8];
-    const sampled_mask = held[cells * 8 ..];
+    const sampled_mask = held[cells * 8 .. cells * 12];
+    const sampled_front = held[cells * 12 ..];
 
     // Each picture is read at the size the model works at, by nearest sample,
     // so a caller hands in whatever patch it has rather than the model's own.
@@ -28110,6 +28113,7 @@ pub export fn goss_wardrobe_transfer(
             @memcpy(sampled_wearer[to..][0..4], wearer[from..][0..4]);
             @memcpy(sampled_garment[to..][0..4], garment[from..][0..4]);
             @memcpy(sampled_mask[to..][0..4], garment_mask[from..][0..4]);
+            if (occluder_rgba) |front| @memcpy(sampled_front[to..][0..4], front[from..][0..4]);
         }
     }
 
@@ -28125,7 +28129,7 @@ pub export fn goss_wardrobe_transfer(
     // that came in.
     const composed = e.gpa.alloc(u8, cells * 4) catch return .out_of_memory;
     defer e.gpa.free(composed);
-    wardrobe_transfer.compose(drawn, sampled_wearer, composed);
+    wardrobe_transfer.compose(drawn, sampled_wearer, if (occluder_rgba == null) null else sampled_front, composed);
     for (0..height) |row| {
         const sy = @min((row * side) / height, side - 1);
         for (0..width) |column| {

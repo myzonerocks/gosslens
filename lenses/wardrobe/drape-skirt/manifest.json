@@ -8,7 +8,7 @@
   "light": {"direction": [0.2, -0.5, -1.0], "color": [1.0, 0.98, 0.94], "intensity": 0.9, "ambient": 0.35},
   "parameters": [],
   "nodes": [
-    {"id": "sheet", "type": "model.gltf", "inputs": {"frame": "camera"}, "params": {}, "anchor": "body", "cloth": {"cols": 16, "rows": 8, "width": 1.2, "height": 0.9}}
+    {"id": "sheet", "type": "model.gltf", "inputs": {"frame": "camera"}, "params": {}, "anchor": "body", "cloth": {"cols": 16, "rows": 8, "width": 1.2, "height": 0.9, "stiffness": 0.45, "from_hip": true}}
   ],
   "triggers": []
 }
