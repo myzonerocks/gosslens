@@ -70,6 +70,8 @@ fn mirror(patch: *Patch) void {
     }
 }
 
+var tracker_lined: usize = 0;
+
 fn readPatches(gpa: std.mem.Allocator, io: std.Io, root: []const u8, drawn_here: bool, into: *std.ArrayList(Patch)) !void {
     var dir = try std.Io.Dir.cwd().openDir(io, root, .{ .iterate = true });
     defer dir.close(io);
@@ -91,8 +93,18 @@ fn readPatches(gpa: std.mem.Allocator, io: std.Io, root: []const u8, drawn_here:
         defer gpa.free(img_bytes);
         const msk_bytes = std.Io.Dir.cwd().readFileAlloc(io, msk_path, gpa, .limited(4 << 20)) catch continue;
         defer gpa.free(msk_bytes);
-        const told_text = std.Io.Dir.cwd().readFileAlloc(io, told_path, gpa, .limited(4 << 10)) catch continue;
-        defer gpa.free(told_text);
+        const cut_text = std.Io.Dir.cwd().readFileAlloc(io, told_path, gpa, .limited(4 << 10)) catch continue;
+        defer gpa.free(cut_text);
+        // The line the engine's own tracker gave for this person, where the
+        // harness wrote one: that is the line the engine has at runtime, and a
+        // photograph taught on any other line is taught on a signal it will
+        // never be handed.
+        const tracked_path = try std.fmt.allocPrint(gpa, "{s}/{s}.tracked.json", .{ root, stem });
+        defer gpa.free(tracked_path);
+        const tracked_text = std.Io.Dir.cwd().readFileAlloc(io, tracked_path, gpa, .limited(4 << 10)) catch null;
+        defer if (tracked_text) |held| gpa.free(held);
+        const told_text = tracked_text orelse cut_text;
+        if (tracked_text != null) tracker_lined += 1;
 
         const oth_bytes = std.Io.Dir.cwd().readFileAlloc(io, oth_path, gpa, .limited(4 << 20)) catch continue;
         defer gpa.free(oth_bytes);
@@ -151,8 +163,10 @@ const Standing = struct {
     recovered: f64 = 0,
     calibration: f64 = 1,
 
-    /// The fraction of each target met, averaged. A target already met counts
-    /// once and no more, so a checkpoint cannot buy one measure with another.
+    /// The fraction of the target met on the weakest measure. A release needs
+    /// all four, so the weakest decides: an average let a round that answered
+    /// almost nothing score well, because a matte that claims nothing leaks
+    /// nothing, and one met target hid three failed ones.
     fn score(self: Standing) f64 {
         const met = [_]f64{
             @min(self.overlap / 0.95, 1.0),
@@ -160,9 +174,9 @@ const Standing = struct {
             @min(self.recovered / 0.90, 1.0),
             if (self.calibration > 0) @min(0.01 / self.calibration, 1.0) else 1.0,
         };
-        var total: f64 = 0;
-        for (met) |one| total += one;
-        return total / @as(f64, @floatFromInt(met.len));
+        var weakest: f64 = 1.0;
+        for (met) |one| weakest = @min(weakest, one);
+        return weakest;
     }
 };
 
@@ -257,7 +271,7 @@ pub fn main(init: std.process.Init) !u8 {
     }
     const photographed_all = patches.items.len;
     readPatches(gpa, io, drawn, true, &patches) catch {}; // failure ignored: the count below says whether there is enough to learn from
-    std.debug.print("matte_train: {d} photographed and {d} drawn\n", .{ photographed_all, patches.items.len - photographed_all });
+    std.debug.print("matte_train: {d} photographed and {d} drawn, {d} of the photographs on the tracker's own line\n", .{ photographed_all, patches.items.len - photographed_all, tracker_lined });
     if (patches.items.len < 200) {
         std.debug.print("matte_train: {d} patch(es) under {s}; more are needed\n", .{ patches.items.len, root });
         return 1;

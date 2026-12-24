@@ -14839,6 +14839,22 @@ pub fn injectPersonMaskCpu(session: *Session, mask: *const [segmentation.mask_le
 /// The mean alpha the keyed matte carries over a window of the frame, so a
 /// proof can read what the composite was actually given rather than inferring
 /// it from the light that came out.
+/// A harness hook: the instance matte run over one patch with a line the
+/// caller chose, so a proof can hand it the line a tracker gave and the line
+/// the fixture carries and measure them against the same alpha. The engine's
+/// own frame path builds the same planes from the same model.
+pub fn harnessMatteWithLine(gpa: std.mem.Allocator, model_bytes: []const u8, rgba: []const u8, head: [2]f32, hip: [2]f32, out: *[instance_matte.pixels]f32) bool {
+    var net = instance_matte.read(gpa, model_bytes) orelse return false;
+    defer net.deinit(gpa);
+    var in: [instance_matte.input]f32 = @splat(0);
+    instance_matte.fillPicture(rgba, &in);
+    var near: [instance_matte.pixels]f32 = undefined;
+    instance_matte.nearness(head, hip, &near);
+    @memcpy(in[instance_matte.pixels..][0..instance_matte.pixels], &near);
+    net.matte(&in, out);
+    return true;
+}
+
 pub fn personRefinedAlpha(session: *Session, from_x: f32, to_x: f32, from_y: f32, to_y: f32) f32 {
     const grid = isqrt(session.person_refined.len);
     if (grid == 0) return 0;

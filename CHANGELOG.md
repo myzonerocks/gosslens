@@ -11,6 +11,22 @@ A release moves that section under its tag with the date, and the release notes 
   touch or key rather than ending the preview. Chromium, firefox and webkit each draw through the
   real path.
 
+- The body tracker lets go of a person who is gone. A lock carried from frame
+  to frame is right on a feed and wrong across a cut, and the landmark model's
+  own flag stays high on a crop that holds a different person; the worker now
+  reads each frame coarsely and drops its lock and its hold when the picture
+  changes wholesale, and asks the detector every eight frames whether a body
+  is still where the lock says. Proven on the engine's own tracker, which no
+  continuous proof had asked for two frames in a row before: nobody is
+  reported after one empty frame, and a cut to another shot moves the tracker
+  to the person now in frame within one frame.
+
+- The matte is read three ways on development photographs, with the box line
+  the old cutter drew, the line read off the person's own alpha, and the line
+  the production tracker gives, all four acceptance measures for each, and
+  the tracker's own line is written beside every single-person patch so the
+  photographs are taught on the signal the engine actually hands the model.
+
 - A hand in front of a transferred garment stays in front of it. The transfer
   takes an optional occluder, and whatever it marks keeps the wearer's own
   pixels however much cloth the model drew there: 248 pixels the cloth had

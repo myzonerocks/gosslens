@@ -205,6 +205,10 @@ pub fn main(init: std.process.Init) !u8 {
         return 0;
     }
 
+    // A diagnosis rather than a score: the photographed half read with its
+    // line, with no line, and binned by how far the line sat from the person,
+    // so a fault in the conditioning shows apart from one in the picture.
+    const diagnose = std.mem.eql(u8, mode, "--diagnose");
     const model_path = args.next() orelse ".models/instance_matte.onnx";
     const bytes = try std.Io.Dir.cwd().readFileAlloc(io, model_path, gpa, .limited(32 << 20));
     const model_digest = digestOf(bytes);
@@ -219,6 +223,9 @@ pub fn main(init: std.process.Init) !u8 {
 
     var drawn_score: Score = .{};
     var shot_score: Score = .{};
+    var with_line: Score = .{};
+    var without_line: Score = .{};
+    var drift_scores: [4]Score = @splat(.{});
     var missing: usize = 0;
     var changed: usize = 0;
     // Where each corpus sits on this machine: the manifest names the corpus,
@@ -244,7 +251,36 @@ pub fn main(init: std.process.Init) !u8 {
             changed += 1;
             continue;
         }
+        if (diagnose and !patch.?.drawn_here) {
+            var held = patch.?;
+            // Where the person actually is against where the line says: the
+            // mean column of their alpha against the line's own column.
+            var mass: f64 = 0;
+            var column_sum: f64 = 0;
+            var line_x: f64 = 0;
+            for (0..matte.pixels) |i| {
+                mass += held.want[i];
+                column_sum += held.want[i] * @as(f64, @floatFromInt(i % matte.side));
+                if (held.in[matte.pixels + i] > 0.98) line_x = @floatFromInt(i % matte.side);
+            }
+            const drift = if (mass > 0) @abs(column_sum / mass - line_x) / @as(f64, matte.side) else 0;
+            const bin: usize = @min(@as(usize, @intFromFloat(drift * 20)), 3);
+            drift_scores[bin].read(&net, &held);
+            with_line.read(&net, &held);
+            @memset(held.in[matte.pixels..][0..matte.pixels], 0);
+            without_line.read(&net, &held);
+            continue;
+        }
         if (patch.?.drawn_here) drawn_score.read(&net, &patch.?) else shot_score.read(&net, &patch.?);
+    }
+    if (diagnose) {
+        with_line.say("photographed, with the line it was given");
+        without_line.say("photographed, with no line at all");
+        const names = [_][]const u8{ "line within 5% of the person", "line 5 to 10% off", "line 10 to 15% off", "line over 15% off" };
+        for (drift_scores, names) |score, name| {
+            if (score.counted > 0) score.say(name);
+        }
+        return 0;
     }
     if (drawn_score.counted + shot_score.counted < 1) {
         std.debug.print("matte_eval: nothing of the frozen set is on disk; {d} missing, {d} changed\n", .{ missing, changed });

@@ -167,6 +167,52 @@ pub const Net = struct {
 
 /// The prior channel the net reads beside the picture: one where a pixel sits
 /// on the line the person's body runs along, falling away from it.
+/// Where the shoulders and hips of a masked person are, as the centre of mass
+/// of two bands of their own alpha at the fractions of their height the drawn
+/// corpus uses. This is a training and diagnostic line: at runtime the line
+/// comes from the tracker, which never sees an alpha.
+pub fn lineFromAlpha(alpha: *const [pixels]f32) struct { head: [2]f32, hip: [2]f32 } {
+    var top: usize = side;
+    var bottom: usize = 0;
+    for (0..side) |row| {
+        var any: f32 = 0;
+        for (0..side) |column| any = @max(any, alpha[row * side + column]);
+        if (any > 0.5) {
+            top = @min(top, row);
+            bottom = @max(bottom, row);
+        }
+    }
+    if (bottom <= top) return .{ .head = .{ 0.5, 0.3 }, .hip = .{ 0.5, 0.7 } };
+    const tall = @as(f32, @floatFromInt(bottom - top));
+    const band = struct {
+        fn centre(a: *const [pixels]f32, from_row: f32, to_row: f32) [2]f32 {
+            var mass: f32 = 0;
+            var sx: f32 = 0;
+            var sy: f32 = 0;
+            for (0..side) |row| {
+                const y = @as(f32, @floatFromInt(row));
+                if (y < from_row or y > to_row) continue;
+                for (0..side) |column| {
+                    const w = a[row * side + column];
+                    mass += w;
+                    sx += w * (@as(f32, @floatFromInt(column)) + 0.5);
+                    sy += w * (y + 0.5);
+                }
+            }
+            if (mass <= 0) return .{ 0.5 * @as(f32, @floatFromInt(side)), (from_row + to_row) * 0.5 };
+            return .{ sx / mass, sy / mass };
+        }
+    }.centre;
+    const top_f = @as(f32, @floatFromInt(top));
+    const shoulder = band(alpha, top_f + tall * 0.10, top_f + tall * 0.26);
+    const hip = band(alpha, top_f + tall * 0.52, top_f + tall * 0.68);
+    const scale = 1.0 / @as(f32, @floatFromInt(side));
+    return .{
+        .head = .{ shoulder[0] * scale, shoulder[1] * scale },
+        .hip = .{ hip[0] * scale, hip[1] * scale },
+    };
+}
+
 pub fn nearness(head: [2]f32, hip: [2]f32, out: *[pixels]f32) void {
     const along = [2]f32{ hip[0] - head[0], hip[1] - head[1] };
     const span = @max(along[0] * along[0] + along[1] * along[1], 1e-6);

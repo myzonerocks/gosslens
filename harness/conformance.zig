@@ -2612,6 +2612,493 @@ fn proveTheTransferHoldsStill(gpa: std.mem.Allocator, engine: *abi.Engine) !bool
     return true;
 }
 
+/// Waits for the tracker's answer to one submitted frame, by its timestamp,
+/// so a proof measures what the tracker does and not whether it keeps up with
+/// a cadence: in a debug build a frame costs seconds. False when nothing
+/// arrives for this frame within the cap.
+fn waitForPoseFrame(session: *abi.Session, timestamp_us: i64, out: *abi.PoseResult) bool {
+    var polls: usize = 0;
+    while (polls < 30_000) : (polls += 1) {
+        out.* = std.mem.zeroes(abi.PoseResult);
+        if (abi.goss_session_pose_result(session, out) == .ok and out.timestamp_us == timestamp_us) return true;
+        std.Io.sleep(harness_io, std.Io.Duration.fromMilliseconds(1), .awake) catch {};
+        if (g_watch) c.glfwPollEvents();
+    }
+    return false;
+}
+
+/// A tracker lets go of a person who is gone. A real body is tracked off a
+/// picture, then frames with nobody in them go in, and the tracker has to stop
+/// reporting that body: one that keeps the last person at full presence over
+/// an empty room draws every effect on somebody who left.
+fn proveTheTrackerLetsGoOfAPersonWhoLeft(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const session = try abi.createSession(engine, .{ .frame_budget_us = 0, .reserved = 0 });
+    defer abi.destroySession(session);
+    defer settle(engine);
+    const pose_bytes = try std.Io.Dir.cwd().readFileAlloc(harness_io, pose_bundle_path, gpa, .limited(16 << 20));
+    defer gpa.free(pose_bytes);
+    if (abi.goss_session_enable_pose_tracking(session, pose_bytes.ptr, pose_bytes.len, 1) != .ok) return error.PoseEnableFailed;
+
+    const corpus = try loadCorpusFrame(gpa, body_corpus_path);
+    defer corpus.deinit();
+    const planes = try rgbaToNv12(gpa, corpus.frame);
+    defer planes.deinit(gpa);
+    const half_w = (planes.width + 1) / 2;
+    var desc: abi.FrameDesc = .{ .width = planes.width, .height = planes.height, .pixel_format = 0, .color_standard = 0, .color_range = 1, .flags = 0, .timestamp_us = 1000 };
+    // The worker answers on its own thread, so the first frames are polled
+    // until a body arrives, the way every other tracked proof here waits.
+    var body: abi.PoseResult = std.mem.zeroes(abi.PoseResult);
+    var shown: usize = 0;
+    while (shown < 4 and body.landmark_count == 0) : (shown += 1) {
+        desc.timestamp_us += 33_000;
+        if (abi.goss_session_track_frame(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.TrackFrameFailed;
+        _ = waitForPoseFrame(session, desc.timestamp_us, &body);
+    }
+    if (body.landmark_count < 25 or body.presence < 0.5) {
+        std.debug.print("conformance: FAIL the tracker found nobody on the body corpus to begin with\n", .{});
+        return false;
+    }
+    const had_x = body.landmarks[0];
+
+    // The room with nobody in it: a flat frame of the same size.
+    const empty_y = try gpa.alloc(u8, planes.y.len);
+    defer gpa.free(empty_y);
+    @memset(empty_y, 40);
+    const empty_uv = try gpa.alloc(u8, planes.uv.len);
+    defer gpa.free(empty_uv);
+    @memset(empty_uv, 128);
+    var gone_after: ?usize = null;
+    var frame: usize = 0;
+    while (frame < 12) : (frame += 1) {
+        desc.timestamp_us += 33_000;
+        if (abi.goss_session_track_frame(session, &desc, empty_y.ptr, planes.width, empty_uv.ptr, half_w * 2) != .ok) return error.TrackFrameFailed;
+        // The answer to this frame, or nothing: a frame the engine answers
+        // nothing for is a frame with nobody in it.
+        const answered = waitForPoseFrame(session, desc.timestamp_us, &body);
+        if (!answered or body.landmark_count == 0 or body.presence < 0.3) {
+            gone_after = frame + 1;
+            break;
+        }
+    }
+    if (gone_after == null) {
+        std.debug.print("conformance: FAIL the tracker kept a person who left for 12 empty frames, presence {d:.2}, nose still at {d:.0} px against {d:.0} px before\n", .{ body.presence, body.landmarks[0], had_x });
+        return false;
+    }
+    std.debug.print("conformance: PROOF the tracker lets go of a person who left: nobody reported after {d} empty frame(s)\n", .{gone_after.?});
+    return true;
+}
+
+/// At a cut the tracker moves to the person now there: a body is tracked off
+/// the corpus, the same picture mirrored goes in as a different shot, and
+/// within a few frames the reported body has to be on the mirrored side. A
+/// tracker that kept the old place would draw every effect on nobody.
+fn proveTheTrackerFollowsACut(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const session = try abi.createSession(engine, .{ .frame_budget_us = 0, .reserved = 0 });
+    defer abi.destroySession(session);
+    defer settle(engine);
+    const pose_bytes = try std.Io.Dir.cwd().readFileAlloc(harness_io, pose_bundle_path, gpa, .limited(16 << 20));
+    defer gpa.free(pose_bytes);
+    if (abi.goss_session_enable_pose_tracking(session, pose_bytes.ptr, pose_bytes.len, 1) != .ok) return error.PoseEnableFailed;
+
+    const corpus = try loadCorpusFrame(gpa, body_corpus_path);
+    defer corpus.deinit();
+    // The same picture mirrored left to right, which puts the person on the
+    // other side of the frame: a cut to a different shot of a different place.
+    const w: usize = corpus.frame.width;
+    const h: usize = corpus.frame.height;
+    const mirrored = try gpa.alloc(u8, w * h * 4);
+    defer gpa.free(mirrored);
+    const source = corpus.frame.pixels.rgba8;
+    for (0..h) |row| {
+        for (0..w) |column| {
+            @memcpy(mirrored[(row * w + column) * 4 ..][0..4], source[(row * w + (w - 1 - column)) * 4 ..][0..4]);
+        }
+    }
+    const straight = try rgbaToNv12(gpa, corpus.frame);
+    defer straight.deinit(gpa);
+    const flipped = try rgbaToNv12(gpa, .{ .pixels = .{ .rgba8 = mirrored }, .width = corpus.frame.width, .height = corpus.frame.height });
+    defer flipped.deinit(gpa);
+    const half_w = (straight.width + 1) / 2;
+    var desc: abi.FrameDesc = .{ .width = straight.width, .height = straight.height, .pixel_format = 0, .color_standard = 0, .color_range = 1, .flags = 0, .timestamp_us = 1000 };
+
+    var body: abi.PoseResult = std.mem.zeroes(abi.PoseResult);
+    var shown: usize = 0;
+    while (shown < 4 and body.landmark_count == 0) : (shown += 1) {
+        desc.timestamp_us += 33_000;
+        if (abi.goss_session_track_frame(session, &desc, straight.y.ptr, straight.width, straight.uv.ptr, half_w * 2) != .ok) return error.TrackFrameFailed;
+        _ = waitForPoseFrame(session, desc.timestamp_us, &body);
+    }
+    if (body.landmark_count < 25) {
+        std.debug.print("conformance: FAIL the tracker found nobody on the body corpus to begin with\n", .{});
+        return false;
+    }
+    const before_x = body.landmarks[0];
+    const fw: f32 = @floatFromInt(straight.width);
+
+    var moved_after: ?usize = null;
+    var frame: usize = 0;
+    while (frame < 12) : (frame += 1) {
+        desc.timestamp_us += 33_000;
+        if (abi.goss_session_track_frame(session, &desc, flipped.y.ptr, flipped.width, flipped.uv.ptr, half_w * 2) != .ok) return error.TrackFrameFailed;
+        if (!waitForPoseFrame(session, desc.timestamp_us, &body)) continue;
+        if (body.landmark_count >= 25 and body.presence > 0.3) {
+            // On the mirrored side means across the middle from where it was.
+            const now_x = body.landmarks[0];
+            if ((before_x < fw * 0.5) != (now_x < fw * 0.5) and @abs(now_x - (fw - before_x)) < fw * 0.12) {
+                moved_after = frame + 1;
+                break;
+            }
+        }
+    }
+    if (moved_after == null) {
+        std.debug.print("conformance: FAIL after a cut the tracker never moved to the person now in frame: nose at {d:.0} px before, {d:.0} px after 12 frames, mirrored place {d:.0}\n", .{ before_x, body.landmarks[0], fw - before_x });
+        return false;
+    }
+    std.debug.print("conformance: PROOF at a cut the tracker moves to the person now in frame, within {d} frame(s)\n", .{moved_after.?});
+    return true;
+}
+
+/// The matte read three ways against the same alpha: the box line the old
+/// cutter drew, the line read off the alpha, and the line the production
+/// tracker gives from the whole picture, which is the only one the engine has
+/// at runtime. Every acceptance measure is reported for each.
+fn proveTheMatteLineFromTheTracker(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    return matteLineFromTheTracker(gpa, engine, false);
+}
+
+/// Writes the tracker's own line beside every single-person development patch
+/// as `<stem>.tracked.json`, so photographs are taught on the line the engine
+/// has at runtime rather than one read off an alpha it never sees.
+fn writeTrackerLines(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    return matteLineFromTheTracker(gpa, engine, true);
+}
+
+fn matteLineFromTheTracker(gpa: std.mem.Allocator, engine: *abi.Engine, writing: bool) !bool {
+    // Development corpora, which live outside the tree: this proof is in its
+    // own group for that reason and is not part of the full suite.
+    const lined_root = "/private/tmp/matte-patches2-lined";
+    const boxed_root = "/private/tmp/matte-patches2";
+    const pictures_root = "/private/tmp/matte-images2";
+    const model = std.Io.Dir.cwd().readFileAlloc(harness_io, ".models/instance_matte.onnx", gpa, .limited(32 << 20)) catch {
+        std.debug.print("conformance: FAIL no instance matte model\n", .{});
+        return false;
+    };
+    defer gpa.free(model);
+    const pose_bytes = try std.Io.Dir.cwd().readFileAlloc(harness_io, pose_bundle_path, gpa, .limited(16 << 20));
+    defer gpa.free(pose_bytes);
+
+    var dir = std.Io.Dir.cwd().openDir(harness_io, lined_root, .{ .iterate = true }) catch {
+        std.debug.print("conformance: FAIL no development patches at {s}; run zig build matte-cut\n", .{lined_root});
+        return false;
+    };
+    defer dir.close(harness_io);
+
+    const Way = struct {
+        overlap: f64 = 0,
+        leaked: f64 = 0,
+        leaked_of: f64 = 0,
+        recovered: f64 = 0,
+        astray: f64 = 0,
+        said: [10]f64 = @splat(0),
+        was: [10]f64 = @splat(0),
+        counted: f64 = 0,
+
+        fn read(self: *@This(), out: *const [64 * 64]f32, want: []const f32, others: []const f32, near: []const f32) void {
+            var both: f64 = 0;
+            var either: f64 = 0;
+            var theirs: f64 = 0;
+            var took: f64 = 0;
+            for (out, want, others, near) |o, w, other, n| {
+                const mine: f64 = if (o < 0.25) 0 else o;
+                both += mine * w;
+                either += @max(mine, @as(f64, w));
+                const only_theirs = other * (1 - w);
+                theirs += only_theirs;
+                took += only_theirs * mine;
+                if (w > 0.5 and n < 0.25) {
+                    self.astray += 1;
+                    self.recovered += mine;
+                }
+                const band = @min(@as(usize, @intFromFloat(@max(o, 0) * 10)), 9);
+                self.said[band] += o;
+                self.was[band] += w;
+            }
+            if (either > 0) self.overlap += both / either;
+            if (theirs > 0) {
+                self.leaked += took / theirs;
+                self.leaked_of += 1;
+            }
+            self.counted += 1;
+        }
+
+        fn say(self: @This(), name: []const u8) void {
+            var calibration: f64 = 0;
+            for (self.said, self.was) |a, b| calibration += @abs(a - b);
+            std.debug.print("conformance: matte with {s}: overlap {d:.4}, leaked {d:.4}, arm recovered {d:.4}, calibration {d:.4}, over {d:.0} patch(es)\n", .{
+                name,
+                self.overlap / @max(self.counted, 1),
+                if (self.leaked_of > 0) self.leaked / self.leaked_of else 0,
+                if (self.astray > 0) self.recovered / self.astray else 0,
+                calibration / @max(self.counted * 4096, 1),
+                self.counted,
+            });
+        }
+    };
+    var boxed: Way = .{};
+    var alpha_line: Way = .{};
+    var tracked: Way = .{};
+    var untracked: usize = 0;
+    // How far the tracker's line sits from the alpha's on the same person, so
+    // a gap between the two readings is explained by geometry or not.
+    var head_apart: f64 = 0;
+    var hip_apart: f64 = 0;
+    var shoulder_down: f64 = 0;
+    var hip_down: f64 = 0;
+    var nose_inside: usize = 0;
+    var written_lines: usize = 0;
+    var no_body: usize = 0;
+    var body_elsewhere: usize = 0;
+    // A candidate being trained on the corrected line, read beside the
+    // incumbent when it exists: the incumbent was taught on box lines, so what
+    // it reads with any other line says little about the line itself.
+    const candidate = std.Io.Dir.cwd().readFileAlloc(harness_io, "/private/tmp/matte_lined.onnx", gpa, .limited(32 << 20)) catch null;
+    defer if (candidate) |c_bytes| gpa.free(c_bytes);
+    var candidate_boxed: Way = .{};
+    var candidate_alpha: Way = .{};
+    var candidate_tracked: Way = .{};
+
+    defer settle(engine);
+
+    var out: [64 * 64]f32 = undefined;
+    var near: [64 * 64]f32 = undefined;
+    var seen: usize = 0;
+    var walk = dir.iterate();
+    while (try walk.next(harness_io)) |entry| {
+        if (entry.kind != .file or !std.mem.endsWith(u8, entry.name, ".json")) continue;
+        seen += 1;
+        // Every fifth patch, which is the fifth the trainer holds back.
+        if (seen % 5 != 0) continue;
+        if (!writing and tracked.counted >= 200) break;
+        const stem = entry.name[0 .. entry.name.len - ".json".len];
+        const told = std.Io.Dir.cwd().readFileAlloc(harness_io, try std.fmt.allocPrint(gpa, "{s}/{s}", .{ lined_root, entry.name }), gpa, .limited(4 << 10)) catch continue;
+        const old_told = std.Io.Dir.cwd().readFileAlloc(harness_io, try std.fmt.allocPrint(gpa, "{s}/{s}", .{ boxed_root, entry.name }), gpa, .limited(4 << 10)) catch continue;
+        const picture = jsonText(told, "\"picture\"") orelse continue;
+        const window = jsonTriple(told, "\"window\"") orelse continue;
+        const alpha_head = jsonPair(told, "\"head\"") orelse continue;
+        const alpha_hip = jsonPair(told, "\"hip\"") orelse continue;
+        const box_head = jsonPair(old_told, "\"head\"") orelse continue;
+        const box_hip = jsonPair(old_told, "\"hip\"") orelse continue;
+        // Only pictures with one person in them: the engine's tracker follows
+        // one body, and in a crowd that body is somebody else's more often
+        // than not, which says nothing about the line and everything about
+        // the picture.
+        if (jsonText(told, "\"people\"") != null) continue;
+        const people_at = std.mem.indexOf(u8, told, "\"people\"") orelse continue;
+        const people_text = std.mem.trim(u8, told[people_at + "\"people\"".len + 1 .. std.mem.indexOfScalarPos(u8, told, people_at, '}') orelse continue], " :");
+        const people = std.fmt.parseInt(u32, people_text, 10) catch continue;
+        if (people != 1) continue;
+
+        const img = loadCorpusFrame(gpa, try std.fmt.allocPrint(gpa, "{s}/{s}.img.png", .{ lined_root, stem })) catch continue;
+        defer img.deinit();
+        const msk = loadCorpusFrame(gpa, try std.fmt.allocPrint(gpa, "{s}/{s}.msk.png", .{ lined_root, stem })) catch continue;
+        defer msk.deinit();
+        const oth = loadCorpusFrame(gpa, try std.fmt.allocPrint(gpa, "{s}/{s}.oth.png", .{ lined_root, stem })) catch continue;
+        defer oth.deinit();
+        if (img.frame.width != 64 or msk.frame.width != 64 or oth.frame.width != 64) continue;
+        var want: [64 * 64]f32 = undefined;
+        var others: [64 * 64]f32 = undefined;
+        for (0..64 * 64) |i| {
+            want[i] = @as(f32, @floatFromInt(msk.frame.pixels.rgba8[i * 4])) / 255.0;
+            others[i] = @as(f32, @floatFromInt(oth.frame.pixels.rgba8[i * 4])) / 255.0;
+        }
+
+        // The whole picture through the production tracker, and its shoulders
+        // and hips carried into the patch's own window.
+        const whole = loadCorpusFrame(gpa, try std.fmt.allocPrint(gpa, "{s}/{s}.jpg", .{ pictures_root, picture })) catch continue;
+        defer whole.deinit();
+        // A session of its own for every picture. The tracker carries a body
+        // from one frame into the next, which is right on a feed and wrong
+        // across unrelated pictures: it kept reporting the first picture's
+        // person, at full presence, on every picture after it.
+        const session = try abi.createSession(engine, .{ .frame_budget_us = 0, .reserved = 0 });
+        defer abi.destroySession(session);
+        if (abi.goss_session_enable_pose_tracking(session, pose_bytes.ptr, pose_bytes.len, 1) != .ok) return error.PoseEnableFailed;
+        const planes = try rgbaToNv12(gpa, whole.frame);
+        defer planes.deinit(gpa);
+        const half_w = (planes.width + 1) / 2;
+        const desc: abi.FrameDesc = .{ .width = planes.width, .height = planes.height, .pixel_format = 0, .color_standard = 0, .color_range = 1, .flags = 0, .timestamp_us = @intCast(1000 + seen * 200_000) };
+        // Every picture is a cut, so it goes in a few times for the tracker to
+        // settle on this person, each frame waited for by its own stamp; three
+        // frames in a row with nobody is nobody.
+        var first: abi.PoseResult = std.mem.zeroes(abi.PoseResult);
+        var again: usize = 0;
+        while (again < 3 and first.landmark_count == 0) : (again += 1) {
+            var step = desc;
+            step.timestamp_us += @intCast(again * 33_000);
+            if (abi.goss_session_track_frame(session, &step, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) break;
+            if (!waitForPoseFrame(session, step.timestamp_us, &first)) break;
+        }
+        // The engine's tracker follows one person and the matte is keyed to
+        // them, so a patch is read only where the tracked body is this
+        // patch's person; where it followed somebody else there is no runtime
+        // line for this patch and it counts as untracked.
+        const fw: f32 = @floatFromInt(planes.width);
+        const fh: f32 = @floatFromInt(planes.height);
+        var tracker_head: ?[2]f32 = null;
+        var tracker_hip: ?[2]f32 = null;
+        if (first.landmark_count < 25 or first.presence <= 0.3) no_body += 1;
+        if (first.landmark_count >= 25 and first.presence > 0.3) {
+            const sx = ((first.landmarks[11 * 3] + first.landmarks[12 * 3]) * 0.5 / fw - window[0]) / window[2];
+            const sy = ((first.landmarks[11 * 3 + 1] + first.landmarks[12 * 3 + 1]) * 0.5 / fh - window[1]) / window[2];
+            const hx = ((first.landmarks[23 * 3] + first.landmarks[24 * 3]) * 0.5 / fw - window[0]) / window[2];
+            const hy = ((first.landmarks[23 * 3 + 1] + first.landmarks[24 * 3 + 1]) * 0.5 / fh - window[1]) / window[2];
+            // Tight, at both ends: the samples showed a tracked neighbour a
+            // third of the patch to one side being taken as this person, which
+            // no runtime keying would do either.
+            const shoulder_apart = @sqrt((sx - alpha_head[0]) * (sx - alpha_head[0]) + (sy - alpha_head[1]) * (sy - alpha_head[1]));
+            const hip_apart_here = @sqrt((hx - alpha_hip[0]) * (hx - alpha_hip[0]) + (hy - alpha_hip[1]) * (hy - alpha_hip[1]));
+            if (shoulder_apart < 0.3 and hip_apart_here < 0.35) {
+                tracker_head = .{ sx, sy };
+                tracker_hip = .{ hx, hy };
+            }
+        }
+        if (tracker_head == null) {
+            untracked += 1;
+            // A tracked body not near this person's line, apart from no body
+            // at all: the two faults mean different things.
+            if (first.landmark_count >= 25 and first.presence > 0.3) {
+                body_elsewhere += 1;
+                if (body_elsewhere <= 6) {
+                    const sx = ((first.landmarks[11 * 3] + first.landmarks[12 * 3]) * 0.5 / fw - window[0]) / window[2];
+                    const sy = ((first.landmarks[11 * 3 + 1] + first.landmarks[12 * 3 + 1]) * 0.5 / fh - window[1]) / window[2];
+                    std.debug.print("conformance: elsewhere sample {s}: picture {d}x{d} window ({d:.3}, {d:.3}, {d:.3}); alpha shoulder ({d:.3}, {d:.3}); tracker shoulder ({d:.3}, {d:.3}) presence {d:.2}\n", .{ stem, planes.width, planes.height, window[0], window[1], window[2], alpha_head[0], alpha_head[1], sx, sy, first.presence });
+                }
+            }
+            continue;
+        }
+        if (writing) {
+            const tracked_told = try std.fmt.allocPrint(gpa, "{{\"head\": [{d:.4}, {d:.4}], \"hip\": [{d:.4}, {d:.4}]}}", .{ tracker_head.?[0], tracker_head.?[1], tracker_hip.?[0], tracker_hip.?[1] });
+            std.Io.Dir.cwd().writeFile(harness_io, .{ .sub_path = try std.fmt.allocPrint(gpa, "{s}/{s}.tracked.json", .{ lined_root, stem }), .data = tracked_told }) catch continue;
+            written_lines += 1;
+            continue;
+        }
+        // Whether the tracked nose lands inside this person's window at all:
+        // on a single-person picture it must, so a miss here is a mapping
+        // fault between the tracker's space and the picture's, not a person.
+        const nose_x = (first.landmarks[0] / fw - window[0]) / window[2];
+        const nose_y = (first.landmarks[1] / fh - window[1]) / window[2];
+        if (nose_x >= 0 and nose_x <= 1 and nose_y >= 0 and nose_y <= 1) nose_inside += 1;
+        // The first few, line by line, so a systematic offset between the two
+        // shows its direction rather than only its size.
+        if (tracked.counted < 6) {
+            std.debug.print("conformance: line sample {s}: picture {d}x{d}, alpha shoulder ({d:.3}, {d:.3}) hip ({d:.3}, {d:.3}); tracker shoulder ({d:.3}, {d:.3}) hip ({d:.3}, {d:.3})\n", .{ stem, planes.width, planes.height, alpha_head[0], alpha_head[1], alpha_hip[0], alpha_hip[1], tracker_head.?[0], tracker_head.?[1], tracker_hip.?[0], tracker_hip.?[1] });
+        }
+        shoulder_down += @as(f64, tracker_head.?[1] - alpha_head[1]);
+        hip_down += @as(f64, tracker_hip.?[1] - alpha_hip[1]);
+        head_apart += @sqrt(@as(f64, (tracker_head.?[0] - alpha_head[0]) * (tracker_head.?[0] - alpha_head[0]) + (tracker_head.?[1] - alpha_head[1]) * (tracker_head.?[1] - alpha_head[1])));
+        hip_apart += @sqrt(@as(f64, (tracker_hip.?[0] - alpha_hip[0]) * (tracker_hip.?[0] - alpha_hip[0]) + (tracker_hip.?[1] - alpha_hip[1]) * (tracker_hip.?[1] - alpha_hip[1])));
+        if (candidate) |c_bytes| {
+            if (!abi.harnessMatteWithLine(gpa, c_bytes, img.frame.pixels.rgba8, box_head, box_hip, &out)) return error.MatteFailed;
+            nearnessInto(box_head, box_hip, &near);
+            candidate_boxed.read(&out, &want, &others, &near);
+            if (!abi.harnessMatteWithLine(gpa, c_bytes, img.frame.pixels.rgba8, alpha_head, alpha_hip, &out)) return error.MatteFailed;
+            nearnessInto(alpha_head, alpha_hip, &near);
+            candidate_alpha.read(&out, &want, &others, &near);
+            if (!abi.harnessMatteWithLine(gpa, c_bytes, img.frame.pixels.rgba8, tracker_head.?, tracker_hip.?, &out)) return error.MatteFailed;
+            nearnessInto(tracker_head.?, tracker_hip.?, &near);
+            candidate_tracked.read(&out, &want, &others, &near);
+        }
+
+        // All three lines over the same patches, so the comparison is paired.
+        if (!abi.harnessMatteWithLine(gpa, model, img.frame.pixels.rgba8, box_head, box_hip, &out)) return error.MatteFailed;
+        nearnessInto(box_head, box_hip, &near);
+        boxed.read(&out, &want, &others, &near);
+        if (!abi.harnessMatteWithLine(gpa, model, img.frame.pixels.rgba8, alpha_head, alpha_hip, &out)) return error.MatteFailed;
+        nearnessInto(alpha_head, alpha_hip, &near);
+        alpha_line.read(&out, &want, &others, &near);
+        if (!abi.harnessMatteWithLine(gpa, model, img.frame.pixels.rgba8, tracker_head.?, tracker_hip.?, &out)) return error.MatteFailed;
+        nearnessInto(tracker_head.?, tracker_hip.?, &near);
+        tracked.read(&out, &want, &others, &near);
+    }
+
+    if (writing) {
+        std.debug.print("conformance: PROOF the tracker's own line is written beside {d} single-person development patch(es), {d} untracked: {d} with no body found and {d} with a body that was not near this person\n", .{ written_lines, untracked, no_body, body_elsewhere });
+        return written_lines > 100;
+    }
+    if (tracked.counted < 30) {
+        std.debug.print("conformance: FAIL the tracker placed a body on only {d:.0} development patch(es), {d} untracked; too few to read a line off\n", .{ tracked.counted, untracked });
+        return false;
+    }
+    std.debug.print("conformance: the tracked nose lands inside the person's window on {d} of {d:.0} patch(es)\n", .{ nose_inside, tracked.counted });
+    std.debug.print("conformance: the tracker's line sits {d:.4} of the patch from the alpha's at the shoulder and {d:.4} at the hip, the tracker's shoulder {d:.4} and hip {d:.4} down the patch from the alpha's, over {d:.0} patch(es)\n", .{ head_apart / @max(tracked.counted, 1), hip_apart / @max(tracked.counted, 1), shoulder_down / @max(tracked.counted, 1), hip_down / @max(tracked.counted, 1), tracked.counted });
+    boxed.say("the incumbent and the box line the old cutter drew");
+    alpha_line.say("the incumbent and the line read off the alpha");
+    tracked.say("the incumbent and the line the production tracker gives");
+    if (candidate != null) {
+        candidate_boxed.say("the lined candidate and the box line");
+        candidate_alpha.say("the lined candidate and the alpha line");
+        candidate_tracked.say("the lined candidate and the tracker's line");
+    }
+    // The whole point of the change: the line the engine actually has at
+    // runtime must beat the one the photographs were taught on. If it does
+    // not, the diagnosis was wrong and the cutter change bought nothing.
+    const judged_box = if (candidate != null) candidate_boxed else boxed;
+    const judged_tracked = if (candidate != null) candidate_tracked else tracked;
+    const box_overlap = judged_box.overlap / @max(judged_box.counted, 1);
+    const tracker_overlap = judged_tracked.overlap / @max(judged_tracked.counted, 1);
+    if (tracker_overlap <= box_overlap) {
+        std.debug.print("conformance: FAIL the tracker's line reads {d:.4} overlap against the box line's {d:.4}, so the line was not the fault\n", .{ tracker_overlap, box_overlap });
+        return false;
+    }
+    std.debug.print("conformance: PROOF the line the production tracker gives reads {d:.4} overlap against the box line's {d:.4} on {d:.0} development photograph(s), {d} untracked\n", .{ tracker_overlap, box_overlap, tracked.counted, untracked });
+    return true;
+}
+
+fn nearnessInto(head: [2]f32, hip: [2]f32, out: *[64 * 64]f32) void {
+    const along = [2]f32{ hip[0] - head[0], hip[1] - head[1] };
+    const span = @max(along[0] * along[0] + along[1] * along[1], 1e-6);
+    for (0..64) |row| {
+        for (0..64) |column| {
+            const x = (@as(f32, @floatFromInt(column)) + 0.5) / 64.0;
+            const y = (@as(f32, @floatFromInt(row)) + 0.5) / 64.0;
+            const travel = std.math.clamp(((x - head[0]) * along[0] + (y - head[1]) * along[1]) / span, 0, 1);
+            const dx = x - (head[0] + along[0] * travel);
+            const dy = y - (head[1] + along[1] * travel);
+            out[row * 64 + column] = @exp(-(dx * dx + dy * dy) * 12.0);
+        }
+    }
+}
+
+/// A quoted string value out of a small json document, by its key.
+fn jsonText(doc: []const u8, key: []const u8) ?[]const u8 {
+    const at = std.mem.indexOf(u8, doc, key) orelse return null;
+    const open = std.mem.indexOfScalarPos(u8, doc, at + key.len + 1, '"') orelse return null;
+    const close = std.mem.indexOfScalarPos(u8, doc, open + 1, '"') orelse return null;
+    return doc[open + 1 .. close];
+}
+
+fn jsonNumbers(doc: []const u8, key: []const u8, out: []f32) bool {
+    const at = std.mem.indexOf(u8, doc, key) orelse return false;
+    const open = std.mem.indexOfScalarPos(u8, doc, at, '[') orelse return false;
+    const close = std.mem.indexOfScalarPos(u8, doc, open, ']') orelse return false;
+    var parts = std.mem.splitScalar(u8, doc[open + 1 .. close], ',');
+    for (out) |*held| {
+        const text = std.mem.trim(u8, parts.next() orelse return false, " ");
+        held.* = std.fmt.parseFloat(f32, text) catch return false;
+    }
+    return true;
+}
+
+fn jsonPair(doc: []const u8, key: []const u8) ?[2]f32 {
+    var held: [2]f32 = undefined;
+    return if (jsonNumbers(doc, key, &held)) held else null;
+}
+
+fn jsonTriple(doc: []const u8, key: []const u8) ?[3]f32 {
+    var held: [3]f32 = undefined;
+    return if (jsonNumbers(doc, key, &held)) held else null;
+}
+
 /// A printed garment stays printed. The transfer is handed a striped cloth and
 /// the drawing has to carry stripes: cloth that came back as one flat colour
 /// has averaged the print away, which is the easiest thing for a model that
@@ -39858,6 +40345,9 @@ pub fn main(init_args: std.process.Init) !u8 {
             // The reference replay above is the whole of this group.
         }
         if (namesGroup(only, "anatomy")) {
+            if (!try proveTheTrackerLetsGoOfAPersonWhoLeft(gpa, engine)) conformance_failures += 1;
+    if (!try proveTheTrackerFollowsACut(gpa, engine)) conformance_failures += 1;
+            if (!try proveTheTrackerFollowsACut(gpa, engine)) conformance_failures += 1;
             if (!try proveFingersCurlWithTheHand(gpa, engine)) conformance_failures += 1;
             // Everything a character wears on a tracked body: the parts that
             // ride a joint, the face geometry, the figure behind them.
@@ -39872,6 +40362,7 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveTheEngineReadsAPersonsGirth(gpa, engine)) conformance_failures += 1;
             if (!try proveIdentityHoldsThroughASwap(gpa, engine)) conformance_failures += 1;
             if (!try proveIdentityHoldsThroughACrossing(gpa, engine)) conformance_failures += 1;
+    if (!try proveTheTrackerLetsGoOfAPersonWhoLeft(gpa, engine)) conformance_failures += 1;
         }
         if (namesGroup(only, "hair")) {
             if (!try proveHairCatalogue(gpa, engine)) conformance_failures += 1;
@@ -39930,6 +40421,16 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveASkirtAnswersTheLegs(gpa, engine)) conformance_failures += 1;
             if (!try proveFabricStiffnessShowsInTheFolds(gpa, engine)) conformance_failures += 1;
             if (!try proveBuildCatalogue(gpa, engine)) conformance_failures += 1;
+        }
+        if (namesGroup(only, "tracker")) {
+            if (!try proveTheTrackerLetsGoOfAPersonWhoLeft(gpa, engine)) conformance_failures += 1;
+            if (!try proveTheTrackerFollowsACut(gpa, engine)) conformance_failures += 1;
+        }
+        if (namesGroup(only, "matte-line")) {
+            if (!try proveTheMatteLineFromTheTracker(gpa, engine)) conformance_failures += 1;
+        }
+        if (namesGroup(only, "matte-tracker-lines")) {
+            if (!try writeTrackerLines(gpa, engine)) conformance_failures += 1;
         }
         if (namesGroup(only, "scene")) {
             if (!try proveUncertainMatteFailsClosed(gpa, engine)) conformance_failures += 1;

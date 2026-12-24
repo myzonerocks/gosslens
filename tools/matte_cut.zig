@@ -159,12 +159,14 @@ pub fn main(init: std.process.Init) !u8 {
             try writeGrey(gpa, io, try std.fmt.allocPrint(gpa, "{s}.img.png", .{stem}), &picture_cells);
             try writeGrey(gpa, io, try std.fmt.allocPrint(gpa, "{s}.msk.png", .{stem}), &mine);
             try writeGrey(gpa, io, try std.fmt.allocPrint(gpa, "{s}.oth.png", .{stem}), &theirs);
-            // The line a body runs along, from the mask's own extent: the
-            // shoulders near the top of it and the hips past its middle.
-            const centre = ((box.left + box.right) * 0.5 - from_x) / window;
-            const top = (box.top - from_y) / window;
-            const tall = (box.bottom - box.top) / window;
-            const told = try std.fmt.allocPrint(gpa, "{{\"head\": [{d:.4}, {d:.4}], \"hip\": [{d:.4}, {d:.4}], \"wide\": {d:.4}}}", .{ centre, top + tall * 0.18, centre, top + tall * 0.6, (box.right - box.left) / window });
+            // The line read off the person's own alpha rather than down the
+            // middle of their box: overlap fell step for step with how far the
+            // two disagreed, and the engine hands the model the real axis.
+            const line = model.engine.lineFromAlpha(&mine);
+            // The window the patch was cut from, in the picture's own fractions, so
+            // a line read off the whole picture by a tracker can be carried into
+            // the patch and measured against this one.
+            const told = try std.fmt.allocPrint(gpa, "{{\"head\": [{d:.4}, {d:.4}], \"hip\": [{d:.4}, {d:.4}], \"wide\": {d:.4}, \"window\": [{d:.5}, {d:.5}, {d:.5}], \"picture\": \"{s}\", \"people\": {d}}}", .{ line.head[0], line.head[1], line.hip[0], line.hip[1], (box.right - box.left) / window, from_x, from_y, window, picture, read });
             try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = try std.fmt.allocPrint(gpa, "{s}.json", .{stem}), .data = told });
             written += 1;
         }
