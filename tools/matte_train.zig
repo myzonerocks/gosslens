@@ -271,12 +271,14 @@ pub fn main(init: std.process.Init) !u8 {
     // A model already at the path is where this run starts: a long run is
     // stopped and continued rather than begun again, and the checkpoints below
     // are what it continues from.
+    var carried_on = false;
     if (std.Io.Dir.cwd().readFileAlloc(io, out_path, gpa, .limited(32 << 20))) |held| {
         defer gpa.free(held);
         if (model.engine.read(gpa, held)) |carried| {
             var taken = carried;
             defer taken.deinit(gpa);
             @memcpy(net.block[0..model.weight_count], taken.owned[0..model.weight_count]);
+            carried_on = true;
             std.debug.print("matte_train: carrying on from {s}\n", .{out_path});
         }
     } else |_| {}
@@ -336,8 +338,11 @@ pub fn main(init: std.process.Init) !u8 {
     // rate for one lesson rather than for all of them at once.
     var rate: f32 = given_rate;
     // The best any checkpoint has stood against every acceptance target at
-    // once, on the development patches rather than the frozen benchmark.
-    var best: f64 = 0;
+    // once, on the development patches rather than the frozen benchmark. A run
+    // carrying on from a model starts at what that model stands, or the first
+    // checkpoint of a later leg would overwrite a better earlier one.
+    var best: f64 = if (carried_on) heldBackStanding(&net, patches.items[learn_from..]).score() else 0;
+    if (carried_on) std.debug.print("matte_train: the model carried on from stands {d:.4}\n", .{best});
     for (0..rounds) |round| {
         prng.random().shuffle(usize, order);
         var loss: f64 = 0;
@@ -480,9 +485,17 @@ pub fn main(init: std.process.Init) !u8 {
     const kept = kept_all / held;
     std.debug.print("matte_train: on patches it never saw, {d:.4} of the person kept, overlap {d:.4}, SAD {d:.4}, MSE {d:.5}, gradient {d:.4}, leakage {d:.4}, and {d:.4} of their own cells the line puts elsewhere\n", .{ kept, iou, sad / held / cells, mse / held / cells, gradient / held / cells, leaked / held, astray_kept / @max(astray_all, 1) });
 
+    // The last round is not the best round, and writing it over the best was
+    // quietly throwing away the model the run chose: a leg that ended worse
+    // than its own checkpoint carried the worse one into the next leg.
     const bytes = try exportOnnx(gpa, &net);
-    try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = out_path, .data = bytes });
-    std.debug.print("matte_train: wrote {s} ({d} bytes)\n", .{ out_path, bytes.len });
+    const ended = heldBackStanding(&net, patches.items[learn_from..]);
+    if (ended.score() >= best) {
+        try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = out_path, .data = bytes });
+        std.debug.print("matte_train: the last round stands {d:.4}, written to {s} ({d} bytes)\n", .{ ended.score(), out_path, bytes.len });
+    } else {
+        std.debug.print("matte_train: the last round stands {d:.4} against the best {d:.4}, so {s} keeps the better one\n", .{ ended.score(), best, out_path });
+    }
 
     // What the engine reads back has to be what was taught, cell for cell:
     // the file orders a convolution one way and the engine reads it another,
