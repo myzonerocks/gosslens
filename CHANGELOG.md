@@ -5,6 +5,16 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+## v0.19.0 (2026-12-24)
+
+- What this release does not claim, measured rather than assumed: the
+  instance matte reads 0.4088 overlap on photographs against a 0.95 target;
+  the learned clothing transfer dresses drawn wearers and not photographed
+  ones; hair hangs behind a coat rather than over it; the voice conversion
+  keeps its shape under noise but comes out louder; and the thirty-minute
+  device run, battery, heat and the Android matrix are not yet done. Each
+  open reading has a proof that runs by name.
+
 - The web runs in every engine a browser ships. The tracking module no longer asks for the
   relaxed simd one engine refuses to parse at all, which had locked that engine out entirely, and
   a camera whose playback the page has not been touched for is held and started by the first
