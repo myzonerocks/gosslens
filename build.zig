@@ -4450,9 +4450,11 @@ const SyncMlChain = struct { engine: *std.Build.Module, sample: *std.Build.Modul
 fn syncMlChain(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, sampler_mod: *std.Build.Module) SyncMlChain {
     // Memoized, because two rails share this chain on the same target now and two
     // modules over one file in one compile is the collision the module rule names.
+    // The sampler is part of the key: a chain handed another sampler of the same
+    // file is another chain, or a rail inherits a second sampler it never asked for.
     const triple = target.result.zigTriple(b.allocator) catch "t";
-    const engine_key = b.fmt("goss-onnx-engine-{s}-{s}", .{ triple, @tagName(optimize) });
-    const sample_key = b.fmt("goss-onnx-sample-{s}-{s}", .{ triple, @tagName(optimize) });
+    const engine_key = b.fmt("goss-onnx-engine-{s}-{s}-{x}", .{ triple, @tagName(optimize), @intFromPtr(sampler_mod) });
+    const sample_key = b.fmt("goss-onnx-sample-{s}-{s}-{x}", .{ triple, @tagName(optimize), @intFromPtr(sampler_mod) });
     if (memoized(engine_key)) |engine| {
         return .{ .engine = engine, .sample = memoized(sample_key).? };
     }
