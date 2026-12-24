@@ -53,10 +53,11 @@ cc app.c \
     -o app
 ```
 
-`goss_abi_check(GOSS_ABI_VERSION)` is the first call to make: the engine compares
-the major you compiled against and answers `GOSS_STATUS_ABI_MISMATCH` when the
-header and the library are different major
-versions and the program must refuse to run. An engine and its sessions stay on
+`goss_abi_check(GOSS_ABI_CALLER)` is the first call to make: the engine compares
+the major and the compatibility revision you compiled against and answers
+`GOSS_STATUS_ABI_MISMATCH` when either differs, and the program must refuse to
+run. The revision advances with every approved incompatible change while the
+major stays at zero, so the major alone would not tell two of them apart. An engine and its sessions stay on
 the thread that created them, except for the few functions the header marks
 any-thread.
 

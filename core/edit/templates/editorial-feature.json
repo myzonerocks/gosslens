@@ -1,0 +1,40 @@
+{
+  "get": "1.0",
+  "id": "goss.alpha.editorial-feature",
+  "version": "1.0.0",
+  "display_name": "Editorial Feature",
+  "cadence": [
+    4,
+    2,
+    4,
+    8
+  ],
+  "transitions": [
+    {
+      "kind": "cut"
+    },
+    {
+      "kind": "crossfade",
+      "beats": 0.75
+    }
+  ],
+  "palette": [
+    "cut",
+    "crossfade"
+  ],
+  "order": "build",
+  "clips": {
+    "min": 4,
+    "max": 28
+  },
+  "photo_motion": "zoom_in",
+  "motion_amount": 0.09,
+  "speed": 0.95,
+  "start": "section",
+  "music": {
+    "tempo_min": 68,
+    "tempo_max": 110,
+    "energy_min": 0.15,
+    "energy_max": 0.6
+  }
+}

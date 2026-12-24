@@ -1,0 +1,13 @@
+{
+  "glf": "1.0",
+  "id": "goss.wardrobe.build-aged-upright",
+  "version": "1.0.0",
+  "display_name": "Aged, Upright",
+  "engine_compat": ">=0.5",
+  "capabilities": ["segmentation"],
+  "parameters": [],
+  "nodes": [
+    {"id": "build", "type": "reshape.body", "inputs": {"frame": "camera"}, "params": {}, "body": {"stoop": 0.45, "chest_size": -0.18, "shoulder_width": -0.18}}
+  ],
+  "triggers": []
+}

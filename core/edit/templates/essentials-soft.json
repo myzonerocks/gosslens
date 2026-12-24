@@ -1,0 +1,35 @@
+{
+  "get": "1.0",
+  "id": "goss.alpha.essentials-soft",
+  "version": "1.0.0",
+  "display_name": "Essentials Soft",
+  "cadence": [
+    4,
+    4,
+    4
+  ],
+  "transitions": [
+    {
+      "kind": "crossfade",
+      "beats": 1.0
+    }
+  ],
+  "palette": [
+    "crossfade"
+  ],
+  "order": "given",
+  "clips": {
+    "min": 3,
+    "max": 30
+  },
+  "photo_motion": "zoom_in",
+  "motion_amount": 0.07,
+  "speed": 0.95,
+  "start": "downbeat",
+  "music": {
+    "tempo_min": 60,
+    "tempo_max": 100,
+    "energy_min": 0.05,
+    "energy_max": 0.45
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "glf": "1.0",
+  "id": "goss.wardrobe.age-young-adult",
+  "version": "1.0.0",
+  "display_name": "Young Adult",
+  "engine_compat": ">=0.5",
+  "capabilities": ["face", "segmentation"],
+  "parameters": [],
+  "nodes": [
+    {"id": "shape", "type": "reshape.bank", "inputs": {"frame": "camera"}, "params": {}, "reshape": {"jaw_v_line": 0.06, "cheek_fullness_l": 0.04, "cheek_fullness_r": 0.04}},
+    {"id": "skin", "type": "retouch.pass", "inputs": {"frame": "shape"}, "params": {}, "retouch": {"mode": "youth", "amount": 0.35, "lines": 0, "texture": 0, "mask": "head"}},
+    {"id": "silver", "type": "tint.pass", "inputs": {"frame": "skin"}, "params": {}, "tint": {"color": [0.82, 0.81, 0.79], "opacity": 0, "mask": "hair"}}
+  ],
+  "triggers": []
+}

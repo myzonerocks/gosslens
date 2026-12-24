@@ -1,0 +1,52 @@
+{
+  "glf": "1.0",
+  "id": "goss.reference.holiday-cinema",
+  "version": "1.0.0",
+  "display_name": "Holiday Cinema",
+  "engine_compat": ">=0.5",
+  "capabilities": [],
+  "parameters": [],
+  "nodes": [
+    {
+      "id": "warm",
+      "type": "grade.pass",
+      "inputs": {
+        "frame": "camera"
+      },
+      "params": {},
+      "grade": {
+        "exposure": 0.06,
+        "contrast": 1.1,
+        "saturation": 1.08,
+        "temperature": 0.14
+      }
+    },
+    {
+      "id": "glow",
+      "type": "glare.pass",
+      "inputs": {
+        "frame": "warm"
+      },
+      "params": {},
+      "glare": {
+        "strength": 0.4
+      }
+    },
+    {
+      "id": "lights",
+      "type": "sprite.2d",
+      "inputs": {
+        "frame": "glow"
+      },
+      "params": {},
+      "sprite": {
+        "x": 0.0,
+        "y": 0.0,
+        "w": 1.0,
+        "h": 1.0,
+        "opacity": 0.4
+      }
+    }
+  ],
+  "triggers": []
+}

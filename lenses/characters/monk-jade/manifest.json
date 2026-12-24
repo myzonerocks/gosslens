@@ -1,0 +1,22 @@
+{
+  "glf": "1.0",
+  "id": "goss.character.monk-jade",
+  "version": "1.0.0",
+  "display_name": "Jade Monk",
+  "engine_compat": ">=0.5",
+  "capabilities": ["face", "segmentation", "audio_level"],
+  "light": {"direction": [0.0, -0.25, -1.0], "color": [1.0, 0.98, 0.94], "intensity": 0.85, "ambient": 0.3},
+  "parameters": [],
+  "nodes": [
+    {"id": "sculpt", "type": "reshape.bank", "inputs": {"frame": "camera"}, "params": {}, "reshape": {"face_symmetry": 0.5, "cheek_lower_slim": 0.2, "brow_height_l": 0.1, "brow_height_r": 0.1, "face_overall": 0.14, "cheekbone_width": 0.05}},
+    {"id": "skin", "type": "mesh.face", "inputs": {"frame": "sculpt"}, "params": {}},
+    {"id": "body", "type": "tint.pass", "inputs": {"frame": "skin"}, "params": {}, "tint": {"color": [0.6, 0.74, 0.58], "opacity": 0.7, "mask": "body_skin"}},
+    {"id": "hands", "type": "tint.pass", "inputs": {"frame": "body"}, "params": {}, "tint": {"color": [0.6, 0.74, 0.58], "opacity": 0.7, "mask": "hand"}},
+    {"id": "eyes", "type": "tint.pass", "inputs": {"frame": "hands"}, "params": {}, "tint": {"color": [0.36, 0.72, 0.52], "opacity": 0.75, "mask": "iris"}},
+    {"id": "mane", "type": "model.gltf", "inputs": {"frame": "eyes"}, "params": {}, "anchor": "face"},
+    {"id": "strands", "type": "occluder.pass", "inputs": {"frame": "mane"}, "params": {}, "occluder": {"expand": 0.0, "softness": 0.03, "mask": "hair_matte"}},
+    {"id": "voice", "type": "voice.transform", "inputs": {"frame": "camera"}, "params": {}, "voice": {"pitch": 0.92, "formant": 0.96, "robot": 0}},
+    {"id": "look", "type": "grade.pass", "inputs": {"frame": "strands"}, "params": {}, "grade": {"exposure": 0, "contrast": 1, "saturation": 0.95, "temperature": 0.06, "hue": 0}}
+  ],
+  "triggers": []
+}

@@ -1,0 +1,21 @@
+{
+  "glf": "1.0",
+  "id": "goss.character.scifi-explorer-iceminer",
+  "version": "1.0.0",
+  "display_name": "Iceminer Explorer",
+  "engine_compat": ">=0.5",
+  "capabilities": ["face", "segmentation", "audio_level"],
+  "light": {"direction": [0.0, -0.25, -1.0], "color": [1.0, 0.98, 0.94], "intensity": 0.85, "ambient": 0.3},
+  "parameters": [],
+  "nodes": [
+    {"id": "sculpt", "type": "reshape.bank", "inputs": {"frame": "camera"}, "params": {}, "reshape": {"cheekbone_width": 0.2, "jaw_angle": 0.15, "brow_thickness": 0.15, "face_overall": 0.165, "cheek_scale": 0.12}},
+    {"id": "skin", "type": "mesh.face", "inputs": {"frame": "sculpt"}, "params": {}},
+    {"id": "body", "type": "tint.pass", "inputs": {"frame": "skin"}, "params": {}, "tint": {"color": [0.84, 0.88, 0.9], "opacity": 0.7, "mask": "body_skin"}},
+    {"id": "hands", "type": "tint.pass", "inputs": {"frame": "body"}, "params": {}, "tint": {"color": [0.84, 0.88, 0.9], "opacity": 0.7, "mask": "hand"}},
+    {"id": "hair", "type": "tint.pass", "inputs": {"frame": "hands"}, "params": {}, "tint": {"color": [0.58, 0.62, 0.68], "opacity": 0.8, "mask": "hair"}},
+    {"id": "eyes", "type": "tint.pass", "inputs": {"frame": "hair"}, "params": {}, "tint": {"color": [0.5, 0.68, 0.84], "opacity": 0.75, "mask": "iris"}},
+    {"id": "voice", "type": "voice.transform", "inputs": {"frame": "camera"}, "params": {}, "voice": {"pitch": 0.98, "formant": 1, "robot": 0.15}},
+    {"id": "look", "type": "grade.pass", "inputs": {"frame": "eyes"}, "params": {}, "grade": {"exposure": 0, "contrast": 1.06, "saturation": 1, "temperature": -0.04, "hue": 0}}
+  ],
+  "triggers": []
+}

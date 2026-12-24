@@ -1,0 +1,14 @@
+{
+  "glf": "1.0",
+  "id": "goss.wardrobe.replace-slate-shirt",
+  "version": "1.0.0",
+  "display_name": "Slate Shirt",
+  "engine_compat": ">=0.5",
+  "capabilities": ["segmentation"],
+  "parameters": [],
+  "nodes": [
+    {"id": "clear", "type": "inpaint.pass", "inputs": {"frame": "camera"}, "params": {}, "inpaint": {"mask": "clothes", "radius": 0.16, "coherence": 1.0}},
+    {"id": "recolour", "type": "tint.pass", "inputs": {"frame": "clear"}, "params": {}, "tint": {"color": [0.28, 0.32, 0.38], "opacity": 0.95, "mask": "clothes", "blend": "normal", "finish": "matte"}}
+  ],
+  "triggers": []
+}

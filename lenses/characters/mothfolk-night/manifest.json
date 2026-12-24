@@ -1,0 +1,25 @@
+{
+  "glf": "1.0",
+  "id": "goss.character.mothfolk-night",
+  "version": "1.0.0",
+  "display_name": "Night Mothfolk",
+  "engine_compat": ">=0.5",
+  "capabilities": ["face", "segmentation", "audio_level"],
+  "light": {"direction": [0.0, -0.25, -1.0], "color": [1.0, 0.98, 0.94], "intensity": 0.85, "ambient": 0.3},
+  "parameters": [],
+  "nodes": [
+    {"id": "sculpt", "type": "reshape.bank", "inputs": {"frame": "camera"}, "params": {}, "reshape": {"eye_scale": 0.45, "eye_distance": 0.25, "nose_scale": -0.5, "lip_size": -0.25, "cheek_fullness_l": 0.2, "cheek_fullness_r": 0.2, "face_overall": 0.17, "cheekbone_width": 0.1}},
+    {"id": "skin", "type": "mesh.face", "inputs": {"frame": "sculpt"}, "params": {}},
+    {"id": "body", "type": "tint.pass", "inputs": {"frame": "skin"}, "params": {}, "tint": {"color": [0.4, 0.4, 0.48], "opacity": 0.7, "mask": "body_skin"}},
+    {"id": "hands", "type": "tint.pass", "inputs": {"frame": "body"}, "params": {}, "tint": {"color": [0.4, 0.4, 0.48], "opacity": 0.7, "mask": "hand"}},
+    {"id": "hair", "type": "tint.pass", "inputs": {"frame": "hands"}, "params": {}, "tint": {"color": [0.14, 0.14, 0.18], "opacity": 0.8, "mask": "hair"}},
+    {"id": "eyes", "type": "tint.pass", "inputs": {"frame": "hair"}, "params": {}, "tint": {"color": [0.56, 0.46, 0.86], "opacity": 0.75, "mask": "iris"}},
+    {"id": "parts", "type": "model.gltf", "inputs": {"frame": "eyes"}, "params": {}, "anchor": "face"},
+    {"id": "strands", "type": "occluder.pass", "inputs": {"frame": "parts"}, "params": {}, "occluder": {"expand": 0.0, "softness": 0.03, "mask": "hair_matte"}},
+    {"id": "wing00", "type": "model.gltf", "inputs": {"frame": "strands"}, "params": {}, "anchor": "body", "body_joint": 11, "sway": {"stiffness": 4.5, "damping": 0.3, "reach": 0.5}},
+    {"id": "wing01", "type": "model.gltf", "inputs": {"frame": "wing00"}, "params": {}, "anchor": "body", "body_joint": 12, "sway": {"stiffness": 4.5, "damping": 0.3, "reach": 0.5}},
+    {"id": "voice", "type": "voice.transform", "inputs": {"frame": "camera"}, "params": {}, "voice": {"pitch": 1.26, "formant": 1.28, "robot": 0.1}},
+    {"id": "look", "type": "grade.pass", "inputs": {"frame": "wing01"}, "params": {}, "grade": {"exposure": 0.05, "contrast": 1, "saturation": 0.94, "temperature": -0.06, "hue": 0}}
+  ],
+  "triggers": []
+}

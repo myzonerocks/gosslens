@@ -1,0 +1,17 @@
+<?xml version="1.0"?>
+<materialx version="1.39">
+  <nodegraph name="paper_grain">
+    <texcoord name="uv" type="vector2" />
+    <image name="paper" type="color4">
+      <input name="file" value="texColor" />
+      <input name="texcoord" nodename="uv" />
+    </image>
+    <constant name="warm" type="color4">
+      <input name="value" value="1.04, 0.98, 0.90, 1.0" />
+    </constant>
+    <multiply name="tinted" type="color4">
+      <input name="in1" nodename="paper" />
+      <input name="in2" nodename="warm" />
+    </multiply>
+  </nodegraph>
+</materialx>

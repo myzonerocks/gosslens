@@ -60,6 +60,7 @@ const geo = @import("geo");
 const world_mesh = @import("world_mesh");
 const navmesh = @import("navmesh");
 const spatial = @import("spatial");
+const fx_host = @import("fx_host");
 /// The built-in font, re-exported so a proof draws a scene with the engine's own
 /// glyphs rather than a second module over the same file.
 pub const font = @import("font");
@@ -71,6 +72,7 @@ const audio_playback = @import("audio_playback");
 const particles = @import("particles");
 const sph = @import("sph");
 const video = @import("media_video");
+const archive = @import("archive");
 const hand = @import("hand");
 const pose = @import("pose");
 const pet = @import("pet");
@@ -78,6 +80,9 @@ const pet_face = @import("pet_face");
 const object = @import("object");
 const beauty = @import("beauty");
 const manifest = @import("manifest");
+/// The material node set, reached through the manifest module so one module
+/// owns the file.
+const material = manifest.material;
 const trigger = @import("trigger");
 const gesture = @import("gesture");
 const asset = @import("asset");
@@ -125,7 +130,14 @@ fn engineLog(comptime level: std.log.Level, comptime scope: @EnumLiteral(), comp
 fn defaultIo() std.Io {
     return default_threaded_io.io();
 }
+const identity_face = @import("identity_face");
+const wardrobe_transfer = @import("wardrobe_transfer");
+const instance_matte = @import("instance_matte");
+const voice_convert = @import("voice_convert");
 const runtime = @import("runtime");
+/// Animation timing and easing by the W3C profile, reached through the lens
+/// runtime so one implementation serves a trigger and an edit alike.
+const lens_timing = runtime.animation.timing;
 
 pub const FaceResult = face.Result;
 pub const HandResult = hand.Result;
@@ -160,6 +172,10 @@ pub const lashLineBand = face.lashLineBand;
 pub const face_landmark_count = face.landmark_count;
 
 pub const abi_major: u16 = 0;
+
+/// Advances with every approved incompatible change while the major stays at
+/// zero, and every SDK moves with it in the same change.
+pub const abi_compat: u16 = 3;
 // The frozen ABI surface lives here so the version and the dump tool read
 // one list. A new export adds a line to abi_functions, its header decl, and
 // its body - nothing else.
@@ -517,45 +533,43 @@ pub const SiteChange = extern struct {
     worst_h: f32 = 0,
 };
 
-pub const abi_surface_types = .{ FrameDesc, Landmarks, EngineConfig, SessionConfig, RendererDesc, FramePlanes, FaceResult, HandResult, PoseResult, PetResult, PetFaceResult, ObjectResult, LensSignals, CameraControls, RecordingPolicy, CaptureUiIntent, CaptionSegment, CaptureGuidance, NodeReport, EngineReport, SessionReport, AnnotationDesc, CaptureConfig, ClipInfo, EgressConfig, EgressDecision, Event, Footprint, MediaCapabilities, Occupant, Placement, RecordingConfig, RecordingReport, ScreenSurface, SharedLandmark, TextEntry, WorldAnchor, WorldLight, WorldPlane, WorldState, TrackingFilter, BeatGrid, Vibe, EditShot, EditTemplate, AutoCutItem, AutoCutSound, AutoCutCut, AutoCutPlan, AutoCutModel, SafetyConfig, SafetyModel, SafetyAudioModel, SafetyActivityModel, SafetyAudioMapping, SafetyReference, SafetyRedaction, SafetyObservation, SafetyVerdict, AssuranceConfig, AssuranceModel, AssuranceState, AssuranceResult, MonoMapping, MonoReading, SitePlace, SiteChange, AutoCutShotHint, AutoCutCaption, AutoCutCaptionSpan, AutoCutRecognizer, AutoCutTranslator };
+pub const abi_surface_types = .{ FrameDesc, Landmarks, EngineConfig, SessionConfig, RendererDesc, FramePlanes, FaceResult, HandResult, PoseResult, PetResult, PetFaceResult, ObjectResult, LensSignals, CameraControls, RecordingPolicy, CaptureUiIntent, CaptionSegment, CaptureGuidance, NodeReport, EngineReport, SessionReport, AnnotationDesc, CaptureConfig, ClipInfo, EgressConfig, EgressDecision, Event, Footprint, MediaCapabilities, Occupant, Placement, RecordingConfig, RecordingReport, ScreenSurface, SharedLandmark, TextEntry, WorldAnchor, WorldLight, WorldPlane, WorldState, TrackingFilter, BeatGrid, Vibe, EditShot, EditTemplate, AutoCutItem, AutoCutSound, AutoCutCut, AutoCutPlan, AutoCutModel, SafetyConfig, SafetyModel, SafetyAudioModel, SafetyActivityModel, SafetyAudioMapping, SafetyReference, SafetyRedaction, SafetyObservation, SafetyVerdict, AssuranceConfig, AssuranceModel, AssuranceState, AssuranceResult, MonoMapping, MonoReading, SitePlace, SiteChange, AutoCutShotHint, AutoCutCaption, AutoCutCaptionSpan, AutoCutRecognizer, AutoCutTranslator, ReelStep, ProjectCapabilities, SceneRead };
 
 /// What each surface struct is called in the frozen header. An SDK compiles
 /// against that spelling, so the runtime layout op and the baseline dump read
 /// one list rather than two that can drift.
 pub const abi_surface_type_names = [abi_surface_types.len][]const u8{
-    "goss_frame_desc",      "goss_landmarks",          "goss_engine_config",
-    "goss_session_config",  "goss_renderer_desc",      "goss_frame_planes",
-    "goss_face_result",     "goss_hand_result",        "goss_pose_result",
-    "goss_pet_result",      "goss_pet_face_result",    "goss_object_result",
-    "goss_lens_signals",    "goss_camera_controls",    "goss_recording_policy",
-    "goss_capture_ui",      "goss_caption_segment",    "goss_capture_guidance",
-    "goss_node_report",     "goss_engine_report",      "goss_session_report",
-    "goss_annotation",      "goss_capture_config",     "goss_clip_info",
-    "goss_egress_config",   "goss_egress_decision",    "goss_event",
-    "goss_footprint",       "goss_media_capabilities", "goss_occupant",
-    "goss_placement",       "goss_recording_config",   "goss_recording_report",
-    "goss_screen_surface",  "goss_shared_landmark",    "goss_text_entry",
-    "goss_world_anchor",    "goss_world_light",        "goss_world_plane",
-    "goss_world_state",     "goss_tracking_filter",    "goss_beat_grid",
-    "goss_vibe",            "goss_shot",               "goss_edit_template",
-    "goss_autocut_item",    "goss_autocut_sound",      "goss_autocut_cut",
-    "goss_autocut_plan",    "goss_autocut_model",      "goss_safety_config",
-    "goss_safety_model",    "goss_safety_audio_model", "goss_safety_activity_model",
-    "goss_safety_audio_mapping",
-    "goss_safety_reference",   "goss_safety_redaction",
-    "goss_safety_observation",
-    "goss_safety_verdict",  "goss_assurance_config",
-    "goss_assurance_model", "goss_assurance_state",    "goss_assurance_result",
-    "goss_mono_mapping",    "goss_mono_reading",
-    "goss_site_place",      "goss_site_change",
-    "goss_autocut_shot_hint",
-    "goss_autocut_caption", "goss_autocut_caption_span",
-    "goss_autocut_recognizer", "goss_autocut_translator",
+    "goss_frame_desc",           "goss_landmarks",            "goss_engine_config",
+    "goss_session_config",       "goss_renderer_desc",        "goss_frame_planes",
+    "goss_face_result",          "goss_hand_result",          "goss_pose_result",
+    "goss_pet_result",           "goss_pet_face_result",      "goss_object_result",
+    "goss_lens_signals",         "goss_camera_controls",      "goss_recording_policy",
+    "goss_capture_ui",           "goss_caption_segment",      "goss_capture_guidance",
+    "goss_node_report",          "goss_engine_report",        "goss_session_report",
+    "goss_annotation",           "goss_capture_config",       "goss_clip_info",
+    "goss_egress_config",        "goss_egress_decision",      "goss_event",
+    "goss_footprint",            "goss_media_capabilities",   "goss_occupant",
+    "goss_placement",            "goss_recording_config",     "goss_recording_report",
+    "goss_screen_surface",       "goss_shared_landmark",      "goss_text_entry",
+    "goss_world_anchor",         "goss_world_light",          "goss_world_plane",
+    "goss_world_state",          "goss_tracking_filter",      "goss_beat_grid",
+    "goss_vibe",                 "goss_shot",                 "goss_edit_template",
+    "goss_autocut_item",         "goss_autocut_sound",        "goss_autocut_cut",
+    "goss_autocut_plan",         "goss_autocut_model",        "goss_safety_config",
+    "goss_safety_model",         "goss_safety_audio_model",   "goss_safety_activity_model",
+    "goss_safety_audio_mapping", "goss_safety_reference",     "goss_safety_redaction",
+    "goss_safety_observation",   "goss_safety_verdict",       "goss_assurance_config",
+    "goss_assurance_model",      "goss_assurance_state",      "goss_assurance_result",
+    "goss_mono_mapping",         "goss_mono_reading",         "goss_site_place",
+    "goss_site_change",          "goss_autocut_shot_hint",    "goss_autocut_caption",
+    "goss_autocut_caption_span", "goss_autocut_recognizer",   "goss_autocut_translator",
+    "goss_reel_step",            "goss_project_capabilities", "goss_scene_read",
 };
 
 pub const abi_functions = [_][]const u8{
     "uint32_t goss_abi_version(void)",
     "goss_status goss_abi_check(uint32_t caller_version)",
+    "uint32_t goss_abi_compat(void)",
     "goss_status goss_lens_capabilities_missing(const uint8_t *manifest_json, size_t manifest_len, uint64_t *out_missing)",
     "uint64_t goss_capabilities(void)",
     "void *goss_alloc(size_t size)",
@@ -578,6 +592,7 @@ pub const abi_functions = [_][]const u8{
     "goss_status goss_engine_recording_resume(goss_engine *engine)",
     "goss_status goss_session_report_interruption(goss_session *session, goss_interruption kind)",
     "goss_status goss_engine_recording_read_report(goss_engine *engine, goss_recording_report *out_report)",
+    "goss_status goss_engine_recording_submit_rgba(goss_engine *engine, const uint8_t *rgba, uint32_t stride, int64_t timestamp_us)",
     "goss_status goss_session_submit_audio(goss_session *session, const float *samples, uint32_t frame_count, uint32_t sample_rate, uint32_t channels, int64_t timestamp_us)",
     "goss_status goss_session_submit_world(goss_session *session, const goss_world_state *state, const goss_world_plane *planes, size_t plane_count, const goss_world_anchor *anchors, size_t anchor_count, const goss_world_light *light)",
     "goss_status goss_session_submit_world_mesh(goss_session *session, const float *vertices, size_t vertex_count, const uint32_t *indices, size_t index_count)",
@@ -654,6 +669,7 @@ pub const abi_functions = [_][]const u8{
     "goss_status goss_session_submit_hardware_buffer(goss_session *session, const goss_frame_desc *desc, void *hardware_buffer)",
     "goss_status goss_session_submit_frame_copy(goss_session *session, const goss_frame_desc *desc, const uint8_t *y, uint32_t y_stride, const uint8_t *uv, uint32_t uv_stride)",
     "goss_degrade_level goss_session_report_frame(goss_session *session, uint32_t frame_time_us, goss_thermal thermal)",
+    "goss_status goss_session_frame_cost(goss_session *session, uint32_t *out_middle_us, uint32_t *out_worst_us, uint32_t *out_over_budget)",
     "goss_degrade_level goss_session_degrade_level(const goss_session *session)",
     "goss_status goss_color_yuv_to_rgb(uint32_t color_standard, uint32_t color_range, float *out_matrix)",
     "goss_status goss_solve_two_bone_ik(const float *root, float upper_len, float lower_len, const float *target, const float *pole, float *out_mid, float *out_end)",
@@ -689,6 +705,17 @@ pub const abi_functions = [_][]const u8{
     "goss_status goss_session_face_count(goss_session *session, uint32_t *out_count)",
     "goss_status goss_session_face_result_at(goss_session *session, uint32_t index, goss_face_result *out_result)",
     "goss_status goss_session_face_track_id(goss_session *session, uint32_t index, uint32_t *out_id)",
+    "goss_status goss_session_frame_look(goss_session *session, float *out_sharpness, float *out_grain)",
+    "goss_status goss_session_matte_confidence(goss_session *session, float *out_confidence)",
+    "goss_status goss_session_frame_tone(goss_session *session, float *out_rgb, float *out_certainty)",
+    "goss_status goss_session_frame_depth_of_field(goss_session *session, float *out_amount)",
+    "goss_status goss_session_visemes(goss_session *session, float *out, size_t capacity, size_t *out_count)",
+    "goss_status goss_session_identity_change(goss_session *session, uint32_t *out_source, uint32_t *out_disclose)",
+    "goss_status goss_session_worn_fit(goss_session *session, uint32_t joint, float *out_metres, float *out_sigma, uint32_t *out_known)",
+    "goss_status goss_session_body_girth(goss_session *session, uint32_t place, float *out_metres, float *out_sigma, uint32_t *out_known)",
+    "goss_status goss_session_worn_size(goss_session *session, const uint8_t *node_id, size_t node_id_len, float *out_mm, uint32_t *out_measured)",
+    "goss_status goss_session_set_voice_bypass(goss_session *session, uint32_t bypass)",
+    "goss_status goss_session_voice_bypassed(goss_session *session, uint32_t *out_bypass)",
     "goss_status goss_session_submit_bodies(goss_session *session, const goss_pose_result *bodies, uint32_t count)",
     "goss_status goss_session_submit_hands(goss_session *session, const goss_hand_result *hands)",
     "goss_status goss_session_body_count(goss_session *session, uint32_t *out_count)",
@@ -812,6 +839,8 @@ pub const abi_functions = [_][]const u8{
     "uint32_t goss_engine_template_count(goss_engine *engine)",
     "goss_status goss_engine_template_at(goss_engine *engine, uint32_t index, goss_edit_template *out_template)",
     "goss_status goss_engine_template_register(goss_engine *engine, const uint8_t *json, size_t json_len, uint32_t *out_index)",
+    "goss_status goss_engine_template_by_id(goss_engine *engine, const uint8_t *id, size_t id_len, uint32_t *out_index)",
+    "goss_status goss_engine_template_digest(goss_engine *engine, uint32_t index, uint64_t *out_digest)",
     "goss_status goss_engine_autocut_open(goss_engine *engine, uint32_t *out_autocut)",
     "void goss_engine_autocut_close(goss_engine *engine, uint32_t autocut)",
     "goss_status goss_engine_autocut_add_photo(goss_engine *engine, uint32_t autocut, const uint8_t *rgba, uint32_t width, uint32_t height, uint32_t *out_item)",
@@ -835,7 +864,100 @@ pub const abi_functions = [_][]const u8{
     "goss_status goss_engine_autocut_require_caption(goss_engine *engine, uint32_t autocut, float floor, const uint8_t *languages, size_t languages_len)",
     "goss_status goss_engine_autocut_add_caption(goss_engine *engine, uint32_t autocut, const goss_autocut_caption *caption)",
     "goss_status goss_engine_autocut_captions(goss_engine *engine, uint32_t autocut, goss_autocut_caption_span *out_spans, uint32_t capacity, uint32_t *out_count)",
-    "goss_status goss_engine_autocut_to_lens(goss_engine *engine, uint32_t autocut, const uint8_t *source_prefix, size_t prefix_len, uint8_t *out, size_t capacity, size_t *out_len)",
+    "goss_status goss_engine_autocut_to_otio(goss_engine *engine, uint32_t autocut, const uint8_t *source_prefix, size_t prefix_len, uint8_t *out, size_t capacity, size_t *out_len, uint32_t *out_losses)",
+    "goss_status goss_engine_autocut_to_vtt(goss_engine *engine, uint32_t autocut, uint8_t *out, size_t capacity, size_t *out_len)",
+    "uint32_t goss_edit_transition_count(void)",
+    "goss_status goss_edit_transition_name(uint32_t id, uint8_t *out, size_t capacity, size_t *out_len)",
+    "uint32_t goss_edit_imported_transition_count(void)",
+    "goss_status goss_edit_imported_transition_name(uint32_t import_id, uint8_t *out, size_t capacity, size_t *out_len)",
+    "goss_status goss_edit_transition_by_name(const uint8_t *name, size_t name_len, uint32_t *out_id)",
+    "goss_status goss_edit_transition_register(const uint8_t *name, size_t name_len, const uint8_t *otio_type, size_t otio_type_len, uint32_t overlaps, uint32_t behaviour, float angle, float reach, const float *color_rgb, uint32_t *out_id)",
+    "goss_status goss_timing_progress(const goss_timing *timing, int64_t local_us, float *out_progress, uint32_t *out_iteration, uint32_t *out_applies)",
+    "goss_status goss_material_read_materialx(goss_engine *engine, const uint8_t *document, size_t document_len, uint32_t *out_nodes, uint32_t *out_mapped, uint32_t *out_unmapped, uint32_t *out_imported)",
+    "goss_status goss_scene_read_usd(goss_engine *engine, const uint8_t *document, size_t document_len, goss_scene_read *out_read)",
+    "goss_status goss_scene_usd_mesh(goss_engine *engine, const uint8_t *document, size_t document_len, uint32_t mesh_index, float *out_points, size_t points_capacity, uint32_t *out_point_count, uint32_t *out_face_counts, size_t face_capacity, uint32_t *out_face_count, uint32_t *out_indices, size_t indices_capacity, uint32_t *out_index_count, float *out_transform)",
+    "goss_status goss_wardrobe_transfer(goss_engine *engine, const uint8_t *model_bytes, size_t model_len, const uint8_t *wearer_rgba, const uint8_t *garment_rgba, const uint8_t *garment_mask_rgba, const uint8_t *occluder_rgba, uint32_t width, uint32_t height, uint8_t *out_rgba)",
+    "goss_status goss_session_camera_motion(goss_session *session, float *out_across, float *out_down, float *out_speed, uint32_t *out_known)",
+    "goss_status goss_session_reset_tracking(goss_session *session)",
+    "goss_status goss_session_body_build(goss_session *session, float *out_amounts, size_t capacity, uint32_t *out_known)",
+    "goss_status goss_session_fit_to_measured_body(goss_session *session, uint32_t enabled)",
+    "goss_status goss_grade_cdl_read(goss_engine *engine, const uint8_t *document, size_t document_len, float *out_slope, float *out_offset, float *out_power, float *out_saturation, uint32_t *out_unsupported)",
+    "goss_status goss_grade_cdl_write(goss_engine *engine, const float *slope, const float *offset, const float *power, float saturation, uint8_t *out_document, size_t out_capacity, size_t *out_len)",
+    "goss_status goss_grade_cdl_apply(const float *slope, const float *offset, const float *power, float saturation, const float *in_rgb, float *out_rgb)",
+    "goss_status goss_grade_clf_apply(goss_engine *engine, const uint8_t *document, size_t document_len, const float *in_rgb, float *out_rgb, uint32_t *out_unsupported)",
+    "goss_status goss_xr_view_projection(const float *angles, float near, float far, float *out_matrix)",
+    "goss_status goss_xr_pose_matrix(const float *orientation, const float *position, float *out_matrix)",
+    "goss_status goss_fusion_associate_sound(float sound_level, const float *speaker_mouths, const uint32_t *speaker_ids, size_t speaker_count, uint32_t *out_speaker, float *out_confidence, uint32_t *out_ambiguous)",
+    "goss_status goss_fusion_reading_strangeness(const float *reading, const float *mean, const float *spread, size_t count, float past, float *out_strangeness, uint32_t *out_abstains)",
+    "goss_status goss_fx_bundle_count(const uint8_t *path, size_t path_len, uint32_t *out_count)",
+    "goss_status goss_fx_bundle_identifier(const uint8_t *path, size_t path_len, uint32_t index, uint8_t *out_identifier, size_t out_capacity, size_t *out_len)",
+    "goss_status goss_fx_bundle_render(goss_engine *engine, const uint8_t *path, size_t path_len, uint32_t index, uint32_t width, uint32_t height, const uint8_t *in_rgba, uint8_t *out_rgba)",
+    "goss_status goss_material_materialx_to_glf(goss_engine *engine, const uint8_t *document, size_t document_len, uint8_t *out, size_t capacity, size_t *out_len)",
+    "goss_status goss_lens_verify_package(const uint8_t *bytes, size_t len, const uint8_t *public_key, size_t key_len, const uint8_t *signature, size_t signature_len, uint32_t *out_verified)",
+    "goss_status goss_svg_render(goss_engine *engine, const uint8_t *document, size_t document_len, uint32_t width, uint32_t height, uint8_t *out_rgba)",
+    "goss_status goss_lottie_render_frame(goss_engine *engine, const uint8_t *document, size_t document_len, float frame, uint32_t width, uint32_t height, uint8_t *out_rgba)",
+    "goss_status goss_lottie_archive_count(const uint8_t *bytes, size_t len, uint32_t *out_count)",
+    "goss_status goss_lottie_archive_animation(goss_engine *engine, const uint8_t *bytes, size_t len, uint32_t index, uint8_t *out, size_t capacity, size_t *out_len)",
+    "goss_status goss_engine_autocut_frame_at(goss_engine *engine, uint32_t autocut, int64_t time_value, int64_t time_rate, goss_autocut_frame *out_frame)",
+    "goss_status goss_engine_autocut_checkpoint(goss_engine *engine, uint32_t autocut, int64_t time_value, int64_t time_rate, int64_t warmup_us, int64_t frame_us, int64_t *out_start_us, uint32_t *out_warmup_frames)",
+    "goss_status goss_edit_transition_sample(uint32_t id, float u, float v, float progress, goss_transition_sample *out_sample)",
+    "goss_status goss_composite_blend(uint32_t mode, const float *backdrop_rgba, const float *source_rgba, float *out_rgba)",
+    "goss_status goss_color_convert(uint32_t from_space, uint32_t from_transfer, uint32_t to_space, uint32_t to_transfer, const float *rgb, float *out_rgb)",
+    "goss_status goss_color_convert_frame(uint32_t from_space, uint32_t from_transfer, uint32_t to_space, uint32_t to_transfer, double tone_map_peak, uint32_t width, uint32_t height, const uint8_t *in_rgba, uint8_t *out_rgba)",
+    "goss_status goss_color_upsample_chroma(uint32_t width, uint32_t height, uint32_t sampling, uint32_t siting, const uint8_t *plane, uint8_t *out_plane)",
+    "goss_status goss_color_downsample_chroma(uint32_t width, uint32_t height, uint32_t sampling, const uint8_t *plane, uint8_t *out_plane)",
+    "goss_status goss_color_orient_frame(uint32_t width, uint32_t height, uint32_t orientation, const uint8_t *in_rgba, uint8_t *out_rgba, uint32_t *out_width, uint32_t *out_height)",
+    "goss_status goss_composite_join(uint32_t transition, float progress, uint32_t width, uint32_t height, const uint8_t *from_rgba, const uint8_t *to_rgba, uint8_t *out_rgba)",
+    "goss_status goss_session_set_join(goss_session *session, const uint8_t *from_source, size_t from_len, const uint8_t *to_source, size_t to_len, uint32_t transition, float progress)",
+    "void goss_session_clear_join(goss_session *session)",
+    "goss_status goss_session_set_join_layers(goss_session *session, const float *from_rect, const float *to_rect, float from_exposure, float from_white_balance, float to_exposure, float to_white_balance)",
+    "goss_status goss_session_set_join_import(goss_session *session, uint32_t import_id, const float *knob)",
+    "goss_status goss_session_set_join_texture(goss_session *session, const uint8_t *name, size_t name_len)",
+    "goss_status goss_engine_autocut_render_frame(goss_engine *engine, uint32_t autocut, int64_t time_value, int64_t time_rate, uint32_t width, uint32_t height, const uint8_t *from_rgba, const uint8_t *to_rgba, uint8_t *out_rgba)",
+    "goss_status goss_engine_autocut_live_sources(goss_engine *engine, uint32_t autocut, int64_t from_value, int64_t to_value, int64_t time_rate, uint32_t *out_items, uint32_t capacity, uint32_t *out_count)",
+    "goss_status goss_engine_autocut_export_walk(goss_engine *engine, uint32_t autocut, int64_t rate_numerator, int64_t rate_denominator, int64_t sample_rate, goss_export_walk *out_walk)",
+    "goss_status goss_engine_autocut_bind_media(goss_engine *engine, uint32_t autocut, uint32_t item, const uint8_t *path, size_t path_len)",
+    "goss_status goss_engine_autocut_set_decoder_budget(goss_engine *engine, uint32_t autocut, uint32_t capacity, int64_t prefetch_us)",
+    "goss_status goss_engine_autocut_advance(goss_engine *engine, uint32_t autocut, int64_t when_us, goss_reel_step *out_step)",
+    "goss_status goss_engine_autocut_frame_bgra(goss_engine *engine, uint32_t autocut, uint32_t item, int64_t when_us, uint8_t *out_bgra, size_t capacity, uint32_t *out_width, uint32_t *out_height)",
+    "goss_status goss_engine_autocut_reel_frame_bgra(goss_engine *engine, uint32_t autocut, int64_t when_us, uint32_t side, uint8_t *out_bgra, size_t capacity, uint32_t *out_width, uint32_t *out_height)",
+    "goss_status goss_project_open(goss_engine *engine, uint32_t *out_project)",
+    "void goss_project_close(goss_engine *engine, uint32_t project)",
+    "goss_status goss_project_from_autocut(goss_engine *engine, uint32_t autocut, const uint8_t *source_prefix, size_t prefix_len, uint32_t *out_project)",
+    "goss_status goss_project_from_otio(goss_engine *engine, const uint8_t *json, size_t json_len, uint32_t *out_project, uint32_t *out_losses)",
+    "goss_status goss_project_to_otio(goss_engine *engine, uint32_t project, uint8_t *out, size_t capacity, size_t *out_len, uint32_t *out_losses)",
+    "goss_status goss_project_template_pin(goss_engine *engine, uint32_t project, uint8_t *out_id, size_t capacity, size_t *out_len, uint64_t *out_digest)",
+    "goss_status goss_project_pin_resource(goss_engine *engine, uint32_t project, uint32_t kind, const uint8_t *name, size_t name_len, uint64_t digest)",
+    "goss_status goss_project_resource_count(goss_engine *engine, uint32_t project, uint32_t *out_count)",
+    "goss_status goss_project_resource_at(goss_engine *engine, uint32_t project, uint32_t index, goss_project_resource *out_resource)",
+    "goss_status goss_project_add_track(goss_engine *engine, uint32_t project, uint32_t kind, const uint8_t *name, size_t name_len, uint32_t *out_track)",
+    "goss_status goss_project_add_clip(goss_engine *engine, uint32_t project, uint32_t track, uint32_t index, const uint8_t *name, size_t name_len, const uint8_t *media, size_t media_len, int64_t source_start, int64_t source_end, int64_t source_rate)",
+    "goss_status goss_project_set_transition(goss_engine *engine, uint32_t project, uint32_t track, uint32_t index, uint32_t transition, int64_t in_value, int64_t out_value, int64_t rate)",
+    "goss_status goss_project_remove_child(goss_engine *engine, uint32_t project, uint32_t track, uint32_t index)",
+    "goss_status goss_project_move_child(goss_engine *engine, uint32_t project, uint32_t track, uint32_t from_index, uint32_t to_index)",
+    "goss_status goss_project_track_count(goss_engine *engine, uint32_t project, uint32_t *out_count)",
+    "goss_status goss_project_track_at(goss_engine *engine, uint32_t project, uint32_t track, uint32_t *out_kind, uint32_t *out_children)",
+    "goss_status goss_project_track_role(goss_engine *engine, uint32_t project, uint32_t track, uint32_t *out_role)",
+    "goss_status goss_project_frame_at(goss_engine *engine, uint32_t project, int64_t time_value, int64_t time_rate, goss_autocut_frame *out_frame)",
+    "goss_status goss_project_export_walk(goss_engine *engine, uint32_t project, int64_t rate_numerator, int64_t rate_denominator, int64_t sample_rate, goss_export_walk *out_walk)",
+    "goss_status goss_project_media_at(goss_engine *engine, uint32_t project, uint32_t item, uint8_t *out, size_t capacity, size_t *out_len)",
+    "goss_status goss_project_add_text(goss_engine *engine, uint32_t project, uint32_t track, uint32_t index, const uint8_t *text, size_t text_len, int64_t start, int64_t end, int64_t rate)",
+    "goss_status goss_project_add_effect(goss_engine *engine, uint32_t project, uint32_t track, uint32_t index, const uint8_t *effect_name, size_t effect_len, double time_scalar)",
+    "goss_status goss_project_read_capabilities(goss_engine *engine, goss_project_capabilities *out_capabilities)",
+    "goss_status goss_project_clip_at(goss_engine *engine, uint32_t project, uint32_t track, uint32_t index, goss_project_clip *out_clip)",
+    "goss_status goss_engine_autocut_audio_open(goss_engine *engine, uint32_t autocut, uint32_t sample_rate, uint32_t channels, uint32_t *out_bed)",
+    "void goss_engine_autocut_audio_close(goss_engine *engine, uint32_t bed)",
+    "goss_status goss_engine_autocut_audio_add(goss_engine *engine, uint32_t bed, uint32_t item, const float *samples, uint32_t frames)",
+    "goss_status goss_engine_autocut_audio_mix(goss_engine *engine, uint32_t bed, float *out, size_t capacity_frames, size_t *out_frames, double *out_lufs)",
+    "goss_status goss_engine_autocut_audio_add_bus(goss_engine *engine, uint32_t bed, const uint8_t *name, size_t name_len, float gain, int32_t output_bus, uint32_t *out_bus)",
+    "goss_status goss_engine_autocut_audio_route(goss_engine *engine, uint32_t bed, uint32_t item, int32_t output_bus, int32_t send_bus, float send_gain)",
+    "goss_status goss_engine_autocut_audio_route_music(goss_engine *engine, uint32_t bed, int32_t output_bus)",
+    "goss_status goss_audio_keep_part(uint32_t part, float strength, uint32_t channels, const float *samples, uint32_t frames, float *out_samples)",
+    "goss_status goss_muxer_open(goss_engine *engine, uint32_t *out_muxer)",
+    "void goss_muxer_close(goss_engine *engine, uint32_t muxer)",
+    "goss_status goss_muxer_add_track(goss_engine *engine, uint32_t muxer, uint32_t kind, uint32_t timescale, const uint8_t *codec, const uint8_t *config_kind, const uint8_t *config, size_t config_len, uint32_t width, uint32_t height, uint32_t channels, uint32_t sample_rate, uint32_t *out_track)",
+    "goss_status goss_muxer_add_sample(goss_engine *engine, uint32_t muxer, uint32_t track, const uint8_t *bytes, size_t len, uint32_t duration, uint32_t sync, int32_t composition_offset)",
+    "goss_status goss_muxer_finish(goss_engine *engine, uint32_t muxer, uint8_t *out, size_t capacity, size_t *out_len)",
     "goss_status goss_session_assurance_begin(goss_session *session, const goss_assurance_config *config)",
     "goss_status goss_session_assurance_attach_model(goss_session *session, uint32_t kind, const uint8_t *model_bytes, size_t model_len, const goss_assurance_model *binding)",
     "goss_status goss_session_assurance_state(goss_session *session, goss_assurance_state *out_state)",
@@ -866,6 +988,7 @@ pub const abi_functions = [_][]const u8{
     "goss_status goss_safety_hash_text(const uint8_t *text, size_t len, uint64_t *out_hash)",
     "goss_status goss_session_safety_submit_text(goss_session *session, const uint8_t *text, size_t len, int64_t timestamp_us)",
     "goss_status goss_safety_calibrated(uint32_t category, const uint8_t *language, size_t language_len, float *out_recall, float *out_false_positive)",
+    "uint32_t goss_reading_decide(float score, uint32_t calibration, float threshold)",
     "goss_status goss_session_safety_require_transcript(goss_session *session, float floor, const uint8_t *languages, size_t languages_len)",
     "goss_status goss_session_safety_submit_transcript(goss_session *session, const uint8_t *said, size_t len, float confidence, const uint8_t *language, size_t language_len, int64_t timestamp_us)",
     "goss_status goss_session_safety_submit_translation(goss_session *session, const uint8_t *translated, size_t translated_len, float heard_confidence, float translation_confidence, const uint8_t *into_language, size_t into_language_len, int64_t timestamp_us)",
@@ -893,7 +1016,10 @@ pub const abi_functions = [_][]const u8{
 // abi_functions and a wider struct lengthens the bytes a caller has to allocate,
 // so the number moves on its own and parallel branches cannot pick the same next
 // value. The floors pin the values the day they landed.
-const abi_minor_floor: u16 = 34;
+// Raised by hand when a signature changes rather than a count: an operation
+// that gained an out parameter is an ABI change neither the op list nor the
+// field list can see.
+const abi_minor_floor: u16 = 36;
 const abi_functions_at_floor = 96;
 const abi_surface_fields_at_floor = 233;
 /// Every field of every struct crossing the ABI. A field appended to one of them
@@ -1050,6 +1176,9 @@ pub const Status = enum(c_int) {
     /// unsupported on purpose: this one a host can grant, and the other one no
     /// amount of asking will change.
     out_of_scope = 9,
+    /// Nothing is registered under the name or id the caller asked for. The
+    /// argument was well formed; the thing it names is simply absent.
+    not_found = 10,
 };
 
 pub const FrameDesc = extern struct {
@@ -1295,9 +1424,20 @@ pub const Engine = struct {
     /// Open automatic-edit sessions, by handle. A closed slot is emptied rather
     /// than removed, so a handle never comes to name a different edit later.
     autocuts: std.ArrayList(?*AutoCut) = .empty,
+    /// Open muxers, by handle. A closed slot is emptied rather than removed,
+    /// so a handle never comes to name a different file later.
+    muxers: std.ArrayList(?*Mux) = .empty,
+    /// Open audio beds, by handle. Same emptied-slot rule as the muxers.
+    beds: std.ArrayList(?*AudioBed) = .empty,
+    /// Open projects, by handle. Same emptied-slot rule as the other tables.
+    projects: std.ArrayList(?*Project) = .empty,
     /// Edit templates: the built-ins, then whatever a host registered. Filled
     /// on first use so an engine that never cuts never parses them.
     edit_templates: std.ArrayList(edit.template.Template) = .empty,
+    /// One digest per registered template, by the same index, over the
+    /// template as parsed rather than as written, so two spellings of the same
+    /// template answer with the same digest.
+    template_digests: std.ArrayList(u64) = .empty,
     edit_templates_loaded: bool = false,
 };
 
@@ -1343,6 +1483,232 @@ const ShotRead = struct {
     embedding_len: u32 = 0,
 };
 
+/// One editable project: a timeline and everything it points at, in one arena
+/// so a project is freed as a unit. This is the canonical object; the edit
+/// paths are expressed through it rather than beside it.
+const Project = struct {
+    gpa: std.mem.Allocator,
+    arena: std.heap.ArenaAllocator,
+    timeline: edit.otio.Timeline = .{},
+    cues: []edit.timed_text.Cue = &.{},
+    losses: u32 = 0,
+    /// The template this project was drawn by, as the id it carries and the
+    /// digest of the template that was held when it was drawn. A later version
+    /// of that template does not change what this project resolved.
+    template_id: [edit.template.max_name]u8 = @splat(0),
+    template_id_len: u32 = 0,
+    template_digest: u64 = 0,
+    /// Every other resource the project resolved, each with the digest it had
+    /// at the time. A package or an asset replaced afterwards does not change
+    /// what this project was built from.
+    resources: std.ArrayList(ProjectResource) = .empty,
+    /// The reel these tracks describe, worked out once and kept until an edit
+    /// changes them: a host scrubbing a project asks for this many times a
+    /// second, and deriving it each time is work nobody asked for.
+    derived: ?edit.project.Derived = null,
+    derived_arena: ?std.heap.ArenaAllocator = null,
+    /// The editable tracks. `timeline` points into these, so a read and an
+    /// edit are the same project rather than two copies of one.
+    tracks: std.ArrayList(TrackState) = .empty,
+    views: std.ArrayList(edit.otio.Track) = .empty,
+
+    fn destroy(p: *Project) void {
+        p.forget();
+        p.resources.deinit(p.gpa);
+        for (p.tracks.items) |*track| track.children.deinit(p.gpa);
+        p.tracks.deinit(p.gpa);
+        p.views.deinit(p.gpa);
+        p.arena.deinit();
+        const gpa = p.gpa;
+        gpa.destroy(p);
+    }
+
+    /// Takes a built timeline into the editable lists, so whatever built it
+    /// does not have to know how a project is held.
+    fn adopt(p: *Project, timeline: edit.otio.Timeline) !void {
+        p.timeline = timeline;
+        for (timeline.tracks) |track| {
+            var children: std.ArrayList(edit.otio.Child) = .empty;
+            try children.appendSlice(p.gpa, track.children);
+            try p.tracks.append(p.gpa, .{ .name = track.name, .kind = track.kind, .children = children });
+        }
+        try p.sync();
+    }
+
+    /// Points the timeline at the editable lists. Called after every change,
+    /// because a slice taken before one is a slice of what used to be there.
+    /// The reel the project describes, derived once. An edit drops it, so the
+    /// next ask works it out again from what the project now holds.
+    fn reel(p: *Project) !edit.project.Derived {
+        if (p.derived) |held| return held;
+        var arena = std.heap.ArenaAllocator.init(p.gpa);
+        errdefer arena.deinit();
+        const held = try edit.project.toPlan(arena.allocator(), p.timeline);
+        p.derived_arena = arena;
+        p.derived = held;
+        return held;
+    }
+
+    fn forget(p: *Project) void {
+        if (p.derived_arena) |*arena| arena.deinit();
+        p.derived_arena = null;
+        p.derived = null;
+    }
+
+    fn sync(p: *Project) !void {
+        p.forget();
+        p.views.clearRetainingCapacity();
+        for (p.tracks.items) |track| {
+            try p.views.append(p.gpa, .{
+                .name = track.name,
+                .kind = track.kind,
+                .children = track.children.items,
+                .metadata = try std.fmt.allocPrint(
+                    p.arena.allocator(),
+                    "{{\"goss.track/1\": {{\"role\": \"{s}\"}}}}",
+                    .{track.role.label()},
+                ),
+            });
+        }
+        p.timeline.tracks = p.views.items;
+    }
+};
+
+const TrackState = struct {
+    name: []const u8,
+    kind: edit.otio.TrackKind,
+    /// What the track carries, which the interchange edition has no kind for
+    /// past video and audio: text, graphics and effects all ride a video
+    /// track, and the role says which so a reader is not left guessing.
+    role: TrackRole = .video,
+    children: std.ArrayList(edit.otio.Child) = .empty,
+};
+
+/// What a track carries. The first two are the interchange edition's own
+/// kinds; the rest ride a video track with the role written in its metadata.
+pub const TrackRole = enum(u32) {
+    video = 0,
+    audio = 1,
+    text = 2,
+    graphics = 3,
+    effect = 4,
+
+    fn kind(self: TrackRole) edit.otio.TrackKind {
+        return if (self == .audio) .audio else .video;
+    }
+
+    fn label(self: TrackRole) []const u8 {
+        return @tagName(self);
+    }
+};
+
+/// One resource a project resolved: what kind it is, what it was called, and
+/// the digest it had when the project resolved it. Frozen layout.
+pub const ProjectResource = extern struct {
+    /// 0 a template, 1 a package, 2 an asset.
+    kind: u32 = 0,
+    name_len: u32 = 0,
+    digest: u64 = 0,
+    name: [128]u8 = @splat(0),
+};
+
+/// One clip of a project, as a caller reads it back. Frozen layout.
+pub const ProjectClip = extern struct {
+    name: [64]u8 = @splat(0),
+    name_len: u32 = 0,
+    /// 0 clip, 1 gap, 2 transition.
+    kind: u32 = 0,
+    source_start_value: i64 = 0,
+    source_end_value: i64 = 0,
+    source_rate: i64 = 1,
+    media: [128]u8 = @splat(0),
+    media_len: u32 = 0,
+    /// Whether the clip's media reference is one the project could resolve.
+    media_present: u32 = 0,
+};
+
+/// The item number that means the chosen music rather than a piece of media.
+pub const autocut_music_item: u32 = 0xFFFF_FFFF;
+
+/// One reel's audio being assembled: the media a host hands over, placed where
+/// the plan puts it and mixed at the plan's own gains.
+/// The most buses one bed mixes through. A bed is a reel's audio, not a
+/// console, so the bound is small and stated rather than unbounded.
+pub const max_audio_buses: u32 = 8;
+
+const AudioBed = struct {
+    gpa: std.mem.Allocator,
+    autocut: u32,
+    sample_rate: u32,
+    channels: u32,
+    /// Per item, the audio a host gave for it. An item nobody fed is silence.
+    held: std.ArrayList(?[]f32) = .empty,
+    music: ?[]f32 = null,
+    /// The buses this bed mixes through, and where each item's own audio goes.
+    buses: [max_audio_buses]media.audio_graph.Bus = @splat(.{}),
+    bus_count: u32 = 0,
+    routes: std.ArrayList(Route) = .empty,
+    /// Where the music goes, which is a route of its own because the track is
+    /// not one of the items.
+    music_bus: ?usize = null,
+
+    /// Where one item's audio goes: its bus, and a second it also feeds.
+    const Route = struct {
+        output: ?usize = null,
+        send: ?usize = null,
+        send_gain: f32 = 0,
+    };
+
+    fn routeFor(b: *const AudioBed, item: u32) Route {
+        if (item < b.routes.items.len) return b.routes.items[item];
+        return .{};
+    }
+
+    fn destroy(b: *AudioBed) void {
+        for (b.buses[0..b.bus_count]) |bus| {
+            if (bus.name.len > 0) b.gpa.free(bus.name);
+        }
+        b.routes.deinit(b.gpa);
+        for (b.held.items) |maybe| {
+            if (maybe) |samples| b.gpa.free(samples);
+        }
+        b.held.deinit(b.gpa);
+        if (b.music) |samples| b.gpa.free(samples);
+        const gpa = b.gpa;
+        gpa.destroy(b);
+    }
+};
+
+/// One file being written. Samples are copied in as they arrive, so a host
+/// may free its encoder's buffers at once and an export survives a frame the
+/// encoder reused.
+const Mux = struct {
+    gpa: std.mem.Allocator,
+    specs: std.ArrayList(media.mp4.TrackSpec) = .empty,
+    samples: std.ArrayList(std.ArrayList(media.mp4.Sample)) = .empty,
+
+    fn destroy(m: *Mux) void {
+        for (m.specs.items) |spec| {
+            if (spec.config.len > 0) m.gpa.free(@constCast(spec.config));
+        }
+        for (m.samples.items) |*track| {
+            for (track.items) |sample| m.gpa.free(@constCast(sample.bytes));
+            track.deinit(m.gpa);
+        }
+        m.samples.deinit(m.gpa);
+        m.specs.deinit(m.gpa);
+        const gpa = m.gpa;
+        gpa.destroy(m);
+    }
+};
+
+/// One item's media held open by the scheduler, with the decoder that reads
+/// it and the last instant it was asked for.
+const ResidentMedia = struct {
+    item: u32,
+    decoder: video.Decoder,
+};
+
 const AutoCut = struct {
     gpa: std.mem.Allocator,
     items: std.ArrayList(edit.plan.Item) = .empty,
@@ -1356,6 +1722,14 @@ const AutoCut = struct {
     sounds: std.ArrayList(edit.plan.Sound) = .empty,
     cuts: [edit.plan.max_cuts]edit.plan.Cut = @splat(.{}),
     plan: edit.plan.Plan = .{},
+    /// The media each item decodes from, by item index, and the decoders the
+    /// scheduler is keeping open. A reel references more media than a machine
+    /// holds decoders for, which is the whole reason the scheduler decides.
+    media_paths: std.ArrayList([]u8) = .empty,
+    scheduler: edit.schedule.Scheduler = edit.schedule.Scheduler.init(4),
+    resident_media: [edit.schedule.max_resident]?ResidentMedia = @splat(null),
+    prefetch_us: i64 = 1_000_000,
+
     /// A model a host attached to measure what it knows better than the
     /// engine does. Its bytes are owned here because the runtime maps them
     /// in place rather than copying.
@@ -1435,6 +1809,14 @@ const AutoCut = struct {
         if (ac.token_text.len > 0) gpa.free(ac.token_text);
         if (ac.tokens.len > 0) gpa.free(ac.tokens);
         if (ac.onehot_scratch.len > 0) gpa.free(ac.onehot_scratch);
+        for (&ac.resident_media) |*slot| {
+            if (slot.*) |*held| held.decoder.close();
+            slot.* = null;
+        }
+        for (ac.media_paths.items) |path| {
+            if (path.len > 0) gpa.free(path);
+        }
+        ac.media_paths.deinit(gpa);
         ac.items.deinit(gpa);
         ac.clips.deinit(gpa);
         ac.hinted_score.deinit(gpa);
@@ -1632,6 +2014,17 @@ pub const Session = struct {
     /// A kinematic collider the engine drives to the tracked head each physics
     /// tick, so lens content collides with the head.
     head_collider_body: ?u32 = null,
+    /// The wearer's own body in the solver, so a garment lands on somebody
+    /// rather than through them: spheres along every limb the tracking reports,
+    /// carried onto the tracked figure every step. A sleeve follows an elbow
+    /// only if something is there for it to follow.
+    worn_collider_bodies: [worn_segments.len * spheres_per_segment]u32 = @splat(0),
+    worn_collider_count: u32 = 0,
+    /// The last figure a garment was carried onto, and when. Tracking drops for
+    /// a frame or two all the time, and a garment that falls off the wearer
+    /// every time it does is a garment nobody can wear.
+    worn_held_pose: pose.Result = std.mem.zeroes(pose.Result),
+    worn_last_us: i64 = 0,
     /// Static colliders added live by a pointer, each its body id and where it
     /// sits, so an erase pass can remove the ones near a point.
     live_colliders: std.ArrayList(struct { id: u32, pos: [3]f32 }) = .empty,
@@ -1640,6 +2033,21 @@ pub const Session = struct {
     cloth_bodies: graph.NodeMap(u32) = .empty,
     cloth_meshes: graph.NodeMap(render.Renderer.ClothMesh) = .empty,
     cloth_cols: graph.NodeMap(u32) = .empty,
+    /// The grid a cloth sheet was built on, which a lit sheet needs to take
+    /// its own normals from.
+    cloth_grid: graph.NodeMap([2]u32) = .empty,
+    /// How wide a cloth sheet was built, so a worn one can be carried on the
+    /// tracked shoulders at the size its package states.
+    cloth_width: graph.NodeMap(f32) = .empty,
+    /// A worn sheet is cut to the person wearing it, so its package's own
+    /// numbers wait here until somebody is tracked to cut it against.
+    cloth_owed: graph.NodeMap([7]f32) = .empty,
+    /// The sheets the solver is carrying on a person this frame: those are
+    /// drawn where the solver put them rather than placed by a transform.
+    cloth_carried: graph.NodeMap(void) = .empty,
+    /// Which sheets hang from the hips rather than the shoulders, by graph
+    /// index, so a skirt is pinned where a skirt belongs.
+    cloth_hung_from_hip: graph.NodeMap(bool) = .empty,
     /// Hair nodes: the solver hair id and its strand render mesh, by
     /// graph index. Hair is driven by the tracked head pose.
     hair_ids: graph.NodeMap(u32) = .empty,
@@ -1673,6 +2081,13 @@ pub const Session = struct {
     /// host tick (analysis, beauty, chain) reads the same level and a frame is
     /// never half degraded.
     frame_level: graph.DegradeLevel = .full,
+    /// What the host has reported this session's frames cost, newest last, so
+    /// the engine can answer what a lens actually costs rather than a host
+    /// having to keep the numbers itself.
+    reported_us: [120]u32 = @splat(0),
+    reported_at: usize = 0,
+    reported_count: usize = 0,
+    reported_over: u32 = 0,
     /// Rendered frames so far, the counter the plan's strides divide.
     frame_index: u64 = 0,
     /// Frames actually handed to an analysis worker, counted per modality, so
@@ -1834,6 +2249,11 @@ pub const Session = struct {
     /// An active voice.transform node's pitch-shift ratio (1 when none), and the
     /// per-channel delay line the output mix pitch-shifts the microphone through,
     /// a two-tap crossfade sweep carried across chunks. Resolved at activation.
+    /// A host's own say over the voice: when the bypass is on the microphone
+    /// passes through whatever the lens asks for, and the crossfade carries
+    /// the change over a few milliseconds so a switch mid-word has no click.
+    voice_bypass: bool = false,
+    voice_mix: f32 = 1,
     voice_pitch: f32 = 1,
     voice_delay: [8][voice_delay_len]f32 = @splat(@splat(0)),
     voice_wpos: usize = 0,
@@ -1859,6 +2279,35 @@ pub const Session = struct {
     voice_scale: pitch_mod.Scale = .chromatic,
     voice_key: u8 = 0,
     voice_tuner: pitch_mod.Tuner = .{},
+    /// What the voice is made of past its pitch: the tilt of its envelope and
+    /// how much of it sits in the nasal and chest bands.
+    voice_timbre: formant.Timbre = .{},
+    /// The trained conversion the voice is carried onto, the voice it speaks
+    /// as, and how much of it is taken.
+    voice_convert: ?voice_convert.Net = null,
+    voice_convert_voice: u8 = 0,
+    voice_convert_amount: f32 = 0,
+    /// The file the conversion was asked for, kept in the session's own bytes
+    /// because the document it was read from does not outlive activation.
+    /// The learned instance matte a composite named, and the model itself.
+    person_model_file: [96]u8 = @splat(0),
+    person_model_file_len: usize = 0,
+    person_matte: ?instance_matte.Net = null,
+    /// The matte the model answered with, kept so the upload has somewhere to
+    /// read from without touching what the segmenter gave.
+    person_refined: []f32 = &.{},
+    /// What the model claimed last frame, so a claim settles over a few
+    /// frames rather than flickering, and whose body it was claimed for.
+    person_claimed: []f32 = &.{},
+    person_claimed_for: u32 = std.math.maxInt(u32),
+    person_claimed_at: i64 = 0,
+    /// The identity model a face.swap named, kept in the session's own bytes
+    /// for the same reason the voice's is.
+    identity_model_file: [96]u8 = @splat(0),
+    identity_model_file_len: usize = 0,
+    identity_face: ?identity_face.Net = null,
+    voice_convert_file: [96]u8 = @splat(0),
+    voice_convert_file_len: usize = 0,
     /// Harmonic/percussive separation of the outgoing mic, with the per-channel
     /// spectrogram state allocated on first use and freed at teardown.
     voice_separate: separate.Part = .off,
@@ -2009,12 +2458,18 @@ pub const Session = struct {
     /// crowd even as the submission order shuffles. The previous frame's
     /// centroids and ids feed the match; an unmatched face takes a fresh id.
     face_track_ids: [face.max_faces]u32 = @splat(0),
+    face_prev_velocities: [face.max_faces][2]f32 = @splat(.{ 0, 0 }),
     face_prev_centroids: [face.max_faces][2]f32 = @splat(.{ 0, 0 }),
     face_prev_ids: [face.max_faces]u32 = @splat(0),
     face_prev_count: u32 = 0,
     next_face_track_id: u32 = 0,
     body_results: [pose.max_bodies]pose.Result = @splat(std.mem.zeroes(pose.Result)),
     body_count: u32 = 0,
+    /// The body a worn piece last rode and the frame it was seen on, so a
+    /// blink of lost tracking does not uncover what a lens replaced.
+    held_body: pose.Result = std.mem.zeroes(pose.Result),
+    held_body_at_us: i64 = 0,
+    has_held_body: bool = false,
     /// The most recent host-submitted depth map (metres per pixel, row
     /// major) with its plane size and near/far range, kept for depth
     /// occlusion. Empty until a frame arrives.
@@ -2045,6 +2500,52 @@ pub const Session = struct {
     /// occluder.pass nodes by graph index: their silhouette expand and edge
     /// softness. The head matte reveals the preserved frame over content.
     occluder_params: graph.NodeMap([2]f32) = .empty,
+    /// Each blend.pass node's confidence floor, and how sure the subject matte
+    /// most recently was, so a composite can refuse to cut on a guess.
+    blend_min_confidence: graph.NodeMap(f32) = .empty,
+    /// Which refusing composites cover the frame with their backdrop rather
+    /// than handing the camera's own room back.
+    blend_covers: graph.NodeMap(void) = .empty,
+    /// Which composites place their scene by the camera that is filming.
+    blend_camera_match: graph.NodeMap(void) = .empty,
+    /// Where each composite throws its contact shadow and how dark it lands.
+    blend_shadow: graph.NodeMap([4]f32) = .empty,
+    /// How the camera's own picture reads this frame: its sharpness and the
+    /// grain in its flat places, which a composited scene is matched to.
+    frame_look: [2]f32 = .{ 1, 0 },
+    /// Which way the picture moved since the last frame and how far, so a
+    /// composited scene smears the way the footage around it does.
+    frame_motion: [3]f32 = .{ 0, 0, 0 },
+    /// The average colour the footage is, and the average colour each scene
+    /// is, so a composite can pull one toward the other.
+    frame_tone: [4]f32 = .{ 0.5, 0.5, 0.5, 0 },
+    frame_defocus: f32 = 0,
+    blend_mean: graph.NodeMap([3]f32) = .empty,
+    frame_motion_grid: [24 * 24]u8 = @splat(0),
+    has_frame_motion_grid: bool = false,
+    /// The light each scene carries, read from the picture when it loads,
+    /// and how far each composite lets it shape the subject standing in it.
+    blend_light: graph.NodeMap([4]f32) = .empty,
+    blend_relight: graph.NodeMap(f32) = .empty,
+    /// How far each composite draws its scene to the camera's own look.
+    blend_look: graph.NodeMap(f32) = .empty,
+    /// How far each composite throws its scene back onto the subject's edge.
+    blend_reflect: graph.NodeMap(f32) = .empty,
+    /// How far each composite's scene slides against the subject's own move.
+    blend_parallax: graph.NodeMap(f32) = .empty,
+    /// Where the subject stands in each scene's own depth, and the depth
+    /// picture the scene shipped for anything to stand in front of them.
+    blend_stand_at: graph.NodeMap(f32) = .empty,
+    blend_depth_textures: graph.NodeMap(render.TextureHandle) = .empty,
+    blend_depth_loaders: graph.NodeMap(*asset.ImageLoader) = .empty,
+    /// Which tracked person each composite keys, for the nodes that name one.
+    blend_person: graph.NodeMap(i32) = .empty,
+    /// Which matte channel each composite may replace, for the nodes that
+    /// replace a named region of the room rather than all of it.
+    blend_region: graph.NodeMap(u8) = .empty,
+    /// How shallow each composite draws its scene, for the nodes that ask.
+    blend_focus: graph.NodeMap(f32) = .empty,
+    matte_confidence: f32 = 1.0,
     /// occluder.pass nodes' revealed mask channel by graph index (head by
     /// default, else another landmark or class channel).
     occluder_masks: graph.NodeMap(u8) = .empty,
@@ -2112,7 +2613,7 @@ pub const Session = struct {
     /// smooth.pass nodes' mask channel by graph index (0 person, else a class).
     smooth_masks: graph.NodeMap(u8) = .empty,
     /// retouch.pass nodes by graph index: their filter packed as (mode, amount).
-    retouch_params: graph.NodeMap([2]f32) = .empty,
+    retouch_params: graph.NodeMap([4]f32) = .empty,
     /// retouch.pass nodes' mask channel by graph index (0 person, else a class).
     retouch_masks: graph.NodeMap(u8) = .empty,
     /// matte.refine nodes by graph index: their guided-filter parameters
@@ -2154,6 +2655,10 @@ pub const Session = struct {
     /// BodyReshapeField order, resolved at activation. The live pose landmarks
     /// and the body mask join them each frame in the draw arm.
     body_reshape_params: graph.NodeMap([runtime.body_reshape_param_count]f32) = .empty,
+    /// Whether a body sculpt follows the subject's own measured build instead
+    /// of the generic one the lens states. A garment fitted to a body that is
+    /// not the wearer's is a garment that fits nobody.
+    fit_to_measured_body: bool = false,
     /// ssr.pass nodes by graph index: their reflection strength and floor plane.
     ssr_params: graph.NodeMap([2]f32) = .empty,
     /// env.pass nodes by graph index: their sky gradient (top rgb, bottom rgb)
@@ -2250,6 +2755,10 @@ pub const Session = struct {
     /// subject through the window with its presence decaying.
     tracking_filter: TrackingFilter = .{},
     face_submit_filters: [face.max_faces]face.smoothing.Stream(face.landmark_count * 3) = @splat(.{}),
+    /// Which tracked person owns each smoothing slot, so two people swapping
+    /// places in the submitted array keep their own history rather than
+    /// inheriting each other's.
+    face_filter_owner: [face.max_faces]u32 = @splat(0),
     face_submit_blend_filters: [face.max_faces]face.smoothing.Stream(face.blendshape_count) = @splat(.{}),
     hand_submit_filters: [hand.max_hands]face.smoothing.Stream(hand.landmark_count * 3) = @splat(.{}),
     body_submit_filters: [pose.max_bodies]face.smoothing.Stream(pose.landmark_count * 3) = @splat(.{}),
@@ -2351,6 +2860,28 @@ pub const Session = struct {
     /// deactivating the lens clears it rather than leaving a host arrangement.
     layout_from_lens: bool = false,
     layout_active: ?comp.Layout = null,
+    /// A join between two defined sources, drawn in place of the layout while
+    /// it is set: which transition, how far through, and which two sources.
+    join_transition: u32 = 0,
+    join_progress: f32 = 0,
+    join_from: u8 = 0,
+    join_to: u8 = 0,
+    join_active: bool = false,
+    /// Whether the join draws through the imported transition rather than a
+    /// registry recipe, and the knob its author declared.
+    join_import: u32 = 0,
+    join_knob: [4]f32 = .{ 0, 0, 0, 0 },
+    /// The source an imported transition reads as its own texture, by index
+    /// into the session's defined sources, or none.
+    join_import_texture: ?u32 = null,
+    /// Each side's own rectangle of its source and its own stops, so the
+    /// renderer draws the frame the reference draws.
+    join_from_rect: [4]f32 = .{ 0, 0, 1, 1 },
+    join_to_rect: [4]f32 = .{ 0, 0, 1, 1 },
+    /// Exposure and white balance for each side, in the order the shader reads
+    /// them: outgoing exposure, outgoing balance, incoming exposure, incoming
+    /// balance.
+    join_grade: [4]f32 = .{ 0, 0, 0, 0 },
     /// The last submitted location fix and the session's active geofence. The
     /// engine computes geo.in_region on-device from these; the location itself
     /// never crosses back over the ABI.
@@ -2428,6 +2959,9 @@ pub const Session = struct {
     /// One bgfx texture per blend.pass node whose background finished
     /// loading.
     blend_textures: graph.NodeMap(render.TextureHandle) = .empty,
+    /// Scenes that move: a composite whose backdrop is an animated clip holds
+    /// every frame of it, and the render loop picks the one the clock is on.
+    blend_scenes: graph.NodeMap(SceneAnim) = .empty,
     /// One equirect loader per env.pass node that ships an environment image,
     /// still in flight - mirrors blend_loaders. A node with no image (or a
     /// load that fails) simply falls back to the gradient sky.
@@ -2506,6 +3040,7 @@ pub const Session = struct {
     /// the frame bytes (no GPU readback), so an auto-enhance pass can estimate a
     /// scene-adaptive correction from the whole frame's statistics.
     frame_thumb: [thumb_side * thumb_side * 3]f32 = @splat(0),
+    frame_luma: [frame_luma_side * frame_luma_side]f32 = @splat(0),
     thumb_valid: bool = false,
     /// How many heavy inference workers (ml.infer, diffusion, splat clouds) this
     /// session admits at once, and how many the active lens has loaded. A lens
@@ -2532,6 +3067,9 @@ pub const Session = struct {
     intrinsics_cx: f32 = 0,
     intrinsics_cy: f32 = 0,
     intrinsics_aspect: f32 = 1,
+    /// The focal length in pixels the host submitted, which is what a scene
+    /// matched to the camera reads its field of view from.
+    intrinsics_fx: f32 = 0,
     /// The device orientation stream a rolling.pass reads for its correction: the
     /// last gravity vector and its timestamp, whether one has arrived, and the
     /// image-plane angular velocity (rad/s) derived from consecutive samples.
@@ -2584,6 +3122,10 @@ pub const Session = struct {
     face_swap_textures: graph.NodeMap(render.TextureHandle) = .empty,
     face_swap_masks: graph.NodeMap(u8) = .empty,
     face_swap_params: graph.NodeMap([2]f32) = .empty,
+    /// Where the face the active lens wears came from, zero when it wears
+    /// none, and whether the lens asks for the change to be disclosed.
+    identity_source: u32 = 0,
+    identity_disclose: bool = true,
     /// sprite.2d nodes: the image load in flight, its resolved texture, and
     /// the normalized rect+opacity {x,y,w,h,opacity} the node draws at.
     sprite_loaders: graph.NodeMap(*asset.ImageLoader) = .empty,
@@ -2661,8 +3203,20 @@ pub const Session = struct {
     /// (-1 draws on every submitted face, a non-negative index only that one).
     model_face_anchors: graph.NodeMap(i32) = .empty,
     model_body_anchors: graph.NodeMap(void) = .empty,
+    /// Which body joint a body-anchored model rides, for the nodes that name
+    /// one; a node absent here rides the torso the body anchor places.
+    model_body_joints: graph.NodeMap(u32) = .empty,
+    /// Which body-anchored models are fitted to the figure they ride, so a
+    /// garment is as wide as the shoulders it hangs from.
+    model_body_fits: graph.NodeMap(void) = .empty,
     model_pet_anchors: graph.NodeMap(void) = .empty,
     model_skeleton_anchors: graph.NodeMap(void) = .empty,
+    /// Which hand joint each hand-anchored model rides, so a ring sits on its
+    /// finger and a watch on the wrist of every tracked hand.
+    model_hand_anchors: graph.NodeMap(u32) = .empty,
+    /// Worn pieces that hang rather than ride: the spring each one chases its
+    /// anchor with, and where its own weight has got to.
+    model_sways: graph.NodeMap(Sway) = .empty,
     /// model.gltf nodes anchored to the tracked world, by graph index.
     model_world_anchors: graph.NodeMap(void) = .empty,
     /// One background loader per currently-spliced model.gltf node
@@ -2693,6 +3247,27 @@ const JointTarget = union(enum) {
     none,
     point: u8,
     midpoint: [2]u8,
+    /// One joint of a tracked hand: which hand it belongs to and which of
+    /// that hand's own landmarks it rides, so a rig's fingers curl with the
+    /// fingers in frame rather than holding their bind pose.
+    finger: struct { right: bool, at: u8 },
+};
+
+/// Everything a skinned rig reads the frame by: the tracked body it stands
+/// on and the hands whose fingers its own fingers follow.
+const TrackedPose = struct {
+    body: *const [pose.landmark_count * 3]f32,
+    hands: ?hand.Result = null,
+
+    /// The hand of the asked-for side, by the tracker's own handedness score.
+    fn side(self: TrackedPose, right: bool) ?*const hand.Hand {
+        const held = if (self.hands) |*h| h else return null;
+        for (held.hands[0..@min(held.hand_count, hand.max_hands)]) |*one| {
+            if (one.presence < 0.5) continue;
+            if ((one.handedness >= 0.5) == right) return one;
+        }
+        return null;
+    }
 };
 
 /// The per-model state a skinned body mesh deforms against every frame:
@@ -2796,6 +3371,27 @@ fn morphPositions(out: [][3]f32, rest: []const [3]f32, targets: []const []const 
 /// Packs a lens's directional light into the four vec4s the lit model shader
 /// reads: the world direction and intensity, the color and ambient term, then
 /// the hemisphere sky and ground ambient tints.
+/// An anchored model draws where its anchor puts it, lit through the lens's
+/// directional light when its mesh carries normals. The node's first mesh
+/// blits the frame under it, the rest draw over that blit.
+fn submitAnchoredModel(r: *render.Renderer, s: *Session, blit_view: u8, mesh_view: u8, input_texture: render.TextureHandle, loaded: LoadedModel, model_matrix: math.Mat4, aspect_ratio: f32) void {
+    if (loaded.lit) {
+        const light = if (s.active_lens) |*l| l.manifest.light orelse manifest.Light{} else manifest.Light{};
+        r.submitLitModel(blit_view, mesh_view, input_texture, loaded.mesh, model_matrix, loaded.base_color, lightParams(light), materialParams(loaded), aspect_ratio, s.shadow_binding, envBindingFor(s, light));
+    } else {
+        r.submitModel(blit_view, mesh_view, input_texture, loaded.mesh, model_matrix, loaded.base_color, aspect_ratio);
+    }
+}
+
+fn drawAnchoredModel(r: *render.Renderer, s: *Session, mesh_view: u8, loaded: LoadedModel, model_matrix: math.Mat4, aspect_ratio: f32) void {
+    if (loaded.lit) {
+        const light = if (s.active_lens) |*l| l.manifest.light orelse manifest.Light{} else manifest.Light{};
+        r.drawLitModelMesh(mesh_view, loaded.mesh, model_matrix, loaded.base_color, lightParams(light), materialParams(loaded), aspect_ratio, s.shadow_binding, envBindingFor(s, light));
+    } else {
+        r.drawModelMesh(mesh_view, loaded.mesh, model_matrix, loaded.base_color, aspect_ratio);
+    }
+}
+
 fn lightParams(light: manifest.Light) [16]f32 {
     return .{
         light.direction[0], light.direction[1], light.direction[2], light.intensity,
@@ -2953,7 +3549,20 @@ pub fn destroyEngine(engine: *Engine) void {
         if (maybe) |ac| ac.destroy();
     }
     engine.autocuts.deinit(engine.gpa);
+    for (engine.muxers.items) |maybe| {
+        if (maybe) |mux| mux.destroy();
+    }
+    engine.muxers.deinit(engine.gpa);
+    for (engine.beds.items) |maybe| {
+        if (maybe) |bed| bed.destroy();
+    }
+    engine.beds.deinit(engine.gpa);
+    for (engine.projects.items) |maybe| {
+        if (maybe) |project| project.destroy();
+    }
+    engine.projects.deinit(engine.gpa);
     engine.edit_templates.deinit(engine.gpa);
+    engine.template_digests.deinit(engine.gpa);
     // Every pooled target goes while bgfx is still up: destroying a frame buffer
     // past shutdown dereferences a context that is already gone.
     for (engine.pooled_targets.items) |target| render.Renderer.destroyOffscreenTarget(target);
@@ -3532,9 +4141,15 @@ fn trackedFaceMatrix(s: *Session, pixel_to_world: math.Mat4, base: math.Mat4) ?m
 }
 
 /// The body-anchored model matrix from the engine's own pose worker, or null.
-fn trackedBodyMatrix(s: *Session, pixel_to_world: math.Mat4, base: math.Mat4) ?math.Mat4 {
+/// A node naming a joint rides that joint rather than the torso.
+fn trackedBodyMatrix(s: *Session, graph_index: graph.NodeIndex, pixel_to_world: math.Mat4, base: math.Mat4) ?math.Mat4 {
     const body = currentPose(s) orelse return null;
-    const bp = bodyAnchorPose(&body.landmarks) orelse return null;
+    const bp = (if (s.model_body_joints.get(graph_index)) |joint|
+        bodyJointPose(&body.landmarks, joint)
+    else if (s.model_body_fits.contains(graph_index))
+        bodyFitPose(&body.landmarks)
+    else
+        bodyAnchorPose(&body.landmarks)) orelse return null;
     return pixel_to_world.mul(bp).mul(base);
 }
 
@@ -3568,7 +4183,7 @@ fn staticModelMatrix(s: *Session, graph_index: graph.NodeIndex, loaded: LoadedMo
     if (s.model_body_anchors.contains(graph_index)) {
         if (loaded.rig != null or s.body_count > 0) return null;
         without_target = true;
-        if (trackedBodyMatrix(s, pixelToWorld(rect_aspect, width, height), m)) |bm| {
+        if (trackedBodyMatrix(s, graph_index, pixelToWorld(rect_aspect, width, height), m)) |bm| {
             m = bm;
             without_target = false;
         }
@@ -3581,6 +4196,7 @@ fn staticModelMatrix(s: *Session, graph_index: graph.NodeIndex, loaded: LoadedMo
         }
     }
     if (s.model_skeleton_anchors.contains(graph_index)) return null;
+    if (s.model_hand_anchors.contains(graph_index)) return null;
     return if (without_target) null else m;
 }
 
@@ -3598,12 +4214,38 @@ fn updateMorphs(r: *render.Renderer, s: *Session, graph_index: graph.NodeIndex, 
             const talk = loaded.audio_talk;
             if (auto or talk or lens.bindsMorphWeights(graph_index)) {
                 const jaw_bs: i8 = if (face.blendshapeIndex("jawOpen")) |i| @intCast(i) else -1;
+                // A mouth does more than open: the hop is read into the mouth
+                // shape it was spoken in, and each shape drives the targets a
+                // face rig draws it with.
+                const spoken = s.audio.visemes;
+                const round = spoken[2];
+                const wide = @min(1.0, spoken[1] + spoken[3] * 0.5);
+                const shut = spoken[4];
+                const visemes = [_]struct { i8, f32 }{
+                    .{ if (face.blendshapeIndex("mouthFunnel")) |i| @intCast(i) else -1, round },
+                    .{ if (face.blendshapeIndex("mouthPucker")) |i| @intCast(i) else -1, round },
+                    .{ if (face.blendshapeIndex("mouthStretchLeft")) |i| @intCast(i) else -1, wide },
+                    .{ if (face.blendshapeIndex("mouthStretchRight")) |i| @intCast(i) else -1, wide },
+                    .{ if (face.blendshapeIndex("mouthSmileLeft")) |i| @intCast(i) else -1, wide },
+                    .{ if (face.blendshapeIndex("mouthSmileRight")) |i| @intCast(i) else -1, wide },
+                    .{ if (face.blendshapeIndex("mouthClose")) |i| @intCast(i) else -1, shut },
+                    .{ if (face.blendshapeIndex("mouthPressLeft")) |i| @intCast(i) else -1, shut },
+                    .{ if (face.blendshapeIndex("mouthPressRight")) |i| @intCast(i) else -1, shut },
+                };
                 var weights: [max_morph_targets]f32 = undefined;
                 const n = @min(loaded.morph_targets.len, max_morph_targets);
                 for (0..n) |ti| {
                     const bs: i8 = if (ti < loaded.morph_to_blendshape.len) loaded.morph_to_blendshape[ti] else -1;
+                    const viseme: ?f32 = if (!talk or bs < 0) null else blk: {
+                        for (visemes) |held| {
+                            if (held[0] >= 0 and held[0] == bs) break :blk held[1];
+                        }
+                        break :blk null;
+                    };
                     if (talk and bs >= 0 and bs == jaw_bs) {
-                        weights[ti] = s.audio.jaw;
+                        weights[ti] = @max(s.audio.jaw * (1.0 - shut), spoken[0]);
+                    } else if (viseme) |held| {
+                        weights[ti] = held;
                     } else if (auto and bs >= 0) {
                         weights[ti] = s.face_results[0].blendshapes[@intCast(bs)];
                     } else {
@@ -3672,15 +4314,206 @@ fn tiledAspect(s: *Session, rect_w: u16, rect_h: u16) f32 {
 /// face-anchored draw path maps content (the pixel_to_world transform). Null
 /// when no head is tracked.
 fn headWorldPosition(s: *Session, current: anytype) ?[3]f32 {
-    const worker = s.face_tracking orelse return null;
+    // The host's own faces first, then the worker's: a platform that tracks
+    // for itself drives a head collider too, which it did not before.
     var tracked: face.Result = undefined;
-    if (!(tracking.readResult(worker, &tracked) and tracked.landmark_count > 0 and tracked.presence >= 0.5)) return null;
-    const h = face_geometry.estimateHeadPose(&tracked.landmarks) orelse return null;
+    const landmarks: *const [face.landmark_count * 3]f32 = if (s.face_count > 0 and s.face_results[0].landmark_count == face.landmark_count and s.face_results[0].presence >= 0.5)
+        &s.face_results[0].landmarks
+    else blk: {
+        const worker = s.face_tracking orelse return null;
+        if (!(tracking.readResult(worker, &tracked) and tracked.landmark_count > 0 and tracked.presence >= 0.5)) return null;
+        break :blk &tracked.landmarks;
+    };
+    const h = face_geometry.estimateHeadPose(landmarks) orelse return null;
     const fw: f32 = @floatFromInt(current.desc.width);
     const fh: f32 = @floatFromInt(current.desc.height);
     const world_height: f32 = 1.6568542;
     const scale = world_height / fh;
     return .{ scale * (h.cols[3][0] - 0.5 * fw), scale * (0.5 * fh - h.cols[3][1]), -scale * h.cols[3][2] };
+}
+
+/// What a stated stiffness means to the solver: how far the cloth gives under
+/// a newton. The softest fabric gives ten times what the stiffest does, and a
+/// sheet that states nothing is left at the solver's own middle.
+fn clothGive(stiffness: f32) f32 {
+    if (!(stiffness > 0)) return 0;
+    const held = std.math.clamp(stiffness, 0, 1);
+    return 3.0e-4 - held * 2.7e-4;
+}
+
+/// The wearer's own limbs as the solver sees them: which two tracked joints a
+/// segment runs between, and how thick that part of a body is against the
+/// shoulder span, so an upper arm is not treated as wide as a torso.
+const worn_segments = [_]struct { from: usize, to: usize, across: f32 }{
+    .{ .from = 11, .to = 23, .across = 0.30 },
+    .{ .from = 12, .to = 24, .across = 0.30 },
+    .{ .from = 11, .to = 13, .across = 0.16 },
+    .{ .from = 13, .to = 15, .across = 0.13 },
+    .{ .from = 12, .to = 14, .across = 0.16 },
+    .{ .from = 14, .to = 16, .across = 0.13 },
+    .{ .from = 23, .to = 25, .across = 0.22 },
+    .{ .from = 25, .to = 27, .across = 0.16 },
+    .{ .from = 24, .to = 26, .across = 0.22 },
+    .{ .from = 26, .to = 28, .across = 0.16 },
+};
+
+/// How many spheres carry one segment. Three places one inside each third,
+/// which is enough for a sheet to rest on a bent limb rather than fold through
+/// the joint.
+const spheres_per_segment: usize = 3;
+
+/// How long a garment stays on the figure it was last carried onto once
+/// tracking stops reporting one. A third of a second covers a turn of the head
+/// or a hand across the face without covering somebody walking out of frame.
+const worn_hold_us: i64 = 333_000;
+
+/// The figure a garment is worn on: whoever is tracked now, or the last one
+/// inside the hold. Both the solver and the draw read this, so a dropped frame
+/// cannot pin the sheet in one place and blank it in the other.
+fn wornLandmarks(s: *Session, now_us: i64) ?*const [pose.landmark_count * 3]f32 {
+    if (s.body_count > 0) return &s.body_results[0].landmarks;
+    if (currentPose(s)) |found| {
+        s.worn_held_pose = found;
+        s.worn_last_us = now_us;
+        return &s.worn_held_pose.landmarks;
+    }
+    const since = now_us - s.worn_last_us;
+    if (s.worn_last_us == 0 or since < 0 or since > worn_hold_us) return null;
+    return &s.worn_held_pose.landmarks;
+}
+
+fn carryWornCloth(s: *Session, current: anytype) void {
+    const world = s.physics_world orelse return;
+    if (s.cloth_bodies.count() == 0 and s.cloth_owed.count() == 0) return;
+    const landmarks = wornLandmarks(s, current.desc.timestamp_us) orelse return;
+    const fw: f32 = @floatFromInt(current.desc.width);
+    const fh: f32 = @floatFromInt(current.desc.height);
+    if (!(fw > 0 and fh > 0)) return;
+    if (s.body_count > 0) s.worn_last_us = current.desc.timestamp_us;
+    const world_height: f32 = 1.6568542;
+    const scale = world_height / fh;
+    // Which line the sheets hang from. They are carried together, so a lens
+    // mixing a skirt and a cape hangs each from its own: the hip line is used
+    // when every sheet being carried asks for it.
+    var from_hip = s.cloth_bodies.count() > 0 or s.cloth_owed.count() > 0;
+    var hips = s.cloth_hung_from_hip.iterator();
+    while (hips.next()) |one| {
+        if (!one.value_ptr.*) from_hip = false;
+    }
+    if (s.cloth_hung_from_hip.count() == 0) from_hip = false;
+    const shoulder_joints: [2]usize = if (from_hip) .{ 23, 24 } else .{ 11, 12 };
+    const left = [3]f32{ landmarks[shoulder_joints[0] * 3], landmarks[shoulder_joints[0] * 3 + 1], 0 };
+    const right = [3]f32{ landmarks[shoulder_joints[1] * 3], landmarks[shoulder_joints[1] * 3 + 1], 0 };
+    const centre = [2]f32{ scale * ((left[0] + right[0]) * 0.5 - 0.5 * fw), scale * (0.5 * fh - (left[1] + right[1]) * 0.5) };
+    var along = [2]f32{ (right[0] - left[0]) * scale, -(right[1] - left[1]) * scale };
+    const span = @sqrt(along[0] * along[0] + along[1] * along[1]);
+    if (!(span > 1e-4)) return;
+    along[0] /= span;
+    along[1] /= span;
+
+    const dt: f32 = if (s.physics_last_us != 0 and current.desc.timestamp_us > s.physics_last_us)
+        @min(@as(f32, @floatFromInt(current.desc.timestamp_us - s.physics_last_us)) / 1_000_000.0, 0.25)
+    else
+        1.0 / 60.0;
+    // A sheet owed to somebody is cut now that they are here: the package's
+    // own numbers against the span it was cut for, so a package drawn for a
+    // person of ordinary build hangs on whoever is actually wearing it.
+    if (s.cloth_owed.count() > 0) {
+        const cut_for: f32 = 0.45;
+        const fit = std.math.clamp(span / cut_for, 0.35, 2.5);
+        var owed = s.cloth_owed.iterator();
+        while (owed.next()) |entry| {
+            const node = entry.key_ptr.*;
+            const want = entry.value_ptr.*;
+            const cols: u32 = @intFromFloat(want[0]);
+            const rows: u32 = @intFromFloat(want[1]);
+            // A sheet is built with its pinned row at the top of its own
+            // height, so it is placed a height below the shoulders and the
+            // first carry has nothing to drag.
+            const made = world.addCloth(cols, rows, want[2] * fit, want[3] * fit, .{ centre[0], centre[1] - want[3] * fit, 0 }, clothGive(want[5])) catch continue;
+            if (want[4] > 0) _ = world.clothLayer(made, want[4] * fit, 1);
+            s.cloth_bodies.put(s.engine.gpa, node, made) catch {
+                world.removeBody(made);
+                continue;
+            };
+            s.cloth_width.put(s.engine.gpa, node, want[2] * fit) catch {}; // failure ignored: the carry falls back to the package's own width
+            s.cloth_hung_from_hip.put(s.engine.gpa, node, want[6] != 0) catch {}; // failure ignored: a sheet nobody recorded hangs from the shoulders
+        }
+        s.cloth_owed.clearRetainingCapacity();
+    }
+
+    // The wearer, in the solver: a sheet cut to their span now meets a body
+    // of the same span rather than one many times its size.
+    if (s.cloth_bodies.count() > 0) {
+        // One sphere at a segment's middle leaves a sleeve nothing to rest on
+        // along the arm, so each segment carries several, sized by what that
+        // part of a body is actually as thick as.
+        if (s.worn_collider_count == 0) {
+            // A sphere narrower than the sheet's own cell slips between its
+            // vertices and pushes nothing, so the widest cell any carried sheet
+            // has is the floor on how thin a limb may be made.
+            var cell: f32 = 0;
+            var sheets = s.cloth_grid.iterator();
+            while (sheets.next()) |sheet| {
+                const across_cells = @max(sheet.value_ptr[0], 2) - 1;
+                const sheet_width = s.cloth_width.get(sheet.key_ptr.*) orelse continue;
+                cell = @max(cell, sheet_width / @as(f32, @floatFromInt(across_cells)));
+            }
+            for (worn_segments) |segment| {
+                const thick = @max(@max(span * segment.across, 0.015), cell);
+                for (0..spheres_per_segment) |_| {
+                    if (s.worn_collider_count >= s.worn_collider_bodies.len) break;
+                    const made = world.addBody(.sphere, .{ 0, 0, 0 }, .{ thick, thick, thick }, .kinematic) catch break;
+                    s.worn_collider_bodies[s.worn_collider_count] = made;
+                    s.worn_collider_count += 1;
+                }
+            }
+        }
+        for (worn_segments, 0..) |segment, which| {
+            const from_x = landmarks[segment.from * 3];
+            const from_y = landmarks[segment.from * 3 + 1];
+            const to_x = landmarks[segment.to * 3];
+            const to_y = landmarks[segment.to * 3 + 1];
+            for (0..spheres_per_segment) |step| {
+                const at = which * spheres_per_segment + step;
+                if (at >= s.worn_collider_count) break;
+                // Spread along the segment rather than from end to end, so a
+                // sphere sits inside the limb instead of over the joint it
+                // shares with the next one.
+                const down = (@as(f32, @floatFromInt(step)) + 0.5) / @as(f32, @floatFromInt(spheres_per_segment));
+                const px = from_x + (to_x - from_x) * down;
+                const py = from_y + (to_y - from_y) * down;
+                world.moveBody(s.worn_collider_bodies[at], .{
+                    scale * (px - 0.5 * fw),
+                    scale * (0.5 * fh - py),
+                    0,
+                }, dt);
+            }
+        }
+    }
+
+    s.cloth_carried.clearRetainingCapacity();
+    var walk = s.cloth_bodies.iterator();
+    while (walk.next()) |entry| {
+        const node = entry.key_ptr.*;
+        if (!s.model_body_anchors.contains(node)) continue;
+        const grid = s.cloth_grid.get(node) orelse continue;
+        if (grid[0] < 2 or grid[1] < 2 or grid[0] > 64) continue;
+        const width = s.cloth_width.get(node) orelse continue;
+        var indices: [64]u32 = undefined;
+        var at: [64 * 3]f32 = undefined;
+        const top = (grid[1] - 1) * grid[0];
+        for (0..grid[0]) |i| {
+            const across = @as(f32, @floatFromInt(i)) / @as(f32, @floatFromInt(grid[0] - 1)) - 0.5;
+            indices[i] = top + @as(u32, @intCast(i));
+            at[i * 3 + 0] = centre[0] + along[0] * across * width;
+            at[i * 3 + 1] = centre[1] + along[1] * across * width;
+            at[i * 3 + 2] = 0;
+        }
+        if (world.clothCarry(entry.value_ptr.*, indices[0..grid[0]], at[0 .. grid[0] * 3], dt) > 0) {
+            s.cloth_carried.put(s.engine.gpa, node, {}) catch {}; // failure ignored: the sheet is drawn by its transform this frame instead
+        }
+    }
 }
 
 /// True when the active lens carries a draw.board node, which draws the board
@@ -4186,7 +5019,7 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
             // when segmentation is unavailable (SPEC's rule: a node
             // consuming an unavailable capability's data holds its
             // default state, not blocks the chain).
-            .blend => s.blend_textures.contains(entry.graph_index),
+            .blend => s.blend_textures.contains(entry.graph_index) or s.blend_scenes.contains(entry.graph_index),
             // Like blend's mask: the face is a capability input whose
             // absence degrades (no draw), never blocks the chain.
             .mesh => s.mesh_face_textures.contains(entry.graph_index) or s.ml_style_textures.contains(entry.graph_index),
@@ -4242,7 +5075,7 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
     const capture_out_width: u16 = if (s.capture_requested and s.capture_res_width != 0) s.capture_res_width else @intCast(r.width);
     const capture_out_height: u16 = if (s.capture_requested and s.capture_res_height != 0) s.capture_res_height else @intCast(r.height);
     if (s.capture_requested) try ensureCaptureTarget(e, capture_out_width, capture_out_height);
-    if (ready_count == 0 and !beauty_active and s.layout_active == null) {
+    if (ready_count == 0 and !beauty_active and s.layout_active == null and !s.join_active) {
         // view 0 may still be bound to an offscreen chain/beauty target
         // from an earlier frame that took the other branch below -
         // bgfx_set_view_frame_buffer is stateful across frames, nothing
@@ -4289,7 +5122,49 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
     const targets = [2]render.Renderer.OffscreenTarget{ e.chain_targets[0].?, e.chain_targets[1].? };
 
     var next_view_id: u8 = 1;
-    if (s.layout_active) |lay| {
+    var joined = false;
+    if (s.join_active and
+        s.join_from < s.source_count and s.join_to < s.source_count and
+        s.source_has_frame[s.join_from] and s.source_has_frame[s.join_to])
+    {
+        const descriptor = edit.transition.at(s.join_transition) orelse edit.transition.at(edit.transition.hard_cut).?;
+        const recipe = [4]f32{
+            @floatFromInt(@backingInt(descriptor.recipe.behaviour)),
+            std.math.clamp(s.join_progress, 0, 1),
+            descriptor.recipe.angle,
+            descriptor.recipe.reach,
+        };
+        render.Renderer.setViewTarget(0, targets[0], width, height);
+        render.Renderer.clearComposite(0, targets[0], width, height);
+        if (s.join_import > 0) {
+            r.submitImportedTransitionPass(
+                0,
+                @fromBackingInt(@intCast(@as(u8, @intCast(s.join_import - 1)))),
+                s.source_tex[s.join_from].handle,
+                s.source_tex[s.join_to].handle,
+                recipe,
+                if (height > 0) @as(f32, @floatFromInt(width)) / @as(f32, @floatFromInt(height)) else 1,
+                s.join_knob,
+                if (s.join_import_texture) |held| s.source_tex[held].handle else null,
+            );
+        } else {
+            r.submitJoinPass(
+                0,
+                s.source_tex[s.join_from].handle,
+                s.source_tex[s.join_to].handle,
+                recipe,
+                descriptor.recipe.color,
+                s.join_from_rect,
+                s.join_to_rect,
+                s.join_grade,
+            );
+        }
+        joined = true;
+    }
+    if (joined) {
+        // The join wrote the head of the chain, so the layout and the camera
+        // preview both stand aside for it.
+    } else if (s.layout_active) |lay| {
         next_view_id = composeLayout(r, s, current, targets[0], targets[1], width, height, rotation, mirror, lay);
     } else {
         render.Renderer.setViewTarget(0, targets[0], width, height);
@@ -4341,6 +5216,9 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
 
     var drawn: usize = 0;
     var next_slot: usize = 1;
+    // A capture renders this chain again inside the same frame, so each run
+    // says so and clears its own depth rather than inheriting the last one's.
+    r.beginChain();
     for (chain_order) |entry| {
         // Skip a node a hide/swap_subgraph action hid, matching the ready-count
         // pass above so drawn stays in step with ready_count for is_final.
@@ -5004,6 +5882,13 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                 const bank = s.body_reshape_params.getPtr(entry.graph_index) orelse continue;
                 var points: [body_point_count]f32 = undefined;
                 if (!fillBodyPose(s, rotation, mirror, &points)) continue;
+                var measured: [runtime.body_reshape_param_count]f32 = undefined;
+                var measured_known: u32 = 0;
+                // The build is used only where it was actually read: a row of
+                // zeroes is a body nobody measured, not a plain one.
+                const amounts = if (s.fit_to_measured_body and
+                    goss_session_body_build(s, &measured, measured.len, &measured_known) == .ok and
+                    measured_known == 1) &measured else bank;
                 drawn += 1;
                 const view_id = next_view_id;
                 next_view_id += 1;
@@ -5013,7 +5898,7 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                 if (output) |target| render.Renderer.setViewTarget(view_id, target, if (is_final) output_width else width, if (is_final) output_height else height) else render.Renderer.setViewTarget(view_id, null, output_width, output_height);
                 const mask = s.segmentation_texture orelse r.default_mask_texture;
                 const aspect_ratio = @as(f32, @floatFromInt(width)) / @as(f32, @floatFromInt(height));
-                r.submitReshapeBody(view_id, input_texture, mask, &points, bank, aspect_ratio);
+                r.submitReshapeBody(view_id, input_texture, mask, &points, amounts, aspect_ratio);
                 if (output) |target| {
                     input_texture = target.texture;
                     if (!is_final) next_slot += 1;
@@ -5171,7 +6056,7 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                 const output = if (is_final) finalTarget(e, s) else targets[next_slot % 2];
                 r.tile = if (is_final) s.capture_tile else null;
                 if (output) |target| render.Renderer.setViewTarget(view_id, target, if (is_final) output_width else width, if (is_final) output_height else height) else render.Renderer.setViewTarget(view_id, null, output_width, output_height);
-                r.submitRetouchPass(view_id, input_texture, mask_tex, params[0], params[1]);
+                r.submitRetouchPass(view_id, input_texture, mask_tex, params[0], params[1], params[2], creaseAngle(channel), params[3]);
                 if (output) |target| {
                     input_texture = target.texture;
                     if (!is_final) next_slot += 1;
@@ -5262,7 +6147,10 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                 const output = if (is_final) finalTarget(e, s) else targets[next_slot % 2];
                 r.tile = if (is_final) s.capture_tile else null;
                 if (output) |target| render.Renderer.setViewTarget(view_id, target, if (is_final) output_width else width, if (is_final) output_height else height) else render.Renderer.setViewTarget(view_id, null, output_width, output_height);
-                if (s.env_textures.get(entry.graph_index)) |env_tex| {
+                // A lens that replaced the room can reflect that room rather
+                // than an image of its own: the scene the composite drew is
+                // the environment the subject is standing in.
+                if (s.env_textures.get(entry.graph_index) orelse sceneTexture(s)) |env_tex| {
                     // With an equirect image loaded, sample it by the pose. Its
                     // basis rows turn each pixel's view ray into world space, so
                     // the environment pans with the device; the upper 3x3 of the
@@ -5366,8 +6254,17 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                 }
             },
             .blend => {
-                const background_texture = s.blend_textures.get(entry.graph_index) orelse continue;
+                const background_texture = if (s.blend_scenes.get(entry.graph_index)) |anim|
+                    anim.textureAt(if (s.active_lens) |*lens| lens.elapsedUs() else 0)
+                else
+                    s.blend_textures.get(entry.graph_index) orelse continue;
+                // A matte nobody can trust fails closed: the camera frame goes
+                // through whole rather than a guessed cut of it.
+                const refused = if (s.blend_min_confidence.get(entry.graph_index)) |floor| s.matte_confidence < floor else false;
                 const mask_texture = s.segmentation_texture orelse r.default_mask_texture;
+                // Flyaway hair lives in the strand matte, not in the subject
+                // matte: a composite that ignores it cuts the hair off.
+                const strand_texture = s.segmentation_class_textures[manifest.hair_matte_channel];
                 drawn += 1;
                 const view_id = next_view_id;
                 next_view_id += 1;
@@ -5375,7 +6272,51 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                 const output = if (is_final) finalTarget(e, s) else targets[next_slot % 2];
                 r.tile = if (is_final) s.capture_tile else null;
                 if (output) |target| render.Renderer.setViewTarget(view_id, target, if (is_final) output_width else width, if (is_final) output_height else height) else render.Renderer.setViewTarget(view_id, null, output_width, output_height);
-                r.submitBlendPass(view_id, input_texture, background_texture, mask_texture, 1.0);
+                if (refused) {
+                    // Somebody hiding their room is hidden either way: a
+                    // covering fallback draws the backdrop whole rather than
+                    // handing the camera's own frame back.
+                    if (s.blend_covers.contains(entry.graph_index)) {
+                        r.submitShaderPass(view_id, r.passthroughProgram(), background_texture, r.default_mask_texture);
+                    } else {
+                        r.submitShaderPass(view_id, r.passthroughProgram(), input_texture, r.default_mask_texture);
+                    }
+                } else {
+                    // A composite that named a learned matte has the model
+                    // answer which pixels are the keyed person's, before the
+                    // pass reads the matte.
+                    if (s.person_matte != null) {
+                        if (s.blend_person.get(entry.graph_index)) |keyed| {
+                            if (keyed >= 0) refineKeyedPerson(s, @intCast(keyed));
+                        }
+                    }
+                    var people_at: [4][4]f32 = @splat(.{ 0, 0, 0, 0 });
+                    const people_count = peopleInFrame(s, &people_at);
+                    r.submitBlendPass(view_id, input_texture, mask_texture, .{
+                        .background = background_texture,
+                        .depth = s.blend_depth_textures.get(entry.graph_index),
+                        .strands = strand_texture,
+                        .ground = true,
+                        .camera = sceneCameraPlacement(s, entry.graph_index, width),
+                        .cast = s.blend_shadow.get(entry.graph_index) orelse .{ 0, 1, 6, 0.45 },
+                        .relight = sceneRelight(s, entry.graph_index),
+                        .look = sceneLook(s, entry.graph_index),
+                        .reflect = sceneReflect(s, entry.graph_index),
+                        .smear = sceneSmear(s, entry.graph_index),
+                        .tone = sceneTone(s, entry.graph_index),
+                        .certainty = if (s.blend_min_confidence.get(entry.graph_index)) |floor|
+                            std.math.clamp((s.matte_confidence - floor) / 0.15, 0, 1)
+                        else
+                            1,
+                        .covers = s.blend_covers.contains(entry.graph_index),
+                        .stand_at = s.blend_stand_at.get(entry.graph_index) orelse 1,
+                        .focus = sceneFocus(s, entry.graph_index),
+                        .person = s.blend_person.get(entry.graph_index) orelse -1,
+                        .region = if (s.blend_region.get(entry.graph_index)) |channel| s.segmentation_class_textures[channel] else null,
+                        .people = people_at,
+                        .people_count = people_count,
+                    });
+                }
                 if (output) |target| {
                     input_texture = target.texture;
                     if (!is_final) next_slot += 1;
@@ -5508,7 +6449,7 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                             next_view_id += 1;
                             if (output) |target| render.Renderer.setViewTarget(blend_view, target, rect_w, rect_h) else render.Renderer.setViewTarget(blend_view, null, output_width, output_height);
                             const mask_tex = s.segmentation_texture orelse r.default_mask_texture;
-                            r.submitBlendPass(blend_view, input_texture, scene_target.texture, mask_tex, 1.0);
+                            r.submitBlendPass(blend_view, input_texture, mask_tex, .{ .background = scene_target.texture });
                         },
                     }
                 } else if (mesh_draw) {
@@ -5753,9 +6694,9 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                                 if (lens.paramValue(pname)) |v| strength = std.math.clamp(v, 0, 1);
                             }
                         }
-                        r.submitBlendPass(view_id, sprite_texture, input_texture, mask_texture, strength);
+                        r.submitBlendPass(view_id, sprite_texture, mask_texture, .{ .background = input_texture, .strength = strength });
                     } else {
-                        r.submitBlendPass(view_id, input_texture, sprite_texture, mask_texture, 1.0);
+                        r.submitBlendPass(view_id, input_texture, mask_texture, .{ .background = sprite_texture });
                     }
                     if (output) |target| {
                         input_texture = target.texture;
@@ -6178,14 +7119,52 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                             if (vcount > 0) {
                                 if (frameStage(s, vcount * 3)) |positions| {
                                     _ = world.clothRead(body, positions);
-                                    r.updateClothMesh(cloth_mesh, positions);
+                                    const grid = s.cloth_grid.get(entry.graph_index) orelse [2]u32{ 0, 0 };
+                                    if (cloth_mesh.lit and grid[0] > 1) {
+                                        r.updateLitClothMesh(cloth_mesh, positions, grid[0], grid[1]);
+                                    } else {
+                                        r.updateClothMesh(cloth_mesh, positions);
+                                    }
                                 }
                             }
                         }
                     }
                     const aspect_ratio: f32 = tiledAspect(s, rect_w, rect_h);
                     r.tile = if (is_final) s.capture_tile else null;
-                    r.submitCloth(blit_view, mesh_view, input_texture, cloth_mesh, .{ 0.4, 0.55, 0.85, 1.0 }, aspect_ratio);
+                    // A garment is worn: a body-anchored sheet hangs on the
+                    // tracked figure, and the figure's own limbs go into the
+                    // depth so the cloth is in front of or behind them.
+                    var worn_on: ?math.Mat4 = null;
+                    if (s.model_body_anchors.contains(entry.graph_index)) {
+                        const pixel_to_world = pixelToWorld(aspect_ratio, width, height);
+                        const landmarks = wornLandmarks(s, if (s.current) |cf| cf.desc.timestamp_us else 0);
+                        // Nobody to wear it, past any hold: the frame passes
+                        // through rather than a garment hanging where a
+                        // person was.
+                        if (landmarks == null) {
+                            r.submitShaderPass(blit_view, r.passthroughProgram(), input_texture, r.default_mask_texture);
+                            if (output) |target| {
+                                input_texture = target.texture;
+                                if (!is_final) next_slot += 1;
+                            }
+                            continue;
+                        }
+                        if (landmarks) |lm| {
+                            if (bodyFitPose(lm)) |fit| {
+                                worn_on = pixel_to_world.mul(fit);
+                                var bones: [render.Renderer.body_occluder_bound]math.Mat4 = undefined;
+                                const bone_count = handOccluderBones(s, pixel_to_world, &bones, bodyOccluderBones(lm, pixel_to_world, &bones));
+                                r.setBodyOccluder(bones[0..bone_count]);
+                            }
+                        }
+                    }
+                    defer r.clearBodyOccluder();
+                    const cloth_light = if (s.active_lens) |*l| l.manifest.light orelse manifest.Light{} else manifest.Light{};
+                    // A sheet the solver is carrying is already where it is
+                    // worn; placing it again with a transform would move it
+                    // twice.
+                    const placed_by = if (s.cloth_carried.contains(entry.graph_index)) null else worn_on;
+                    r.submitCloth(blit_view, mesh_view, input_texture, cloth_mesh, .{ 0.4, 0.55, 0.85, 1.0 }, aspect_ratio, placed_by, lightParams(cloth_light));
                     if (output) |target| {
                         input_texture = target.texture;
                         if (!is_final) next_slot += 1;
@@ -6264,19 +7243,32 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                     if (s.face_count > 0) {
                         // The host's submitted faces drive one model per face:
                         // blit the frame once through the first, draw the rest
-                        // of the meshes over it.
+                        // of the meshes over it. The first face's own surface
+                        // goes into the view's depth, so a piece behind the
+                        // head is hidden by it.
+                        if (face_geometry.estimateHeadPose(&s.face_results[0].landmarks)) |head| r.setHeadOccluder(pixel_to_world.mul(head));
+                        defer r.clearHeadOccluder();
+                        // Hair falls onto shoulders rather than through them,
+                        // so a face-worn piece is ordered against the tracked
+                        // body as well as against the head.
+                        if (s.body_count > 0) {
+                            var bones: [render.Renderer.body_occluder_bound]math.Mat4 = undefined;
+                            const bone_count = handOccluderBones(s, pixel_to_world, &bones, bodyOccluderBones(&s.body_results[0].landmarks, pixel_to_world, &bones));
+                            r.setBodyOccluder(bones[0..bone_count]);
+                        }
+                        defer r.clearBodyOccluder();
                         var drawn_face = false;
                         for (s.face_results[0..s.face_count], 0..) |*fr, fi| {
                             // A node bound to one face index skips the others; the
                             // default -1 draws on every submitted face.
                             if (bound_face_index >= 0 and bound_face_index != @as(i32, @intCast(fi))) continue;
                             const head = face_geometry.estimateHeadPose(&fr.landmarks) orelse continue;
-                            const m = pixel_to_world.mul(head).mul(base_model_matrix);
+                            const m = swayed(s, entry.graph_index, pixel_to_world.mul(head).mul(base_model_matrix));
                             if (!drawn_face) {
-                                r.submitModel(blit_view, mesh_view, input_texture, loaded.mesh, m, loaded.base_color, rect_aspect);
+                                submitAnchoredModel(r, s, blit_view, mesh_view, input_texture, loaded, m, rect_aspect);
                                 drawn_face = true;
                             } else {
-                                r.drawModelMesh(mesh_view, loaded.mesh, m, loaded.base_color, rect_aspect);
+                                drawAnchoredModel(r, s, mesh_view, loaded, m, rect_aspect);
                             }
                         }
                         if (!drawn_face) r.submitShaderPass(blit_view, r.passthroughProgram(), input_texture, r.default_mask_texture);
@@ -6287,8 +7279,15 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                         continue;
                     }
                     anchored_without_target = true;
+                    if (s.face_tracking) |worker| {
+                        var tracked: face.Result = undefined;
+                        if (tracking.readResult(worker, &tracked) and tracked.landmark_count > 0 and tracked.presence >= 0.5) {
+                            if (face_geometry.estimateHeadPose(&tracked.landmarks)) |head| r.setHeadOccluder(pixel_to_world.mul(head));
+                        }
+                    }
+                    defer r.clearHeadOccluder();
                     if (trackedFaceMatrix(s, pixel_to_world, base_model_matrix)) |m| {
-                        model_matrix = m;
+                        model_matrix = swayed(s, entry.graph_index, m);
                         anchored_without_target = false;
                     }
                 }
@@ -6310,7 +7309,7 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                         if (rig_lm) |lm| skinned: {
                             const bp = bodyAnchorPose(lm) orelse break :skinned;
                             const anchor_full = bp.mul(base_model_matrix);
-                            buildBodySkinPalette(rig, lm, anchor_full);
+                            buildBodySkinPalette(rig, .{ .body = lm, .hands = currentHands(s) }, anchor_full);
                             // A skinned mesh that also morphs skins its morphed
                             // rest (the morph pass above wrote it into
                             // morph_scratch) instead of the bind rest, so a body
@@ -6348,14 +7347,27 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                         // blit the frame once through the first, draw the rest
                         // of the meshes over it.
                         var drawn_body = false;
+                        const body_joint = s.model_body_joints.get(entry.graph_index);
+                        const fitted = s.model_body_fits.contains(entry.graph_index);
+                        // The figure's own limbs go into the depth first, so a
+                        // wing or a tail behind the body is hidden by it.
+                        var bones: [render.Renderer.body_occluder_bound]math.Mat4 = undefined;
+                        const bone_count = handOccluderBones(s, pixel_to_world, &bones, bodyOccluderBones(&s.body_results[0].landmarks, pixel_to_world, &bones));
+                        r.setBodyOccluder(bones[0..bone_count]);
+                        defer r.clearBodyOccluder();
                         for (s.body_results[0..s.body_count]) |*br| {
-                            const bp = bodyAnchorPose(&br.landmarks) orelse continue;
-                            const m = pixel_to_world.mul(bp).mul(base_model_matrix);
+                            const bp = (if (body_joint) |joint|
+                                bodyJointPose(&br.landmarks, joint)
+                            else if (fitted)
+                                bodyFitPose(&br.landmarks)
+                            else
+                                bodyAnchorPose(&br.landmarks)) orelse continue;
+                            const m = swayed(s, entry.graph_index, pixel_to_world.mul(bp).mul(base_model_matrix));
                             if (!drawn_body) {
-                                r.submitModel(blit_view, mesh_view, input_texture, loaded.mesh, m, loaded.base_color, rect_aspect);
+                                submitAnchoredModel(r, s, blit_view, mesh_view, input_texture, loaded, m, rect_aspect);
                                 drawn_body = true;
                             } else {
-                                r.drawModelMesh(mesh_view, loaded.mesh, m, loaded.base_color, rect_aspect);
+                                drawAnchoredModel(r, s, mesh_view, loaded, m, rect_aspect);
                             }
                         }
                         if (!drawn_body) r.submitShaderPass(blit_view, r.passthroughProgram(), input_texture, r.default_mask_texture);
@@ -6366,10 +7378,37 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                         continue;
                     }
                     anchored_without_target = true;
-                    if (trackedBodyMatrix(s, pixel_to_world, base_model_matrix)) |m| {
-                        model_matrix = m;
+                    if (trackedBodyMatrix(s, entry.graph_index, pixel_to_world, base_model_matrix)) |m| {
+                        model_matrix = swayed(s, entry.graph_index, m);
                         anchored_without_target = false;
                     }
+                }
+                // A hand-anchored mesh draws once per tracked hand, on the
+                // joint it names, so a ring and a watch ride the same hand.
+                if (s.model_hand_anchors.get(entry.graph_index)) |joint| {
+                    const rect_aspect = tiledAspect(s, rect_width, rect_height);
+                    const pixel_to_world = pixelToWorld(rect_aspect, width, height);
+                    const base_model_matrix = model_matrix;
+                    var drawn_hand = false;
+                    if (currentHands(s)) |hands| {
+                        for (hands.hands[0..@min(hands.hand_count, hand.max_hands)]) |*h| {
+                            if (h.presence < 0.5) continue;
+                            const jp = jointPose(&h.landmarks, joint) orelse continue;
+                            const m = swayed(s, entry.graph_index, pixel_to_world.mul(jp).mul(base_model_matrix));
+                            if (!drawn_hand) {
+                                submitAnchoredModel(r, s, blit_view, mesh_view, input_texture, loaded, m, rect_aspect);
+                                drawn_hand = true;
+                            } else {
+                                drawAnchoredModel(r, s, mesh_view, loaded, m, rect_aspect);
+                            }
+                        }
+                    }
+                    if (!drawn_hand) r.submitShaderPass(blit_view, r.passthroughProgram(), input_texture, r.default_mask_texture);
+                    if (output) |target| {
+                        input_texture = target.texture;
+                        if (!is_final) next_slot += 1;
+                    }
+                    continue;
                 }
                 if (s.model_skeleton_anchors.contains(entry.graph_index)) {
                     const rect_aspect = tiledAspect(s, rect_width, rect_height);
@@ -6384,10 +7423,10 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                                 const sp = segmentPose(&br.landmarks, seg[0], seg[1]) orelse continue;
                                 const m = pixel_to_world.mul(sp).mul(base_model_matrix);
                                 if (!drawn_bone) {
-                                    r.submitModel(blit_view, mesh_view, input_texture, loaded.mesh, m, loaded.base_color, rect_aspect);
+                                    submitAnchoredModel(r, s, blit_view, mesh_view, input_texture, loaded, m, rect_aspect);
                                     drawn_bone = true;
                                 } else {
-                                    r.drawModelMesh(mesh_view, loaded.mesh, m, loaded.base_color, rect_aspect);
+                                    drawAnchoredModel(r, s, mesh_view, loaded, m, rect_aspect);
                                 }
                             }
                         }
@@ -6396,10 +7435,10 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                             const sp = segmentPose(&body.landmarks, seg[0], seg[1]) orelse continue;
                             const m = pixel_to_world.mul(sp).mul(base_model_matrix);
                             if (!drawn_bone) {
-                                r.submitModel(blit_view, mesh_view, input_texture, loaded.mesh, m, loaded.base_color, rect_aspect);
+                                submitAnchoredModel(r, s, blit_view, mesh_view, input_texture, loaded, m, rect_aspect);
                                 drawn_bone = true;
                             } else {
-                                r.drawModelMesh(mesh_view, loaded.mesh, m, loaded.base_color, rect_aspect);
+                                drawAnchoredModel(r, s, mesh_view, loaded, m, rect_aspect);
                             }
                         }
                     }
@@ -6571,6 +7610,7 @@ pub fn destroySession(session: *Session) void {
     destroyMeshFaceState(session);
     session.blend_loaders.deinit(session.engine.gpa);
     session.blend_textures.deinit(session.engine.gpa);
+    session.blend_scenes.deinit(session.engine.gpa);
     session.env_loaders.deinit(session.engine.gpa);
     session.env_textures.deinit(session.engine.gpa);
     session.sprite_loaders.deinit(session.engine.gpa);
@@ -6641,11 +7681,30 @@ pub fn destroySession(session: *Session) void {
     session.rolling_params.deinit(session.engine.gpa);
     session.parallax_params.deinit(session.engine.gpa);
     if (session.person_mask.len > 0) session.engine.gpa.free(session.person_mask);
+    if (session.person_refined.len > 0) session.engine.gpa.free(session.person_refined);
+    if (session.person_claimed.len > 0) session.engine.gpa.free(session.person_claimed);
+    if (session.person_matte) |*learned| learned.deinit(session.engine.gpa);
     session.dof_params.deinit(session.engine.gpa);
     session.fog_params.deinit(session.engine.gpa);
     session.outline_params.deinit(session.engine.gpa);
     session.outline_masks.deinit(session.engine.gpa);
     session.occluder_params.deinit(session.engine.gpa);
+    session.blend_min_confidence.deinit(session.engine.gpa);
+    session.blend_covers.deinit(session.engine.gpa);
+    session.blend_camera_match.deinit(session.engine.gpa);
+    session.blend_shadow.deinit(session.engine.gpa);
+    session.blend_light.deinit(session.engine.gpa);
+    session.blend_relight.deinit(session.engine.gpa);
+    session.blend_look.deinit(session.engine.gpa);
+    session.blend_reflect.deinit(session.engine.gpa);
+    session.blend_parallax.deinit(session.engine.gpa);
+    session.blend_stand_at.deinit(session.engine.gpa);
+    session.blend_person.deinit(session.engine.gpa);
+    session.blend_region.deinit(session.engine.gpa);
+    session.blend_focus.deinit(session.engine.gpa);
+    session.blend_mean.deinit(session.engine.gpa);
+    session.blend_depth_textures.deinit(session.engine.gpa);
+    session.blend_depth_loaders.deinit(session.engine.gpa);
     session.occluder_masks.deinit(session.engine.gpa);
     session.cutout_params.deinit(session.engine.gpa);
     session.cutout_masks.deinit(session.engine.gpa);
@@ -6692,8 +7751,12 @@ pub fn destroySession(session: *Session) void {
     session.face_swap_params.deinit(session.engine.gpa);
     session.model_face_anchors.deinit(session.engine.gpa);
     session.model_body_anchors.deinit(session.engine.gpa);
+    session.model_body_joints.deinit(session.engine.gpa);
+    session.model_body_fits.deinit(session.engine.gpa);
     session.model_pet_anchors.deinit(session.engine.gpa);
     session.model_skeleton_anchors.deinit(session.engine.gpa);
+    session.model_hand_anchors.deinit(session.engine.gpa);
+    session.model_sways.deinit(session.engine.gpa);
     session.model_world_anchors.deinit(session.engine.gpa);
     clearNav(session);
     if (session.world.mesh_vertices.len > 0) session.engine.gpa.free(session.world.mesh_vertices);
@@ -6706,6 +7769,11 @@ pub fn destroySession(session: *Session) void {
     session.cloth_bodies.deinit(session.engine.gpa);
     session.cloth_meshes.deinit(session.engine.gpa);
     session.cloth_cols.deinit(session.engine.gpa);
+    session.cloth_grid.deinit(session.engine.gpa);
+    session.cloth_width.deinit(session.engine.gpa);
+    session.cloth_owed.deinit(session.engine.gpa);
+    session.cloth_carried.deinit(session.engine.gpa);
+    session.cloth_hung_from_hip.deinit(session.engine.gpa);
     session.hair_ids.deinit(session.engine.gpa);
     session.hair_meshes.deinit(session.engine.gpa);
     session.hair_vcount.deinit(session.engine.gpa);
@@ -6905,13 +7973,17 @@ pub export fn goss_abi_version() u32 {
     return (@as(u32, abi_major) << 16) | abi_minor;
 }
 
-/// Whether a caller's own ABI version can talk to this binary: it passes the major it
-/// compiled against and a different one is refused, which is what `abi_mismatch` is
-/// for. Zero means the caller is not saying. Reading the version and comparing by hand
-/// was the only check before, and two of the SDKs did not.
+pub export fn goss_abi_compat() u32 {
+    return abi_compat;
+}
+
+/// Whether a caller can talk to this binary. It passes the major and the
+/// revision it was built against, and either differing is refused. Naming no
+/// revision is refused too: while the major is zero, that value is also what a
+/// caller saying nothing at all would send.
 pub export fn goss_abi_check(caller_version: u32) Status {
-    if (caller_version == 0) return .ok;
     if (caller_version >> 16 != abi_major) return .abi_mismatch;
+    if (caller_version & 0xFFFF != abi_compat) return .abi_mismatch;
     return .ok;
 }
 
@@ -6982,6 +8054,48 @@ pub export fn goss_engine_resize(engine: ?*Engine, width: u32, height: u32) void
     if (!validDims(width, height)) return;
     if (e.renderer) |*r| r.resize(width, height);
 }
+
+/// A worn piece's own weight: where it has trailed to, how fast it is moving,
+/// and the spring that pulls it back to where its anchor went.
+const Sway = struct {
+    cfg: manifest.SwayField,
+    at: [3]f32 = .{ 0, 0, 0 },
+    velocity: [3]f32 = .{ 0, 0, 0 },
+    seeded: bool = false,
+    last_us: i64 = 0,
+
+    /// Chases `target` for the time since the last frame and answers where the
+    /// piece is now. A piece that has never drawn starts where its anchor is,
+    /// so it does not fly in from nowhere.
+    fn chase(sway: *Sway, target: [3]f32, now_us: i64) [3]f32 {
+        if (!sway.seeded) {
+            sway.at = target;
+            sway.velocity = .{ 0, 0, 0 };
+            sway.seeded = true;
+            sway.last_us = now_us;
+            return sway.at;
+        }
+        // A host whose clock does not advance still renders frames, and a
+        // piece that never catches up reads as one that rides nothing, so a
+        // stalled or wild clock steps the spring by a frame instead.
+        const measured = @as(f32, @floatFromInt(now_us - sway.last_us)) / 1_000_000.0;
+        const dt: f32 = if (measured > 0 and measured <= 0.1) measured else 1.0 / 60.0;
+        sway.last_us = now_us;
+        for (0..3) |axis| {
+            const away = target[axis] - sway.at[axis];
+            const pull = away * sway.cfg.stiffness - sway.velocity[axis] * sway.cfg.damping * sway.cfg.stiffness;
+            sway.velocity[axis] += pull * dt;
+            sway.at[axis] += sway.velocity[axis] * dt;
+            // However hard the head moves, the piece stays on the body.
+            const trailing = sway.at[axis] - target[axis];
+            if (@abs(trailing) > sway.cfg.reach) {
+                sway.at[axis] = target[axis] + std.math.sign(trailing) * sway.cfg.reach;
+                sway.velocity[axis] *= 0.5;
+            }
+        }
+        return sway.at;
+    }
+};
 
 const screenshot_path_max = 480;
 
@@ -7173,6 +8287,9 @@ pub export fn goss_engine_render_frame(engine: ?*Engine, session: ?*Session) Sta
                     if (s.head_collider_body) |hid| {
                         if (headWorldPosition(s, current)) |wp| world.moveBody(hid, wp, @min(dt, 0.25));
                     }
+                    // A worn sheet's pinned row rides the tracked shoulders
+                    // into the step, so the hem answers the walk.
+                    carryWornCloth(s, current);
                     world.step(@min(dt, 0.25));
                 }
                 s.physics_last_us = now_us;
@@ -8271,6 +9388,23 @@ pub export fn goss_session_report_interruption(session: ?*Session, kind: c_int) 
 
 /// What the recording has done: the duration with pauses removed, the clips,
 /// the declared breaks, the drift it actually carries, and the frame counts.
+/// Any-thread. Writes one frame of an offline export from cpu pixels: a
+/// rendered RGBA frame and the timestamp it belongs at, rather than a texture
+/// and a clock. An export is a file a caller drives, not a recording of time
+/// passing.
+pub export fn goss_engine_recording_submit_rgba(engine: ?*Engine, rgba: ?[*]const u8, stride: u32, timestamp_us: i64) Status {
+    const e = engine orelse return .invalid_argument;
+    const src = rgba orelse return .invalid_argument;
+    if (e.recording == null) return .invalid_argument;
+    const recording = &(e.recording.?);
+    const width = recording.config.width;
+    const height = recording.config.height;
+    if (width == 0 or height == 0) return .invalid_argument;
+    const row = if (stride == 0) width * 4 else stride;
+    recording.submitRgba(src[0 .. @as(usize, row) * height], row, timestamp_us) catch return .unsupported;
+    return .ok;
+}
+
 pub export fn goss_engine_recording_read_report(engine: ?*Engine, out_report: ?*RecordingReport) Status {
     const e = engine orelse return .invalid_argument;
     const out = out_report orelse return .invalid_argument;
@@ -9842,6 +10976,10 @@ pub export fn goss_session_submit_frame_copy(session: ?*Session, desc: ?*const F
     } } };
     fillFrameThumbNv12(s, y_ptr, y_stride, uv_ptr, uv_stride, d.width, d.height, math.color.yuvToRgb(standard, range));
     s.flash_risk = feedFlashDetector(s, y_ptr, y_stride, d.width, d.height, d.timestamp_us);
+    s.frame_look = frameLook(y_ptr, y_stride, d.width, d.height);
+    s.frame_motion = frameMotion(s, y_ptr, y_stride, d.width, d.height);
+    s.frame_tone = frameTone(y_ptr, y_stride, uv_ptr, uv_stride, d.width, d.height);
+    s.frame_defocus = frameDefocus(y_ptr, y_stride, d.width, d.height);
     updateStabilization(s);
     s.copied_frames += 1;
     return .ok;
@@ -11059,7 +12197,11 @@ pub export fn goss_session_report_frame(session: ?*Session, frame_time_us: u32, 
     // ladder is measured against. A host reads how often rather than guessing.
     if (frame_time_us > s.frame_budget_us) {
         emit(s, .budget_exceeded, frame_time_us, s.frame_budget_us, 0);
+        s.reported_over +|= 1;
     }
+    s.reported_us[s.reported_at % s.reported_us.len] = frame_time_us;
+    s.reported_at +%= 1;
+    if (s.reported_count < s.reported_us.len) s.reported_count += 1;
     if (s.controller.step(.{
         .frame_time_us = frame_time_us,
         .thermal = thermalFromC(thermal),
@@ -11069,6 +12211,21 @@ pub export fn goss_session_report_frame(session: ?*Session, frame_time_us: u32, 
         emit(s, .degrade_level_changed, @backingInt(moved.from), @backingInt(moved.to), 0);
     }
     return @backingInt(s.controller.level);
+}
+
+/// What this session's frames have cost, from the times the host reported: the
+/// middle one, the worst, and how many went over the budget it was made with.
+/// A host reads this to decide whether a look belongs on the live path at all.
+pub export fn goss_session_frame_cost(session: ?*Session, out_middle_us: ?*u32, out_worst_us: ?*u32, out_over_budget: ?*u32) Status {
+    const s = session orelse return .invalid_argument;
+    var held: [120]u32 = undefined;
+    const count = @min(s.reported_count, s.reported_us.len);
+    for (0..count) |i| held[i] = s.reported_us[i];
+    std.mem.sort(u32, held[0..count], {}, std.sort.asc(u32));
+    if (out_middle_us) |p| p.* = if (count == 0) 0 else held[count / 2];
+    if (out_worst_us) |p| p.* = if (count == 0) 0 else held[count - 1];
+    if (out_over_budget) |p| p.* = s.reported_over;
+    return .ok;
 }
 
 /// Whether a model's bytes may be loaded: true when the session allowlists no
@@ -11626,6 +12783,26 @@ pub export fn goss_session_face_result(session: ?*Session, out_result: ?*face.Re
 /// GOSS_FACE_MAX is clamped; zero clears the path back to the single
 /// tracker. A face below the tracked presence or with no landmarks drops,
 /// so face_count only ever counts real faces.
+/// The smoothing slot a tracked person owns, taking a free one when they are
+/// new and resetting it so nobody inherits somebody else's history.
+fn faceFilterSlot(s: *Session, id: u32) usize {
+    for (s.face_filter_owner, 0..) |owner, at| {
+        if (owner == id) return at;
+    }
+    for (s.face_filter_owner, 0..) |owner, at| {
+        if (owner != 0) continue;
+        s.face_filter_owner[at] = id;
+        s.face_submit_filters[at] = .{};
+        s.face_submit_blend_filters[at] = .{};
+        return at;
+    }
+    // Every slot is spoken for, so the first gives way to the newcomer.
+    s.face_filter_owner[0] = id;
+    s.face_submit_filters[0] = .{};
+    s.face_submit_blend_filters[0] = .{};
+    return 0;
+}
+
 pub export fn goss_session_submit_faces(session: ?*Session, faces: ?[*]const face.Result, count: u32) Status {
     const s = session orelse return .invalid_argument;
     if (count == 0) {
@@ -11647,15 +12824,41 @@ pub export fn goss_session_submit_faces(session: ?*Session, faces: ?[*]const fac
     const extent = frameWidthOf(s);
     var kept: u32 = 0;
     var i: u32 = 0;
+    // Who each incoming face is, before anything is smoothed: the same
+    // association the stable track ids use, so one person's history follows
+    // them however the submitted array is ordered.
+    var centroids: [face.max_faces][2]f32 = @splat(.{ 0, 0 });
+    var incoming: u32 = 0;
+    while (i < count and incoming < face.max_faces) : (i += 1) {
+        if (src[i].landmark_count == 0 or src[i].presence < 0.5) continue;
+        centroids[incoming] = faceCentroid(&src[i]);
+        incoming += 1;
+    }
+    var ids: [face.max_faces]u32 = @splat(0);
+    const reach = @max(extent, 1.0) * 0.25;
+    var predicted: [face.max_faces][2]f32 = undefined;
+    predictedFaceCentroids(s, &predicted);
+    s.next_face_track_id = associateFaceIds(
+        predicted[0..s.face_prev_count],
+        s.face_prev_ids[0..s.face_prev_count],
+        centroids[0..incoming],
+        reach * reach,
+        s.next_face_track_id,
+        ids[0..incoming],
+    );
+    i = 0;
     while (i < count and kept < face.max_faces) : (i += 1) {
         var f = src[i];
         if (f.landmark_count == 0 or f.presence < 0.5) continue;
-        s.face_submit_filters[kept].apply(&f.landmarks, f.timestamp_us, s.tracking_filter, extent);
-        s.face_submit_blend_filters[kept].apply(&f.blendshapes, f.timestamp_us, s.tracking_filter, 0);
-        s.face_submit_filters[kept].predict(&f.landmarks, s.tracking_filter);
+        const slot = faceFilterSlot(s, ids[kept]);
+        s.face_submit_filters[slot].apply(&f.landmarks, f.timestamp_us, s.tracking_filter, extent);
+        s.face_submit_blend_filters[slot].apply(&f.blendshapes, f.timestamp_us, s.tracking_filter, 0);
+        s.face_submit_filters[slot].predict(&f.landmarks, s.tracking_filter);
         s.face_results[kept] = f;
+        s.face_track_ids[kept] = ids[kept];
         kept += 1;
     }
+    rememberFaceCentroids(s, centroids[0..kept], ids[0..kept]);
     // A face arriving or leaving is what an agent watches for, so the count
     // changing is an event rather than something a poller has to notice.
     if (kept != s.face_count) {
@@ -12383,7 +13586,6 @@ pub export fn goss_abi_struct_name(index: u32, out: ?[*]u8, capacity: usize, out
     }
     return .invalid_argument;
 }
-
 
 /// A content-analysis run on a session: observations in, categories held
 /// present out. The engine measures and says how sure it is; what any of it
@@ -13356,7 +14558,7 @@ pub export fn goss_site_compare(
         .resemblance = c.resemblance,
         .changed_tiles = c.changed_tiles,
         .comparable = c.comparable,
-        .refusal = @intFromEnum(c.refusal),
+        .refusal = @backingInt(c.refusal),
         .worst_x = c.worst.x,
         .worst_y = c.worst.y,
         .worst_w = c.worst.w,
@@ -13613,6 +14815,7 @@ pub fn firstSpriteEffectiveRect(session: *Session) ?[4]f32 {
 /// are class textures.
 pub fn injectMaskChannel(session: *Session, channel: usize, mask: *const [segmentation.mask_len]f32) void {
     if (channel == 0) {
+        session.matte_confidence = maskConfidence(mask);
         session.segmentation_texture = uploadMaskFromF32(sessionRenderer(session) orelse return, &session.seg_tex, mask);
     } else if (channel < manifest.mask_channels.len) {
         session.segmentation_class_textures[channel] = uploadMaskFromF32(sessionRenderer(session) orelse return, &session.class_tex[channel], mask);
@@ -13625,6 +14828,48 @@ pub fn injectPersonMaskCpu(session: *Session, mask: *const [segmentation.mask_le
     if (session.person_mask.len != segmentation.mask_len) return;
     @memcpy(session.person_mask, mask);
     session.person_mask_valid = true;
+}
+
+/// The tracker's newest answer for the harness, nobody included: the public
+/// read holds the last body through a blink, which is right for a lens and
+/// hides from a proof which frame the worker has reached.
+pub fn harnessPoseFrame(s: *Session, out: *pose.Result) bool {
+    const worker = s.pose_tracking orelse return false;
+    return tracking.pose_worker.readResult(worker, out);
+}
+
+/// A harness hook: the instance matte run over one patch with a line the
+/// caller chose, so a proof can hand it the line a tracker gave and the line
+/// the fixture carries and measure them against the same alpha. The engine's
+/// own frame path builds the same planes from the same model.
+pub fn harnessMatteWithLine(gpa: std.mem.Allocator, model_bytes: []const u8, rgba: []const u8, head: [2]f32, hip: [2]f32, out: *[instance_matte.pixels]f32) bool {
+    var net = instance_matte.read(gpa, model_bytes) orelse return false;
+    defer net.deinit(gpa);
+    var in: [instance_matte.input]f32 = @splat(0);
+    instance_matte.fillPicture(rgba, &in);
+    var near: [instance_matte.pixels]f32 = undefined;
+    instance_matte.nearness(head, hip, &near);
+    @memcpy(in[instance_matte.pixels..][0..instance_matte.pixels], &near);
+    net.matte(&in, out);
+    return true;
+}
+
+pub fn personRefinedAlpha(session: *Session, from_x: f32, to_x: f32, from_y: f32, to_y: f32) f32 {
+    const grid = isqrt(session.person_refined.len);
+    if (grid == 0) return 0;
+    var held: f32 = 0;
+    var counted: f32 = 0;
+    for (0..grid) |row| {
+        const y = (@as(f32, @floatFromInt(row)) + 0.5) / @as(f32, @floatFromInt(grid));
+        if (y < from_y or y >= to_y) continue;
+        for (0..grid) |column| {
+            const x = (@as(f32, @floatFromInt(column)) + 0.5) / @as(f32, @floatFromInt(grid));
+            if (x < from_x or x >= to_x) continue;
+            held += session.person_refined[row * grid + column];
+            counted += 1;
+        }
+    }
+    return held / @max(counted, 1);
 }
 
 /// How many of the active lens's particle nodes run on the GPU compute path,
@@ -13767,6 +15012,9 @@ pub export fn goss_session_face_track_id(session: ?*Session, index: u32, out_id:
 /// no landmarks are dropped; count zero clears the path.
 pub export fn goss_session_submit_bodies(session: ?*Session, bodies: ?[*]const pose.Result, count: u32) Status {
     const s = session orelse return .invalid_argument;
+    if (count > 0) {
+        if (bodies) |held| rememberBody(s, held[0]);
+    }
     if (count == 0) {
         if (s.body_count > 0) {
             if (s.body_hold.step(s, s.body_results[0].presence)) |presence| {
@@ -13929,6 +15177,7 @@ pub export fn goss_session_submit_camera_intrinsics(session: ?*Session, fx: f32,
     s.intrinsics_cx = cx;
     s.intrinsics_cy = cy;
     s.intrinsics_aspect = fx / fy;
+    s.intrinsics_fx = fx;
     s.intrinsics_set = true;
     return .ok;
 }
@@ -14933,6 +16182,10 @@ pub export fn goss_session_submit_segmentation_image(session: ?*Session, rgba: ?
 /// The side of the square RGB thumbnail an auto-enhance pass reads: small enough
 /// that the per-frame reduction is a fixed handful of thousands of samples.
 const thumb_side = 32;
+/// The luma the instance matte reads its own window out of. The whole-frame
+/// thumb is coarse enough that an arm's width falls between its samples, and
+/// an arm is the thing the matte exists to answer.
+const frame_luma_side: usize = 128;
 
 /// How many heavy inference workers a session admits at once by default, the cap
 /// that keeps a lens stacking many nets from overheating the device.
@@ -14979,7 +16232,32 @@ fn fillFrameThumbNv12(s: *Session, y: [*]const u8, y_stride: u32, uv: [*]const u
             s.frame_thumb[o + 2] = std.math.clamp(rgb[2], 0, 1);
         }
     }
+    fillFrameLuma(s, y, y_stride, width, height);
     s.thumb_valid = true;
+}
+
+/// The frame's own light at the matte's resolution, each cell the mean of the
+/// pixels it covers so a thin feature survives being taken down rather than
+/// falling between two samples.
+fn fillFrameLuma(s: *Session, y: [*]const u8, y_stride: u32, width: u32, height: u32) void {
+    for (0..frame_luma_side) |ty| {
+        const from_y = (ty * height) / frame_luma_side;
+        const to_y = @max(from_y + 1, ((ty + 1) * height) / frame_luma_side);
+        for (0..frame_luma_side) |tx| {
+            const from_x = (tx * width) / frame_luma_side;
+            const to_x = @max(from_x + 1, ((tx + 1) * width) / frame_luma_side);
+            var sum: u32 = 0;
+            var counted: u32 = 0;
+            for (from_y..to_y) |sy| {
+                const row = y + sy * y_stride;
+                for (from_x..to_x) |sx| {
+                    sum += row[sx];
+                    counted += 1;
+                }
+            }
+            s.frame_luma[ty * frame_luma_side + tx] = @as(f32, @floatFromInt(sum)) / @as(f32, @floatFromInt(@max(counted, 1))) / 255.0;
+        }
+    }
 }
 
 /// The gray-world white balance and auto-levels an awb.pass applies, estimated
@@ -15526,6 +16804,7 @@ pub export fn goss_session_set_segmentation_mask(session: ?*Session, mask: ?[*]c
     if (mask_len != segmentation.mask_len) return .invalid_argument;
     const m = mask orelse return .invalid_argument;
     const r = sessionRenderer(s) orelse return .renderer_unavailable;
+    s.matte_confidence = maskConfidence(@ptrCast(m));
     s.segmentation_texture = uploadMaskFromF32(r, &s.seg_tex, @ptrCast(m));
     return .ok;
 }
@@ -15651,6 +16930,14 @@ fn sessionRenderer(s: *Session) ?*render.Renderer {
     return if (s.engine.renderer) |*r| r else null;
 }
 
+fn maskConfidence(mask: *const [segmentation.mask_len]f32) f32 {
+    var decisive: usize = 0;
+    for (mask) |value| {
+        if (value <= 0.25 or value >= 0.75) decisive += 1;
+    }
+    return @as(f32, @floatFromInt(decisive)) / @as(f32, @floatFromInt(segmentation.mask_len));
+}
+
 fn uploadMaskFromF32(r: *render.Renderer, store: *render.Renderer.DynamicMask, mask: *const [segmentation.mask_len]f32) render.TextureHandle {
     var bytes: [segmentation.mask_len]u8 = undefined;
     for (mask, 0..) |value, i| {
@@ -15705,6 +16992,7 @@ fn pollSegmentationMask(session: *Session) void {
     fuseDepthIntoMask(session, mask);
 
     clearSegmentationTextures(session);
+    session.matte_confidence = maskConfidence(mask);
     session.segmentation_texture = uploadMaskFromF32(sessionRenderer(session) orelse return, &session.seg_tex, mask);
 
     // A harmonize.pass measures its region statistics from the CPU mask, so keep
@@ -15804,6 +17092,13 @@ fn faceMattePoints(session: *Session, out: *[face.landmark_count][2]f32) bool {
         for (0..face.landmark_count) |i| out[i] = .{ landmarks[i].x / w, landmarks[i].y / h };
         return true;
     }
+    // A host doing its own face tracking submits faces rather than running the
+    // worker, and its landmarks place these mattes just as well.
+    if (session.face_count > 0 and session.face_results[0].presence >= 0.5) {
+        const held = &session.face_results[0];
+        for (0..face.landmark_count) |i| out[i] = .{ held.landmarks[i * 3] / w, held.landmarks[i * 3 + 1] / h };
+        return true;
+    }
     return false;
 }
 
@@ -15896,6 +17191,7 @@ fn pollLandmarkMattes(session: *Session) void {
     pollFaceHullMatte(session, manifest.highlight_channel, &face.highlight_regions);
     pollFaceHullMatte(session, manifest.under_eye_channel, &face.under_eye_regions);
     pollFaceHullMatte(session, manifest.nasolabial_channel, &face.nasolabial_regions);
+    pollNeckMatte(session, manifest.neck_channel);
     pollFaceHullMatte(session, manifest.t_zone_channel, &face.t_zone_regions);
     pollScleraMatte(session, manifest.sclera_channel);
     pollLashLineMatte(session, manifest.lash_line_channel);
@@ -15954,6 +17250,27 @@ fn pollLashLineMatte(session: *Session, channel: u8) void {
 /// region's convex hull fills into the mask and unions, so a tint keying the
 /// channel darkens or lightens those planes. No face this frame leaves the
 /// channel on the zero mask, so the makeup degrades to nothing.
+/// The neck under the jaw: the jaw line itself and the same line carried down
+/// by a share of the face's own height, filled as one hull. A face mesh ends
+/// at the chin, so ageing or tinting without this ends at the chin too.
+fn pollNeckMatte(session: *Session, channel: u8) void {
+    if (!maskChannelNeeded(session, channel)) return;
+    var points: [face.landmark_count][2]f32 = undefined;
+    if (!faceMattePoints(session, &points)) return clearClassTexture(session, channel);
+    const jaw = [_]u16{ 172, 136, 150, 149, 176, 148, 152, 377, 400, 378, 379, 365, 397 };
+    const drop = @max(points[152][1] - points[10][1], 0.0) * 0.8;
+    var cluster: [jaw.len * 2][2]f32 = undefined;
+    for (jaw, 0..) |held, i| {
+        cluster[i] = points[held];
+        cluster[jaw.len + i] = .{ points[held][0], points[held][1] + drop };
+    }
+    const mask: *[segmentation.mask_len]f32 = &session.mask_scratch[0];
+    @memset(mask, 0);
+    fillLandmarkHull(&cluster, mask);
+    clearClassTexture(session, channel);
+    session.segmentation_class_textures[channel] = uploadMaskFromF32(sessionRenderer(session) orelse return, &session.class_tex[channel], mask);
+}
+
 fn pollFaceHullMatte(session: *Session, channel: u8, regions: []const []const u16) void {
     if (!maskChannelNeeded(session, channel)) return;
     var points: [face.landmark_count][2]f32 = undefined;
@@ -16003,14 +17320,13 @@ fn pollHeadMatte(session: *Session) void {
 fn pollHandMatte(session: *Session) void {
     const chan: u8 = manifest.hand_channel;
     if (!maskChannelNeeded(session, chan)) return;
-    const worker = session.hand_tracking orelse return clearClassTexture(session, chan);
     const desc = (session.current orelse return clearClassTexture(session, chan)).desc;
     const w: f32 = @floatFromInt(desc.width);
     const h: f32 = @floatFromInt(desc.height);
-    var result: hand.Result = undefined;
-    if (w <= 0 or h <= 0 or !tracking.hand_worker.readResult(worker, &result) or result.hand_count == 0) {
-        return clearClassTexture(session, chan);
-    }
+    // Host-submitted hands first, then the worker, the way every other hand
+    // signal reads them: a host doing its own tracking gets this matte too.
+    const result = currentHands(session) orelse return clearClassTexture(session, chan);
+    if (w <= 0 or h <= 0 or result.hand_count == 0) return clearClassTexture(session, chan);
     const mask: *[segmentation.mask_len]f32 = &session.mask_scratch[0];
     @memset(mask, 0);
     var any = false;
@@ -16045,6 +17361,7 @@ fn pollDepthOcclusion(session: *Session) void {
         }
     }
     clearSegmentationTextures(session);
+    session.matte_confidence = maskConfidence(mask);
     session.segmentation_texture = uploadMaskFromF32(sessionRenderer(session) orelse return, &session.seg_tex, mask);
 }
 
@@ -16070,6 +17387,23 @@ fn destroyBlendState(session: *Session) void {
         while (texture_it.next()) |handle| r.destroyTexture(handle.*);
     }
     session.blend_textures.clearRetainingCapacity();
+    if (session.engine.renderer) |*r| {
+        var scene_it = session.blend_scenes.valueIterator();
+        while (scene_it.next()) |anim| {
+            for (anim.textures) |tex| if (tex.idx != render.invalid_handle) r.destroyTexture(tex);
+            session.engine.gpa.free(anim.textures);
+        }
+    }
+    session.blend_scenes.clearRetainingCapacity();
+
+    var depth_loader_it = session.blend_depth_loaders.valueIterator();
+    while (depth_loader_it.next()) |loader| loader.*.deinit();
+    session.blend_depth_loaders.clearRetainingCapacity();
+    if (session.engine.renderer) |*r| {
+        var depth_texture_it = session.blend_depth_textures.valueIterator();
+        while (depth_texture_it.next()) |handle| r.destroyTexture(handle.*);
+    }
+    session.blend_depth_textures.clearRetainingCapacity();
 
     var env_loader_it = session.env_loaders.valueIterator();
     while (env_loader_it.next()) |loader| loader.*.deinit();
@@ -16135,6 +17469,19 @@ fn destroyBlendState(session: *Session) void {
     session.outline_params.clearRetainingCapacity();
     session.outline_masks.clearRetainingCapacity();
     session.occluder_params.clearRetainingCapacity();
+    session.blend_min_confidence.clearRetainingCapacity();
+    session.blend_covers.clearRetainingCapacity();
+    session.blend_camera_match.clearRetainingCapacity();
+    session.blend_shadow.clearRetainingCapacity();
+    session.blend_light.clearRetainingCapacity();
+    session.blend_relight.clearRetainingCapacity();
+    session.blend_look.clearRetainingCapacity();
+    session.blend_reflect.clearRetainingCapacity();
+    session.blend_parallax.clearRetainingCapacity();
+    session.blend_stand_at.clearRetainingCapacity();
+    session.blend_person.clearRetainingCapacity();
+    session.blend_region.clearRetainingCapacity();
+    session.blend_focus.clearRetainingCapacity();
     session.occluder_masks.clearRetainingCapacity();
     session.cutout_params.clearRetainingCapacity();
     session.cutout_masks.clearRetainingCapacity();
@@ -16149,6 +17496,8 @@ fn destroyBlendState(session: *Session) void {
     session.paint_face_params.clearRetainingCapacity();
     session.face_swap_masks.clearRetainingCapacity();
     session.face_swap_params.clearRetainingCapacity();
+    session.identity_source = 0;
+    session.identity_disclose = true;
     session.retouch_params.clearRetainingCapacity();
     session.retouch_masks.clearRetainingCapacity();
     session.matte_params.clearRetainingCapacity();
@@ -16236,8 +17585,12 @@ fn destroySpriteState(session: *Session) void {
 fn destroyMeshFaceState(session: *Session) void {
     session.model_face_anchors.clearRetainingCapacity();
     session.model_body_anchors.clearRetainingCapacity();
+    session.model_body_joints.clearRetainingCapacity();
+    session.model_body_fits.clearRetainingCapacity();
     session.model_pet_anchors.clearRetainingCapacity();
     session.model_skeleton_anchors.clearRetainingCapacity();
+    session.model_hand_anchors.clearRetainingCapacity();
+    session.model_sways.clearRetainingCapacity();
     session.model_world_anchors.clearRetainingCapacity();
     if (session.engine.renderer) |*r| {
         _ = r;
@@ -16281,6 +17634,11 @@ fn destroyMeshFaceState(session: *Session) void {
     session.cloth_meshes.clearRetainingCapacity();
     session.cloth_bodies.clearRetainingCapacity();
     session.cloth_cols.clearRetainingCapacity();
+    session.cloth_grid.clearRetainingCapacity();
+    session.cloth_width.clearRetainingCapacity();
+    session.cloth_owed.clearRetainingCapacity();
+    session.cloth_carried.clearRetainingCapacity();
+    session.cloth_hung_from_hip.clearRetainingCapacity();
     if (session.physics_world) |world| world.destroy();
     session.physics_world = null;
     session.physics_bodies.clearRetainingCapacity();
@@ -16288,6 +17646,7 @@ fn destroyMeshFaceState(session: *Session) void {
     session.grabbable_bodies.clearRetainingCapacity();
     session.grab_body = null;
     session.head_collider_body = null;
+    session.worn_collider_count = 0;
     session.live_colliders.clearRetainingCapacity();
     var loader_it = session.mesh_face_loaders.valueIterator();
     while (loader_it.next()) |loader| loader.*.deinit();
@@ -16478,6 +17837,17 @@ fn teardownScript(s: *Session) void {
     for (s.script_param_names) |n| s.engine.gpa.free(n);
     s.engine.gpa.free(s.script_param_names);
     s.script_param_names = &.{};
+}
+
+/// Loads the trained voice conversion a voice.transform node named, from the
+/// bundle's own assets. A lens that names none, or names one that will not
+/// read as a net, keeps the voice its knobs shape.
+fn loadVoiceConversion(s: *Session, gpa: std.mem.Allocator, bundle_path: []const u8) void {
+    if (s.voice_convert_file_len == 0) return;
+    const name = s.voice_convert_file[0..s.voice_convert_file_len];
+    const bytes = readBundleAsset(s, gpa, bundle_path, name, 8 * 1024 * 1024) orelse return;
+    defer gpa.free(bytes);
+    s.voice_convert = voice_convert.read(bytes);
 }
 
 /// Loads a script node's bundled asset (assets/<file>) and compiles it, for a
@@ -17008,7 +18378,10 @@ fn ensureEditTemplates(e: *Engine) !void {
     if (e.edit_templates_loaded) return;
     e.edit_templates_loaded = true;
     for (0..edit.template.builtin_count) |i| {
-        if (try edit.template.builtinAt(e.gpa, i)) |tpl| try e.edit_templates.append(e.gpa, tpl);
+        if (try edit.template.builtinAt(e.gpa, i)) |tpl| {
+            try e.edit_templates.append(e.gpa, tpl);
+            try e.template_digests.append(e.gpa, templateDigest(&tpl));
+        }
     }
 }
 
@@ -17098,17 +18471,75 @@ pub export fn goss_engine_template_at(engine: ?*Engine, index: u32, out_template
     return .ok;
 }
 
+/// A template's digest, taken over the parsed template rather than the bytes
+/// it arrived as, so whitespace and key order do not change it.
+fn templateDigest(tpl: *const edit.template.Template) u64 {
+    return std.hash.Wyhash.hash(0, std.mem.asBytes(tpl));
+}
+
+/// The index of the template with this id, or none. An id is the identity a
+/// template keeps; the index belongs to this engine alone.
+pub export fn goss_engine_template_by_id(engine: ?*Engine, id: ?[*]const u8, id_len: usize, out_index: ?*u32) Status {
+    const e = engine orelse return .invalid_argument;
+    const src = id orelse return .invalid_argument;
+    const out = out_index orelse return .invalid_argument;
+    if (id_len == 0 or id_len > edit.template.max_name) return .invalid_argument;
+    ensureEditTemplates(e) catch return .out_of_memory;
+    const want = src[0..id_len];
+    for (e.edit_templates.items, 0..) |*tpl, index| {
+        if (std.mem.eql(u8, tpl.idSlice(), want)) {
+            out.* = @intCast(index);
+            return .ok;
+        }
+    }
+    return .not_found;
+}
+
+/// The digest of the template at `index`, over the bytes it was registered
+/// from, so a caller can tell two templates apart by content rather than by
+/// the order they arrived in.
+pub export fn goss_engine_template_digest(engine: ?*Engine, index: u32, out_digest: ?*u64) Status {
+    const e = engine orelse return .invalid_argument;
+    const out = out_digest orelse return .invalid_argument;
+    ensureEditTemplates(e) catch return .out_of_memory;
+    if (index >= e.template_digests.items.len) return .invalid_argument;
+    out.* = e.template_digests.items[index];
+    return .ok;
+}
+
 /// Adds an authored template from its JSON, returning the index it took. A
-/// malformed template is refused whole; nothing is half registered.
+/// malformed template is refused whole. A second registration of the same id
+/// at a later version replaces the one held; the same version with different
+/// content is refused, because an id and a version together are a promise
+/// about what a cut was drawn by.
 pub export fn goss_engine_template_register(engine: ?*Engine, json: ?[*]const u8, json_len: usize, out_index: ?*u32) Status {
     const e = engine orelse return .invalid_argument;
     const src = json orelse return .invalid_argument;
     ensureEditTemplates(e) catch return .out_of_memory;
-    const parsed = edit.template.parse(e.gpa, src[0..json_len]) catch return .out_of_memory;
+    const bytes = src[0..json_len];
+    const parsed = edit.template.parse(e.gpa, bytes) catch return .out_of_memory;
     switch (parsed) {
         .fail => return .invalid_argument,
         .ok => |tpl| {
+            const digest = templateDigest(&tpl);
+            for (e.edit_templates.items, 0..) |*existing, index| {
+                if (!std.mem.eql(u8, existing.idSlice(), tpl.idSlice())) continue;
+                switch (edit.template.versionOrder(tpl.versionSlice(), existing.versionSlice())) {
+                    .lt => return .invalid_argument,
+                    .eq => {
+                        if (e.template_digests.items[index] != digest) return .invalid_argument;
+                        if (out_index) |p| p.* = @intCast(index);
+                        return .ok;
+                    },
+                    .gt => {},
+                }
+                e.edit_templates.items[index] = tpl;
+                e.template_digests.items[index] = digest;
+                if (out_index) |p| p.* = @intCast(index);
+                return .ok;
+            }
             e.edit_templates.append(e.gpa, tpl) catch return .out_of_memory;
+            e.template_digests.append(e.gpa, digest) catch return .out_of_memory;
             if (out_index) |p| p.* = @intCast(e.edit_templates.items.len - 1);
             return .ok;
         },
@@ -18103,22 +19534,2098 @@ pub export fn goss_engine_autocut_plan(engine: ?*Engine, autocut: u32, template_
     return .ok;
 }
 
-/// Writes the plan the last call built as a lens, so the engine draws the edit
-/// itself: one sprite per cut reads the host source named `<prefix><item>` and
-/// triggers on the `reel` timer ramp each cut in at its own time. Writes up to
-/// capacity bytes and always reports the full length, so a caller sizes a buffer.
-pub export fn goss_engine_autocut_to_lens(engine: ?*Engine, autocut: u32, source_prefix: ?[*]const u8, prefix_len: usize, out: ?[*]u8, capacity: usize, out_len: ?*usize) Status {
+/// Writes the plan as an OpenTimelineIO document: a clip per cut, the
+/// transitions between them, the chosen track, and the parts the vocabulary
+/// cannot carry written as a binding. Answers how many losses it reported.
+pub export fn goss_engine_autocut_to_otio(engine: ?*Engine, autocut: u32, source_prefix: ?[*]const u8, prefix_len: usize, out: ?[*]u8, capacity: usize, out_len: ?*usize, out_losses: ?*u32) Status {
     const e = engine orelse return .invalid_argument;
     const ac = autocutAt(e, autocut) orelse return .invalid_argument;
     const prefix: []const u8 = if (source_prefix) |p| p[0..prefix_len] else "item";
     if (prefix.len == 0 or prefix.len > max_source_name - 4) return .invalid_argument;
-    const json = edit.glf.emit(e.gpa, ac.plan, ac.cuts[0..ac.plan.cut_count], prefix) catch return .out_of_memory;
+
+    var arena_state = std.heap.ArenaAllocator.init(e.gpa);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const drawn = ac.cuts[0..@min(ac.plan.cut_count, ac.cuts.len)];
+    const built = edit.project.fromPlan(arena, ac.plan, drawn, prefix, ac.caption_spans[0..@min(ac.caption_count, ac.caption_spans.len)]) catch |err| switch (err) {
+        error.OutOfMemory => return .out_of_memory,
+        else => return .invalid_argument,
+    };
+    if (out_losses) |p| p.* = @intCast(built.diagnostics.len);
+    const json = edit.otio.write(e.gpa, built.timeline) catch return .out_of_memory;
     defer e.gpa.free(json);
     if (out_len) |p| p.* = json.len;
     if (out) |dst| {
         const n = @min(json.len, capacity);
         @memcpy(dst[0..n], json[0..n]);
         if (n < json.len) return .invalid_argument;
+    }
+    return .ok;
+}
+
+/// How many transitions this build draws.
+pub export fn goss_edit_transition_count() u32 {
+    return edit.transition.count();
+}
+
+/// The stable name of transition `id`, which is what a template, a document
+/// and a package carry. The number is an index and belongs to no contract.
+pub export fn goss_edit_transition_name(id: u32, out: ?[*]u8, capacity: usize, out_len: ?*usize) Status {
+    const name = edit.transition.nameOf(id);
+    if (name.len == 0) return .invalid_argument;
+    if (out_len) |p| p.* = name.len;
+    if (out) |dst| {
+        if (capacity < name.len) return .invalid_argument;
+        @memcpy(dst[0..name.len], name);
+    }
+    return .ok;
+}
+
+/// How many transitions this build imported from upstream-contract files.
+pub export fn goss_edit_imported_transition_count() u32 {
+    return imported_transition_count;
+}
+
+/// The name of one imported transition, so a host picks an import by its own
+/// name rather than by an index it wrote down.
+pub export fn goss_edit_imported_transition_name(import_id: u32, out: ?[*]u8, capacity: usize, out_len: ?*usize) Status {
+    if (import_id == 0 or import_id > imported_transition_count) return .invalid_argument;
+    const name = imported_transition_names[import_id - 1];
+    if (out_len) |p| p.* = name.len;
+    if (out) |dst| {
+        if (capacity < name.len) return .invalid_argument;
+        @memcpy(dst[0..name.len], name);
+    }
+    return .ok;
+}
+
+/// The id a name resolves to, so a host never writes an index down.
+pub export fn goss_edit_transition_by_name(name: ?[*]const u8, name_len: usize, out_id: ?*u32) Status {
+    const src = name orelse return .invalid_argument;
+    const out = out_id orelse return .invalid_argument;
+    if (name_len == 0 or name_len > 64) return .invalid_argument;
+    out.* = edit.transition.byName(src[0..name_len]) orelse return .invalid_argument;
+    return .ok;
+}
+
+/// What a lens manifest admits, read from the runtime that parses it so one
+/// set of ceilings governs both.
+/// What the reel shows at one instant: which media is live, where each is read
+/// from, and how far through a join the frame is. Frozen layout.
+pub const AutoCutFrame = extern struct {
+    /// Whether each side holds a source. A frame outside the reel holds
+    /// neither; a frame mid-join holds both.
+    from_valid: u32 = 0,
+    to_valid: u32 = 0,
+    from_item: u32 = 0,
+    from_cut: u32 = 0,
+    to_item: u32 = 0,
+    to_cut: u32 = 0,
+    from_source_us: i64 = 0,
+    to_source_us: i64 = 0,
+    from_rect: [4]f32 = .{ 0, 0, 1, 1 },
+    to_rect: [4]f32 = .{ 0, 0, 1, 1 },
+    from_speed: f32 = 1,
+    to_speed: f32 = 1,
+    /// The registry id of the join, meaningful only with both sides.
+    transition: u32 = 0,
+    progress: f32 = 0,
+};
+
+/// What a transition draws at one point and one instant. Frozen layout.
+pub const TransitionSample = extern struct {
+    from_uv: [2]f32 = .{ 0, 0 },
+    to_uv: [2]f32 = .{ 0, 0 },
+    mix: f32 = 0,
+    flash: f32 = 0,
+};
+
+/// Any-thread. The reel at an explicit time, given as a value over a rate so a
+/// frame at 29.97 lands where it belongs. A seek answers the same whatever
+/// order the times are asked in: nothing here depends on how many frames ran.
+pub export fn goss_engine_autocut_frame_at(engine: ?*Engine, autocut: u32, time_value: i64, time_rate: i64, out_frame: ?*AutoCutFrame) Status {
+    const e = engine orelse return .invalid_argument;
+    const out = out_frame orelse return .invalid_argument;
+    const ac = autocutAt(e, autocut) orelse return .invalid_argument;
+    if (time_rate <= 0) return .invalid_argument;
+    const when = edit.rational.Time.init(time_value, time_rate) catch return .invalid_argument;
+    const frame = edit.evaluate.at(ac.plan, ac.cuts[0..@min(ac.plan.cut_count, ac.cuts.len)], when) catch return .invalid_argument;
+    fillAutoCutFrame(out, frame);
+    return .ok;
+}
+
+/// One reel frame as the ABI reports it, so the autocut handle and the project
+/// answer the same question the same way.
+fn fillAutoCutFrame(out: *AutoCutFrame, frame: edit.evaluate.Frame) void {
+    out.* = .{ .transition = frame.transition, .progress = frame.progress };
+    if (frame.from) |side| {
+        out.from_valid = 1;
+        out.from_item = side.item;
+        out.from_cut = side.cut;
+        out.from_source_us = side.source_us;
+        out.from_rect = side.rect;
+        out.from_speed = side.speed;
+    }
+    if (frame.to) |side| {
+        out.to_valid = 1;
+        out.to_item = side.item;
+        out.to_cut = side.cut;
+        out.to_source_us = side.source_us;
+        out.to_rect = side.rect;
+        out.to_speed = side.speed;
+    }
+}
+
+fn muxAt(e: *Engine, handle: u32) ?*Mux {
+    if (handle == 0 or handle > e.muxers.items.len) return null;
+    return e.muxers.items[handle - 1];
+}
+
+fn projectAt(e: *Engine, handle: u32) ?*Project {
+    if (handle == 0 or handle > e.projects.items.len) return null;
+    return e.projects.items[handle - 1];
+}
+
+fn placeProject(e: *Engine, project: *Project, out: *u32) Status {
+    for (e.projects.items, 0..) |slot, index| {
+        if (slot == null) {
+            e.projects.items[index] = project;
+            out.* = @intCast(index + 1);
+            return .ok;
+        }
+    }
+    e.projects.append(e.gpa, project) catch {
+        project.destroy();
+        return .out_of_memory;
+    };
+    out.* = @intCast(e.projects.items.len);
+    return .ok;
+}
+
+/// Any-thread. Opens an empty project, which is the canonical editable object:
+/// tracks of clips on one clock, with everything a cut carries beside them.
+pub export fn goss_project_open(engine: ?*Engine, out_project: ?*u32) Status {
+    const e = engine orelse return .invalid_argument;
+    const out = out_project orelse return .invalid_argument;
+    const project = e.gpa.create(Project) catch return .out_of_memory;
+    project.* = .{ .gpa = e.gpa, .arena = std.heap.ArenaAllocator.init(e.gpa) };
+    return placeProject(e, project, out);
+}
+
+/// Any-thread. Closes a project and frees everything it held.
+pub export fn goss_project_close(engine: ?*Engine, project: u32) void {
+    const e = engine orelse return;
+    if (project == 0 or project > e.projects.items.len) return;
+    if (e.projects.items[project - 1]) |held| held.destroy();
+    e.projects.items[project - 1] = null;
+}
+
+/// Any-thread. Opens a project from the plan an automatic edit built, which is
+/// how a drawn reel becomes something a person can open and move.
+pub export fn goss_project_from_autocut(engine: ?*Engine, autocut: u32, source_prefix: ?[*]const u8, prefix_len: usize, out_project: ?*u32) Status {
+    const e = engine orelse return .invalid_argument;
+    const out = out_project orelse return .invalid_argument;
+    const ac = autocutAt(e, autocut) orelse return .invalid_argument;
+    const prefix = if (source_prefix) |p| p[0..prefix_len] else "item";
+
+    const project = e.gpa.create(Project) catch return .out_of_memory;
+    project.* = .{ .gpa = e.gpa, .arena = std.heap.ArenaAllocator.init(e.gpa) };
+    const built = edit.project.fromPlan(
+        project.arena.allocator(),
+        ac.plan,
+        ac.cuts[0..@min(ac.plan.cut_count, ac.cuts.len)],
+        prefix,
+        ac.caption_spans[0..@min(ac.caption_count, ac.caption_spans.len)],
+    ) catch {
+        project.destroy();
+        return .out_of_memory;
+    };
+    project.cues = built.cues;
+    project.losses = @intCast(built.diagnostics.len);
+    // The template is pinned here, not looked up later: a registration that
+    // replaces it afterwards must not change what this project was drawn by.
+    if (ac.plan.template_index < e.edit_templates.items.len) {
+        const used = &e.edit_templates.items[ac.plan.template_index];
+        const id = used.idSlice();
+        @memcpy(project.template_id[0..id.len], id);
+        project.template_id_len = @intCast(id.len);
+        if (ac.plan.template_index < e.template_digests.items.len) {
+            project.template_digest = e.template_digests.items[ac.plan.template_index];
+        }
+    }
+    project.adopt(built.timeline) catch {
+        project.destroy();
+        return .out_of_memory;
+    };
+    return placeProject(e, project, out);
+}
+
+/// Any-thread. Opens a project from an interchange document. Anything the
+/// subset cannot carry is counted rather than dropped in silence.
+pub export fn goss_project_from_otio(engine: ?*Engine, json: ?[*]const u8, json_len: usize, out_project: ?*u32, out_losses: ?*u32) Status {
+    const e = engine orelse return .invalid_argument;
+    const out = out_project orelse return .invalid_argument;
+    const src = json orelse return .invalid_argument;
+
+    const project = e.gpa.create(Project) catch return .out_of_memory;
+    project.* = .{ .gpa = e.gpa, .arena = std.heap.ArenaAllocator.init(e.gpa) };
+    const read = edit.otio.read(project.arena.allocator(), src[0..json_len]) catch |err| {
+        project.destroy();
+        return switch (err) {
+            error.OutOfMemory => .out_of_memory,
+            else => .invalid_argument,
+        };
+    };
+    project.losses = @intCast(read.diagnostics.len);
+    project.adopt(read.timeline) catch {
+        project.destroy();
+        return .out_of_memory;
+    };
+    if (out_losses) |p| p.* = project.losses;
+    return placeProject(e, project, out);
+}
+
+/// Any-thread. Writes the project as an interchange document. Always reports
+/// the full length, so a caller sizes its buffer by asking first.
+pub export fn goss_project_to_otio(engine: ?*Engine, project: u32, out: ?[*]u8, capacity: usize, out_len: ?*usize, out_losses: ?*u32) Status {
+    const e = engine orelse return .invalid_argument;
+    const held = projectAt(e, project) orelse return .invalid_argument;
+    const json = edit.otio.write(e.gpa, held.timeline) catch return .out_of_memory;
+    defer e.gpa.free(json);
+    if (out_len) |p| p.* = json.len;
+    if (out_losses) |p| p.* = held.losses;
+    if (out) |dst| {
+        const n = @min(json.len, capacity);
+        @memcpy(dst[0..n], json[0..n]);
+        if (n < json.len) return .invalid_argument;
+    }
+    return .ok;
+}
+
+/// Any-thread. The template a project was drawn by: the id it carries and the
+/// digest of the template as it stood then. A caller compares that digest with
+/// `goss_engine_template_digest` to learn whether the template has moved under
+/// a project that is open.
+pub export fn goss_project_template_pin(engine: ?*Engine, project: u32, out_id: ?[*]u8, capacity: usize, out_len: ?*usize, out_digest: ?*u64) Status {
+    const e = engine orelse return .invalid_argument;
+    const held = projectAt(e, project) orelse return .invalid_argument;
+    if (held.template_id_len == 0) return .not_found;
+    if (out_len) |p| p.* = held.template_id_len;
+    if (out_digest) |p| p.* = held.template_digest;
+    if (out_id) |dst| {
+        const n = @min(@as(usize, held.template_id_len), capacity);
+        @memcpy(dst[0..n], held.template_id[0..n]);
+        if (n < held.template_id_len) return .invalid_argument;
+    }
+    return .ok;
+}
+
+/// Any-thread. Pins a resource a project resolved: a package or an asset by
+/// name, with the digest it had at the time. Pinning the same name twice
+/// updates the digest rather than recording it twice, because a project
+/// resolves a name once.
+pub export fn goss_project_pin_resource(engine: ?*Engine, project: u32, kind: u32, name: ?[*]const u8, name_len: usize, digest: u64) Status {
+    const e = engine orelse return .invalid_argument;
+    const held = projectAt(e, project) orelse return .invalid_argument;
+    const text = name orelse return .invalid_argument;
+    if (kind > 2 or name_len == 0 or name_len > 128) return .invalid_argument;
+
+    const key = text[0..name_len];
+    for (held.resources.items) |*resource| {
+        if (resource.kind != kind) continue;
+        if (!std.mem.eql(u8, resource.name[0..resource.name_len], key)) continue;
+        resource.digest = digest;
+        return .ok;
+    }
+
+    var resource: ProjectResource = .{ .kind = kind, .digest = digest };
+    @memcpy(resource.name[0..name_len], key);
+    resource.name_len = @intCast(name_len);
+    held.resources.append(e.gpa, resource) catch return .out_of_memory;
+    return .ok;
+}
+
+/// Any-thread. How many resources the project pinned.
+pub export fn goss_project_resource_count(engine: ?*Engine, project: u32, out_count: ?*u32) Status {
+    const e = engine orelse return .invalid_argument;
+    const held = projectAt(e, project) orelse return .invalid_argument;
+    const out = out_count orelse return .invalid_argument;
+    out.* = @intCast(held.resources.items.len);
+    return .ok;
+}
+
+/// Any-thread. One pinned resource, so a caller compares what a project was
+/// built from with what a registry holds now.
+pub export fn goss_project_resource_at(engine: ?*Engine, project: u32, index: u32, out_resource: ?*ProjectResource) Status {
+    const e = engine orelse return .invalid_argument;
+    const held = projectAt(e, project) orelse return .invalid_argument;
+    const out = out_resource orelse return .invalid_argument;
+    if (index >= held.resources.items.len) return .invalid_argument;
+    out.* = held.resources.items[index];
+    return .ok;
+}
+
+/// Any-thread. Adds a track to a project: 0 for pictures, 1 for sound.
+pub export fn goss_project_add_track(engine: ?*Engine, project: u32, kind: u32, name: ?[*]const u8, name_len: usize, out_track: ?*u32) Status {
+    const e = engine orelse return .invalid_argument;
+    const held = projectAt(e, project) orelse return .invalid_argument;
+    const out = out_track orelse return .invalid_argument;
+    if (kind > @backingInt(TrackRole.effect) or name_len > 64) return .invalid_argument;
+    if (held.tracks.items.len >= max_project_tracks) return .pool_exhausted;
+    const role: TrackRole = @fromBackingInt(@intCast(kind));
+    const text = if (name) |p| p[0..name_len] else "";
+    const owned = held.arena.allocator().dupe(u8, text) catch return .out_of_memory;
+    held.tracks.append(e.gpa, .{
+        .name = owned,
+        .kind = role.kind(),
+        .role = role,
+    }) catch return .out_of_memory;
+    held.sync() catch return .out_of_memory;
+    out.* = @intCast(held.tracks.items.len - 1);
+    return .ok;
+}
+
+/// Any-thread. Adds a clip to a track at `index`, or at the end when `index`
+/// is the child count. The media name is what a host resolves to real bytes.
+pub export fn goss_project_add_clip(
+    engine: ?*Engine,
+    project: u32,
+    track: u32,
+    index: u32,
+    name: ?[*]const u8,
+    name_len: usize,
+    media_name: ?[*]const u8,
+    media_len: usize,
+    source_start: i64,
+    source_end: i64,
+    source_rate: i64,
+) Status {
+    const e = engine orelse return .invalid_argument;
+    const held = projectAt(e, project) orelse return .invalid_argument;
+    if (track >= held.tracks.items.len) return .invalid_argument;
+    if (name_len > 64 or media_len > 128 or source_rate <= 0) return .invalid_argument;
+    if (source_end < source_start) return .invalid_argument;
+
+    const arena = held.arena.allocator();
+    const clip_name = arena.dupe(u8, if (name) |p| p[0..name_len] else "") catch return .out_of_memory;
+    const clip_media = arena.dupe(u8, if (media_name) |p| p[0..media_len] else "") catch return .out_of_memory;
+    const range = edit.rational.Range.init(
+        edit.rational.Time.init(source_start, source_rate) catch return .invalid_argument,
+        edit.rational.Time.init(source_end, source_rate) catch return .invalid_argument,
+    ) catch return .invalid_argument;
+
+    const children = &held.tracks.items[track].children;
+    if (index > children.items.len) return .invalid_argument;
+    if (children.items.len >= max_project_children) return .pool_exhausted;
+    children.insert(e.gpa, index, .{ .clip = .{
+        .name = clip_name,
+        .source_range = range,
+        .media = .{ .target_url = clip_media },
+    } }) catch return .out_of_memory;
+    held.sync() catch return .out_of_memory;
+    return .ok;
+}
+
+/// Any-thread. Adds a text item to a track: a span of the reel carrying the
+/// words to draw. The interchange edition has no timed-text schema, so the
+/// words ride the item's own binding and the same spans write as WebVTT.
+pub export fn goss_project_add_text(
+    engine: ?*Engine,
+    project: u32,
+    track: u32,
+    index: u32,
+    text: ?[*]const u8,
+    text_len: usize,
+    start: i64,
+    end: i64,
+    rate: i64,
+) Status {
+    const e = engine orelse return .invalid_argument;
+    const held = projectAt(e, project) orelse return .invalid_argument;
+    if (track >= held.tracks.items.len) return .invalid_argument;
+    if (held.tracks.items[track].role != .text) return .invalid_argument;
+    const said = if (text) |p| p[0..text_len] else return .invalid_argument;
+    if (text_len == 0 or text_len > edit.caption.max_text or rate <= 0 or end < start) return .invalid_argument;
+
+    const arena = held.arena.allocator();
+    const range = edit.rational.Range.init(
+        edit.rational.Time.init(start, rate) catch return .invalid_argument,
+        edit.rational.Time.init(end, rate) catch return .invalid_argument,
+    ) catch return .invalid_argument;
+    const children = &held.tracks.items[track].children;
+    if (index > children.items.len) return .invalid_argument;
+    if (children.items.len >= max_project_children) return .pool_exhausted;
+    const binding = std.fmt.allocPrint(
+        arena,
+        "{{\"goss.text/1\": {{\"text\": {f}, \"confidence\": 1.0000, \"clipped\": 0}}}}",
+        .{std.json.fmt(said, .{})},
+    ) catch return .out_of_memory;
+    children.insert(e.gpa, index, .{ .clip = .{
+        .name = std.fmt.allocPrint(arena, "text.{d}", .{index}) catch return .out_of_memory,
+        .source_range = range,
+        .metadata = binding,
+    } }) catch return .out_of_memory;
+    held.sync() catch return .out_of_memory;
+    return .ok;
+}
+
+/// Any-thread. Hangs an effect on the clip at `index`, by the name the
+/// document carries and the time scalar a linear retime reads. An effect on
+/// anything but a clip is refused rather than written somewhere it is lost.
+pub export fn goss_project_add_effect(
+    engine: ?*Engine,
+    project: u32,
+    track: u32,
+    index: u32,
+    effect_name: ?[*]const u8,
+    effect_len: usize,
+    time_scalar: f64,
+) Status {
+    const e = engine orelse return .invalid_argument;
+    const held = projectAt(e, project) orelse return .invalid_argument;
+    if (track >= held.tracks.items.len) return .invalid_argument;
+    const named = if (effect_name) |p| p[0..effect_len] else return .invalid_argument;
+    if (effect_len == 0 or effect_len > 64) return .invalid_argument;
+    if (!std.math.isFinite(time_scalar)) return .invalid_argument;
+
+    const children = &held.tracks.items[track].children;
+    if (index >= children.items.len) return .invalid_argument;
+    if (children.items[index] != .clip) return .invalid_argument;
+
+    const arena = held.arena.allocator();
+    var clip = children.items[index].clip;
+    const grown = arena.alloc(edit.otio.Effect, clip.effects.len + 1) catch return .out_of_memory;
+    @memcpy(grown[0..clip.effects.len], clip.effects);
+    grown[clip.effects.len] = .{
+        .name = arena.dupe(u8, named) catch return .out_of_memory,
+        .effect_name = arena.dupe(u8, named) catch return .out_of_memory,
+        .schema = if (time_scalar == 1) "Effect.1" else "LinearTimeWarp.1",
+        .time_scalar = if (time_scalar == 1) null else time_scalar,
+    };
+    clip.effects = grown;
+    children.items[index] = .{ .clip = clip };
+    held.sync() catch return .out_of_memory;
+    return .ok;
+}
+
+/// Any-thread. The reel the project describes at an instant: the outgoing
+/// side, the incoming side and the join between them, read from the project's
+/// own tracks rather than from a plan kept beside it.
+pub export fn goss_project_frame_at(engine: ?*Engine, project: u32, time_value: i64, time_rate: i64, out_frame: ?*AutoCutFrame) Status {
+    const e = engine orelse return .invalid_argument;
+    const held = projectAt(e, project) orelse return .invalid_argument;
+    const out = out_frame orelse return .invalid_argument;
+    if (time_rate <= 0) return .invalid_argument;
+
+    const derived = held.reel() catch return .out_of_memory;
+    if (derived.plan.cut_count == 0) return .not_found;
+
+    const when = edit.rational.Time.init(time_value, time_rate) catch return .invalid_argument;
+    const frame = edit.evaluate.at(derived.plan, derived.cuts[0..derived.plan.cut_count], when) catch return .invalid_argument;
+    fillAutoCutFrame(out, frame);
+    return .ok;
+}
+
+/// Any-thread. How many frames and samples an export of the project covers at
+/// an exact cadence, from the project's own tracks.
+pub export fn goss_project_export_walk(engine: ?*Engine, project: u32, rate_numerator: i64, rate_denominator: i64, sample_rate: i64, out_walk: ?*ExportWalk) Status {
+    const e = engine orelse return .invalid_argument;
+    const held = projectAt(e, project) orelse return .invalid_argument;
+    const out = out_walk orelse return .invalid_argument;
+
+    const derived = held.reel() catch return .out_of_memory;
+    if (derived.plan.cut_count == 0) return .not_found;
+    return fillExportWalk(out, derived.plan, rate_numerator, rate_denominator, sample_rate);
+}
+
+/// Any-thread. The media one item of the project reads, by the name the
+/// document carries. An item index means nothing without the name behind it.
+pub export fn goss_project_media_at(engine: ?*Engine, project: u32, item: u32, out: ?[*]u8, capacity: usize, out_len: ?*usize) Status {
+    const e = engine orelse return .invalid_argument;
+    const held = projectAt(e, project) orelse return .invalid_argument;
+
+    const derived = held.reel() catch return .out_of_memory;
+    if (item >= derived.media.len) return .not_found;
+    const name = derived.media[item];
+    if (out_len) |p| p.* = name.len;
+    if (out) |dst| {
+        if (capacity < name.len) return .invalid_argument;
+        @memcpy(dst[0..name.len], name);
+    }
+    return .ok;
+}
+
+/// Any-thread. What a track carries: video, audio, text, graphics or effects.
+pub export fn goss_project_track_role(engine: ?*Engine, project: u32, track: u32, out_role: ?*u32) Status {
+    const e = engine orelse return .invalid_argument;
+    const held = projectAt(e, project) orelse return .invalid_argument;
+    const out = out_role orelse return .invalid_argument;
+    if (track >= held.tracks.items.len) return .invalid_argument;
+    out.* = @backingInt(held.tracks.items[track].role);
+    return .ok;
+}
+
+/// What one project holds at most. A project is a host's document, so the
+/// bound is generous; it exists so a runaway caller cannot grow one forever.
+pub const max_project_tracks: u32 = 64;
+pub const max_project_children: u32 = 4096;
+
+/// What this build of the project API can do, read from its own limits rather
+/// than written down twice. Frozen layout.
+pub const ProjectCapabilities = extern struct {
+    /// One bit per track role this build edits, by the role's own number.
+    track_roles: u32 = 0,
+    max_tracks: u32 = 0,
+    max_children_per_track: u32 = 0,
+    /// The transitions the registry draws, and the ones imported from
+    /// upstream-contract files at build time.
+    transitions: u32 = 0,
+    imported_transitions: u32 = 0,
+    /// The interchange edition this build reads and writes.
+    interchange_major: u32 = 0,
+    interchange_minor: u32 = 0,
+    interchange_patch: u32 = 0,
+};
+
+/// Any-thread. What this build can do, so a host asks rather than assumes.
+pub export fn goss_project_read_capabilities(engine: ?*Engine, out_capabilities: ?*ProjectCapabilities) Status {
+    _ = engine;
+    const out = out_capabilities orelse return .invalid_argument;
+    var roles: u32 = 0;
+    for (std.enums.values(TrackRole)) |role| roles |= @as(u32, 1) << @intCast(@backingInt(role));
+    out.* = .{
+        .track_roles = roles,
+        .max_tracks = max_project_tracks,
+        .max_children_per_track = max_project_children,
+        .transitions = goss_edit_transition_count(),
+        .imported_transitions = imported_transition_count,
+        .interchange_major = edit.otio.edition_major,
+        .interchange_minor = edit.otio.edition_minor,
+        .interchange_patch = edit.otio.edition_patch,
+    };
+    return .ok;
+}
+
+/// Any-thread. Puts a transition before the clip at `index`, by the name the
+/// registry carries. An index with no clip after it is refused: a transition
+/// joins two shots and cannot hang off the end.
+pub export fn goss_project_set_transition(engine: ?*Engine, project: u32, track: u32, index: u32, transition: u32, in_value: i64, out_value: i64, rate: i64) Status {
+    const e = engine orelse return .invalid_argument;
+    const held = projectAt(e, project) orelse return .invalid_argument;
+    if (track >= held.tracks.items.len) return .invalid_argument;
+    const descriptor = edit.transition.at(transition) orelse return .not_found;
+    if (rate <= 0 or in_value < 0 or out_value < 0) return .invalid_argument;
+
+    const children = &held.tracks.items[track].children;
+    if (index == 0 or index > children.items.len) return .invalid_argument;
+    if (children.items[index - 1] != .clip) return .invalid_argument;
+
+    const arena = held.arena.allocator();
+    const name = std.fmt.allocPrint(arena, "transition.{d}", .{index}) catch return .out_of_memory;
+    children.insert(e.gpa, index, .{ .transition = .{
+        .name = name,
+        .transition_type = descriptor.otio_type,
+        .in_offset = edit.rational.Time.init(in_value, rate) catch return .invalid_argument,
+        .out_offset = edit.rational.Time.init(out_value, rate) catch return .invalid_argument,
+    } }) catch return .out_of_memory;
+    held.sync() catch return .out_of_memory;
+    return .ok;
+}
+
+/// Any-thread. Removes one child of a track.
+pub export fn goss_project_remove_child(engine: ?*Engine, project: u32, track: u32, index: u32) Status {
+    const e = engine orelse return .invalid_argument;
+    const held = projectAt(e, project) orelse return .invalid_argument;
+    if (track >= held.tracks.items.len) return .invalid_argument;
+    const children = &held.tracks.items[track].children;
+    if (index >= children.items.len) return .invalid_argument;
+    _ = children.orderedRemove(index);
+    held.sync() catch return .out_of_memory;
+    return .ok;
+}
+
+/// Any-thread. Moves one child of a track to another position in the same
+/// track, which is what dragging a clip along a timeline does.
+pub export fn goss_project_move_child(engine: ?*Engine, project: u32, track: u32, from_index: u32, to_index: u32) Status {
+    const e = engine orelse return .invalid_argument;
+    const held = projectAt(e, project) orelse return .invalid_argument;
+    if (track >= held.tracks.items.len) return .invalid_argument;
+    const children = &held.tracks.items[track].children;
+    if (from_index >= children.items.len or to_index >= children.items.len) return .invalid_argument;
+    if (from_index == to_index) return .ok;
+    const moved = children.orderedRemove(from_index);
+    children.insert(e.gpa, to_index, moved) catch return .out_of_memory;
+    held.sync() catch return .out_of_memory;
+    return .ok;
+}
+
+/// Any-thread. How many tracks the project holds.
+pub export fn goss_project_track_count(engine: ?*Engine, project: u32, out_count: ?*u32) Status {
+    const e = engine orelse return .invalid_argument;
+    const held = projectAt(e, project) orelse return .invalid_argument;
+    const out = out_count orelse return .invalid_argument;
+    out.* = @intCast(held.timeline.tracks.len);
+    return .ok;
+}
+
+/// Any-thread. How many clips, gaps and transitions one track holds, and
+/// whether it carries pictures or sound.
+pub export fn goss_project_track_at(engine: ?*Engine, project: u32, track: u32, out_kind: ?*u32, out_children: ?*u32) Status {
+    const e = engine orelse return .invalid_argument;
+    const held = projectAt(e, project) orelse return .invalid_argument;
+    if (track >= held.timeline.tracks.len) return .invalid_argument;
+    const found = held.timeline.tracks[track];
+    if (out_kind) |p| p.* = @backingInt(found.kind);
+    if (out_children) |p| p.* = @intCast(found.children.len);
+    return .ok;
+}
+
+/// Any-thread. One child of a track, by index: its name, what kind it is, the
+/// source range it reads and the media it points at.
+pub export fn goss_project_clip_at(engine: ?*Engine, project: u32, track: u32, index: u32, out_clip: ?*ProjectClip) Status {
+    const e = engine orelse return .invalid_argument;
+    const held = projectAt(e, project) orelse return .invalid_argument;
+    const out = out_clip orelse return .invalid_argument;
+    if (track >= held.timeline.tracks.len) return .invalid_argument;
+    const children = held.timeline.tracks[track].children;
+    if (index >= children.len) return .invalid_argument;
+
+    var filled: ProjectClip = .{};
+    switch (children[index]) {
+        .clip => |clip| {
+            filled.kind = 0;
+            copyInto(&filled.name, &filled.name_len, clip.name);
+            if (clip.source_range) |range| {
+                filled.source_start_value = range.start.value;
+                filled.source_end_value = range.end.value;
+                filled.source_rate = range.start.rate;
+            }
+            copyInto(&filled.media, &filled.media_len, clip.media.target_url);
+            filled.media_present = if (clip.media.target_url.len > 0) 1 else 0;
+        },
+        .gap => |gap| {
+            filled.kind = 1;
+            copyInto(&filled.name, &filled.name_len, gap.name);
+            if (gap.source_range) |range| {
+                filled.source_start_value = range.start.value;
+                filled.source_end_value = range.end.value;
+                filled.source_rate = range.start.rate;
+            }
+        },
+        .stack => |nested| {
+            filled.kind = 3;
+            copyInto(&filled.name, &filled.name_len, nested.name);
+            if (nested.source_range) |range| {
+                filled.source_start_value = range.start.value;
+                filled.source_end_value = range.end.value;
+                filled.source_rate = range.start.rate;
+            }
+        },
+        .transition => |transition| {
+            filled.kind = 2;
+            copyInto(&filled.name, &filled.name_len, transition.name);
+            filled.source_rate = transition.in_offset.rate;
+            filled.source_start_value = transition.in_offset.value;
+            filled.source_end_value = transition.out_offset.value;
+        },
+    }
+    out.* = filled;
+    return .ok;
+}
+
+/// Copies a name into a fixed field, truncating rather than overrunning, and
+/// says how much arrived.
+fn copyInto(field: []u8, len: *u32, text: []const u8) void {
+    const n = @min(field.len, text.len);
+    @memcpy(field[0..n], text[0..n]);
+    len.* = @intCast(n);
+}
+
+fn bedAt(e: *Engine, handle: u32) ?*AudioBed {
+    if (handle == 0 or handle > e.beds.items.len) return null;
+    return e.beds.items[handle - 1];
+}
+
+/// Any-thread. Keeps one part of a sound: off leaves it alone, harmonic keeps
+/// what holds a pitch, percussive what does not, at a strength. A caller
+/// filters audio with this before placing it, so the bed holds no separator.
+pub export fn goss_audio_keep_part(part: u32, strength: f32, channels: u32, samples: ?[*]const f32, frames: u32, out_samples: ?[*]f32) Status {
+    const src = samples orelse return .invalid_argument;
+    const out = out_samples orelse return .invalid_argument;
+    if (channels == 0 or channels > 8 or frames == 0) return .invalid_argument;
+    if (!std.math.isFinite(strength)) return .invalid_argument;
+    if (part > @backingInt(separate.Part.percussive)) return .invalid_argument;
+    const held: separate.Part = @fromBackingInt(@intCast(@as(u8, @intCast(part))));
+
+    for (0..channels) |channel| {
+        var state: separate.Channel = .{};
+        state.reset();
+        for (0..frames) |frame| {
+            const at = frame * channels + channel;
+            out[at] = separate.processSample(&state, src[at], held, strength);
+        }
+    }
+    return .ok;
+}
+
+/// Any-thread. Opens an audio bed for a reel at a rate and a channel count.
+/// The bed holds what a host feeds it until it is mixed or closed.
+pub export fn goss_engine_autocut_audio_open(engine: ?*Engine, autocut: u32, sample_rate: u32, channels: u32, out_bed: ?*u32) Status {
+    const e = engine orelse return .invalid_argument;
+    const out = out_bed orelse return .invalid_argument;
+    _ = autocutAt(e, autocut) orelse return .invalid_argument;
+    if (sample_rate < 4000 or sample_rate > 192_000 or channels == 0 or channels > 8) return .invalid_argument;
+    const bed = e.gpa.create(AudioBed) catch return .out_of_memory;
+    bed.* = .{ .gpa = e.gpa, .autocut = autocut, .sample_rate = sample_rate, .channels = channels };
+    for (e.beds.items, 0..) |slot, index| {
+        if (slot == null) {
+            e.beds.items[index] = bed;
+            out.* = @intCast(index + 1);
+            return .ok;
+        }
+    }
+    e.beds.append(e.gpa, bed) catch {
+        bed.destroy();
+        return .out_of_memory;
+    };
+    out.* = @intCast(e.beds.items.len);
+    return .ok;
+}
+
+/// Any-thread. Adds a bus to a bed: somewhere a reel's audio goes other than
+/// straight to the mix, with its own level and the bus it feeds. A bus feeding
+/// one already carried goes to the mix rather than round a circle.
+pub export fn goss_engine_autocut_audio_add_bus(engine: ?*Engine, bed: u32, name: ?[*]const u8, name_len: usize, gain: f32, output_bus: i32, out_bus: ?*u32) Status {
+    const e = engine orelse return .invalid_argument;
+    const held = bedAt(e, bed) orelse return .invalid_argument;
+    const out = out_bus orelse return .invalid_argument;
+    if (held.bus_count >= max_audio_buses) return .pool_exhausted;
+    if (!std.math.isFinite(gain) or gain < 0 or gain > 16) return .invalid_argument;
+    if (output_bus >= @as(i32, @intCast(held.bus_count))) return .invalid_argument;
+    if (name_len > 64) return .invalid_argument;
+
+    const label = if (name) |p| e.gpa.dupe(u8, p[0..name_len]) catch return .out_of_memory else &.{};
+    held.buses[held.bus_count] = .{
+        .name = label,
+        .gain = gain,
+        .output = if (output_bus < 0) null else @intCast(output_bus),
+    };
+    out.* = held.bus_count;
+    held.bus_count += 1;
+    return .ok;
+}
+
+/// Any-thread. Where one item's audio goes: the bus it feeds, and a second it
+/// also feeds at a level, which is how a reel reaches an effect without
+/// leaving where it already goes. A bus of -1 is the mix itself.
+pub export fn goss_engine_autocut_audio_route(engine: ?*Engine, bed: u32, item: u32, output_bus: i32, send_bus: i32, send_gain: f32) Status {
+    const e = engine orelse return .invalid_argument;
+    const held = bedAt(e, bed) orelse return .invalid_argument;
+    if (!std.math.isFinite(send_gain) or send_gain < 0 or send_gain > 16) return .invalid_argument;
+    if (output_bus >= @as(i32, @intCast(held.bus_count)) or send_bus >= @as(i32, @intCast(held.bus_count))) return .invalid_argument;
+    if (item > 4096) return .invalid_argument;
+
+    while (held.routes.items.len <= item) {
+        held.routes.append(e.gpa, .{}) catch return .out_of_memory;
+    }
+    held.routes.items[item] = .{
+        .output = if (output_bus < 0) null else @intCast(output_bus),
+        .send = if (send_bus < 0) null else @intCast(send_bus),
+        .send_gain = send_gain,
+    };
+    return .ok;
+}
+
+/// Any-thread. Where the music goes, which is a route of its own because the
+/// track is not one of the reel's items.
+pub export fn goss_engine_autocut_audio_route_music(engine: ?*Engine, bed: u32, output_bus: i32) Status {
+    const e = engine orelse return .invalid_argument;
+    const held = bedAt(e, bed) orelse return .invalid_argument;
+    if (output_bus >= @as(i32, @intCast(held.bus_count))) return .invalid_argument;
+    held.music_bus = if (output_bus < 0) null else @intCast(output_bus);
+    return .ok;
+}
+
+/// Any-thread. Closes an audio bed and frees what it held.
+pub export fn goss_engine_autocut_audio_close(engine: ?*Engine, bed: u32) void {
+    const e = engine orelse return;
+    if (bed == 0 or bed > e.beds.items.len) return;
+    if (e.beds.items[bed - 1]) |held| held.destroy();
+    e.beds.items[bed - 1] = null;
+}
+
+/// Any-thread. Hands the bed one item's audio, interleaved at the bed's own
+/// rate and channel count. GOSS_AUTOCUT_MUSIC_ITEM is the chosen track, which
+/// ducks under whatever the clips are saying.
+pub export fn goss_engine_autocut_audio_add(engine: ?*Engine, bed: u32, item: u32, samples: ?[*]const f32, frames: u32) Status {
+    const e = engine orelse return .invalid_argument;
+    const held = bedAt(e, bed) orelse return .invalid_argument;
+    const src = samples orelse return .invalid_argument;
+    if (frames == 0 or frames > autocut_max_audio_frames) return .invalid_argument;
+    // The item is checked before the copy, so a refusal frees nothing and an
+    // export never pays for audio it will not place.
+    if (item != autocut_music_item) {
+        const ac = autocutAt(e, held.autocut) orelse return .invalid_argument;
+        if (item >= ac.items.items.len) return .invalid_argument;
+        held.held.ensureTotalCapacity(e.gpa, item + 1) catch return .out_of_memory;
+        while (held.held.items.len <= item) held.held.appendAssumeCapacity(null);
+    }
+
+    const count = @as(usize, frames) * held.channels;
+    const copy = e.gpa.dupe(f32, src[0..count]) catch return .out_of_memory;
+    if (item == autocut_music_item) {
+        if (held.music) |old| e.gpa.free(old);
+        held.music = copy;
+        return .ok;
+    }
+    if (held.held.items[item]) |old| e.gpa.free(old);
+    held.held.items[item] = copy;
+    return .ok;
+}
+
+/// Any-thread. Mixes the bed: every cut's audio placed where the plan puts it
+/// and at the gain the plan gave it, the music under it, and the programme
+/// loudness of the result. Always reports the full length in frames.
+pub export fn goss_engine_autocut_audio_mix(engine: ?*Engine, bed: u32, out: ?[*]f32, capacity_frames: usize, out_frames: ?*usize, out_lufs: ?*f64) Status {
+    const e = engine orelse return .invalid_argument;
+    const held = bedAt(e, bed) orelse return .invalid_argument;
+    const ac = autocutAt(e, held.autocut) orelse return .invalid_argument;
+
+    var arena_state = std.heap.ArenaAllocator.init(e.gpa);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    const drawn = ac.cuts[0..@min(ac.plan.cut_count, ac.cuts.len)];
+    var clips: std.ArrayList(media.audio_graph.Clip) = .empty;
+    var routed: std.ArrayList(AudioBed.Route) = .empty;
+    for (drawn) |cut| {
+        if (cut.item >= held.held.items.len) continue;
+        const source = held.held.items[cut.item] orelse continue;
+        const available = source.len / held.channels;
+        const start = usFrames(cut.start_us, held.sample_rate);
+        const want = usFrames(cut.end_us - cut.start_us, held.sample_rate);
+        const read_from = usFrames(cut.source_in_us, held.sample_rate);
+        if (read_from >= available) continue;
+        // The cut's own speed ramp: a cut at half speed reads half the source
+        // over the same span and plays it over twice as long, at pitch.
+        const ramp = @max((cut.speed_in + cut.speed_out) / 2, 0.01);
+        const from_source: usize = @intFromFloat(@round(@as(f32, @floatFromInt(want)) * ramp));
+        clips.append(arena, .{
+            .samples = source,
+            .channels = held.channels,
+            .start_frame = start,
+            .source_frame = read_from,
+            .frames = @min(from_source, available - read_from),
+            .gain = cut.gain,
+            .stretch = 1 / ramp,
+        }) catch return .out_of_memory;
+        routed.append(arena, held.routeFor(cut.item)) catch return .out_of_memory;
+    }
+
+    // A cut whose item is routed somewhere rides a track of its own, so a
+    // route is a property of the audio rather than of the whole bed.
+    var tracks: std.ArrayList(media.audio_graph.Track) = .empty;
+    var unrouted: std.ArrayList(media.audio_graph.Clip) = .empty;
+    for (clips.items, routed.items) |clip, route| {
+        if (route.output == null and route.send == null) {
+            unrouted.append(arena, clip) catch return .out_of_memory;
+            continue;
+        }
+        const one = arena.alloc(media.audio_graph.Clip, 1) catch return .out_of_memory;
+        one[0] = clip;
+        tracks.append(arena, .{
+            .clips = one,
+            .output = route.output,
+            .send = route.send,
+            .send_gain = route.send_gain,
+        }) catch return .out_of_memory;
+    }
+    tracks.append(arena, .{ .clips = unrouted.items }) catch return .out_of_memory;
+    if (held.music) |track_samples| {
+        const music_clip = arena.alloc(media.audio_graph.Clip, 1) catch return .out_of_memory;
+        music_clip[0] = .{
+            .samples = track_samples,
+            .channels = held.channels,
+            .start_frame = 0,
+            .frames = track_samples.len / held.channels,
+        };
+        tracks.append(arena, .{
+            .clips = music_clip,
+            .duck_db = 12,
+            .duck_under = 0,
+            .output = held.music_bus,
+        }) catch return .out_of_memory;
+    }
+
+    const mixed = media.audio_graph.render(e.gpa, .{
+        .tracks = tracks.items,
+        .channels = held.channels,
+        .rate = held.sample_rate,
+        .frames = usFrames(ac.plan.duration_us, held.sample_rate),
+        .buses = held.buses[0..held.bus_count],
+    }) catch |err| switch (err) {
+        error.OutOfMemory => return .out_of_memory,
+        else => return .invalid_argument,
+    };
+    defer e.gpa.free(mixed);
+
+    const frames = mixed.len / held.channels;
+    if (out_frames) |p| p.* = frames;
+    if (out_lufs) |p| {
+        const measured = media.loudness.measure(e.gpa, mixed, held.channels, held.sample_rate) catch return .out_of_memory;
+        p.* = measured.integrated_lufs;
+    }
+    if (out) |dst| {
+        const n = @min(frames, capacity_frames) * held.channels;
+        @memcpy(dst[0..n], mixed[0..n]);
+        if (frames > capacity_frames) return .invalid_argument;
+    }
+    return .ok;
+}
+
+/// Frames of a rate that fit in a span of microseconds, floored: a sample
+/// boundary is where a sample starts, not where it rounds to.
+fn usFrames(us: i64, rate: u32) usize {
+    if (us <= 0) return 0;
+    return @intCast(@divFloor(us * @as(i64, rate), 1_000_000));
+}
+
+/// Any-thread. Opens a muxer, which holds the samples a host feeds it until
+/// the file is finished or the muxer is closed.
+pub export fn goss_muxer_open(engine: ?*Engine, out_muxer: ?*u32) Status {
+    const e = engine orelse return .invalid_argument;
+    const out = out_muxer orelse return .invalid_argument;
+    const mux = e.gpa.create(Mux) catch return .out_of_memory;
+    mux.* = .{ .gpa = e.gpa };
+    for (e.muxers.items, 0..) |slot, index| {
+        if (slot == null) {
+            e.muxers.items[index] = mux;
+            out.* = @intCast(index + 1);
+            return .ok;
+        }
+    }
+    e.muxers.append(e.gpa, mux) catch {
+        mux.destroy();
+        return .out_of_memory;
+    };
+    out.* = @intCast(e.muxers.items.len);
+    return .ok;
+}
+
+/// Any-thread. Closes a muxer and frees everything it held. Closing without
+/// finishing is how an export is cancelled: no file, no partial file.
+pub export fn goss_muxer_close(engine: ?*Engine, muxer: u32) void {
+    const e = engine orelse return;
+    if (muxer == 0 or muxer > e.muxers.items.len) return;
+    if (e.muxers.items[muxer - 1]) |mux| mux.destroy();
+    e.muxers.items[muxer - 1] = null;
+}
+
+/// Any-thread. Declares a track. `codec` and `config_kind` are the
+/// four-character codes the container carries, and `config` is the decoder
+/// configuration written into the sample entry verbatim.
+pub export fn goss_muxer_add_track(
+    engine: ?*Engine,
+    muxer: u32,
+    kind: u32,
+    timescale: u32,
+    codec: ?[*]const u8,
+    config_kind: ?[*]const u8,
+    config: ?[*]const u8,
+    config_len: usize,
+    width: u32,
+    height: u32,
+    channels: u32,
+    sample_rate: u32,
+    out_track: ?*u32,
+) Status {
+    const e = engine orelse return .invalid_argument;
+    const mux = muxAt(e, muxer) orelse return .invalid_argument;
+    const codec_code = codec orelse return .invalid_argument;
+    const config_code = config_kind orelse return .invalid_argument;
+    const out = out_track orelse return .invalid_argument;
+    if (kind > 1 or timescale == 0) return .invalid_argument;
+
+    var spec: media.mp4.TrackSpec = .{
+        .kind = if (kind == 0) .video else .audio,
+        .timescale = timescale,
+        .codec = codec_code[0..4].*,
+        .config_kind = config_code[0..4].*,
+        .width = @intCast(@min(width, std.math.maxInt(u16))),
+        .height = @intCast(@min(height, std.math.maxInt(u16))),
+        .channels = @intCast(@min(channels, std.math.maxInt(u16))),
+        .sample_rate = sample_rate,
+    };
+    if (config_len > 0) {
+        const src = config orelse return .invalid_argument;
+        spec.config = e.gpa.dupe(u8, src[0..config_len]) catch return .out_of_memory;
+    }
+    mux.specs.append(e.gpa, spec) catch return .out_of_memory;
+    mux.samples.append(e.gpa, .empty) catch return .out_of_memory;
+    out.* = @intCast(mux.specs.items.len - 1);
+    return .ok;
+}
+
+/// Any-thread. Adds one encoded sample to a track. The bytes are copied, so
+/// the caller's encoder may reuse its buffer at once.
+pub export fn goss_muxer_add_sample(engine: ?*Engine, muxer: u32, track: u32, bytes: ?[*]const u8, len: usize, duration: u32, sync: u32, composition_offset: i32) Status {
+    const e = engine orelse return .invalid_argument;
+    const mux = muxAt(e, muxer) orelse return .invalid_argument;
+    const src = bytes orelse return .invalid_argument;
+    if (track >= mux.samples.items.len or len == 0) return .invalid_argument;
+    const copy = e.gpa.dupe(u8, src[0..len]) catch return .out_of_memory;
+    mux.samples.items[track].append(e.gpa, .{
+        .bytes = copy,
+        .duration = duration,
+        .sync = sync != 0,
+        .composition_offset = composition_offset,
+    }) catch {
+        e.gpa.free(copy);
+        return .out_of_memory;
+    };
+    return .ok;
+}
+
+/// Any-thread. Writes the file. Always reports the full length, so a caller
+/// sizes its buffer by asking with a null out first. The muxer stays open,
+/// which is what lets a caller ask twice without rebuilding.
+pub export fn goss_muxer_finish(engine: ?*Engine, muxer: u32, out: ?[*]u8, capacity: usize, out_len: ?*usize) Status {
+    const e = engine orelse return .invalid_argument;
+    const mux = muxAt(e, muxer) orelse return .invalid_argument;
+    if (mux.specs.items.len == 0) return .invalid_argument;
+
+    var tracks = e.gpa.alloc(media.mp4.TrackData, mux.specs.items.len) catch return .out_of_memory;
+    defer e.gpa.free(tracks);
+    for (mux.specs.items, 0..) |spec, index| {
+        tracks[index] = .{ .spec = spec, .samples = mux.samples.items[index].items };
+    }
+    const file = media.mp4.write(e.gpa, tracks) catch |err| switch (err) {
+        error.OutOfMemory => return .out_of_memory,
+        else => return .invalid_argument,
+    };
+    defer e.gpa.free(file);
+    if (out_len) |p| p.* = file.len;
+    if (out) |dst| {
+        const n = @min(file.len, capacity);
+        @memcpy(dst[0..n], file[0..n]);
+        if (n < file.len) return .invalid_argument;
+    }
+    return .ok;
+}
+
+/// What an export of this reel covers: how many frames at the asked cadence,
+/// how many audio samples beside them, and the reel's own length as a value
+/// over a rate. Frozen layout.
+pub const ExportWalk = extern struct {
+    frames: i64 = 0,
+    samples: i64 = 0,
+    duration_value: i64 = 0,
+    duration_rate: i64 = 1,
+    rate_numerator: i64 = 0,
+    rate_denominator: i64 = 1,
+};
+
+/// What one step of the scheduler did: how many media it opened and closed,
+/// how many the budget could not hold, and how many it is holding now.
+pub const ReelStep = extern struct {
+    opened: u32 = 0,
+    closed: u32 = 0,
+    starved: u32 = 0,
+    resident: u32 = 0,
+};
+
+/// Any-thread. Binds one item of a reel to the media it decodes from. A reel
+/// that names more media than a machine holds decoders for is the normal case,
+/// which is what the scheduler is for.
+pub export fn goss_engine_autocut_bind_media(engine: ?*Engine, autocut: u32, item: u32, path: ?[*]const u8, path_len: usize) Status {
+    const e = engine orelse return .invalid_argument;
+    const ac = autocutAt(e, autocut) orelse return .invalid_argument;
+    const src = path orelse return .invalid_argument;
+    if (path_len == 0 or path_len > 1024) return .invalid_argument;
+    if (item >= ac.items.items.len) return .invalid_argument;
+
+    while (ac.media_paths.items.len <= item) {
+        ac.media_paths.append(e.gpa, &.{}) catch return .out_of_memory;
+    }
+    const held = e.gpa.dupe(u8, src[0..path_len]) catch return .out_of_memory;
+    if (ac.media_paths.items[item].len > 0) e.gpa.free(ac.media_paths.items[item]);
+    ac.media_paths.items[item] = held;
+    return .ok;
+}
+
+/// Any-thread. How many media may stay open at once, and how far ahead of the
+/// playhead the scheduler reads. A host with fewer decoders says so here.
+pub export fn goss_engine_autocut_set_decoder_budget(engine: ?*Engine, autocut: u32, capacity: u32, prefetch_us: i64) Status {
+    const e = engine orelse return .invalid_argument;
+    const ac = autocutAt(e, autocut) orelse return .invalid_argument;
+    if (capacity == 0 or prefetch_us < 0) return .invalid_argument;
+    ac.scheduler = edit.schedule.Scheduler.init(capacity);
+    for (&ac.resident_media) |*slot| {
+        if (slot.*) |*held| held.decoder.close();
+        slot.* = null;
+    }
+    ac.prefetch_us = prefetch_us;
+    return .ok;
+}
+
+fn residentSlot(ac: *AutoCut, item: u32) ?*ResidentMedia {
+    for (&ac.resident_media) |*slot| {
+        if (slot.*) |*held| {
+            if (held.item == item) return held;
+        }
+    }
+    return null;
+}
+
+/// Any-thread. Runs the scheduler at an instant on the reel: the media the
+/// window needs is opened, what it no longer needs is closed, and what the
+/// budget cannot hold is reported rather than quietly dropped.
+pub export fn goss_engine_autocut_advance(engine: ?*Engine, autocut: u32, when_us: i64, out_step: ?*ReelStep) Status {
+    const e = engine orelse return .invalid_argument;
+    const ac = autocutAt(e, autocut) orelse return .invalid_argument;
+    const out = out_step orelse return .invalid_argument;
+    if (when_us < 0) return .invalid_argument;
+    if (ac.plan.cut_count == 0) return .not_found;
+
+    var closing: std.ArrayList(u32) = .empty;
+    defer closing.deinit(e.gpa);
+    const step = ac.scheduler.advance(
+        e.gpa,
+        ac.plan,
+        ac.cuts[0..ac.plan.cut_count],
+        .{ .value = when_us, .rate = 1_000_000 },
+        .{ .value = ac.prefetch_us, .rate = 1_000_000 },
+        &closing,
+    ) catch return .out_of_memory;
+    defer e.gpa.free(step.open);
+    defer e.gpa.free(step.starved);
+
+    // Closing first hands the decoder back before the next one is asked for,
+    // which is what makes a budget of one work at all.
+    for (step.close) |item| {
+        for (&ac.resident_media) |*slot| {
+            if (slot.*) |*held| {
+                if (held.item == item) {
+                    held.decoder.close();
+                    slot.* = null;
+                }
+            }
+        }
+    }
+
+    var opened: u32 = 0;
+    var failed: u32 = 0;
+    for (step.open) |item| {
+        const path = if (item < ac.media_paths.items.len) ac.media_paths.items[item] else &.{};
+        if (path.len == 0) {
+            failed += 1;
+            continue;
+        }
+        var placed = false;
+        for (&ac.resident_media) |*slot| {
+            if (slot.* != null) continue;
+            const decoder = video.Decoder.open(path) orelse break;
+            slot.* = .{ .item = item, .decoder = decoder };
+            opened += 1;
+            placed = true;
+            break;
+        }
+        if (!placed) failed += 1;
+    }
+
+    var resident: u32 = 0;
+    for (ac.resident_media) |slot| {
+        if (slot != null) resident += 1;
+    }
+    out.* = .{
+        .opened = opened,
+        .closed = @intCast(step.close.len),
+        .starved = @as(u32, @intCast(step.starved.len)) + failed,
+        .resident = resident,
+    };
+    return .ok;
+}
+
+/// Any-thread. One frame of an item's media at an instant on the reel, decoded
+/// from whatever the scheduler is holding open. Seeking inside open media is
+/// what makes an arbitrary instant cheap; an item nothing holds open is
+/// refused rather than opened behind the budget's back.
+pub export fn goss_engine_autocut_frame_bgra(engine: ?*Engine, autocut: u32, item: u32, when_us: i64, out_bgra: ?[*]u8, capacity: usize, out_width: ?*u32, out_height: ?*u32) Status {
+    const e = engine orelse return .invalid_argument;
+    const ac = autocutAt(e, autocut) orelse return .invalid_argument;
+    if (when_us < 0) return .invalid_argument;
+    const held = residentSlot(ac, item) orelse return .not_found;
+    const needed = @as(usize, held.decoder.width) * held.decoder.height * 4;
+    if (out_width) |p| p.* = held.decoder.width;
+    if (out_height) |p| p.* = held.decoder.height;
+    const dst = out_bgra orelse return .ok;
+    if (capacity < needed) return .invalid_argument;
+    if (!held.decoder.seek(when_us)) return .unsupported;
+    return switch (held.decoder.read(dst[0..needed])) {
+        .frame => .ok,
+        .end => .not_found,
+        .failed => .unsupported,
+    };
+}
+
+/// Which side of a join a reel frame is asked for.
+const reel_side_from: u32 = 0;
+const reel_side_to: u32 = 1;
+
+/// Any-thread. One side of the reel at an instant, decoded from the media the
+/// scheduler holds open, read at the instant the cut's own speed ramp puts it
+/// at. This is the reel's own frame rather than a time a host worked out.
+pub export fn goss_engine_autocut_reel_frame_bgra(engine: ?*Engine, autocut: u32, when_us: i64, side: u32, out_bgra: ?[*]u8, capacity: usize, out_width: ?*u32, out_height: ?*u32) Status {
+    const e = engine orelse return .invalid_argument;
+    const ac = autocutAt(e, autocut) orelse return .invalid_argument;
+    if (side != reel_side_from and side != reel_side_to) return .invalid_argument;
+    if (when_us < 0) return .invalid_argument;
+    if (ac.plan.cut_count == 0) return .not_found;
+
+    const frame = edit.evaluate.at(
+        ac.plan,
+        ac.cuts[0..ac.plan.cut_count],
+        .{ .value = when_us, .rate = 1_000_000 },
+    ) catch return .invalid_argument;
+    const active = (if (side == reel_side_from) frame.from else frame.to) orelse return .not_found;
+    return goss_engine_autocut_frame_bgra(engine, autocut, active.item, active.source_us, out_bgra, capacity, out_width, out_height);
+}
+
+/// Any-thread. Plans an export at an exact cadence. A rate is a numerator over
+/// a denominator, so 30000/1001 is itself rather than 29.97, and a frame index
+/// maps to an instant with no drift however long the reel runs.
+pub export fn goss_engine_autocut_export_walk(engine: ?*Engine, autocut: u32, rate_numerator: i64, rate_denominator: i64, sample_rate: i64, out_walk: ?*ExportWalk) Status {
+    const e = engine orelse return .invalid_argument;
+    const out = out_walk orelse return .invalid_argument;
+    const ac = autocutAt(e, autocut) orelse return .invalid_argument;
+    return fillExportWalk(out, ac.plan, rate_numerator, rate_denominator, sample_rate);
+}
+
+/// The cadence walk over one plan, so the autocut handle and the project give
+/// the same answer from the same arithmetic.
+fn fillExportWalk(out: *ExportWalk, plan: edit.plan.Plan, rate_numerator: i64, rate_denominator: i64, sample_rate: i64) Status {
+    const held = edit.export_plan.forPlan(
+        plan,
+        .{ .numerator = rate_numerator, .denominator = rate_denominator },
+        sample_rate,
+    ) catch return .invalid_argument;
+    out.* = .{
+        .frames = held.frames,
+        .samples = held.samples() catch return .invalid_argument,
+        .duration_value = held.duration.value,
+        .duration_rate = held.duration.rate,
+        .rate_numerator = rate_numerator,
+        .rate_denominator = rate_denominator,
+    };
+    return .ok;
+}
+
+/// Any-thread. The media a reel needs resident over a half-open time range,
+/// which is what a host binds textures for: the count follows the window, not
+/// the project. A range needing more than capacity fills it and reports
+/// capacity.
+pub export fn goss_engine_autocut_live_sources(engine: ?*Engine, autocut: u32, from_value: i64, to_value: i64, time_rate: i64, out_items: ?[*]u32, capacity: u32, out_count: ?*u32) Status {
+    const e = engine orelse return .invalid_argument;
+    const items = out_items orelse return .invalid_argument;
+    const count = out_count orelse return .invalid_argument;
+    const ac = autocutAt(e, autocut) orelse return .invalid_argument;
+    if (time_rate <= 0 or capacity == 0) return .invalid_argument;
+    const from = edit.rational.Time.init(from_value, time_rate) catch return .invalid_argument;
+    const to = edit.rational.Time.init(to_value, time_rate) catch return .invalid_argument;
+    const written = edit.evaluate.liveOver(
+        ac.plan,
+        ac.cuts[0..@min(ac.plan.cut_count, ac.cuts.len)],
+        from,
+        to,
+        items[0..capacity],
+    ) catch return .invalid_argument;
+    count.* = @intCast(written);
+    return .ok;
+}
+
+/// What one join reads at a point, bound to a transition id so the per-pixel
+/// evaluation stays with the registry that owns it.
+const JoinContext = struct {
+    transition: u32,
+    progress: f32,
+
+    fn at(context: *const anyopaque, uv: [2]f32) comp.frame.Join {
+        const self: *const JoinContext = @ptrCast(@alignCast(context));
+        const sample = edit.transition.sample(self.transition, uv, self.progress);
+        return .{
+            .from_uv = sample.from_uv,
+            .to_uv = sample.to_uv,
+            .mix = sample.mix,
+            .flash = sample.flash,
+        };
+    }
+};
+
+/// Any-thread. Compares one reading to a threshold, or abstains. A score that
+/// nothing measured orders observations and says nothing about probability, so
+/// it answers GOSS_DECISION_ABSTAIN rather than a verdict. This is the only
+/// place in the engine where a score becomes a verdict.
+pub export fn goss_reading_decide(score: f32, calibration: u32, threshold: f32) u32 {
+    const held: safety.Calibration = if (calibration == 1) .calibrated else .raw;
+    return @backingInt(safety.evidence.decide(score, held, threshold));
+}
+
+/// Any-thread. Converts a whole RGBA8 frame between colour spaces and transfer
+/// functions. Alpha is carried untouched because alpha is coverage, not light.
+/// A peak above zero tone maps the highlights on the way down.
+pub export fn goss_color_convert_frame(from_space: u32, from_transfer: u32, to_space: u32, to_transfer: u32, tone_map_peak: f64, width: u32, height: u32, in_rgba: ?[*]const u8, out_rgba: ?[*]u8) Status {
+    const src = in_rgba orelse return .invalid_argument;
+    const dst = out_rgba orelse return .invalid_argument;
+    if (width == 0 or height == 0) return .invalid_argument;
+    const from = media.color_transform.Space.fromInt(from_space) orelse return .invalid_argument;
+    const to = media.color_transform.Space.fromInt(to_space) orelse return .invalid_argument;
+    const from_curve = media.color_transform.Transfer.fromInt(from_transfer) orelse return .invalid_argument;
+    const to_curve = media.color_transform.Transfer.fromInt(to_transfer) orelse return .invalid_argument;
+    const pixels = @as(usize, width) * height * 4;
+    media.color_transform.convertFrame(dst[0..pixels], src[0..pixels], from, from_curve, to, to_curve, tone_map_peak);
+    return .ok;
+}
+
+/// Any-thread. Reads a subsampled chroma plane back at full resolution, at the
+/// siting the standard states: 0 sites chroma on its first luma sample, 1 sits
+/// it between the two, and reading one as the other shifts colour at an edge.
+pub export fn goss_color_upsample_chroma(width: u32, height: u32, sampling: u32, siting: u32, plane: ?[*]const u8, out_plane: ?[*]u8) Status {
+    const src = plane orelse return .invalid_argument;
+    const dst = out_plane orelse return .invalid_argument;
+    if (width == 0 or height == 0) return .invalid_argument;
+    if (sampling > @backingInt(media.color_transform.Sampling.half_both) or siting > @backingInt(media.color_transform.Siting.centre)) return .invalid_argument;
+    const held: media.color_transform.Sampling = @fromBackingInt(@intCast(sampling));
+    const plane_bytes = @as(usize, held.widthOf(width)) * held.heightOf(height);
+    media.color_transform.upsampleChroma(
+        dst[0 .. @as(usize, width) * height],
+        src[0..plane_bytes],
+        width,
+        height,
+        held,
+        @fromBackingInt(@intCast(siting)),
+    );
+    return .ok;
+}
+
+/// Any-thread. Writes a chroma plane at its subsampled size by averaging the
+/// samples each one covers, which is the inverse of reading it back.
+pub export fn goss_color_downsample_chroma(width: u32, height: u32, sampling: u32, plane: ?[*]const u8, out_plane: ?[*]u8) Status {
+    const src = plane orelse return .invalid_argument;
+    const dst = out_plane orelse return .invalid_argument;
+    if (width == 0 or height == 0) return .invalid_argument;
+    if (sampling > @backingInt(media.color_transform.Sampling.half_both)) return .invalid_argument;
+    const held: media.color_transform.Sampling = @fromBackingInt(@intCast(sampling));
+    const plane_bytes = @as(usize, held.widthOf(width)) * held.heightOf(height);
+    media.color_transform.downsampleChroma(
+        dst[0..plane_bytes],
+        src[0 .. @as(usize, width) * height],
+        width,
+        height,
+        held,
+    );
+    return .ok;
+}
+
+/// Any-thread. Draws a frame the way it is meant to be seen, by the EXIF
+/// arrangement a file carries. A quarter turn swaps the frame's own axes, and
+/// the size it lands at is reported so a caller allocates for it.
+pub export fn goss_color_orient_frame(width: u32, height: u32, orientation: u32, in_rgba: ?[*]const u8, out_rgba: ?[*]u8, out_width: ?*u32, out_height: ?*u32) Status {
+    if (width == 0 or height == 0) return .invalid_argument;
+    const held = media.color_transform.Orientation.fromInt(orientation) orelse return .invalid_argument;
+    const turned = held.swapsAxes();
+    if (out_width) |p| p.* = if (turned) height else width;
+    if (out_height) |p| p.* = if (turned) width else height;
+    const dst = out_rgba orelse return .ok;
+    const src = in_rgba orelse return .invalid_argument;
+    const pixels = @as(usize, width) * height * 4;
+    media.color_transform.applyOrientation(dst[0..pixels], src[0..pixels], width, height, held);
+    return .ok;
+}
+
+/// Any-thread. Converts one encoded RGB triple between colour spaces and
+/// transfer functions, through linear light and the primaries each standard
+/// fixes. Tagging a buffer is not converting it; this is the converting half.
+pub export fn goss_color_convert(from_space: u32, from_transfer: u32, to_space: u32, to_transfer: u32, rgb: ?[*]const f32, out_rgb: ?[*]f32) Status {
+    const src = rgb orelse return .invalid_argument;
+    const out = out_rgb orelse return .invalid_argument;
+    const from = media.color_transform.Space.fromInt(from_space) orelse return .invalid_argument;
+    const to = media.color_transform.Space.fromInt(to_space) orelse return .invalid_argument;
+    const from_curve = media.color_transform.Transfer.fromInt(from_transfer) orelse return .invalid_argument;
+    const to_curve = media.color_transform.Transfer.fromInt(to_transfer) orelse return .invalid_argument;
+    const held = media.color_transform.convert(
+        .{ src[0], src[1], src[2] },
+        from,
+        from_curve,
+        to,
+        to_curve,
+    );
+    for (0..3) |i| out[i] = @floatCast(held[i]);
+    return .ok;
+}
+
+/// Any-thread. Renders the reel's own frame at a time: each side read through
+/// its cut's rectangle, wearing its cut's exposure and white balance, joined
+/// by its transition. The caller hands over the decoded media for the items
+/// `goss_engine_autocut_frame_at` named, in the same frame size.
+pub export fn goss_engine_autocut_render_frame(
+    engine: ?*Engine,
+    autocut: u32,
+    time_value: i64,
+    time_rate: i64,
+    width: u32,
+    height: u32,
+    from_rgba: ?[*]const u8,
+    to_rgba: ?[*]const u8,
+    out_rgba: ?[*]u8,
+) Status {
+    const e = engine orelse return .invalid_argument;
+    const out = out_rgba orelse return .invalid_argument;
+    const ac = autocutAt(e, autocut) orelse return .invalid_argument;
+    if (width == 0 or height == 0 or time_rate <= 0) return .invalid_argument;
+    const when = edit.rational.Time.init(time_value, time_rate) catch return .invalid_argument;
+    const frame = edit.evaluate.at(ac.plan, ac.cuts[0..@min(ac.plan.cut_count, ac.cuts.len)], when) catch return .invalid_argument;
+
+    const pixels = @as(usize, width) * height * 4;
+    const context: JoinContext = .{ .transition = frame.transition, .progress = frame.progress };
+    var from_layer: ?comp.frame.Layer = null;
+    var to_layer: ?comp.frame.Layer = null;
+    if (frame.from) |side| {
+        if (from_rgba) |p| from_layer = layerFor(ac, side, .{ .pixels = p[0..pixels], .width = width, .height = height });
+    }
+    if (frame.to) |side| {
+        if (to_rgba) |p| to_layer = layerFor(ac, side, .{ .pixels = p[0..pixels], .width = width, .height = height });
+    }
+    comp.frame.renderCut(out[0..pixels], width, height, from_layer, to_layer, &context, JoinContext.at);
+    return .ok;
+}
+
+/// Any-thread. Where a renderer must start to draw a frame correctly when the
+/// effects in play depend on what came before: a time to start at and how many
+/// frames to run before the one asked for. The window never crosses a cut,
+/// because history from before one belongs to another shot.
+pub export fn goss_engine_autocut_checkpoint(engine: ?*Engine, autocut: u32, time_value: i64, time_rate: i64, warmup_us: i64, frame_us: i64, out_start_us: ?*i64, out_warmup_frames: ?*u32) Status {
+    const e = engine orelse return .invalid_argument;
+    const ac = autocutAt(e, autocut) orelse return .invalid_argument;
+    if (time_rate <= 0) return .invalid_argument;
+    const when = edit.rational.Time.init(time_value, time_rate) catch return .invalid_argument;
+    const held = edit.evaluate.checkpointAt(
+        ac.plan,
+        ac.cuts[0..@min(ac.plan.cut_count, ac.cuts.len)],
+        when,
+        warmup_us,
+        frame_us,
+    ) catch return .invalid_argument;
+    if (out_start_us) |p| p.* = held.start.value;
+    if (out_warmup_frames) |p| p.* = held.warmup_frames;
+    return .ok;
+}
+
+/// The layer one live source draws as: its own rectangle at this instant, and
+/// the colour stops the cut carries.
+fn layerFor(ac: *AutoCut, side: edit.evaluate.Active, media_image: comp.frame.Image) comp.frame.Layer {
+    const cut = ac.cuts[@min(side.cut, ac.cuts.len - 1)];
+    return .{
+        .image = media_image,
+        .rect = side.rect,
+        .exposure = cut.exposure,
+        .white_balance = cut.white_balance,
+    };
+}
+
+/// Render-thread. Joins two defined sources at the head of the composite: the
+/// frame draws as the transition says instead of as a layout, from the same
+/// recipe the reference uses, so what a preview shows is what an export writes.
+/// The camera is the live path's business and is not a side of a join.
+pub export fn goss_session_set_join(session: ?*Session, from_source: ?[*]const u8, from_len: usize, to_source: ?[*]const u8, to_len: usize, transition: u32, progress: f32) Status {
+    const s = session orelse return .invalid_argument;
+    const from_name = from_source orelse return .invalid_argument;
+    const to_name = to_source orelse return .invalid_argument;
+    if (from_len == 0 or to_len == 0) return .invalid_argument;
+    if (!std.math.isFinite(progress)) return .invalid_argument;
+    if (edit.transition.at(transition) == null) return .not_found;
+
+    const from = findSource(s, from_name[0..from_len]) orelse return .invalid_argument;
+    const to = findSource(s, to_name[0..to_len]) orelse return .invalid_argument;
+    if (from == to) return .invalid_argument;
+
+    s.join_from = from;
+    s.join_to = to;
+    s.join_transition = transition;
+    s.join_progress = std.math.clamp(progress, 0, 1);
+    s.join_active = true;
+    return .ok;
+}
+
+/// Render-thread. Sets what each side of a join reads and wears: the rectangle
+/// of its own source, its exposure in stops and its white balance. These are a
+/// cut's own fields, so the renderer draws what the reference draws.
+pub export fn goss_session_set_join_layers(session: ?*Session, from_rect: ?[*]const f32, to_rect: ?[*]const f32, from_exposure: f32, from_white_balance: f32, to_exposure: f32, to_white_balance: f32) Status {
+    const s = session orelse return .invalid_argument;
+    for ([_]f32{ from_exposure, from_white_balance, to_exposure, to_white_balance }) |value| {
+        if (!std.math.isFinite(value)) return .invalid_argument;
+    }
+    if (from_rect) |rect| {
+        for (0..4) |i| {
+            if (!std.math.isFinite(rect[i])) return .invalid_argument;
+        }
+        s.join_from_rect = rect[0..4].*;
+    }
+    if (to_rect) |rect| {
+        for (0..4) |i| {
+            if (!std.math.isFinite(rect[i])) return .invalid_argument;
+        }
+        s.join_to_rect = rect[0..4].*;
+    }
+    s.join_grade = .{ from_exposure, from_white_balance, to_exposure, to_white_balance };
+    return .ok;
+}
+
+/// The transitions imported from upstream-contract files at build time, named
+/// in the order their ids follow.
+pub const imported_transition_names = [_][]const u8{ "fade", "paper_tear", "film_burn", "digital_glitch", "luma_wipe", "swirl" };
+const imported_transition_count: u32 = imported_transition_names.len;
+
+/// Render-thread. Binds a defined source as the texture an imported
+/// transition named for itself, which is the one texture beyond the two frames
+/// such a shader may read. An empty name unbinds it.
+pub export fn goss_session_set_join_texture(session: ?*Session, name: ?[*]const u8, name_len: usize) Status {
+    const s = session orelse return .invalid_argument;
+    if (name_len == 0) {
+        s.join_import_texture = null;
+        return .ok;
+    }
+    const src = name orelse return .invalid_argument;
+    const index = findSource(s, src[0..name_len]) orelse return .not_found;
+    s.join_import_texture = index;
+    return .ok;
+}
+
+/// Render-thread. Draws the join through one of the imported transitions
+/// rather than a registry recipe, with the knob its author declared. The id is
+/// one-based in import order; zero goes back to the registry's own drawing.
+pub export fn goss_session_set_join_import(session: ?*Session, import_id: u32, knob: ?[*]const f32) Status {
+    const s = session orelse return .invalid_argument;
+    if (import_id > imported_transition_count) return .invalid_argument;
+    s.join_import = import_id;
+    if (knob) |values| {
+        for (0..4) |i| {
+            if (!std.math.isFinite(values[i])) return .invalid_argument;
+            s.join_knob[i] = values[i];
+        }
+    }
+    return .ok;
+}
+
+/// Render-thread. Ends the join, so the composite goes back to its layout.
+pub export fn goss_session_clear_join(session: ?*Session) void {
+    const s = session orelse return;
+    s.join_active = false;
+}
+
+/// Any-thread. Composes one frame of a join on the CPU as RGBA8, from the
+/// transition's own sampling. Either side may be null, which is what the ends
+/// of a join look like. The reference a GPU path is compared against.
+pub export fn goss_composite_join(transition: u32, progress: f32, width: u32, height: u32, from_rgba: ?[*]const u8, to_rgba: ?[*]const u8, out_rgba: ?[*]u8) Status {
+    const out = out_rgba orelse return .invalid_argument;
+    if (width == 0 or height == 0) return .invalid_argument;
+    if (edit.transition.at(transition) == null) return .not_found;
+    const pixels = @as(usize, width) * height * 4;
+    const context: JoinContext = .{ .transition = transition, .progress = progress };
+    comp.frame.renderJoin(
+        out[0..pixels],
+        width,
+        height,
+        if (from_rgba) |p| .{ .pixels = p[0..pixels], .width = width, .height = height } else null,
+        if (to_rgba) |p| .{ .pixels = p[0..pixels], .width = width, .height = height } else null,
+        &context,
+        JoinContext.at,
+    );
+    return .ok;
+}
+
+/// Any-thread. Composites one source colour over one backdrop colour with a
+/// W3C blend mode. Colours are non-premultiplied RGBA in 0..1. A host that
+/// draws its own overlay gets the engine's own arithmetic rather than a
+/// lookalike.
+pub export fn goss_composite_blend(mode: u32, backdrop_rgba: ?[*]const f32, source_rgba: ?[*]const f32, out_rgba: ?[*]f32) Status {
+    const backdrop = backdrop_rgba orelse return .invalid_argument;
+    const source = source_rgba orelse return .invalid_argument;
+    const out = out_rgba orelse return .invalid_argument;
+    if (mode > @backingInt(comp.blend.Mode.luminosity)) return .invalid_argument;
+    const held = comp.blend.over(backdrop[0..4].*, source[0..4].*, @fromBackingInt(@intCast(@as(u8, @intCast(mode)))));
+    @memcpy(out[0..4], &held);
+    return .ok;
+}
+
+/// One animation's timing, as a caller hands it over. Easing is a keyword,
+/// a cubic Bezier's four control values, or a step count and position.
+/// Frozen layout.
+pub const Timing = extern struct {
+    delay_us: i64 = 0,
+    duration_us: i64 = 0,
+    end_delay_us: i64 = 0,
+    iterations: f32 = 1,
+    /// GOSS_DIRECTION_*.
+    direction: u32 = 0,
+    /// GOSS_FILL_*.
+    fill: u32 = 0,
+    /// GOSS_EASING_*.
+    easing: u32 = 0,
+    /// A cubic Bezier's interior control points, read for GOSS_EASING_CUBIC.
+    cubic: [4]f32 = .{ 0, 0, 1, 1 },
+    /// A staircase's step count and GOSS_STEP_* position.
+    steps: u32 = 1,
+    step_position: u32 = 1,
+};
+
+/// Any-thread. Reads a MaterialX document and reports how much of it this
+/// engine draws: how many nodes it holds, how many map onto a node this engine
+/// has, and how many do not. A document is mapped before it is trusted, so a
+/// host learns what it would lose before it imports anything.
+pub export fn goss_material_read_materialx(engine: ?*Engine, document: ?[*]const u8, document_len: usize, out_nodes: ?*u32, out_mapped: ?*u32, out_unmapped: ?*u32, out_imported: ?*u32) Status {
+    const e = engine orelse return .invalid_argument;
+    const src = document orelse return .invalid_argument;
+    if (document_len == 0) return .invalid_argument;
+
+    var arena_state = std.heap.ArenaAllocator.init(e.gpa);
+    defer arena_state.deinit();
+    const read = media.materialx.read(arena_state.allocator(), src[0..document_len]) catch |err| switch (err) {
+        error.OutOfMemory => return .out_of_memory,
+        else => return .invalid_argument,
+    };
+
+    var mapped: u32 = 0;
+    var unmapped: u32 = 0;
+    for (read.nodes) |node| {
+        if (material.kindForCategory(node.category) != null) {
+            mapped += 1;
+        } else {
+            unmapped += 1;
+        }
+    }
+    if (out_nodes) |p| p.* = @intCast(read.nodes.len);
+    if (out_mapped) |p| p.* = mapped;
+    if (out_unmapped) |p| p.* = unmapped;
+    if (out_imported) |p| {
+        p.* = @intFromBool(importMaterialX(arena_state.allocator(), e.gpa, read));
+    }
+    return .ok;
+}
+
+/// Any-thread. Whether a package is the one its author signed, which is what a
+/// host asks before anything inside it runs. A malformed key or signature is
+/// refused as an argument; bytes that simply do not verify answer zero.
+pub export fn goss_lens_verify_package(bytes: ?[*]const u8, len: usize, public_key: ?[*]const u8, key_len: usize, signature: ?[*]const u8, signature_len: usize, out_verified: ?*u32) Status {
+    const src = bytes orelse return .invalid_argument;
+    const key = public_key orelse return .invalid_argument;
+    const held = signature orelse return .invalid_argument;
+    const out = out_verified orelse return .invalid_argument;
+    if (len == 0 or len > 256 << 20) return .invalid_argument;
+    if (key_len != manifest.signature.public_key_bytes) return .invalid_argument;
+    if (signature_len != manifest.signature.signature_bytes) return .invalid_argument;
+    out.* = @intFromBool(manifest.signature.verify(src[0..len], key[0..key_len], held[0..signature_len]));
+    return .ok;
+}
+
+/// Any-thread. How many animations a dotLottie archive carries. The archive is
+/// a zip holding its animations as documents, so the count is what it holds
+/// rather than what a caller hoped for.
+pub export fn goss_lottie_archive_count(bytes: ?[*]const u8, len: usize, out_count: ?*u32) Status {
+    const src = bytes orelse return .invalid_argument;
+    const out = out_count orelse return .invalid_argument;
+    if (len == 0 or len > 64 << 20) return .invalid_argument;
+    const held = archive.Bundle.open(src[0..len]) catch return .invalid_argument;
+    var count: u32 = 0;
+    var entries = held.iterator();
+    while (entries.next() catch return .invalid_argument) |entry| {
+        if (isLottieAnimation(entry.name)) count += 1;
+    }
+    out.* = count;
+    return .ok;
+}
+
+/// Whether an entry of an archive is one of its animations, by where a
+/// dotLottie archive puts them and what it calls them.
+fn isLottieAnimation(name: []const u8) bool {
+    if (!std.mem.endsWith(u8, name, ".json")) return false;
+    return std.mem.startsWith(u8, name, "animations/") or std.mem.indexOf(u8, name, "/animations/") != null;
+}
+
+/// Any-thread. One animation out of a dotLottie archive, as the document it
+/// is, so the reader that reads a bare document reads this one too.
+pub export fn goss_lottie_archive_animation(engine: ?*Engine, bytes: ?[*]const u8, len: usize, index: u32, out: ?[*]u8, capacity: usize, out_len: ?*usize) Status {
+    const e = engine orelse return .invalid_argument;
+    const src = bytes orelse return .invalid_argument;
+    if (len == 0 or len > 64 << 20) return .invalid_argument;
+    const held = archive.Bundle.open(src[0..len]) catch return .invalid_argument;
+
+    var at: u32 = 0;
+    var entries = held.iterator();
+    while (entries.next() catch return .invalid_argument) |entry| {
+        if (!isLottieAnimation(entry.name)) continue;
+        if (at != index) {
+            at += 1;
+            continue;
+        }
+        const payload = held.payload(e.gpa, entry) catch return .out_of_memory;
+        defer payload.deinit(e.gpa);
+        if (out_len) |p| p.* = payload.bytes.len;
+        if (out) |dst| {
+            if (capacity < payload.bytes.len) return .invalid_argument;
+            @memcpy(dst[0..payload.bytes.len], payload.bytes);
+        }
+        return .ok;
+    }
+    return .not_found;
+}
+
+/// What a scene document holds, as this engine reads it. Frozen layout.
+pub const SceneRead = extern struct {
+    /// Prims the reader carried, and how many of those are meshes with
+    /// geometry a builder would size from.
+    prims: u32 = 0,
+    meshes: u32 = 0,
+    /// Points and faces the meshes state between them.
+    points: u32 = 0,
+    faces: u32 = 0,
+    /// Prims pointing at another layer or asset, which a host resolves, and
+    /// those deferring one until something asks for it.
+    references: u32 = 0,
+    payloads: u32 = 0,
+    /// Prims a material is bound to, prims the stage asks to be instanced,
+    /// prims carrying a variant set, and prims the stage does not draw.
+    bound: u32 = 0,
+    instanced: u32 = 0,
+    variant_sets: u32 = 0,
+    hidden: u32 = 0,
+    /// What the document held that this reader does not carry.
+    unsupported: u32 = 0,
+    /// The stage's own units: 0 Y up, 1 Z up, and metres per unit.
+    up_axis: u32 = 0,
+    metres_per_unit: f32 = 1,
+};
+
+/// Any-thread. Reads a scene document in its text form and reports what it
+/// holds: the prims carried, the geometry they state, the layers they point
+/// at, and what the reader did not carry. Reading is not building.
+pub export fn goss_scene_read_usd(engine: ?*Engine, document: ?[*]const u8, document_len: usize, out_read: ?*SceneRead) Status {
+    const e = engine orelse return .invalid_argument;
+    const src = document orelse return .invalid_argument;
+    const out = out_read orelse return .invalid_argument;
+    if (document_len == 0 or document_len > 64 << 20) return .invalid_argument;
+
+    var arena_state = std.heap.ArenaAllocator.init(e.gpa);
+    defer arena_state.deinit();
+    const stage = media.usd.read(arena_state.allocator(), src[0..document_len]) catch return .invalid_argument;
+
+    var held: SceneRead = .{
+        .prims = @intCast(stage.prims.len),
+        .unsupported = @intCast(stage.diagnostics.len),
+        .up_axis = if (stage.up_axis.len > 0 and (stage.up_axis[0] == 'Z' or stage.up_axis[0] == 'z')) 1 else 0,
+        .metres_per_unit = @floatCast(stage.metres_per_unit),
+    };
+    for (stage.prims) |prim| {
+        if (prim.kind == .mesh) held.meshes += 1;
+        held.points += prim.points;
+        held.faces += prim.faces;
+        if (prim.reference.len > 0) held.references += 1;
+        if (prim.payload.len > 0) held.payloads += 1;
+        if (prim.material.len > 0) held.bound += 1;
+        if (prim.instanceable) held.instanced += 1;
+        if (prim.variant_set.len > 0) held.variant_sets += 1;
+        if (!prim.visible) held.hidden += 1;
+    }
+    out.* = held;
+    return .ok;
+}
+
+/// One mesh out of a scene document, as the points and corners a builder needs:
+/// the counts always come back so a caller can size its buffers from them, and
+/// whatever fits is written. The transform the prim carries comes with it,
+/// because a mesh in the wrong place is the wrong mesh.
+pub export fn goss_scene_usd_mesh(
+    engine: ?*Engine,
+    document: ?[*]const u8,
+    document_len: usize,
+    mesh_index: u32,
+    out_points: ?[*]f32,
+    points_capacity: usize,
+    out_point_count: ?*u32,
+    out_face_counts: ?[*]u32,
+    face_capacity: usize,
+    out_face_count: ?*u32,
+    out_indices: ?[*]u32,
+    indices_capacity: usize,
+    out_index_count: ?*u32,
+    out_transform: ?*[16]f32,
+) Status {
+    const e = engine orelse return .invalid_argument;
+    const src = document orelse return .invalid_argument;
+    if (document_len == 0 or document_len > 64 << 20) return .invalid_argument;
+
+    var arena_state = std.heap.ArenaAllocator.init(e.gpa);
+    defer arena_state.deinit();
+    const stage = media.usd.read(arena_state.allocator(), src[0..document_len]) catch return .invalid_argument;
+
+    var seen: u32 = 0;
+    for (stage.prims) |prim| {
+        if (prim.kind != .mesh) continue;
+        if (seen != mesh_index) {
+            seen += 1;
+            continue;
+        }
+        if (out_point_count) |held| held.* = @intCast(prim.point_values.len);
+        if (out_face_count) |held| held.* = @intCast(prim.face_counts.len);
+        if (out_index_count) |held| held.* = @intCast(prim.face_indices.len);
+        if (out_points) |into| for (0..@min(points_capacity, prim.point_values.len)) |i| {
+            into[i] = prim.point_values[i];
+        };
+        if (out_face_counts) |into| for (0..@min(face_capacity, prim.face_counts.len)) |i| {
+            into[i] = prim.face_counts[i];
+        };
+        if (out_indices) |into| for (0..@min(indices_capacity, prim.face_indices.len)) |i| {
+            into[i] = prim.face_indices[i];
+        };
+        if (out_transform) |into| for (0..16) |i| {
+            into[i] = @floatCast(prim.transform[i]);
+        };
+        return .ok;
+    }
+    return .not_found;
+}
+
+/// A document's own type name as this engine spells it. A document type this
+/// engine has no value for reads as a colour, which is what a material node
+/// carries unless it says otherwise.
+fn glfTypeOf(value_type: []const u8) []const u8 {
+    if (std.mem.eql(u8, value_type, "float")) return "float";
+    if (std.mem.eql(u8, value_type, "vector2")) return "vec2";
+    if (std.mem.eql(u8, value_type, "vector3") or std.mem.eql(u8, value_type, "color3")) return "vec3";
+    return "vec4";
+}
+
+/// The imported graph as the JSON a lens carries, which is the one shape the
+/// engine's own material path reads: the document's nodes mapped to this
+/// engine's own kinds, in an order where a node's inputs come before it.
+/// Null where the document names something this engine does not draw.
+fn materialXToGlf(arena: std.mem.Allocator, read: media.materialx.Document) ?[]u8 {
+    if (read.nodes.len == 0 or read.nodes.len > material.max_nodes) return null;
+
+    var out: std.Io.Writer.Allocating = .init(arena);
+    const w = &out.writer;
+    w.writeAll("{\"nodes\":[") catch return null;
+
+    // Where each document node landed, by its own name, so an input naming a
+    // node resolves to the index the graph will hold it at.
+    var placed = std.StringHashMap(u32).init(arena);
+    defer placed.deinit();
+    var count: u32 = 0;
+
+    for (read.nodes) |node| {
+        const kind = material.kindForCategory(node.category) orelse return null;
+
+        // An image names its file as a value, and this engine reads a texture
+        // through a sampler, so the sampler is written before the sample.
+        var sampler: ?u32 = null;
+        if (kind == .sample) {
+            var file: []const u8 = "";
+            for (node.inputs) |input| {
+                if (std.mem.eql(u8, input.name, "file")) file = input.value;
+            }
+            if (file.len == 0) return null;
+            if (count > 0) w.writeAll(",") catch return null;
+            w.print("{{\"kind\":\"texture\",\"name\":{f}}}", .{std.json.fmt(file, .{})}) catch return null;
+            sampler = count;
+            count += 1;
+        }
+
+        if (count > 0) w.writeAll(",") catch return null;
+        w.print("{{\"kind\":\"{s}\",\"type\":\"{s}\"", .{ @tagName(kind), glfTypeOf(node.value_type) }) catch return null;
+
+        w.writeAll(",\"inputs\":[") catch return null;
+        var written: usize = 0;
+        if (sampler) |at| {
+            w.print("{d}", .{at}) catch return null;
+            written += 1;
+        }
+        for (node.inputs) |input| {
+            if (input.nodename.len == 0) continue;
+            const at = placed.get(input.nodename) orelse return null;
+            if (written > 0) w.writeAll(",") catch return null;
+            w.print("{d}", .{at}) catch return null;
+            written += 1;
+        }
+        w.writeAll("]") catch return null;
+
+        // A constant carries its literal in the document's own spelling, which
+        // becomes the numbers the graph holds.
+        if (kind == .constant) {
+            for (node.inputs) |input| {
+                if (!std.mem.eql(u8, input.name, "value")) continue;
+                w.writeAll(",\"params\":[") catch return null;
+                var parts = std.mem.tokenizeAny(u8, input.value, ", ");
+                var at: usize = 0;
+                while (parts.next()) |part| : (at += 1) {
+                    if (at >= 4) break;
+                    if (at > 0) w.writeAll(",") catch return null;
+                    w.print("{d}", .{std.fmt.parseFloat(f32, part) catch 0}) catch return null;
+                }
+                while (at < 4) : (at += 1) {
+                    if (at > 0) w.writeAll(",") catch return null;
+                    w.writeAll("0") catch return null;
+                }
+                w.writeAll("]") catch return null;
+            }
+        }
+        w.writeAll("}") catch return null;
+        placed.put(node.name, count) catch return null;
+        count += 1;
+    }
+
+    // A document with no output of its own takes its last node as the root,
+    // which is what a node graph's final node is.
+    var root = count - 1;
+    if (material.kindForCategory(read.nodes[read.nodes.len - 1].category) != material.NodeKind.output) {
+        w.print(",{{\"kind\":\"output\",\"inputs\":[{d}]}}", .{root}) catch return null;
+        root = count;
+        count += 1;
+    }
+    w.print("],\"output\":{d}}}", .{root}) catch return null;
+    return out.written();
+}
+
+/// Whether the mapped part of a document builds and validates as a graph this
+/// engine can draw. The JSON it builds is the same text a lens carries, so one
+/// conversion answers both this and the op that hands it to a host.
+fn importMaterialX(arena: std.mem.Allocator, gpa: std.mem.Allocator, read: media.materialx.Document) bool {
+    const json = materialXToGlf(arena, read) orelse return false;
+    var parsed = std.json.parseFromSlice(std.json.Value, arena, json, .{}) catch return false;
+    defer parsed.deinit();
+    const built = material.parse(arena, parsed.value) catch return false;
+    const types = arena.alloc(material.ValueType, built.nodes.len) catch return false;
+    material.validate(gpa, built, types) catch return false;
+    return true;
+}
+
+/// Any-thread. The imported graph as the JSON a lens carries, so a document
+/// becomes a material a host can package and draw through the same path an
+/// authored one takes. A document this engine cannot draw writes nothing.
+pub export fn goss_material_materialx_to_glf(engine: ?*Engine, document: ?[*]const u8, document_len: usize, out: ?[*]u8, capacity: usize, out_len: ?*usize) Status {
+    const e = engine orelse return .invalid_argument;
+    const src = document orelse return .invalid_argument;
+    if (document_len == 0 or document_len > 8 << 20) return .invalid_argument;
+
+    var arena_state = std.heap.ArenaAllocator.init(e.gpa);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const read = media.materialx.read(arena, src[0..document_len]) catch return .invalid_argument;
+    const json = materialXToGlf(arena, read) orelse return .not_found;
+    if (out_len) |p| p.* = json.len;
+    if (out) |dst| {
+        if (capacity < json.len) return .invalid_argument;
+        @memcpy(dst[0..json.len], json);
+    }
+    return .ok;
+}
+
+/// Any-thread. Resolves a time against a timing: whether the animation applies
+/// at all, the eased progress to read a value at, and which iteration the time
+/// fell in. A caller outside the active interval with no fill leaves the value
+/// alone rather than writing a default over it.
+pub export fn goss_timing_progress(timing: ?*const Timing, local_us: i64, out_progress: ?*f32, out_iteration: ?*u32, out_applies: ?*u32) Status {
+    const held = timing orelse return .invalid_argument;
+    if (held.direction > 3 or held.fill > 3 or held.step_position > 3) return .invalid_argument;
+
+    const easing: lens_timing.Easing = switch (held.easing) {
+        0 => .linear,
+        1 => lens_timing.Easing.ease,
+        2 => lens_timing.Easing.ease_in,
+        3 => lens_timing.Easing.ease_out,
+        4 => lens_timing.Easing.ease_in_out,
+        5 => .{ .cubic = .{ .x1 = held.cubic[0], .y1 = held.cubic[1], .x2 = held.cubic[2], .y2 = held.cubic[3] } },
+        6 => .{ .steps = .{ .count = @max(held.steps, 1), .position = @fromBackingInt(@intCast(@as(u8, @intCast(held.step_position)))) } },
+        else => return .invalid_argument,
+    };
+
+    const resolved = lens_timing.at(.{
+        .delay_us = held.delay_us,
+        .duration_us = held.duration_us,
+        .end_delay_us = held.end_delay_us,
+        .iterations = held.iterations,
+        .direction = @fromBackingInt(@intCast(@as(u8, @intCast(held.direction)))),
+        .fill = @fromBackingInt(@intCast(@as(u8, @intCast(held.fill)))),
+        .easing = easing,
+    }, local_us);
+
+    if (out_applies) |p| p.* = @intFromBool(resolved.applies);
+    if (out_progress) |p| p.* = resolved.progress;
+    if (out_iteration) |p| p.* = resolved.iteration;
+    return .ok;
+}
+
+/// Any-thread. Adds a transition by name and recipe, so a host or a package
+/// brings one without this header or any SDK changing. A name already in the
+/// registry is refused rather than shadowed.
+pub export fn goss_edit_transition_register(name: ?[*]const u8, name_len: usize, otio_type: ?[*]const u8, otio_type_len: usize, overlaps: u32, behaviour: u32, angle: f32, reach: f32, color_rgb: ?[*]const f32, out_id: ?*u32) Status {
+    const text = name orelse return .invalid_argument;
+    const out = out_id orelse return .invalid_argument;
+    if (behaviour > @backingInt(edit.transition.Behaviour.flash)) return .invalid_argument;
+    if (!std.math.isFinite(angle) or !std.math.isFinite(reach)) return .invalid_argument;
+
+    var recipe: edit.transition.Recipe = .{
+        .behaviour = @fromBackingInt(@intCast(@as(u8, @intCast(behaviour)))),
+        .angle = angle,
+        .reach = reach,
+    };
+    if (color_rgb) |rgb| {
+        for (0..3) |i| {
+            if (!std.math.isFinite(rgb[i])) return .invalid_argument;
+            recipe.color[i] = std.math.clamp(rgb[i], 0, 1);
+        }
+    }
+    const held_type = if (otio_type) |p| p[0..otio_type_len] else "";
+    const id = edit.transition.register(text[0..name_len], held_type, overlaps != 0, recipe) catch |err| switch (err) {
+        error.NameTaken => return .invalid_argument,
+        error.NameTooLong => return .invalid_argument,
+        error.Full => return .pool_exhausted,
+    };
+    out.* = id;
+    return .ok;
+}
+
+/// Any-thread. What a transition draws at one point and one instant, so a host
+/// that draws its own frames joins two shots the way the engine would rather
+/// than fading them and hoping.
+pub export fn goss_edit_transition_sample(id: u32, u: f32, v: f32, progress: f32, out_sample: ?*TransitionSample) Status {
+    const out = out_sample orelse return .invalid_argument;
+    if (edit.transition.at(id) == null) return .not_found;
+    const sample = edit.transition.sample(id, .{ u, v }, progress);
+    out.* = .{ .from_uv = sample.from_uv, .to_uv = sample.to_uv, .mix = sample.mix, .flash = sample.flash };
+    return .ok;
+}
+
+/// Writes the reel's captions as WebVTT, which is a timed-text format a player
+/// reads without knowing anything about this engine. Always reports the full
+/// length, so a caller sizes a buffer by asking first.
+pub export fn goss_engine_autocut_to_vtt(engine: ?*Engine, autocut: u32, out: ?[*]u8, capacity: usize, out_len: ?*usize) Status {
+    const e = engine orelse return .invalid_argument;
+    const ac = autocutAt(e, autocut) orelse return .invalid_argument;
+
+    var arena_state = std.heap.ArenaAllocator.init(e.gpa);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const drawn = ac.cuts[0..@min(ac.plan.cut_count, ac.cuts.len)];
+    const built = edit.project.fromPlan(arena, ac.plan, drawn, "item", ac.caption_spans[0..@min(ac.caption_count, ac.caption_spans.len)]) catch |err| switch (err) {
+        error.OutOfMemory => return .out_of_memory,
+        else => return .invalid_argument,
+    };
+    const vtt = edit.timed_text.writeVtt(e.gpa, built.cues) catch return .out_of_memory;
+    defer e.gpa.free(vtt);
+    if (out_len) |p| p.* = vtt.len;
+    if (out) |dst| {
+        const n = @min(vtt.len, capacity);
+        @memcpy(dst[0..n], vtt[0..n]);
+        if (n < vtt.len) return .invalid_argument;
     }
     return .ok;
 }
@@ -18289,7 +21796,9 @@ pub export fn goss_session_mix_output_audio(session: ?*Session, mic: ?[*]const f
         // neither the raw mic passes straight through.
         const mic_chunk: ?[]const f32 = blk: {
             const raw = if (mic_slice) |m| m[base .. base + span] else break :blk null;
-            if (s.audio_enhance_strength <= 0 and s.voice_pitch == 1 and s.voice_formant == 1 and s.voice_robot == 0 and s.audio_echo_strength <= 0 and s.audio_dereverb_strength <= 0 and s.audio_agc_target <= 0 and s.voice_tune <= 0 and s.voice_separate == .off) break :blk raw;
+            const wanted: f32 = if (s.voice_bypass) 0 else 1;
+            if (s.voice_mix == 0 and wanted == 0) break :blk raw;
+            if (s.audio_enhance_strength <= 0 and s.voice_pitch == 1 and s.voice_formant == 1 and s.voice_timbre.silent() and s.voice_robot == 0 and s.audio_echo_strength <= 0 and s.audio_dereverb_strength <= 0 and s.audio_agc_target <= 0 and s.voice_tune <= 0 and s.voice_separate == .off and s.voice_convert == null) break :blk raw;
             @memcpy(enhanced_buf[0..span], raw);
             if (s.audio_enhance_strength > 0) enhanceMic(s, enhanced_buf[0..span], n, channels);
             if (s.audio_dereverb_strength > 0) dereverbMic(s, enhanced_buf[0..span], n, channels, sample_rate);
@@ -18303,16 +21812,47 @@ pub export fn goss_session_mix_output_audio(session: ?*Session, mic: ?[*]const f
             // Formant first: it warps the vocal-tract envelope on the clean mic, then
             // the pitch shift rides on top, so formant alone stays pure and pairing
             // it with 1/pitch yields a natural, character-preserving pitch change.
-            if (s.voice_formant != 1) formantShiftMic(s, enhanced_buf[0..span], n, channels);
+            if (s.voice_formant != 1 or !s.voice_timbre.silent() or s.voice_convert != null) formantShiftMic(s, enhanced_buf[0..span], n, channels, sample_rate);
             if (s.voice_pitch != 1 or s.voice_tune > 0) voiceTransformMic(s, enhanced_buf[0..span], n, channels);
             // Robot last: ring-modulating the shaped voice overlays the metallic
             // carrier for a full character conversion.
             if (s.voice_robot > 0) robotizeMic(s, enhanced_buf[0..span], n, channels, sample_rate);
+            // The shaped voice is faded in or out against the raw mic rather
+            // than swapped, so turning a character voice off mid-word is a
+            // slide rather than a step.
+            const wanted_mix: f32 = if (s.voice_bypass) 0 else 1;
+            const step: f32 = 1.0 / @max(@as(f32, @floatFromInt(sample_rate)) * 0.01, 1.0);
+            for (0..n) |frame| {
+                if (s.voice_mix < wanted_mix) s.voice_mix = @min(wanted_mix, s.voice_mix + step);
+                if (s.voice_mix > wanted_mix) s.voice_mix = @max(wanted_mix, s.voice_mix - step);
+                for (0..channels) |channel| {
+                    const at = frame * channels + channel;
+                    enhanced_buf[at] = raw[at] + (enhanced_buf[at] - raw[at]) * s.voice_mix;
+                }
+            }
             break :blk enhanced_buf[0..span];
         };
         audio_mix.combineStereo(lens_stereo, mic_chunk, out_slice[base .. base + span], n, channels);
         done += n;
     }
+    return .ok;
+}
+
+/// Turns the lens's voice off or back on without touching anything it draws,
+/// so a person keeps their own voice while wearing a character. The change
+/// crossfades over about ten milliseconds, which is what makes a switch
+/// mid-word a slide rather than a click.
+pub export fn goss_session_set_voice_bypass(session: ?*Session, bypass: u32) Status {
+    const s = session orelse return .invalid_argument;
+    s.voice_bypass = bypass != 0;
+    return .ok;
+}
+
+/// Whether the lens's voice is bypassed right now.
+pub export fn goss_session_voice_bypassed(session: ?*Session, out_bypass: ?*u32) Status {
+    const s = session orelse return .invalid_argument;
+    const out = out_bypass orelse return .invalid_argument;
+    out.* = if (s.voice_bypass) 1 else 0;
     return .ok;
 }
 
@@ -18645,6 +22185,30 @@ fn createOutlineParams(session: *Session, gpa: std.mem.Allocator) !void {
 
 /// Resolves the active lens's occluder.pass nodes into session.occluder_params
 /// and occluder_masks, once at activation - mirrors createOutlineParams.
+fn createBlendConfidence(session: *Session, gpa: std.mem.Allocator) !void {
+    const lens = if (session.active_lens) |*l| l else return;
+    const blends = try lens.blendConfidenceNodes(gpa, &session.lens_graph);
+    defer gpa.free(blends);
+    for (blends) |b| {
+        if (b.min_confidence > 0) session.blend_min_confidence.put(gpa, b.graph_index, b.min_confidence) catch noteOom(session, b.graph_index);
+        if (b.covers) session.blend_covers.put(gpa, b.graph_index, {}) catch noteOom(session, b.graph_index);
+        if (b.matches_camera) session.blend_camera_match.put(gpa, b.graph_index, {}) catch noteOom(session, b.graph_index);
+        session.blend_shadow.put(gpa, b.graph_index, b.cast) catch noteOom(session, b.graph_index);
+        if (b.relight > 0) session.blend_relight.put(gpa, b.graph_index, b.relight) catch noteOom(session, b.graph_index);
+        if (b.look > 0) session.blend_look.put(gpa, b.graph_index, b.look) catch noteOom(session, b.graph_index);
+        if (b.reflect > 0) session.blend_reflect.put(gpa, b.graph_index, b.reflect) catch noteOom(session, b.graph_index);
+        if (b.parallax > 0) session.blend_parallax.put(gpa, b.graph_index, b.parallax) catch noteOom(session, b.graph_index);
+        if (b.stand_at < 1) session.blend_stand_at.put(gpa, b.graph_index, b.stand_at) catch noteOom(session, b.graph_index);
+        if (b.person >= 0) session.blend_person.put(gpa, b.graph_index, b.person) catch noteOom(session, b.graph_index);
+        if (b.person_model.len > 0 and b.person_model.len < session.person_model_file.len) {
+            session.person_model_file_len = b.person_model.len;
+            @memcpy(session.person_model_file[0..b.person_model.len], b.person_model);
+        }
+        if (b.region > 0) session.blend_region.put(gpa, b.graph_index, b.region) catch noteOom(session, b.graph_index);
+        if (b.focus > 0) session.blend_focus.put(gpa, b.graph_index, b.focus) catch noteOom(session, b.graph_index);
+    }
+}
+
 fn createOccluderParams(session: *Session, gpa: std.mem.Allocator) !void {
     const lens = if (session.active_lens) |*l| l else return;
     const occluders = try lens.occluderPassNodes(gpa, &session.lens_graph);
@@ -18910,6 +22474,38 @@ fn pollLutLoaders(session: *Session, r: *render.Renderer, gpa: std.mem.Allocator
     }
 }
 
+/// Loads a composite's backdrop as an animated clip (assets/<stem>.gif) so a
+/// replaced background moves rather than standing still. Every frame decodes
+/// to a texture up front; the scene's own light is read from the first.
+/// Returns false when the node ships no clip, so the caller falls back.
+fn tryStartGifScene(session: *Session, gpa: std.mem.Allocator, bundle_path: []const u8, blend: runtime.BlendPassNode) bool {
+    if (session.engine.renderer == null) return false;
+    var name_buf: [512]u8 = undefined;
+    const name = std.fmt.bufPrint(&name_buf, "{s}.gif", .{blend.background_stem}) catch return false;
+    const bytes = readBundleAsset(session, gpa, bundle_path, name, 64 << 20) orelse return false;
+    defer gpa.free(bytes);
+    const decoded = gif.decode(gpa, bytes) catch return false;
+    defer decoded.deinit(gpa);
+    const n: u32 = @intCast(decoded.frames.len);
+    if (n == 0) return false;
+
+    const textures = gpa.alloc(render.TextureHandle, n) catch return false;
+    for (decoded.frames, 0..) |frame, i| {
+        textures[i] = render.Renderer.createStaticTexture(@intCast(decoded.width), @intCast(decoded.height), frame);
+    }
+    var total_cs: u32 = 0;
+    for (decoded.delays_cs) |d| total_cs += d;
+    const avg_cs: f32 = @as(f32, @floatFromInt(total_cs)) / @as(f32, @floatFromInt(n));
+    const fps: f32 = if (avg_cs > 0) 100.0 / avg_cs else 12.0;
+    session.blend_light.put(gpa, blend.graph_index, sceneLight(decoded.frames[0], decoded.width, decoded.height)) catch {}; // failure ignored: a scene with no reading leaves the subject as filmed
+    session.blend_scenes.put(gpa, blend.graph_index, .{ .frames = n, .fps = fps, .textures = textures }) catch {
+        if (session.engine.renderer) |*r| for (textures) |tex| r.destroyTexture(tex);
+        gpa.free(textures);
+        return false;
+    };
+    return true;
+}
+
 /// Starts a background load for every spliced blend.pass node's
 /// background image (assets/<stem>.png) - mirrors createLutLoaders
 /// exactly, one node type over.
@@ -18918,6 +22514,10 @@ fn createBlendLoaders(session: *Session, gpa: std.mem.Allocator, bundle_path: []
     const blends = try lens.blendPassNodes(gpa, &session.lens_graph);
     defer gpa.free(blends);
     for (blends) |blend| {
+        if (startBundleAsset(asset.ImageLoader, session, gpa, bundle_path, "{s}-depth.png", .{blend.background_stem})) |depth| {
+            session.blend_depth_loaders.put(gpa, blend.graph_index, depth) catch depth.deinit();
+        }
+        if (tryStartGifScene(session, gpa, bundle_path, blend)) continue;
         const loader = startBundleAsset(asset.ImageLoader, session, gpa, bundle_path, "{s}.png", .{blend.background_stem}) orelse continue;
         session.blend_loaders.put(gpa, blend.graph_index, loader) catch {
             loader.deinit();
@@ -18937,6 +22537,23 @@ fn pollBlendLoaders(session: *Session, r: *render.Renderer, gpa: std.mem.Allocat
         const loader = entry.value_ptr.*;
         if (loader.take()) |decoded| {
             const texture = render.Renderer.createStaticTexture(@intCast(decoded.width), @intCast(decoded.height), decoded.rgba);
+            // The scene's own light, read once from the picture it is: which
+            // way it is brighter, how sure that is, and how warm it reads.
+            session.blend_light.put(gpa, entry.key_ptr.*, sceneLight(decoded.rgba, decoded.width, decoded.height)) catch {}; // failure ignored: a scene with no reading leaves the subject as filmed
+            session.blend_mean.put(gpa, entry.key_ptr.*, sceneMean(decoded.rgba, decoded.width, decoded.height)) catch {}; // failure ignored: a scene with no mean is left at the tone it was drawn
+            // A lit piece worn in this room can reflect the room: the scene is
+            // prepared as image-based lighting the same way an env.pass image
+            // is, so a lens that replaced a background needs no second copy.
+            const wants_ibl = if (session.active_lens) |*l| (if (l.manifest.light) |lt| lt.ibl else false) else false;
+            if (wants_ibl and !session.env_lighting.contains(entry.key_ptr.*)) {
+                const step: usize = @max(1, decoded.width / 128);
+                const sh = color.ibl.project(decoded.rgba, decoded.width, decoded.height, step);
+                if (render.Renderer.createEnvTexture(gpa, @intCast(decoded.width), @intCast(decoded.height), decoded.rgba)) |room| {
+                    session.env_lighting.put(gpa, entry.key_ptr.*, .{ .texture = room.texture, .mips = room.mips, .sh = color.ibl.pack(sh) }) catch {
+                        r.destroyTexture(room.texture);
+                    };
+                } else |_| {}
+            }
             gpa.free(decoded.rgba);
             session.blend_textures.put(gpa, entry.key_ptr.*, texture) catch {
                 r.destroyTexture(texture);
@@ -18948,6 +22565,25 @@ fn pollBlendLoaders(session: *Session, r: *render.Renderer, gpa: std.mem.Allocat
     }
     for (finished.items) |graph_index| {
         if (session.blend_loaders.fetchRemove(graph_index)) |kv| kv.value.deinit();
+    }
+
+    finished.clearRetainingCapacity();
+    var depth_it = session.blend_depth_loaders.iterator();
+    while (depth_it.next()) |entry| {
+        const loader = entry.value_ptr.*;
+        if (loader.take()) |decoded| {
+            const texture = render.Renderer.createStaticTexture(@intCast(decoded.width), @intCast(decoded.height), decoded.rgba);
+            gpa.free(decoded.rgba);
+            session.blend_depth_textures.put(gpa, entry.key_ptr.*, texture) catch {
+                r.destroyTexture(texture);
+            };
+            finished.append(gpa, entry.key_ptr.*) catch {}; // failure ignored: the next poll collects this key again
+        } else if (loader.hasFailed()) {
+            finished.append(gpa, entry.key_ptr.*) catch {}; // failure ignored: the next poll collects this key again
+        }
+    }
+    for (finished.items) |graph_index| {
+        if (session.blend_depth_loaders.fetchRemove(graph_index)) |kv| kv.value.deinit();
     }
 }
 
@@ -19003,6 +22639,22 @@ fn pollEnvLoaders(session: *Session, r: *render.Renderer, gpa: std.mem.Allocator
         if (session.env_loaders.fetchRemove(graph_index)) |kv| kv.value.deinit();
     }
 }
+
+/// A composite's moving backdrop: every frame of the clip as a texture, and
+/// the rate the clip itself asked to play at.
+const SceneAnim = struct {
+    frames: u32,
+    fps: f32,
+    textures: []render.TextureHandle,
+
+    fn textureAt(self: SceneAnim, active_us: u64) render.TextureHandle {
+        if (self.frames <= 1) return self.textures[0];
+        const frames_f = @as(f64, @floatFromInt(active_us)) / 1_000_000.0 * @as(f64, self.fps);
+        if (!(frames_f >= 0 and frames_f <= 1e15)) return self.textures[0];
+        const n: u64 = @intFromFloat(frames_f);
+        return self.textures[@intCast(n % self.frames)];
+    }
+};
 
 /// An animated sprite's frame state: the per-frame loads in flight, the
 /// textures they resolve into (in frame order), and the count landed so
@@ -19771,6 +23423,249 @@ fn rasterizeShape(gpa: std.mem.Allocator, f: manifest.ShapeField, side: u32) ![]
     return rgba;
 }
 
+/// Draws a drawing: every shape it carries, placed by the view box into the
+/// pixels asked for, filled with its own colour or the gradient it names.
+/// Reading a drawing is not drawing it; this is the drawing.
+pub export fn goss_svg_render(engine: ?*Engine, document: ?[*]const u8, document_len: usize, width: u32, height: u32, out_rgba: ?[*]u8) Status {
+    const e = engine orelse return .invalid_argument;
+    const src = document orelse return .invalid_argument;
+    const dst = out_rgba orelse return .invalid_argument;
+    if (document_len == 0 or document_len > 16 << 20) return .invalid_argument;
+    if (width == 0 or height == 0 or width > 4096 or height > 4096) return .invalid_argument;
+
+    var arena_state = std.heap.ArenaAllocator.init(e.gpa);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const drawing = media.svg.read(arena, src[0..document_len]) catch return .invalid_argument;
+
+    const pixels = @as(usize, width) * height * 4;
+    @memset(dst[0..pixels], 0);
+
+    const vr = font.raster;
+    for (drawing.shapes) |shape| {
+        var contours: std.ArrayList([]vr.Point) = .empty;
+        var current: std.ArrayList(vr.Point) = .empty;
+        const scale_x: f32 = @floatFromInt(width);
+        const scale_y: f32 = @floatFromInt(height);
+        var pen: vr.Point = .{ .x = 0, .y = 0 };
+        for (shape.commands) |command| {
+            switch (command.op) {
+                .move => {
+                    if (current.items.len >= 3) {
+                        contours.append(arena, current.toOwnedSlice(arena) catch return .out_of_memory) catch return .out_of_memory;
+                    } else current.clearRetainingCapacity();
+                    pen = .{ .x = command.p[0] * scale_x, .y = command.p[1] * scale_y };
+                    current.append(arena, pen) catch return .out_of_memory;
+                },
+                .line => {
+                    pen = .{ .x = command.p[0] * scale_x, .y = command.p[1] * scale_y };
+                    current.append(arena, pen) catch return .out_of_memory;
+                },
+                .quad => {
+                    const end: vr.Point = .{ .x = command.p[2] * scale_x, .y = command.p[3] * scale_y };
+                    vr.flattenQuad(&current, arena, pen, .{ .x = command.p[0] * scale_x, .y = command.p[1] * scale_y }, end) catch return .out_of_memory;
+                    pen = end;
+                },
+                .cubic => {
+                    const end: vr.Point = .{ .x = command.p[4] * scale_x, .y = command.p[5] * scale_y };
+                    vr.flattenCubic(
+                        &current,
+                        arena,
+                        pen,
+                        .{ .x = command.p[0] * scale_x, .y = command.p[1] * scale_y },
+                        .{ .x = command.p[2] * scale_x, .y = command.p[3] * scale_y },
+                        end,
+                    ) catch return .out_of_memory;
+                    pen = end;
+                },
+                .close => {
+                    if (current.items.len >= 3) {
+                        contours.append(arena, current.toOwnedSlice(arena) catch return .out_of_memory) catch return .out_of_memory;
+                    } else current.clearRetainingCapacity();
+                },
+            }
+        }
+        if (current.items.len >= 3) contours.append(arena, current.toOwnedSlice(arena) catch return .out_of_memory) catch return .out_of_memory;
+        if (contours.items.len == 0) continue;
+
+        const views = arena.alloc(vr.Contour, contours.items.len) catch return .out_of_memory;
+        for (contours.items, 0..) |held, index| views[index] = held;
+        const coverage = (vr.fill(arena, views, width, height, if (shape.even_odd) .even_odd else .non_zero) catch return .out_of_memory) orelse continue;
+        var held_coverage = coverage;
+        defer held_coverage.deinit(arena);
+
+        if (shape.fill_gradient) |which| {
+            if (which < drawing.gradients.len) {
+                const gradient = drawing.gradients[which];
+                var stops = arena.alloc(vr.Ramp.Stop, gradient.stops.len) catch return .out_of_memory;
+                for (gradient.stops, 0..) |stop, index| {
+                    stops[index] = .{ .offset = stop.offset, .color = colorBytes(stop.color) };
+                }
+                vr.paintRamp(held_coverage, dst[0..pixels], .{
+                    .radial = gradient.kind == .radial,
+                    .from = .{ gradient.from[0] * scale_x, gradient.from[1] * scale_y },
+                    .to = if (gradient.kind == .radial) .{ gradient.to[0] * scale_x, 0 } else .{ gradient.to[0] * scale_x, gradient.to[1] * scale_y },
+                    .stops = stops,
+                });
+                continue;
+            }
+        }
+        if (shape.fill[3] > 0) vr.paint(held_coverage, dst[0..pixels], colorBytes(shape.fill));
+    }
+    return .ok;
+}
+
+/// Draws one frame of an animation document: every shape layer live at that
+/// frame, through its own transform, filled with the colour its author gave.
+/// Reading an animation is not drawing it; this is the drawing.
+pub export fn goss_lottie_render_frame(engine: ?*Engine, document: ?[*]const u8, document_len: usize, frame: f32, width: u32, height: u32, out_rgba: ?[*]u8) Status {
+    const e = engine orelse return .invalid_argument;
+    const src = document orelse return .invalid_argument;
+    const dst = out_rgba orelse return .invalid_argument;
+    if (document_len == 0 or document_len > 16 << 20) return .invalid_argument;
+    if (width == 0 or height == 0 or width > 4096 or height > 4096) return .invalid_argument;
+    if (!std.math.isFinite(frame)) return .invalid_argument;
+
+    var arena_state = std.heap.ArenaAllocator.init(e.gpa);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const held = media.lottie.read(arena, src[0..document_len]) catch return .invalid_argument;
+    if (held.width == 0 or held.height == 0) return .invalid_argument;
+
+    const pixels = @as(usize, width) * height * 4;
+    @memset(dst[0..pixels], 0);
+
+    for (held.layers) |layer| {
+        if (layer.kind != .shape or layer.shapes.len == 0) continue;
+        if (frame < layer.in_frame or frame >= layer.out_frame) continue;
+        const local = frame - layer.start_frame;
+
+        // The layer's own transform at this frame, in the document's units.
+        const anchor_at = media.lottie.valueAt(layer.transform.anchor, local);
+        const position = media.lottie.valueAt(layer.transform.position, local);
+        const scale = media.lottie.valueAt(layer.transform.scale, local);
+        const rotation = media.lottie.valueAt(layer.transform.rotation, local)[0] * std.math.pi / 180.0;
+        const opacity = std.math.clamp(media.lottie.valueAt(layer.transform.opacity, local)[0] / 100, 0, 1);
+        if (opacity <= 0) continue;
+
+        if (!drawShapeItems(arena, e.gpa, held, layer.shapes, .{
+            .anchor = .{ anchor_at[0], anchor_at[1] },
+            .position = .{ position[0], position[1] },
+            .scale = .{ scale[0] / 100, scale[1] / 100 },
+            .rotation = rotation,
+            .opacity = opacity,
+        }, dst[0..pixels], width, height)) return .out_of_memory;
+    }
+    return .ok;
+}
+
+/// A layer's own placement at one frame, which every shape under it is drawn
+/// through.
+const LayerPlacement = struct {
+    anchor: [2]f32,
+    position: [2]f32,
+    scale: [2]f32,
+    rotation: f32,
+    opacity: f32,
+};
+
+/// Draws a run of shape items: a fill colours whatever outlines came before
+/// it, which is the order a document draws them in.
+fn drawShapeItems(arena: std.mem.Allocator, gpa: std.mem.Allocator, document: media.lottie.Document, items: []const media.lottie.ShapeItem, placement: LayerPlacement, out: []u8, width: u32, height: u32) bool {
+    var outlines: std.ArrayList([]const media.lottie.Command) = .empty;
+    for (items) |item| {
+        switch (item.kind) {
+            .group => {
+                if (!drawShapeItems(arena, gpa, document, item.items, placement, out, width, height)) return false;
+            },
+            .fill => {
+                for (outlines.items) |outline| {
+                    paintOutline(gpa, document, outline, placement, item.color, out, width, height);
+                }
+                outlines.clearRetainingCapacity();
+            },
+            .stroke => {},
+            else => {
+                const outline = media.lottie.outlineOf(arena, item) catch return false;
+                if (outline.len > 0) outlines.append(arena, outline) catch return false;
+            },
+        }
+    }
+    return true;
+}
+
+/// One outline painted into the frame: the document's own coordinates are
+/// placed by the layer's transform, then scaled into the pixels asked for.
+fn paintOutline(gpa: std.mem.Allocator, document: media.lottie.Document, outline: []const media.lottie.Command, placement: LayerPlacement, paint_color: [4]f32, out: []u8, width: u32, height: u32) void {
+    const vr = font.raster;
+    var contours: std.ArrayList([]vr.Point) = .empty;
+    defer {
+        for (contours.items) |held| gpa.free(held);
+        contours.deinit(gpa);
+    }
+    var current: std.ArrayList(vr.Point) = .empty;
+    defer current.deinit(gpa);
+
+    const sx = @as(f32, @floatFromInt(width)) / @as(f32, @floatFromInt(document.width));
+    const sy = @as(f32, @floatFromInt(height)) / @as(f32, @floatFromInt(document.height));
+    const place = struct {
+        fn at(p: [2]f32, held: LayerPlacement, scale_x: f32, scale_y: f32) vr.Point {
+            const ax = (p[0] - held.anchor[0]) * held.scale[0];
+            const ay = (p[1] - held.anchor[1]) * held.scale[1];
+            const rx = ax * @cos(held.rotation) - ay * @sin(held.rotation);
+            const ry = ax * @sin(held.rotation) + ay * @cos(held.rotation);
+            return .{ .x = (rx + held.position[0]) * scale_x, .y = (ry + held.position[1]) * scale_y };
+        }
+    }.at;
+
+    var pen: [2]f32 = .{ 0, 0 };
+    for (outline) |command| {
+        switch (command.op) {
+            .move => {
+                if (current.items.len >= 3) {
+                    contours.append(gpa, current.toOwnedSlice(gpa) catch return) catch return;
+                } else current.clearRetainingCapacity();
+                pen = .{ command.p[0], command.p[1] };
+                current.append(gpa, place(pen, placement, sx, sy)) catch return;
+            },
+            .line => {
+                pen = .{ command.p[0], command.p[1] };
+                current.append(gpa, place(pen, placement, sx, sy)) catch return;
+            },
+            .cubic => {
+                const end: [2]f32 = .{ command.p[4], command.p[5] };
+                vr.flattenCubic(
+                    &current,
+                    gpa,
+                    place(pen, placement, sx, sy),
+                    place(.{ command.p[0], command.p[1] }, placement, sx, sy),
+                    place(.{ command.p[2], command.p[3] }, placement, sx, sy),
+                    place(end, placement, sx, sy),
+                ) catch return;
+                pen = end;
+            },
+            .close => {
+                if (current.items.len >= 3) {
+                    contours.append(gpa, current.toOwnedSlice(gpa) catch return) catch return;
+                } else current.clearRetainingCapacity();
+            },
+        }
+    }
+    if (current.items.len >= 3) contours.append(gpa, current.toOwnedSlice(gpa) catch return) catch return;
+    if (contours.items.len == 0) return;
+
+    const views = gpa.alloc(vr.Contour, contours.items.len) catch return;
+    defer gpa.free(views);
+    for (contours.items, 0..) |held, index| views[index] = held;
+    if (vr.fill(gpa, views, width, height, .non_zero) catch null) |cov| {
+        var coverage = cov;
+        defer coverage.deinit(gpa);
+        var painted = paint_color;
+        painted[3] *= placement.opacity;
+        vr.paint(coverage, out, colorBytes(painted));
+    }
+}
+
 /// A meter.2d node's live display: a dynamic texture and the BGRA staging it
 /// is painted into each frame from the session's audio analysis.
 const MeterSprite = struct {
@@ -20057,7 +23952,229 @@ fn createFaceSwapParams(session: *Session, gpa: std.mem.Allocator) !void {
     defer gpa.free(swaps);
     for (swaps) |swap| {
         session.face_swap_params.put(gpa, swap.graph_index, .{ swap.opacity, swap.feather }) catch noteOom(session, swap.graph_index);
+        // The strongest claim a lens makes about a person is the face it puts
+        // on them, so the session carries where that face came from.
+        if (swap.identity) |held| {
+            session.identity_source = switch (held) {
+                .synthetic => 1,
+                .original => 2,
+                .consented => 3,
+            };
+            session.identity_disclose = swap.disclose;
+        }
         if (swap.mask_channel) |channel| session.face_swap_masks.put(gpa, swap.graph_index, channel) catch noteOom(session, swap.graph_index);
+        if (swap.model.len > 0 and swap.model.len < session.identity_model_file.len) {
+            session.identity_model_file_len = swap.model.len;
+            @memcpy(session.identity_model_file[0..swap.model.len], swap.model);
+        }
+    }
+}
+
+/// Loads the learned instance matte a composite named, from the bundle's own
+/// assets.
+fn loadPersonMatte(s: *Session, gpa: std.mem.Allocator, bundle_path: []const u8) void {
+    if (s.person_model_file_len == 0 or s.person_matte != null) return;
+    const name = s.person_model_file[0..s.person_model_file_len];
+    const bytes = readBundleAsset(s, gpa, bundle_path, name, 32 * 1024 * 1024) orelse return;
+    defer gpa.free(bytes);
+    s.person_matte = instance_matte.read(gpa, bytes);
+    if (s.person_matte != null and s.person_mask.len != segmentation.mask_len) {
+        // The model reads the mask the segmenter fills, so the session keeps
+        // one from here on.
+        s.person_mask = gpa.alloc(f32, segmentation.mask_len) catch return;
+        @memset(s.person_mask, 0);
+        s.wants_person_mask = true;
+    }
+}
+
+/// Whether the person a composite keys is the one whose own body line runs
+/// nearest this point, which is the decision the composite already makes.
+fn nearestIsKeyed(s: *Session, x: f32, y: f32, who: usize) bool {
+    var people: [4][4]f32 = @splat(.{ 0, 0, 0, 0 });
+    const count = peopleInFrame(s, &people);
+    if (count <= 1) return true;
+    var nearest: usize = 0;
+    var closest: f32 = std.math.floatMax(f32);
+    for (people[0..@min(count, people.len)], 0..) |line, i| {
+        const along = [2]f32{ line[2] - line[0], line[3] - line[1] };
+        const span = @max(along[0] * along[0] + along[1] * along[1], 1e-6);
+        const travel = std.math.clamp(((x - line[0]) * along[0] + (y - line[1]) * along[1]) / span, 0, 1);
+        const dx = x - (line[0] + along[0] * travel);
+        const dy = y - (line[1] + along[1] * travel);
+        const apart = dx * dx + dy * dy;
+        if (apart < closest) {
+            closest = apart;
+            nearest = i;
+        }
+    }
+    return nearest == who;
+}
+
+/// Refines the subject matte to the person a composite keys, through the
+/// model rather than through the line their body runs along alone: the mask
+/// the segmenter gave goes in with that line beside it, and what comes back
+/// is how much of each cell is the keyed person's.
+fn refineKeyedPerson(s: *Session, who: usize) void {
+    const net = if (s.person_matte) |*learned| learned else return;
+    if (!s.person_mask_valid or s.person_mask.len == 0) return;
+    if (s.person_refined.len != s.person_mask.len) {
+        s.person_refined = s.engine.gpa.alloc(f32, s.person_mask.len) catch return;
+    }
+    if (s.person_claimed.len != s.person_mask.len) {
+        s.person_claimed = s.engine.gpa.alloc(f32, s.person_mask.len) catch return;
+        @memset(s.person_claimed, 0);
+    }
+    const body_held = if (s.body_count > who) &s.body_results[who] else return;
+    const frame_w: f32 = if (s.current) |cf| @floatFromInt(@max(cf.desc.width, 1)) else return;
+    const frame_h: f32 = if (s.current) |cf| @floatFromInt(@max(cf.desc.height, 1)) else return;
+    const grid = isqrt(s.person_mask.len);
+    if (grid < instance_matte.side) return;
+
+    // The window the model was taught on: the person's own box with a quarter
+    // again around it, so what it reads is what it learned to read.
+    var left: f32 = 1;
+    var right: f32 = 0;
+    var top: f32 = 1;
+    var bottom: f32 = 0;
+    for (0..pose.landmark_count) |joint| {
+        const x = body_held.landmarks[joint * 3] / frame_w;
+        const y = body_held.landmarks[joint * 3 + 1] / frame_h;
+        if (!(x >= 0 and x <= 1 and y >= 0 and y <= 1)) continue;
+        left = @min(left, x);
+        right = @max(right, x);
+        top = @min(top, y);
+        bottom = @max(bottom, y);
+    }
+    if (!(right > left and bottom > top)) return;
+    const centre_x = (left + right) * 0.5;
+    const centre_y = (top + bottom) * 0.5;
+    const window = @min(1.0, @max(right - left, bottom - top) * 1.25);
+    const from_x = std.math.clamp(centre_x - window * 0.5, 0, 1 - window);
+    const from_y = std.math.clamp(centre_y - window * 0.5, 0, 1 - window);
+
+    // The picture itself is what the model was taught on, so the frame's own
+    // light goes in rather than the matte over it.
+    if (!s.thumb_valid) return;
+    var in: [instance_matte.input]f32 = @splat(0);
+    for (0..instance_matte.side) |row| {
+        for (0..instance_matte.side) |column| {
+            const x = from_x + (@as(f32, @floatFromInt(column)) + 0.5) / @as(f32, @floatFromInt(instance_matte.side)) * window;
+            const y = from_y + (@as(f32, @floatFromInt(row)) + 0.5) / @as(f32, @floatFromInt(instance_matte.side)) * window;
+            const wide: f32 = @floatFromInt(frame_luma_side);
+            const sx = @min(@as(usize, @intFromFloat(std.math.clamp(x, 0, 0.999) * wide)), frame_luma_side - 1);
+            const sy = @min(@as(usize, @intFromFloat(std.math.clamp(y, 0, 0.999) * wide)), frame_luma_side - 1);
+            in[row * instance_matte.side + column] = s.frame_luma[sy * frame_luma_side + sx] - 0.5;
+        }
+    }
+    // The person's own line, in the window's own coordinates.
+    const shoulder_x = ((body_held.landmarks[11 * 3] + body_held.landmarks[12 * 3]) * 0.5 / frame_w - from_x) / window;
+    const shoulder_y = ((body_held.landmarks[11 * 3 + 1] + body_held.landmarks[12 * 3 + 1]) * 0.5 / frame_h - from_y) / window;
+    const hip_x = ((body_held.landmarks[23 * 3] + body_held.landmarks[24 * 3]) * 0.5 / frame_w - from_x) / window;
+    const hip_y = ((body_held.landmarks[23 * 3 + 1] + body_held.landmarks[24 * 3 + 1]) * 0.5 / frame_h - from_y) / window;
+    var near: [instance_matte.pixels]f32 = undefined;
+    instance_matte.nearness(.{ shoulder_x, shoulder_y }, .{ hip_x, hip_y }, &near);
+    @memcpy(in[instance_matte.pixels..][0..instance_matte.pixels], &near);
+    var answered: [instance_matte.pixels]f32 = undefined;
+    net.matte(&in, &answered);
+
+    // Into the matte the composite keys from. Outside the window the model
+    // was never asked, so the matte it was given stands.
+    @memcpy(s.person_refined, s.person_mask);
+    const stamp = if (s.current) |cf| cf.desc.timestamp_us else 0;
+    const settled = s.person_claimed_for == who and stamp > s.person_claimed_at and stamp - s.person_claimed_at < 200_000;
+    if (!settled) @memset(s.person_claimed, 0);
+    s.person_claimed_for = @intCast(who);
+    s.person_claimed_at = stamp;
+    for (0..grid) |row| {
+        const y = (@as(f32, @floatFromInt(row)) + 0.5) / @as(f32, @floatFromInt(grid));
+        if (y < from_y or y >= from_y + window) continue;
+        for (0..grid) |column| {
+            const x = (@as(f32, @floatFromInt(column)) + 0.5) / @as(f32, @floatFromInt(grid));
+            if (x < from_x or x >= from_x + window) continue;
+            const px = @min(@as(usize, @intFromFloat((x - from_x) / window * @as(f32, @floatFromInt(instance_matte.side)))), instance_matte.side - 1);
+            const py = @min(@as(usize, @intFromFloat((y - from_y) / window * @as(f32, @floatFromInt(instance_matte.side)))), instance_matte.side - 1);
+            // What the line kept stands, so keying through the model is
+            // never worse than keying by the line; what the line gave away
+            // the model may claim where it is confidently for it, which is
+            // how an arm reached across is recovered.
+            if (nearestIsKeyed(s, x, y, who)) {
+                s.person_claimed[row * grid + column] = 0;
+                continue;
+            }
+            // The matte the composite keys from carries the model's own
+            // answer, not a step made out of it: a cell the model half
+            // believes in composes half, which is what an alpha is for. Below
+            // the floor it is noise rather than an answer.
+            const answer = answered[py * instance_matte.side + px];
+            const now = if (answer < instance_matte.floor) 0 else answer;
+            // A claim settles over a few frames rather than appearing and
+            // vanishing between them, and starts from nothing whenever the
+            // keyed person changes or the feed has skipped.
+            const claim = if (settled) now * 0.45 + s.person_claimed[row * grid + column] * 0.55 else now;
+            s.person_claimed[row * grid + column] = claim;
+            s.person_refined[row * grid + column] = s.person_mask[row * grid + column] * claim;
+        }
+    }
+    if (sessionRenderer(s)) |r| {
+        const refined: *const [segmentation.mask_len]f32 = @ptrCast(s.person_refined.ptr);
+        // How sure the model is, as the chance a cell is on the side it was
+        // put: the trainer measures that chance against the truth on patches
+        // it never saw and reports how far off it runs, so this is a reading
+        // rather than a claim.
+        var sure: f32 = 0;
+        for (answered) |held| sure += @max(held, 1 - held);
+        s.matte_confidence = @min(sure / @as(f32, @floatFromInt(instance_matte.pixels)), maskConfidence(refined));
+        s.segmentation_texture = uploadMaskFromF32(r, &s.seg_tex, refined);
+    }
+}
+
+/// Loads the identity model a face.swap named, from the bundle's own assets.
+fn loadIdentityFace(s: *Session, gpa: std.mem.Allocator, bundle_path: []const u8) void {
+    if (s.identity_model_file_len == 0 or s.identity_face != null) return;
+    const name = s.identity_model_file[0..s.identity_model_file_len];
+    const bytes = readBundleAsset(s, gpa, bundle_path, name, 32 * 1024 * 1024) orelse return;
+    defer gpa.free(bytes);
+    s.identity_face = identity_face.read(gpa, bytes);
+}
+
+/// Draws a donor through the identity model: the picture is read into the
+/// code of who that is, and the face the model draws from that code is worn.
+/// The drawing is a function of that code alone, so every frame wears the
+/// same face rather than one that wanders.
+fn drawDonorThroughModel(net: *identity_face.Net, rgba: []u8, width: usize, height: usize) void {
+    const side = identity_face.side;
+    if (width == 0 or height == 0) return;
+    var read_as: [identity_face.pixels]f32 = @splat(0);
+    for (0..side) |row| {
+        for (0..side) |column| {
+            const sx = column * width / side;
+            const sy = row * height / side;
+            const at = (sy * width + sx) * 4;
+            if (at + 2 >= rgba.len) continue;
+            for (0..identity_face.channels) |channel| {
+                read_as[(row * side + column) * identity_face.channels + channel] =
+                    @as(f32, @floatFromInt(rgba[at + channel])) / 255.0 - 0.5;
+            }
+        }
+    }
+    var held: [identity_face.code]f32 = undefined;
+    net.encode(&read_as, &held);
+    var drawn: [identity_face.pixels]f32 = undefined;
+    net.decode(&held, &drawn);
+    // Back onto the donor's own pixels, in the colour the model drew: the
+    // model carries the face, and the alpha the picture came with decides
+    // where a face is at all.
+    for (0..height) |row| {
+        for (0..width) |column| {
+            const sx = @min(column * side / width, side - 1);
+            const sy = @min(row * side / height, side - 1);
+            const at = (row * width + column) * 4;
+            if (at + 2 >= rgba.len) continue;
+            for (0..identity_face.channels) |channel| {
+                const want = std.math.clamp(drawn[(sy * side + sx) * identity_face.channels + channel] + 0.5, 0, 1) * 255.0;
+                rgba[at + channel] = @intFromFloat(want);
+            }
+        }
     }
 }
 
@@ -20071,6 +24188,7 @@ fn pollFaceSwapLoaders(session: *Session, r: *render.Renderer, gpa: std.mem.Allo
     while (it.next()) |entry| {
         const loader = entry.value_ptr.*;
         if (loader.take()) |decoded| {
+            if (session.identity_face) |*net| drawDonorThroughModel(net, decoded.rgba, decoded.width, decoded.height);
             const texture = render.Renderer.createStaticTexture(@intCast(decoded.width), @intCast(decoded.height), decoded.rgba);
             gpa.free(decoded.rgba);
             session.face_swap_textures.put(gpa, entry.key_ptr.*, texture) catch {
@@ -20583,6 +24701,7 @@ fn resolveAudioEnhance(session: *Session) void {
     session.audio_agc_target = 0;
     session.audio_agc_gain = 1;
     session.voice_tune = 0;
+    session.voice_timbre = .{};
     session.voice_scale = .chromatic;
     session.voice_key = 0;
     session.voice_tuner.reset();
@@ -20607,6 +24726,7 @@ fn resolveAudioEnhance(session: *Session) void {
             session.voice_pitch = vt.pitch;
             session.voice_formant = vt.formant;
             session.voice_robot = vt.robot;
+            session.voice_timbre = .{ .tilt = vt.tilt, .nasal = vt.nasal, .chest = vt.chest };
             session.voice_tune = vt.tune;
             session.voice_scale = switch (vt.scale) {
                 1 => .major,
@@ -20620,6 +24740,11 @@ fn resolveAudioEnhance(session: *Session) void {
                 else => .off,
             };
             session.voice_separate_strength = vt.separate_strength;
+            session.voice_convert_file_len = @min(vt.convert.len, session.voice_convert_file.len);
+            if (session.voice_convert_file_len > 0) @memcpy(session.voice_convert_file[0..session.voice_convert_file_len], vt.convert[0..session.voice_convert_file_len]);
+            session.voice_convert_voice = vt.convert_voice;
+            session.voice_convert_amount = std.math.clamp(vt.convert_amount, 0, 1);
+            if (vt.convert.len == 0) session.voice_convert = null;
         }
     }
 }
@@ -20814,9 +24939,30 @@ fn voiceTransformMic(session: *Session, mic: []f32, frame_count: u32, channels: 
 /// spectral envelope by the session's formant ratio without moving the pitch. The
 /// per-channel STFT state is allocated once on first use and freed at teardown; a
 /// failed allocation leaves the mic untouched rather than dropping the chunk.
-fn formantShiftMic(session: *Session, mic: []f32, frame_count: u32, channels: u32) void {
+/// The call the formant path makes to convert one envelope shape: the net is
+/// the context, and the voice it speaks as rides with it.
+const SpeakingAs = struct {
+    net: *const voice_convert.Net,
+    who: u8,
+
+    fn run(context: *const anyopaque, shape: *const [formant.convert_bands]f32, out: *[formant.convert_bands]f32) void {
+        const held: *const SpeakingAs = @ptrCast(@alignCast(context));
+        held.net.convert(shape, held.who, out);
+    }
+};
+
+fn formantShiftMic(session: *Session, mic: []f32, frame_count: u32, channels: u32, rate: u32) void {
     const ratio = session.voice_formant;
-    if (ratio == 1) return;
+    const timbre = session.voice_timbre;
+    var speaking: ?SpeakingAs = null;
+    var conversion: ?formant.Conversion = null;
+    if (session.voice_convert_amount > 0) {
+        if (session.voice_convert) |*net| {
+            speaking = .{ .net = net, .who = session.voice_convert_voice };
+            conversion = .{ .context = &speaking.?, .run = SpeakingAs.run, .amount = session.voice_convert_amount };
+        }
+    }
+    if (ratio == 1 and timbre.silent() and conversion == null) return;
     const want = @min(channels, @as(u32, 8));
     if (session.voice_formant_chans.len != want) {
         const gpa = session.engine.gpa;
@@ -20831,7 +24977,7 @@ fn formantShiftMic(session: *Session, mic: []f32, frame_count: u32, channels: u3
         for (0..channels) |c| {
             const ci = @min(c, session.voice_formant_chans.len - 1);
             const idx = f * channels + c;
-            mic[idx] = formant.processSample(&session.voice_formant_chans[ci], mic[idx], ratio);
+            mic[idx] = formant.processSampleConverted(&session.voice_formant_chans[ci], mic[idx], ratio, timbre, @floatFromInt(rate), conversion);
         }
     }
 }
@@ -22125,7 +26271,9 @@ fn readBundleFile(s: *Session, gpa: std.mem.Allocator, bundle_path: []const u8, 
     const path = std.fmt.allocPrint(gpa, "{s}/{s}/{s}", .{ bundle_path, subdir, name }) catch return null;
     defer gpa.free(path);
     return std.Io.Dir.cwd().readFileAlloc(defaultIo(), path, gpa, .limited(limit)) catch |err| {
-        std.log.info("gosslens: bundle asset {s} unreadable ({t})", .{ name, err });
+        // A bundle that simply ships no optional asset is not a problem worth
+        // a line; anything else about the read is.
+        if (err != error.FileNotFound) std.log.info("gosslens: bundle asset {s} unreadable ({t})", .{ name, err });
         return null;
     };
 }
@@ -22383,9 +26531,17 @@ fn createModelLoaders(session: *Session, gpa: std.mem.Allocator, bundle_path: []
         }
         if (model.body_anchor) {
             session.model_body_anchors.put(gpa, model.graph_index, {}) catch noteOom(session, model.graph_index);
+            if (model.body_joint >= 0) session.model_body_joints.put(gpa, model.graph_index, @intCast(model.body_joint)) catch noteOom(session, model.graph_index);
+            if (model.fit) session.model_body_fits.put(gpa, model.graph_index, {}) catch noteOom(session, model.graph_index);
         }
         if (model.pet_anchor) {
             session.model_pet_anchors.put(gpa, model.graph_index, {}) catch noteOom(session, model.graph_index);
+        }
+        if (model.sway) |cfg| {
+            session.model_sways.put(gpa, model.graph_index, .{ .cfg = cfg }) catch noteOom(session, model.graph_index);
+        }
+        if (model.hand_anchor and model.hand_joint >= 0) {
+            session.model_hand_anchors.put(gpa, model.graph_index, @intCast(model.hand_joint)) catch noteOom(session, model.graph_index);
         }
         if (model.skeleton_anchor) {
             session.model_skeleton_anchors.put(gpa, model.graph_index, {}) catch noteOom(session, model.graph_index);
@@ -22512,7 +26668,7 @@ fn createModelLoaders(session: *Session, gpa: std.mem.Allocator, bundle_path: []
                     session.physics_last_us = 0;
                 }
                 if (session.physics_world) |world| {
-                    const hid = world.addHair(hair.strands, hair.verts, hair.length) catch physics.invalid_body;
+                    const hid = world.addHair(hair.strands, hair.verts, hair.length, hair.spread) catch physics.invalid_body;
                     if (hid != physics.invalid_body) {
                         // A solver hair that fails to register fully is removed
                         // again; a half-registered one would strand its mesh.
@@ -22545,13 +26701,50 @@ fn createModelLoaders(session: *Session, gpa: std.mem.Allocator, bundle_path: []
                     session.physics_last_us = 0;
                 }
                 if (session.physics_world) |world| {
-                    const body = world.addCloth(cloth.cols, cloth.rows, cloth.width, cloth.height, .{ 0, 0.4, 0 }) catch physics.invalid_body;
+                    // A sheet worn on somebody is cut to them, which needs
+                    // them tracked; its numbers wait and the mesh is made now
+                    // so the first cut has somewhere to draw.
+                    const worn = model.body_anchor;
+                    const body = if (worn) physics.invalid_body else world.addCloth(cloth.cols, cloth.rows, cloth.width, cloth.height, .{ 0, 0.4, 0 }, clothGive(cloth.stiffness)) catch physics.invalid_body;
+                    if (worn) {
+                        if (session.engine.renderer) |*r| {
+                            if (r.createLitClothMesh(cloth.cols, cloth.rows)) |mesh| {
+                                var kept = false;
+                                kept = keep: {
+                                    session.cloth_meshes.put(gpa, model.graph_index, mesh) catch break :keep false;
+                                    session.cloth_cols.put(gpa, model.graph_index, cloth.cols * cloth.rows) catch break :keep false;
+                                    session.cloth_grid.put(gpa, model.graph_index, .{ cloth.cols, cloth.rows }) catch break :keep false;
+                                    session.cloth_width.put(gpa, model.graph_index, cloth.width) catch break :keep false;
+                                    session.cloth_owed.put(gpa, model.graph_index, .{
+                                        @floatFromInt(cloth.cols),
+                                        @floatFromInt(cloth.rows),
+                                        cloth.width,
+                                        cloth.height,
+                                        cloth.thickness,
+                                        cloth.stiffness,
+                                        if (cloth.from_hip) 1 else 0,
+                                    }) catch break :keep false;
+                                    reserveFrameStage(session, model.graph_index, @as(usize, cloth.cols) * cloth.rows * 3);
+                                    break :keep true;
+                                };
+                                if (!kept) {
+                                    render.Renderer.destroyClothMesh(mesh);
+                                    _ = session.cloth_meshes.remove(model.graph_index);
+                                }
+                            } else |_| {}
+                        }
+                        continue;
+                    }
                     if (body != physics.invalid_body) {
+                        // A sheet with a thickness carries a surface of its
+                        // own, so a sheet drawn over it rests on it rather
+                        // than hanging through it.
+                        if (cloth.thickness > 0) _ = world.clothLayer(body, cloth.thickness, 1);
                         // Same unwind as hair: an unregistered solver body
                         // comes back out rather than simulating unrendered.
                         var registered = false;
                         if (session.engine.renderer) |*r| {
-                            if (r.createClothMesh(cloth.cols, cloth.rows)) |mesh| {
+                            if (r.createLitClothMesh(cloth.cols, cloth.rows)) |mesh| {
                                 registered = register: {
                                     session.cloth_bodies.put(gpa, model.graph_index, body) catch break :register false;
                                     session.cloth_meshes.put(gpa, model.graph_index, mesh) catch {
@@ -22559,6 +26752,8 @@ fn createModelLoaders(session: *Session, gpa: std.mem.Allocator, bundle_path: []
                                         break :register false;
                                     };
                                     session.cloth_cols.put(gpa, model.graph_index, cloth.cols * cloth.rows) catch noteOom(session, model.graph_index);
+                                    session.cloth_grid.put(gpa, model.graph_index, .{ cloth.cols, cloth.rows }) catch noteOom(session, model.graph_index);
+                                    session.cloth_width.put(gpa, model.graph_index, cloth.width) catch noteOom(session, model.graph_index);
                                     reserveFrameStage(session, model.graph_index, @as(usize, cloth.cols) * cloth.rows * 3);
                                     break :register true;
                                 };
@@ -22933,6 +27128,8 @@ fn createLensResources(session: *Session, gpa: std.mem.Allocator, bundle_path: [
     createTemporalLoaders(session, gpa, bundle_path);
     createAudioLoaders(session, gpa, bundle_path);
     resolveAudioEnhance(session);
+    // After the voice node has been read, so the file it named is known.
+    loadVoiceConversion(session, gpa, bundle_path);
     createDiffusionLoaders(session, gpa, bundle_path);
     createSplatLoaders(session, gpa, bundle_path);
     try createGradeParams(session, gpa);
@@ -22957,11 +27154,15 @@ fn createLensResources(session: *Session, gpa: std.mem.Allocator, bundle_path: [
     try createFogParams(session, gpa);
     try createOutlineParams(session, gpa);
     try createOccluderParams(session, gpa);
+    try createBlendConfidence(session, gpa);
     try createCutoutParams(session, gpa);
     try createTintParams(session, gpa);
     try createSmoothParams(session, gpa);
     try createPaintFaceParams(session, gpa);
     try createFaceSwapParams(session, gpa);
+    // After the swap has been read, so the model it named is known.
+    loadIdentityFace(session, gpa, bundle_path);
+    loadPersonMatte(session, gpa, bundle_path);
     try createRetouchParams(session, gpa);
     try createMatteParams(session, gpa);
     try createHairMatteParams(session, gpa);
@@ -23385,12 +27586,995 @@ fn trackedPetMatrix(s: *Session, pixel_to_world: math.Mat4, base: math.Mat4) ?ma
 }
 
 fn currentPose(s: *Session) ?pose.Result {
-    const worker = s.pose_tracking orelse return null;
+    const worker = s.pose_tracking orelse return heldBody(s);
     var result: pose.Result = undefined;
-    if (!tracking.pose_worker.readResult(worker, &result)) return null;
-    if (result.landmark_count == 0 or result.presence < 0.5) return null;
+    if (!tracking.pose_worker.readResult(worker, &result)) return heldBody(s);
+    if (result.landmark_count == 0 or result.presence < 0.5) return heldBody(s);
     applyPoseMode(s, &result);
+    rememberBody(s, result);
     return result;
+}
+
+/// Keeps the body a worn piece last rode, with the frame it was seen on.
+fn rememberBody(s: *Session, body: pose.Result) void {
+    s.held_body = body;
+    s.held_body_at_us = if (s.current) |cf| cf.desc.timestamp_us else s.held_body_at_us;
+    s.has_held_body = true;
+}
+
+/// The body a worn piece keeps riding through a blink of lost tracking, for
+/// the same hold a submitted subject gets, so clothing a lens replaced does
+/// not flash what is underneath it. Null once that hold has run out.
+fn heldBody(s: *Session) ?pose.Result {
+    if (!s.has_held_body) return null;
+    const now = if (s.current) |cf| cf.desc.timestamp_us else return null;
+    // Its own window, not the smoothing filter's: covering what a lens
+    // replaced is a promise to the person wearing it, not a smoothing choice.
+    const window_us: i64 = 500_000;
+    if (now < s.held_body_at_us or now - s.held_body_at_us > window_us) return null;
+    return s.held_body;
+}
+
+/// A body joint's own frame: where the joint is, turned along the bone that
+/// reaches it and scaled by that bone's length, so a shoe rides an ankle the
+/// way a ring rides a finger.
+fn bodyJointPose(landmarks: *const [pose.landmark_count * 3]f32, joint: u32) ?math.Mat4 {
+    if (joint >= pose.landmark_count) return null;
+    var neighbour: ?usize = null;
+    for (bone_segments) |seg| {
+        if (seg[1] == joint) {
+            neighbour = seg[0];
+            break;
+        }
+        if (seg[0] == joint and neighbour == null) neighbour = seg[1];
+    }
+    const other = neighbour orelse return null;
+    const jx = landmarks[joint * 3];
+    const jy = landmarks[joint * 3 + 1];
+    var dx = landmarks[other * 3] - jx;
+    var dy = landmarks[other * 3 + 1] - jy;
+    const len = @sqrt(dx * dx + dy * dy);
+    if (len <= 0) return null;
+    // A limb pointed at the camera foreshortens and the piece worn on it
+    // does not: it is sized by no less than the shoulder span, which holds
+    // its length while the body bends.
+    const span = @sqrt((landmarks[11 * 3] - landmarks[12 * 3]) * (landmarks[11 * 3] - landmarks[12 * 3]) + (landmarks[11 * 3 + 1] - landmarks[12 * 3 + 1]) * (landmarks[11 * 3 + 1] - landmarks[12 * 3 + 1]));
+    const scale = @max(len, span * 0.7) * 0.5;
+    // A piece on an arm folded over the torso comes nearer the camera with
+    // the arm, as the arm's own bone does, or the arm hides what it wears.
+    const seg = [2]usize{ @min(joint, other), @max(joint, other) };
+    const depth: f32 = if (armOverTheTorso(landmarks, seg)) -arm_over_torso_px else 0;
+    // A piece on an ankle is sized by the shin and pointed by the foot: the
+    // toe landmark says where the foot faces, which the shin cannot.
+    if (joint == 27 or joint == 28) {
+        const toe: usize = if (joint == 27) 31 else 32;
+        const tx = landmarks[toe * 3] - jx;
+        const ty = landmarks[toe * 3 + 1] - jy;
+        const toe_len = @sqrt(tx * tx + ty * ty);
+        if (toe_len > 0) {
+            dx = -tx / toe_len * len;
+            dy = -ty / toe_len * len;
+        }
+    }
+    return .{ .cols = .{
+        .{ (dy / len) * scale, -(dx / len) * scale, 0, 0 },
+        .{ (dx / len) * scale, (dy / len) * scale, 0, 0 },
+        .{ 0, 0, scale, 0 },
+        .{ jx, jy, depth, 1 },
+    } };
+}
+
+/// How a camera's own picture reads: how sharp its edges are and how much
+/// grain sits in its flat places, both from the luma plane the host handed in.
+/// A scene composited into that picture is matched to these, so a crisp
+/// backdrop does not sit inside soft, grainy footage looking pasted on.
+fn frameLook(y: [*]const u8, y_stride: u32, frame_width: u32, frame_height: u32) [2]f32 {
+    if (frame_width < 8 or frame_height < 8) return .{ 1, 0 };
+    var edges: f64 = 0;
+    var flats: f64 = 0;
+    var edge_count: f64 = 0;
+    var flat_count: f64 = 0;
+    // An odd stride, and each step read against both its neighbour and the
+    // one past it: a sampling that lands inside every stripe of a finely
+    // patterned frame reads it as flat and softens a scene that should stay
+    // crisp.
+    var row: usize = 1;
+    while (row + 2 < frame_height) : (row += 3) {
+        var column: usize = 1;
+        while (column + 2 < frame_width) : (column += 3) {
+            const at = row * y_stride + column;
+            const here = @as(i32, y[at]);
+            const dx = @max(@abs(here - @as(i32, y[at + 1])), @abs(here - @as(i32, y[at + 2])));
+            const dy = @max(@abs(here - @as(i32, y[at + y_stride])), @abs(here - @as(i32, y[at + 2 * y_stride])));
+            const step = @as(f64, @floatFromInt(dx + dy));
+            edges += step;
+            edge_count += 1;
+            // A flat place is where neighbours agree; what is left there is
+            // the sensor's own grain rather than the scene's detail.
+            if (dx + dy < 6) {
+                flats += step;
+                flat_count += 1;
+            }
+        }
+    }
+    if (edge_count <= 0) return .{ 1, 0 };
+    const sharpness = @min(edges / edge_count / 24.0, 1.0);
+    const grain = if (flat_count > 0) @min(flats / flat_count / 6.0, 1.0) else 0;
+    return .{ @floatCast(sharpness), @floatCast(grain) };
+}
+
+/// How shallow the footage's own depth of field is: the detail where a
+/// subject stands against the detail at the frame's edges. A lens wide open
+/// leaves a sharp middle in a soft room and reads toward one; a deep focus
+/// reads the same detail everywhere and reads zero.
+fn frameDefocus(y: [*]const u8, y_stride: u32, frame_width: u32, frame_height: u32) f32 {
+    if (frame_width < 32 or frame_height < 32) return 0;
+    const inset_x = frame_width / 4;
+    const inset_y = frame_height / 4;
+    var middle: f64 = 0;
+    var middle_count: f64 = 0;
+    var edge: f64 = 0;
+    var edge_count: f64 = 0;
+    var row: usize = 1;
+    while (row + 2 < frame_height) : (row += 3) {
+        var column: usize = 1;
+        while (column + 2 < frame_width) : (column += 3) {
+            const at = row * y_stride + column;
+            const here = @as(i32, y[at]);
+            const dx = @max(@abs(here - @as(i32, y[at + 1])), @abs(here - @as(i32, y[at + 2])));
+            const dy = @max(@abs(here - @as(i32, y[at + y_stride])), @abs(here - @as(i32, y[at + 2 * y_stride])));
+            const step = @as(f64, @floatFromInt(dx + dy));
+            const inside = row >= inset_y and row + inset_y < frame_height and column >= inset_x and column + inset_x < frame_width;
+            if (inside) {
+                middle += step;
+                middle_count += 1;
+            } else {
+                edge += step;
+                edge_count += 1;
+            }
+        }
+    }
+    if (middle_count <= 0 or edge_count <= 0) return 0;
+    const sharp = middle / middle_count;
+    const soft = edge / edge_count;
+    if (sharp <= soft) return 0;
+    return @floatCast(@min((sharp - soft) / @max(sharp, 1e-4), 1.0));
+}
+
+/// How far the picture moved since the last frame and which way, measured by
+/// trying a few shifts and keeping the one that matches best. A camera that is
+/// moving smears what it films, and a scene composited into it has to smear
+/// the same way or it reads as a sticker.
+fn frameMotion(s: *Session, y: [*]const u8, y_stride: u32, frame_width: u32, frame_height: u32) [3]f32 {
+    if (frame_width < 64 or frame_height < 64) return .{ 0, 0, 0 };
+    const grid = 24;
+    const reach = 7;
+    const step_x = frame_width / (grid + 4);
+    const step_y = frame_height / (grid + 4);
+    if (step_x == 0 or step_y == 0) return .{ 0, 0, 0 };
+    const sample = struct {
+        fn at(plane: [*]const u8, stride: u32, x: usize, yy: usize) u8 {
+            return plane[yy * stride + x];
+        }
+    }.at;
+
+    var current: [grid * grid]u8 = undefined;
+    for (0..grid) |row| {
+        for (0..grid) |column| {
+            current[row * grid + column] = sample(y, y_stride, (column + 2) * step_x, (row + 2) * step_y);
+        }
+    }
+    defer s.frame_motion_grid = current;
+    if (!s.has_frame_motion_grid) {
+        s.has_frame_motion_grid = true;
+        return .{ 0, 0, 0 };
+    }
+    const previous = s.frame_motion_grid;
+
+    // The shift is read in pixels, not in sample cells: a camera pans a few
+    // pixels a frame, and a search that can only see whole cells reads that
+    // as a camera standing still.
+    var best: [2]i32 = .{ 0, 0 };
+    var best_cost: f64 = std.math.floatMax(f64);
+    var still_cost: f64 = 0;
+    var shift_y: i32 = -reach;
+    while (shift_y <= reach) : (shift_y += 1) {
+        var shift_x: i32 = -reach;
+        while (shift_x <= reach) : (shift_x += 1) {
+            var cost: f64 = 0;
+            for (0..grid) |row| {
+                for (0..grid) |column| {
+                    const x = @as(i32, @intCast((column + 2) * step_x)) + shift_x;
+                    const yy = @as(i32, @intCast((row + 2) * step_y)) + shift_y;
+                    if (x < 0 or yy < 0 or x >= frame_width or yy >= frame_height) {
+                        cost += 64;
+                        continue;
+                    }
+                    const held = sample(y, y_stride, @intCast(x), @intCast(yy));
+                    cost += @abs(@as(f64, @floatFromInt(held)) - @as(f64, @floatFromInt(previous[row * grid + column])));
+                }
+            }
+            cost /= grid * grid;
+            if (shift_x == 0 and shift_y == 0) still_cost = cost;
+            if (cost < best_cost) {
+                best_cost = cost;
+                best = .{ shift_x, shift_y };
+            }
+        }
+    }
+    if (best[0] == 0 and best[1] == 0) return .{ 0, 0, 0 };
+    // How much better the match gets once the shift is taken out says how
+    // much of the frame moved rather than changed.
+    const carried = std.math.clamp((still_cost - best_cost) / 20.0, 0, 1);
+    const length = @sqrt(@as(f32, @floatFromInt(best[0] * best[0] + best[1] * best[1])));
+    return .{
+        @as(f32, @floatFromInt(best[0])) / length,
+        @as(f32, @floatFromInt(best[1])) / length,
+        @floatCast(carried * @min(length / @as(f32, reach), 1.0)),
+    };
+}
+
+/// What a scene's own light looks like, measured from the picture: the
+/// direction it falls from as the brightness imbalance across the frame, how
+/// sure that reading is, and how warm the light is. A flat picture reads no
+/// direction and no confidence, which leaves a subject alone.
+fn sceneLight(rgba: []const u8, image_width: u32, image_height: u32) [4]f32 {
+    if (image_width < 4 or image_height < 4) return .{ 0, 0, 0, 0 };
+    var left: f64 = 0;
+    var right: f64 = 0;
+    var top: f64 = 0;
+    var bottom: f64 = 0;
+    var warm: f64 = 0;
+    var counted: f64 = 0;
+    var row: usize = 0;
+    while (row < image_height) : (row += 2) {
+        var column: usize = 0;
+        while (column < image_width) : (column += 2) {
+            const at = (@as(usize, row) * image_width + column) * 4;
+            if (at + 3 >= rgba.len) continue;
+            const luma = (@as(f64, @floatFromInt(rgba[at])) * 0.299 + @as(f64, @floatFromInt(rgba[at + 1])) * 0.587 + @as(f64, @floatFromInt(rgba[at + 2])) * 0.114) / 255.0;
+            if (column * 2 < image_width) left += luma else right += luma;
+            if (row * 2 < image_height) top += luma else bottom += luma;
+            warm += (@as(f64, @floatFromInt(rgba[at])) - @as(f64, @floatFromInt(rgba[at + 2]))) / 255.0;
+            counted += 1;
+        }
+    }
+    if (counted <= 0) return .{ 0, 0, 0, 0 };
+    const across = (right - left) / counted * 2.0;
+    const down = (bottom - top) / counted * 2.0;
+    const reach = @sqrt(across * across + down * down);
+    if (reach < 1e-4) return .{ 0, 0, 0, @floatCast(warm / counted) };
+    return .{
+        @floatCast(across / reach),
+        @floatCast(down / reach),
+        @floatCast(@min(reach * 2.5, 1.0)),
+        @floatCast(warm / counted),
+    };
+}
+
+/// The average colour a scene is, which is what a composite matches the
+/// footage's own tone against.
+fn sceneMean(rgba: []const u8, image_width: u32, image_height: u32) [3]f32 {
+    var sums: [3]f64 = .{ 0, 0, 0 };
+    var counted: f64 = 0;
+    var row: usize = 0;
+    while (row < image_height) : (row += 4) {
+        var column: usize = 0;
+        while (column < image_width) : (column += 4) {
+            const at = (row * image_width + column) * 4;
+            if (at + 3 >= rgba.len) continue;
+            for (0..3) |channel| sums[channel] += @floatFromInt(rgba[at + channel]);
+            counted += 1;
+        }
+    }
+    if (counted <= 0) return .{ 0, 0, 0 };
+    return .{
+        @floatCast(sums[0] / counted / 255.0),
+        @floatCast(sums[1] / counted / 255.0),
+        @floatCast(sums[2] / counted / 255.0),
+    };
+}
+
+/// The average colour the submitted footage is, read from its own planes: the
+/// luma mean with the chroma means carried back through the usual matrix, so
+/// a scene can be pulled toward the tone of the camera it is standing in.
+fn frameTone(y: [*]const u8, y_stride: u32, uv: [*]const u8, uv_stride: u32, frame_width: u32, frame_height: u32) [4]f32 {
+    if (frame_width < 8 or frame_height < 8) return .{ 0.5, 0.5, 0.5, 0 };
+    var luma: f64 = 0;
+    var counted: f64 = 0;
+    var usable: f64 = 0;
+    var row: usize = 0;
+    while (row < frame_height) : (row += 4) {
+        var column: usize = 0;
+        while (column < frame_width) : (column += 4) {
+            const read = y[row * y_stride + column];
+            luma += @floatFromInt(read);
+            counted += 1;
+            // A pixel at either end of the range has lost the colour it
+            // carried, so an average over blown-out footage is an average
+            // over what the sensor could still hold rather than the light.
+            if (read > 16 and read < 240) usable += 1;
+        }
+    }
+    var u_sum: f64 = 0;
+    var v_sum: f64 = 0;
+    var chroma: f64 = 0;
+    row = 0;
+    while (row < frame_height / 2) : (row += 2) {
+        var column: usize = 0;
+        while (column + 1 < frame_width) : (column += 4) {
+            u_sum += @floatFromInt(uv[row * uv_stride + column]);
+            v_sum += @floatFromInt(uv[row * uv_stride + column + 1]);
+            chroma += 1;
+        }
+    }
+    if (counted <= 0 or chroma <= 0) return .{ 0.5, 0.5, 0.5, 0 };
+    const yy = luma / counted / 255.0;
+    const u = u_sum / chroma / 255.0 - 0.5;
+    const v = v_sum / chroma / 255.0 - 0.5;
+    return .{
+        @floatCast(std.math.clamp(yy + 1.402 * v, 0, 1)),
+        @floatCast(std.math.clamp(yy - 0.344136 * u - 0.714136 * v, 0, 1)),
+        @floatCast(std.math.clamp(yy + 1.772 * u, 0, 1)),
+        @floatCast(usable / counted),
+    };
+}
+
+/// How the scene's light shapes the subject in front of it: the direction it
+/// falls from, how far the node lets it reach, and the warmth it carries. All
+/// zero when the node did not ask, or when the scene reads no direction.
+fn sceneRelight(s: *Session, graph_index: graph.NodeIndex) [4]f32 {
+    const reach = s.blend_relight.get(graph_index) orelse return .{ 0, 0, 0, 0 };
+    const light = s.blend_light.get(graph_index) orelse return .{ 0, 0, 0, 0 };
+    return .{ light[0], light[1], reach * light[2], light[3] * reach };
+}
+
+/// What the engine made of the camera's own picture this frame: how sharp it
+/// read and how much grain sat in its flat places, both zero to one.
+pub export fn goss_session_frame_look(session: ?*Session, out_sharpness: ?*f32, out_grain: ?*f32) Status {
+    const s = session orelse return .invalid_argument;
+    if (out_sharpness) |out| out.* = s.frame_look[0];
+    if (out_grain) |out| out.* = s.frame_look[1];
+    return .ok;
+}
+
+/// How sure the subject matte a composite keys through is: the share of its
+/// cells that are plainly in or plainly out. A matte the engine learned
+/// reports the model's own certainty here, so a host reads one number
+/// whichever matte it is keying by.
+pub export fn goss_session_matte_confidence(session: ?*Session, out_confidence: ?*f32) Status {
+    const s = session orelse return .invalid_argument;
+    if (out_confidence) |out| out.* = s.matte_confidence;
+    return .ok;
+}
+
+/// What the engine made of the camera's colour this frame: the average the
+/// footage is, and how much of it was neither crushed nor blown out, which is
+/// how far that average can be trusted.
+pub export fn goss_session_frame_tone(session: ?*Session, out_rgb: ?[*]f32, out_certainty: ?*f32) Status {
+    const s = session orelse return .invalid_argument;
+    if (out_rgb) |out| for (0..3) |i| {
+        out[i] = s.frame_tone[i];
+    };
+    if (out_certainty) |out| out.* = s.frame_tone[3];
+    return .ok;
+}
+
+/// How shallow the footage's own depth of field reads, zero where the whole
+/// frame carries the same detail and toward one where a sharp middle sits in
+/// a soft room. A composite asked to match the camera softens by this.
+pub export fn goss_session_frame_depth_of_field(session: ?*Session, out_amount: ?*f32) Status {
+    const s = session orelse return .invalid_argument;
+    if (out_amount) |out| out.* = s.frame_defocus;
+    return .ok;
+}
+
+/// How far the scene behind the subject is thrown back onto their edge. The
+/// colour itself is read per pixel from the scene, so nothing else is needed.
+fn sceneReflect(s: *Session, graph_index: graph.NodeIndex) f32 {
+    return s.blend_reflect.get(graph_index) orelse 0;
+}
+
+/// How big the part of the body a worn piece rides actually is, in metres,
+/// with the sigma of that measurement. Known only where a submitted focal
+/// length and a depth at the joint justify it: a size read off pixels alone is
+/// a guess, and this says so rather than returning one.
+pub export fn goss_session_worn_fit(session: ?*Session, joint: u32, out_metres: ?*f32, out_sigma: ?*f32, out_known: ?*u32) Status {
+    const s = session orelse return .invalid_argument;
+    if (out_metres) |held| held.* = 0;
+    if (out_sigma) |held| held.* = 0;
+    if (out_known) |held| held.* = 0;
+    if (joint >= pose.landmark_count) return .invalid_argument;
+    const body = currentBody(s) orelse return .ok;
+    var neighbour: ?usize = null;
+    for (bone_segments) |seg| {
+        if (seg[1] == joint) {
+            neighbour = seg[0];
+            break;
+        }
+        if (seg[0] == joint and neighbour == null) neighbour = seg[1];
+    }
+    const other = neighbour orelse return .ok;
+    if (!s.intrinsics_set or !(s.intrinsics_fx > 0)) return .ok;
+    const frame_w: f32 = if (s.current) |cf| @floatFromInt(@max(cf.desc.width, 1)) else return .ok;
+    const frame_h: f32 = if (s.current) |cf| @floatFromInt(@max(cf.desc.height, 1)) else return .ok;
+    const at = depthAt(s, body.landmarks[joint * 3] / frame_w, body.landmarks[joint * 3 + 1] / frame_h) orelse return .ok;
+    const away = depthAt(s, body.landmarks[other * 3] / frame_w, body.landmarks[other * 3 + 1] / frame_h) orelse return .ok;
+    if (!(at > 0) or !(away > 0)) return .ok;
+    const dx = body.landmarks[other * 3] - body.landmarks[joint * 3];
+    const dy = body.landmarks[other * 3 + 1] - body.landmarks[joint * 3 + 1];
+    const across = @sqrt(dx * dx + dy * dy) * (at + away) * 0.5 / s.intrinsics_fx;
+    const along = away - at;
+    const span = @sqrt(across * across + along * along);
+    if (!(span > 0)) return .ok;
+    // The depth's own quantisation carries into the span: a tenth of the
+    // near-to-far range at each end, taken as independent.
+    const step = @max((s.depth_far - s.depth_near) * 0.01, 0.005);
+    const sigma = @sqrt(2.0) * step;
+    if (out_metres) |held| held.* = span;
+    if (out_sigma) |held| held.* = sigma;
+    if (out_known) |held| held.* = 1;
+    return .ok;
+}
+
+/// How far across the person in frame is at the chest, the waist or the hip,
+/// in metres, read from the subject's own matte at that height with the
+/// submitted depth and lens. Known is zero where any of the three is missing:
+/// the engine states no girth it did not measure.
+pub export fn goss_session_body_girth(session: ?*Session, place: u32, out_metres: ?*f32, out_sigma: ?*f32, out_known: ?*u32) Status {
+    const s = session orelse return .invalid_argument;
+    if (out_metres) |held| held.* = 0;
+    if (out_sigma) |held| held.* = 0;
+    if (out_known) |held| held.* = 0;
+    if (place > 2) return .invalid_argument;
+    if (askForPersonMask(s)) |failed| return failed;
+    const measured = girthAt(s, place) orelse return .ok;
+    if (out_metres) |held| held.* = measured.metres;
+    if (out_sigma) |held| held.* = measured.sigma;
+    if (out_known) |held| held.* = 1;
+    return .ok;
+}
+
+/// Asking for a build is asking for the matte it is read from: the mask the
+/// segmenter fills is kept from here on, and the first answer comes once there
+/// is one. Returns a status only when there is nothing to answer with.
+fn askForPersonMask(s: *Session) ?Status {
+    if (s.person_mask.len != segmentation.mask_len) {
+        s.person_mask = s.engine.gpa.alloc(f32, segmentation.mask_len) catch return .out_of_memory;
+        @memset(s.person_mask, 0);
+    }
+    s.wants_person_mask = true;
+    return null;
+}
+
+/// How far across the subject is at one band, with how far that reading could
+/// be out. Null wherever the depth, the lens or the matte is missing, because
+/// the engine states no measurement it did not take.
+fn girthAt(s: *Session, place: u32) ?struct { metres: f32, sigma: f32 } {
+    if (!s.person_mask_valid) return null;
+    const body = currentBody(s) orelse return null;
+    if (!s.intrinsics_set or !(s.intrinsics_fx > 0)) return null;
+    const frame_w: f32 = if (s.current) |cf| @floatFromInt(@max(cf.desc.width, 1)) else return null;
+    const frame_h: f32 = if (s.current) |cf| @floatFromInt(@max(cf.desc.height, 1)) else return null;
+
+    const shoulder_y = (body.landmarks[11 * 3 + 1] + body.landmarks[12 * 3 + 1]) * 0.5;
+    const hip_y = (body.landmarks[23 * 3 + 1] + body.landmarks[24 * 3 + 1]) * 0.5;
+    // The chest sits a quarter of the way down the torso, the waist two
+    // thirds, and the hip at the hip landmarks themselves.
+    const down: f32 = switch (place) {
+        0 => 0.25,
+        1 => 0.65,
+        else => 1.0,
+    };
+    const row_y = shoulder_y + (hip_y - shoulder_y) * down;
+    const v = row_y / frame_h;
+    if (!(v >= 0 and v <= 1)) return null;
+
+    const side = isqrt(s.person_mask.len);
+    if (side == 0) return null;
+    const row = @min(@as(usize, @intFromFloat(v * @as(f32, @floatFromInt(side)))), side - 1);
+    // The widest run of subject across that row, so an arm held away from the
+    // body is not counted as part of the body it is beside.
+    var widest: usize = 0;
+    var run: usize = 0;
+    for (0..side) |column| {
+        if (s.person_mask[row * side + column] >= 0.5) {
+            run += 1;
+            if (run > widest) widest = run;
+        } else run = 0;
+    }
+    if (widest < 2) return null;
+
+    const across_px = @as(f32, @floatFromInt(widest)) * frame_w / @as(f32, @floatFromInt(side));
+    const centre_x = (body.landmarks[11 * 3] + body.landmarks[12 * 3]) * 0.5 / frame_w;
+    const away = depthAt(s, centre_x, v) orelse return null;
+    if (!(away > 0)) return null;
+    const metres = across_px * away / s.intrinsics_fx;
+    if (!(metres > 0)) return null;
+    // The depth's own quantisation and one mask cell at each edge, taken as
+    // independent: a width read off a grid is no finer than the grid.
+    const depth_step = @max((s.depth_far - s.depth_near) * 0.01, 0.005);
+    const cell = frame_w / @as(f32, @floatFromInt(side)) * away / s.intrinsics_fx;
+    const sigma = @sqrt(depth_step * depth_step + 2.0 * cell * cell);
+    return .{ .metres = metres, .sigma = sigma };
+}
+
+/// The garment in one picture drawn onto the person in another, by the model
+/// the engine was given. Every picture is the same size and straight RGBA: the
+/// wearer, the garment on its own, and the garment's own mask. A target that
+/// has no model for this says so rather than drawing the wearer back.
+pub export fn goss_wardrobe_transfer(
+    engine: ?*Engine,
+    model_bytes: ?[*]const u8,
+    model_len: usize,
+    wearer_rgba: ?[*]const u8,
+    garment_rgba: ?[*]const u8,
+    garment_mask_rgba: ?[*]const u8,
+    occluder_rgba: ?[*]const u8,
+    width: u32,
+    height: u32,
+    out_rgba: ?[*]u8,
+) Status {
+    const e = engine orelse return .invalid_argument;
+    const raw = model_bytes orelse return .invalid_argument;
+    const wearer = wearer_rgba orelse return .invalid_argument;
+    const garment = garment_rgba orelse return .invalid_argument;
+    const garment_mask = garment_mask_rgba orelse return .invalid_argument;
+    const into = out_rgba orelse return .invalid_argument;
+    if (model_len == 0 or model_len > 64 << 20) return .invalid_argument;
+    if (width == 0 or height == 0 or width > 8192 or height > 8192) return .invalid_argument;
+
+    var net = wardrobe_transfer.read(e.gpa, raw[0..model_len]) orelse return .invalid_argument;
+    defer net.deinit(e.gpa);
+
+    const side = wardrobe_transfer.side;
+    const cells = side * side;
+    const held = e.gpa.alloc(u8, cells * 4 * 4) catch return .out_of_memory;
+    defer e.gpa.free(held);
+    @memset(held, 0);
+    const sampled_wearer = held[0 .. cells * 4];
+    const sampled_garment = held[cells * 4 .. cells * 8];
+    const sampled_mask = held[cells * 8 .. cells * 12];
+    const sampled_front = held[cells * 12 ..];
+
+    // Each picture is read at the size the model works at, by nearest sample,
+    // so a caller hands in whatever patch it has rather than the model's own.
+    for (0..side) |row| {
+        const sy = @min((row * height) / side, height - 1);
+        for (0..side) |column| {
+            const sx = @min((column * width) / side, width - 1);
+            const from = (sy * width + sx) * 4;
+            const to = (row * side + column) * 4;
+            @memcpy(sampled_wearer[to..][0..4], wearer[from..][0..4]);
+            @memcpy(sampled_garment[to..][0..4], garment[from..][0..4]);
+            @memcpy(sampled_mask[to..][0..4], garment_mask[from..][0..4]);
+            if (occluder_rgba) |front| @memcpy(sampled_front[to..][0..4], front[from..][0..4]);
+        }
+    }
+
+    const room = e.gpa.alloc(f32, wardrobe_transfer.input + wardrobe_transfer.pixels) catch return .out_of_memory;
+    defer e.gpa.free(room);
+    const in: *[wardrobe_transfer.input]f32 = room[0..wardrobe_transfer.input];
+    const drawn: *[wardrobe_transfer.pixels]f32 = room[wardrobe_transfer.input..][0..wardrobe_transfer.pixels];
+    wardrobe_transfer.fillPicture(sampled_wearer, sampled_garment, sampled_mask, in);
+    net.wear(in, drawn);
+
+    // Composited at the model's own size first, so a pixel the garment does
+    // not cover is exactly the wearer's, then carried back out at the size
+    // that came in.
+    const composed = e.gpa.alloc(u8, cells * 4) catch return .out_of_memory;
+    defer e.gpa.free(composed);
+    wardrobe_transfer.compose(drawn, sampled_wearer, if (occluder_rgba == null) null else sampled_front, composed);
+    for (0..height) |row| {
+        const sy = @min((row * side) / height, side - 1);
+        for (0..width) |column| {
+            const sx = @min((column * side) / width, side - 1);
+            const from = (sy * side + sx) * 4;
+            const to = (row * width + column) * 4;
+            @memcpy(into[to..][0..3], composed[from..][0..3]);
+            into[to + 3] = wearer[to + 3];
+        }
+    }
+    return .ok;
+}
+
+/// Forgets everyone the session is tracking, keeping every model: the body
+/// worker, the face identities and the held body start from nobody, which
+/// is what a camera switch or a new clip needs.
+pub export fn goss_session_reset_tracking(session: ?*Session) Status {
+    const s = session orelse return .invalid_argument;
+    if (s.pose_tracking) |worker| tracking.pose_worker.reset(worker);
+    s.face_prev_count = 0;
+    s.next_face_track_id = 0;
+    s.has_held_body = false;
+    return .ok;
+}
+
+/// Which way the picture moved since the last frame and how much of it moved
+/// rather than changed. This is the reading a composited scene is already
+/// smeared along, published so a host matches its own drawing to the same
+/// motion instead of estimating it again. Known is zero where nothing moved.
+pub export fn goss_session_camera_motion(
+    session: ?*Session,
+    out_across: ?*f32,
+    out_down: ?*f32,
+    out_speed: ?*f32,
+    out_known: ?*u32,
+) Status {
+    const s = session orelse return .invalid_argument;
+    if (out_across) |held| held.* = 0;
+    if (out_down) |held| held.* = 0;
+    if (out_speed) |held| held.* = 0;
+    if (out_known) |held| held.* = 0;
+    if (!(s.frame_motion[2] > 0)) return .ok;
+    if (out_across) |held| held.* = s.frame_motion[0];
+    if (out_down) |held| held.* = s.frame_motion[1];
+    if (out_speed) |held| held.* = s.frame_motion[2];
+    if (out_known) |held| held.* = 1;
+    return .ok;
+}
+
+/// The build the engine reads off the subject, in BodyReshapeField order, as
+/// the amounts that would take a plain body to this one. Measured against the
+/// subject's own bands rather than against a population, because a garment
+/// follows this wearer and no table knows them.
+pub export fn goss_session_body_build(
+    session: ?*Session,
+    out_amounts: ?[*]f32,
+    capacity: usize,
+    out_known: ?*u32,
+) Status {
+    const s = session orelse return .invalid_argument;
+    if (out_known) |held| held.* = 0;
+    if (askForPersonMask(s)) |failed| return failed;
+    const into = out_amounts orelse return .invalid_argument;
+    comptime {
+        // The header states this count, so the two cannot drift apart.
+        std.debug.assert(runtime.body_reshape_param_count == 13);
+    }
+    if (capacity < runtime.body_reshape_param_count) return .invalid_argument;
+    @memset(into[0..runtime.body_reshape_param_count], 0);
+
+    const chest = girthAt(s, 0) orelse return .ok;
+    const waist = girthAt(s, 1) orelse return .ok;
+    const hip = girthAt(s, 2) orelse return .ok;
+    const mid = (chest.metres + waist.metres + hip.metres) / 3.0;
+    if (!(mid > 0)) return .ok;
+
+    const held = measuredBuild(chest.metres, waist.metres, hip.metres, mid);
+    const names = comptime std.meta.fieldNames(manifest.BodyReshapeField);
+    inline for (names, 0..) |name, at| {
+        into[at] = @field(held, name);
+    }
+    if (out_known) |flag| flag.* = 1;
+    return .ok;
+}
+
+/// The three bands as sculpt amounts. Each is how far that band sits from the
+/// subject's own average of the three, doubled so a tenth out reads as a fifth
+/// of the sculpt's range, and held inside what the sculpt can draw.
+fn measuredBuild(chest: f32, waist: f32, hip: f32, mid: f32) manifest.BodyReshapeField {
+    const from = struct {
+        fn amount(band: f32, middle: f32) f32 {
+            return std.math.clamp((band / middle - 1.0) * 2.0, -1.0, 1.0);
+        }
+    };
+    return .{
+        .chest_size = from.amount(chest, mid),
+        // Slimming runs the other way: a waist under the average is a waist
+        // the sculpt takes in rather than lets out.
+        .waist_slim = -from.amount(waist, mid),
+        .hip_width = from.amount(hip, mid),
+        .shoulder_width = from.amount(chest, mid) * 0.5,
+    };
+}
+
+/// Whether a body sculpt and the garments drawn over it follow the measured
+/// build rather than the one the lens states. Off until a host asks, because a
+/// lens that states a build means it.
+pub export fn goss_session_fit_to_measured_body(session: ?*Session, enabled: u32) Status {
+    const s = session orelse return .invalid_argument;
+    s.fit_to_measured_body = enabled != 0;
+    if (s.fit_to_measured_body) {
+        if (askForPersonMask(s)) |failed| return failed;
+    }
+    return .ok;
+}
+
+/// The scene a composite in this lens is drawing, which is the room a subject
+/// is standing in. Null when the lens replaces no background.
+fn sceneTexture(s: *Session) ?render.TextureHandle {
+    var scenes = s.blend_scenes.iterator();
+    while (scenes.next()) |entry| {
+        return entry.value_ptr.textureAt(if (s.active_lens) |*lens| lens.elapsedUs() else 0);
+    }
+    var textures = s.blend_textures.valueIterator();
+    while (textures.next()) |held| return held.*;
+    return null;
+}
+
+/// How wide the real piece a node draws is, in millimetres, as the document
+/// stated it. Zero when the piece states no size, which is what a host reads
+/// against the measured fit before it says anything about how a thing fits.
+pub export fn goss_session_worn_size(session: ?*Session, node_id: ?[*]const u8, node_id_len: usize, out_mm: ?*f32, out_measured: ?*u32) Status {
+    const s = session orelse return .invalid_argument;
+    const held = out_mm orelse return .invalid_argument;
+    held.* = 0;
+    if (out_measured) |flag| flag.* = 0;
+    const name = (node_id orelse return .invalid_argument)[0..node_id_len];
+    const lens = if (s.active_lens) |*l| l else return .ok;
+    for (lens.manifest.nodes) |node| {
+        if (!std.mem.eql(u8, node.id, name)) continue;
+        held.* = node.size_mm;
+        // A nominal figure and a measured product are both sizes and only one
+        // of them is a measurement, so a host is told which it has.
+        if (out_measured) |flag| flag.* = if (node.size_measured) 1 else 0;
+        return .ok;
+    }
+    return .ok;
+}
+
+/// Where the face the active lens wears came from: 0 none, 1 synthetic, 2 an
+/// original creation, 3 a consented likeness, and whether the lens asks for
+/// the change to be disclosed. A host shows that disclosure; the engine
+/// refuses to draw a worn face that names no source at all.
+pub export fn goss_session_identity_change(session: ?*Session, out_source: ?*u32, out_disclose: ?*u32) Status {
+    const s = session orelse return .invalid_argument;
+    if (out_source) |held| held.* = s.identity_source;
+    if (out_disclose) |held| held.* = if (s.identity_disclose) 1 else 0;
+    return .ok;
+}
+
+/// How much of each mouth shape the submitted audio is speaking, in the
+/// published viseme order, written as far as the capacity allows. The count
+/// is always what the engine has, so a caller can size its buffer from it.
+pub export fn goss_session_visemes(session: ?*Session, out: ?[*]f32, capacity: usize, out_count: ?*usize) Status {
+    const s = session orelse return .invalid_argument;
+    if (out_count) |held| held.* = audio_analysis.viseme_count;
+    if (out) |into| {
+        for (0..@min(capacity, audio_analysis.viseme_count)) |i| into[i] = s.audio.visemes[i];
+    }
+    return .ok;
+}
+
+/// How far a scene's own tone is moved toward the footage it is composited
+/// into, as the difference between the two averages scaled by how far the
+/// node asked to match the camera. Zero when the node did not ask.
+fn sceneTone(s: *Session, graph_index: graph.NodeIndex) [4]f32 {
+    const reach = s.blend_look.get(graph_index) orelse return .{ 0, 0, 0, 0 };
+    const mean = s.blend_mean.get(graph_index) orelse return .{ 0, 0, 0, 0 };
+    // A colour read off clipped footage is a colour the sensor invented, so
+    // the shift carries the reading's own certainty rather than all of it.
+    const trusted = reach * s.frame_tone[3];
+    return .{
+        (s.frame_tone[0] - mean[0]) * trusted,
+        (s.frame_tone[1] - mean[1]) * trusted,
+        (s.frame_tone[2] - mean[2]) * trusted,
+        trusted,
+    };
+}
+
+/// How much of a composited scene falls out of focus: what the node stated,
+/// or the footage's own depth of field where the node asked to match the
+/// camera, whichever leaves more of the room soft.
+fn sceneFocus(s: *Session, graph_index: graph.NodeIndex) f32 {
+    const stated = s.blend_focus.get(graph_index) orelse 0;
+    const reach = s.blend_look.get(graph_index) orelse return stated;
+    return @max(stated, s.frame_defocus * reach);
+}
+
+/// Which way a composited scene smears and how far, from the footage's own
+/// motion scaled by how far the node asked to match the camera.
+fn sceneSmear(s: *Session, graph_index: graph.NodeIndex) [3]f32 {
+    const reach = s.blend_look.get(graph_index) orelse return .{ 0, 0, 0 };
+    return .{ s.frame_motion[0], s.frame_motion[1], s.frame_motion[2] * reach };
+}
+
+/// How far a scene is drawn to the camera's own look: the softness to add,
+/// the grain to carry, and a seed that moves with the frame so the grain is
+/// not a fixed pattern. All zero when the node did not ask.
+fn sceneLook(s: *Session, graph_index: graph.NodeIndex) [3]f32 {
+    const reach = s.blend_look.get(graph_index) orelse return .{ 0, 0, 0 };
+    const softness = @max(0.0, 1.0 - s.frame_look[0]) * reach;
+    const grain = s.frame_look[1] * reach;
+    const seed = @as(f32, @floatFromInt(@mod(s.copied_frames, 97))) * 0.0103;
+    return .{ softness, grain, seed };
+}
+
+/// How a scene is placed by the camera filming it: a zoom from the submitted
+/// focal length against the field of view a backdrop is painted for, and a
+/// shift from where gravity puts the horizon. The identity placement when the
+/// node did not ask for it or the host submitted neither.
+fn sceneCameraPlacement(s: *Session, graph_index: graph.NodeIndex, frame_width: u16) [3]f32 {
+    const matches = s.blend_camera_match.contains(graph_index);
+    if (!matches and !s.blend_parallax.contains(graph_index)) return .{ 1, 0, 0 };
+    var zoom: f32 = 1;
+    if (matches and s.intrinsics_set and s.intrinsics_fx > 0 and frame_width > 0) {
+        // A backdrop is painted for a sixty-degree horizontal view; a longer
+        // lens sees less of it, a wider one more.
+        const painted_for: f32 = 0.5773503;
+        const half_view = @as(f32, @floatFromInt(frame_width)) * 0.5 / s.intrinsics_fx;
+        zoom = std.math.clamp(half_view / painted_for, 0.25, 4.0);
+    }
+    var slide: f32 = 0;
+    if (s.blend_parallax.get(graph_index)) |reach| {
+        // The scene answers the person in it: they step one way, the room
+        // opens the other, which is what a flat picture behind them never does.
+        if (subjectCentre(s)) |centre| slide = (centre - 0.5) * reach * 0.6;
+    }
+    var lift: f32 = 0;
+    if (matches and s.orientation_set) {
+        // Gravity's own tilt against the frame: a phone pitched up puts the
+        // horizon lower in the picture, so the scene rides with it.
+        lift = std.math.clamp(s.orientation_prev[2] * 0.5, -0.5, 0.5);
+    }
+    return .{ zoom, slide, lift };
+}
+
+/// Which way the lines of a named region run, in turns of a full circle, so
+/// a forehead creases across and a cheek fold runs down and out.
+fn creaseAngle(channel: u8) f32 {
+    const name = if (channel < manifest.mask_channels.len) manifest.mask_channels[channel] else "";
+    if (std.mem.eql(u8, name, "nasolabial")) return 0.17;
+    if (std.mem.eql(u8, name, "neck")) return 0;
+    if (std.mem.eql(u8, name, "contour")) return 0.25;
+    if (std.mem.eql(u8, name, "hand")) return 0.25;
+    return 0;
+}
+
+/// Where each tracked person stands in the frame, as a point zero to one on
+/// both axes, so a composite can key one of several. Bodies first, since a
+/// body is the whole figure; faces stand in when no body was submitted.
+fn peopleInFrame(s: *Session, out: *[4][4]f32) u32 {
+    const frame_w: f32 = if (s.current) |cf| @floatFromInt(@max(cf.desc.width, 1)) else 1280.0;
+    const frame_h: f32 = if (s.current) |cf| @floatFromInt(@max(cf.desc.height, 1)) else 720.0;
+    var written: u32 = 0;
+    for (s.body_results[0..@min(s.body_count, 4)]) |body| {
+        if (written >= out.len) break;
+        const lm = &body.landmarks;
+        // The line a person runs along: shoulders to hips, carried up past
+        // the shoulders so their head belongs to them too.
+        const shoulder_x = (lm[11 * 3] + lm[12 * 3]) * 0.5;
+        const shoulder_y = (lm[11 * 3 + 1] + lm[12 * 3 + 1]) * 0.5;
+        const hip_x = (lm[23 * 3] + lm[24 * 3]) * 0.5;
+        const hip_y = (lm[23 * 3 + 1] + lm[24 * 3 + 1]) * 0.5;
+        const head_x = shoulder_x + (shoulder_x - hip_x) * 0.45;
+        const head_y = shoulder_y + (shoulder_y - hip_y) * 0.45;
+        out[written] = .{
+            std.math.clamp(head_x / frame_w, 0, 1),
+            std.math.clamp(head_y / frame_h, 0, 1),
+            std.math.clamp(hip_x / frame_w, 0, 1),
+            std.math.clamp(hip_y / frame_h, 0, 1),
+        };
+        written += 1;
+    }
+    if (written > 0) return written;
+    for (s.face_results[0..@min(s.face_count, 4)]) |held| {
+        if (written >= out.len) break;
+        const x = std.math.clamp(held.landmarks[1 * 3] / frame_w, 0, 1);
+        const y = std.math.clamp(held.landmarks[1 * 3 + 1] / frame_h, 0, 1);
+        out[written] = .{ x, y, x, y };
+        written += 1;
+    }
+    return written;
+}
+
+/// Where the tracked figure stands across the frame, zero at the left edge and
+/// one at the right, from the body when there is one and the face otherwise.
+fn subjectCentre(s: *Session) ?f32 {
+    const frame_w: f32 = if (s.current) |cf| @floatFromInt(@max(cf.desc.width, 1)) else 1280.0;
+    if (s.body_count > 0) {
+        const lm = &s.body_results[0].landmarks;
+        const mid = (lm[11 * 3] + lm[12 * 3] + lm[23 * 3] + lm[24 * 3]) * 0.25;
+        if (mid > 0) return std.math.clamp(mid / frame_w, 0, 1);
+    }
+    if (s.face_count > 0) {
+        const nose = s.face_results[0].landmarks[1 * 3];
+        if (nose > 0) return std.math.clamp(nose / frame_w, 0, 1);
+    }
+    return null;
+}
+
+/// The tracked hands as the same limb transforms the body occluder uses: a
+/// tube down each finger and one across the palm, so a hand in front of a
+/// worn piece hides it the way an arm already does.
+fn handOccluderBones(s: *Session, pixel_to_world: math.Mat4, out: []math.Mat4, written_in: usize) usize {
+    var written = written_in;
+    const held = currentHands(s) orelse return written;
+    const fingers = [_][2]u8{ .{ 0, 4 }, .{ 0, 8 }, .{ 0, 12 }, .{ 0, 16 }, .{ 0, 20 }, .{ 5, 17 } };
+    for (held.hands[0..@min(held.hand_count, hand.max_hands)]) |one| {
+        if (one.presence < 0.5) continue;
+        for (fingers) |pair| {
+            if (written >= out.len) return written;
+            const from: [2]f32 = .{ one.landmarks[@as(usize, pair[0]) * 3], one.landmarks[@as(usize, pair[0]) * 3 + 1] };
+            const to: [2]f32 = .{ one.landmarks[@as(usize, pair[1]) * 3], one.landmarks[@as(usize, pair[1]) * 3 + 1] };
+            const dx = to[0] - from[0];
+            const dy = to[1] - from[1];
+            const len = @sqrt(dx * dx + dy * dy);
+            if (!(len > 1e-3)) continue;
+            const scale = len * 0.5;
+            const mid: [2]f32 = .{ (from[0] + to[0]) * 0.5, (from[1] + to[1]) * 0.5 };
+            const sp: math.Mat4 = .{
+                .cols = .{
+                    .{ (dy / len) * scale * 0.8, -(dx / len) * scale * 0.8, 0, 0 },
+                    .{ (dx / len) * scale, (dy / len) * scale, 0, 0 },
+                    .{ 0, 0, scale * 0.8, 0 },
+                    // A raised hand is in front of the chest, so the tube sits a
+                    // little nearer the camera than the garment it covers.
+                    .{ mid[0], mid[1], -scale, 1 },
+                },
+            };
+            out[written] = pixel_to_world.mul(sp);
+            written += 1;
+        }
+    }
+    return written;
+}
+
+/// The tracked figure's own limbs as the transforms that place one unit limb
+/// on each bone, for the depth a body-anchored draw tests against. The torso
+/// rides its own block between the shoulders and the hips.
+fn bodyOccluderBones(landmarks: *const [pose.landmark_count * 3]f32, pixel_to_world: math.Mat4, out: []math.Mat4) usize {
+    var written: usize = 0;
+    for (bone_segments) |seg| {
+        if (written >= out.len) break;
+        var sp = segmentPose(landmarks, seg[0], seg[1]) orelse continue;
+        // An arm whose far end lands inside the torso is folded over it, not
+        // behind it: monocular tracking gives both the same depth, so the arm
+        // comes nearer the camera, the way a raised hand already does.
+        if (armOverTheTorso(landmarks, seg)) sp.cols[3][2] -= arm_over_torso_px;
+        out[written] = pixel_to_world.mul(sp);
+        written += 1;
+    }
+    return written;
+}
+
+/// How far toward the camera a folded arm sits, in the frame pixels the bones
+/// are built in. A raised hand already carries its own.
+const arm_over_torso_px: f32 = 60.0;
+
+/// True when an arm's far joint lands inside the box the shoulders and hips
+/// make, which is a person holding it over their own body.
+fn armOverTheTorso(landmarks: *const [pose.landmark_count * 3]f32, seg: [2]usize) bool {
+    const arm = (seg[0] == 11 and seg[1] == 13) or (seg[0] == 13 and seg[1] == 15) or
+        (seg[0] == 12 and seg[1] == 14) or (seg[0] == 14 and seg[1] == 16);
+    if (!arm) return false;
+    const left = @min(@min(landmarks[11 * 3], landmarks[12 * 3]), @min(landmarks[23 * 3], landmarks[24 * 3]));
+    const right = @max(@max(landmarks[11 * 3], landmarks[12 * 3]), @max(landmarks[23 * 3], landmarks[24 * 3]));
+    const top = @min(landmarks[11 * 3 + 1], landmarks[12 * 3 + 1]);
+    const bottom = @max(landmarks[23 * 3 + 1], landmarks[24 * 3 + 1]);
+    // The box's own edges count: an arm folded across lands its wrist on the
+    // far shoulder, which is the boundary rather than inside it.
+    const x = landmarks[seg[1] * 3];
+    const y = landmarks[seg[1] * 3 + 1];
+    return x >= left and x <= right and y >= top and y <= bottom;
+}
+
+/// The tracked figure's own frame, measured rather than assumed: the across
+/// axis spans the shoulders, the up axis the torso. A garment drawn with it is
+/// as wide as the person wearing it and as long as their back.
+fn bodyFitPose(landmarks: *const [pose.landmark_count * 3]f32) ?math.Mat4 {
+    const lsh = [2]f32{ landmarks[11 * 3], landmarks[11 * 3 + 1] };
+    const rsh = [2]f32{ landmarks[12 * 3], landmarks[12 * 3 + 1] };
+    const lhip = [2]f32{ landmarks[23 * 3], landmarks[23 * 3 + 1] };
+    const rhip = [2]f32{ landmarks[24 * 3], landmarks[24 * 3 + 1] };
+    const sh_cx = (lsh[0] + rsh[0]) * 0.5;
+    const sh_cy = (lsh[1] + rsh[1]) * 0.5;
+    const hip_cx = (lhip[0] + rhip[0]) * 0.5;
+    const hip_cy = (lhip[1] + rhip[1]) * 0.5;
+    const ux = sh_cx - hip_cx;
+    const uy = sh_cy - hip_cy;
+    const torso = @sqrt(ux * ux + uy * uy);
+    const ax = rsh[0] - lsh[0];
+    const ay = rsh[1] - lsh[1];
+    const span = @sqrt(ax * ax + ay * ay);
+    if (torso <= 0 or span <= 0) return null;
+    return .{ .cols = .{
+        .{ (ax / span) * span, (ay / span) * span, 0, 0 },
+        .{ (ux / torso) * torso, (uy / torso) * torso, 0, 0 },
+        .{ 0, 0, (span + torso) * 0.5, 0 },
+        .{ (sh_cx + hip_cx) * 0.5, (sh_cy + hip_cy) * 0.5, 0, 1 },
+    } };
 }
 
 /// A source-frame-pixel anchor transform for a tracked body: positioned at the
@@ -23417,11 +28601,17 @@ fn bodyAnchorPose(landmarks: *const [pose.landmark_count * 3]f32) ?math.Mat4 {
     if (torso <= 0) return null;
     const nux = ux / torso;
     const nuy = uy / torso;
+    // A torso bent toward the camera foreshortens, and a piece worn on it
+    // does not shrink with it: its size is the torso or twice the shoulder
+    // span, whichever is longer. It lies on the chest, nearer the camera
+    // than the body's own bones, or a bent torso's sides hide a pendant.
+    const span = @sqrt((lsh[0] - rsh[0]) * (lsh[0] - rsh[0]) + (lsh[1] - rsh[1]) * (lsh[1] - rsh[1]));
+    const size = @max(torso, span * 2.0);
     return .{ .cols = .{
-        .{ nuy * torso, -nux * torso, 0, 0 },
-        .{ nux * torso, nuy * torso, 0, 0 },
-        .{ 0, 0, torso, 0 },
-        .{ (sh_cx + hip_cx) * 0.5, (sh_cy + hip_cy) * 0.5, 0, 1 },
+        .{ nuy * size, -nux * size, 0, 0 },
+        .{ nux * size, nuy * size, 0, 0 },
+        .{ 0, 0, size, 0 },
+        .{ (sh_cx + hip_cx) * 0.5, (sh_cy + hip_cy) * 0.5, -size * 0.2, 1 },
     } };
 }
 
@@ -23439,6 +28629,47 @@ const bone_segments = [_][2]usize{
 /// A source-frame-pixel transform placing a unit model along one bone: its long
 /// (y) axis spans the two joints, scaled to the bone length, and its cross
 /// section sits at a fraction of that. Null when the bone is degenerate.
+///
+/// Where a hand joint sits and which way its own bone points, so a mesh drawn
+/// there turns with the finger rather than staying upright. The neighbour is
+/// the next joint along the finger, or the one before it at a fingertip.
+fn jointPose(landmarks: *const [hand.landmark_count * 3]f32, joint: u32) ?math.Mat4 {
+    if (joint >= hand.landmark_count) return null;
+    const neighbour: usize = switch (joint) {
+        0 => 9,
+        4, 8, 12, 16, 20 => joint - 1,
+        else => joint + 1,
+    };
+    const jx = landmarks[joint * 3];
+    const jy = landmarks[joint * 3 + 1];
+    const nx = landmarks[neighbour * 3];
+    const ny = landmarks[neighbour * 3 + 1];
+    const dx = nx - jx;
+    const dy = ny - jy;
+    const len = @sqrt(dx * dx + dy * dy);
+    if (len <= 0) return null;
+    const scale = len * 0.5;
+    return .{ .cols = .{
+        .{ (dy / len) * scale, -(dx / len) * scale, 0, 0 },
+        .{ (dx / len) * scale, (dy / len) * scale, 0, 0 },
+        .{ 0, 0, scale, 0 },
+        .{ jx, jy, 0, 1 },
+    } };
+}
+
+/// Where a worn piece is really drawn: on its anchor, unless it hangs, in
+/// which case it trails what the anchor did and catches up afterwards.
+fn swayed(s: *Session, graph_index: graph.NodeIndex, anchored: math.Mat4) math.Mat4 {
+    const sway = s.model_sways.getPtr(graph_index) orelse return anchored;
+    const now_us: i64 = if (s.current) |cur| cur.desc.timestamp_us else 0;
+    const at = sway.chase(.{ anchored.cols[3][0], anchored.cols[3][1], anchored.cols[3][2] }, now_us);
+    var held = anchored;
+    held.cols[3][0] = at[0];
+    held.cols[3][1] = at[1];
+    held.cols[3][2] = at[2];
+    return held;
+}
+
 fn segmentPose(landmarks: *const [pose.landmark_count * 3]f32, a_idx: usize, b_idx: usize) ?math.Mat4 {
     const ax = landmarks[a_idx * 3];
     const ay = landmarks[a_idx * 3 + 1];
@@ -23478,6 +28709,14 @@ test "bodyAnchorPose centres on the torso, scales by its length, and rejects a d
     try t.expectApproxEqAbs(@as(f32, 200), m.cols[3][1], 0.01); // torso centre y
     try t.expectApproxEqAbs(@as(f32, 0), m.cols[1][0], 0.01); // model up maps straight up,
     try t.expectApproxEqAbs(@as(f32, -200), m.cols[1][1], 0.01); // scaled by the torso length
+    try t.expectApproxEqAbs(@as(f32, -40), m.cols[3][2], 0.01); // on the chest, nearer the camera
+
+    // Bent toward the camera: the torso reads 50 but the shoulders still 40
+    // apart, so the piece keeps the size the shoulders say.
+    set(&lm, 23, 180, 150);
+    set(&lm, 24, 220, 150);
+    const bent = bodyAnchorPose(&lm).?;
+    try t.expectApproxEqAbs(@as(f32, -80), bent.cols[1][1], 0.01);
 
     var flat: [pose.landmark_count * 3]f32 = @splat(0);
     try t.expect(bodyAnchorPose(&flat) == null);
@@ -23669,6 +28908,35 @@ fn normalizeJointName(name: []const u8, buf: *[64]u8) []const u8 {
 /// tolerant of mixamo and vrm/gltf naming. Order matters: forearm
 /// before arm, upper-leg before leg. An unrecognized name gets .none
 /// and holds its bind pose.
+/// A rig's finger joint by its published name: the finger it belongs to and
+/// how far down it, mapped onto the tracked hand's own landmarks. Null for a
+/// name that is not a finger, which the body mapping then reads.
+fn fingerTarget(normalized: []const u8) ?JointTarget {
+    const fingers = [_]struct { []const u8, u8 }{
+        .{ "thumb", 1 },
+        .{ "index", 5 },
+        .{ "middle", 9 },
+        .{ "ring", 13 },
+        .{ "pinky", 17 },
+        .{ "little", 17 },
+    };
+    for (fingers) |finger| {
+        const at = std.mem.indexOf(u8, normalized, finger[0]) orelse continue;
+        var segment: u8 = 1;
+        for (normalized[at + finger[0].len ..]) |ch| {
+            if (ch >= '1' and ch <= '4') {
+                segment = ch - '0';
+                break;
+            }
+        }
+        return .{ .finger = .{
+            .right = std.mem.indexOf(u8, normalized, "right") != null,
+            .at = finger[1] + @min(segment, 4) - 1,
+        } };
+    }
+    return null;
+}
+
 fn mapJointTarget(name: []const u8) JointTarget {
     var buf: [64]u8 = undefined;
     const j = normalizeJointName(name, &buf);
@@ -23684,18 +28952,22 @@ fn mapJointTarget(name: []const u8) JointTarget {
     }.f;
     if (has(j, "hips") or std.mem.eql(u8, j, "hip")) return .{ .midpoint = .{ 23, 24 } };
     if (has(j, "forearm") or has(j, "lowerarm")) return side(j, 13, 14);
+    if (fingerTarget(j)) |held| return held;
     if (has(j, "hand") or has(j, "wrist")) return side(j, 15, 16);
     if (has(j, "shoulder")) return side(j, 11, 12);
     if (has(j, "arm")) return side(j, 11, 12);
     if (has(j, "upleg") or has(j, "upperleg") or has(j, "thigh")) return side(j, 23, 24);
     if (has(j, "leg") or has(j, "shin") or has(j, "calf")) return side(j, 25, 26);
-    if (has(j, "foot") or has(j, "ankle") or has(j, "toe")) return side(j, 27, 28);
+    if (has(j, "toe") or has(j, "ball")) return side(j, 31, 32);
+    if (has(j, "heel")) return side(j, 29, 30);
+    if (has(j, "foot") or has(j, "ankle")) return side(j, 27, 28);
     if (has(j, "head")) return .{ .point = 0 };
     if (has(j, "neck") or has(j, "chest") or has(j, "spine")) return .{ .midpoint = .{ 11, 12 } };
     return .none;
 }
 
-fn jointTargetPixel(landmarks: *const [pose.landmark_count * 3]f32, target: JointTarget) ?math.Vec3 {
+fn jointTargetPixel(tracked: TrackedPose, target: JointTarget) ?math.Vec3 {
+    const landmarks = tracked.body;
     return switch (target) {
         .none => null,
         .point => |i| .{ landmarks[@as(usize, i) * 3], landmarks[@as(usize, i) * 3 + 1], 0 },
@@ -23704,26 +28976,35 @@ fn jointTargetPixel(landmarks: *const [pose.landmark_count * 3]f32, target: Join
             (landmarks[@as(usize, ab[0]) * 3 + 1] + landmarks[@as(usize, ab[1]) * 3 + 1]) * 0.5,
             0,
         },
+        .finger => |held| blk: {
+            const one = tracked.side(held.right) orelse break :blk null;
+            break :blk .{ one.landmarks[@as(usize, held.at) * 3], one.landmarks[@as(usize, held.at) * 3 + 1], 0 };
+        },
     };
 }
 
 /// The landmark down-chain of a joint's own landmark: the next joint along the
 /// limb, so a bone's tracked direction can be measured. Null for a leaf (hand,
 /// foot, head) or a non-point target, which then rotates with its parent alone.
-fn childLandmark(target: JointTarget) ?u8 {
+fn childLandmark(target: JointTarget) ?JointTarget {
     const point = switch (target) {
         .point => |i| i,
+        // A finger joint's child is the next joint down the same finger; the
+        // tip, every fourth landmark, has none.
+        .finger => |held| return if (held.at % 4 == 0) null else JointTarget{ .finger = .{ .right = held.right, .at = held.at + 1 } },
         else => return null,
     };
     return switch (point) {
-        11 => 13, // left shoulder -> elbow
-        13 => 15, // left elbow -> wrist
-        12 => 14, // right shoulder -> elbow
-        14 => 16, // right elbow -> wrist
-        23 => 25, // left hip -> knee
-        25 => 27, // left knee -> ankle
-        24 => 26, // right hip -> knee
-        26 => 28, // right knee -> ankle
+        11 => .{ .point = 13 }, // left shoulder -> elbow
+        13 => .{ .point = 15 }, // left elbow -> wrist
+        12 => .{ .point = 14 }, // right shoulder -> elbow
+        14 => .{ .point = 16 }, // right elbow -> wrist
+        23 => .{ .point = 25 }, // left hip -> knee
+        25 => .{ .point = 27 }, // left knee -> ankle
+        24 => .{ .point = 26 }, // right hip -> knee
+        26 => .{ .point = 28 }, // right knee -> ankle
+        27 => .{ .point = 31 }, // left ankle -> toes
+        28 => .{ .point = 32 }, // right ankle -> toes
         else => null,
     };
 }
@@ -23731,13 +29012,20 @@ fn childLandmark(target: JointTarget) ?u8 {
 /// The bind (rest) mesh-space position of the joint whose target lands on
 /// `landmark`, read from the inverse of its inverse-bind matrix. Null when no
 /// joint drives that landmark, so a bone with no bound child skips rotation.
-fn childBindPosition(rig: *const SkinnedRig, landmark: u8) ?math.Vec3 {
+fn childBindPosition(rig: *const SkinnedRig, child: JointTarget) ?math.Vec3 {
     for (rig.joint_targets, rig.skin.inverse_bind) |target, ibm| {
-        const point = switch (target) {
-            .point => |i| i,
-            else => continue,
+        const same = switch (target) {
+            .point => |i| switch (child) {
+                .point => |want| i == want,
+                else => false,
+            },
+            .finger => |held| switch (child) {
+                .finger => |want| held.right == want.right and held.at == want.at,
+                else => false,
+            },
+            else => false,
         };
-        if (point != landmark) continue;
+        if (!same) continue;
         const world = math.Mat4.inverse(ibm) orelse return null;
         return .{ world.cols[3][0], world.cols[3][1], world.cols[3][2] };
     }
@@ -23748,18 +29036,18 @@ fn childBindPosition(rig: *const SkinnedRig, landmark: u8) ?math.Vec3 {
 /// to its landmark (the anchor inverse cancels the anchor the draw re-applies),
 /// and a joint with a tracked child bone also rotates in the image plane so a
 /// bent limb bends. Unmapped joints and a singular anchor hold the bind pose.
-fn buildBodySkinPalette(rig: *const SkinnedRig, landmarks: *const [pose.landmark_count * 3]f32, anchor_full: math.Mat4) void {
+fn buildBodySkinPalette(rig: *const SkinnedRig, tracked: TrackedPose, anchor_full: math.Mat4) void {
     const inv = math.Mat4.inverse(anchor_full) orelse {
         for (rig.palette) |*p| p.* = math.Mat4.identity;
         return;
     };
     for (rig.palette, rig.joint_targets, rig.skin.inverse_bind) |*p, target, ibm| {
-        const pixel = jointTargetPixel(landmarks, target) orelse {
+        const pixel = jointTargetPixel(tracked, target) orelse {
             p.* = math.Mat4.identity;
             continue;
         };
         const tracked_pos = inv.mulPoint(pixel);
-        p.* = boneRotatedPalette(rig, landmarks, inv, target, ibm, tracked_pos) orelse
+        p.* = boneRotatedPalette(rig, tracked, inv, target, ibm, tracked_pos) orelse
             math.Mat4.translation(tracked_pos).mul(ibm);
     }
 }
@@ -23768,9 +29056,9 @@ fn buildBodySkinPalette(rig: *const SkinnedRig, landmarks: *const [pose.landmark
 /// T(tracked) * Rz(theta) * T(-bind), theta the angle from the bind bone
 /// direction to the tracked one. Null (fall back to translation) when there is
 /// no bound child bone or a direction is degenerate, so noise never rotates it.
-fn boneRotatedPalette(rig: *const SkinnedRig, landmarks: *const [pose.landmark_count * 3]f32, inv: math.Mat4, target: JointTarget, ibm: math.Mat4, tracked_pos: math.Vec3) ?math.Mat4 {
+fn boneRotatedPalette(rig: *const SkinnedRig, tracked: TrackedPose, inv: math.Mat4, target: JointTarget, ibm: math.Mat4, tracked_pos: math.Vec3) ?math.Mat4 {
     const child = childLandmark(target) orelse return null;
-    const child_pixel = jointTargetPixel(landmarks, .{ .point = child }) orelse return null;
+    const child_pixel = jointTargetPixel(tracked, child) orelse return null;
     const tracked_child = inv.mulPoint(child_pixel);
     const bind_world = math.Mat4.inverse(ibm) orelse return null;
     const bind_pos: math.Vec3 = .{ bind_world.cols[3][0], bind_world.cols[3][1], bind_world.cols[3][2] };
@@ -23859,12 +29147,35 @@ test "buildBodySkinPalette lands a mapped joint on its landmark" {
     lm[0] = 200; // nose x
     lm[1] = 120; // nose y
     const anchor = math.Mat4.translation(.{ 10, 20, 0 });
-    buildBodySkinPalette(&rig, &lm, anchor);
+    buildBodySkinPalette(&rig, .{ .body = &lm }, anchor);
     // palette = translate(anchor^-1 * nose) with identity bind; anchor
     // re-applied puts the joint origin back at the nose pixel.
     const placed = anchor.mul(palette[0]).mulPoint(.{ 0, 0, 0 });
     try t.expectApproxEqAbs(@as(f32, 200), placed[0], 0.001);
     try t.expectApproxEqAbs(@as(f32, 120), placed[1], 0.001);
+}
+
+test "a rig's finger joint rides the tracked finger it is named for" {
+    const target = mapJointTarget("mixamorig:LeftHandIndex2");
+    try std.testing.expect(target == .finger);
+    try std.testing.expectEqual(@as(u8, 6), target.finger.at);
+    try std.testing.expect(!target.finger.right);
+
+    var hands: hand.Result = std.mem.zeroes(hand.Result);
+    hands.hand_count = 1;
+    hands.hands[0].presence = 1;
+    hands.hands[0].handedness = 0.1;
+    hands.hands[0].landmarks[6 * 3] = 120;
+    hands.hands[0].landmarks[6 * 3 + 1] = 240;
+    var body: [pose.landmark_count * 3]f32 = @splat(0);
+    const tracked: TrackedPose = .{ .body = &body, .hands = hands };
+    const at = jointTargetPixel(tracked, target) orelse return error.NoFingerPixel;
+    try std.testing.expectEqual(@as(f32, 120), at[0]);
+    try std.testing.expectEqual(@as(f32, 240), at[1]);
+
+    // The tip has no child to rotate toward; a joint above it does.
+    try std.testing.expect(childLandmark(.{ .finger = .{ .right = false, .at = 8 } }) == null);
+    try std.testing.expectEqual(@as(u8, 7), childLandmark(target).?.finger.at);
 }
 
 test "buildBodySkinPalette rotates a limb joint by its bent bone" {
@@ -23891,7 +29202,7 @@ test "buildBodySkinPalette rotates a limb joint by its bent bone" {
     lm[13 * 3 + 1] = 200;
     lm[15 * 3] = 300;
     lm[15 * 3 + 1] = 200;
-    buildBodySkinPalette(&rig, &lm, math.Mat4.identity);
+    buildBodySkinPalette(&rig, .{ .body = &lm }, math.Mat4.identity);
     // A bind point 10 units down the forearm (toward the wrist) rotates to 10
     // units along +x once the bone is bent, not straight down as translation
     // alone would leave it.
@@ -24069,6 +29380,34 @@ fn faceCentroid(result: *const face.Result) [2]f32 {
     return .{ sx * inv, sy * inv };
 }
 
+/// Where each face of the last frame will be this frame if it kept moving as
+/// it was: two people walking through each other are nearest to each other's
+/// last place at the crossing, and nearest to their own next place.
+fn predictedFaceCentroids(s: *const Session, out: *[face.max_faces][2]f32) void {
+    for (0..s.face_prev_count) |i| {
+        out[i] = .{ s.face_prev_centroids[i][0] + s.face_prev_velocities[i][0], s.face_prev_centroids[i][1] + s.face_prev_velocities[i][1] };
+    }
+}
+
+/// Stores this frame's centroids and ids as the next frame's reference, with
+/// the step each identity took since its last place.
+fn rememberFaceCentroids(s: *Session, centroids: []const [2]f32, ids: []const u32) void {
+    var velocities: [face.max_faces][2]f32 = @splat(.{ 0, 0 });
+    for (centroids, ids, 0..) |c, id, at| {
+        for (0..s.face_prev_count) |pi| {
+            if (s.face_prev_ids[pi] != id) continue;
+            velocities[at] = .{ c[0] - s.face_prev_centroids[pi][0], c[1] - s.face_prev_centroids[pi][1] };
+            break;
+        }
+    }
+    for (centroids, ids, 0..) |c, id, at| {
+        s.face_prev_centroids[at] = c;
+        s.face_prev_ids[at] = id;
+        s.face_prev_velocities[at] = velocities[at];
+    }
+    s.face_prev_count = @intCast(centroids.len);
+}
+
 /// Assigns each current face a stable id by matching it to the nearest face of
 /// the previous frame within `threshold2` (squared distance), smallest gap
 /// first so a swap in submission order still follows position. A face that
@@ -24128,19 +29467,17 @@ fn updateFaceTrackIds(s: *Session) void {
     const frame_w: f32 = if (s.current) |cf| @floatFromInt(cf.desc.width) else 1280.0;
     const reach = frame_w * 0.25;
     const threshold2 = reach * reach;
+    var predicted: [face.max_faces][2]f32 = undefined;
+    predictedFaceCentroids(s, &predicted);
     s.next_face_track_id = associateFaceIds(
-        s.face_prev_centroids[0..s.face_prev_count],
+        predicted[0..s.face_prev_count],
         s.face_prev_ids[0..s.face_prev_count],
         cur_c[0..n],
         threshold2,
         s.next_face_track_id,
         s.face_track_ids[0..n],
     );
-    for (0..n) |i| {
-        s.face_prev_centroids[i] = cur_c[i];
-        s.face_prev_ids[i] = s.face_track_ids[i];
-    }
-    s.face_prev_count = n;
+    rememberFaceCentroids(s, cur_c[0..n], s.face_track_ids[0..n]);
 }
 
 const SphereMesh = struct {
@@ -25945,4 +31282,1132 @@ test "a spoken caption drops blanks and repeats and keeps what was said" {
     try std.testing.expectEqual(@as(usize, 0), captionFromLogits(&labels, &quiet, &out));
     // Fewer scores than classes is not a one-step reading, it is no reading.
     try std.testing.expectEqual(@as(usize, 0), captionFromLogits(&labels, logits[0..2], &out));
+}
+
+test "an id and a version together decide what a registration replaces" {
+    const engine = try createEngine(t.allocator, .{ .texture_pool_capacity = 0, .staging_pool_capacity = 0 });
+    defer destroyEngine(engine);
+
+    const first = "{\"get\":\"1.0\",\"id\":\"a.b\",\"version\":\"1.0.0\",\"cadence\":[2]}";
+    var index: u32 = 0;
+    try t.expectEqual(Status.ok, goss_engine_template_register(engine, first, first.len, &index));
+
+    var found: u32 = 0;
+    try t.expectEqual(Status.ok, goss_engine_template_by_id(engine, "a.b", 3, &found));
+    try t.expectEqual(index, found);
+    try t.expectEqual(Status.not_found, goss_engine_template_by_id(engine, "a.c", 3, &found));
+
+    var digest: u64 = 0;
+    try t.expectEqual(Status.ok, goss_engine_template_digest(engine, index, &digest));
+
+    // The same version written differently is the template already held.
+    const respelled = "{ \"get\": \"1.0\", \"id\": \"a.b\", \"version\": \"1.0.0\", \"cadence\": [ 2 ] }";
+    var again: u32 = 0;
+    try t.expectEqual(Status.ok, goss_engine_template_register(engine, respelled, respelled.len, &again));
+    try t.expectEqual(index, again);
+
+    const conflict = "{\"get\":\"1.0\",\"id\":\"a.b\",\"version\":\"1.0.0\",\"cadence\":[3]}";
+    try t.expectEqual(Status.invalid_argument, goss_engine_template_register(engine, conflict, conflict.len, &again));
+
+    const older = "{\"get\":\"1.0\",\"id\":\"a.b\",\"version\":\"0.9.0\",\"cadence\":[3]}";
+    try t.expectEqual(Status.invalid_argument, goss_engine_template_register(engine, older, older.len, &again));
+
+    const newer = "{\"get\":\"1.0\",\"id\":\"a.b\",\"version\":\"1.10.0\",\"cadence\":[3]}";
+    try t.expectEqual(Status.ok, goss_engine_template_register(engine, newer, newer.len, &again));
+    try t.expectEqual(index, again);
+    var moved: u64 = 0;
+    try t.expectEqual(Status.ok, goss_engine_template_digest(engine, index, &moved));
+    try t.expect(moved != digest);
+}
+
+test "a caller is refused unless its major and its revision both match" {
+    const caller = (@as(u32, abi_major) << 16) | abi_compat;
+    try std.testing.expectEqual(Status.ok, goss_abi_check(caller));
+    // Naming no revision is refused, and while the major is zero that is the
+    // same value a caller saying nothing at all would send.
+    try std.testing.expectEqual(Status.abi_mismatch, goss_abi_check(@as(u32, abi_major) << 16));
+    try std.testing.expectEqual(Status.abi_mismatch, goss_abi_check(caller + 1));
+    try std.testing.expectEqual(Status.abi_mismatch, goss_abi_check(((@as(u32, abi_major) + 1) << 16) | abi_compat));
+    try std.testing.expectEqual(@as(u32, (@as(u32, abi_major) << 16) | abi_minor), goss_abi_version());
+}
+
+test "the time-addressed frame and the transition sample hold the layouts the header asserts" {
+    try std.testing.expectEqual(@as(usize, 88), @sizeOf(AutoCutFrame));
+    try std.testing.expectEqual(@as(usize, 24), @sizeOf(TransitionSample));
+    try std.testing.expectEqual(@as(usize, 24), @offsetOf(AutoCutFrame, "from_source_us"));
+    var sample: TransitionSample = .{};
+    try std.testing.expectEqual(Status.not_found, goss_edit_transition_sample(edit.transition.count(), 0, 0, 0, &sample));
+    try std.testing.expectEqual(Status.ok, goss_edit_transition_sample(edit.transition.byName("wipe").?, 0.25, 0.5, 0.5, &sample));
+    try std.testing.expectEqual(@as(f32, 1), sample.mix);
+}
+
+test "the export walk holds the layout the header asserts" {
+    try std.testing.expectEqual(@as(usize, 48), @sizeOf(ExportWalk));
+    try std.testing.expectEqual(@as(usize, 8), @offsetOf(ExportWalk, "samples"));
+}
+
+test "a muxer writes a file from the samples it was fed, and closing cancels it" {
+    const engine = try createEngine(t.allocator, .{ .texture_pool_capacity = 0, .staging_pool_capacity = 0 });
+    defer destroyEngine(engine);
+
+    var muxer: u32 = 0;
+    try t.expectEqual(Status.ok, goss_muxer_open(engine, &muxer));
+    var track: u32 = 0;
+    try t.expectEqual(Status.ok, goss_muxer_add_track(engine, muxer, 0, 30_000, "avc1", "avcC", &[_]u8{ 1, 66, 0, 30 }, 4, 1920, 1080, 0, 0, &track));
+
+    var payload: [64]u8 = @splat(7);
+    for (0..4) |_| {
+        try t.expectEqual(Status.ok, goss_muxer_add_sample(engine, muxer, track, &payload, payload.len, 1000, 1, 0));
+    }
+
+    var needed: usize = 0;
+    try t.expectEqual(Status.ok, goss_muxer_finish(engine, muxer, null, 0, &needed));
+    try t.expect(needed > 0);
+    const file = try t.allocator.alloc(u8, needed);
+    defer t.allocator.free(file);
+    try t.expectEqual(Status.ok, goss_muxer_finish(engine, muxer, file.ptr, file.len, &needed));
+    try t.expectEqualStrings("ftyp", file[4..8]);
+    try t.expect((try media.mp4.find(file, "moov")) != null);
+
+    // Closing frees everything and the handle stops naming a file.
+    goss_muxer_close(engine, muxer);
+    try t.expectEqual(Status.invalid_argument, goss_muxer_finish(engine, muxer, null, 0, &needed));
+    try t.expectEqual(Status.invalid_argument, goss_muxer_add_sample(engine, muxer, track, &payload, payload.len, 1000, 1, 0));
+}
+
+test "an audio bed places each cut's own sound at the gain the plan gave it" {
+    const engine = try createEngine(t.allocator, .{ .texture_pool_capacity = 0, .staging_pool_capacity = 0 });
+    defer destroyEngine(engine);
+
+    var autocut: u32 = 0;
+    try t.expectEqual(Status.ok, goss_engine_autocut_open(engine, &autocut));
+    defer goss_engine_autocut_close(engine, autocut);
+
+    const ac = autocutAt(engine, autocut).?;
+    try ac.items.append(ac.gpa, .{});
+    try ac.items.append(ac.gpa, .{});
+    ac.plan = .{ .cut_count = 2, .duration_us = 2_000_000, .sound = edit.plan.no_sound };
+    ac.cuts[0] = .{ .item = 0, .start_us = 0, .end_us = 1_000_000, .source_out_us = 1_000_000, .gain = 1 };
+    ac.cuts[1] = .{ .item = 1, .start_us = 1_000_000, .end_us = 2_000_000, .source_out_us = 1_000_000, .gain = 0.5 };
+
+    var bed: u32 = 0;
+    try t.expectEqual(Status.ok, goss_engine_autocut_audio_open(engine, autocut, 48_000, 1, &bed));
+
+    const frames: u32 = 48_000;
+    const tone = try t.allocator.alloc(f32, frames);
+    defer t.allocator.free(tone);
+    @memset(tone, 0.4);
+    try t.expectEqual(Status.ok, goss_engine_autocut_audio_add(engine, bed, 0, tone.ptr, frames));
+    try t.expectEqual(Status.ok, goss_engine_autocut_audio_add(engine, bed, 1, tone.ptr, frames));
+
+    var mixed_frames: usize = 0;
+    var lufs: f64 = 0;
+    try t.expectEqual(Status.ok, goss_engine_autocut_audio_mix(engine, bed, null, 0, &mixed_frames, &lufs));
+    try t.expectEqual(@as(usize, 96_000), mixed_frames);
+
+    const out = try t.allocator.alloc(f32, mixed_frames);
+    defer t.allocator.free(out);
+    try t.expectEqual(Status.ok, goss_engine_autocut_audio_mix(engine, bed, out.ptr, mixed_frames, &mixed_frames, &lufs));
+    // The first cut plays whole and the second at half, which is the gain the
+    // plan carried rather than a number the host applied.
+    try t.expectApproxEqAbs(@as(f32, 0.4), out[100], 0.001);
+    try t.expectApproxEqAbs(@as(f32, 0.2), out[60_000], 0.001);
+    try t.expect(lufs < 0);
+
+    goss_engine_autocut_audio_close(engine, bed);
+    try t.expectEqual(Status.invalid_argument, goss_engine_autocut_audio_mix(engine, bed, null, 0, &mixed_frames, &lufs));
+}
+
+test "the project answers the reel it describes, so an edit renders as itself" {
+    const engine = try createEngine(t.allocator, .{ .texture_pool_capacity = 0, .staging_pool_capacity = 0 });
+    defer destroyEngine(engine);
+
+    var autocut: u32 = 0;
+    try t.expectEqual(Status.ok, goss_engine_autocut_open(engine, &autocut));
+    defer goss_engine_autocut_close(engine, autocut);
+    const ac = autocutAt(engine, autocut).?;
+    try ac.items.append(ac.gpa, .{});
+    try ac.items.append(ac.gpa, .{});
+    ac.plan = .{ .cut_count = 2, .duration_us = 2_000_000, .sound = edit.plan.no_sound };
+    ac.cuts[0] = .{ .item = 0, .start_us = 0, .end_us = 1_000_000, .source_out_us = 1_000_000 };
+    ac.cuts[1] = .{ .item = 1, .start_us = 1_000_000, .end_us = 2_000_000, .source_out_us = 1_000_000, .transition = edit.transition.byName("crossfade").?, .transition_us = 400_000 };
+
+    var project: u32 = 0;
+    try t.expectEqual(Status.ok, goss_project_from_autocut(engine, autocut, "item", 4, &project));
+    defer goss_project_close(engine, project);
+
+    // The same instant, asked of the autocut handle and of the project: the
+    // project is the canonical object, so the answers agree.
+    const when: i64 = 1_100_000;
+    var from_handle: AutoCutFrame = .{};
+    var from_project: AutoCutFrame = .{};
+    try t.expectEqual(Status.ok, goss_engine_autocut_frame_at(engine, autocut, when, 1_000_000, &from_handle));
+    try t.expectEqual(Status.ok, goss_project_frame_at(engine, project, when, 1_000_000, &from_project));
+    try t.expectEqual(from_handle.from_valid, from_project.from_valid);
+    try t.expectEqual(from_handle.to_valid, from_project.to_valid);
+    try t.expectEqual(from_handle.from_item, from_project.from_item);
+    try t.expectEqual(from_handle.to_item, from_project.to_item);
+    try t.expectEqual(from_handle.transition, from_project.transition);
+    try t.expectApproxEqAbs(from_handle.progress, from_project.progress, 0.0001);
+
+    var handle_walk: ExportWalk = .{};
+    var project_walk: ExportWalk = .{};
+    try t.expectEqual(Status.ok, goss_engine_autocut_export_walk(engine, autocut, 30_000, 1001, 48_000, &handle_walk));
+    try t.expectEqual(Status.ok, goss_project_export_walk(engine, project, 30_000, 1001, 48_000, &project_walk));
+    try t.expectEqual(handle_walk.frames, project_walk.frames);
+    try t.expectEqual(handle_walk.samples, project_walk.samples);
+
+    // And an item index resolves to the media the document names.
+    var needed: usize = 0;
+    try t.expectEqual(Status.ok, goss_project_media_at(engine, project, 1, null, 0, &needed));
+    const name = try t.allocator.alloc(u8, needed);
+    defer t.allocator.free(name);
+    try t.expectEqual(Status.ok, goss_project_media_at(engine, project, 1, name.ptr, name.len, &needed));
+    try t.expectEqualStrings("item1", name);
+    try t.expectEqual(Status.not_found, goss_project_media_at(engine, project, 9, null, 0, &needed));
+}
+
+test "text, graphics and effect tracks are edited through the project and survive a write" {
+    const engine = try createEngine(t.allocator, .{ .texture_pool_capacity = 0, .staging_pool_capacity = 0 });
+    defer destroyEngine(engine);
+
+    var project: u32 = 0;
+    try t.expectEqual(Status.ok, goss_project_open(engine, &project));
+    defer goss_project_close(engine, project);
+
+    var text_track: u32 = 0;
+    var graphics_track: u32 = 0;
+    var effect_track: u32 = 0;
+    try t.expectEqual(Status.ok, goss_project_add_track(engine, project, @backingInt(TrackRole.text), "T1", 2, &text_track));
+    try t.expectEqual(Status.ok, goss_project_add_track(engine, project, @backingInt(TrackRole.graphics), "G1", 2, &graphics_track));
+    try t.expectEqual(Status.ok, goss_project_add_track(engine, project, @backingInt(TrackRole.effect), "E1", 2, &effect_track));
+
+    var role: u32 = 0;
+    try t.expectEqual(Status.ok, goss_project_track_role(engine, project, text_track, &role));
+    try t.expectEqual(@backingInt(TrackRole.text), role);
+    try t.expectEqual(Status.ok, goss_project_track_role(engine, project, graphics_track, &role));
+    try t.expectEqual(@backingInt(TrackRole.graphics), role);
+
+    // Words on the text track, artwork on the graphics track, and an effect
+    // hung on a clip of the effect track.
+    try t.expectEqual(Status.ok, goss_project_add_text(engine, project, text_track, 0, "a title", 7, 0, 900_000, 1_000_000));
+    try t.expectEqual(Status.ok, goss_project_add_clip(engine, project, graphics_track, 0, "paper", 5, "paper.png", 9, 0, 1_000_000, 1_000_000));
+    try t.expectEqual(Status.ok, goss_project_add_clip(engine, project, effect_track, 0, "shot", 4, "media0", 6, 0, 1_000_000, 1_000_000));
+    try t.expectEqual(Status.ok, goss_project_add_effect(engine, project, effect_track, 0, "LinearTimeWarp", 14, 0.5));
+
+    // A text item on a track that is not a text track is refused rather than
+    // written where nothing would read it.
+    try t.expectEqual(Status.invalid_argument, goss_project_add_text(engine, project, graphics_track, 0, "no", 2, 0, 1, 1_000_000));
+    // And an effect only hangs on a clip.
+    try t.expectEqual(Status.invalid_argument, goss_project_add_effect(engine, project, effect_track, 9, "x", 1, 1));
+
+    var written: usize = 0;
+    var losses: u32 = 0;
+    try t.expectEqual(Status.ok, goss_project_to_otio(engine, project, null, 0, &written, &losses));
+    const document = try t.allocator.alloc(u8, written);
+    defer t.allocator.free(document);
+    try t.expectEqual(Status.ok, goss_project_to_otio(engine, project, document.ptr, document.len, &written, &losses));
+    try t.expectEqual(@as(u32, 0), losses);
+
+    // The roles, the words and the effect are all in the document a reader
+    // outside this engine gets.
+    try t.expect(std.mem.indexOf(u8, document, "\"role\": \"text\"") != null);
+    try t.expect(std.mem.indexOf(u8, document, "\"role\": \"graphics\"") != null);
+    try t.expect(std.mem.indexOf(u8, document, "a title") != null);
+    try t.expect(std.mem.indexOf(u8, document, "LinearTimeWarp") != null);
+    try t.expect(std.mem.indexOf(u8, document, "paper.png") != null);
+
+    var capabilities: ProjectCapabilities = .{};
+    try t.expectEqual(Status.ok, goss_project_read_capabilities(engine, &capabilities));
+    try t.expect(capabilities.track_roles & (@as(u32, 1) << @backingInt(TrackRole.text)) != 0);
+    try t.expectEqual(max_project_tracks, capabilities.max_tracks);
+    try t.expectEqual(edit.otio.edition_minor, capabilities.interchange_minor);
+    try t.expect(capabilities.transitions > 0 and capabilities.imported_transitions > 0);
+}
+
+test "a reel's audio reaches the mix through the buses it is routed to" {
+    const engine = try createEngine(t.allocator, .{ .texture_pool_capacity = 0, .staging_pool_capacity = 0 });
+    defer destroyEngine(engine);
+
+    var autocut: u32 = 0;
+    try t.expectEqual(Status.ok, goss_engine_autocut_open(engine, &autocut));
+    defer goss_engine_autocut_close(engine, autocut);
+    const ac = autocutAt(engine, autocut).?;
+    try ac.items.append(ac.gpa, .{});
+    try ac.items.append(ac.gpa, .{});
+    ac.plan = .{ .cut_count = 2, .duration_us = 2_000_000, .sound = edit.plan.no_sound };
+    ac.cuts[0] = .{ .item = 0, .start_us = 0, .end_us = 1_000_000, .source_out_us = 1_000_000, .gain = 1 };
+    ac.cuts[1] = .{ .item = 1, .start_us = 1_000_000, .end_us = 2_000_000, .source_out_us = 1_000_000, .gain = 1 };
+
+    var bed: u32 = 0;
+    try t.expectEqual(Status.ok, goss_engine_autocut_audio_open(engine, autocut, 48_000, 1, &bed));
+    defer goss_engine_autocut_audio_close(engine, bed);
+
+    const frames: u32 = 48_000;
+    const tone = try t.allocator.alloc(f32, frames);
+    defer t.allocator.free(tone);
+    @memset(tone, 0.4);
+    try t.expectEqual(Status.ok, goss_engine_autocut_audio_add(engine, bed, 0, tone.ptr, frames));
+    try t.expectEqual(Status.ok, goss_engine_autocut_audio_add(engine, bed, 1, tone.ptr, frames));
+
+    // A bus at half, with the first item routed to it and the second left on
+    // the mix: the first is quieter and the second is not.
+    var bus: u32 = 99;
+    try t.expectEqual(Status.ok, goss_engine_autocut_audio_add_bus(engine, bed, "group", 5, 0.5, -1, &bus));
+    try t.expectEqual(@as(u32, 0), bus);
+    try t.expectEqual(Status.ok, goss_engine_autocut_audio_route(engine, bed, 0, @intCast(bus), -1, 0));
+
+    var mixed_frames: usize = 0;
+    var lufs: f64 = 0;
+    try t.expectEqual(Status.ok, goss_engine_autocut_audio_mix(engine, bed, null, 0, &mixed_frames, &lufs));
+    const out = try t.allocator.alloc(f32, mixed_frames);
+    defer t.allocator.free(out);
+    try t.expectEqual(Status.ok, goss_engine_autocut_audio_mix(engine, bed, out.ptr, mixed_frames, &mixed_frames, &lufs));
+    try t.expectApproxEqAbs(@as(f32, 0.2), out[1000], 0.001);
+    try t.expectApproxEqAbs(@as(f32, 0.4), out[60_000], 0.001);
+
+    // A send reaches a second bus without leaving the first.
+    var wet: u32 = 99;
+    try t.expectEqual(Status.ok, goss_engine_autocut_audio_add_bus(engine, bed, "wet", 3, 1.0, -1, &wet));
+    try t.expectEqual(Status.ok, goss_engine_autocut_audio_route(engine, bed, 0, @intCast(bus), @intCast(wet), 0.5));
+    try t.expectEqual(Status.ok, goss_engine_autocut_audio_mix(engine, bed, out.ptr, mixed_frames, &mixed_frames, &lufs));
+    try t.expectApproxEqAbs(@as(f32, 0.4), out[1000], 0.001);
+
+    // A bus nobody added, and a level nothing could mean, are refused.
+    try t.expectEqual(Status.invalid_argument, goss_engine_autocut_audio_route(engine, bed, 0, 7, -1, 0));
+    try t.expectEqual(Status.invalid_argument, goss_engine_autocut_audio_add_bus(engine, bed, "x", 1, 0.5, 9, &bus));
+    try t.expectEqual(Status.ok, goss_engine_autocut_audio_route_music(engine, bed, @intCast(wet)));
+    try t.expectEqual(Status.invalid_argument, goss_engine_autocut_audio_route_music(engine, bed, 9));
+}
+
+test "a cut's speed ramp stretches its audio rather than resampling its pitch" {
+    const engine = try createEngine(t.allocator, .{ .texture_pool_capacity = 0, .staging_pool_capacity = 0 });
+    defer destroyEngine(engine);
+
+    var autocut: u32 = 0;
+    try t.expectEqual(Status.ok, goss_engine_autocut_open(engine, &autocut));
+    defer goss_engine_autocut_close(engine, autocut);
+
+    const ac = autocutAt(engine, autocut).?;
+    try ac.items.append(ac.gpa, .{});
+    ac.plan = .{ .cut_count = 1, .duration_us = 2_000_000, .sound = edit.plan.no_sound };
+    // One second of source played over two, which is half speed throughout.
+    ac.cuts[0] = .{ .item = 0, .start_us = 0, .end_us = 2_000_000, .source_out_us = 1_000_000, .gain = 1, .speed = 0.5, .speed_in = 0.5, .speed_out = 0.5 };
+
+    var bed: u32 = 0;
+    try t.expectEqual(Status.ok, goss_engine_autocut_audio_open(engine, autocut, 48_000, 1, &bed));
+    defer goss_engine_autocut_audio_close(engine, bed);
+
+    // A second of tone, then silence, so the stretch shows as where the tone
+    // ends rather than as a level.
+    const frames: u32 = 48_000;
+    const tone = try t.allocator.alloc(f32, frames);
+    defer t.allocator.free(tone);
+    for (tone, 0..) |*sample, index| sample.* = if (index < frames / 2) 0.4 else 0;
+    try t.expectEqual(Status.ok, goss_engine_autocut_audio_add(engine, bed, 0, tone.ptr, frames));
+
+    var mixed_frames: usize = 0;
+    var lufs: f64 = 0;
+    try t.expectEqual(Status.ok, goss_engine_autocut_audio_mix(engine, bed, null, 0, &mixed_frames, &lufs));
+    const out = try t.allocator.alloc(f32, mixed_frames);
+    defer t.allocator.free(out);
+    try t.expectEqual(Status.ok, goss_engine_autocut_audio_mix(engine, bed, out.ptr, mixed_frames, &mixed_frames, &lufs));
+
+    // The half second of tone now covers a whole second, so a sample past the
+    // source's own halfway point is still tone.
+    try t.expect(@abs(out[30_000]) > 0.05);
+    try t.expect(@abs(out[90_000]) < 0.05);
+}
+
+test "a project reads back the reel it was built from and writes it out again" {
+    const engine = try createEngine(t.allocator, .{ .texture_pool_capacity = 0, .staging_pool_capacity = 0 });
+    defer destroyEngine(engine);
+
+    var autocut: u32 = 0;
+    try t.expectEqual(Status.ok, goss_engine_autocut_open(engine, &autocut));
+    defer goss_engine_autocut_close(engine, autocut);
+    const ac = autocutAt(engine, autocut).?;
+    try ac.items.append(ac.gpa, .{});
+    ac.plan = .{ .cut_count = 1, .duration_us = 1_000_000, .sound = edit.plan.no_sound };
+    ac.cuts[0] = .{ .item = 0, .start_us = 0, .end_us = 1_000_000, .source_out_us = 1_000_000 };
+
+    var project: u32 = 0;
+    try t.expectEqual(Status.ok, goss_project_from_autocut(engine, autocut, "item", 4, &project));
+    defer goss_project_close(engine, project);
+
+    var tracks: u32 = 0;
+    try t.expectEqual(Status.ok, goss_project_track_count(engine, project, &tracks));
+    try t.expectEqual(@as(u32, 1), tracks);
+
+    var kind: u32 = 9;
+    var children: u32 = 0;
+    try t.expectEqual(Status.ok, goss_project_track_at(engine, project, 0, &kind, &children));
+    try t.expectEqual(@as(u32, 0), kind);
+    try t.expectEqual(@as(u32, 1), children);
+
+    var clip: ProjectClip = .{};
+    try t.expectEqual(Status.ok, goss_project_clip_at(engine, project, 0, 0, &clip));
+    try t.expectEqualStrings("cut.0", clip.name[0..clip.name_len]);
+    try t.expectEqualStrings("item0", clip.media[0..clip.media_len]);
+    try t.expectEqual(@as(u32, 1), clip.media_present);
+
+    var needed: usize = 0;
+    var losses: u32 = 99;
+    try t.expectEqual(Status.ok, goss_project_to_otio(engine, project, null, 0, &needed, &losses));
+    try t.expectEqual(@as(u32, 0), losses);
+    const json = try t.allocator.alloc(u8, needed);
+    defer t.allocator.free(json);
+    try t.expectEqual(Status.ok, goss_project_to_otio(engine, project, json.ptr, json.len, &needed, &losses));
+
+    // And the document it wrote opens as a project again.
+    var reopened: u32 = 0;
+    try t.expectEqual(Status.ok, goss_project_from_otio(engine, json.ptr, json.len, &reopened, &losses));
+    defer goss_project_close(engine, reopened);
+    try t.expectEqual(Status.ok, goss_project_clip_at(engine, reopened, 0, 0, &clip));
+    try t.expectEqualStrings("cut.0", clip.name[0..clip.name_len]);
+
+    // An empty project holds nothing and says so rather than refusing.
+    var empty: u32 = 0;
+    try t.expectEqual(Status.ok, goss_project_open(engine, &empty));
+    try t.expectEqual(Status.ok, goss_project_track_count(engine, empty, &tracks));
+    try t.expectEqual(@as(u32, 0), tracks);
+    goss_project_close(engine, empty);
+    try t.expectEqual(Status.invalid_argument, goss_project_track_count(engine, empty, &tracks));
+}
+
+test "a project is edited through its own operations" {
+    const engine = try createEngine(t.allocator, .{ .texture_pool_capacity = 0, .staging_pool_capacity = 0 });
+    defer destroyEngine(engine);
+
+    var project: u32 = 0;
+    try t.expectEqual(Status.ok, goss_project_open(engine, &project));
+    defer goss_project_close(engine, project);
+
+    var track: u32 = 99;
+    try t.expectEqual(Status.ok, goss_project_add_track(engine, project, 0, "V1", 2, &track));
+    try t.expectEqual(@as(u32, 0), track);
+
+    try t.expectEqual(Status.ok, goss_project_add_clip(engine, project, track, 0, "a", 1, "media0", 6, 0, 1_000_000, 1_000_000));
+    try t.expectEqual(Status.ok, goss_project_add_clip(engine, project, track, 1, "b", 1, "media1", 6, 0, 1_000_000, 1_000_000));
+
+    var kind: u32 = 0;
+    var children: u32 = 0;
+    try t.expectEqual(Status.ok, goss_project_track_at(engine, project, track, &kind, &children));
+    try t.expectEqual(@as(u32, 2), children);
+
+    // A join goes between the two, and an end with no clip before it is
+    // refused rather than written.
+    try t.expectEqual(Status.ok, goss_project_set_transition(engine, project, track, 1, edit.transition.byName("crossfade").?, 250_000, 250_000, 1_000_000));
+    try t.expectEqual(Status.invalid_argument, goss_project_set_transition(engine, project, track, 0, edit.transition.hard_cut, 0, 0, 1_000_000));
+    try t.expectEqual(Status.not_found, goss_project_set_transition(engine, project, track, 1, edit.transition.count(), 0, 0, 1_000_000));
+
+    var clip: ProjectClip = .{};
+    try t.expectEqual(Status.ok, goss_project_clip_at(engine, project, track, 1, &clip));
+    try t.expectEqual(@as(u32, 2), clip.kind);
+
+    // Moving the second clip to the front reorders what a reader sees.
+    try t.expectEqual(Status.ok, goss_project_move_child(engine, project, track, 2, 0));
+    try t.expectEqual(Status.ok, goss_project_clip_at(engine, project, track, 0, &clip));
+    try t.expectEqualStrings("b", clip.name[0..clip.name_len]);
+
+    try t.expectEqual(Status.ok, goss_project_remove_child(engine, project, track, 0));
+    try t.expectEqual(Status.ok, goss_project_track_at(engine, project, track, &kind, &children));
+    try t.expectEqual(@as(u32, 2), children);
+
+    // And the edited project still writes a document a reader takes back.
+    var needed: usize = 0;
+    var losses: u32 = 0;
+    try t.expectEqual(Status.ok, goss_project_to_otio(engine, project, null, 0, &needed, &losses));
+    try t.expect(needed > 0);
+}
+
+test "a project remembers the template it was drawn by, whatever happens to that template after" {
+    const engine = try createEngine(t.allocator, .{ .texture_pool_capacity = 0, .staging_pool_capacity = 0 });
+    defer destroyEngine(engine);
+
+    var autocut: u32 = 0;
+    try t.expectEqual(Status.ok, goss_engine_autocut_open(engine, &autocut));
+    defer goss_engine_autocut_close(engine, autocut);
+    const pixels: [16]u8 = @splat(180);
+    var item: u32 = 0;
+    try t.expectEqual(Status.ok, goss_engine_autocut_add_photo(engine, autocut, &pixels, 2, 2, &item));
+    try t.expectEqual(Status.ok, goss_engine_autocut_add_photo(engine, autocut, &pixels, 2, 2, &item));
+    var plan: AutoCutPlan = .{};
+    try t.expectEqual(Status.ok, goss_engine_autocut_plan(engine, autocut, "", 0, 0xFFFF_FFFF, 7, &plan));
+
+    var project: u32 = 0;
+    try t.expectEqual(Status.ok, goss_project_from_autocut(engine, autocut, "item", 4, &project));
+    defer goss_project_close(engine, project);
+
+    var needed: usize = 0;
+    var digest: u64 = 0;
+    try t.expectEqual(Status.ok, goss_project_template_pin(engine, project, null, 0, &needed, &digest));
+    try t.expect(needed > 0 and digest != 0);
+    const id = try t.allocator.alloc(u8, needed);
+    defer t.allocator.free(id);
+    try t.expectEqual(Status.ok, goss_project_template_pin(engine, project, id.ptr, id.len, &needed, &digest));
+
+    // Replacing that template at a later version moves the engine's digest and
+    // leaves the project's pin where it was.
+    var registered: u32 = 0;
+    const replacement = try std.fmt.allocPrint(
+        t.allocator,
+        "{{\"get\":\"1.0\",\"id\":\"{s}\",\"version\":\"99.0.0\",\"cadence\":[4]}}",
+        .{id},
+    );
+    defer t.allocator.free(replacement);
+    try t.expectEqual(Status.ok, goss_engine_template_register(engine, replacement.ptr, replacement.len, &registered));
+
+    var moved: u64 = 0;
+    try t.expectEqual(Status.ok, goss_engine_template_digest(engine, registered, &moved));
+    try t.expect(moved != digest);
+
+    var pinned: u64 = 0;
+    try t.expectEqual(Status.ok, goss_project_template_pin(engine, project, null, 0, &needed, &pinned));
+    try t.expectEqual(digest, pinned);
+}
+
+test "the timing struct holds the layout the header asserts" {
+    try std.testing.expectEqual(@as(usize, 64), @sizeOf(Timing));
+    var progress: f32 = 0;
+    var iteration: u32 = 0;
+    var applies: u32 = 9;
+    const timing: Timing = .{ .duration_us = 1_000, .iterations = 2, .direction = 2, .fill = 3, .easing = 0 };
+    try std.testing.expectEqual(Status.ok, goss_timing_progress(&timing, 1_250, &progress, &iteration, &applies));
+    try std.testing.expectEqual(@as(u32, 1), applies);
+    try std.testing.expectEqual(@as(u32, 1), iteration);
+    try std.testing.expectApproxEqAbs(@as(f32, 0.75), progress, 0.001);
+
+    const stepped: Timing = .{ .duration_us = 1_000, .easing = 6, .steps = 4, .step_position = 1 };
+    try std.testing.expectEqual(Status.ok, goss_timing_progress(&stepped, 300, &progress, &iteration, &applies));
+    try std.testing.expectApproxEqAbs(@as(f32, 0.25), progress, 0.001);
+
+    const wrong: Timing = .{ .easing = 99 };
+    try std.testing.expectEqual(Status.invalid_argument, goss_timing_progress(&wrong, 0, &progress, &iteration, &applies));
+    try std.testing.expectEqual(Status.invalid_argument, goss_timing_progress(null, 0, &progress, &iteration, &applies));
+}
+
+test "a material document reports how much of it this engine draws" {
+    const engine = try createEngine(t.allocator, .{ .texture_pool_capacity = 0, .staging_pool_capacity = 0 });
+    defer destroyEngine(engine);
+
+    const document =
+        \\<materialx version="1.39"><nodegraph name="g">
+        \\<texcoord name="uv" type="vector2" />
+        \\<multiply name="m" type="color4"><input name="in1" nodename="uv" /></multiply>
+        \\<noise3d name="n" type="float" />
+        \\</nodegraph></materialx>
+    ;
+    var nodes: u32 = 0;
+    var mapped: u32 = 0;
+    var unmapped: u32 = 0;
+    var imported: u32 = 9;
+    try t.expectEqual(Status.ok, goss_material_read_materialx(engine, document, document.len, &nodes, &mapped, &unmapped, &imported));
+    try t.expectEqual(@as(u32, 3), nodes);
+    try t.expectEqual(@as(u32, 2), mapped);
+    try t.expectEqual(@as(u32, 1), unmapped);
+
+    // A document holding a category this engine does not draw does not import,
+    // however much of the rest maps.
+    try t.expectEqual(@as(u32, 0), imported);
+
+    const drawable =
+        \\<materialx version="1.39"><nodegraph name="g">
+        \\<texcoord name="uv" type="vector2" />
+        \\<image name="base" type="color4"><input name="file" value="base.png" /><input name="texcoord" nodename="uv" /></image>
+        \\<constant name="tint" type="color4"><input name="value" value="1, 0.5, 0.2, 1" /></constant>
+        \\<multiply name="m" type="color4"><input name="in1" nodename="base" /><input name="in2" nodename="tint" /></multiply>
+        \\</nodegraph></materialx>
+    ;
+    try t.expectEqual(Status.ok, goss_material_read_materialx(engine, drawable, drawable.len, &nodes, &mapped, &unmapped, &imported));
+    try t.expectEqual(@as(u32, 0), unmapped);
+    try t.expectEqual(@as(u32, 1), imported);
+
+    try t.expectEqual(Status.invalid_argument, goss_material_read_materialx(engine, "<svg/>", 6, &nodes, &mapped, &unmapped, &imported));
+    try t.expectEqual(Status.invalid_argument, goss_material_read_materialx(engine, null, 0, &nodes, &mapped, &unmapped, &imported));
+
+    // The drawable one comes back as the JSON a lens carries, which is the one
+    // shape this engine's own material path reads.
+    var written: usize = 0;
+    try t.expectEqual(Status.ok, goss_material_materialx_to_glf(engine, drawable, drawable.len, null, 0, &written));
+    const json = try t.allocator.alloc(u8, written);
+    defer t.allocator.free(json);
+    try t.expectEqual(Status.ok, goss_material_materialx_to_glf(engine, drawable, drawable.len, json.ptr, json.len, &written));
+    try t.expect(std.mem.indexOf(u8, json, "\"kind\":\"texture\",\"name\":\"base.png\"") != null);
+    try t.expect(std.mem.indexOf(u8, json, "\"kind\":\"sample\"") != null);
+    try t.expect(std.mem.indexOf(u8, json, "\"kind\":\"output\"") != null);
+
+    // And it parses and validates as a graph, which is what makes it drawable
+    // rather than merely well formed.
+    var arena = std.heap.ArenaAllocator.init(t.allocator);
+    defer arena.deinit();
+    var parsed = try std.json.parseFromSlice(std.json.Value, arena.allocator(), json, .{});
+    defer parsed.deinit();
+    const graph_built = try material.parse(arena.allocator(), parsed.value);
+    const types = try arena.allocator().alloc(material.ValueType, graph_built.nodes.len);
+    try material.validate(t.allocator, graph_built, types);
+
+    // A document this engine cannot draw writes nothing rather than a graph
+    // with a hole in it.
+    try t.expectEqual(Status.not_found, goss_material_materialx_to_glf(engine, document, document.len, null, 0, &written));
+}
+
+test "a project pins the packages and assets it resolved" {
+    const engine = try createEngine(t.allocator, .{ .texture_pool_capacity = 0, .staging_pool_capacity = 0 });
+    defer destroyEngine(engine);
+
+    var project: u32 = 0;
+    try t.expectEqual(Status.ok, goss_project_open(engine, &project));
+    defer goss_project_close(engine, project);
+
+    try t.expectEqual(Status.ok, goss_project_pin_resource(engine, project, 1, "org.goss.pack", 13, 0xABCD));
+    try t.expectEqual(Status.ok, goss_project_pin_resource(engine, project, 2, "paper.png", 9, 0x1234));
+
+    var count: u32 = 0;
+    try t.expectEqual(Status.ok, goss_project_resource_count(engine, project, &count));
+    try t.expectEqual(@as(u32, 2), count);
+
+    var resource: ProjectResource = .{};
+    try t.expectEqual(Status.ok, goss_project_resource_at(engine, project, 0, &resource));
+    try t.expectEqual(@as(u32, 1), resource.kind);
+    try t.expectEqualStrings("org.goss.pack", resource.name[0..resource.name_len]);
+    try t.expectEqual(@as(u64, 0xABCD), resource.digest);
+
+    // A name pinned twice updates rather than repeating, because a project
+    // resolves a name once.
+    try t.expectEqual(Status.ok, goss_project_pin_resource(engine, project, 1, "org.goss.pack", 13, 0xFFFF));
+    try t.expectEqual(Status.ok, goss_project_resource_count(engine, project, &count));
+    try t.expectEqual(@as(u32, 2), count);
+    try t.expectEqual(Status.ok, goss_project_resource_at(engine, project, 0, &resource));
+    try t.expectEqual(@as(u64, 0xFFFF), resource.digest);
+
+    try t.expectEqual(Status.invalid_argument, goss_project_pin_resource(engine, project, 9, "x", 1, 0));
+    try t.expectEqual(Status.invalid_argument, goss_project_resource_at(engine, project, 2, &resource));
+}
+
+test "a material document becomes a lens the engine draws through its own path" {
+    const engine = try createEngine(t.allocator, .{ .texture_pool_capacity = 0, .staging_pool_capacity = 0 });
+    defer destroyEngine(engine);
+
+    var arena = std.heap.ArenaAllocator.init(t.allocator);
+    defer arena.deinit();
+    const io = std.Io.Threaded.global_single_threaded.io();
+    const document = try std.Io.Dir.cwd().readFileAlloc(io, "lenses/materials/paper_grain.mtlx", arena.allocator(), .limited(1 << 20));
+    const lens = try std.Io.Dir.cwd().readFileAlloc(io, "lenses/reference/material-imported/manifest.json", arena.allocator(), .limited(1 << 20));
+
+    var written: usize = 0;
+    try t.expectEqual(Status.ok, goss_material_materialx_to_glf(engine, document.ptr, document.len, null, 0, &written));
+    const json = try arena.allocator().alloc(u8, written);
+    try t.expectEqual(Status.ok, goss_material_materialx_to_glf(engine, document.ptr, document.len, json.ptr, json.len, &written));
+
+    // The reference lens carries exactly what the importer produces, so the
+    // document and the lens drawn from it cannot drift apart.
+    if (std.mem.indexOf(u8, lens, json) == null) {
+        std.debug.print("the importer produces {s}\n", .{json});
+        return error.LensDoesNotCarryTheImport;
+    }
+}
+
+test "a dotLottie archive hands over the animations it carries" {
+    const engine = try createEngine(t.allocator, .{ .texture_pool_capacity = 0, .staging_pool_capacity = 0 });
+    defer destroyEngine(engine);
+
+    // A zip with its animation stored rather than deflated, which is what a
+    // dotLottie writer produces for a small document.
+    const animation = "{\"v\":\"5.7.0\",\"fr\":30,\"w\":64,\"h\":64,\"ip\":0,\"op\":30,\"layers\":[]}";
+    const name = "animations/one.json";
+    var zip: std.ArrayList(u8) = .empty;
+    defer zip.deinit(t.allocator);
+    const crc = std.hash.Crc32.hash(animation);
+
+    // Local header, then the entry, then the central directory and the end of
+    // it, which is the whole of a stored-entry archive.
+    try zip.appendSlice(t.allocator, &[_]u8{ 'P', 'K', 3, 4, 20, 0, 0, 0, 0, 0, 0, 0, 0, 0 });
+    try zip.appendSlice(t.allocator, std.mem.asBytes(&std.mem.nativeToLittle(u32, crc)));
+    try zip.appendSlice(t.allocator, std.mem.asBytes(&std.mem.nativeToLittle(u32, @as(u32, @intCast(animation.len)))));
+    try zip.appendSlice(t.allocator, std.mem.asBytes(&std.mem.nativeToLittle(u32, @as(u32, @intCast(animation.len)))));
+    try zip.appendSlice(t.allocator, std.mem.asBytes(&std.mem.nativeToLittle(u16, @as(u16, @intCast(name.len)))));
+    try zip.appendSlice(t.allocator, &[_]u8{ 0, 0 });
+    try zip.appendSlice(t.allocator, name);
+    try zip.appendSlice(t.allocator, animation);
+
+    const central_at: u32 = @intCast(zip.items.len);
+    try zip.appendSlice(t.allocator, &[_]u8{ 'P', 'K', 1, 2, 20, 0, 20, 0, 0, 0, 0, 0, 0, 0, 0, 0 });
+    try zip.appendSlice(t.allocator, std.mem.asBytes(&std.mem.nativeToLittle(u32, crc)));
+    try zip.appendSlice(t.allocator, std.mem.asBytes(&std.mem.nativeToLittle(u32, @as(u32, @intCast(animation.len)))));
+    try zip.appendSlice(t.allocator, std.mem.asBytes(&std.mem.nativeToLittle(u32, @as(u32, @intCast(animation.len)))));
+    try zip.appendSlice(t.allocator, std.mem.asBytes(&std.mem.nativeToLittle(u16, @as(u16, @intCast(name.len)))));
+    // extra, comment, disk, internal and external attributes, then where the
+    // local header sits, which is the start of the archive here.
+    try zip.appendSlice(t.allocator, &[_]u8{ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 });
+    try zip.appendSlice(t.allocator, &[_]u8{ 0, 0, 0, 0 });
+    try zip.appendSlice(t.allocator, name);
+
+    const central_len: u32 = @as(u32, @intCast(zip.items.len)) - central_at;
+    try zip.appendSlice(t.allocator, &[_]u8{ 'P', 'K', 5, 6, 0, 0, 0, 0, 1, 0, 1, 0 });
+    try zip.appendSlice(t.allocator, std.mem.asBytes(&std.mem.nativeToLittle(u32, central_len)));
+    try zip.appendSlice(t.allocator, std.mem.asBytes(&std.mem.nativeToLittle(u32, central_at)));
+    try zip.appendSlice(t.allocator, &[_]u8{ 0, 0 });
+
+    var count: u32 = 0;
+    try t.expectEqual(Status.ok, goss_lottie_archive_count(zip.items.ptr, zip.items.len, &count));
+    try t.expectEqual(@as(u32, 1), count);
+
+    var needed: usize = 0;
+    try t.expectEqual(Status.ok, goss_lottie_archive_animation(engine, zip.items.ptr, zip.items.len, 0, null, 0, &needed));
+    const out = try t.allocator.alloc(u8, needed);
+    defer t.allocator.free(out);
+    try t.expectEqual(Status.ok, goss_lottie_archive_animation(engine, zip.items.ptr, zip.items.len, 0, out.ptr, out.len, &needed));
+    try t.expectEqualStrings(animation, out);
+
+    // And the document that comes out is one the reader reads.
+    var arena = std.heap.ArenaAllocator.init(t.allocator);
+    defer arena.deinit();
+    const document = try media.lottie.read(arena.allocator(), out);
+    try t.expectEqual(@as(u32, 64), document.width);
+    try t.expectApproxEqAbs(@as(f32, 30), document.frame_rate, 0.0001);
+
+    // An index past what the archive holds is refused rather than answered.
+    try t.expectEqual(Status.not_found, goss_lottie_archive_animation(engine, zip.items.ptr, zip.items.len, 4, null, 0, &needed));
+}
+
+test "a scene document reports what it holds and what it does not carry" {
+    const engine = try createEngine(t.allocator, .{ .texture_pool_capacity = 0, .staging_pool_capacity = 0 });
+    defer destroyEngine(engine);
+
+    const stage =
+        \\#usda 1.0
+        \\(
+        \\    defaultPrim = "world"
+        \\    metersPerUnit = 0.01
+        \\    upAxis = "Z"
+        \\)
+        \\def Xform "world"
+        \\{
+        \\    double3 xformOp:translate = (0, 0, 1)
+        \\    def Mesh "panel"
+        \\    {
+        \\        int[] faceVertexCounts = [4]
+        \\        point3f[] points = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)]
+        \\    }
+        \\    def PointInstancer "scatter"
+        \\    {
+        \\    }
+        \\}
+    ;
+    var read: SceneRead = .{};
+    try t.expectEqual(Status.ok, goss_scene_read_usd(engine, stage.ptr, stage.len, &read));
+    try t.expectEqual(@as(u32, 2), read.prims);
+    try t.expectEqual(@as(u32, 1), read.meshes);
+    try t.expectEqual(@as(u32, 4), read.points);
+    try t.expectEqual(@as(u32, 1), read.faces);
+    try t.expectEqual(@as(u32, 1), read.up_axis);
+    try t.expectApproxEqAbs(@as(f32, 0.01), read.metres_per_unit, 1e-6);
+    // The instancer is named rather than read as something it is not.
+    try t.expect(read.unsupported >= 1);
+
+    // A document that is not a stage is refused rather than read as an empty
+    // one, and so is a caller passing nothing.
+    try t.expectEqual(Status.invalid_argument, goss_scene_read_usd(engine, "{}", 2, &read));
+    try t.expectEqual(Status.invalid_argument, goss_scene_read_usd(engine, null, 0, &read));
+}
+
+test "an animation document is drawn, and what it draws moves with its own clock" {
+    const engine = try createEngine(t.allocator, .{ .texture_pool_capacity = 0, .staging_pool_capacity = 0 });
+    defer destroyEngine(engine);
+
+    // A red square on the left at the start, keyframed to the right by frame
+    // thirty: drawing it at either end must put pixels in different places.
+    const document =
+        \\{"v":"5.7.0","fr":30,"w":100,"h":100,"ip":0,"op":60,"layers":[
+        \\ {"ty":4,"nm":"square","ip":0,"op":60,"st":0,"ks":{
+        \\   "o":{"a":0,"k":100},
+        \\   "p":{"a":1,"k":[{"t":0,"s":[20,50]},{"t":30,"s":[80,50]}]},
+        \\   "a":{"a":0,"k":[0,0]},
+        \\   "s":{"a":0,"k":[100,100]}},
+        \\  "shapes":[{"ty":"gr","it":[
+        \\    {"ty":"rc","p":{"a":0,"k":[0,0]},"s":{"a":0,"k":[20,20]}},
+        \\    {"ty":"fl","c":{"a":0,"k":[1,0,0]},"o":{"a":0,"k":100}}]}]}]}
+    ;
+
+    const side: u32 = 100;
+    const pixels = @as(usize, side) * side * 4;
+    const first = try t.allocator.alloc(u8, pixels);
+    defer t.allocator.free(first);
+    const later = try t.allocator.alloc(u8, pixels);
+    defer t.allocator.free(later);
+
+    try t.expectEqual(Status.ok, goss_lottie_render_frame(engine, document.ptr, document.len, 0, side, side, first.ptr));
+    try t.expectEqual(Status.ok, goss_lottie_render_frame(engine, document.ptr, document.len, 30, side, side, later.ptr));
+
+    // Where the ink is, as the mean column weighted by coverage.
+    const centreOf = struct {
+        fn of(frame: []const u8, width: u32) f64 {
+            var weight: f64 = 0;
+            var total: f64 = 0;
+            for (0..frame.len / 4) |pixel| {
+                const alpha: f64 = @floatFromInt(frame[pixel * 4 + 3]);
+                if (alpha <= 0) continue;
+                weight += alpha * @as(f64, @floatFromInt(pixel % width));
+                total += alpha;
+            }
+            return if (total > 0) weight / total else -1;
+        }
+    }.of;
+
+    const at_start = centreOf(first, side);
+    const at_end = centreOf(later, side);
+    try t.expect(at_start > 0);
+    try t.expect(at_end > at_start + 30);
+
+    // It is drawn in the colour the document gave it.
+    var found_red = false;
+    for (0..pixels / 4) |pixel| {
+        if (first[pixel * 4 + 3] > 200 and first[pixel * 4] > 200 and first[pixel * 4 + 2] < 60) found_red = true;
+    }
+    try t.expect(found_red);
+
+    // A size nobody can draw into, and a document that is not one, are refused.
+    try t.expectEqual(Status.invalid_argument, goss_lottie_render_frame(engine, document.ptr, document.len, 0, 0, side, first.ptr));
+    try t.expectEqual(Status.invalid_argument, goss_lottie_render_frame(engine, "{}", 2, 0, side, side, first.ptr));
+}
+
+test "a drawing is drawn, with its own gradient across it" {
+    const engine = try createEngine(t.allocator, .{ .texture_pool_capacity = 0, .staging_pool_capacity = 0 });
+    defer destroyEngine(engine);
+
+    const document =
+        \\<svg viewBox="0 0 100 100">
+        \\<linearGradient id="sky" x1="0" y1="0" x2="100" y2="0">
+        \\<stop offset="0" stop-color="#ff0000"/>
+        \\<stop offset="1" stop-color="#0000ff"/>
+        \\</linearGradient>
+        \\<rect x="0" y="0" width="100" height="50" fill="url(#sky)"/>
+        \\<rect x="0" y="60" width="100" height="40" fill="#00ff00"/>
+        \\</svg>
+    ;
+    const side: u32 = 64;
+    const pixels = @as(usize, side) * side * 4;
+    const out = try t.allocator.alloc(u8, pixels);
+    defer t.allocator.free(out);
+    try t.expectEqual(Status.ok, goss_svg_render(engine, document.ptr, document.len, side, side, out.ptr));
+
+    // The gradient band runs red to blue across the top.
+    const left = ((side / 8) * side + 2) * 4;
+    const right = ((side / 8) * side + (side - 3)) * 4;
+    try t.expect(out[left] > 180 and out[left + 2] < 80);
+    try t.expect(out[right + 2] > 180 and out[right] < 80);
+
+    // The flat band below it is the colour it was given.
+    const lower = ((side * 4 / 5) * side + side / 2) * 4;
+    try t.expect(out[lower + 1] > 180 and out[lower] < 80);
+
+    // The gap between the two bands is untouched, so nothing was painted over
+    // the whole frame.
+    const gap = ((side * 55 / 100) * side + side / 2) * 4;
+    try t.expectEqual(@as(u8, 0), out[gap + 3]);
+
+    try t.expectEqual(Status.invalid_argument, goss_svg_render(engine, "<html/>", 7, side, side, out.ptr));
+}
+
+/// A colour decision list read into the three slopes, offsets and powers it
+/// carries plus its saturation. What the document said and this engine has no
+/// place for is counted, so a caller knows the grade is partial.
+pub export fn goss_grade_cdl_read(
+    engine: ?*Engine,
+    document: ?[*]const u8,
+    document_len: usize,
+    out_slope: ?*[3]f32,
+    out_offset: ?*[3]f32,
+    out_power: ?*[3]f32,
+    out_saturation: ?*f32,
+    out_unsupported: ?*u32,
+) Status {
+    const e = engine orelse return .invalid_argument;
+    const src = document orelse return .invalid_argument;
+    if (document_len == 0 or document_len > 16 << 20) return .invalid_argument;
+
+    var arena_state = std.heap.ArenaAllocator.init(e.gpa);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var unsupported: std.ArrayListUnmanaged([]const u8) = .empty;
+    const held = media.grade.readCdl(arena, src[0..document_len], &unsupported) catch return .invalid_argument;
+    if (out_slope) |into| for (0..3) |i| {
+        into[i] = @floatCast(held.slope[i]);
+    };
+    if (out_offset) |into| for (0..3) |i| {
+        into[i] = @floatCast(held.offset[i]);
+    };
+    if (out_power) |into| for (0..3) |i| {
+        into[i] = @floatCast(held.power[i]);
+    };
+    if (out_saturation) |into| into.* = @floatCast(held.saturation);
+    if (out_unsupported) |into| into.* = @intCast(unsupported.items.len);
+    return .ok;
+}
+
+/// The same grade written back out as the published document, so a round trip
+/// through this engine is one another tool can read.
+pub export fn goss_grade_cdl_write(
+    engine: ?*Engine,
+    slope: ?*const [3]f32,
+    offset: ?*const [3]f32,
+    power: ?*const [3]f32,
+    saturation: f32,
+    out_document: ?[*]u8,
+    out_capacity: usize,
+    out_len: ?*usize,
+) Status {
+    const e = engine orelse return .invalid_argument;
+    const s = slope orelse return .invalid_argument;
+    const o = offset orelse return .invalid_argument;
+    const p = power orelse return .invalid_argument;
+
+    var arena_state = std.heap.ArenaAllocator.init(e.gpa);
+    defer arena_state.deinit();
+    const held: media.grade.Correction = .{
+        .slope = .{ s[0], s[1], s[2] },
+        .offset = .{ o[0], o[1], o[2] },
+        .power = .{ p[0], p[1], p[2] },
+        .saturation = saturation,
+    };
+    const document = media.grade.writeCdl(arena_state.allocator(), held) catch return .out_of_memory;
+    if (out_len) |into| into.* = document.len;
+    if (out_document) |into| {
+        if (out_capacity < document.len) return .invalid_argument;
+        @memcpy(into[0..document.len], document);
+    }
+    return .ok;
+}
+
+/// One colour through a grade, in the order the published formula states:
+/// slope, offset, power, then saturation about the luminance it defines.
+pub export fn goss_grade_cdl_apply(
+    slope: ?*const [3]f32,
+    offset: ?*const [3]f32,
+    power: ?*const [3]f32,
+    saturation: f32,
+    in_rgb: ?*const [3]f32,
+    out_rgb: ?*[3]f32,
+) Status {
+    const s = slope orelse return .invalid_argument;
+    const o = offset orelse return .invalid_argument;
+    const p = power orelse return .invalid_argument;
+    const from = in_rgb orelse return .invalid_argument;
+    const into = out_rgb orelse return .invalid_argument;
+
+    const held: media.grade.Correction = .{
+        .slope = .{ s[0], s[1], s[2] },
+        .offset = .{ o[0], o[1], o[2] },
+        .power = .{ p[0], p[1], p[2] },
+        .saturation = saturation,
+    };
+    const answer = held.apply(.{ from[0], from[1], from[2] });
+    for (0..3) |i| into[i] = @floatCast(answer[i]);
+    return .ok;
+}
+
+/// A colour through a published look-up document. The engine reads the
+/// document's own table rather than resampling it, so a look authored
+/// elsewhere lands where its author put it.
+pub export fn goss_grade_clf_apply(
+    engine: ?*Engine,
+    document: ?[*]const u8,
+    document_len: usize,
+    in_rgb: ?*const [3]f32,
+    out_rgb: ?*[3]f32,
+    out_unsupported: ?*u32,
+) Status {
+    const e = engine orelse return .invalid_argument;
+    const src = document orelse return .invalid_argument;
+    const from = in_rgb orelse return .invalid_argument;
+    const into = out_rgb orelse return .invalid_argument;
+    if (document_len == 0 or document_len > 64 << 20) return .invalid_argument;
+
+    var arena_state = std.heap.ArenaAllocator.init(e.gpa);
+    defer arena_state.deinit();
+    var unsupported: std.ArrayListUnmanaged([]const u8) = .empty;
+    const lut = media.grade.readClf(arena_state.allocator(), src[0..document_len], &unsupported) catch return .invalid_argument;
+    const answer = lut.apply1d(.{ from[0], from[1], from[2] });
+    for (0..3) |i| into[i] = @floatCast(answer[i]);
+    if (out_unsupported) |held| held.* = @intCast(unsupported.items.len);
+    return .ok;
+}
+
+/// The projection a headset's own field of view asks for. The four angles are
+/// the published ones, signed from the view axis, so a runtime's numbers go in
+/// without being reshaped first.
+pub export fn goss_xr_view_projection(
+    angles: ?*const [4]f32,
+    near: f32,
+    far: f32,
+    out_matrix: ?*[16]f32,
+) Status {
+    const a = angles orelse return .invalid_argument;
+    const into = out_matrix orelse return .invalid_argument;
+    if (!(near > 0) or !(far > near)) return .invalid_argument;
+    const held: spatial.xr.Fov = .{ .left = a[0], .right = a[1], .up = a[2], .down = a[3] };
+    into.* = held.projection(near, far);
+    return .ok;
+}
+
+/// A pose as the matrix a renderer multiplies by: the orientation is the
+/// published quaternion order, x y z w.
+pub export fn goss_xr_pose_matrix(
+    orientation: ?*const [4]f32,
+    position: ?*const [3]f32,
+    out_matrix: ?*[16]f32,
+) Status {
+    const q = orientation orelse return .invalid_argument;
+    const p = position orelse return .invalid_argument;
+    const into = out_matrix orelse return .invalid_argument;
+    const held: spatial.xr.Pose = .{
+        .orientation = .{ q[0], q[1], q[2], q[3] },
+        .position = .{ p[0], p[1], p[2] },
+    };
+    into.* = held.matrix();
+    return .ok;
+}
+
+/// Which of the people in frame heard speech belongs to: the loudest mouth
+/// wins, but only where it is far enough ahead of the next to mean anything.
+/// A sound the engine cannot place reports no speaker rather than a guess.
+pub export fn goss_fusion_associate_sound(
+    sound_level: f32,
+    speaker_mouths: ?[*]const f32,
+    speaker_ids: ?[*]const u32,
+    speaker_count: usize,
+    out_speaker: ?*u32,
+    out_confidence: ?*f32,
+    out_ambiguous: ?*u32,
+) Status {
+    const mouths = speaker_mouths orelse return .invalid_argument;
+    const ids = speaker_ids orelse return .invalid_argument;
+    if (speaker_count == 0 or speaker_count > 64) return .invalid_argument;
+
+    var speakers: [64]perception_mod.fusion.Speaker = undefined;
+    for (0..speaker_count) |i| speakers[i] = .{ .id = ids[i], .mouth = mouths[i] };
+    const answer = perception_mod.fusion.associate(sound_level, speakers[0..speaker_count]);
+    if (out_confidence) |held| held.* = answer.confidence;
+    if (out_ambiguous) |held| held.* = @intFromBool(answer.ambiguous);
+    if (answer.speaker) |who| {
+        if (out_speaker) |held| held.* = who;
+        return .ok;
+    }
+    return .not_found;
+}
+
+/// How strange a reading is against what the engine expects, and whether that
+/// is strange enough to say nothing. One number and one decision, from the
+/// same place, so a caller cannot read them apart.
+pub export fn goss_fusion_reading_strangeness(
+    reading: ?[*]const f32,
+    mean: ?[*]const f32,
+    spread: ?[*]const f32,
+    count: usize,
+    past: f32,
+    out_strangeness: ?*f32,
+    out_abstains: ?*u32,
+) Status {
+    const r = reading orelse return .invalid_argument;
+    const m = mean orelse return .invalid_argument;
+    const s = spread orelse return .invalid_argument;
+    if (count == 0 or count > 4096) return .invalid_argument;
+
+    const held = perception_mod.fusion.strangeness(r[0..count], m[0..count], s[0..count]);
+    if (out_strangeness) |into| into.* = held;
+    if (out_abstains) |into| into.* = @intFromBool(perception_mod.fusion.abstains(r[0..count], m[0..count], s[0..count], past));
+    return .ok;
+}
+
+/// How many effects a published plugin bundle carries. A target with no loader
+/// for somebody else's code says unsupported, which is not the same as a
+/// bundle that holds nothing.
+pub export fn goss_fx_bundle_count(
+    path: ?[*]const u8,
+    path_len: usize,
+    out_count: ?*u32,
+) Status {
+    const p = path orelse return .invalid_argument;
+    if (path_len == 0 or path_len > 4096) return .invalid_argument;
+    if (!fx_host.Bundle.loadable) return .unsupported;
+    const into = out_count orelse return .invalid_argument;
+
+    var bundle = fx_host.Bundle.open(p[0..path_len]) catch |err| return switch (err) {
+        error.NoBundle => .not_found,
+        else => .unsupported,
+    };
+    defer bundle.close();
+    into.* = @intCast(@max(bundle.count, 0));
+    return .ok;
+}
+
+/// One effect's own identifier out of a bundle, as the plugin states it.
+pub export fn goss_fx_bundle_identifier(
+    path: ?[*]const u8,
+    path_len: usize,
+    index: u32,
+    out_identifier: ?[*]u8,
+    out_capacity: usize,
+    out_len: ?*usize,
+) Status {
+    const p = path orelse return .invalid_argument;
+    if (path_len == 0 or path_len > 4096) return .invalid_argument;
+    if (!fx_host.Bundle.loadable) return .unsupported;
+
+    var bundle = fx_host.Bundle.open(p[0..path_len]) catch return .not_found;
+    defer bundle.close();
+    const plugin = bundle.plugin(@intCast(index)) catch return .not_found;
+    const named = std.mem.span(plugin.pluginIdentifier);
+    if (out_len) |held| held.* = named.len;
+    if (out_identifier) |into| {
+        if (out_capacity < named.len) return .invalid_argument;
+        @memcpy(into[0..named.len], named);
+    }
+    return .ok;
+}
+
+/// A frame through one effect of a published bundle, in the filter context:
+/// the engine owns both pictures and the plugin draws into the second. The
+/// window is the whole frame, which is what a single still asks for.
+pub export fn goss_fx_bundle_render(
+    engine: ?*Engine,
+    path: ?[*]const u8,
+    path_len: usize,
+    index: u32,
+    width: u32,
+    height: u32,
+    in_rgba: ?[*]const u8,
+    out_rgba: ?[*]u8,
+) Status {
+    const e = engine orelse return .invalid_argument;
+    const p = path orelse return .invalid_argument;
+    const source = in_rgba orelse return .invalid_argument;
+    const into = out_rgba orelse return .invalid_argument;
+    if (path_len == 0 or path_len > 4096) return .invalid_argument;
+    if (width == 0 or height == 0 or width > 16384 or height > 16384) return .invalid_argument;
+    if (!fx_host.Bundle.loadable) return .unsupported;
+
+    const count: usize = @as(usize, width) * @as(usize, height) * 4;
+    const held = e.gpa.alloc(u8, count) catch return .out_of_memory;
+    defer e.gpa.free(held);
+    @memcpy(held, source[0..count]);
+
+    var bundle = fx_host.Bundle.open(p[0..path_len]) catch return .not_found;
+    defer bundle.close();
+    const plugin = bundle.plugin(@intCast(index)) catch return .not_found;
+
+    const host = fx_host.Host.init(e.gpa) catch return .out_of_memory;
+    defer host.deinit();
+    const effect = host.open(plugin) catch return .unsupported;
+    defer host.close(effect);
+    host.live = effect;
+    defer host.live = null;
+
+    effect.describe("OfxImageEffectContextFilter") catch return .unsupported;
+    effect.create() catch return .unsupported;
+    effect.bind("Source", .{ .pixels = held, .width = width, .height = height, .row_bytes = width * 4 }) catch return .out_of_memory;
+    effect.bind("Output", .{ .pixels = into[0..count], .width = width, .height = height, .row_bytes = width * 4 }) catch return .out_of_memory;
+    effect.render(0, .{ 0, 0, @intCast(width), @intCast(height) }) catch return .unsupported;
+    return .ok;
 }

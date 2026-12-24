@@ -1,0 +1,13 @@
+{
+  "glf": "1.0",
+  "id": "kit.reference.backdrop-flat",
+  "version": "1.0.0",
+  "display_name": "Flat Backdrop",
+  "engine_compat": ">=0.5",
+  "capabilities": ["segmentation"],
+  "parameters": [],
+  "nodes": [
+    {"id": "backdrop", "type": "blend.pass", "inputs": {"frame": "camera"}, "params": {}}
+  ],
+  "triggers": []
+}

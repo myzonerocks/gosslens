@@ -33,16 +33,28 @@ extern "C" {
 #endif
 
 #define GOSS_ABI_MAJOR 0u
-#define GOSS_ABI_MINOR 620u
+#define GOSS_ABI_MINOR 758u
+/* Advances with every approved incompatible change, which the pre-1.0 migration
+ * permits. The major alone cannot separate two incompatible surfaces in one
+ * pre-1.0 line, so a caller built against another revision is refused. */
+#define GOSS_ABI_COMPAT 3u
 #define GOSS_ABI_VERSION ((GOSS_ABI_MAJOR << 16) | GOSS_ABI_MINOR)
+/* What a caller passes to goss_abi_check. Passing anything else is refused. */
+#define GOSS_ABI_CALLER ((GOSS_ABI_MAJOR << 16) | GOSS_ABI_COMPAT)
 /* The same value as a constant rather than a macro. Swift's importer drops a
  * macro whose body is a shift and an or, so a Swift caller reading the macro
  * does not compile; it reads this instead, and the assert keeps them in step. */
 enum { GOSS_ABI_VERSION_VALUE = (GOSS_ABI_MAJOR << 16) | GOSS_ABI_MINOR };
 _Static_assert(GOSS_ABI_VERSION_VALUE == GOSS_ABI_VERSION, "the abi version constant and its macro disagree");
+enum { GOSS_ABI_CALLER_VALUE = (GOSS_ABI_MAJOR << 16) | GOSS_ABI_COMPAT };
+_Static_assert(GOSS_ABI_CALLER_VALUE == GOSS_ABI_CALLER, "the caller constant and its macro disagree");
 
-/* Any-thread. Compare the high 16 bits against GOSS_ABI_MAJOR. */
+/* Any-thread. Reports what this build is; goss_abi_check decides what a caller
+ * may link against. */
 uint32_t goss_abi_version(void);
+
+/* Any-thread. The compatibility revision this build implements. */
+uint32_t goss_abi_compat(void);
 
 /* Which capabilities this build compiled real, as GOSS_CAP_* bits. The stub
  * and full libraries share a filename and an abi version, so this is how a
@@ -95,6 +107,9 @@ typedef enum goss_status {
      * GOSS_UNSUPPORTED on purpose: a host can grant this one, and no amount of
      * asking changes the other. */
     GOSS_OUT_OF_SCOPE = 9,
+    /* Nothing is registered under the id the caller named. The argument was
+     * well formed; the thing it names is absent. */
+    GOSS_NOT_FOUND = 10,
 } goss_status;
 
 /* Any-thread. Pass GOSS_ABI_VERSION, the version you compiled against, and get
@@ -443,6 +458,12 @@ goss_status goss_session_report_interruption(goss_session *session, goss_interru
 /* Any thread. What the recording has done so far. */
 goss_status goss_engine_recording_read_report(goss_engine *engine, goss_recording_report *out_report);
 
+/* Any-thread. Writes one frame of an offline export from cpu pixels: a
+ * rendered RGBA frame and the timestamp it belongs at, rather than a texture
+ * and a clock. stride 0 means tightly packed. An export is a file a caller
+ * drives, not a recording of time passing. */
+goss_status goss_engine_recording_submit_rgba(goss_engine *engine, const uint8_t *rgba, uint32_t stride, int64_t timestamp_us);
+
 /* Tells the next recording whether a viewfinder is watching it. True is the live camera and
  * the default; an offline lane rendering a clip faster than real time passes false, and the
  * composite then goes straight to the encoder rather than waiting on a display refresh.
@@ -786,6 +807,11 @@ goss_status goss_session_submit_hardware_buffer(goss_session *session, const gos
  * beauty chains. Capture and recording keep full frame rate at every rung. */
 goss_degrade_level goss_session_report_frame(goss_session *session, uint32_t frame_time_us, goss_thermal thermal);
 
+/* Any-thread. What this session's frames have cost, from the times the host
+ * reported: the middle one, the worst, and how many went over the budget the
+ * session was made with. A look whose middle frame is over belongs offline. */
+goss_status goss_session_frame_cost(goss_session *session, uint32_t *out_middle_us, uint32_t *out_worst_us, uint32_t *out_over_budget);
+
 /* Graph thread. The level currently in effect. */
 goss_degrade_level goss_session_degrade_level(const goss_session *session);
 
@@ -895,6 +921,64 @@ goss_status goss_session_face_count(goss_session *session, uint32_t *out_count);
  * GOSS_ERROR_INVALID_ARGUMENT once index reaches the face count, so a
  * caller loops zero to the count to visit every face. */
 goss_status goss_session_face_result_at(goss_session *session, uint32_t index, goss_face_result *out_result);
+
+/* Audio thread. Turns the active lens's voice transform off or back on
+ * without touching anything it draws, so a person keeps their own voice
+ * while wearing a character. Nonzero bypasses. The change crossfades over
+ * about ten milliseconds, so a switch mid-word does not click. */
+goss_status goss_session_set_voice_bypass(goss_session *session, uint32_t bypass);
+
+/* Audio thread. Writes 1 when the lens's voice is bypassed, else 0. */
+goss_status goss_session_voice_bypassed(goss_session *session, uint32_t *out_bypass);
+
+/* Graph thread. Reads how the submitted footage looks: sharpness 0 to 1,
+ * where 1 is a crisp frame and 0 a soft one, and the grain riding on it.
+ * A composited scene is drawn to these so it belongs to the same camera. */
+goss_status goss_session_frame_look(goss_session *session, float *out_sharpness, float *out_grain);
+
+/* How sure the subject matte a composite keys through is: the share of its
+   cells that are plainly in or plainly out. A matte the engine learned
+   reports the model's own certainty here. */
+goss_status goss_session_matte_confidence(goss_session *session, float *out_confidence);
+
+/* Graph thread. Reads the average colour the submitted footage is, three
+ * floats, with how much of the frame was neither crushed nor blown out as the
+ * certainty of that average. A scene is carried toward it by that much. */
+goss_status goss_session_frame_tone(goss_session *session, float *out_rgb, float *out_certainty);
+
+/* Graph thread. Reads how shallow the footage's own depth of field is: zero
+ * where the whole frame carries the same detail, toward one where a sharp
+ * middle sits in a soft room. A composite matching the camera softens by it. */
+goss_status goss_session_frame_depth_of_field(goss_session *session, float *out_amount);
+
+/* Audio thread. Writes how much of each mouth shape the submitted audio is
+ * speaking, in the order aa, ee, oo, ss, mm, as far as capacity allows.
+ * out_count is always the engine's own count, so a caller can size by it. */
+goss_status goss_session_visemes(goss_session *session, float *out, size_t capacity, size_t *out_count);
+
+/* Graph thread. Writes where the face the active lens wears came from: 0 none,
+ * 1 synthetic, 2 an original creation, 3 a consented likeness, and 1 in
+ * out_disclose when the lens asks for the change to be disclosed. A lens that
+ * wears a face and names no source is refused rather than drawn. */
+goss_status goss_session_identity_change(goss_session *session, uint32_t *out_source, uint32_t *out_disclose);
+
+/* Graph thread. Writes how long the body part a worn piece rides actually is,
+ * in metres, with the sigma of that measurement, and 1 in out_known only where
+ * a submitted focal length and a depth at both ends justify it. Zero and
+ * out_known 0 mean the engine will not state a size from pixels alone. */
+goss_status goss_session_worn_fit(goss_session *session, uint32_t joint, float *out_metres, float *out_sigma, uint32_t *out_known);
+
+/* Graph thread. How far across the person in frame is at the chest (0), the
+ * waist (1) or the hip (2), in metres, read from their own matte at that
+ * height with the submitted depth and lens. Known is zero where any of the
+ * three is missing: the engine states no girth it did not measure. */
+goss_status goss_session_body_girth(goss_session *session, uint32_t place, float *out_metres, float *out_sigma, uint32_t *out_known);
+
+/* Graph thread. Writes how wide the real piece a node draws is, in
+ * millimetres, as the document stated it, or zero when it states no size. A
+ * host reads this against goss_session_worn_fit before saying how a thing
+ * fits; the engine never infers a size the document did not give. */
+goss_status goss_session_worn_size(goss_session *session, const uint8_t *node_id, size_t node_id_len, float *out_mm, uint32_t *out_measured);
 
 /* Graph thread. Reads the stable track id of the index-th face, an integer
  * that stays with the same person across frames as the submission order
@@ -1015,16 +1099,6 @@ enum {
     GOSS_EDIT_ORDER_BUILD = 1
 };
 
-/* How one cut gives way to the next. */
-typedef enum goss_transition {
-    GOSS_TRANSITION_CUT = 0,
-    GOSS_TRANSITION_CROSSFADE = 1,
-    GOSS_TRANSITION_WIPE = 2,
-    GOSS_TRANSITION_SLIDE = 3,
-    GOSS_TRANSITION_FLASH = 4,
-    GOSS_TRANSITION_ZOOM = 5
-} goss_transition;
-
 /* How a still moves while it is on screen. */
 typedef enum goss_photo_motion {
     GOSS_PHOTO_MOTION_NONE = 0,
@@ -1117,11 +1191,45 @@ typedef struct goss_edit_template {
      * palette_len are read; an empty palette falls back to the sequence. */
     uint32_t palette[8];
     uint32_t palette_len;
+    /* The author's revision, as the dotted number they wrote, NUL-padded.
+     * Two templates may share an id across releases; the version says which
+     * one is held. */
+    uint8_t version[16];
 } goss_edit_template;
 
 /* One piece of media the planner can place. A photo leaves the source range
  * empty. score, focus and look are what goss_engine_autocut_set_hint
  * overrides when a model knows better. */
+/* What the reel shows at one instant: which media is live, where each is read
+ * from, and how far through a join the frame is. A frame outside the reel holds
+ * neither side; a frame mid-join holds both. */
+typedef struct goss_autocut_frame {
+    uint32_t from_valid;
+    uint32_t to_valid;
+    uint32_t from_item;
+    uint32_t from_cut;
+    uint32_t to_item;
+    uint32_t to_cut;
+    int64_t from_source_us;
+    int64_t to_source_us;
+    float from_rect[4];
+    float to_rect[4];
+    float from_speed;
+    float to_speed;
+    uint32_t transition;
+    float progress;
+} goss_autocut_frame;
+
+/* What a transition draws at one point and one instant: where each frame is
+ * read, how much of the incoming frame shows, and how much white is thrown
+ * over the result. */
+typedef struct goss_transition_sample {
+    float from_uv[2];
+    float to_uv[2];
+    float mix;
+    float flash;
+} goss_transition_sample;
+
 typedef struct goss_autocut_item {
     int64_t source_start_us;
     int64_t source_end_us;
@@ -1242,6 +1350,16 @@ goss_status goss_engine_template_at(goss_engine *engine, uint32_t index, goss_ed
 /* Adds an authored template from its JSON. A malformed template is refused
  * whole and nothing is half registered. */
 goss_status goss_engine_template_register(goss_engine *engine, const uint8_t *json, size_t json_len, uint32_t *out_index);
+
+/* Any-thread. The index of the template registered under this id, or
+ * GOSS_NOT_FOUND. An id is the identity a template keeps across releases; an
+ * index belongs to one engine and moves. */
+goss_status goss_engine_template_by_id(goss_engine *engine, const uint8_t *id, size_t id_len, uint32_t *out_index);
+
+/* Any-thread. The digest of the template at index, taken over the template as
+ * parsed, so two spellings of the same template answer alike. Tells two
+ * templates apart by content rather than by the order they arrived in. */
+goss_status goss_engine_template_digest(goss_engine *engine, uint32_t index, uint64_t *out_digest);
 
 /* Opens an automatic edit. The handle is valid until it is closed or the
  * engine is destroyed. */
@@ -1485,11 +1603,598 @@ goss_status goss_engine_autocut_add_caption(goss_engine *engine, uint32_t autocu
  * not hold them all, so a caller sizes one and asks again. */
 goss_status goss_engine_autocut_captions(goss_engine *engine, uint32_t autocut, goss_autocut_caption_span *out_spans, uint32_t capacity, uint32_t *out_count);
 
-/* Writes the plan last built as a lens, so the engine draws the edit itself:
- * one sprite per cut reads the host source named <prefix><item index>, and
- * triggers on the lens timer "reel", which the host resets at playback, ramp
- * each cut in at its own time. Reports the full length; size a buffer and ask. */
-goss_status goss_engine_autocut_to_lens(goss_engine *engine, uint32_t autocut, const uint8_t *source_prefix, size_t prefix_len, uint8_t *out, size_t capacity, size_t *out_len);
+/* Writes the plan as an OpenTimelineIO document: a clip per cut keeping the
+ * identity the planner gave it, and the parts the vocabulary cannot carry
+ * written as a binding beside them. Answers how many losses it reported. */
+goss_status goss_engine_autocut_to_otio(goss_engine *engine, uint32_t autocut, const uint8_t *source_prefix, size_t prefix_len, uint8_t *out, size_t capacity, size_t *out_len, uint32_t *out_losses);
+
+/* Any-thread. Writes the reel's captions as WebVTT, which a player reads with
+ * no knowledge of this engine. Always reports the full length, so a caller
+ * sizes its buffer by asking first with a null out. */
+goss_status goss_engine_autocut_to_vtt(goss_engine *engine, uint32_t autocut, uint8_t *out, size_t capacity, size_t *out_len);
+
+/* How many transitions this build draws. The stable name is the contract; the
+ * id is an index into this build and must not be written down. */
+uint32_t goss_edit_transition_count(void);
+goss_status goss_edit_transition_name(uint32_t id, uint8_t *out, size_t capacity, size_t *out_len);
+goss_status goss_edit_transition_by_name(const uint8_t *name, size_t name_len, uint32_t *out_id);
+
+/* How many transitions this build imported from upstream-contract files, and
+ * the name of each. The id a session takes is one-based in this order. */
+uint32_t goss_edit_imported_transition_count(void);
+goss_status goss_edit_imported_transition_name(uint32_t import_id, uint8_t *out, size_t capacity, size_t *out_len);
+
+
+/* Any-thread. The reel at an explicit time, given as a value over a rate so a
+ * frame at 29.97 lands where it belongs. A seek answers the same whatever order
+ * the times are asked in. */
+goss_status goss_engine_autocut_frame_at(goss_engine *engine, uint32_t autocut, int64_t time_value, int64_t time_rate, goss_autocut_frame *out_frame);
+
+/* Any-thread. Reads a MaterialX document and reports how much of it this
+ * engine draws: the nodes it holds, how many map onto a node this engine has,
+ * how many do not, and whether the mapped part builds and validates as a
+ * material graph. Measuring is not importing, so both are reported. */
+/* What a scene document holds, as this engine reads it. */
+typedef struct goss_scene_read {
+  uint32_t prims;
+  uint32_t meshes;
+  uint32_t points;
+  uint32_t faces;
+  uint32_t references;
+  uint32_t payloads;
+  uint32_t bound;
+  uint32_t instanced;
+  uint32_t variant_sets;
+  uint32_t hidden;
+  uint32_t unsupported;
+  uint32_t up_axis;
+  float metres_per_unit;
+} goss_scene_read;
+
+/* Any-thread. Reads a scene document in its text form and reports what it
+ * holds: the prims carried, the geometry they state, the layers they point at,
+ * and what the reader did not carry. Reading is not building. */
+goss_status goss_scene_read_usd(goss_engine *engine, const uint8_t *document, size_t document_len, goss_scene_read *out_read);
+
+/* Any-thread. One mesh out of a scene document as the points and corners a
+   builder needs, with the transform the prim carries. The counts always come
+   back, so a caller sizes its buffers from them and calls again. */
+goss_status goss_scene_usd_mesh(goss_engine *engine, const uint8_t *document, size_t document_len, uint32_t mesh_index, float *out_points, size_t points_capacity, uint32_t *out_point_count, uint32_t *out_face_counts, size_t face_capacity, uint32_t *out_face_count, uint32_t *out_indices, size_t indices_capacity, uint32_t *out_index_count, float *out_transform);
+
+/* Any-thread. A colour decision list read into the slopes, offsets and powers
+   it carries plus its saturation. What the document said and this engine has no
+   place for is counted, so a caller knows the grade is partial. */
+/* Any-thread. The garment in one picture drawn onto the person in another, by
+   the model handed in. Every picture is the same size and straight RGBA: the
+   wearer, the garment alone, and the garment's own mask. Whatever the optional
+   occluder marks is in front of the cloth and keeps the wearer's own pixel. The
+   wearer's alpha is kept: a transfer changes the cloth, not what is cut out. */
+goss_status goss_wardrobe_transfer(goss_engine *engine, const uint8_t *model_bytes, size_t model_len, const uint8_t *wearer_rgba, const uint8_t *garment_rgba, const uint8_t *garment_mask_rgba, const uint8_t *occluder_rgba, uint32_t width, uint32_t height, uint8_t *out_rgba);
+
+/* Any-thread. Which way the picture moved since the last frame and how much of
+   it moved rather than changed, which is the motion a composited scene is
+   already smeared along. Known is zero where nothing moved. */
+goss_status goss_session_camera_motion(goss_session *session, float *out_across, float *out_down, float *out_speed, uint32_t *out_known);
+
+/* Session thread. Forgets everyone the session is tracking and keeps every
+   model: the body worker, the face identities and the held body start from
+   nobody, which is what a camera switch or a new clip needs. */
+goss_status goss_session_reset_tracking(goss_session *session);
+
+/* How many amounts a body sculpt carries, which is how large a buffer
+   goss_session_body_build fills. */
+#define GOSS_BODY_SCULPT_COUNT 13u
+
+/* Any-thread. The build the engine reads off the subject, in the same order a
+   lens states its body sculpt, as the amounts that would take a plain body to
+   this one. Known is zero until all three bands have been measured. */
+goss_status goss_session_body_build(goss_session *session, float *out_amounts, size_t capacity, uint32_t *out_known);
+
+/* Any-thread. Whether a body sculpt and the garments over it follow the
+   measured build rather than the one the lens states. Off until asked. */
+goss_status goss_session_fit_to_measured_body(goss_session *session, uint32_t enabled);
+
+goss_status goss_grade_cdl_read(goss_engine *engine, const uint8_t *document, size_t document_len, float *out_slope, float *out_offset, float *out_power, float *out_saturation, uint32_t *out_unsupported);
+
+/* Any-thread. The same grade written back out as the published document, so a
+   round trip through this engine is one another tool can read. */
+goss_status goss_grade_cdl_write(goss_engine *engine, const float *slope, const float *offset, const float *power, float saturation, uint8_t *out_document, size_t out_capacity, size_t *out_len);
+
+/* Any-thread. One colour through a grade, in the published order: slope,
+   offset, power, then saturation about the luminance it defines. */
+goss_status goss_grade_cdl_apply(const float *slope, const float *offset, const float *power, float saturation, const float *in_rgb, float *out_rgb);
+
+/* Any-thread. A colour through a published look-up document, read from the
+   document's own table rather than resampled. */
+goss_status goss_grade_clf_apply(goss_engine *engine, const uint8_t *document, size_t document_len, const float *in_rgb, float *out_rgb, uint32_t *out_unsupported);
+
+/* Any-thread. The projection a headset's own field of view asks for. The four
+   angles are the published ones, left, right, up then down, signed from the
+   view axis. */
+goss_status goss_xr_view_projection(const float *angles, float near, float far, float *out_matrix);
+
+/* Any-thread. A pose as the matrix a renderer multiplies by. The orientation
+   is the published quaternion order, x y z w. */
+goss_status goss_xr_pose_matrix(const float *orientation, const float *position, float *out_matrix);
+
+/* Any-thread. Which person in frame heard speech belongs to: the loudest
+   mouth wins, but only where it is far enough ahead of the next to mean
+   anything. A sound the engine cannot place reports no speaker. */
+goss_status goss_fusion_associate_sound(float sound_level, const float *speaker_mouths, const uint32_t *speaker_ids, size_t speaker_count, uint32_t *out_speaker, float *out_confidence, uint32_t *out_ambiguous);
+
+/* Any-thread. How strange a reading is against what the engine expects, and
+   whether that is strange enough to say nothing. */
+goss_status goss_fusion_reading_strangeness(const float *reading, const float *mean, const float *spread, size_t count, float past, float *out_strangeness, uint32_t *out_abstains);
+
+/* Any-thread. How many effects a published plugin bundle carries. A target
+   with no loader for somebody else's code reports unsupported, which is not a
+   bundle that holds nothing. */
+goss_status goss_fx_bundle_count(const uint8_t *path, size_t path_len, uint32_t *out_count);
+
+/* Any-thread. One effect's own identifier out of a bundle, as it states it. */
+goss_status goss_fx_bundle_identifier(const uint8_t *path, size_t path_len, uint32_t index, uint8_t *out_identifier, size_t out_capacity, size_t *out_len);
+
+/* Any-thread. A frame through one effect of a published bundle, in the filter
+   context: the engine owns both pictures and the plugin draws into the second. */
+goss_status goss_fx_bundle_render(goss_engine *engine, const uint8_t *path, size_t path_len, uint32_t index, uint32_t width, uint32_t height, const uint8_t *in_rgba, uint8_t *out_rgba);
+
+goss_status goss_material_read_materialx(goss_engine *engine, const uint8_t *document, size_t document_len, uint32_t *out_nodes, uint32_t *out_mapped, uint32_t *out_unmapped, uint32_t *out_imported);
+
+/* Any-thread. The imported graph as the JSON a lens carries, so a document
+ * becomes a material a host can package and draw through the same path an
+ * authored one takes. A document this engine cannot draw writes nothing. */
+goss_status goss_material_materialx_to_glf(goss_engine *engine, const uint8_t *document, size_t document_len, uint8_t *out, size_t capacity, size_t *out_len);
+
+/* Any-thread. How many animations a dotLottie archive carries, and one of them
+ * as the document it is, so the reader that reads a bare document reads this
+ * one too. The archive is a zip holding its animations as documents. */
+/* Any-thread. Whether a package is the one its author signed, which is what a
+ * host asks before anything inside it runs. A malformed key or signature is
+ * refused as an argument; bytes that simply do not verify answer zero. */
+goss_status goss_lens_verify_package(const uint8_t *bytes, size_t len, const uint8_t *public_key, size_t key_len, const uint8_t *signature, size_t signature_len, uint32_t *out_verified);
+
+/* Any-thread. Draws one frame of an animation document: every shape layer live
+ * at that frame, through its own transform, filled with the colour its author
+ * gave. Reading an animation is not drawing it; this is the drawing. */
+/* Any-thread. Draws a drawing: every shape it carries, placed by the view box
+ * into the pixels asked for, filled with its own colour or the gradient it
+ * names. Reading a drawing is not drawing it; this is the drawing. */
+goss_status goss_svg_render(goss_engine *engine, const uint8_t *document, size_t document_len, uint32_t width, uint32_t height, uint8_t *out_rgba);
+
+goss_status goss_lottie_render_frame(goss_engine *engine, const uint8_t *document, size_t document_len, float frame, uint32_t width, uint32_t height, uint8_t *out_rgba);
+
+goss_status goss_lottie_archive_count(const uint8_t *bytes, size_t len, uint32_t *out_count);
+goss_status goss_lottie_archive_animation(goss_engine *engine, const uint8_t *bytes, size_t len, uint32_t index, uint8_t *out, size_t capacity, size_t *out_len);
+
+/* GOSS_EASING_* : how a progress is eased, per CSS Easing Level 1. CUBIC reads
+ * the timing's four control values; STEPS reads its count and position. */
+enum {
+    GOSS_EASING_LINEAR = 0,
+    GOSS_EASING_EASE = 1,
+    GOSS_EASING_EASE_IN = 2,
+    GOSS_EASING_EASE_OUT = 3,
+    GOSS_EASING_EASE_IN_OUT = 4,
+    GOSS_EASING_CUBIC = 5,
+    GOSS_EASING_STEPS = 6
+};
+
+/* GOSS_STEP_* : where a staircase jumps. */
+enum {
+    GOSS_STEP_START = 0,
+    GOSS_STEP_END = 1,
+    GOSS_STEP_JUMP_BOTH = 2,
+    GOSS_STEP_JUMP_NONE = 3
+};
+
+/* GOSS_DIRECTION_* : which way an iteration runs. */
+enum {
+    GOSS_DIRECTION_NORMAL = 0,
+    GOSS_DIRECTION_REVERSE = 1,
+    GOSS_DIRECTION_ALTERNATE = 2,
+    GOSS_DIRECTION_ALTERNATE_REVERSE = 3
+};
+
+/* GOSS_FILL_* : what shows outside the active interval. */
+enum {
+    GOSS_FILL_NONE = 0,
+    GOSS_FILL_FORWARDS = 1,
+    GOSS_FILL_BACKWARDS = 2,
+    GOSS_FILL_BOTH = 3
+};
+
+/* One animation's timing. Durations are microseconds; iterations may be
+ * fractional, and zero means the animation never runs. */
+typedef struct goss_timing {
+    int64_t delay_us;
+    int64_t duration_us;
+    int64_t end_delay_us;
+    float iterations;
+    uint32_t direction;
+    uint32_t fill;
+    uint32_t easing;
+    float cubic[4];
+    uint32_t steps;
+    uint32_t step_position;
+} goss_timing;
+
+/* Any-thread. Resolves a time against a timing: whether the animation applies,
+ * the eased progress to read a value at, and which iteration the time fell in.
+ * Outside the active interval with no fill, out_applies is zero and a caller
+ * leaves the value alone rather than writing a default over it. */
+goss_status goss_timing_progress(const goss_timing *timing, int64_t local_us, float *out_progress, uint32_t *out_iteration, uint32_t *out_applies);
+
+/* GOSS_TRANSITION_* : how a registered transition draws. A cut swaps, a mix
+ * blends, a wipe sweeps a hard edge, a slide moves both frames, a zoom scales
+ * both about the centre, a flash throws a colour over the swap. */
+enum {
+    GOSS_TRANSITION_DRAWS_CUT = 0,
+    GOSS_TRANSITION_DRAWS_MIX = 1,
+    GOSS_TRANSITION_DRAWS_WIPE = 2,
+    GOSS_TRANSITION_DRAWS_SLIDE = 3,
+    GOSS_TRANSITION_DRAWS_ZOOM = 4,
+    GOSS_TRANSITION_DRAWS_FLASH = 5
+};
+
+/* Any-thread. Adds a transition by name and recipe, so a host or a package
+ * brings one without this header or any SDK changing. angle is turns of a full
+ * circle, reach is how far a zoom pushes, color_rgb is what a flash throws and
+ * may be NULL for white. A name already registered is refused. */
+goss_status goss_edit_transition_register(const uint8_t *name, size_t name_len, const uint8_t *otio_type, size_t otio_type_len, uint32_t overlaps, uint32_t behaviour, float angle, float reach, const float *color_rgb, uint32_t *out_id);
+
+/* Any-thread. What a transition draws at one point and one instant, so a host
+ * drawing its own frames joins two shots the way the engine would. */
+goss_status goss_edit_transition_sample(uint32_t id, float u, float v, float progress, goss_transition_sample *out_sample);
+
+/* GOSS_BLEND_* : the separable blend modes of W3C Compositing and Blending
+ * Level 1, in the order the profile lists them. */
+enum {
+    GOSS_BLEND_NORMAL = 0,
+    GOSS_BLEND_MULTIPLY = 1,
+    GOSS_BLEND_SCREEN = 2,
+    GOSS_BLEND_OVERLAY = 3,
+    GOSS_BLEND_DARKEN = 4,
+    GOSS_BLEND_LIGHTEN = 5,
+    GOSS_BLEND_COLOR_DODGE = 6,
+    GOSS_BLEND_COLOR_BURN = 7,
+    GOSS_BLEND_HARD_LIGHT = 8,
+    GOSS_BLEND_SOFT_LIGHT = 9,
+    GOSS_BLEND_DIFFERENCE = 10,
+    GOSS_BLEND_EXCLUSION = 11,
+    GOSS_BLEND_HUE = 12,
+    GOSS_BLEND_SATURATION = 13,
+    GOSS_BLEND_COLOR = 14,
+    GOSS_BLEND_LUMINOSITY = 15
+};
+
+/* One child of a project's track, as a caller reads it back. kind is 0 for a
+ * clip, 1 for a gap, 2 for a transition; a transition's offsets are carried in
+ * the source range fields. */
+typedef struct goss_project_clip {
+    uint8_t name[64];
+    uint32_t name_len;
+    uint32_t kind;
+    int64_t source_start_value;
+    int64_t source_end_value;
+    int64_t source_rate;
+    uint8_t media[128];
+    uint32_t media_len;
+    uint32_t media_present;
+} goss_project_clip;
+
+/* Any-thread. Opens an empty project: the canonical editable object, tracks of
+ * clips on one clock with everything a cut carries beside them. */
+goss_status goss_project_open(goss_engine *engine, uint32_t *out_project);
+
+/* Any-thread. Closes a project and frees everything it held. */
+void goss_project_close(goss_engine *engine, uint32_t project);
+
+/* Any-thread. Opens a project from the plan an automatic edit built, so a
+ * drawn reel becomes something a person can open and move. */
+goss_status goss_project_from_autocut(goss_engine *engine, uint32_t autocut, const uint8_t *source_prefix, size_t prefix_len, uint32_t *out_project);
+
+/* Any-thread. Opens a project from an interchange document. Anything the
+ * subset cannot carry is counted rather than dropped in silence. */
+goss_status goss_project_from_otio(goss_engine *engine, const uint8_t *json, size_t json_len, uint32_t *out_project, uint32_t *out_losses);
+
+/* Any-thread. Writes the project as an interchange document. Always reports the
+ * full length, so a caller sizes its buffer by asking with a NULL out. */
+goss_status goss_project_to_otio(goss_engine *engine, uint32_t project, uint8_t *out, size_t capacity, size_t *out_len, uint32_t *out_losses);
+
+/* Any-thread. The template a project was drawn by: the id it carries and the
+ * digest of the template as it stood then. Compare that digest with
+ * goss_engine_template_digest to learn whether the template has moved under a
+ * project that is open. GOSS_NOT_FOUND when no template drew it. */
+goss_status goss_project_template_pin(goss_engine *engine, uint32_t project, uint8_t *out_id, size_t capacity, size_t *out_len, uint64_t *out_digest);
+
+/* One resource a project resolved: what kind, what it was called, and the
+ * digest it had at the time. kind is 0 a template, 1 a package, 2 an asset. */
+typedef struct goss_project_resource {
+    uint32_t kind;
+    uint32_t name_len;
+    uint64_t digest;
+    uint8_t name[128];
+} goss_project_resource;
+
+/* Any-thread. Pins a resource a project resolved, with the digest it had then.
+ * Pinning the same name twice updates it rather than recording it twice. */
+goss_status goss_project_pin_resource(goss_engine *engine, uint32_t project, uint32_t kind, const uint8_t *name, size_t name_len, uint64_t digest);
+
+/* Any-thread. How many resources the project pinned. */
+goss_status goss_project_resource_count(goss_engine *engine, uint32_t project, uint32_t *out_count);
+
+/* Any-thread. One pinned resource, so a caller compares what a project was
+ * built from with what a registry holds now. */
+goss_status goss_project_resource_at(goss_engine *engine, uint32_t project, uint32_t index, goss_project_resource *out_resource);
+
+/* Any-thread. Adds a track: 0 for pictures, 1 for sound. */
+goss_status goss_project_add_track(goss_engine *engine, uint32_t project, uint32_t kind, const uint8_t *name, size_t name_len, uint32_t *out_track);
+
+/* Any-thread. Adds a clip at index, or at the end when index is the child
+ * count. The media name is what a host resolves to real bytes. */
+goss_status goss_project_add_clip(goss_engine *engine, uint32_t project, uint32_t track, uint32_t index, const uint8_t *name, size_t name_len, const uint8_t *media, size_t media_len, int64_t source_start, int64_t source_end, int64_t source_rate);
+
+/* Any-thread. Puts a transition before the clip at index, by registry id. An
+ * index with no clip before it is refused: a transition joins two shots. */
+goss_status goss_project_set_transition(goss_engine *engine, uint32_t project, uint32_t track, uint32_t index, uint32_t transition, int64_t in_value, int64_t out_value, int64_t rate);
+
+/* Any-thread. Removes one child of a track. */
+goss_status goss_project_remove_child(goss_engine *engine, uint32_t project, uint32_t track, uint32_t index);
+
+/* Any-thread. Moves one child of a track to another position in that track. */
+goss_status goss_project_move_child(goss_engine *engine, uint32_t project, uint32_t track, uint32_t from_index, uint32_t to_index);
+
+/* Any-thread. How many tracks the project holds. */
+goss_status goss_project_track_count(goss_engine *engine, uint32_t project, uint32_t *out_count);
+
+/* Any-thread. What one track carries: 0 pictures, 1 sound, and how many
+ * children it holds. */
+goss_status goss_project_track_at(goss_engine *engine, uint32_t project, uint32_t track, uint32_t *out_kind, uint32_t *out_children);
+
+/* Any-thread. What a track carries: 0 video, 1 audio, 2 text, 3 graphics, 4
+ * effects. The interchange edition has kinds only for video and audio, so the
+ * rest ride a video track with the role written in its metadata. */
+goss_status goss_project_track_role(goss_engine *engine, uint32_t project, uint32_t track, uint32_t *out_role);
+
+/* Any-thread. Adds a text item to a text track, carrying the words to draw,
+ * and hangs an effect on the clip at an index with the time scalar a linear
+ * retime reads. An effect on anything but a clip is refused. */
+goss_status goss_project_add_text(goss_engine *engine, uint32_t project, uint32_t track, uint32_t index, const uint8_t *text, size_t text_len, int64_t start, int64_t end, int64_t rate);
+goss_status goss_project_add_effect(goss_engine *engine, uint32_t project, uint32_t track, uint32_t index, const uint8_t *effect_name, size_t effect_len, double time_scalar);
+
+/* What this build of the project API can do, read from its own limits. */
+typedef struct goss_project_capabilities {
+  uint32_t track_roles;
+  uint32_t max_tracks;
+  uint32_t max_children_per_track;
+  uint32_t transitions;
+  uint32_t imported_transitions;
+  uint32_t interchange_major;
+  uint32_t interchange_minor;
+  uint32_t interchange_patch;
+} goss_project_capabilities;
+
+/* Any-thread. What this build can do, so a host asks rather than assumes. */
+goss_status goss_project_read_capabilities(goss_engine *engine, goss_project_capabilities *out_capabilities);
+
+/* Any-thread. One child of a track, by index. */
+goss_status goss_project_clip_at(goss_engine *engine, uint32_t project, uint32_t track, uint32_t index, goss_project_clip *out_clip);
+
+/* The item number that means the chosen music rather than a piece of media. */
+#define GOSS_AUTOCUT_MUSIC_ITEM 0xFFFFFFFFu
+
+/* GOSS_AUDIO_PART_* : which part of a sound to keep. Harmonic is what holds a
+ * pitch, percussive what does not. */
+enum {
+    GOSS_AUDIO_PART_OFF = 0,
+    GOSS_AUDIO_PART_HARMONIC = 1,
+    GOSS_AUDIO_PART_PERCUSSIVE = 2
+};
+
+/* Any-thread. Keeps one part of a sound at a strength, interleaved in and out.
+ * A caller filters audio with this before placing it in a bed. */
+goss_status goss_audio_keep_part(uint32_t part, float strength, uint32_t channels, const float *samples, uint32_t frames, float *out_samples);
+
+/* Any-thread. Opens an audio bed for a reel at a rate and a channel count. The
+ * bed holds what is fed to it until it is mixed or closed. */
+goss_status goss_engine_autocut_audio_open(goss_engine *engine, uint32_t autocut, uint32_t sample_rate, uint32_t channels, uint32_t *out_bed);
+
+/* Any-thread. Closes an audio bed and frees what it held. */
+void goss_engine_autocut_audio_close(goss_engine *engine, uint32_t bed);
+
+/* Any-thread. Hands the bed one item's audio, interleaved at the bed's own rate
+ * and channel count. GOSS_AUTOCUT_MUSIC_ITEM is the chosen track, which ducks
+ * under whatever the clips are saying. */
+goss_status goss_engine_autocut_audio_add(goss_engine *engine, uint32_t bed, uint32_t item, const float *samples, uint32_t frames);
+
+/* Any-thread. Mixes the bed: every cut's audio where the plan puts it and at
+ * the gain the plan gave it, the music under it, and the programme loudness of
+ * the result in LUFS. Always reports the full length in frames. */
+goss_status goss_engine_autocut_audio_mix(goss_engine *engine, uint32_t bed, float *out, size_t capacity_frames, size_t *out_frames, double *out_lufs);
+
+/* Any-thread. The buses a bed mixes through and where each item's audio goes:
+ * a bus has its own level and may feed another, an item feeds a bus and may
+ * send to a second at a level, and the music takes a route of its own. A bus
+ * of -1 is the mix itself, and a bus feeding one already carried goes to the
+ * mix rather than round a circle. */
+goss_status goss_engine_autocut_audio_add_bus(goss_engine *engine, uint32_t bed, const uint8_t *name, size_t name_len, float gain, int32_t output_bus, uint32_t *out_bus);
+goss_status goss_engine_autocut_audio_route(goss_engine *engine, uint32_t bed, uint32_t item, int32_t output_bus, int32_t send_bus, float send_gain);
+goss_status goss_engine_autocut_audio_route_music(goss_engine *engine, uint32_t bed, int32_t output_bus);
+
+/* GOSS_MUX_TRACK_* : which kind of track a muxer is told about. */
+enum {
+    GOSS_MUX_TRACK_VIDEO = 0,
+    GOSS_MUX_TRACK_AUDIO = 1
+};
+
+/* Any-thread. Opens a muxer, which holds the samples fed to it until the file
+ * is finished or the muxer is closed. */
+goss_status goss_muxer_open(goss_engine *engine, uint32_t *out_muxer);
+
+/* Any-thread. Closes a muxer and frees what it held. Closing without finishing
+ * cancels an export: no file, and no partial file. */
+void goss_muxer_close(goss_engine *engine, uint32_t muxer);
+
+/* Any-thread. Declares a track. codec and config_kind are four-character codes
+ * ("avc1", "avcC", "Opus", "dOps"), and config is the decoder configuration
+ * written into the sample entry verbatim. */
+goss_status goss_muxer_add_track(goss_engine *engine, uint32_t muxer, uint32_t kind, uint32_t timescale, const uint8_t *codec, const uint8_t *config_kind, const uint8_t *config, size_t config_len, uint32_t width, uint32_t height, uint32_t channels, uint32_t sample_rate, uint32_t *out_track);
+
+/* Any-thread. Adds one encoded sample. The bytes are copied, so an encoder may
+ * reuse its buffer at once. duration and composition_offset are in the track's
+ * own timescale; the offset is composition time minus decode time, which a
+ * codec that reorders frames reports and which is zero otherwise. */
+goss_status goss_muxer_add_sample(goss_engine *engine, uint32_t muxer, uint32_t track, const uint8_t *bytes, size_t len, uint32_t duration, uint32_t sync, int32_t composition_offset);
+
+/* Any-thread. Writes the file. Always reports the full length, so a caller
+ * sizes its buffer by asking with a NULL out first. */
+goss_status goss_muxer_finish(goss_engine *engine, uint32_t muxer, uint8_t *out, size_t capacity, size_t *out_len);
+
+/* What an export covers: how many frames at the asked cadence, how many audio
+ * samples beside them, and the reel's own length as a value over a rate. */
+typedef struct goss_export_walk {
+    int64_t frames;
+    int64_t samples;
+    int64_t duration_value;
+    int64_t duration_rate;
+    int64_t rate_numerator;
+    int64_t rate_denominator;
+} goss_export_walk;
+
+/* Any-thread. Plans an export at an exact cadence: a rate is a numerator over
+ * a denominator, so 30000/1001 is itself rather than 29.97 and a frame index
+ * maps to an instant with no drift however long the reel runs. */
+goss_status goss_engine_autocut_export_walk(goss_engine *engine, uint32_t autocut, int64_t rate_numerator, int64_t rate_denominator, int64_t sample_rate, goss_export_walk *out_walk);
+
+/* What one step of the scheduler did: how many media it opened and closed, how
+ * many the budget could not hold, and how many it holds now. */
+typedef struct goss_reel_step {
+  uint32_t opened;
+  uint32_t closed;
+  uint32_t starved;
+  uint32_t resident;
+} goss_reel_step;
+
+/* Any-thread. Binds one item of a reel to the media it decodes from, says how
+ * many media may stay open and how far ahead to read, runs the scheduler at an
+ * instant, and decodes one frame from what the scheduler holds open. An item
+ * nothing holds open is refused rather than opened behind the budget's back. */
+goss_status goss_engine_autocut_bind_media(goss_engine *engine, uint32_t autocut, uint32_t item, const uint8_t *path, size_t path_len);
+goss_status goss_engine_autocut_set_decoder_budget(goss_engine *engine, uint32_t autocut, uint32_t capacity, int64_t prefetch_us);
+goss_status goss_engine_autocut_advance(goss_engine *engine, uint32_t autocut, int64_t when_us, goss_reel_step *out_step);
+goss_status goss_engine_autocut_frame_bgra(goss_engine *engine, uint32_t autocut, uint32_t item, int64_t when_us, uint8_t *out_bgra, size_t capacity, uint32_t *out_width, uint32_t *out_height);
+
+/* Any-thread. One side of the reel at an instant (0 outgoing, 1 incoming),
+ * decoded from media the scheduler holds open and read where the cut's own
+ * speed ramp puts it. The reel's frame, not a time a host worked out. */
+goss_status goss_engine_autocut_reel_frame_bgra(goss_engine *engine, uint32_t autocut, int64_t when_us, uint32_t side, uint8_t *out_bgra, size_t capacity, uint32_t *out_width, uint32_t *out_height);
+
+/* Any-thread. The reel the project describes: one frame at an instant, the
+ * cadence walk of an export, and the media one item reads. These answer from
+ * the project's own tracks rather than from a plan kept beside it. */
+goss_status goss_project_frame_at(goss_engine *engine, uint32_t project, int64_t time_value, int64_t time_rate, goss_autocut_frame *out_frame);
+goss_status goss_project_export_walk(goss_engine *engine, uint32_t project, int64_t rate_numerator, int64_t rate_denominator, int64_t sample_rate, goss_export_walk *out_walk);
+goss_status goss_project_media_at(goss_engine *engine, uint32_t project, uint32_t item, uint8_t *out, size_t capacity, size_t *out_len);
+
+/* Any-thread. The media a reel needs resident over a half-open time range,
+ * which is what a host binds textures for. A long reel needs no more at once
+ * than its overlapping cuts. Reports the count written; a range needing more
+ * than capacity fills it and reports capacity. */
+goss_status goss_engine_autocut_live_sources(goss_engine *engine, uint32_t autocut, int64_t from_value, int64_t to_value, int64_t time_rate, uint32_t *out_items, uint32_t capacity, uint32_t *out_count);
+
+/* What a threshold comparison answers. A reading nothing measured abstains:
+ * a raw score orders observations and says nothing about probability. */
+enum {
+    GOSS_DECISION_BELOW = 0,
+    GOSS_DECISION_ABOVE = 1,
+    GOSS_DECISION_ABSTAIN = 2
+};
+
+/* Any-thread. Compares one reading to a threshold, or abstains. calibration is
+ * 1 where a measurement backs the number and 0 where it does not. The only
+ * place in the engine where a score becomes a verdict. */
+uint32_t goss_reading_decide(float score, uint32_t calibration, float threshold);
+
+/* GOSS_TRANSFER_* : how a signal encodes light. Linear, the sRGB curve, the
+ * BT.709 camera curve, BT.2100's perceptual quantiser, BT.2100's hybrid log
+ * gamma. */
+enum {
+    GOSS_TRANSFER_LINEAR = 0,
+    GOSS_TRANSFER_SRGB = 1,
+    GOSS_TRANSFER_BT709 = 2,
+    GOSS_TRANSFER_PQ = 3,
+    GOSS_TRANSFER_HLG = 4
+};
+
+/* Any-thread. Converts a whole RGBA8 frame between colour spaces and transfer
+ * functions. Alpha is carried untouched because alpha is coverage, not light.
+ * A tone_map_peak above zero brings the highlights down on the way. */
+goss_status goss_color_convert_frame(uint32_t from_space, uint32_t from_transfer, uint32_t to_space, uint32_t to_transfer, double tone_map_peak, uint32_t width, uint32_t height, const uint8_t *in_rgba, uint8_t *out_rgba);
+
+/* Any-thread. Reads a subsampled chroma plane back at full resolution and
+ * writes one at its subsampled size. Sampling is 0 full, 1 half the columns,
+ * 2 half the columns and rows; siting is 0 on the first luma sample of a pair
+ * and 1 between the two, which is where the standards disagree. */
+goss_status goss_color_upsample_chroma(uint32_t width, uint32_t height, uint32_t sampling, uint32_t siting, const uint8_t *plane, uint8_t *out_plane);
+goss_status goss_color_downsample_chroma(uint32_t width, uint32_t height, uint32_t sampling, const uint8_t *plane, uint8_t *out_plane);
+
+/* Any-thread. Draws a frame the way it is meant to be seen, by the EXIF
+ * arrangement a file carries (1 to 8). A quarter turn swaps the axes, and the
+ * size it lands at is reported so a caller allocates for it. */
+goss_status goss_color_orient_frame(uint32_t width, uint32_t height, uint32_t orientation, const uint8_t *in_rgba, uint8_t *out_rgba, uint32_t *out_width, uint32_t *out_height);
+
+/* Any-thread. Converts one encoded RGB triple (three floats) between colour
+ * spaces and transfer functions, through linear light and the primaries each
+ * standard fixes. Spaces are 0 sRGB, 1 Display-P3, 2 Rec.2020, 3 ACES2065-1
+ * and 4 ACEScg; a conversion between whites adapts rather than pretending the
+ * two are the same. Transfers add 5 for the Academy's own ACEScct. */
+goss_status goss_color_convert(uint32_t from_space, uint32_t from_transfer, uint32_t to_space, uint32_t to_transfer, const float *rgb, float *out_rgb);
+
+/* Any-thread. Where a renderer must start to draw a frame correctly when the
+ * effects in play depend on what came before: a time to start at and how many
+ * frames to run before the one asked for. warmup_us is how far back the
+ * longest temporal effect reaches; the window never crosses a cut. */
+goss_status goss_engine_autocut_checkpoint(goss_engine *engine, uint32_t autocut, int64_t time_value, int64_t time_rate, int64_t warmup_us, int64_t frame_us, int64_t *out_start_us, uint32_t *out_warmup_frames);
+
+/* Any-thread. Renders the reel's own frame at a time: each side read through
+ * its cut's rectangle, wearing its cut's exposure and white balance, joined by
+ * its transition. The caller passes the decoded media for the items
+ * goss_engine_autocut_frame_at named, at the same frame size, as RGBA8. */
+goss_status goss_engine_autocut_render_frame(goss_engine *engine, uint32_t autocut, int64_t time_value, int64_t time_rate, uint32_t width, uint32_t height, const uint8_t *from_rgba, const uint8_t *to_rgba, uint8_t *out_rgba);
+
+/* Render-thread. Joins two defined sources at the head of the composite: the
+ * frame draws as the transition says instead of as a layout, from the same
+ * recipe goss_composite_join uses. The camera is not a side of a join. */
+goss_status goss_session_set_join(goss_session *session, const uint8_t *from_source, size_t from_len, const uint8_t *to_source, size_t to_len, uint32_t transition, float progress);
+
+/* Render-thread. Sets what each side of a join reads and wears: the rectangle
+ * of its own source as x, y, w, h, its exposure in stops and its white
+ * balance. These are a cut's own fields. Either rect may be NULL to leave it. */
+goss_status goss_session_set_join_layers(goss_session *session, const float *from_rect, const float *to_rect, float from_exposure, float from_white_balance, float to_exposure, float to_white_balance);
+
+/* Render-thread. Draws the join through one of the imported transitions, with
+ * the knob its author declared. The id is one-based in import order; zero goes
+ * back to the registry's own drawing, and knob may be NULL to leave it. */
+goss_status goss_session_set_join_import(goss_session *session, uint32_t import_id, const float *knob);
+
+/* Render-thread. Binds a defined source as the texture an imported transition
+ * named for itself, the one texture beyond the two frames such a shader may
+ * read. A zero length name unbinds it. */
+goss_status goss_session_set_join_texture(goss_session *session, const uint8_t *name, size_t name_len);
+
+/* Render-thread. Ends the join, so the composite goes back to its layout. */
+void goss_session_clear_join(goss_session *session);
+
+/* Any-thread. Composes one frame of a join on the CPU: the outgoing frame, the
+ * incoming frame and the transition's own sampling, written as RGBA8 of
+ * width * height * 4 bytes. Either source may be NULL, which is what the ends
+ * of a join look like. This is the reference a GPU path is compared against. */
+goss_status goss_composite_join(uint32_t transition, float progress, uint32_t width, uint32_t height, const uint8_t *from_rgba, const uint8_t *to_rgba, uint8_t *out_rgba);
+
+
+/* Any-thread. Composites one source colour over one backdrop colour with a
+ * blend mode. Colours are non-premultiplied RGBA in 0..1, four floats each. */
+goss_status goss_composite_blend(uint32_t mode, const float *backdrop_rgba, const float *source_rgba, float *out_rgba);
+
 
 
 /* Content analysis: what the engine can say a piece of content holds, as
@@ -3229,8 +3934,13 @@ _Static_assert(offsetof(goss_lens_signals, world_tracking_state) == 8, "goss_len
 _Static_assert(sizeof(goss_beat_grid) == 48, "goss_beat_grid layout is frozen");
 _Static_assert(sizeof(goss_vibe) == 16, "goss_vibe layout is frozen");
 _Static_assert(sizeof(goss_shot) == 48, "goss_shot layout is frozen");
-_Static_assert(sizeof(goss_edit_template) == 312, "goss_edit_template layout is frozen");
+_Static_assert(sizeof(goss_edit_template) == 328, "goss_edit_template layout is pinned to ABI compat 2");
 _Static_assert(sizeof(goss_autocut_item) == 344, "goss_autocut_item layout is frozen");
+_Static_assert(sizeof(goss_autocut_frame) == 88, "goss_autocut_frame layout is pinned to ABI compat 2");
+_Static_assert(sizeof(goss_transition_sample) == 24, "goss_transition_sample layout is pinned to ABI compat 2");
+_Static_assert(sizeof(goss_export_walk) == 48, "goss_export_walk layout is pinned to ABI compat 2");
+_Static_assert(sizeof(goss_project_clip) == 232, "goss_project_clip layout is pinned to ABI compat 2");
+_Static_assert(sizeof(goss_timing) == 64, "goss_timing layout is pinned to ABI compat 3");
 _Static_assert(sizeof(goss_autocut_sound) == 864, "goss_autocut_sound layout is frozen");
 _Static_assert(sizeof(goss_autocut_cut) == 240, "goss_autocut_cut layout is frozen");
 _Static_assert(sizeof(goss_autocut_plan) == 48, "goss_autocut_plan layout is frozen");

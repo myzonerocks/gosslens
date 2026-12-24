@@ -1,0 +1,30 @@
+{
+  "glf": "1.0",
+  "id": "goss.character.animal-wolf-stormwolf",
+  "version": "1.0.0",
+  "display_name": "Stormwolf Wolf",
+  "engine_compat": ">=0.5",
+  "capabilities": ["face", "segmentation", "audio_level"],
+  "light": {"direction": [0.0, -0.25, -1.0], "color": [1.0, 0.98, 0.94], "intensity": 0.85, "ambient": 0.3},
+  "parameters": [],
+  "nodes": [
+    {"id": "sculpt", "type": "reshape.bank", "inputs": {"frame": "camera"}, "params": {}, "reshape": {"nose_length": 0.4, "brow_thickness": 0.35, "jaw_angle": 0.25, "cheek_slim_l": 0.2, "cheek_slim_r": 0.2, "face_overall": 0.215, "cheek_scale": 0.2}},
+    {"id": "skin", "type": "mesh.face", "inputs": {"frame": "sculpt"}, "params": {}},
+    {"id": "body", "type": "tint.pass", "inputs": {"frame": "skin"}, "params": {}, "tint": {"color": [0.58, 0.62, 0.68], "opacity": 0.7, "mask": "body_skin"}},
+    {"id": "hands", "type": "tint.pass", "inputs": {"frame": "body"}, "params": {}, "tint": {"color": [0.58, 0.62, 0.68], "opacity": 0.7, "mask": "hand"}},
+    {"id": "hair", "type": "tint.pass", "inputs": {"frame": "hands"}, "params": {}, "tint": {"color": [0.42, 0.46, 0.52], "opacity": 0.8, "mask": "hair"}},
+    {"id": "eyes", "type": "tint.pass", "inputs": {"frame": "hair"}, "params": {}, "tint": {"color": [0.66, 0.8, 0.94], "opacity": 0.75, "mask": "iris"}},
+    {"id": "teeth", "type": "tint.pass", "inputs": {"frame": "eyes"}, "params": {}, "tint": {"color": [0.82, 0.8, 0.66], "opacity": 0.5, "mask": "teeth"}},
+    {"id": "parts", "type": "model.gltf", "inputs": {"frame": "teeth"}, "params": {}, "anchor": "face"},
+    {"id": "strands", "type": "occluder.pass", "inputs": {"frame": "parts"}, "params": {}, "occluder": {"expand": 0.0, "softness": 0.03, "mask": "hair_matte"}},
+    {"id": "tail00", "type": "model.gltf", "inputs": {"frame": "strands"}, "params": {}, "anchor": "body", "body_joint": 23, "sway": {"stiffness": 6, "damping": 0.28, "reach": 0.35}},
+    {"id": "claw10", "type": "model.gltf", "inputs": {"frame": "tail00"}, "params": {}, "anchor": "hand", "hand_joint": 4},
+    {"id": "claw11", "type": "model.gltf", "inputs": {"frame": "claw10"}, "params": {}, "anchor": "hand", "hand_joint": 8},
+    {"id": "claw12", "type": "model.gltf", "inputs": {"frame": "claw11"}, "params": {}, "anchor": "hand", "hand_joint": 12},
+    {"id": "claw13", "type": "model.gltf", "inputs": {"frame": "claw12"}, "params": {}, "anchor": "hand", "hand_joint": 16},
+    {"id": "claw14", "type": "model.gltf", "inputs": {"frame": "claw13"}, "params": {}, "anchor": "hand", "hand_joint": 20},
+    {"id": "voice", "type": "voice.transform", "inputs": {"frame": "camera"}, "params": {}, "voice": {"pitch": 0.76, "formant": 0.9, "robot": 0}},
+    {"id": "look", "type": "grade.pass", "inputs": {"frame": "claw14"}, "params": {}, "grade": {"exposure": 0, "contrast": 1.08, "saturation": 0.96, "temperature": 0, "hue": 0}}
+  ],
+  "triggers": []
+}

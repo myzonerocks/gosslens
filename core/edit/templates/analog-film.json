@@ -1,0 +1,40 @@
+{
+  "get": "1.0",
+  "id": "goss.alpha.analog-film",
+  "version": "1.0.0",
+  "display_name": "Analog Film",
+  "cadence": [
+    4,
+    2,
+    2,
+    4
+  ],
+  "transitions": [
+    {
+      "kind": "flash",
+      "beats": 0.25
+    },
+    {
+      "kind": "cut"
+    }
+  ],
+  "palette": [
+    "flash",
+    "cut"
+  ],
+  "order": "given",
+  "clips": {
+    "min": 4,
+    "max": 32
+  },
+  "photo_motion": "auto",
+  "motion_amount": 0.08,
+  "speed": 1.0,
+  "start": "downbeat",
+  "music": {
+    "tempo_min": 70,
+    "tempo_max": 118,
+    "energy_min": 0.2,
+    "energy_max": 0.7
+  }
+}

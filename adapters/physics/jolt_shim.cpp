@@ -124,6 +124,16 @@ bool poseIsFinite(JPH::RVec3Arg p, JPH::QuatArg q, JPH::Vec3Arg lv, JPH::Vec3Arg
          std::isfinite(av.GetX()) && std::isfinite(av.GetY()) && std::isfinite(av.GetZ());
 }
 
+// A cloth's own surface, carried as kinematic spheres so another cloth can
+// collide with it: a solver that collides soft bodies only with rigid shapes
+// still layers two garments when the inner one brings a shape with it.
+struct ClothProxy {
+  JPH::BodyID cloth;
+  std::vector<JPH::BodyID> spheres;
+  std::vector<uint32_t> vertices;
+  std::vector<float> carried;
+};
+
 struct World {
   JPH::TempAllocatorImpl temp{4 * 1024 * 1024};
   JPH::JobSystemSingleThreaded jobs{JPH::cMaxPhysicsJobs};
@@ -140,6 +150,7 @@ struct World {
   std::vector<HairInstance> hairs;
   std::vector<TrackedBody> tracked_bodies;
   std::vector<ConstraintRecord> constraints;
+  std::vector<ClothProxy> cloth_proxies;
   int total_substeps = 0;
 
   // Hair objects are plain owned pointers (JPH::Hair is not refcounted);
@@ -578,6 +589,38 @@ extern "C" void goss_physics_step(void* handle, float dt_seconds) {
   const double step = 1.0 / 60.0;
   JPH::BodyInterface& bi = world->system.GetBodyInterface();
   while (world->accumulator >= step) {
+    // A layered cloth's spheres ride its own vertices into the step, so the
+    // cloth above collides with where the one below actually is. The read
+    // finishes before anything is moved: holding a body's lock while taking
+    // another body's is how a solver deadlocks against its own ordering.
+    for (ClothProxy& proxy : world->cloth_proxies) {
+      proxy.carried.assign(proxy.spheres.size() * 3, 0.0f);
+      bool read = false;
+      {
+        JPH::BodyLockRead lock(world->system.GetBodyLockInterface(), proxy.cloth);
+        if (!lock.Succeeded()) continue;
+        const JPH::Body& b = lock.GetBody();
+        if (!b.IsSoftBody()) continue;
+        const JPH::SoftBodyMotionProperties* mp = static_cast<const JPH::SoftBodyMotionProperties*>(b.GetMotionProperties());
+        const JPH::RVec3 com = b.GetCenterOfMassPosition();
+        const auto& verts = mp->GetVertices();
+        for (size_t k = 0; k < proxy.spheres.size(); ++k) {
+          if (proxy.vertices[k] >= verts.size()) continue;
+          const JPH::RVec3 p = com + verts[proxy.vertices[k]].mPosition;
+          proxy.carried[k * 3 + 0] = (float)p.GetX();
+          proxy.carried[k * 3 + 1] = (float)p.GetY();
+          proxy.carried[k * 3 + 2] = (float)p.GetZ();
+        }
+        read = true;
+      }
+      if (!read) continue;
+      for (size_t k = 0; k < proxy.spheres.size(); ++k) {
+        if (proxy.spheres[k].IsInvalid()) continue;
+        const float x = proxy.carried[k * 3], y = proxy.carried[k * 3 + 1], z = proxy.carried[k * 3 + 2];
+        if (!allFinite({x, y, z})) continue;
+        bi.MoveKinematic(proxy.spheres[k], JPH::RVec3(x, y, z), JPH::Quat::sIdentity(), (float)step);
+      }
+    }
     world->system.Update((float)step, 1, &world->temp, &world->jobs);
     world->accumulator -= step;
     world->total_substeps += 1;
@@ -633,7 +676,7 @@ extern "C" int32_t goss_physics_body_pose(void* handle, uint32_t body, float* ou
 // Adds a cols x rows cloth grid spanning width x height metres at the
 // world position pos, top row pinned. Returns the soft body id, or
 // UINT32_MAX. Vertices are row-major (cols*rows) for mesh reader order.
-extern "C" uint32_t goss_physics_add_cloth(void* handle, uint32_t cols, uint32_t rows, float width, float height, const float* pos) {
+extern "C" uint32_t goss_physics_add_cloth(void* handle, uint32_t cols, uint32_t rows, float width, float height, const float* pos, float compliance) {
   auto* world = static_cast<World*>(handle);
   if (world == nullptr || pos == nullptr || cols < 2 || rows < 2 || !allFinite({width, height, pos[0], pos[1], pos[2]})) return UINT32_MAX;
   JPH::Ref<JPH::SoftBodySharedSettings> shared = nothrowNew<JPH::SoftBodySharedSettings>();
@@ -653,7 +696,11 @@ extern "C" uint32_t goss_physics_add_cloth(void* handle, uint32_t cols, uint32_t
       shared->AddFace(JPH::SoftBodySharedSettings::Face(b, c, d));
     }
   }
-  JPH::SoftBodySharedSettings::VertexAttributes attr(1.0e-4f, 1.0e-4f, 1.0e-4f);
+  // How far the cloth gives under a newton: a stiff fabric gives less than a
+  // soft one, which is the difference between denim and silk. Zero or less
+  // asks for the engine's own middle.
+  const float give = (compliance > 0.0f && std::isfinite(compliance)) ? compliance : 1.0e-4f;
+  JPH::SoftBodySharedSettings::VertexAttributes attr(give, give, give);
   shared->CreateConstraints(&attr, 1);
   shared->Optimize();
   JPH::SoftBodyCreationSettings settings(shared, JPH::RVec3(pos[0], pos[1], pos[2]), JPH::Quat::sIdentity(), layer_moving);
@@ -723,11 +770,93 @@ extern "C" uint32_t goss_physics_cloth_read(void* handle, uint32_t body, float* 
   return count;
 }
 
+// Gives a cloth a collidable surface of its own: kinematic spheres of
+// `radius` metres on every `stride`-th vertex, moved onto those vertices at
+// each step. A cloth draped over this one then rests on it rather than
+// through it. Returns how many spheres it made, or 0.
+extern "C" uint32_t goss_physics_cloth_layer(void* handle, uint32_t body, float radius, uint32_t stride) {
+  auto* world = static_cast<World*>(handle);
+  if (world == nullptr || stride == 0 || !(radius > 0.0f) || !std::isfinite(radius)) return 0;
+  const JPH::BodyID cloth(body);
+  ClothProxy proxy;
+  proxy.cloth = cloth;
+  // Read the sheet and let its lock go before any body is made: holding one
+  // body's lock while taking another's is how a solver deadlocks against its
+  // own lock ordering.
+  std::vector<float> seeded;
+  {
+    JPH::BodyLockRead lock(world->system.GetBodyLockInterface(), cloth);
+    if (!lock.Succeeded()) return 0;
+    const JPH::Body& b = lock.GetBody();
+    if (!b.IsSoftBody()) return 0;
+    const JPH::SoftBodyMotionProperties* mp = static_cast<const JPH::SoftBodyMotionProperties*>(b.GetMotionProperties());
+    const JPH::RVec3 com = b.GetCenterOfMassPosition();
+    const auto& verts = mp->GetVertices();
+    for (uint32_t i = 0; i < (uint32_t)verts.size(); i += stride) {
+      const JPH::RVec3 p = com + verts[i].mPosition;
+      proxy.vertices.push_back(i);
+      proxy.spheres.push_back(JPH::BodyID());
+      seeded.push_back((float)p.GetX());
+      seeded.push_back((float)p.GetY());
+      seeded.push_back((float)p.GetZ());
+    }
+  }
+  if (proxy.vertices.empty()) return 0;
+  JPH::BodyInterface& bi = world->system.GetBodyInterface();
+  for (size_t k = 0; k < proxy.vertices.size(); ++k) {
+    JPH::BodyCreationSettings settings(new JPH::SphereShape(radius),
+                                      JPH::RVec3(seeded[k * 3], seeded[k * 3 + 1], seeded[k * 3 + 2]),
+                                      JPH::Quat::sIdentity(), JPH::EMotionType::Kinematic, layer_moving);
+    const JPH::BodyID id = bi.CreateAndAddBody(settings, JPH::EActivation::Activate);
+    if (id.IsInvalid()) continue;
+    proxy.spheres[k] = id;
+  }
+  const uint32_t made = (uint32_t)proxy.spheres.size();
+  world->cloth_proxies.push_back(std::move(proxy));
+  return made;
+}
+
+// Carries a cloth's pinned vertices with whatever wears it: `count` vertex
+// indices go to `positions` in world space, three floats each, with the
+// velocity they moved at, so the solver sees motion rather than a teleport.
+// Move a vertex the sheet pinned; a free one fights its own constraints.
+extern "C" uint32_t goss_physics_cloth_carry(void* handle, uint32_t body, const uint32_t* indices, const float* positions, uint32_t count, float dt_seconds) {
+  auto* world = static_cast<World*>(handle);
+  if (world == nullptr || indices == nullptr || positions == nullptr || count == 0) return 0;
+  if (!(dt_seconds > 0.0f) || !std::isfinite(dt_seconds)) return 0;
+  const JPH::BodyID id(body);
+  uint32_t placed = 0;
+  {
+    JPH::BodyLockWrite lock(world->system.GetBodyLockInterface(), id);
+    if (!lock.Succeeded()) return 0;
+    JPH::Body& b = lock.GetBody();
+    if (!b.IsSoftBody()) return 0;
+    JPH::SoftBodyMotionProperties* mp = static_cast<JPH::SoftBodyMotionProperties*>(b.GetMotionProperties());
+    const JPH::RVec3 com = b.GetCenterOfMassPosition();
+    auto& verts = mp->GetVertices();
+    for (uint32_t k = 0; k < count; ++k) {
+      const uint32_t at = indices[k];
+      if (at >= (uint32_t)verts.size()) continue;
+      const float x = positions[k * 3], y = positions[k * 3 + 1], z = positions[k * 3 + 2];
+      if (!allFinite({x, y, z})) continue;
+      const JPH::Vec3 want = JPH::Vec3(x, y, z) - JPH::Vec3(com);
+      const JPH::Vec3 moved = want - JPH::Vec3(verts[at].mPosition);
+      verts[at].mPosition = want;
+      verts[at].mVelocity = moved / dt_seconds;
+      placed += 1;
+    }
+  }
+  // Waking happens with the lock already let go: the interface takes the same
+  // body's lock, and taking it twice from one thread is a stall, not an error.
+  if (placed > 0) world->system.GetBodyInterface().ActivateBody(id);
+  return placed;
+}
+
 // Adds a hanging clump of `strand_count` strands, each `verts` vertices
 // long and `length` metres, rooted near the origin. Returns a hair id
 // (index) for this world, or UINT32_MAX. Simulated on the CPU compute
 // backend, deterministic.
-extern "C" uint32_t goss_physics_add_hair(void* handle, uint32_t strand_count, uint32_t verts, float length) {
+extern "C" uint32_t goss_physics_add_hair(void* handle, uint32_t strand_count, uint32_t verts, float length, float self_push) {
   auto* world = static_cast<World*>(handle);
   if (world == nullptr || strand_count < 1 || verts < 2 || !std::isfinite(length)) return UINT32_MAX;
   if (!g_hair_registered) { JPH::RegisterHair(); g_hair_registered = true; }
@@ -758,6 +887,10 @@ extern "C" uint32_t goss_physics_add_hair(void* handle, uint32_t strand_count, u
   m.mEnableLRA = false;
   m.mBendCompliance = 1e-8f;
   m.mStretchCompliance = 1e-10f;
+  // Strands that crowd each other push apart: the solver carries the hair's
+  // density toward the neutral density it was built with, which is how a
+  // strand stops passing through the strand beside it.
+  m.mGridDensityForceFactor = std::isfinite(self_push) && self_push > 0 ? self_push : 0.0f;
   settings->mMaterials.push_back(m);
   settings->mSimulationBoundsPadding = JPH::Vec3::sReplicate(1.0f);
   settings->InitRenderAndSimulationStrands(sverts, sstrands);
@@ -802,15 +935,38 @@ extern "C" void goss_physics_hair_update(void* handle, uint32_t hair_id, const f
   hair->ReadBackGPUState(world->queue);
 }
 
-// Reads simulated strand vertex positions (three floats each) into out.
+// Reads strand vertex positions (three floats each) into out. These are the
+// render strands: the solver simulates a fraction of them and carries the rest
+// along, so hair draws at the density it was asked for rather than at the
+// density it is simulated at.
 extern "C" uint32_t goss_physics_hair_read(void* handle, uint32_t hair_id, float* out, uint32_t max_vertices) {
   auto* world = static_cast<World*>(handle);
   if (world == nullptr || out == nullptr || hair_id >= world->hairs.size()) return 0;
-  const JPH::Hair* hair = world->hairs[hair_id].hair;
+  JPH::Hair* hair = world->hairs[hair_id].hair;
   if (hair == nullptr) return 0;
+  // The render positions live in a mapped read-back buffer: lock it, copy
+  // what was asked for, and unlock, so the solver's own memory is never held
+  // past this call.
+  const uint32_t rendered = (uint32_t)world->hairs[hair_id].settings->mRenderVertices.size();
+  if (rendered > 0) {
+    hair->LockReadBackBuffers();
+    const JPH::Float3* rendering = hair->GetRenderPositions();
+    if (rendering != nullptr) {
+      const uint32_t count = rendered < max_vertices ? rendered : max_vertices;
+      for (uint32_t i = 0; i < count; i++) {
+        out[i * 3 + 0] = finiteOr0(rendering[i].x);
+        out[i * 3 + 1] = finiteOr0(rendering[i].y);
+        out[i * 3 + 2] = finiteOr0(rendering[i].z);
+      }
+      hair->UnlockReadBackBuffers();
+      return count;
+    }
+    hair->UnlockReadBackBuffers();
+  }
   const JPH::Float3* positions = hair->GetPositions();
   if (positions == nullptr) return 0;
-  const uint32_t count = world->hairs[hair_id].settings->GetNumVerticesPadded() < max_vertices ? world->hairs[hair_id].settings->GetNumVerticesPadded() : max_vertices;
+  const uint32_t padded = world->hairs[hair_id].settings->GetNumVerticesPadded();
+  const uint32_t count = padded < max_vertices ? padded : max_vertices;
   for (uint32_t i = 0; i < count; i++) {
     out[i * 3 + 0] = finiteOr0(positions[i].x);
     out[i * 3 + 1] = finiteOr0(positions[i].y);

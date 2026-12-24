@@ -1,0 +1,10 @@
+.{
+    .name = "openfx",
+    .repo = "https://github.com/AcademySoftwareFoundation/openfx",
+    .version = "main 2026-12-22",
+    .commit = "51de5a7e26d2e1c47c14fa28785a5216158d2199",
+    .archive_sha256 = "4fa7c67a3ea926a20fe3a7184a406b0e102fcc8d16d411e17296773fe4288a5f",
+    .license = "BSD-3-Clause",
+    .license_file = "LICENSE.md",
+    .license_sha256 = "63b0f0533a90223e7dbe5dd50b94821b069672f91797ac03dbbad496b4ca7d9b",
+}

@@ -1055,6 +1055,11 @@ object Gosslens {
         height: Int,
     ): Int
 
+    @PublishedApi internal external fun nativeFrameCost(
+        session: Long,
+        outBuffer: ByteBuffer,
+    ): Int
+
     @PublishedApi internal external fun nativeReportFrame(
         session: Long,
         frameTimeUs: Int,
@@ -1181,6 +1186,601 @@ object Gosslens {
         json: ByteBuffer,
         jsonLen: Int,
     ): Int
+
+    @PublishedApi internal external fun nativeAutoCutFrameAt(
+        engine: Long,
+        autocut: Int,
+        timeValue: Long,
+        timeRate: Long,
+        frameBuffer: ByteBuffer,
+    ): Int
+
+    @PublishedApi internal external fun nativeProjectOpen(engine: Long): Int
+
+    @PublishedApi internal external fun nativeProjectClose(
+        engine: Long,
+        project: Int,
+    )
+
+    @PublishedApi internal external fun nativeProjectFromAutoCut(
+        engine: Long,
+        autocut: Int,
+        prefix: ByteBuffer,
+        prefixLen: Int,
+    ): Int
+
+    @PublishedApi internal external fun nativeProjectFromOtio(
+        engine: Long,
+        json: ByteBuffer,
+        jsonLen: Int,
+    ): Int
+
+    @PublishedApi internal external fun nativeProjectToOtio(
+        engine: Long,
+        project: Int,
+        out: ByteBuffer?,
+        capacity: Int,
+    ): Int
+
+    @PublishedApi internal external fun nativeProjectTemplatePin(
+        engine: Long,
+        project: Int,
+        out: ByteBuffer?,
+        capacity: Int,
+        digest: ByteBuffer,
+    ): Int
+
+    @PublishedApi internal external fun nativeProjectPinResource(
+        engine: Long,
+        project: Int,
+        kind: Int,
+        name: ByteBuffer,
+        nameLen: Int,
+        digest: Long,
+    ): Int
+
+    @PublishedApi internal external fun nativeProjectResourceCount(
+        engine: Long,
+        project: Int,
+    ): Int
+
+    @PublishedApi internal external fun nativeProjectResourceAt(
+        engine: Long,
+        project: Int,
+        index: Int,
+        out: ByteBuffer,
+    ): Int
+
+    @PublishedApi internal external fun nativeProjectAddTrack(
+        engine: Long,
+        project: Int,
+        kind: Int,
+        name: ByteBuffer,
+        nameLen: Int,
+    ): Int
+
+    @PublishedApi internal external fun nativeProjectAddText(
+        engine: Long,
+        project: Int,
+        track: Int,
+        index: Int,
+        text: ByteBuffer,
+        textLen: Int,
+        start: Long,
+        end: Long,
+        rate: Long,
+    ): Int
+
+    @PublishedApi internal external fun nativeProjectAddEffect(
+        engine: Long,
+        project: Int,
+        track: Int,
+        index: Int,
+        effect: ByteBuffer,
+        effectLen: Int,
+        timeScalar: Double,
+    ): Int
+
+    @PublishedApi internal external fun nativeProjectFrameAt(
+        engine: Long,
+        project: Int,
+        timeValue: Long,
+        timeRate: Long,
+        frame: ByteBuffer,
+    ): Int
+
+    @PublishedApi internal external fun nativeProjectExportWalk(
+        engine: Long,
+        project: Int,
+        rateNumerator: Long,
+        rateDenominator: Long,
+        sampleRate: Long,
+        walk: ByteBuffer,
+    ): Int
+
+    @PublishedApi internal external fun nativeProjectMediaAt(
+        engine: Long,
+        project: Int,
+        item: Int,
+        out: ByteBuffer,
+        capacity: Int,
+    ): Int
+
+    @PublishedApi internal external fun nativeProjectTrackRole(
+        engine: Long,
+        project: Int,
+        track: Int,
+        out: ByteBuffer,
+    ): Int
+
+    @PublishedApi internal external fun nativeProjectCapabilities(
+        engine: Long,
+        out: ByteBuffer,
+    ): Int
+
+    @PublishedApi internal external fun nativeProjectAddClip(
+        engine: Long,
+        project: Int,
+        track: Int,
+        index: Int,
+        name: ByteBuffer,
+        nameLen: Int,
+        media: ByteBuffer,
+        mediaLen: Int,
+        sourceStart: Long,
+        sourceEnd: Long,
+        sourceRate: Long,
+    ): Int
+
+    @PublishedApi internal external fun nativeProjectSetTransition(
+        engine: Long,
+        project: Int,
+        track: Int,
+        index: Int,
+        transition: Int,
+        inValue: Long,
+        outValue: Long,
+        rate: Long,
+    ): Int
+
+    @PublishedApi internal external fun nativeProjectRemoveChild(
+        engine: Long,
+        project: Int,
+        track: Int,
+        index: Int,
+    ): Int
+
+    @PublishedApi internal external fun nativeProjectMoveChild(
+        engine: Long,
+        project: Int,
+        track: Int,
+        fromIndex: Int,
+        toIndex: Int,
+    ): Int
+
+    @PublishedApi internal external fun nativeProjectTrackCount(
+        engine: Long,
+        project: Int,
+    ): Int
+
+    @PublishedApi internal external fun nativeProjectTrackAt(
+        engine: Long,
+        project: Int,
+        track: Int,
+        out: ByteBuffer,
+    ): Int
+
+    @PublishedApi internal external fun nativeProjectClipAt(
+        engine: Long,
+        project: Int,
+        track: Int,
+        index: Int,
+        clip: ByteBuffer,
+    ): Int
+
+    @PublishedApi internal external fun nativeAudioKeepPart(
+        part: Int,
+        strength: Float,
+        channels: Int,
+        samples: ByteBuffer,
+        frames: Int,
+        out: ByteBuffer,
+    ): Int
+
+    @PublishedApi internal external fun nativeAudioBedOpen(
+        engine: Long,
+        autocut: Int,
+        sampleRate: Int,
+        channels: Int,
+    ): Int
+
+    @PublishedApi internal external fun nativeAudioBedClose(
+        engine: Long,
+        bed: Int,
+    )
+
+    @PublishedApi internal external fun nativeAudioBedAdd(
+        engine: Long,
+        bed: Int,
+        item: Int,
+        samples: ByteBuffer,
+        frames: Int,
+    ): Int
+
+    @PublishedApi internal external fun nativeAudioBedAddBus(
+        engine: Long,
+        bed: Int,
+        name: ByteBuffer,
+        nameLen: Int,
+        gain: Float,
+        outputBus: Int,
+    ): Int
+
+    @PublishedApi internal external fun nativeAudioBedRoute(
+        engine: Long,
+        bed: Int,
+        item: Int,
+        outputBus: Int,
+        sendBus: Int,
+        sendGain: Float,
+    ): Int
+
+    @PublishedApi internal external fun nativeAudioBedRouteMusic(
+        engine: Long,
+        bed: Int,
+        outputBus: Int,
+    ): Int
+
+    @PublishedApi internal external fun nativeAudioBedMix(
+        engine: Long,
+        bed: Int,
+        out: ByteBuffer?,
+        capacityFrames: Int,
+        lufs: ByteBuffer,
+    ): Int
+
+    @PublishedApi internal external fun nativeAutoCutCheckpoint(
+        engine: Long,
+        autocut: Int,
+        timeValue: Long,
+        timeRate: Long,
+        warmupUs: Long,
+        frameUs: Long,
+        out: ByteBuffer,
+    ): Int
+
+    @PublishedApi internal external fun nativeAutoCutRenderFrame(
+        engine: Long,
+        autocut: Int,
+        timeValue: Long,
+        timeRate: Long,
+        width: Int,
+        height: Int,
+        from: ByteBuffer?,
+        to: ByteBuffer?,
+        out: ByteBuffer,
+    ): Int
+
+    @PublishedApi internal external fun nativeMuxerOpen(engine: Long): Int
+
+    @PublishedApi internal external fun nativeMuxerClose(
+        engine: Long,
+        muxer: Int,
+    )
+
+    @PublishedApi internal external fun nativeMuxerAddTrack(
+        engine: Long,
+        muxer: Int,
+        kind: Int,
+        timescale: Int,
+        codec: ByteBuffer,
+        configKind: ByteBuffer,
+        config: ByteBuffer?,
+        configLen: Int,
+        width: Int,
+        height: Int,
+        channels: Int,
+        sampleRate: Int,
+    ): Int
+
+    @PublishedApi internal external fun nativeMuxerAddSample(
+        engine: Long,
+        muxer: Int,
+        track: Int,
+        bytes: ByteBuffer,
+        len: Int,
+        duration: Int,
+        sync: Int,
+        compositionOffset: Int,
+    ): Int
+
+    @PublishedApi internal external fun nativeMuxerFinish(
+        engine: Long,
+        muxer: Int,
+        out: ByteBuffer?,
+        capacity: Int,
+    ): Int
+
+    @PublishedApi internal external fun nativeAutoCutBindMedia(
+        engine: Long,
+        autocut: Int,
+        item: Int,
+        path: ByteBuffer,
+        pathLen: Int,
+    ): Int
+
+    @PublishedApi internal external fun nativeAutoCutSetDecoderBudget(
+        engine: Long,
+        autocut: Int,
+        capacity: Int,
+        prefetchUs: Long,
+    ): Int
+
+    @PublishedApi internal external fun nativeAutoCutAdvance(
+        engine: Long,
+        autocut: Int,
+        whenUs: Long,
+        step: ByteBuffer,
+    ): Int
+
+    @PublishedApi internal external fun nativeAutoCutFrameBgra(
+        engine: Long,
+        autocut: Int,
+        item: Int,
+        whenUs: Long,
+        out: ByteBuffer?,
+        capacity: Int,
+        sizes: ByteBuffer,
+    ): Int
+
+    @PublishedApi internal external fun nativeAutoCutReelFrameBgra(
+        engine: Long,
+        autocut: Int,
+        whenUs: Long,
+        side: Int,
+        out: ByteBuffer?,
+        capacity: Int,
+        sizes: ByteBuffer,
+    ): Int
+
+    @PublishedApi internal external fun nativeAutoCutExportWalk(
+        engine: Long,
+        autocut: Int,
+        rateNumerator: Long,
+        rateDenominator: Long,
+        sampleRate: Long,
+        walk: ByteBuffer,
+    ): Int
+
+    @PublishedApi internal external fun nativeAutoCutToVtt(
+        engine: Long,
+        autocut: Int,
+        out: ByteBuffer,
+        capacity: Int,
+    ): Int
+
+    @PublishedApi internal external fun nativeAutoCutLiveSources(
+        engine: Long,
+        autocut: Int,
+        fromValue: Long,
+        toValue: Long,
+        timeRate: Long,
+        items: ByteBuffer,
+        capacity: Int,
+    ): Int
+
+    @PublishedApi internal external fun nativeReadingDecide(
+        score: Float,
+        calibration: Int,
+        threshold: Float,
+    ): Int
+
+    @PublishedApi internal external fun nativeColorConvertFrame(
+        fromSpace: Int,
+        fromTransfer: Int,
+        toSpace: Int,
+        toTransfer: Int,
+        toneMapPeak: Double,
+        width: Int,
+        height: Int,
+        input: ByteBuffer,
+        out: ByteBuffer,
+    ): Int
+
+    @PublishedApi internal external fun nativeColorUpsampleChroma(
+        width: Int,
+        height: Int,
+        sampling: Int,
+        siting: Int,
+        input: ByteBuffer,
+        out: ByteBuffer,
+    ): Int
+
+    @PublishedApi internal external fun nativeColorDownsampleChroma(
+        width: Int,
+        height: Int,
+        sampling: Int,
+        input: ByteBuffer,
+        out: ByteBuffer,
+    ): Int
+
+    @PublishedApi internal external fun nativeColorOrientFrame(
+        width: Int,
+        height: Int,
+        orientation: Int,
+        input: ByteBuffer?,
+        out: ByteBuffer?,
+        sizes: ByteBuffer,
+    ): Int
+
+    @PublishedApi internal external fun nativeColorConvert(
+        fromSpace: Int,
+        fromTransfer: Int,
+        toSpace: Int,
+        toTransfer: Int,
+        rgb: ByteBuffer,
+        out: ByteBuffer,
+    ): Int
+
+    @PublishedApi internal external fun nativeSessionSetJoin(
+        session: Long,
+        from: ByteBuffer,
+        fromLen: Int,
+        to: ByteBuffer,
+        toLen: Int,
+        transition: Int,
+        progress: Float,
+    ): Int
+
+    @PublishedApi internal external fun nativeSessionSetJoinTexture(
+        session: Long,
+        name: ByteBuffer?,
+        nameLen: Int,
+    ): Int
+
+    @PublishedApi internal external fun nativeSessionSetJoinImport(
+        session: Long,
+        imported: Int,
+        knob: ByteBuffer?,
+    ): Int
+
+    @PublishedApi internal external fun nativeSessionSetJoinLayers(
+        session: Long,
+        fromRect: ByteBuffer?,
+        toRect: ByteBuffer?,
+        fromExposure: Float,
+        fromWhiteBalance: Float,
+        toExposure: Float,
+        toWhiteBalance: Float,
+    ): Int
+
+    @PublishedApi internal external fun nativeSessionClearJoin(session: Long)
+
+    @PublishedApi internal external fun nativeCompositeJoin(
+        transition: Int,
+        progress: Float,
+        width: Int,
+        height: Int,
+        from: ByteBuffer?,
+        to: ByteBuffer?,
+        out: ByteBuffer,
+    ): Int
+
+
+    @PublishedApi internal external fun nativeCompositeBlend(
+        mode: Int,
+        backdrop: ByteBuffer,
+        source: ByteBuffer,
+        out: ByteBuffer,
+    ): Int
+
+    @PublishedApi internal external fun nativeRecordingSubmitRgba(
+        engine: Long,
+        rgba: ByteBuffer,
+        stride: Int,
+        timestampUs: Long,
+    ): Int
+
+    @PublishedApi internal external fun nativeLensVerifyPackage(
+        bytes: ByteBuffer,
+        len: Int,
+        publicKey: ByteBuffer,
+        keyLen: Int,
+        signature: ByteBuffer,
+        signatureLen: Int,
+    ): Int
+
+    @PublishedApi internal external fun nativeSvgRender(
+        engine: Long,
+        document: ByteBuffer,
+        documentLen: Int,
+        width: Int,
+        height: Int,
+        out: ByteBuffer,
+    ): Int
+
+    @PublishedApi internal external fun nativeLottieRenderFrame(
+        engine: Long,
+        document: ByteBuffer,
+        documentLen: Int,
+        frame: Float,
+        width: Int,
+        height: Int,
+        out: ByteBuffer,
+    ): Int
+
+    @PublishedApi internal external fun nativeLottieArchiveCount(
+        bytes: ByteBuffer,
+        len: Int,
+    ): Int
+
+    @PublishedApi internal external fun nativeLottieArchiveAnimation(
+        engine: Long,
+        bytes: ByteBuffer,
+        len: Int,
+        index: Int,
+        out: ByteBuffer,
+        capacity: Int,
+    ): Int
+
+    @PublishedApi internal external fun nativeSceneReadUsd(
+        engine: Long,
+        document: ByteBuffer,
+        documentLen: Int,
+        out: ByteBuffer,
+    ): Int
+
+    @PublishedApi internal external fun nativeMaterialXToGlf(
+        engine: Long,
+        document: ByteBuffer,
+        documentLen: Int,
+        out: ByteBuffer,
+        capacity: Int,
+    ): Int
+
+    @PublishedApi internal external fun nativeMaterialReadMaterialX(
+        engine: Long,
+        document: ByteBuffer,
+        documentLen: Int,
+        out: ByteBuffer,
+    ): Int
+
+    @PublishedApi internal external fun nativeTimingProgress(
+        timing: ByteBuffer,
+        localUs: Long,
+        out: ByteBuffer,
+    ): Int
+
+    @PublishedApi internal external fun nativeEditTransitionRegister(
+        name: ByteBuffer,
+        nameLen: Int,
+        otioType: ByteBuffer,
+        otioTypeLen: Int,
+        overlaps: Int,
+        behaviour: Int,
+        angle: Float,
+        reach: Float,
+        color: ByteBuffer,
+    ): Int
+
+    @PublishedApi internal external fun nativeEditTransitionSample(
+        id: Int,
+        u: Float,
+        v: Float,
+        progress: Float,
+        sampleBuffer: ByteBuffer,
+    ): Int
+
+    @PublishedApi internal external fun nativeTemplateById(
+        engine: Long,
+        id: ByteBuffer,
+        idLen: Int,
+    ): Int
+
+    @PublishedApi internal external fun nativeTemplateDigest(
+        engine: Long,
+        index: Int,
+    ): Long
 
     @PublishedApi internal external fun nativeAutoCutOpen(engine: Long): Int
 
@@ -1349,7 +1949,7 @@ object Gosslens {
         capacity: Int,
     ): Int
 
-    @PublishedApi internal external fun nativeAutoCutToLens(
+    @PublishedApi internal external fun nativeAutoCutToOtio(
         engine: Long,
         autocut: Int,
         prefix: ByteBuffer,
@@ -1357,6 +1957,29 @@ object Gosslens {
         out: ByteBuffer?,
         capacity: Int,
     ): Int
+
+    @PublishedApi internal external fun nativeEditTransitionCount(): Int
+
+    @PublishedApi internal external fun nativeEditTransitionName(
+        id: Int,
+        out: ByteBuffer,
+        capacity: Int,
+    ): Int
+
+    @PublishedApi internal external fun nativeEditImportedTransitionCount(): Int
+
+    @PublishedApi internal external fun nativeEditImportedTransitionName(
+        importId: Int,
+        out: ByteBuffer,
+        capacity: Int,
+    ): Int
+
+    @PublishedApi internal external fun nativeEditTransitionByName(
+        name: ByteBuffer,
+        nameLen: Int,
+    ): Int
+
+
 
     @PublishedApi internal external fun nativeAutoCutCutAt(
         engine: Long,
@@ -2061,6 +2684,108 @@ object Gosslens {
     @PublishedApi internal external fun nativeFaceTrackId(
         session: Long,
         index: Int,
+    ): Int
+
+    @PublishedApi internal external fun nativeSetVoiceBypass(
+        session: Long,
+        bypass: Int,
+    ): Int
+
+    @PublishedApi internal external fun nativeVoiceBypassed(
+        session: Long,
+    ): Int
+
+    @PublishedApi internal external fun nativeWardrobeTransfer(engine: Long, model: ByteBuffer, modelLen: Int, wearer: ByteBuffer, garment: ByteBuffer, garmentMask: ByteBuffer, occluder: ByteBuffer?, width: Int, height: Int, out: ByteBuffer): Int
+
+    @PublishedApi internal external fun nativeCameraMotion(session: Long, out: ByteBuffer): Int
+    @PublishedApi internal external fun nativeResetTracking(session: Long): Int
+
+    @PublishedApi internal external fun nativeBodyBuild(session: Long, out: ByteBuffer): Int
+
+    @PublishedApi internal external fun nativeFitToMeasuredBody(session: Long, enabled: Int): Int
+
+    @PublishedApi internal external fun nativeGradeCdlRead(engine: Long, document: ByteBuffer, documentLen: Int, out: ByteBuffer): Int
+
+    @PublishedApi internal external fun nativeGradeCdlWrite(engine: Long, grade: ByteBuffer, out: ByteBuffer?, capacity: Int): Int
+
+    @PublishedApi internal external fun nativeGradeCdlApply(grade: ByteBuffer, rgb: ByteBuffer): Int
+
+    @PublishedApi internal external fun nativeGradeClfApply(engine: Long, document: ByteBuffer, documentLen: Int, rgb: ByteBuffer): Int
+
+    @PublishedApi internal external fun nativeXrViewProjection(angles: ByteBuffer, near: Float, far: Float, out: ByteBuffer): Int
+
+    @PublishedApi internal external fun nativeXrPoseMatrix(pose: ByteBuffer, out: ByteBuffer): Int
+
+    @PublishedApi internal external fun nativeFusionAssociateSound(level: Float, mouths: ByteBuffer, ids: ByteBuffer, count: Int, out: ByteBuffer): Int
+
+    @PublishedApi internal external fun nativeFusionReadingStrangeness(reading: ByteBuffer, mean: ByteBuffer, spread: ByteBuffer, count: Int, past: Float, out: ByteBuffer): Int
+
+    @PublishedApi internal external fun nativeFxBundleCount(path: ByteBuffer, pathLen: Int): Int
+
+    @PublishedApi internal external fun nativeFxBundleIdentifier(path: ByteBuffer, pathLen: Int, index: Int, out: ByteBuffer?, capacity: Int): Int
+
+    @PublishedApi internal external fun nativeFxBundleRender(engine: Long, path: ByteBuffer, pathLen: Int, index: Int, width: Int, height: Int, inRgba: ByteBuffer, outRgba: ByteBuffer): Int
+
+    @PublishedApi internal external fun nativeSceneMesh(
+        engine: Long,
+        document: ByteBuffer,
+        documentLen: Int,
+        index: Int,
+        points: ByteBuffer?,
+        faceCounts: ByteBuffer?,
+        indices: ByteBuffer?,
+        counts: ByteBuffer,
+        transform: ByteBuffer,
+    ): Int
+
+    @PublishedApi internal external fun nativeFrameLook(
+        session: Long,
+        outBuffer: ByteBuffer,
+    ): Int
+
+    @PublishedApi internal external fun nativeMatteConfidence(
+        session: Long,
+        outBuffer: ByteBuffer,
+    ): Int
+
+    @PublishedApi internal external fun nativeFrameTone(
+        session: Long,
+        outBuffer: ByteBuffer,
+    ): Int
+
+    @PublishedApi internal external fun nativeFrameDepthOfField(
+        session: Long,
+        outBuffer: ByteBuffer,
+    ): Int
+
+    @PublishedApi internal external fun nativeVisemes(
+        session: Long,
+        outBuffer: ByteBuffer,
+        capacity: Int,
+    ): Int
+
+    @PublishedApi internal external fun nativeIdentityChange(
+        session: Long,
+        outBuffer: ByteBuffer,
+    ): Int
+
+    @PublishedApi internal external fun nativeWornFit(
+        session: Long,
+        joint: Int,
+        outBuffer: ByteBuffer,
+    ): Int
+
+    @PublishedApi internal external fun nativeBodyGirth(
+        session: Long,
+        place: Int,
+        outBuffer: ByteBuffer,
+    ): Int
+
+    @PublishedApi internal external fun nativeWornSize(
+        session: Long,
+        nodeIdBuffer: ByteBuffer,
+        nodeIdLen: Int,
+        outBuffer: ByteBuffer,
     ): Int
 
     @PublishedApi internal external fun nativeSubmitBodies(
@@ -2925,6 +3650,9 @@ object Gosslens {
     const val HAND_MAX = 2
     const val HAND_RESULT_BYTES = 560
     const val POSE_LANDMARK_COUNT = 33
+
+    /** How many amounts a body sculpt carries. */
+    const val BODY_SCULPT_COUNT = 13
     const val POSE_RESULT_BYTES = 688
     const val PET_LANDMARK_COUNT = 17
     const val PET_RESULT_BYTES = 320
@@ -2937,7 +3665,18 @@ object Gosslens {
     const val BEAT_GRID_BYTES = 48
     const val VIBE_BYTES = 16
     const val SHOT_BYTES = 48
-    const val EDIT_TEMPLATE_BYTES = 312
+    const val EDIT_TEMPLATE_BYTES = 328
+    const val AUTOCUT_FRAME_BYTES = 88
+
+    /** The item number that means the chosen music rather than a piece of media. */
+    const val AUTOCUT_MUSIC_ITEM = -1
+    const val EXPORT_WALK_BYTES = 48
+    const val REEL_STEP_BYTES = 16
+    const val PROJECT_CAPABILITIES_BYTES = 32
+    const val SCENE_READ_BYTES = 52
+    const val PROJECT_CLIP_BYTES = 232
+    const val TIMING_BYTES = 64
+    const val TRANSITION_SAMPLE_BYTES = 24
     const val EDIT_ITEM_BYTES = 344
     const val SOUND_BYTES = 864
     const val CUT_BYTES = 240
@@ -3070,6 +3809,7 @@ object Gosslens {
     /** The session's scope does not carry the verb an op needs. A host can grant
      * this one; STATUS_UNSUPPORTED means no amount of asking will help. */
     const val STATUS_OUT_OF_SCOPE = 9
+    const val STATUS_NOT_FOUND = 10
     const val STATUS_UNSUPPORTED = 6
 
     /** How many verbs this engine build knows, asked of the engine rather than
@@ -3084,9 +3824,18 @@ object Gosslens {
      * moves on every surface change. Held to the header by the abi gate. */
     const val GOSS_ABI_MAJOR: Int = 0
 
+    /** Advances with every approved incompatible change while the major stays
+     * at zero. A build against another revision is refused. */
+    const val GOSS_ABI_COMPAT: Int = 3
+
     /** Whether this binary speaks the major these bindings were built against.
      * Engine.create asks it, so a caller need not remember to. */
-    fun abiCheck(): Boolean = nativeAbiCheck(GOSS_ABI_MAJOR shl 16) == 0
+    fun abiCheck(): Boolean = nativeAbiCheck((GOSS_ABI_MAJOR shl 16) or GOSS_ABI_COMPAT) == 0
+
+    /** The compatibility revision this build implements. */
+    fun abiCompat(): Int = nativeAbiCompat()
+
+    @PublishedApi internal external fun nativeAbiCompat(): Int
 
     /** The rails a lens declares that this build lacks, as CAP_ bits; zero means every
      * one it asked for is here. A catalogue filters on this rather than activating a
@@ -3392,6 +4141,605 @@ class GossEngine private constructor(
         buffer.put(bytes)
         buffer.rewind()
         return Gosslens.nativeTemplateRegister(handle, buffer, bytes.size)
+    }
+
+    /** The index of the template registered under this id, or -1 when none
+     * is. An id is the identity a template keeps across releases. */
+    fun templateById(id: String): Int {
+        val bytes = id.toByteArray(Charsets.UTF_8)
+        val buffer = ByteBuffer.allocateDirect(maxOf(bytes.size, 1)).order(ByteOrder.nativeOrder())
+        buffer.put(bytes)
+        buffer.rewind()
+        return Gosslens.nativeTemplateById(handle, buffer, bytes.size)
+    }
+
+    /** The digest of the template at this index, over the template as parsed,
+     * so two spellings of one template answer alike. Zero when there is
+     * none. */
+    fun templateDigest(index: Int): Long = Gosslens.nativeTemplateDigest(handle, index)
+
+    /** The canonical editable object: tracks of clips on one clock. */
+    fun openProject(): Int? {
+        val project = Gosslens.nativeProjectOpen(handle)
+        return if (project <= 0) null else project
+    }
+
+    fun closeProject(project: Int) = Gosslens.nativeProjectClose(handle, project)
+
+    /** The plan an automatic edit built, as a project a person can open. */
+    fun projectFromAutoCut(
+        autocut: Int,
+        sourcePrefix: String = "item",
+    ): Int? {
+        val bytes = sourcePrefix.toByteArray(Charsets.UTF_8)
+        val buffer = ByteBuffer.allocateDirect(maxOf(bytes.size, 1)).order(ByteOrder.nativeOrder())
+        buffer.put(bytes).rewind()
+        val project = Gosslens.nativeProjectFromAutoCut(handle, autocut, buffer, bytes.size)
+        return if (project <= 0) null else project
+    }
+
+    /** A project read from an interchange document. */
+    fun projectFromOtio(json: String): Int? {
+        val bytes = json.toByteArray(Charsets.UTF_8)
+        val buffer = ByteBuffer.allocateDirect(maxOf(bytes.size, 1)).order(ByteOrder.nativeOrder())
+        buffer.put(bytes).rewind()
+        val project = Gosslens.nativeProjectFromOtio(handle, buffer, bytes.size)
+        return if (project <= 0) null else project
+    }
+
+    /** The project as an interchange document. */
+    fun projectToOtio(project: Int): String? {
+        val needed = Gosslens.nativeProjectToOtio(handle, project, null, 0)
+        if (needed <= 0) return null
+        val out = ByteBuffer.allocateDirect(needed).order(ByteOrder.nativeOrder())
+        if (Gosslens.nativeProjectToOtio(handle, project, out, needed) < 0) return null
+        val bytes = ByteArray(needed)
+        out.rewind()
+        out.get(bytes)
+        return String(bytes, Charsets.UTF_8)
+    }
+
+    /** The template a project was drawn by, and the digest it had then. */
+    fun projectTemplatePin(project: Int): Pair<String, Long>? {
+        val digest = ByteBuffer.allocateDirect(8).order(ByteOrder.nativeOrder())
+        val needed = Gosslens.nativeProjectTemplatePin(handle, project, null, 0, digest)
+        if (needed <= 0) return null
+        val out = ByteBuffer.allocateDirect(needed).order(ByteOrder.nativeOrder())
+        if (Gosslens.nativeProjectTemplatePin(handle, project, out, needed, digest) < 0) return null
+        val bytes = ByteArray(needed)
+        out.rewind()
+        out.get(bytes)
+        return Pair(String(bytes, Charsets.UTF_8), digest.asLongBuffer().get(0))
+    }
+
+    /** A package or an asset a project resolved, with the digest it had
+     * then. */
+    fun projectPinResource(
+        project: Int,
+        kind: Int,
+        name: String,
+        digest: Long,
+    ): Boolean {
+        val bytes = name.toByteArray(Charsets.UTF_8)
+        val buffer = ByteBuffer.allocateDirect(maxOf(bytes.size, 1)).order(ByteOrder.nativeOrder())
+        buffer.put(bytes).rewind()
+        return Gosslens.nativeProjectPinResource(handle, project, kind, buffer, bytes.size, digest) == 0
+    }
+
+    /** What a project was built from, so drift in a registry is visible. */
+    fun projectResourceCount(project: Int): Int = maxOf(Gosslens.nativeProjectResourceCount(handle, project), 0)
+
+    fun projectResourceAt(
+        project: Int,
+        index: Int,
+    ): Triple<Int, String, Long>? {
+        val out = ByteBuffer.allocateDirect(144).order(ByteOrder.nativeOrder())
+        if (Gosslens.nativeProjectResourceAt(handle, project, index, out) != 0) return null
+        out.rewind()
+        val kind = out.int
+        val nameLen = out.int
+        val digest = out.long
+        val bytes = ByteArray(128)
+        out.get(bytes)
+        return Triple(kind, String(bytes, 0, minOf(nameLen, 128), Charsets.UTF_8), digest)
+    }
+
+    /** A track of pictures or sound. */
+    fun projectAddTrack(
+        project: Int,
+        kind: Int,
+        name: String,
+    ): Int? {
+        val bytes = name.toByteArray(Charsets.UTF_8)
+        val buffer = ByteBuffer.allocateDirect(maxOf(bytes.size, 1)).order(ByteOrder.nativeOrder())
+        buffer.put(bytes).rewind()
+        val track = Gosslens.nativeProjectAddTrack(handle, project, kind, buffer, bytes.size)
+        return if (track < 0) null else track
+    }
+
+    /** A clip at a position, or at the end when index is the child count. */
+    fun projectAddClip(
+        project: Int,
+        track: Int,
+        index: Int,
+        name: String,
+        media: String,
+        sourceStart: Long,
+        sourceEnd: Long,
+        sourceRate: Long,
+    ): Boolean {
+        val nameBytes = name.toByteArray(Charsets.UTF_8)
+        val mediaBytes = media.toByteArray(Charsets.UTF_8)
+        val nameBuffer = ByteBuffer.allocateDirect(maxOf(nameBytes.size, 1)).order(ByteOrder.nativeOrder())
+        val mediaBuffer = ByteBuffer.allocateDirect(maxOf(mediaBytes.size, 1)).order(ByteOrder.nativeOrder())
+        nameBuffer.put(nameBytes).rewind()
+        mediaBuffer.put(mediaBytes).rewind()
+        return Gosslens.nativeProjectAddClip(
+            handle, project, track, index, nameBuffer, nameBytes.size, mediaBuffer, mediaBytes.size,
+            sourceStart, sourceEnd, sourceRate,
+        ) == 0
+    }
+
+    /** A text item on a text track, carrying the words to draw. */
+    fun projectAddText(
+        project: Int,
+        track: Int,
+        index: Int,
+        text: String,
+        start: Long,
+        end: Long,
+        rate: Long,
+    ): Boolean {
+        val bytes = text.toByteArray(Charsets.UTF_8)
+        val buffer = ByteBuffer.allocateDirect(maxOf(bytes.size, 1)).order(ByteOrder.nativeOrder())
+        buffer.put(bytes).rewind()
+        return Gosslens.nativeProjectAddText(handle, project, track, index, buffer, bytes.size, start, end, rate) == 0
+    }
+
+    /** An effect on the clip at index, with the scalar a linear retime reads. */
+    fun projectAddEffect(
+        project: Int,
+        track: Int,
+        index: Int,
+        effect: String,
+        timeScalar: Double,
+    ): Boolean {
+        val bytes = effect.toByteArray(Charsets.UTF_8)
+        val buffer = ByteBuffer.allocateDirect(maxOf(bytes.size, 1)).order(ByteOrder.nativeOrder())
+        buffer.put(bytes).rewind()
+        return Gosslens.nativeProjectAddEffect(handle, project, track, index, buffer, bytes.size, timeScalar) == 0
+    }
+
+    /** The reel the project describes at an instant, from its own tracks. */
+    fun projectFrameAt(
+        project: Int,
+        timeValue: Long,
+        timeRate: Long,
+    ): GossAutoCutFrame? {
+        val raw = ByteBuffer.allocateDirect(Gosslens.AUTOCUT_FRAME_BYTES).order(ByteOrder.nativeOrder())
+        if (Gosslens.nativeProjectFrameAt(handle, project, timeValue, timeRate, raw) != 0) return null
+        return GossEditLayout.autoCutFrame(raw)
+    }
+
+    /** How many frames and samples an export of the project covers. */
+    fun projectExportWalk(
+        project: Int,
+        rateNumerator: Long,
+        rateDenominator: Long,
+        sampleRate: Long,
+    ): GossExportWalk? {
+        val raw = ByteBuffer.allocateDirect(Gosslens.EXPORT_WALK_BYTES).order(ByteOrder.nativeOrder())
+        if (Gosslens.nativeProjectExportWalk(handle, project, rateNumerator, rateDenominator, sampleRate, raw) != 0) return null
+        raw.rewind()
+        return GossExportWalk(raw.long, raw.long, raw.long, raw.long, raw.long, raw.long)
+    }
+
+    /** The media one item of the project reads. */
+    fun projectMediaAt(
+        project: Int,
+        item: Int,
+    ): String? {
+        val out = ByteBuffer.allocateDirect(256).order(ByteOrder.nativeOrder())
+        val written = Gosslens.nativeProjectMediaAt(handle, project, item, out, out.capacity())
+        if (written <= 0) return null
+        val bytes = ByteArray(written)
+        out.rewind()
+        out.get(bytes)
+        return String(bytes, Charsets.UTF_8)
+    }
+
+    /** What a track carries: video, audio, text, graphics or effects. */
+    fun projectTrackRole(
+        project: Int,
+        track: Int,
+    ): Int? {
+        val raw = ByteBuffer.allocateDirect(4).order(ByteOrder.nativeOrder())
+        if (Gosslens.nativeProjectTrackRole(handle, project, track, raw) != 0) return null
+        raw.rewind()
+        return raw.int
+    }
+
+    /** What this build of the project API can do, so a host asks rather than
+     * assumes. */
+    fun projectCapabilities(): GossProjectCapabilities? {
+        val raw = ByteBuffer.allocateDirect(Gosslens.PROJECT_CAPABILITIES_BYTES).order(ByteOrder.nativeOrder())
+        if (Gosslens.nativeProjectCapabilities(handle, raw) != 0) return null
+        raw.rewind()
+        return GossProjectCapabilities(raw.int, raw.int, raw.int, raw.int, raw.int, raw.int, raw.int, raw.int)
+    }
+
+    /** A join before the clip at index, by the id the registry carries. */
+    fun projectSetTransition(
+        project: Int,
+        track: Int,
+        index: Int,
+        transition: Int,
+        inValue: Long,
+        outValue: Long,
+        rate: Long,
+    ): Boolean = Gosslens.nativeProjectSetTransition(handle, project, track, index, transition, inValue, outValue, rate) == 0
+
+    /** The two edits a timeline drag is made of. */
+    fun projectRemoveChild(
+        project: Int,
+        track: Int,
+        index: Int,
+    ): Boolean = Gosslens.nativeProjectRemoveChild(handle, project, track, index) == 0
+
+    fun projectMoveChild(
+        project: Int,
+        track: Int,
+        fromIndex: Int,
+        toIndex: Int,
+    ): Boolean = Gosslens.nativeProjectMoveChild(handle, project, track, fromIndex, toIndex) == 0
+
+    /** How many tracks the project holds. */
+    fun projectTrackCount(project: Int): Int = maxOf(Gosslens.nativeProjectTrackCount(handle, project), 0)
+
+    /** What one track carries, and how many children it holds. */
+    fun projectTrackAt(
+        project: Int,
+        track: Int,
+    ): Pair<Int, Int>? {
+        val out = ByteBuffer.allocateDirect(8).order(ByteOrder.nativeOrder())
+        if (Gosslens.nativeProjectTrackAt(handle, project, track, out) != 0) return null
+        out.rewind()
+        return Pair(out.int, out.int)
+    }
+
+    /** One clip, gap or transition of a track. */
+    fun projectClipAt(
+        project: Int,
+        track: Int,
+        index: Int,
+    ): GossProjectClip? {
+        val raw = ByteBuffer.allocateDirect(Gosslens.PROJECT_CLIP_BYTES).order(ByteOrder.nativeOrder())
+        if (Gosslens.nativeProjectClipAt(handle, project, track, index, raw) != 0) return null
+        return GossEditLayout.projectClip(raw)
+    }
+
+    /** One part of a sound kept: harmonic holds a pitch, percussive does
+     * not. */
+    fun audioKeepPart(
+        part: Int,
+        strength: Float,
+        channels: Int,
+        samples: FloatArray,
+    ): FloatArray? {
+        if (channels <= 0 || samples.isEmpty() || samples.size % channels != 0) return null
+        val input = ByteBuffer.allocateDirect(samples.size * 4).order(ByteOrder.nativeOrder())
+        val out = ByteBuffer.allocateDirect(samples.size * 4).order(ByteOrder.nativeOrder())
+        input.asFloatBuffer().put(samples)
+        if (Gosslens.nativeAudioKeepPart(part, strength, channels, input, samples.size / channels, out) != 0) return null
+        val held = FloatArray(samples.size)
+        out.asFloatBuffer().get(held)
+        return held
+    }
+
+    /** A reel's audio being assembled at a rate and a channel count. */
+    fun openAudioBed(
+        autocut: Int,
+        sampleRate: Int,
+        channels: Int,
+    ): Int? {
+        val bed = Gosslens.nativeAudioBedOpen(handle, autocut, sampleRate, channels)
+        return if (bed <= 0) null else bed
+    }
+
+    fun closeAudioBed(bed: Int) = Gosslens.nativeAudioBedClose(handle, bed)
+
+    /** One item's audio, interleaved at the bed's own rate. Pass
+     * AUTOCUT_MUSIC_ITEM for the chosen track, which ducks under the clips. */
+    fun audioBedAdd(
+        bed: Int,
+        item: Int,
+        samples: FloatArray,
+        frames: Int,
+    ): Boolean {
+        if (samples.isEmpty()) return false
+        val buffer = ByteBuffer.allocateDirect(samples.size * 4).order(ByteOrder.nativeOrder())
+        buffer.asFloatBuffer().put(samples)
+        return Gosslens.nativeAudioBedAdd(handle, bed, item, buffer, frames) == 0
+    }
+
+    /** A bus the bed mixes through: its own level, and the bus it feeds, or
+     * -1 for the mix itself. */
+    fun audioBedAddBus(
+        bed: Int,
+        name: String,
+        gain: Float,
+        outputBus: Int = -1,
+    ): Int? {
+        val bytes = name.toByteArray(Charsets.UTF_8)
+        val buffer = ByteBuffer.allocateDirect(maxOf(bytes.size, 1)).order(ByteOrder.nativeOrder())
+        buffer.put(bytes).rewind()
+        val bus = Gosslens.nativeAudioBedAddBus(handle, bed, buffer, bytes.size, gain, outputBus)
+        return if (bus < 0) null else bus
+    }
+
+    /** Where one item's audio goes, and a second bus it also feeds at a
+     * level. */
+    fun audioBedRoute(
+        bed: Int,
+        item: Int,
+        outputBus: Int,
+        sendBus: Int = -1,
+        sendGain: Float = 0f,
+    ): Boolean = Gosslens.nativeAudioBedRoute(handle, bed, item, outputBus, sendBus, sendGain) == 0
+
+    /** Where the music goes, which is a route of its own. */
+    fun audioBedRouteMusic(
+        bed: Int,
+        outputBus: Int,
+    ): Boolean = Gosslens.nativeAudioBedRouteMusic(handle, bed, outputBus) == 0
+
+    /** The mixed bed and its programme loudness in LUFS. */
+    fun audioBedMix(
+        bed: Int,
+        channels: Int,
+    ): Pair<FloatArray, Double>? {
+        val lufs = ByteBuffer.allocateDirect(8).order(ByteOrder.nativeOrder())
+        val frames = Gosslens.nativeAudioBedMix(handle, bed, null, 0, lufs)
+        if (frames <= 0) return null
+        val out = ByteBuffer.allocateDirect(frames * channels * 4).order(ByteOrder.nativeOrder())
+        if (Gosslens.nativeAudioBedMix(handle, bed, out, frames, lufs) < 0) return null
+        val samples = FloatArray(frames * channels)
+        out.asFloatBuffer().get(samples)
+        return Pair(samples, lufs.asDoubleBuffer().get(0))
+    }
+
+    /** Where to start rendering, and how many frames to run first, when an
+     * effect depends on what came before. */
+    fun autoCutCheckpoint(
+        autocut: Int,
+        timeValue: Long,
+        timeRate: Long,
+        warmupUs: Long,
+        frameUs: Long,
+    ): Pair<Long, Int>? {
+        val out = ByteBuffer.allocateDirect(16).order(ByteOrder.nativeOrder())
+        if (Gosslens.nativeAutoCutCheckpoint(handle, autocut, timeValue, timeRate, warmupUs, frameUs, out) != 0) return null
+        out.rewind()
+        return Pair(out.long, out.int)
+    }
+
+    /** The reel's own frame at a time, as RGBA8: each side read through its
+     * cut's rectangle and wearing its cut's colour stops. */
+    fun autoCutRenderFrame(
+        autocut: Int,
+        timeValue: Long,
+        timeRate: Long,
+        width: Int,
+        height: Int,
+        from: ByteBuffer?,
+        to: ByteBuffer?,
+    ): ByteBuffer? {
+        val count = width * height * 4
+        if (count <= 0) return null
+        val out = ByteBuffer.allocateDirect(count).order(ByteOrder.nativeOrder())
+        if (Gosslens.nativeAutoCutRenderFrame(handle, autocut, timeValue, timeRate, width, height, from, to, out) != 0) return null
+        return out
+    }
+
+    /** A file being written. Closing without finishing cancels the export and
+     * leaves no partial file behind. */
+    fun openMuxer(): Int? {
+        val muxer = Gosslens.nativeMuxerOpen(handle)
+        return if (muxer <= 0) null else muxer
+    }
+
+    fun closeMuxer(muxer: Int) = Gosslens.nativeMuxerClose(handle, muxer)
+
+    /** Declares a track and the decoder configuration its samples need. The
+     * codec and config kind are four-character codes. */
+    fun muxerAddTrack(
+        muxer: Int,
+        kind: Int,
+        timescale: Int,
+        codec: String,
+        configKind: String,
+        config: ByteArray,
+        width: Int = 0,
+        height: Int = 0,
+        channels: Int = 0,
+        sampleRate: Int = 0,
+    ): Int? {
+        if (codec.length != 4 || configKind.length != 4) return null
+        val codecBuffer = ByteBuffer.allocateDirect(4).order(ByteOrder.nativeOrder())
+        val kindBuffer = ByteBuffer.allocateDirect(4).order(ByteOrder.nativeOrder())
+        val configBuffer = ByteBuffer.allocateDirect(maxOf(config.size, 1)).order(ByteOrder.nativeOrder())
+        codecBuffer.put(codec.toByteArray(Charsets.US_ASCII)).rewind()
+        kindBuffer.put(configKind.toByteArray(Charsets.US_ASCII)).rewind()
+        if (config.isNotEmpty()) configBuffer.put(config).rewind()
+        val track = Gosslens.nativeMuxerAddTrack(
+            handle, muxer, kind, timescale, codecBuffer, kindBuffer, configBuffer, config.size,
+            width, height, channels, sampleRate,
+        )
+        return if (track < 0) null else track
+    }
+
+    /** One encoded sample, copied so an encoder may reuse its buffer at
+     * once. */
+    fun muxerAddSample(
+        muxer: Int,
+        track: Int,
+        bytes: ByteArray,
+        duration: Int,
+        sync: Boolean,
+        compositionOffset: Int = 0,
+    ): Boolean {
+        if (bytes.isEmpty()) return false
+        val buffer = ByteBuffer.allocateDirect(bytes.size).order(ByteOrder.nativeOrder())
+        buffer.put(bytes).rewind()
+        return Gosslens.nativeMuxerAddSample(handle, muxer, track, buffer, bytes.size, duration, if (sync) 1 else 0, compositionOffset) == 0
+    }
+
+    /** The finished container bytes, from the samples fed so far. */
+    fun muxerFinish(muxer: Int): ByteArray? {
+        val needed = Gosslens.nativeMuxerFinish(handle, muxer, null, 0)
+        if (needed <= 0) return null
+        val out = ByteBuffer.allocateDirect(needed).order(ByteOrder.nativeOrder())
+        if (Gosslens.nativeMuxerFinish(handle, muxer, out, needed) < 0) return null
+        val bytes = ByteArray(needed)
+        out.rewind()
+        out.get(bytes)
+        return bytes
+    }
+
+    /** How many frames and samples an export of this reel covers at an exact
+     * cadence. A rate is a numerator over a denominator, never a decimal. */
+    fun autoCutExportWalk(
+        autocut: Int,
+        rateNumerator: Long,
+        rateDenominator: Long,
+        sampleRate: Long,
+    ): GossExportWalk? {
+        val raw = ByteBuffer.allocateDirect(Gosslens.EXPORT_WALK_BYTES).order(ByteOrder.nativeOrder())
+        if (Gosslens.nativeAutoCutExportWalk(handle, autocut, rateNumerator, rateDenominator, sampleRate, raw) != 0) return null
+        raw.rewind()
+        return GossExportWalk(raw.long, raw.long, raw.long, raw.long, raw.long, raw.long)
+    }
+
+    /** Binds one item of the reel to the media it decodes from. */
+    fun autoCutBindMedia(
+        autocut: Int,
+        item: Int,
+        path: String,
+    ): Boolean {
+        val bytes = path.toByteArray(Charsets.UTF_8)
+        val buffer = ByteBuffer.allocateDirect(bytes.size).order(ByteOrder.nativeOrder())
+        buffer.put(bytes)
+        return Gosslens.nativeAutoCutBindMedia(handle, autocut, item, buffer, bytes.size) == 0
+    }
+
+    /** How many media may stay open at once, and how far ahead of the playhead
+     * the scheduler reads. */
+    fun autoCutSetDecoderBudget(
+        autocut: Int,
+        capacity: Int,
+        prefetchUs: Long,
+    ): Boolean = Gosslens.nativeAutoCutSetDecoderBudget(handle, autocut, capacity, prefetchUs) == 0
+
+    /** Runs the scheduler at an instant on the reel, opening what the window
+     * needs and closing what it does not. */
+    fun autoCutAdvance(
+        autocut: Int,
+        whenUs: Long,
+    ): GossReelStep? {
+        val raw = ByteBuffer.allocateDirect(Gosslens.REEL_STEP_BYTES).order(ByteOrder.nativeOrder())
+        if (Gosslens.nativeAutoCutAdvance(handle, autocut, whenUs, raw) != 0) return null
+        raw.rewind()
+        return GossReelStep(raw.int, raw.int, raw.int, raw.int)
+    }
+
+    /** One frame of an item's media at an instant, decoded from what the
+     * scheduler holds open. The pixels are BGRA, as the decoder gives them. */
+    fun autoCutFrame(
+        autocut: Int,
+        item: Int,
+        whenUs: Long,
+    ): Triple<ByteArray, Int, Int>? {
+        val sizes = ByteBuffer.allocateDirect(8).order(ByteOrder.nativeOrder())
+        if (Gosslens.nativeAutoCutFrameBgra(handle, autocut, item, whenUs, null, 0, sizes) != 0) return null
+        sizes.rewind()
+        val width = sizes.int
+        val height = sizes.int
+        if (width <= 0 || height <= 0) return null
+        val needed = width * height * 4
+        val out = ByteBuffer.allocateDirect(needed).order(ByteOrder.nativeOrder())
+        if (Gosslens.nativeAutoCutFrameBgra(handle, autocut, item, whenUs, out, needed, sizes) != 0) return null
+        val pixels = ByteArray(needed)
+        out.rewind()
+        out.get(pixels)
+        return Triple(pixels, width, height)
+    }
+
+    /** One side of the reel at an instant, decoded from media the scheduler
+     * holds open and read where the cut's own speed ramp puts it. */
+    fun autoCutReelFrame(
+        autocut: Int,
+        whenUs: Long,
+        side: Int,
+    ): Triple<ByteArray, Int, Int>? {
+        val sizes = ByteBuffer.allocateDirect(8).order(ByteOrder.nativeOrder())
+        if (Gosslens.nativeAutoCutReelFrameBgra(handle, autocut, whenUs, side, null, 0, sizes) != 0) return null
+        sizes.rewind()
+        val width = sizes.int
+        val height = sizes.int
+        if (width <= 0 || height <= 0) return null
+        val needed = width * height * 4
+        val out = ByteBuffer.allocateDirect(needed).order(ByteOrder.nativeOrder())
+        if (Gosslens.nativeAutoCutReelFrameBgra(handle, autocut, whenUs, side, out, needed, sizes) != 0) return null
+        val pixels = ByteArray(needed)
+        out.rewind()
+        out.get(pixels)
+        return Triple(pixels, width, height)
+    }
+
+    /** The reel's captions as WebVTT, which a player reads with no knowledge
+     * of this engine. */
+    fun autoCutToVtt(autocut: Int): String {
+        val needed = Gosslens.nativeAutoCutToVtt(handle, autocut, ByteBuffer.allocateDirect(1).order(ByteOrder.nativeOrder()), 0)
+        if (needed <= 0) return ""
+        val out = ByteBuffer.allocateDirect(needed).order(ByteOrder.nativeOrder())
+        if (Gosslens.nativeAutoCutToVtt(handle, autocut, out, needed) < 0) return ""
+        val bytes = ByteArray(needed)
+        out.rewind()
+        out.get(bytes)
+        return String(bytes, Charsets.UTF_8)
+    }
+
+    /** The media the reel needs resident over a half-open time range, which is
+     * what a host binds textures for. A range needing more than [capacity]
+     * fills it, so a full list is not proof there was no more. */
+    fun autoCutLiveSources(
+        autocut: Int,
+        fromValue: Long,
+        toValue: Long,
+        timeRate: Long,
+        capacity: Int = 16,
+    ): IntArray {
+        val held = maxOf(capacity, 1)
+        val items = ByteBuffer.allocateDirect(held * 4).order(ByteOrder.nativeOrder())
+        val count = Gosslens.nativeAutoCutLiveSources(handle, autocut, fromValue, toValue, timeRate, items, held)
+        if (count < 0) return IntArray(0)
+        val out = IntArray(count)
+        items.rewind()
+        for (i in 0 until count) out[i] = items.int
+        return out
+    }
+
+    /** The reel at an explicit time, as a value over a rate so a frame at
+     * 29.97 lands where it belongs. A seek answers the same whatever order the
+     * times are asked in. */
+    fun autoCutFrameAt(
+        autocut: Int,
+        timeValue: Long,
+        timeRate: Long,
+    ): GossAutoCutFrame? {
+        val raw = ByteBuffer.allocateDirect(Gosslens.AUTOCUT_FRAME_BYTES).order(ByteOrder.nativeOrder())
+        if (Gosslens.nativeAutoCutFrameAt(handle, autocut, timeValue, timeRate, raw) != 0) return null
+        return GossEditLayout.autoCutFrame(raw)
     }
 
     /** Opens an automatic edit, which holds what it measured until it is
@@ -4786,6 +6134,17 @@ class GossSession private constructor(
         thermal: Thermal,
     ): DegradeLevel = DegradeLevel.from(Gosslens.nativeReportFrame(handle, frameTimeUs, thermal.raw))
 
+    private val frameCostBuffer: ByteBuffer =
+        ByteBuffer.allocateDirect(3 * 4).order(java.nio.ByteOrder.nativeOrder())
+
+    /** What this session's frames have cost, from the times reported: the
+     * middle one, the worst, and how many went over its budget. */
+    fun frameCost(): IntArray {
+        if (Gosslens.nativeFrameCost(handle, frameCostBuffer) != 0) return intArrayOf(0, 0, 0)
+        frameCostBuffer.rewind()
+        return IntArray(3) { frameCostBuffer.getInt(it * 4) }
+    }
+
     /**
      * Reports one finished frame with the device's thermal status read from
      * the given context, the call a frame loop wants. This is the ladder's only
@@ -5982,6 +7341,140 @@ class GossSession private constructor(
         return if (id < 0) null else id
     }
 
+    /** Turns the active lens's voice transform off or back on without touching
+     * anything it draws, so a person keeps their own voice while wearing a
+     * character. The change crossfades, so a switch mid-word does not click. */
+    fun setVoiceBypass(bypass: Boolean): Boolean = Gosslens.nativeSetVoiceBypass(handle, if (bypass) 1 else 0) == 0
+
+    /** Whether the lens's voice is bypassed right now. */
+    fun voiceBypassed(): Boolean = Gosslens.nativeVoiceBypassed(handle) == 1
+
+    private val frameLookBuffer: ByteBuffer =
+        ByteBuffer.allocateDirect(2 * 4).order(java.nio.ByteOrder.nativeOrder())
+
+    /** How the submitted footage looks: sharpness 0 to 1 and the grain riding
+     * on it. A composited scene is drawn to these. */
+    fun frameLook(): FloatArray {
+        if (Gosslens.nativeFrameLook(handle, frameLookBuffer) != 0) return floatArrayOf(0f, 0f)
+        frameLookBuffer.rewind()
+        return FloatArray(2) { frameLookBuffer.getFloat(it * 4) }
+    }
+
+    private val matteConfidenceBuffer: ByteBuffer =
+        ByteBuffer.allocateDirect(4).order(java.nio.ByteOrder.nativeOrder())
+
+    /** How sure the subject matte a composite keys through is: the share of
+     * its cells that are plainly in or plainly out. A matte the engine
+     * learned reports the model's own certainty here. */
+    fun matteConfidence(): Float {
+        if (Gosslens.nativeMatteConfidence(handle, matteConfidenceBuffer) != 0) return 0f
+        matteConfidenceBuffer.rewind()
+        return matteConfidenceBuffer.getFloat(0)
+    }
+
+    private val frameToneBuffer: ByteBuffer =
+        ByteBuffer.allocateDirect(4 * 4).order(java.nio.ByteOrder.nativeOrder())
+
+    /** The average colour the submitted footage is, three floats, with how
+     * much of the frame was neither crushed nor blown out as the fourth. */
+    fun frameTone(): FloatArray {
+        if (Gosslens.nativeFrameTone(handle, frameToneBuffer) != 0) return floatArrayOf(0f, 0f, 0f, 0f)
+        frameToneBuffer.rewind()
+        return FloatArray(4) { frameToneBuffer.getFloat(it * 4) }
+    }
+
+    /** How shallow the footage's own depth of field reads, zero where the
+     * whole frame carries the same detail. */
+    fun frameDepthOfField(): Float {
+        if (Gosslens.nativeFrameDepthOfField(handle, frameLookBuffer) != 0) return 0f
+        frameLookBuffer.rewind()
+        return frameLookBuffer.getFloat(0)
+    }
+
+    private val visemeBuffer: ByteBuffer =
+        ByteBuffer.allocateDirect(16 * 4).order(java.nio.ByteOrder.nativeOrder())
+
+    /** How much of each mouth shape the audio is speaking, in the order
+     * aa, ee, oo, ss, mm. */
+    fun visemes(): FloatArray {
+        val count = Gosslens.nativeVisemes(handle, visemeBuffer, 16)
+        if (count <= 0) return FloatArray(0)
+        visemeBuffer.rewind()
+        return FloatArray(count) { visemeBuffer.getFloat(it * 4) }
+    }
+
+    private val identityBuffer: ByteBuffer =
+        ByteBuffer.allocateDirect(2 * 4).order(java.nio.ByteOrder.nativeOrder())
+
+    /** Where the face the active lens wears came from (0 none, 1 synthetic,
+     * 2 original, 3 consented) and whether to disclose the change. */
+private val wornFitBuffer: ByteBuffer =
+        ByteBuffer.allocateDirect(2 * 4).order(java.nio.ByteOrder.nativeOrder())
+
+    /** How long the body part a worn piece rides measures, with its sigma, or
+     * null where the engine will not state a size from pixels alone. */
+private val wornSizeBuffer: ByteBuffer =
+        ByteBuffer.allocateDirect(8).order(java.nio.ByteOrder.nativeOrder())
+
+    /** How wide the real piece a node draws is, in millimetres, as the document
+     * stated it, and whether that was taken off the product or is the nominal
+     * figure for its kind. Zero where it states none. */
+    fun wornSize(node: String): Pair<Float, Boolean> {
+        val name = node.toByteArray(Charsets.UTF_8)
+        val held = ByteBuffer.allocateDirect(name.size.coerceAtLeast(1)).order(java.nio.ByteOrder.nativeOrder())
+        held.put(name)
+        if (Gosslens.nativeWornSize(handle, held, name.size, wornSizeBuffer) != 0) return Pair(0f, false)
+        wornSizeBuffer.rewind()
+        return Pair(wornSizeBuffer.getFloat(0), wornSizeBuffer.getFloat(4) != 0f)
+    }
+
+    fun wornFit(joint: Int): FloatArray? {
+        if (Gosslens.nativeWornFit(handle, joint, wornFitBuffer) != 1) return null
+        wornFitBuffer.rewind()
+        return FloatArray(2) { wornFitBuffer.getFloat(it * 4) }
+    }
+
+    /** How far across the person is at the chest (0), the waist (1) or the
+     * hip (2), in metres, with its sigma. Null where it was not read. */
+    fun bodyGirth(place: Int): FloatArray? {
+        if (Gosslens.nativeBodyGirth(handle, place, wornFitBuffer) != 1) return null
+        wornFitBuffer.rewind()
+        return FloatArray(2) { wornFitBuffer.getFloat(it * 4) }
+    }
+
+    /** Which way the picture moved since the last frame and how much of it
+     * moved rather than changed. Null where nothing moved. */
+    fun cameraMotion(): FloatArray? {
+        val out = ByteBuffer.allocateDirect(16).order(ByteOrder.nativeOrder())
+        if (Gosslens.nativeCameraMotion(handle, out) != 1) return null
+        return FloatArray(3) { out.getFloat(it * 4) }
+    }
+
+    /** Forgets everyone the session is tracking and keeps every model, so a
+     * camera switch or a new clip starts from nobody. */
+    fun resetTracking() {
+        Gosslens.nativeResetTracking(handle)
+    }
+
+    /** The build the engine reads off the subject, in the order a lens states
+     * its body sculpt. Null until all three bands are measured. */
+    fun bodyBuild(): FloatArray? {
+        val out = ByteBuffer.allocateDirect(Gosslens.BODY_SCULPT_COUNT * 4).order(ByteOrder.nativeOrder())
+        if (Gosslens.nativeBodyBuild(handle, out) != 1) return null
+        return FloatArray(Gosslens.BODY_SCULPT_COUNT) { out.getFloat(it * 4) }
+    }
+
+    /** Whether the body sculpt and the garments over it follow the measured
+     * build rather than the one the lens states. */
+    fun fitToMeasuredBody(on: Boolean): Boolean =
+        Gosslens.nativeFitToMeasuredBody(handle, if (on) 1 else 0) == 0
+
+    fun identityChange(): Pair<Int, Boolean> {
+        if (Gosslens.nativeIdentityChange(handle, identityBuffer) != 0) return Pair(0, true)
+        identityBuffer.rewind()
+        return Pair(identityBuffer.getInt(0), identityBuffer.getInt(4) != 0)
+    }
+
     /** Submits the bodies tracked this frame for the multi-person path, so a
      * lens can instance effects across every body. An empty list clears the
      * path; bodies past BODY_MAX are ignored. */
@@ -6852,6 +8345,75 @@ class GossSession private constructor(
      * 4 grid, 5 overlay, where every source covers the whole frame and stacks by opacity. */
     fun setLayout(arrangement: Int): Boolean = Gosslens.nativeSetLayout(handle, arrangement) == 0
 
+    /** Joins two defined sources at the head of the composite: the frame draws
+     * as the transition says instead of as a layout. */
+    fun setJoin(
+        from: String,
+        to: String,
+        transition: Int,
+        progress: Float,
+    ): Boolean {
+        val fromBytes = from.toByteArray(Charsets.UTF_8)
+        val toBytes = to.toByteArray(Charsets.UTF_8)
+        val fromBuffer = ByteBuffer.allocateDirect(maxOf(fromBytes.size, 1)).order(ByteOrder.nativeOrder())
+        val toBuffer = ByteBuffer.allocateDirect(maxOf(toBytes.size, 1)).order(ByteOrder.nativeOrder())
+        fromBuffer.put(fromBytes).rewind()
+        toBuffer.put(toBytes).rewind()
+        return Gosslens.nativeSessionSetJoin(handle, fromBuffer, fromBytes.size, toBuffer, toBytes.size, transition, progress) == 0
+    }
+
+    /** What each side of a join reads and wears: its own rectangle, exposure
+     * in stops and white balance. */
+    fun setJoinLayers(
+        fromRect: FloatArray?,
+        toRect: FloatArray?,
+        fromExposure: Float,
+        fromWhiteBalance: Float,
+        toExposure: Float,
+        toWhiteBalance: Float,
+    ): Boolean {
+        val from = fromRect?.let {
+            val buffer = ByteBuffer.allocateDirect(16).order(ByteOrder.nativeOrder())
+            buffer.asFloatBuffer().put(it.copyOf(4))
+            buffer
+        }
+        val to = toRect?.let {
+            val buffer = ByteBuffer.allocateDirect(16).order(ByteOrder.nativeOrder())
+            buffer.asFloatBuffer().put(it.copyOf(4))
+            buffer
+        }
+        return Gosslens.nativeSessionSetJoinLayers(handle, from, to, fromExposure, fromWhiteBalance, toExposure, toWhiteBalance) == 0
+    }
+
+    /** Draws the join through one of the imported transitions, with the knob
+     * its author declared. The id is one-based in import order, and zero goes
+     * back to the registry's own drawing. */
+    fun setJoinImport(
+        importId: Int,
+        knob: FloatArray? = null,
+    ): Boolean {
+        val buffer = knob?.let {
+            val held = ByteBuffer.allocateDirect(16).order(ByteOrder.nativeOrder())
+            held.asFloatBuffer().put(it.copyOf(4))
+            held
+        }
+        return Gosslens.nativeSessionSetJoinImport(handle, importId, buffer) == 0
+    }
+
+    /** Binds a defined source as the texture an imported transition named for
+     * itself. An empty name unbinds it. */
+    fun setJoinTexture(name: String): Boolean {
+        val bytes = name.toByteArray(Charsets.UTF_8)
+        if (bytes.isEmpty()) return Gosslens.nativeSessionSetJoinTexture(handle, null, 0) == 0
+        val buffer = ByteBuffer.allocateDirect(bytes.size).order(ByteOrder.nativeOrder())
+        buffer.put(bytes).rewind()
+        return Gosslens.nativeSessionSetJoinTexture(handle, buffer, bytes.size) == 0
+    }
+
+    /** Ends the join, so the composite goes back to its layout. */
+    fun clearJoin() = Gosslens.nativeSessionClearJoin(handle)
+
+
     fun clearLayout(): Boolean = Gosslens.nativeClearLayout(handle) == 0
 
     /** Sets a source's composite blend: opacity, key mode (0 none, 1 matte, 2 chroma), chroma color, similarity. Name "camera" is the base. */
@@ -7426,6 +8988,99 @@ data class GossPlan(
     val templateIndex: Int,
 )
 
+/** One child of a project's track: 0 a clip, 1 a gap, 2 a transition. */
+data class GossProjectClip(
+    val name: String,
+    val kind: Int,
+    val sourceStartValue: Long,
+    val sourceEndValue: Long,
+    val sourceRate: Long,
+    val media: String,
+    val mediaPresent: Boolean,
+)
+
+/** What an export covers at an exact cadence. */
+/** What a scene document holds, as this engine reads it. */
+data class GossSceneRead(
+    val prims: Int,
+    val meshes: Int,
+    val points: Int,
+    val faces: Int,
+    val references: Int,
+    val payloads: Int,
+    val bound: Int,
+    val instanced: Int,
+    val variantSets: Int,
+    val hidden: Int,
+    val unsupported: Int,
+    val upAxis: Int,
+    val metresPerUnit: Float,
+)
+
+/** One mesh a scene document carries, as a builder needs it. */
+data class GossSceneMesh(
+    val points: FloatArray,
+    val faceCounts: IntArray,
+    val indices: IntArray,
+    val transform: FloatArray,
+)
+
+/** What this build of the project API can do. */
+data class GossProjectCapabilities(
+    val trackRoles: Int,
+    val maxTracks: Int,
+    val maxChildrenPerTrack: Int,
+    val transitions: Int,
+    val importedTransitions: Int,
+    val interchangeMajor: Int,
+    val interchangeMinor: Int,
+    val interchangePatch: Int,
+)
+
+/** What one step of the scheduler did with the reel's media. */
+data class GossReelStep(
+    val opened: Int,
+    val closed: Int,
+    val starved: Int,
+    val resident: Int,
+)
+
+data class GossExportWalk(
+    val frames: Long,
+    val samples: Long,
+    val durationValue: Long,
+    val durationRate: Long,
+    val rateNumerator: Long,
+    val rateDenominator: Long,
+)
+
+/** What a transition draws at one point and one instant. */
+data class GossTransitionSample(
+    val fromUV: FloatArray,
+    val toUV: FloatArray,
+    val mix: Float,
+    val flash: Float,
+)
+
+/** One source live at an instant: which media, where it is read, and through
+ * what rectangle. */
+data class GossAutoCutSide(
+    val item: Int,
+    val cut: Int,
+    val sourceUs: Long,
+    val rect: FloatArray,
+    val speed: Float,
+)
+
+/** The reel at one instant: the outgoing source, the incoming source, and how
+ * the join between them is drawn. */
+data class GossAutoCutFrame(
+    val from: GossAutoCutSide?,
+    val to: GossAutoCutSide?,
+    val transition: Int,
+    val progress: Float,
+)
+
 /** A parsed edit template, with its fixed-width names read back as strings. */
 data class GossEditTemplate(
     val id: String,
@@ -7443,6 +9098,8 @@ data class GossEditTemplate(
     val tempoMax: Float,
     val energyMin: Float,
     val energyMax: Float,
+    /** The author's revision, as the dotted number they wrote. */
+    val version: String,
 )
 
 /** Reads the frozen automatic-edit layouts out of the direct buffers the
@@ -7644,6 +9301,54 @@ internal object GossEditLayout {
         )
     }
 
+    fun projectClip(buffer: ByteBuffer): GossProjectClip {
+        buffer.rewind()
+        val nameBytes = ByteArray(64)
+        buffer.get(nameBytes)
+        val nameLen = buffer.int
+        val kind = buffer.int
+        buffer.position(72)
+        val start = buffer.long
+        val end = buffer.long
+        val rate = buffer.long
+        val mediaBytes = ByteArray(128)
+        buffer.get(mediaBytes)
+        val mediaLen = buffer.int
+        val present = buffer.int != 0
+        return GossProjectClip(
+            name = String(nameBytes, 0, minOf(nameLen, 64), Charsets.UTF_8),
+            kind = kind,
+            sourceStartValue = start,
+            sourceEndValue = end,
+            sourceRate = rate,
+            media = String(mediaBytes, 0, minOf(mediaLen, 128), Charsets.UTF_8),
+            mediaPresent = present,
+        )
+    }
+
+    fun autoCutFrame(buffer: ByteBuffer): GossAutoCutFrame {
+        buffer.rewind()
+        val fromValid = buffer.int != 0
+        val toValid = buffer.int != 0
+        val fromItem = buffer.int
+        val fromCut = buffer.int
+        val toItem = buffer.int
+        val toCut = buffer.int
+        buffer.position(24)
+        val fromSource = buffer.long
+        val toSource = buffer.long
+        val fromRect = FloatArray(4) { buffer.float }
+        val toRect = FloatArray(4) { buffer.float }
+        val fromSpeed = buffer.float
+        val toSpeed = buffer.float
+        return GossAutoCutFrame(
+            from = if (fromValid) GossAutoCutSide(fromItem, fromCut, fromSource, fromRect, fromSpeed) else null,
+            to = if (toValid) GossAutoCutSide(toItem, toCut, toSource, toRect, toSpeed) else null,
+            transition = buffer.int,
+            progress = buffer.float,
+        )
+    }
+
     fun template(buffer: ByteBuffer): GossEditTemplate {
         buffer.rewind()
         val id = name(buffer, 48)
@@ -7669,7 +9374,13 @@ internal object GossEditLayout {
             tempoMax = buffer.float,
             energyMin = buffer.float,
             energyMax = buffer.float,
+            version = versionAt(buffer),
         )
+    }
+
+    private fun versionAt(buffer: ByteBuffer): String {
+        buffer.position(312)
+        return name(buffer, 16)
     }
 
     private fun name(
@@ -8053,19 +9764,564 @@ class GossAutoCut internal constructor(
      * sprite per cut reads the host source named `<prefix><item>`, and the
      * lens's own `reel` timer ramps each cut in at its time. Null when there
      * is no plan. */
-    fun toLens(sourcePrefix: String = "item"): String? {
+    /** The plan as an OpenTimelineIO document, or null when it cannot be
+     * written. */
+    fun timeline(sourcePrefix: String = "item"): String? {
         val prefixBytes = sourcePrefix.toByteArray(Charsets.UTF_8)
         val prefix = ByteBuffer.allocateDirect(maxOf(prefixBytes.size, 1)).order(ByteOrder.nativeOrder())
         prefix.put(prefixBytes)
         prefix.rewind()
-        val needed = Gosslens.nativeAutoCutToLens(engine.handle, handle, prefix, prefixBytes.size, null, 0)
+        val needed = Gosslens.nativeAutoCutToOtio(engine.handle, handle, prefix, prefixBytes.size, null, 0)
         if (needed <= 0) return null
         val out = ByteBuffer.allocateDirect(needed).order(ByteOrder.nativeOrder())
-        if (Gosslens.nativeAutoCutToLens(engine.handle, handle, prefix, prefixBytes.size, out, needed) < 0) return null
+        if (Gosslens.nativeAutoCutToOtio(engine.handle, handle, prefix, prefixBytes.size, out, needed) < 0) return null
         val bytes = ByteArray(needed)
         out.rewind()
         out.get(bytes)
         return String(bytes, Charsets.UTF_8)
+    }
+
+    /** Compares one reading to a threshold, or abstains: 0 below, 1 above,
+     * 2 abstain. A reading nothing measured always abstains. */
+    fun readingDecide(
+        score: Float,
+        calibrated: Boolean,
+        threshold: Float,
+    ): Int = Gosslens.nativeReadingDecide(score, if (calibrated) 1 else 0, threshold)
+
+    /** A whole RGBA8 frame moved between colour spaces and transfer
+     * functions, alpha carried untouched. */
+    fun colorConvertFrame(
+        fromSpace: Int,
+        fromTransfer: Int,
+        toSpace: Int,
+        toTransfer: Int,
+        toneMapPeak: Double,
+        width: Int,
+        height: Int,
+        rgba: ByteBuffer,
+    ): ByteBuffer? {
+        val count = width * height * 4
+        if (count <= 0) return null
+        val out = ByteBuffer.allocateDirect(count).order(ByteOrder.nativeOrder())
+        if (Gosslens.nativeColorConvertFrame(fromSpace, fromTransfer, toSpace, toTransfer, toneMapPeak, width, height, rgba, out) != 0) return null
+        return out
+    }
+
+    /** A subsampled chroma plane read back at full resolution, at the siting
+     * the standard states. */
+    fun colorUpsampleChroma(
+        width: Int,
+        height: Int,
+        sampling: Int,
+        siting: Int,
+        plane: ByteBuffer,
+    ): ByteBuffer? {
+        val full = width * height
+        if (full <= 0) return null
+        val out = ByteBuffer.allocateDirect(full).order(ByteOrder.nativeOrder())
+        if (Gosslens.nativeColorUpsampleChroma(width, height, sampling, siting, plane, out) != 0) return null
+        return out
+    }
+
+    /** A chroma plane written at its subsampled size. */
+    fun colorDownsampleChroma(
+        width: Int,
+        height: Int,
+        sampling: Int,
+        plane: ByteBuffer,
+    ): ByteBuffer? {
+        val planeWidth = if (sampling == 0) width else (width + 1) / 2
+        val planeHeight = if (sampling == 2) (height + 1) / 2 else height
+        val needed = planeWidth * planeHeight
+        if (needed <= 0) return null
+        val out = ByteBuffer.allocateDirect(needed).order(ByteOrder.nativeOrder())
+        if (Gosslens.nativeColorDownsampleChroma(width, height, sampling, plane, out) != 0) return null
+        return out
+    }
+
+    /** A frame drawn the way it is meant to be seen, by the arrangement a file
+     * carries. A quarter turn swaps the frame's own axes. */
+    fun colorOrientFrame(
+        width: Int,
+        height: Int,
+        orientation: Int,
+        rgba: ByteBuffer,
+    ): Triple<ByteBuffer, Int, Int>? {
+        val sizes = ByteBuffer.allocateDirect(8).order(ByteOrder.nativeOrder())
+        if (Gosslens.nativeColorOrientFrame(width, height, orientation, null, null, sizes) != 0) return null
+        sizes.rewind()
+        val outWidth = sizes.int
+        val outHeight = sizes.int
+        val count = outWidth * outHeight * 4
+        if (count <= 0) return null
+        val out = ByteBuffer.allocateDirect(count).order(ByteOrder.nativeOrder())
+        if (Gosslens.nativeColorOrientFrame(width, height, orientation, rgba, out, sizes) != 0) return null
+        return Triple(out, outWidth, outHeight)
+    }
+
+    /** One RGB triple moved between colour spaces and transfer functions
+     * through linear light. Values are 0..1, clamped to the destination. */
+    fun colorConvert(
+        fromSpace: Int,
+        fromTransfer: Int,
+        toSpace: Int,
+        toTransfer: Int,
+        rgb: FloatArray,
+    ): FloatArray? {
+        if (rgb.size != 3) return null
+        val input = ByteBuffer.allocateDirect(12).order(ByteOrder.nativeOrder())
+        val out = ByteBuffer.allocateDirect(12).order(ByteOrder.nativeOrder())
+        input.asFloatBuffer().put(rgb)
+        if (Gosslens.nativeColorConvert(fromSpace, fromTransfer, toSpace, toTransfer, input, out) != 0) return null
+        val held = FloatArray(3)
+        out.asFloatBuffer().get(held)
+        return held
+    }
+
+    /** One frame of a join composed on the CPU, as RGBA8. Either side may be
+     * null, which is what the ends of a join look like. */
+    fun compositeJoin(
+        transition: Int,
+        progress: Float,
+        width: Int,
+        height: Int,
+        from: ByteBuffer?,
+        to: ByteBuffer?,
+    ): ByteBuffer? {
+        val count = width * height * 4
+        if (count <= 0) return null
+        val out = ByteBuffer.allocateDirect(count).order(ByteOrder.nativeOrder())
+        if (Gosslens.nativeCompositeJoin(transition, progress, width, height, from, to, out) != 0) return null
+        return out
+    }
+
+    /** One source colour over one backdrop colour, by the W3C compositing and
+     * blending formulas. Colours are non-premultiplied RGBA in 0..1. */
+    fun compositeBlend(
+        mode: Int,
+        backdrop: FloatArray,
+        source: FloatArray,
+    ): FloatArray? {
+        if (backdrop.size != 4 || source.size != 4) return null
+        val b = ByteBuffer.allocateDirect(16).order(ByteOrder.nativeOrder())
+        val s = ByteBuffer.allocateDirect(16).order(ByteOrder.nativeOrder())
+        val o = ByteBuffer.allocateDirect(16).order(ByteOrder.nativeOrder())
+        b.asFloatBuffer().put(backdrop)
+        s.asFloatBuffer().put(source)
+        if (Gosslens.nativeCompositeBlend(mode, b, s, o) != 0) return null
+        val out = FloatArray(4)
+        o.asFloatBuffer().get(out)
+        return out
+    }
+
+    /** One frame of an offline export from rendered pixels and the timestamp
+     * it belongs at. A stride of zero means tightly packed. */
+    fun recordingSubmitRgba(
+        rgba: ByteBuffer,
+        stride: Int,
+        timestampUs: Long,
+    ): Boolean = Gosslens.nativeRecordingSubmitRgba(engine.handle, rgba, stride, timestampUs) == 0
+
+    /** How much of a material document this engine draws: nodes held, nodes
+     * mapped onto a node this engine has, and nodes not. */
+    /** Whether a package is the one its author signed, which is what a host
+     * asks before anything inside it runs. */
+    fun verifyPackage(
+        bytes: ByteBuffer,
+        publicKey: ByteBuffer,
+        signature: ByteBuffer,
+    ): Boolean = Gosslens.nativeLensVerifyPackage(bytes, bytes.capacity(), publicKey, publicKey.capacity(), signature, signature.capacity()) == 1
+
+    /** A drawing drawn: every shape it carries, placed by the view box into
+     * the pixels asked for, in its own colour or the gradient it names. */
+    fun renderDrawing(
+        document: String,
+        width: Int,
+        height: Int,
+    ): ByteBuffer? {
+        val bytes = document.toByteArray(Charsets.UTF_8)
+        val buffer = ByteBuffer.allocateDirect(maxOf(bytes.size, 1)).order(ByteOrder.nativeOrder())
+        buffer.put(bytes).rewind()
+        val count = width * height * 4
+        if (count <= 0) return null
+        val out = ByteBuffer.allocateDirect(count).order(ByteOrder.nativeOrder())
+        if (Gosslens.nativeSvgRender(engine.handle, buffer, bytes.size, width, height, out) != 0) return null
+        return out
+    }
+
+    /** One frame of an animation document, drawn: every shape layer live at
+     * that frame, through its own transform, in the colour its author gave. */
+    fun renderAnimationFrame(
+        document: String,
+        frame: Float,
+        width: Int,
+        height: Int,
+    ): ByteBuffer? {
+        val bytes = document.toByteArray(Charsets.UTF_8)
+        val buffer = ByteBuffer.allocateDirect(maxOf(bytes.size, 1)).order(ByteOrder.nativeOrder())
+        buffer.put(bytes).rewind()
+        val count = width * height * 4
+        if (count <= 0) return null
+        val out = ByteBuffer.allocateDirect(count).order(ByteOrder.nativeOrder())
+        if (Gosslens.nativeLottieRenderFrame(engine.handle, buffer, bytes.size, frame, width, height, out) != 0) return null
+        return out
+    }
+
+    /** How many animations a dotLottie archive carries, and one of them as the
+     * document it is. */
+    fun lottieArchiveCount(bytes: ByteBuffer): Int = Gosslens.nativeLottieArchiveCount(bytes, bytes.capacity())
+
+    fun lottieArchiveAnimation(
+        bytes: ByteBuffer,
+        index: Int,
+    ): String? {
+        val out = ByteBuffer.allocateDirect(1 shl 20).order(ByteOrder.nativeOrder())
+        val written = Gosslens.nativeLottieArchiveAnimation(engine.handle, bytes, bytes.capacity(), index, out, out.capacity())
+        if (written <= 0) return null
+        val held = ByteArray(written)
+        out.rewind()
+        out.get(held)
+        return String(held, Charsets.UTF_8)
+    }
+
+    /** What a scene document holds: the prims carried, the geometry they
+     * state, the layers they point at, and what the reader did not carry. */
+    /** The garment in one picture drawn onto the person in another, through
+     * the learned transfer. Every picture is the same size, straight RGBA. */
+    fun wardrobeTransfer(model: ByteArray, wearer: ByteArray, garment: ByteArray, garmentMask: ByteArray, width: Int, height: Int, occluder: ByteArray? = null): ByteArray? {
+        val count = width * height * 4
+        val held = direct(maxOf(model.size, 1))
+        held.put(model).rewind()
+        val worn = direct(maxOf(count, 1))
+        worn.put(wearer).rewind()
+        val piece = direct(maxOf(count, 1))
+        piece.put(garment).rewind()
+        val shape = direct(maxOf(count, 1))
+        shape.put(garmentMask).rewind()
+        val front = occluder?.let {
+            val buffer = direct(maxOf(count, 1))
+            buffer.put(it).rewind()
+            buffer
+        }
+        val into = direct(maxOf(count, 1))
+        if (Gosslens.nativeWardrobeTransfer(engine.handle, held, model.size, worn, piece, shape, front, width, height, into) != 0) return null
+        val out = ByteArray(count)
+        into.get(out)
+        return out
+    }
+
+    /** A grade as the engine carries it: three slopes, three offsets, three
+     * powers, a saturation, and what the document held no place for. */
+    data class GossGrade(
+        val slope: FloatArray,
+        val offset: FloatArray,
+        val power: FloatArray,
+        val saturation: Float,
+        val unsupported: Int,
+    )
+
+    private fun gradeBuffer(slope: FloatArray, offset: FloatArray, power: FloatArray, saturation: Float): ByteBuffer {
+        val held = direct(40)
+        for (i in 0 until 3) held.putFloat(i * 4, slope[i])
+        for (i in 0 until 3) held.putFloat(12 + i * 4, offset[i])
+        for (i in 0 until 3) held.putFloat(24 + i * 4, power[i])
+        held.putFloat(36, saturation)
+        return held
+    }
+
+    fun readGrade(document: String): GossGrade? {
+        val bytes = document.toByteArray(Charsets.UTF_8)
+        val held = direct(maxOf(bytes.size, 1))
+        held.put(bytes).rewind()
+        val out = direct(44)
+        if (Gosslens.nativeGradeCdlRead(engine.handle, held, bytes.size, out) != 0) return null
+        return GossGrade(
+            FloatArray(3) { out.getFloat(it * 4) },
+            FloatArray(3) { out.getFloat(12 + it * 4) },
+            FloatArray(3) { out.getFloat(24 + it * 4) },
+            out.getFloat(36),
+            out.getFloat(40).toInt(),
+        )
+    }
+
+    fun writeGrade(slope: FloatArray, offset: FloatArray, power: FloatArray, saturation: Float): String? {
+        val grade = gradeBuffer(slope, offset, power, saturation)
+        val needed = Gosslens.nativeGradeCdlWrite(engine.handle, grade, null, 0)
+        if (needed < 0) return null
+        val out = direct(maxOf(needed, 1))
+        if (Gosslens.nativeGradeCdlWrite(engine.handle, grade, out, needed) < 0) return null
+        val bytes = ByteArray(needed)
+        out.get(bytes)
+        return String(bytes, Charsets.UTF_8)
+    }
+
+    fun applyGrade(slope: FloatArray, offset: FloatArray, power: FloatArray, saturation: Float, rgb: FloatArray): FloatArray? {
+        val colour = direct(12)
+        for (i in 0 until 3) colour.putFloat(i * 4, rgb[i])
+        if (Gosslens.nativeGradeCdlApply(gradeBuffer(slope, offset, power, saturation), colour) != 0) return null
+        return FloatArray(3) { colour.getFloat(it * 4) }
+    }
+
+    fun applyLookDocument(document: String, rgb: FloatArray): FloatArray? {
+        val bytes = document.toByteArray(Charsets.UTF_8)
+        val held = direct(maxOf(bytes.size, 1))
+        held.put(bytes).rewind()
+        val colour = direct(12)
+        for (i in 0 until 3) colour.putFloat(i * 4, rgb[i])
+        if (Gosslens.nativeGradeClfApply(engine.handle, held, bytes.size, colour) != 0) return null
+        return FloatArray(3) { colour.getFloat(it * 4) }
+    }
+
+    fun viewProjection(left: Float, right: Float, up: Float, down: Float, near: Float, far: Float): FloatArray? {
+        val angles = direct(16)
+        for ((i, angle) in listOf(left, right, up, down).withIndex()) angles.putFloat(i * 4, angle)
+        val out = direct(64)
+        if (Gosslens.nativeXrViewProjection(angles, near, far, out) != 0) return null
+        return FloatArray(16) { out.getFloat(it * 4) }
+    }
+
+    fun poseMatrix(orientation: FloatArray, position: FloatArray): FloatArray? {
+        val pose = direct(28)
+        for (i in 0 until 4) pose.putFloat(i * 4, orientation[i])
+        for (i in 0 until 3) pose.putFloat(16 + i * 4, position[i])
+        val out = direct(64)
+        if (Gosslens.nativeXrPoseMatrix(pose, out) != 0) return null
+        return FloatArray(16) { out.getFloat(it * 4) }
+    }
+
+    /** Which person in frame heard speech belongs to. No speaker is a real
+     * answer, which is why it is nullable rather than zero. */
+    data class GossSpeakerMatch(val speaker: Int?, val confidence: Float, val ambiguous: Boolean)
+
+    fun associateSound(level: Float, mouths: FloatArray, ids: IntArray): GossSpeakerMatch {
+        val heard = direct(maxOf(mouths.size * 4, 1))
+        for (i in mouths.indices) heard.putFloat(i * 4, mouths[i])
+        val who = direct(maxOf(ids.size * 4, 1))
+        for (i in ids.indices) who.putInt(i * 4, ids[i])
+        val out = direct(12)
+        val status = Gosslens.nativeFusionAssociateSound(level, heard, who, mouths.size, out)
+        return GossSpeakerMatch(
+            if (status == 0) out.getFloat(0).toInt() else null,
+            out.getFloat(4),
+            out.getFloat(8) != 0f,
+        )
+    }
+
+    fun readingStrangeness(reading: FloatArray, mean: FloatArray, spread: FloatArray, past: Float): Pair<Float, Boolean>? {
+        val read = direct(maxOf(reading.size * 4, 1))
+        for (i in reading.indices) read.putFloat(i * 4, reading[i])
+        val middle = direct(maxOf(mean.size * 4, 1))
+        for (i in mean.indices) middle.putFloat(i * 4, mean[i])
+        val width = direct(maxOf(spread.size * 4, 1))
+        for (i in spread.indices) width.putFloat(i * 4, spread[i])
+        val out = direct(8)
+        if (Gosslens.nativeFusionReadingStrangeness(read, middle, width, reading.size, past, out) != 0) return null
+        return Pair(out.getFloat(0), out.getFloat(4) != 0f)
+    }
+
+    private fun pathBuffer(path: String): Pair<ByteBuffer, Int> {
+        val bytes = path.toByteArray(Charsets.UTF_8)
+        val held = direct(maxOf(bytes.size, 1))
+        held.put(bytes).rewind()
+        return Pair(held, bytes.size)
+    }
+
+    fun effectBundleCount(path: String): Int {
+        val (held, size) = pathBuffer(path)
+        return Gosslens.nativeFxBundleCount(held, size)
+    }
+
+    fun effectBundleIdentifier(path: String, index: Int): String? {
+        val (held, size) = pathBuffer(path)
+        val needed = Gosslens.nativeFxBundleIdentifier(held, size, index, null, 0)
+        if (needed < 0) return null
+        val out = direct(maxOf(needed, 1))
+        if (Gosslens.nativeFxBundleIdentifier(held, size, index, out, needed) < 0) return null
+        val bytes = ByteArray(needed)
+        out.get(bytes)
+        return String(bytes, Charsets.UTF_8)
+    }
+
+    fun effectBundleRender(path: String, index: Int, width: Int, height: Int, rgba: ByteArray): ByteArray? {
+        val (held, size) = pathBuffer(path)
+        val from = direct(maxOf(rgba.size, 1))
+        from.put(rgba).rewind()
+        val into = direct(maxOf(width * height * 4, 1))
+        if (Gosslens.nativeFxBundleRender(engine.handle, held, size, index, width, height, from, into) != 0) return null
+        val out = ByteArray(width * height * 4)
+        into.get(out)
+        return out
+    }
+
+    /** One mesh a scene document carries: the points, how many corners each
+     * face has, which point each corner is, and the transform the prim
+     * carries. The counts come back first, so the buffers are sized from the
+     * document rather than guessed. */
+    fun sceneMesh(document: String, index: Int): GossSceneMesh? {
+        val bytes = document.toByteArray(Charsets.UTF_8)
+        val held = ByteBuffer.allocateDirect(maxOf(bytes.size, 1)).order(java.nio.ByteOrder.nativeOrder())
+        held.put(bytes).rewind()
+        val counts = ByteBuffer.allocateDirect(12).order(java.nio.ByteOrder.nativeOrder())
+        val transform = ByteBuffer.allocateDirect(64).order(java.nio.ByteOrder.nativeOrder())
+        if (Gosslens.nativeSceneMesh(engine.handle, held, bytes.size, index, null, null, null, counts, transform) != 0) return null
+        counts.rewind()
+        val pointCount = counts.getInt(0)
+        val faceCount = counts.getInt(4)
+        val indexCount = counts.getInt(8)
+        val points = ByteBuffer.allocateDirect(maxOf(pointCount, 1) * 4).order(java.nio.ByteOrder.nativeOrder())
+        val faceCounts = ByteBuffer.allocateDirect(maxOf(faceCount, 1) * 4).order(java.nio.ByteOrder.nativeOrder())
+        val indices = ByteBuffer.allocateDirect(maxOf(indexCount, 1) * 4).order(java.nio.ByteOrder.nativeOrder())
+        if (Gosslens.nativeSceneMesh(engine.handle, held, bytes.size, index, points, faceCounts, indices, counts, transform) != 0) return null
+        points.rewind()
+        faceCounts.rewind()
+        indices.rewind()
+        transform.rewind()
+        return GossSceneMesh(
+            FloatArray(pointCount) { points.getFloat(it * 4) },
+            IntArray(faceCount) { faceCounts.getInt(it * 4) },
+            IntArray(indexCount) { indices.getInt(it * 4) },
+            FloatArray(16) { transform.getFloat(it * 4) },
+        )
+    }
+
+    fun readScene(document: String): GossSceneRead? {
+        val bytes = document.toByteArray(Charsets.UTF_8)
+        val buffer = ByteBuffer.allocateDirect(maxOf(bytes.size, 1)).order(ByteOrder.nativeOrder())
+        buffer.put(bytes).rewind()
+        val raw = ByteBuffer.allocateDirect(Gosslens.SCENE_READ_BYTES).order(ByteOrder.nativeOrder())
+        if (Gosslens.nativeSceneReadUsd(engine.handle, buffer, bytes.size, raw) != 0) return null
+        raw.rewind()
+        return GossSceneRead(raw.int, raw.int, raw.int, raw.int, raw.int, raw.int, raw.int, raw.int, raw.int, raw.int, raw.int, raw.int, raw.float)
+    }
+
+    /** The imported material as the JSON a lens carries, so a document is
+     * packaged and drawn the way an authored material is. */
+    fun materialXToGlf(document: String): String? {
+        val bytes = document.toByteArray(Charsets.UTF_8)
+        val buffer = ByteBuffer.allocateDirect(maxOf(bytes.size, 1)).order(ByteOrder.nativeOrder())
+        buffer.put(bytes).rewind()
+        val out = ByteBuffer.allocateDirect(1 shl 16).order(ByteOrder.nativeOrder())
+        val written = Gosslens.nativeMaterialXToGlf(engine.handle, buffer, bytes.size, out, out.capacity())
+        if (written <= 0) return null
+        val held = ByteArray(written)
+        out.rewind()
+        out.get(held)
+        return String(held, Charsets.UTF_8)
+    }
+
+    fun readMaterialX(document: String): IntArray? {
+        val bytes = document.toByteArray(Charsets.UTF_8)
+        val buffer = ByteBuffer.allocateDirect(maxOf(bytes.size, 1)).order(ByteOrder.nativeOrder())
+        buffer.put(bytes).rewind()
+        val out = ByteBuffer.allocateDirect(16).order(ByteOrder.nativeOrder())
+        if (Gosslens.nativeMaterialReadMaterialX(engine.handle, buffer, bytes.size, out) != 0) return null
+        out.rewind()
+        return intArrayOf(out.int, out.int, out.int, out.int)
+    }
+
+    /** A time resolved against a timing: whether the animation applies, the
+     * eased progress to read a value at, and the iteration it fell in. */
+    fun timingProgress(
+        timing: ByteBuffer,
+        localUs: Long,
+    ): Triple<Boolean, Float, Int>? {
+        val out = ByteBuffer.allocateDirect(12).order(ByteOrder.nativeOrder())
+        if (Gosslens.nativeTimingProgress(timing, localUs, out) != 0) return null
+        out.rewind()
+        val progress = out.float
+        val iteration = out.int
+        val applies = out.int
+        return Triple(applies != 0, progress, iteration)
+    }
+
+    /** Adds a transition by name and recipe. A name already registered is
+     * refused rather than shadowed. */
+    fun registerTransition(
+        name: String,
+        otioType: String = "Custom",
+        overlaps: Boolean = true,
+        behaviour: Int = 1,
+        angle: Float = 0f,
+        reach: Float = 0.3f,
+        color: FloatArray = floatArrayOf(1f, 1f, 1f),
+    ): Int? {
+        val nameBytes = name.toByteArray(Charsets.UTF_8)
+        val typeBytes = otioType.toByteArray(Charsets.UTF_8)
+        val nameBuffer = ByteBuffer.allocateDirect(maxOf(nameBytes.size, 1)).order(ByteOrder.nativeOrder())
+        val typeBuffer = ByteBuffer.allocateDirect(maxOf(typeBytes.size, 1)).order(ByteOrder.nativeOrder())
+        val colorBuffer = ByteBuffer.allocateDirect(12).order(ByteOrder.nativeOrder())
+        nameBuffer.put(nameBytes).rewind()
+        typeBuffer.put(typeBytes).rewind()
+        colorBuffer.asFloatBuffer().put(color.copyOf(3))
+        val id = Gosslens.nativeEditTransitionRegister(
+            nameBuffer, nameBytes.size, typeBuffer, typeBytes.size,
+            if (overlaps) 1 else 0, behaviour, angle, reach, colorBuffer,
+        )
+        return if (id < 0) null else id
+    }
+
+    /** What the transition draws at one point and one instant, or null when
+     * this build draws no such transition. */
+    fun transitionSample(
+        id: Int,
+        u: Float,
+        v: Float,
+        progress: Float,
+    ): GossTransitionSample? {
+        val raw = ByteBuffer.allocateDirect(Gosslens.TRANSITION_SAMPLE_BYTES).order(ByteOrder.nativeOrder())
+        if (Gosslens.nativeEditTransitionSample(id, u, v, progress, raw) != 0) return null
+        raw.rewind()
+        return GossTransitionSample(
+            fromUV = floatArrayOf(raw.float, raw.float),
+            toUV = floatArrayOf(raw.float, raw.float),
+            mix = raw.float,
+            flash = raw.float,
+        )
+    }
+
+    /** Every transition this build draws, by the stable name a template and a
+     * document carry. The id is an index into this build alone. */
+    fun transitionNames(): List<String> {
+        val names = mutableListOf<String>()
+        val out = ByteBuffer.allocateDirect(64).order(ByteOrder.nativeOrder())
+        for (id in 0 until Gosslens.nativeEditTransitionCount()) {
+            out.rewind()
+            val written = Gosslens.nativeEditTransitionName(id, out, out.capacity())
+            if (written <= 0) continue
+            val bytes = ByteArray(written)
+            out.rewind()
+            out.get(bytes)
+            names.add(String(bytes, Charsets.UTF_8))
+        }
+        return names
+    }
+
+    /** Every transition this build imported from an upstream-contract file,
+     * in the order the ids a session takes follow. */
+    fun importedTransitionNames(): List<String> {
+        val names = mutableListOf<String>()
+        val out = ByteBuffer.allocateDirect(64).order(ByteOrder.nativeOrder())
+        for (id in 1..Gosslens.nativeEditImportedTransitionCount()) {
+            out.rewind()
+            val written = Gosslens.nativeEditImportedTransitionName(id, out, out.capacity())
+            if (written <= 0) continue
+            val bytes = ByteArray(written)
+            out.rewind()
+            out.get(bytes)
+            names.add(String(bytes, Charsets.UTF_8))
+        }
+        return names
+    }
+
+    /** The id a name resolves to in this build, or null when it draws none. */
+    fun transitionId(name: String): Int? {
+        val bytes = name.toByteArray(Charsets.UTF_8)
+        val buffer = ByteBuffer.allocateDirect(maxOf(bytes.size, 1)).order(ByteOrder.nativeOrder())
+        buffer.put(bytes)
+        buffer.rewind()
+        val id = Gosslens.nativeEditTransitionByName(buffer, bytes.size)
+        return if (id < 0) null else id
     }
 
     /** Frees what the edit measured. Closing twice does nothing. */

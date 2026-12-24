@@ -1,7 +1,8 @@
 # Gosslens - Swift SDK
 
-Swift SDK for [Gosslens](../../include/gosslens.h), real-time visual plumbing
-behind one C ABI. Wraps it as `GossEngine`, `GossSession`, and `Gosslens`, the same names
+Swift SDK for [Gosslens](../../include/gosslens.h): real-time multimodal
+perception, creation and interaction, one core behind a unified C ABI that
+connects any model to cameras, video, audio, text, screens and sensors. Wraps it as `GossEngine`, `GossSession`, and `Gosslens`, the same names
 the [Kotlin](../kotlin/README.md) and [TypeScript](../ts/README.md) SDKs use.
 
 You write Swift and `import Gosslens`; the engine ships prebuilt inside the
@@ -587,7 +588,7 @@ let edit = try engine.openAutoCut()
 defer { edit.close() }
 for photo in photos { _ = try edit.addPhoto(rgba: photo.rgba, width: photo.width, height: photo.height) }
 let track = try edit.addSound(id: 1, samples: samples, sampleRate: 44_100, channels: 1)
-let plan = try edit.plan(templateId: "goss.template.punch", soundIndex: track)
+let plan = try edit.plan(templateId: "goss.alpha.beat-sync-pop", soundIndex: track)
 for cut in try edit.cuts(of: plan) { print(cut.item, cut.start_us, cut.end_us) }
 
 // A model of your own sharpens what the engine measured: the score, the focus

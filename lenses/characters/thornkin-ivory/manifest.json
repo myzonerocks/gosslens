@@ -1,0 +1,28 @@
+{
+  "glf": "1.0",
+  "id": "goss.character.thornkin-ivory",
+  "version": "1.0.0",
+  "display_name": "Ivory Thornkin",
+  "engine_compat": ">=0.5",
+  "capabilities": ["face", "segmentation", "audio_level"],
+  "light": {"direction": [0.0, -0.25, -1.0], "color": [1.0, 0.98, 0.94], "intensity": 0.85, "ambient": 0.3},
+  "parameters": [],
+  "nodes": [
+    {"id": "sculpt", "type": "reshape.bank", "inputs": {"frame": "camera"}, "params": {}, "reshape": {"brow_peak": 0.35, "cheek_slim_l": 0.3, "cheek_slim_r": 0.3, "chin_point": 0.3, "face_overall": 0.32, "cheekbone_width": 0.35}},
+    {"id": "skin", "type": "mesh.face", "inputs": {"frame": "sculpt"}, "params": {}},
+    {"id": "body", "type": "tint.pass", "inputs": {"frame": "skin"}, "params": {}, "tint": {"color": [0.92, 0.88, 0.82], "opacity": 0.7, "mask": "body_skin"}},
+    {"id": "hands", "type": "tint.pass", "inputs": {"frame": "body"}, "params": {}, "tint": {"color": [0.92, 0.88, 0.82], "opacity": 0.7, "mask": "hand"}},
+    {"id": "hair", "type": "tint.pass", "inputs": {"frame": "hands"}, "params": {}, "tint": {"color": [0.86, 0.82, 0.74], "opacity": 0.8, "mask": "hair"}},
+    {"id": "eyes", "type": "tint.pass", "inputs": {"frame": "hair"}, "params": {}, "tint": {"color": [0.72, 0.68, 0.58], "opacity": 0.75, "mask": "iris"}},
+    {"id": "parts", "type": "model.gltf", "inputs": {"frame": "eyes"}, "params": {}, "anchor": "face"},
+    {"id": "strands", "type": "occluder.pass", "inputs": {"frame": "parts"}, "params": {}, "occluder": {"expand": 0.0, "softness": 0.03, "mask": "hair_matte"}},
+    {"id": "claw00", "type": "model.gltf", "inputs": {"frame": "strands"}, "params": {}, "anchor": "hand", "hand_joint": 4},
+    {"id": "claw01", "type": "model.gltf", "inputs": {"frame": "claw00"}, "params": {}, "anchor": "hand", "hand_joint": 8},
+    {"id": "claw02", "type": "model.gltf", "inputs": {"frame": "claw01"}, "params": {}, "anchor": "hand", "hand_joint": 12},
+    {"id": "claw03", "type": "model.gltf", "inputs": {"frame": "claw02"}, "params": {}, "anchor": "hand", "hand_joint": 16},
+    {"id": "claw04", "type": "model.gltf", "inputs": {"frame": "claw03"}, "params": {}, "anchor": "hand", "hand_joint": 20},
+    {"id": "voice", "type": "voice.transform", "inputs": {"frame": "camera"}, "params": {}, "voice": {"pitch": 1, "formant": 1.02, "robot": 0}},
+    {"id": "look", "type": "grade.pass", "inputs": {"frame": "claw04"}, "params": {}, "grade": {"exposure": 0, "contrast": 1.12, "saturation": 1.06, "temperature": -0.04, "hue": 0}}
+  ],
+  "triggers": []
+}

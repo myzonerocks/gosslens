@@ -1,0 +1,550 @@
+{
+  "schema": "gosslens.standards-register/1",
+  "note": "Adoption intent and evidence per capability. A status of qualified requires a test identifier; a claim of conformance requires an edition. The gate refuses an entry that says more than its evidence supports.",
+  "status_values": [
+    "intent",
+    "partial",
+    "qualified",
+    "unsupported"
+  ],
+  "class_values": [
+    "normative-profile",
+    "interchange",
+    "runtime-interface",
+    "mathematical-reference",
+    "optional-ecosystem",
+    "prior-art"
+  ],
+  "entries": [
+    {
+      "id": "format.get",
+      "domain": "editorial",
+      "specification": "Goss Edit Template",
+      "publisher": "gosslens",
+      "edition": "get-1.0",
+      "url": "spec/get/1.0/get-1.0.md",
+      "class": "normative-profile",
+      "status": "qualified",
+      "scope": "The template document is defined by its published edition, not by the reader. Unknown members, repeated members, non-finite numbers, out-of-range values and over-long lists are refused rather than defaulted, clamped or shortened.",
+      "tests": [
+        "conformance.test.every vector the published edition carries reads as the edition says"
+      ],
+      "deviations": [
+        "None. The edition is the contract and the vectors are exhaustive for what it states."
+      ],
+      "licensing": "Published in this repository under Apache-2.0, with implementation and contribution unencumbered."
+    },
+    {
+      "id": "format.glf",
+      "domain": "lens",
+      "specification": "Goss Lens Format",
+      "publisher": "gosslens",
+      "edition": "glf-1.0",
+      "url": "spec/glf/1.0/glf-1.0.md",
+      "class": "normative-profile",
+      "status": "qualified",
+      "scope": "The lens document core: required members, the capability contract a lens cannot exceed, document limits, cross-reference integrity, the node type catalogue, and how a reader treats a type outside it.",
+      "tests": [
+        "conformance.test.every vector the lens edition carries reads as the edition says",
+        "conformance.test.the node catalogue and the engine's own registry name the same types"
+      ],
+      "deviations": [
+        "The catalogue names the types; the per-type field schemas are documented in docs/LENS-FORMAT.md rather than pinned as schemas."
+      ],
+      "licensing": "Published in this repository under Apache-2.0, with implementation and contribution unencumbered."
+    },
+    {
+      "id": "format.gsp",
+      "domain": "perception",
+      "specification": "Goss Perception Record",
+      "publisher": "gosslens",
+      "edition": "gsp-1.0",
+      "url": "spec/gsp/1.0/gsp-1.0.md",
+      "class": "interchange",
+      "status": "qualified",
+      "scope": "The record header and section framing, little-endian throughout, bounded by the record's own stated total, with an undefined tag stepped over rather than refused.",
+      "tests": [
+        "conformance.test.every vector the perception edition carries reads as the edition says"
+      ],
+      "deviations": [
+        "None. The edition is the contract and the vectors are exhaustive for what it states."
+      ],
+      "licensing": "Published in this repository under Apache-2.0, with implementation and contribution unencumbered."
+    },
+    {
+      "id": "format.transition",
+      "domain": "editorial",
+      "specification": "Goss Transition Registry",
+      "publisher": "gosslens",
+      "edition": "transition-1.0",
+      "url": "spec/transition/1.0/transition-1.0.md",
+      "class": "normative-profile",
+      "status": "qualified",
+      "scope": "Transition identity by name, the endpoint rule that progress 0 resolves the outgoing frame and 1 the incoming, the per-pixel sampling contract, and registration by name and recipe at run time with no change to the binary interface.",
+      "tests": [
+        "conformance.test.every vector the transition edition carries reads as the edition says",
+        "conformance.test.no two registered transitions draw the same join",
+        "conformance.test.every registered transition resolves its endpoints",
+        "transition.test.a transition a host adds draws by its own recipe",
+        "conformance: a join drawn on the gpu matches the cpu reference pixel for pixel (crossfade, wipe, zoom, flash)",
+        "conformance: the preview and the export draw the same reel frame"
+      ],
+      "deviations": [
+        "The sampling contract is adopted from GL Transitions, and files written to that contract are imported and drawn, including this project's own paper, film and digital transitions, with a licence line required before import and each author's own uniforms bound at draw time.",
+        "A recipe covers the behaviours this edition defines; a shader-defined transition is not yet expressible as a recipe.",
+        "The gpu and reference agree on a desktop renderer; a device pass is still owed."
+      ],
+      "licensing": "Published in this repository under Apache-2.0, with implementation and contribution unencumbered."
+    },
+    {
+      "id": "w3c.compositing",
+      "domain": "composite",
+      "specification": "Compositing and Blending Level 1",
+      "publisher": "W3C",
+      "edition": "Candidate Recommendation Draft, 21 March 2024",
+      "url": "https://www.w3.org/TR/compositing-1/",
+      "class": "mathematical-reference",
+      "status": "partial",
+      "scope": "The separable and non-separable blend modes and source-over compositing, taken as arithmetic on non-premultiplied RGBA, with group isolation and knock-out. A join mixes in the encoding its frames carry and keeps each side's alpha straight, which the renderer and the engine's own reference are checked against each other on.",
+      "tests": [
+        "layout.test.each mode folds two colours the way the profile says",
+        "layout.test.the modes that divide hold their edges",
+        "layout.test.soft light takes each of its three branches",
+        "layout.test.a transparent source leaves the backdrop and a transparent backdrop leaves the source",
+        "blend.test.a non-separable mode reads the whole colour",
+        "blend.test.isolation keeps a blend inside its group, and knockout replaces",
+        "conformance.proof.a join drawn on the gpu matches the reference with both sides carrying alpha"
+      ],
+      "deviations": [
+        "A composite here is one source over one backdrop or over a group; a whole layer stack is the caller's to walk.",
+        "The cited edition is a Candidate Recommendation Draft, so this is draft alignment and not certification."
+      ],
+      "licensing": "W3C Document Licence covers the text; the formulas carry no implementation restriction."
+    },
+    {
+      "id": "gl-transitions",
+      "domain": "editorial",
+      "specification": "GL Transitions",
+      "publisher": "GL Transitions community",
+      "edition": "v1 community specification",
+      "url": "https://github.com/gl-transitions/gl-transitions",
+      "class": "interchange",
+      "status": "qualified",
+      "scope": "The progress and sampling contract, adopted by the transition registry's recipes; a reader for upstream shader files (author, licence, uniforms with defaults, and whether the body stays in the compiled subset, which carries a file's own helper functions and loops counted to a literal bound); an importer that turns a classified file into a pass compiled for every backend; a library qualified file by file with its refusals named; a session that draws a join through an imported pass with the author's own knob and the frame's aspect ratio bound; and one texture of the author's own, bound by the host from a defined source.",
+      "tests": [
+        "gl_transition.test.a shader's author, licence and parameters are read before anything else",
+        "gl_transition.test.a shader with no licence is not importable however well it reads",
+        "gl_transition.test.a shader outside the subset says which part of it is",
+        "conformance.test.every vector the transition edition carries reads as the edition says",
+        "gl_transition.test.a classified shader becomes a pass this engine compiles",
+        "build: lenses/transitions/fade.glsl is imported and compiled for every backend as fs_transition_fade",
+        "conformance.test.the transition library is qualified file by file, and every refusal names itself",
+        "conformance.proof.every one of this build's imported transitions holds its endpoints"
+      ],
+      "deviations": [
+        "A shader naming more textures than this engine binds, a loop with no literal bound, or a call to a function nothing defines is refused by name rather than translated.",
+        "A file with no licence line is never importable, whatever else it says."
+      ],
+      "licensing": "Upstream files carry per-file licences; nothing is imported without one, and the reader is what enforces that."
+    },
+    {
+      "id": "ebu.r128",
+      "domain": "audio",
+      "specification": "EBU R 128, Loudness normalisation and permitted maximum level",
+      "publisher": "EBU",
+      "edition": "R 128 (2020)",
+      "url": "https://tech.ebu.ch/publications/r128",
+      "class": "normative-profile",
+      "status": "partial",
+      "scope": "The programme target of -23 LUFS and the gain that moves a measured programme onto it.",
+      "tests": [
+        "loudness.test.the gain to a target is the distance to it, and silence asks for none"
+      ],
+      "deviations": [
+        "The maximum true-peak level the profile requires is not enforced, because true peak is not measured."
+      ],
+      "licensing": "Freely published by the EBU; no implementation restriction."
+    },
+    {
+      "id": "w3c.css-easing",
+      "domain": "animation",
+      "specification": "CSS Easing Functions Level 1",
+      "publisher": "W3C",
+      "edition": "Candidate Recommendation, 13 February 2025",
+      "url": "https://www.w3.org/TR/css-easing-1/",
+      "class": "mathematical-reference",
+      "status": "partial",
+      "scope": "The linear function, the cubic Bezier family including the named keywords, and the step family with all four jump positions.",
+      "tests": [
+        "timing.test.the named curves are the control points the specification fixes",
+        "timing.test.a staircase jumps where its position says"
+      ],
+      "deviations": [
+        "The linear() function with its own control points is not implemented; linear is the identity.",
+        "A cubic Bezier with control points outside 0..1 on the time axis is not rejected, and the solver is iterative rather than exact."
+      ],
+      "licensing": "W3C Document Licence covers the text; the functions carry no implementation restriction."
+    },
+    {
+      "id": "w3c.svg",
+      "domain": "graphics",
+      "specification": "Scalable Vector Graphics (SVG) 1.1",
+      "publisher": "W3C",
+      "edition": "Second Edition, 16 August 2011",
+      "url": "https://www.w3.org/TR/SVG11/",
+      "class": "interchange",
+      "status": "partial",
+      "scope": "Shape geometry read into the unit square a lens shape node draws in: path (move, line, horizontal, vertical, cubic, smooth cubic, quadratic, smooth quadratic, close, absolute and relative), rect, circle, ellipse, line, polygon, polyline, with fill, stroke, stroke width and fill rule, scaled by the view box; each element's own transform (translate, scale, rotate about a point, matrix and the skews) applied to its geometry; and linear and radial gradients read with their stops, with a shape naming the gradient that paints it. A drawing is drawn as well as read: its shapes are rasterised into the pixels a caller asks for, filled with their own colour or the gradient they name.",
+      "tests": [
+        "svg.test.a rectangle lands in the unit square the view box describes",
+        "svg.test.a path reads its own commands, relative ones included",
+        "svg.test.an arc is reported rather than drawn as something else",
+        "svg.test.a circle becomes four curves and a polygon closes itself",
+        "svg.test.what the reader does not carry is named, not dropped in silence",
+        "svg.test.a transform moves the geometry it is written on",
+        "svg.test.a gradient is read with its stops, and a shape names the one it paints with",
+        "abi.test.a drawing is drawn, with its own gradient across it"
+      ],
+      "deviations": [
+        "Elliptical arcs are reported, not flattened.",
+        "Patterns, clip paths, masks, filters, text and images are reported rather than applied.",
+        "Styling through CSS and presentation attributes beyond fill, stroke, stroke-width and fill-rule is not read.",
+        "The document is scanned for shape elements rather than parsed as XML, so entities and namespaces are not resolved."
+      ],
+      "licensing": "W3C Document Licence covers the text; the format carries no implementation restriction."
+    },
+    {
+      "id": "lottie.animation",
+      "domain": "graphics",
+      "specification": "Lottie Animation Format",
+      "publisher": "Lottie Animation Community",
+      "edition": "Specification, 1.0 draft",
+      "url": "https://lottie.github.io/lottie-spec/",
+      "class": "interchange",
+      "status": "partial",
+      "scope": "The document's clock and dimensions, its layers with their in, out and start frames and layer type, each layer's transform tracks (anchor, position, scale, rotation, opacity) with the Bezier handles each keyframe was authored with, and a shape layer's own contents: paths with the tangents either side of each vertex, rectangles and ellipses with their size, fills and strokes with their colour, and groups. A dotLottie archive hands over the animations it carries. A shape layer is drawn as well as read: its outlines are placed by the layer's own transform at a frame and filled with the colour its author gave.",
+      "tests": [
+        "lottie.test.a document reads its clock, its layers and their tracks",
+        "lottie.test.a frame falls between the keyframes that hold it",
+        "lottie.test.a document with no clock or no layers is refused",
+        "lottie.test.a layer type this reader does not know is named rather than guessed",
+        "abi.test.a dotLottie archive hands over the animations it carries",
+        "lottie.test.a shape draws as the outline it is, in the document's own coordinates",
+        "abi.test.an animation document is drawn, and what it draws moves with its own clock"
+      ],
+      "deviations": [
+        "Text, effects, masks, mattes and expressions are named rather than carried, and a stroke is read but not drawn.",
+        "An animated path is read at its first state and says so.",
+        "Interpolation is left to whoever evaluates a timing, so a keyframe arrives with its handles rather than flattened."
+      ],
+      "licensing": "The specification is published under the Lottie Animation Community's open terms; the format carries no implementation restriction."
+    },
+    {
+      "id": "materialx",
+      "domain": "material",
+      "specification": "MaterialX",
+      "publisher": "Academy Software Foundation",
+      "edition": "1.39",
+      "url": "https://materialx.org/Specification.html",
+      "class": "interchange",
+      "status": "partial",
+      "scope": "A document's node graph read as elements, types and connections; the standard categories this engine has a node for mapped onto its own material graph; and the mapped part written as the JSON a lens carries, so a document is packaged and drawn through the path an authored material takes, with a sampler synthesised for an image's file and a constant's literal read.",
+      "tests": [
+        "materialx.test.a document reads its nodes, their types and their connections",
+        "materialx.test.a self-closing node carries no inputs and still arrives",
+        "graph.test.a MaterialX category maps to the node this engine draws for it",
+        "abi.test.a material document reports how much of it this engine draws",
+        "abi.test.a material document reports how much of it this engine draws",
+        "abi.test.a material document becomes a lens the engine draws through its own path",
+        "conformance.proof.a material document draws end to end"
+      ],
+      "deviations": [
+        "Only the categories in the mapping table are drawn; shading models, procedural noise, looks and variants are reported.",
+        "A document whose last node is not a colour does not import, because the material root is a colour.",
+        "Node definitions, inheritance and custom node graphs are not resolved."
+      ],
+      "licensing": "The specification is published by the Academy Software Foundation under Apache-2.0; the format carries no implementation restriction."
+    },
+    {
+      "id": "w3c.web-animations",
+      "domain": "animation",
+      "specification": "Web Animations Level 1",
+      "publisher": "W3C",
+      "edition": "Working Draft, 2 November 2023",
+      "url": "https://www.w3.org/TR/web-animations-1/",
+      "class": "mathematical-reference",
+      "status": "partial",
+      "scope": "Timing resolution: delay, duration, fractional iterations, direction (normal, reverse, alternate, alternate-reverse) and fill (none, forwards, backwards, both), turning a time into an iteration and a progress.",
+      "tests": [
+        "timing.test.a delay holds the animation off, and a fill decides what shows outside it",
+        "timing.test.iterations count, and alternate runs every other one backwards",
+        "timing.test.a fractional iteration count stops partway through its last run",
+        "timing.test.a timing that runs for no time still answers"
+      ],
+      "deviations": [
+        "End delay is carried on the timing and not yet read; the active interval ends at the last iteration.",
+        "Playback rate, timelines, groups and composite operations are not implemented.",
+        "The cited edition is a Working Draft, so this is draft alignment and not certification."
+      ],
+      "licensing": "W3C Document Licence covers the text; the timing model carries no implementation restriction."
+    },
+    {
+      "id": "w3c.webvtt",
+      "domain": "editorial",
+      "specification": "WebVTT: The Web Video Text Tracks Format",
+      "publisher": "W3C",
+      "edition": "Candidate Recommendation, 4 April 2019",
+      "url": "https://www.w3.org/TR/webvtt1/",
+      "class": "interchange",
+      "status": "partial",
+      "scope": "Cue timings and multi-line cue payloads, written and read. A reel's captions export as WebVTT and a WebVTT file reads back as cues.",
+      "tests": [
+        "timed_text.test.cues written as WebVTT read back as the same cues",
+        "timed_text.test.a file that is not WebVTT, and a cue that ends before it starts, are refused",
+        "timed_text.test.a cue setting this does not carry is named rather than dropped",
+        "timed_text.test.a multi-line cue keeps its lines and a blank line ends it"
+      ],
+      "deviations": [
+        "Cue settings (line, align, position, size, vertical) are reported rather than applied.",
+        "Regions, styling blocks and cue spans are not carried.",
+        "IMSC is not implemented; timed text leaves as WebVTT only."
+      ],
+      "licensing": "W3C Document Licence covers the text; the format carries no implementation restriction."
+    },
+    {
+      "id": "itu.bt709",
+      "domain": "color",
+      "specification": "ITU-R BT.709, Parameter values for HDTV",
+      "publisher": "ITU-R",
+      "edition": "BT.709-6 (06/2015)",
+      "url": "https://www.itu.int/rec/R-REC-BT.709/en",
+      "class": "mathematical-reference",
+      "status": "partial",
+      "scope": "The BT.709 camera transfer function forward and inverse, and studio to full range conversion for eight-bit video.",
+      "tests": [
+        "color_transform.test.each transfer function decodes to the light its standard states",
+        "color_transform.test.studio range maps to full range at both ends"
+      ],
+      "deviations": [
+        "The YCbCr matrix lives in the capture path and is not part of this module.",
+        "Ten and twelve bit range conversion is not implemented."
+      ],
+      "licensing": "ITU recommendation text is licensed by the ITU; the formulas carry no implementation restriction."
+    },
+    {
+      "id": "goss.calibration",
+      "domain": "perception",
+      "specification": "Goss calibration discipline",
+      "publisher": "gosslens",
+      "edition": "docs/VALIDATION.md",
+      "url": "docs/VALIDATION.md",
+      "class": "normative-profile",
+      "status": "qualified",
+      "scope": "A reading is compared to a threshold only where a measurement backs it; everything else abstains. One decision function, and a presence built from raw readings carries no verdict.",
+      "tests": [
+        "evidence.test.a raw score abstains rather than answering a threshold",
+        "evidence.test.a presence built from raw readings reports no verdict",
+        "calibration.test.a category is calibrated only where a row measured it"
+      ],
+      "deviations": [
+        "The calibration list holds one row, so almost every reading this build produces is raw and says so."
+      ],
+      "licensing": "Published in this repository under Apache-2.0."
+    },
+    {
+      "id": "iso.14496-12",
+      "domain": "media",
+      "specification": "ISO/IEC 14496-12, ISO base media file format",
+      "publisher": "ISO/IEC",
+      "edition": "ISO/IEC 14496-12:2022",
+      "url": "https://www.iso.org/standard/83102.html",
+      "class": "interchange",
+      "status": "partial",
+      "scope": "A progressive file written from encoded samples: ftyp, moov with mvhd, trak, tkhd, edts with elst where a track is shifted, mdia, mdhd, hdlr, minf, dinf, stbl with stsd, stts, ctts where a codec reordered, stss, stsc, stsz and stco or co64 past four gigabytes, then mdat. Boxes are also walked, so a reader finds a track by checking sizes rather than trusting them.",
+      "tests": [
+        "mp4.test.a written file opens as the boxes the format requires",
+        "mp4.test.every sample offset points at that sample's own bytes",
+        "mp4.test.two tracks each keep their own clock and their own samples",
+        "mp4.test.a variable frame rate writes runs rather than a row per sample",
+        "mp4.test.a truncated file is refused rather than read past its end",
+        "abi.test.a muxer writes a file from the samples it was fed, and closing cancels it",
+        "conformance: an export written from rendered pixels decodes at its own shape, frame count and colours, with no camera and no clock",
+        "mp4.test.a reordered track writes its composition offsets and an edit list",
+        "mp4.test.a file past four gigabytes is told apart before its header is written"
+      ],
+      "deviations": [
+        "Fragmented files (moof, mfra) are not written.",
+        "One sample per chunk, which is correct but larger than a grouped table.",
+        "The platform writer (AVAssetWriter on Apple) writes the exported file today; this muxer writes the container for callers that bring their own encoder."
+      ],
+      "licensing": "The specification text is sold by ISO; the format carries no implementation restriction."
+    },
+    {
+      "id": "itu.bt2100",
+      "domain": "color",
+      "specification": "ITU-R BT.2100, Image parameter values for high dynamic range television",
+      "publisher": "ITU-R",
+      "edition": "BT.2100-2 (07/2018)",
+      "url": "https://www.itu.int/rec/R-REC-BT.2100/en",
+      "class": "mathematical-reference",
+      "status": "partial",
+      "scope": "The perceptual quantiser and hybrid log gamma transfer functions, forward and inverse, the Rec.2020 primaries as a matrix built from the stated chromaticities, and a written-down working space with its reference white and peak, through which every conversion passes.",
+      "tests": [
+        "color_transform.test.each transfer function decodes to the light its standard states",
+        "color_transform.test.every transfer round trips through its own inverse",
+        "color_transform.test.the primaries matrix carries white to white and red where it belongs",
+        "color_transform.test.the working space is written down, and white stays white through it",
+        "color_transform.test.a high dynamic range signal keeps its headroom moving to another one"
+      ],
+      "deviations": [
+        "HLG's system gamma and the OOTF are not applied; the transfer is taken on its own.",
+        "Tone mapping is the Reinhard curve, which is a choice rather than a clause of this recommendation.",
+        "Reference white follows BT.2408 at 203 cd/m2, which is a different document from this one."
+      ],
+      "licensing": "ITU recommendation text is licensed by the ITU; the formulas carry no implementation restriction."
+    },
+    {
+      "id": "itu.bs1770",
+      "domain": "audio",
+      "specification": "ITU-R BS.1770-4, Algorithms to measure audio programme loudness and true-peak audio level",
+      "publisher": "ITU-R",
+      "edition": "BS.1770-4 (10/2015)",
+      "url": "https://www.itu.int/rec/R-REC-BS.1770/en",
+      "class": "mathematical-reference",
+      "status": "partial",
+      "scope": "K-weighting, channel weighting, 400 ms block mean squares, the absolute and relative gates, and integrated, momentary and short-term loudness in LUFS.",
+      "tests": [
+        "loudness.test.the K weighting matches the coefficients the specification prints at 48 kHz",
+        "loudness.test.a 1 kHz tone reads the level the specification says it does",
+        "loudness.test.silence between passages does not pull the programme down"
+      ],
+      "deviations": [
+        "True peak is not measured: the reported peak is sample peak, so an inter-sample overshoot is not seen.",
+        "Channel weighting covers the front and surround weights; no other channel layout is weighted."
+      ],
+      "licensing": "ITU recommendation text is licensed by the ITU; the algorithm carries no implementation restriction."
+    },
+    {
+      "id": "abi.c99",
+      "domain": "abi",
+      "specification": "ISO/IEC 9899:1999 (C99)",
+      "publisher": "ISO/IEC",
+      "edition": "1999",
+      "url": "https://www.iso.org/standard/29237.html",
+      "class": "normative-profile",
+      "status": "qualified",
+      "scope": "Public declarations in include/gosslens.h compile as C99 with fixed-width descriptors and static-asserted layouts.",
+      "tests": [
+        "abi_dump.test.every exported function is declared in the frozen public header"
+      ],
+      "deviations": [],
+      "licensing": "Specification text is purchased from ISO; no dependency ships."
+    },
+    {
+      "id": "security.ed25519",
+      "domain": "security",
+      "specification": "Edwards-Curve Digital Signature Algorithm (EdDSA)",
+      "publisher": "IETF",
+      "edition": "RFC 8032",
+      "url": "https://www.rfc-editor.org/rfc/rfc8032",
+      "class": "normative-profile",
+      "status": "qualified",
+      "scope": "Package signatures over the canonical archive bytes: the engine answers whether a package is the one its author signed, and refuses a malformed key or signature as an argument rather than answering about it.",
+      "tests": [
+        "signature.test.a package verifies against the key that signed it and nothing else",
+        "conformance.proof.the benchmark package is signed and the engine checks it"
+      ],
+      "deviations": [
+        "None. The verification is the standard library's own Ed25519."
+      ],
+      "licensing": "IETF Trust, implementable without fee."
+    },
+    {
+      "id": "editorial.otio",
+      "domain": "edit",
+      "specification": "OpenTimelineIO timeline structure",
+      "publisher": "Academy Software Foundation",
+      "edition": "v0.18.1",
+      "url": "https://opentimelineio.readthedocs.io/en/v0.18.1/tutorials/otio-timeline-structure.html",
+      "class": "normative-profile",
+      "status": "qualified",
+      "scope": "Timeline, stack, track, clip, gap, transition, nested compositions, effects, markers, external and missing references, time range and rational time, read and written natively, including the current clip schema's media reference map.",
+      "tests": [
+        "conformance.test.every fixture the upstream implementation wrote reads, and says what it could not carry",
+        "conformance.test.an upstream fixture's own values survive the read",
+        "otio-oracle: upstream 0.18.1 reads a document this engine wrote (zig build otio-oracle)",
+        "conformance.test.a nested composition, an effect and a marker all survive the read"
+      ],
+      "deviations": [
+        "An effect other than a linear time warp travels as its schema, name and metadata; this engine applies neither.",
+        "An effect other than a linear time warp travels as its schema, name and metadata; this engine applies neither.",
+        "The oracle lane needs upstream installed on the machine; it skips loudly otherwise, and a skipped run is not evidence."
+      ],
+      "licensing": "Apache-2.0 upstream; a native implementation carries no dependency."
+    },
+    {
+      "id": "editorial.rational-time",
+      "domain": "edit",
+      "specification": "Rational time, as OpenTimelineIO carries it in value and rate",
+      "publisher": "Academy Software Foundation",
+      "edition": "v0.18.1",
+      "url": "https://opentimelineio.readthedocs.io/en/latest/tutorials/otio-timeline-structure.html",
+      "class": "normative-profile",
+      "status": "partial",
+      "scope": "Exact time as an integer value over a rate, with checked arithmetic, named rounding and half-open ranges.",
+      "tests": [
+        "rational.test.a time converts between clocks without drifting off the frame it names",
+        "rational.test.a clock that is not a clock, and arithmetic that would wrap, are refused",
+        "rational.test.ranges sit end to end without overlapping or losing the instant between"
+      ],
+      "deviations": [
+        "No deviation recorded; the arithmetic is exact or it reports overflow."
+      ],
+      "licensing": "Apache-2.0 upstream; this is a native implementation and carries no dependency."
+    },
+    {
+      "id": "academy.aces",
+      "domain": "color",
+      "specification": "Academy Color Encoding System",
+      "publisher": "Academy of Motion Picture Arts and Sciences",
+      "edition": "ACES 1.3, S-2014-003 (ACEScg) and S-2016-001 (ACEScct)",
+      "url": "https://docs.acescentral.com/specifications/acescct/",
+      "class": "mathematical-reference",
+      "status": "qualified",
+      "scope": "The AP0 and AP1 primaries against the Academy's own white, with the matrices built from the primaries and checked against the published ones; ACEScct, the log encoding for grading, with its toe below the break point; and chromatic adaptation in the Bradford cone response, so a conversion between the Academy's white and a display white moves the colour rather than the white point.",
+      "tests": [
+        "color_transform.test.the academy's own spaces carry their published primaries and white",
+        "color_transform.test.a white is adapted between the display spaces and the academy's",
+        "color_transform.test.the academy's log encoding has a toe below its break and a log above it"
+      ],
+      "deviations": [
+        "The rendering and output transforms are not adopted: this is the encoding and the adaptation, not a look.",
+        "ACEScc is not read; ACEScct is the grading encoding this carries."
+      ],
+      "licensing": "The specifications are published by the Academy for implementation; no code is taken from them."
+    },
+    {
+      "id": "openusd.stage",
+      "domain": "graphics",
+      "specification": "Universal Scene Description, the text layer format",
+      "publisher": "Academy Software Foundation",
+      "edition": "usda 1.0 as published with OpenUSD 24.11",
+      "url": "https://openusd.org/release/spec_usda.html",
+      "class": "interchange",
+      "status": "partial",
+      "scope": "A stage in its text form read for what it holds: its up axis, its metres per unit and its default prim; the prims this engine has a kind for, at their own paths, with translate, scale and an explicit matrix composed into a local transform; a mesh's stated points and faces; and the layer or asset a prim references.",
+      "tests": [
+        "usd.test.a stage reads its prims, their transforms and what it is not given",
+        "usd.test.a stage states its own matrix where it carries one",
+        "abi.test.a scene document reports what it holds and what it does not carry"
+      ],
+      "deviations": [
+        "The binary crate layer and usdz archives are not read; this reads the text layer.",
+        "Rotation ops, variant sets, payloads and inherits are reported rather than composed.",
+        "A prim type outside the kinds this engine draws is named rather than read as something else.",
+        "Reading is not building: a host resolves the references and builds the scene it wants."
+      ],
+      "licensing": "The specification is published by the Academy Software Foundation; no code is taken from the reference implementation."
+    }
+  ]
+}

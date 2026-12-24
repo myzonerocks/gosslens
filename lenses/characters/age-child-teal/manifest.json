@@ -1,0 +1,20 @@
+{
+  "glf": "1.0",
+  "id": "goss.character.age-child-teal",
+  "version": "1.0.0",
+  "display_name": "Teal Age Child",
+  "engine_compat": ">=0.5",
+  "capabilities": ["face", "segmentation", "audio_level"],
+  "light": {"direction": [0.0, -0.25, -1.0], "color": [1.0, 0.98, 0.94], "intensity": 0.85, "ambient": 0.3},
+  "parameters": [],
+  "nodes": [
+    {"id": "sculpt", "type": "reshape.bank", "inputs": {"frame": "camera"}, "params": {}, "reshape": {"eye_scale": 0.35, "forehead_round": 0.3, "forehead_height": 0.2, "nose_scale": -0.35, "chin_size": -0.3, "cheek_fullness_l": 0.3, "cheek_fullness_r": 0.3, "face_overall": 0.38, "cheekbone_width": 0.45}},
+    {"id": "skin", "type": "mesh.face", "inputs": {"frame": "sculpt"}, "params": {}},
+    {"id": "body", "type": "tint.pass", "inputs": {"frame": "skin"}, "params": {}, "tint": {"color": [0.56, 0.72, 0.72], "opacity": 0.7, "mask": "body_skin"}},
+    {"id": "hands", "type": "tint.pass", "inputs": {"frame": "body"}, "params": {}, "tint": {"color": [0.56, 0.72, 0.72], "opacity": 0.7, "mask": "hand"}},
+    {"id": "eyes", "type": "tint.pass", "inputs": {"frame": "hands"}, "params": {}, "tint": {"color": [0.3, 0.64, 0.66], "opacity": 0.75, "mask": "iris"}},
+    {"id": "voice", "type": "voice.transform", "inputs": {"frame": "camera"}, "params": {}, "voice": {"pitch": 1.3, "formant": 1.25, "robot": 0}},
+    {"id": "look", "type": "grade.pass", "inputs": {"frame": "eyes"}, "params": {}, "grade": {"exposure": 0.05, "contrast": 1, "saturation": 1.05, "temperature": 0, "hue": 0}}
+  ],
+  "triggers": []
+}

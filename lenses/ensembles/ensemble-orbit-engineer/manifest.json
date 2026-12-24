@@ -1,0 +1,20 @@
+{
+  "glf": "1.0",
+  "id": "goss.ensemble.ensemble-orbit-engineer",
+  "version": "1.0.0",
+  "display_name": "Orbit Engineer",
+  "engine_compat": ">=0.5",
+  "capabilities": ["face", "hands", "segmentation", "audio_level"],
+  "light": {"direction": [0.0, -0.25, -1.0], "color": [1.0, 0.98, 0.94], "intensity": 0.85, "ambient": 0.3},
+  "parameters": [],
+  "nodes": [
+    {"id": "backdrop", "type": "blend.pass", "inputs": {"frame": "camera"}, "params": {}},
+    {"id": "sculpt", "type": "reshape.bank", "inputs": {"frame": "backdrop"}, "params": {}, "reshape": {"face_overall": 0.06, "cheek_slim_l": 0.2, "cheek_slim_r": 0.2}},
+    {"id": "skin", "type": "mesh.face", "inputs": {"frame": "sculpt"}, "params": {}},
+    {"id": "garment", "type": "tint.pass", "inputs": {"frame": "skin"}, "params": {}, "tint": {"color": [0.26, 0.3, 0.36], "opacity": 0.75, "mask": "clothes"}},
+    {"id": "accessory", "type": "model.gltf", "inputs": {"frame": "garment"}, "params": {}, "anchor": "hand", "hand_joint": 0},
+    {"id": "voice", "type": "voice.transform", "inputs": {"frame": "camera"}, "params": {}, "voice": {"pitch": 0.95, "formant": 1, "robot": 0.6}},
+    {"id": "look", "type": "grade.pass", "inputs": {"frame": "accessory"}, "params": {}, "grade": {"saturation": 1.04, "contrast": 1.03}}
+  ],
+  "triggers": []
+}

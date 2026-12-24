@@ -1,0 +1,37 @@
+{
+  "get": "1.0",
+  "id": "goss.alpha.depth-parallax",
+  "version": "1.0.0",
+  "display_name": "Depth Parallax",
+  "cadence": [
+    4,
+    2,
+    2,
+    4
+  ],
+  "transitions": [
+    {
+      "kind": "slide",
+      "beats": 0.6
+    }
+  ],
+  "palette": [
+    "slide",
+    "crossfade"
+  ],
+  "order": "build",
+  "clips": {
+    "min": 4,
+    "max": 24
+  },
+  "photo_motion": "pan_left",
+  "motion_amount": 0.2,
+  "speed": 0.95,
+  "start": "downbeat",
+  "music": {
+    "tempo_min": 70,
+    "tempo_max": 110,
+    "energy_min": 0.15,
+    "energy_max": 0.6
+  }
+}

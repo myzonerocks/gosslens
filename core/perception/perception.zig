@@ -12,6 +12,7 @@ pub const replay = @import("replay.zig");
 pub const egress = @import("egress.zig");
 pub const actions = @import("actions.zig");
 pub const assurance = @import("assurance.zig");
+pub const fusion = @import("fusion.zig");
 
 pub const schema_version = snapshot.schema_version;
 pub const Tag = snapshot.Tag;

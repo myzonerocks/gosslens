@@ -248,6 +248,30 @@
             .license = "MIT",
         },
         .{
+            // The engine's own instance matte, trained by tools/matte_train
+            // from Open Images person masks: the weights are ours to license.
+            .name = "instance_matte.onnx",
+            .url = "https://github.com/myzonerocks/gosslens/releases/download/models-matte-own-1/instance_matte.onnx",
+            .sha256 = "6b34126d3665f2b94f9ccd7967689514dcdb0548b6e8ed2202c4401df44858b5",
+            .license = "Apache-2.0",
+        },
+        .{
+            // The engine's own identity face, trained by tools/identity_train
+            // from Open Images face boxes: the licence on the weights is ours.
+            .name = "identity_face.onnx",
+            .url = "https://github.com/myzonerocks/gosslens/releases/download/models-identity-own-1/identity_face.onnx",
+            .sha256 = "0edd608c8c1e55a0cfa9ea8bdc9c2bc4bdec3ef8303af832017fb6fe5b43eaf3",
+            .license = "Apache-2.0",
+        },
+        .{
+            // The engine's own voice conversion, trained by tools/voice_train
+            // from openly licensed speech: the licence on the weights is ours.
+            .name = "voice_convert.onnx",
+            .url = "https://github.com/myzonerocks/gosslens/releases/download/models-voice-own-1/voice_convert.onnx",
+            .sha256 = "1f83f7d2afb86c02dfd65df697336f4303a86370d23e975275b76000d4343da3",
+            .license = "Apache-2.0",
+        },
+        .{
             .name = "content_classifier.onnx",
             .url = "https://github.com/myzonerocks/gosslens/releases/download/models-content-own-1/content_classifier.onnx",
             .sha256 = "3613e4e8340ac35e0a790353604e13f1ad9a256ed6829cdfd615a84621d1e19b",

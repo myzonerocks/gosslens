@@ -1,0 +1,42 @@
+{
+  "get": "1.0",
+  "id": "goss.alpha.celebration-party",
+  "version": "1.0.0",
+  "display_name": "Celebration Party",
+  "cadence": [
+    1,
+    1,
+    2,
+    2
+  ],
+  "transitions": [
+    {
+      "kind": "flash",
+      "beats": 0.25
+    },
+    {
+      "kind": "zoom",
+      "beats": 0.4
+    }
+  ],
+  "palette": [
+    "flash",
+    "zoom",
+    "cut"
+  ],
+  "order": "given",
+  "clips": {
+    "min": 6,
+    "max": 48
+  },
+  "photo_motion": "zoom_in",
+  "motion_amount": 0.14,
+  "speed": 1.1,
+  "start": "beat",
+  "music": {
+    "tempo_min": 104,
+    "tempo_max": 160,
+    "energy_min": 0.5,
+    "energy_max": 1.0
+  }
+}

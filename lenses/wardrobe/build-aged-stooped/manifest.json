@@ -1,0 +1,13 @@
+{
+  "glf": "1.0",
+  "id": "goss.wardrobe.build-aged-stooped",
+  "version": "1.0.0",
+  "display_name": "Aged, Stooped",
+  "engine_compat": ">=0.5",
+  "capabilities": ["segmentation"],
+  "parameters": [],
+  "nodes": [
+    {"id": "build", "type": "reshape.body", "inputs": {"frame": "camera"}, "params": {}, "body": {"stoop": 0.9, "chest_size": -0.25, "shoulder_width": -0.3, "height": -0.2}}
+  ],
+  "triggers": []
+}

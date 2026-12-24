@@ -5,9 +5,1071 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+## v0.19.0 (2026-12-24)
+
+- What this release does not claim, measured rather than assumed: the
+  instance matte reads 0.4088 overlap on photographs against a 0.95 target;
+  the learned clothing transfer dresses drawn wearers and not photographed
+  ones; hair hangs behind a coat rather than over it; the voice conversion
+  keeps its shape under noise but comes out louder; and the thirty-minute
+  device run, battery, heat and the Android matrix are not yet done. Each
+  open reading has a proof that runs by name.
+
 - The Kotlin SDK's native entry points keep their plain names whichever module compiles them,
   so an app that builds the SDK from source links the library the same way the published one
   does; before, a source build died on its first engine call with no implementation found.
+
+- The web runs in every engine a browser ships. The tracking module no longer asks for the
+  relaxed simd one engine refuses to parse at all, which had locked that engine out entirely, and
+  a camera whose playback the page has not been touched for is held and started by the first
+  touch or key rather than ending the preview. Chromium, firefox and webkit each draw through the
+  real path.
+
+- The body tracker lets go of a person who is gone. A lock carried from frame
+  to frame is right on a feed and wrong across a cut, and the landmark model's
+  own flag stays high on a crop that holds a different person; the worker now
+  reads each frame coarsely and drops its lock and its hold when the picture
+  changes wholesale, and asks the detector every eight frames whether a body
+  is still where the lock says. Proven on the engine's own tracker, which no
+  continuous proof had asked for two frames in a row before: nobody is
+  reported after one empty frame, and a cut to another shot moves the tracker
+  to the person now in frame within one frame.
+
+- The matte is read three ways on development photographs, with the box line
+  the old cutter drew, the line read off the person's own alpha, and the line
+  the production tracker gives, all four acceptance measures for each, and
+  the tracker's own line is written beside every single-person patch so the
+  photographs are taught on the signal the engine actually hands the model.
+
+- A hand in front of a transferred garment stays in front of it. The transfer
+  takes an optional occluder, and whatever it marks keeps the wearer's own
+  pixels however much cloth the model drew there: 248 pixels the cloth had
+  taken come back as the hand, with the cloth around them untouched.
+
+- The clothing transfer holds still when the picture does: the same frame draws
+  the same answer to the byte, and a one pixel shift moves the drawn cloth by
+  14.9 rather than jumping, which is what a feed needs from it.
+
+- A printed garment stays printed. The clothing transfer is taught on cloth
+  that is striped, checked and spotted as well as plain, and a stripe handed to
+  it comes back as a stripe: 40.2 between rows of the drawn cloth, where cloth
+  averaged to one colour would read nothing. Printed cloth is measurably harder
+  than plain, 0.1904 off inside the garment against 0.1706, and the untouched
+  region held at 0.1020.
+
+- A matte candidate is chosen by how near it stands to every acceptance target
+  at once, read on the patches the run held back. Choosing by overlap alone
+  rewarded a round that traded the reached arm away, and choosing against the
+  frozen set would stop that set being independent.
+
+- Fabric behaves like what it is made of. A garment states how stiff its cloth
+  is and the solver gives by that rather than by one number for every garment,
+  so the soft veil carries 17.205 of relief a pixel against the stiff cape's
+  6.452. Every drape in the catalogue states its own.
+
+- A skirt hangs from the hips. Every worn sheet used to be pinned at the
+  shoulder line, which makes a skirt a dress and leaves it answering the legs
+  only by accident: it now reads 4,928 pixels of cloth below the waist against
+  2,127, and both crossing the legs and taking a stride move it.
+
+- A worn piece says whether the size it states was taken off the real product
+  or is the nominal figure a standard gives for its kind, through
+  `goss_session_worn_size`. A nominal figure and a measurement are both sizes
+  and only one of them is a measurement, so a host is told which it has, and
+  the try-on proof fails if the engine ever reports the first as the second.
+
+- A skirt is measured against the legs under it rather than the shoulders over
+  them: the proof reads only the part of the frame a skirt occupies, and both
+  crossing the legs and taking a stride have to move the cloth there.
+
+- The engine draws a garment onto somebody neurally, not just as a fitted mesh.
+  A model of this project's own reads the wearer, the garment on its own and
+  the garment's mask, and answers the cloth with how much of each pixel it
+  covers, so what the garment does not cover comes back exactly as it went in:
+  two different garments draw 23.7 apart inside the cloth and 1.4 outside it.
+  The first trained version shifted the whole picture, 92 inside against 69
+  outside, because a loss that weights the garment cannot promise the rest;
+  stating the coverage and compositing by it can. It reaches a host through
+  `goss_wardrobe_transfer` in every SDK, and the training corpus is drawn
+  by the engine so every pixel's answer is exact.
+
+- A garment is carried through a movement rather than settled in each pose. The
+  figure strides, sits down and stands up again without the solver being let
+  settle, and the cloth answers 60 of 60 moving frames, sits at 11,444 pixels at
+  the bottom of the sit against 12,198 back at the top, and comes apart on none
+  of them.
+
+- Two people walk through each other and come out as themselves. The fixture
+  this replaces only reordered a still array, which is not a crossing.
+
+- A garment answers every pose a body takes. The same sheet is settled on the
+  same figure standing, seated, crouched, kneeling, bent forward, twisted, with
+  the legs crossed and mid-stride, and each draws its own picture rather than
+  one picture eight times. Folding the arms across the chest moves the cloth
+  over them. When the body folds up the cloth gathers rather than thins:
+  120.7 cloth a row over 80 rows crouched against 94.5 over 134 standing.
+  Getting there found three faults. A collider narrower than the sheet's own
+  cell slips between its vertices and pushes nothing, so a limb is now never
+  made thinner than a cell. A cape cannot answer an arm raised clear of it, so
+  the arm is measured where the garment actually covers it. And a crouch or a
+  kneel that folds only the legs leaves the shoulders where they were, which a
+  shoulder-hung garment is right to ignore.
+
+- A garment follows the person wearing it. The engine reads a build off the
+  three bands it measures across the subject and states it as the amounts a body
+  sculpt takes, so a lens fitted for a plain figure is fitted to whoever is in
+  frame instead: `goss_session_body_build` and `goss_session_fit_to_measured_body`.
+  The wearer's limbs now reach the solver as well, several points along every
+  segment the tracking reports rather than one at the middle of four, so a
+  sleeve has an elbow to rest on and a trouser leg has a shin. A garment also
+  stays on through a dropped frame: the last figure it was carried onto stands
+  in for a third of a second, then the sheet is let go rather than pinned to
+  somebody who has left.
+
+- A developer's bundle is accepted by one step: `zig build developer-accept`
+  with the bundle's directory validates it against the edition, packs it,
+  signs and verifies it with a key made on the spot, and reads the package
+  back with tools none of this project wrote, which is the same road the
+  reference packages travel.
+
+- A depth of field can be declared as a lens: a `dof.pass` takes an f-number
+  with a focal length and a sensor height, and the blur follows the aperture,
+  a 50 mm lens at f/1.8 leaving the out-of-focus sides softer than the same
+  lens at f/16, so a look is stated the way a camera is.
+
+- The body tracker finds a person far from the camera. When the whole frame
+  holds nobody it reads nine overlapping tiles at more than twice the detail,
+  every fourth empty frame, and a figure at a quarter size in one corner is
+  found within a frame with its nose inside that corner.
+
+- A worn piece keeps its size when the body foreshortens: a torso bent toward
+  the camera or an arm pointed at it reads shorter on screen and the pendant
+  or armband on it no longer shrinks with it, a piece on an arm folded over
+  the torso comes forward with the arm, and a torso-worn piece lies on the
+  chest rather than at the body's own depth. Every try-on class now answers
+  every pose of its anchor, a head turned to 0.9 radians included, and every
+  sized class states its width and draws the larger size larger.
+
+- Two people keep their identities through a crossing. Each face is matched
+  to where its own motion predicts it rather than to its last place, so the
+  frame where two people pass through each other no longer swaps them.
+
+- A session forgets everyone it is tracking on request and keeps every model:
+  `goss_session_reset_tracking` starts the body worker, the face identities
+  and the held body from nobody, which is what a camera switch or a new clip
+  needs, without paying for the models again.
+
+- How the picture moved since the last frame is published rather than kept
+  inside: `goss_session_camera_motion` reports the direction and how much of the
+  frame moved rather than changed, which is the same reading a composited scene
+  is already smeared along, so a host matches its own drawing to it instead of
+  estimating the motion again.
+
+- The matte is judged twice over, on a frozen set while it is being changed and
+  on a sealed set once a version is finished. The sealed one holds 1,749 patches
+  that share no picture with the frozen one, drawn at a seed neither the trainer
+  nor the benchmark uses and photographed from a published split neither has
+  read, and every reading of it is recorded so a model tuned against it would be
+  plain to see.
+
+- An effect somebody else wrote runs inside this engine. The published image-effect contract is
+  answered from the project's own headers rather than a transcription of them: a plugin asks for
+  the property, image effect, parameter, memory and threading suites by name, defines its clips
+  and is driven through describe, create, render and destroy, rendering into the engine's own
+  frame rather than bringing a renderer of its own. The contract's own example plugin, compiled
+  unmodified from the pinned tree, is driven end to end and checked channel by channel, and a
+  plugin bundle on disk is opened, counted, named and rendered through `goss_fx_bundle_count`,
+  `goss_fx_bundle_identifier` and `goss_fx_bundle_render`.
+
+- A grade authored elsewhere is read, applied and written back. A colour decision list comes in
+  as the slopes, offsets, powers and saturation it carries, one colour goes through it in the
+  published order, a look-up document is read from its own table, and the grade writes back out
+  as a document another tool reads: `goss_grade_cdl_read`, `goss_grade_cdl_write`,
+  `goss_grade_cdl_apply` and `goss_grade_clf_apply`.
+
+- A headset's own numbers go straight in. The projection its field of view asks for and the
+  matrix a pose makes come from the engine rather than from each app's own arithmetic, through
+  `goss_xr_view_projection` and `goss_xr_pose_matrix`.
+
+- Heard speech is bound to the person who said it, and a reading the engine does not recognise
+  says so rather than guessing: `goss_fusion_associate_sound` reports no speaker where two mouths
+  are too alike to choose between, and `goss_fusion_reading_strangeness` reports both how far
+  from expected a reading sits and whether that is far enough to abstain.
+
+- The face the engine draws reads and draws at 128 cells square from a corpus seven times larger:
+  a face it never saw is redrawn 0.1549 away, two people's codes sit 0.4907 apart, and the same
+  face under a different light and a small shift sits 0.1018 from its own code, nearly five times
+  nearer itself than anybody else.
+
+- A scene document is carried rather than counted. The reader composes rotations as well as
+  translation and scale, a quaternion orient among them, and reads the mesh arrays themselves, the
+  material bound to a prim, what a prim is for and whether it is drawn, whether the stage asks for
+  it to be instanced, the variant set it carries and the layer it defers until something asks for
+  it. A host reads one mesh out of a stage, its points, its face corners and the transform it
+  carries, through `goss_scene_usd_mesh`.
+
+- The matte is measured on a set that does not move: every patch named and digested, nothing in it
+  trained on, half drawn here at a seed the trainer never uses and half cut from openly licensed
+  photographs with their rights recorded beside them. The first reading it gives is an honest one:
+  the model reads 0.8406 overlap on the drawn half and 0.2396 on the photographed half, which says
+  plainly that it has never been trained on a photograph.
+
+- The learned matte leaks a third less than it did while keeping what it recovers: on pictures it
+  never saw it takes 0.0239 of what belongs to whoever else is in the window, against 0.0395
+  before, keeps 0.8848 of its own person at 0.8396 overlap, and still answers 0.7758 of the cells
+  that are the person's own and that the body line puts somewhere else. Absolute, squared and edge
+  error all came down with it. Leakage is reported apart for the windows that carry an arm reached
+  across, 0.0183, and for the rest, 0.0288, because one number over both hides which it did.
+
+- How sure the matte says it is, is now checked against how often it is right rather than
+  asserted: the trainer reads its answers back in ten bands on pictures it never saw and reports
+  how far each band's claim sits from the truth in it, which comes to 0.0155 over every cell. The
+  engine publishes that same quantity, the chance a cell is on the side it was put, so a host
+  reading confidence is reading something measured.
+
+- What the model answers now reaches the frame. The matte a composite keys through carries the
+  model's own alpha where the body line gave a cell away, rather than a step made out of it, and
+  the suite reads the alpha handed to the composite as well as the light that comes out: 0.385
+  over the arm against the line's 0.000.
+
+- The engine holds its rate on a phone: 1800 frames at 1920 by 1080 through the real path on an
+  iPhone, 118.9 a second over the whole run, 119.9 over the first half against 118.0 over the
+  second, the worst single frame 72 ms and 291 MB held at the end. The device prover reports it
+  beside the bit-stable render and fails unless both come back.
+
+- The whole suite has run end to end again, after the instance matte, the worn face and the voice
+  conversion were each rebuilt: every proof cleared and none failed, with each model reporting in
+  the engine what its own trainer measured.
+
+- Every stated piece size in the shipped catalogue says what is measured and which published
+  system measures it, and the sizes governed by one now come from it: a frame's boxed lens width,
+  a hat's head girth, a shoe's foot length. What has no measuring system says so instead of
+  implying one.
+
+- The voice conversion carries twenty-one voices rather than eight, and is measured on recordings
+  it never heard rather than on frames beside the ones it learned: a converted envelope sits
+  0.7243 from the target voice against 1.4388 unconverted, which is 1.99 times nearer. Every fifth
+  recording of every speaker is held back whole for that, and the trainer and the engine now read
+  the model's shape from one place, so they cannot drift apart.
+
+- The face the engine draws is drawn in colour, at four times the cells, through layers that halve
+  and double a picture rather than one flat list of numbers: a face it never saw is drawn back
+  0.1661 away on a unit scale, two people's codes sit 0.6212 apart, and the same face under a
+  different light and a small shift sits 0.1449 from its own code, so the code carries the person
+  rather than the picture. In the suite the worn face reads 2.614 levels away from the same donor
+  worn as a picture and holds to 0.0004 between a short run and one three times as long. The
+  training faces are cut by the engine's own tool from the same openly licensed pictures.
+
+- A host reads how sure the matte a composite keys through is, through one operation whichever
+  matte it is keying by: `goss_session_matte_confidence`. A matte the engine learned reports the
+  model's own certainty there, so what the model is unsure of composes proportionally instead of
+  being drawn as though it were certain, and a pass with a confidence floor refuses it the same
+  way it refuses any other matte. A claim the model makes also settles over a few frames rather
+  than appearing and vanishing between them, and starts from nothing whenever the keyed person
+  changes or the feed skips.
+
+- A composite keys the arm one person reaches across another, which keying by the line a body
+  runs along cannot do at all: the learned matte draws it at 0.074 of the light a full keep would
+  draw, against the line's 0.050, while keeping exactly as much of the keyed person as the line
+  does and letting none of the other person through. On pictures it never saw the model keeps
+  0.8966 of the person at 0.8406 overlap, 0.0569 absolute and 0.0219 squared error, and answers
+  0.7833 of the cells that are the person's own and that the line puts somewhere else. The matte
+  is read as alpha everywhere it is judged, because a cell half kept is half the person over half
+  the scene.
+
+- The engine reads the grey PNGs the format allows and not only the colour ones: a picture with
+  one sample a pixel, at one, two, four or eight bits of it, and grey with an alpha beside it. A
+  mask published as a one-bit grey picture used to be refused outright.
+
+- The instance matte's training patches are cut by the engine's own tool from openly licensed
+  photographs and their person masks, so the corpus is made the way the engine reads: a window per
+  person, that person's coverage, whoever else is in it, and the body line beside the picture.
+
+- The learned matte reads a patch the way a picture is read rather than as one flat list: a stack
+  of three-by-three layers whose reach doubles at each step, so a cell is answered from the whole
+  window around it and an arm can be traced back to the body it belongs to. The model is a
+  hundredth of its old size and better on every measure it is judged by: on pictures it never saw
+  it keeps 0.8513 of the person at 0.7999 overlap, 0.0664 absolute and 0.0287 squared error,
+  0.0300 along the edges, and leaks 0.0156 of whoever else is in the window. The trainer now
+  checks that the engine answers what was taught, cell for cell, out of the file it wrote, and the
+  training scenes are drawn as the engine's own window on a person, at either framing, either
+  reach, and at builds and rooms that vary.
+
+- The learned matte is trained the way a matte is judged: error weighted along the person's own
+  edge, a penalty on every cell it takes from whoever else is in frame, one lesson in five
+  arriving without its guidance, and a split that holds back whole pictures rather than patches.
+  It reports the overlap, the absolute and squared error, how well edges survive and how much it
+  leaks. In the engine it refines the body line rather than replacing it, so a composite keying
+  through it is never worse than one keying by the line alone.
+
+- A composite can key a person through a matte this engine learned: an instance matte trained
+  here from openly licensed person masks reads the subject matte with the keyed person's own
+  body line beside it and answers which pixels are theirs. A lens names it; keying by the body
+  line alone stays the default.
+
+- The engine wears a face its own model drew: an identity model trained here from openly
+  licensed pictures reads a donor into the code of who that is and draws the face back from
+  that code, so a swap carries an identity rather than pasting a photograph, and the face holds
+  still while the mesh under it settles.
+
+- The engine speaks in a voice it was trained to: a conversion net of this project's own,
+  trained from openly licensed speech and shipped as ONNX, is read back by the engine and run
+  over the voice's own spectral envelope. A lens names the model and which of the learned voices
+  to speak as, and the words stay where they were.
+
+- The engine runs on a physical iPhone: the Swift demo's conformance mode builds for iOS
+  hardware, installs over CoreDevice and reports a bit-stable render from the device itself. The
+  Swift SDK compiles for arm64 again, and the iOS, Android and web slices build with the module
+  the renderer gained.
+
+- A person's own arm hides what they wear under it: an arm folded across the body is brought
+  forward of the clothes it covers, the way a raised hand already was, so a coat goes behind the
+  forearm rather than drawing straight over it.
+
+- Shoulders can roll forward: a posture of its own that narrows the shoulder line and drops its
+  ends without leaning the whole back, which the stoop already did.
+
+- A mouth passing between two sounds holds both shapes: the weight a vowel carries is spread
+  across the shapes by how close the sound sits to each in formant space, rather than jumping
+  to whichever one wins.
+
+- The whole conformance suite runs clean end to end: every proof in it clears, including the
+  dozen capabilities that landed since the last whole run.
+
+- The engine reads a person's own build rather than taking one stated for them: how far across
+  they are at the chest, the waist and the hip, from their own matte at the submitted depth
+  through the submitted lens, each with its own sigma and nothing claimed without all three.
+
+- The person wearing a garment is in the solver with it: spheres down the torso and thighs
+  carried onto the tracked figure every step, so a sheet cut to their span meets a body of the
+  same span instead of hanging through empty air.
+
+- A worn garment is cut to the person wearing it: the package states its sheet for a figure of
+  ordinary build and the engine builds it at the tracked figure's own span, hanging from their
+  shoulders from the first frame instead of swallowing them.
+
+- A session answers what its own frames have cost, the middle and the worst and how many went
+  over its budget, so a host decides from measurement whether a look belongs on the live path
+  or in an offline lane rather than from a table somebody wrote.
+
+- The memory a whole stack holds is measured over a minute of camera time rather than a few
+  seconds, and it stays flat to the byte.
+
+- The acceptance path is measured end to end through the published operations alone: an
+  editable timeline imported and written back with its clip, a material graph imported and
+  written as a lens carries it, motion graphics drawn frame by frame, and subtitles spelled the
+  way the contract spells them.
+
+- Keying one person out of several follows each person's own body rather than one point in the
+  middle of them, so a tall person's head stays theirs when somebody else is standing level
+  with it.
+
+- Ageing is measured on somebody who moves, over a session long enough to drift: half a minute
+  of camera time with the subject crossing the frame and moving in and out, the look as strong
+  at the end as at the start and on the subject rather than where they had been.
+
+- One avatar package now carries the build of whoever wears it rather than drawing the same
+  figure for everybody: the rig is posed onto the tracked joints, so a long-legged person and a
+  long-torsoed one of the same height are drawn as themselves.
+
+- A worn garment answers the walk: the sheet's pinned row rides the tracked shoulders into the
+  solver rather than being moved as a picture afterwards, so the hem trails and catches up and
+  the garment changes shape as the person moves.
+
+- A garment layer can state its thickness, and a sheet draped over it then rests on it rather
+  than hanging through it: the layer below carries a surface of its own that follows its own
+  folds at every step.
+
+- A worn piece is finished by what it is made of rather than by the family it belongs to: gold,
+  pearl, glass, leather, wool, silk and the rest each carry the published roughness of a
+  finished sample, so a pearl necklace and a wool scarf answer the same room differently and
+  the catalogue says which material each piece is.
+
+- The colour a scene is matched to carries its own certainty: a frame at the top or bottom of
+  the sensor's range has lost the colour it held, so a scene composited into blown-out footage
+  keeps its own light rather than taking an average the light never had. A host reads both the
+  average and its certainty, and reads how shallow the footage's depth of field is.
+
+- A composited scene takes the footage's own depth of field: the engine reads how much sharper
+  the middle of the frame is than its edges and softens the room behind the subject by that,
+  so a backdrop behind somebody filmed wide open is as soft as the room behind them was.
+
+- The whole-figure avatars keep a person's own proportions, head to height, arm to height and
+  leg to height, checked with the rest of the suite rather than eyeballed.
+
+- Simulated hair draws at the density it was asked for: the solver carries the strands it does
+  not simulate, and the engine now reads those rather than the simulated tenth alone.
+
+- Catalogue pieces state how wide they really are, in millimetres, and a host reads that against
+  the measured body part, so a fit has both halves and the engine invents neither.
+
+- The acceptance test a character is judged by is measured end to end: somebody wearing one turns
+  their head and speaks, and the worn geometry answers the turn while the mouth answers the sound.
+
+- A whole look running for a long stretch is timed frame by frame: the end of the session costs
+  what the middle did, so a session that heats up or leaks shows as a number rather than a hunch.
+
+- Changing voice mid-call while the frame path is drawing is measured and stays click-free, so a
+  crossfade that only held in a quiet session cannot pass.
+
+- A lens keeps drawing across a camera switch: landscape, square and tall frames in one session,
+  each accepted and each drawn through the active lens.
+
+- A simulated garment is shaded by its own folds rather than drawn as one flat silhouette: the
+  sheet carries a normal per vertex taken from its own grid, and draping packages carry a light.
+
+- A character's skin carries past the face onto the body and the hands the camera can see, so a
+  transformed face no longer sits over untransformed hands.
+
+- Ageing carries the skin's own fine grain as well as its creases, drawn from each pixel's place
+  so it holds still, and the ageing looks carry both.
+
+- A composite carries the matte's confidence through rather than switching at the line a
+  document sets, so a reading that wanders across that line no longer flickers the frame.
+
+- A composited scene takes the tone of the footage it lands in: the engine reads the average
+  colour of both and carries the scene toward the camera's own.
+
+- A piece worn in a replaced room reflects that room by what it is made of: the scene a composite
+  drew is prepared as image-based lighting, catalogue pieces carry a real metalness and roughness,
+  and a polished piece carries more of the room than a woollen one.
+
+- Where a sculpted region of a face stops is measured rather than assumed: a strong sculpt adds
+  no step to the picture that the frame did not already have.
+
+- Audio and video are measured against each other over half an hour of a call, so a mixer that
+  swallowed or invented samples shows up as drift rather than as a mouth out of sync at the end.
+
+- A voice can be converted by what it is made of, not only by where it sits: a tilt across the
+  spectral envelope and the nasal and chest bands, with voices in the catalogue built from them.
+
+- A composited scene smears the way the footage around it does: the engine measures how far the
+  picture moved since the last frame and carries that motion into the scene.
+
+- A try-on fit is a measurement or it is nothing: the engine states the size of the part a piece
+  rides only where a submitted focal length and a depth at both ends justify it, with the sigma
+  of that measurement, and says it does not know otherwise.
+
+- Every try-on class is measured where it belongs: each one draws over the subject it names and
+  carries with that subject when they step across the frame, and a worn device is built to read
+  at the joint it rides.
+
+- A lens that puts another face on somebody must say where that face came from, synthetic,
+  original or consented; one that says nothing is refused, and a host can read it back to
+  disclose the change.
+
+- A body can stoop as well as slim, and the catalogue carries aged builds that use it.
+
+- Worn pieces order against each other: hair falls over the garment under it and a garment worn
+  over another covers it rather than the two fighting over the same pixels.
+
+- A hand held in front of a worn garment hides the part of it behind the hand, the way an arm
+  already did, so a sleeve or a coat does not draw straight over the fingers.
+
+- Simulated hair strands push apart from one another instead of passing through, so a shaken
+  head of hair keeps its width rather than collapsing into a rope, and a lens sets how hard.
+
+- A face can slacken as well as slim: the jawline gives way to its own weight, the corners and
+  chin falling and spreading, and the ageing looks carry it. The hairline recedes in steps.
+
+- Ageing reaches the neck under the jaw and the hands, not just the face: the engine derives a
+  neck region from the jaw line and fills the hand region from a host's own submitted hands.
+
+- A voice catalogue: what a person sounds like while they wear a look, each a package over the
+  engine's own voice transform, and the suite proves no two of them shape a voice the same way.
+
+- The accessory catalogue is made by silhouette and size: frames round, square, cat eye, aviator,
+  wrap and oval; earrings stud to chandelier; hats cap to crown; footwear, bags, bands, nails and
+  worn devices each in the shapes they are really made in, with the geometry following the shape.
+
+- The clothing catalogue is cut rather than recoloured: every family is carried in each sleeve
+  and hem it is really made in, from a sleeveless crop to a full-length cloak, and a garment's
+  own geometry follows that cut.
+
+- The environment catalogue carries every place under the conditions the air takes: overcast,
+  rain, downpour, fog, snowfall, storm, golden hour, blue hour and night, each drawn rather than
+  labelled, so a backdrop can match the weather a lens is used in.
+
+- A garment a lens replaced keeps covering through a blink of lost tracking and lets go once the
+  body has gone, rather than uncovering at the first dropped frame or hanging in the air after.
+
+- Ageing a face draws the creases a region folds into rather than only deepening what the frame
+  already carries, and the regions a lens masks by now work for a host that submits its own face
+  landmarks instead of running the built-in tracker.
+
+- A rigged avatar's fingers follow the fingers in frame, and its ankles turn with the toes, so a
+  hand holds a shape rather than moving as one block.
+
+- A talking avatar's mouth follows the sounds being spoken rather than the loudness: each window
+  of audio is read into the mouth shape it was spoken in, which a lens and a host can both read.
+
+- A composite can replace one named part of the room, a sky or a ground, and leave the rest of
+  the frame as the camera saw it.
+
+- A composite can key one person of several in frame, so a replaced background can keep one
+  subject and put the room where everybody else was.
+
+- A replaced background can carry its own depth, so a composited person stands inside the scene
+  and walks behind what is nearer than they are rather than always in front of all of it.
+
+- A replaced background can answer the person in it: the scene slides against where the subject
+  stands, so stepping one way opens up the room the other way.
+
+- A replaced background can be a moving clip rather than a still picture, played on the lens
+  clock at the rate the clip asks for.
+
+- A composited subject carries the colour of the scene behind them down the edge facing it, as far
+  as the composite asks for, so a person standing in a red room is not the one neutral thing in it.
+
+- A composited scene is drawn to the camera that is filming: the engine reads the softness and
+  grain of the submitted footage and carries them into the scene, and a lens can read that
+  measurement back.
+
+- A subject can be lit by the scene behind them: the engine reads the scene's own light from the
+  picture, with a confidence, and a composite says how far it may shape the subject.
+
+- Hair falls onto a shoulder rather than through it, and each strand is lit, so a head of hair
+  carries tone rather than one flat colour.
+
+- The conformance suite runs the groups a change touches, several at a time, skipping the
+  reference replay and the pinned baseline unless they are asked for, so a feature is proven in a
+  minute rather than behind the whole suite.
+
+- A contact shadow falls the way the scene's light throws it, with its own reach and depth, rather
+  than always straight down.
+
+- A replaced background can be placed by the camera that is filming: the submitted focal length
+  sets how much of the scene fits in frame and gravity sets where its horizon sits.
+
+- Several people in one frame composite as several people, measured across the frame rather than
+  assumed from one subject.
+
+- A composite says which way it fails: holding the camera frame, or covering it with the backdrop
+  so a room somebody is hiding stays hidden when the matte goes soft.
+
+- A host can hand a person their own voice back while they keep wearing a character, and the
+  switch crossfades so it does not click mid-word.
+
+- The wardrobe carries receding, thinning and greying hairlines alongside the rest of the styles.
+
+- A cloth garment can be worn: a body-anchored sheet hangs on the tracked figure, draped by the
+  simulation and ordered against the figure's own limbs, with capes, shawls, skirts, scarves and
+  veils in the wardrobe.
+
+- A retouch can age or rejuvenate skin, and the wardrobe carries an age series from child to elder
+  that moves the sculpt, the skin and the hair's grey together.
+
+- A region sculpt stays inside its own radius: a negative scale amount used to reach past it and
+  drag the whole frame toward one sample.
+
+- Smoothing follows the person rather than the slot they arrive in, so reordering several tracked
+  faces no longer crosses their histories.
+
+- Whole-figure avatars: a generated skinned humanoid whose joints carry retarget names, so the
+  body follows the tracked skeleton rather than riding the torso, in eight proportions.
+
+- The wardrobe carries body builds a host applies to whoever is in frame, each proven to reshape
+  the tracked figure in its own way.
+
+- The reshape bank sculpts the upper lid: a crease from smooth to a deep fold, a hooded outer lid,
+  and an eye set deep or prominent.
+
+- Characters cover the published skin tone scale across a face-shape parameter space, so the
+  catalogue carries the range of faces people have rather than one kind of face recoloured.
+
+- Hair is grown from the scalp as strands with their own length, curl, kink and volume, and the
+  wardrobe carries the styles built from them: straight, wavy, curly and coily textures, locs,
+  braids, cornrows, twists, buns, ponytails, fades and crests.
+
+- A talking avatar shapes its mouth to the sound rather than only opening it: the voiced and
+  unvoiced bands drive the funnel and stretch visemes apart.
+
+- The tracked body occludes what is behind it: a wing, a tail or a bag on the far side of a turned
+  figure now goes behind the body rather than drawing over it.
+
+- Characters carry fangs, facial hair and a hairstyle as geometry on the tracked head, with hair
+  coloured as hair rather than as horn, and an ear that grows from the side of the head.
+
+- Every generated reference-lens asset is written by one tool from one table, with a check that
+  each still matches the builder it came from, in place of a file per asset that nothing ran.
+
+- Characters wear wings, a tail and claws on the joints those belong to, and anything that hangs
+  from a body or a hand now trails the movement the way a hanging piece on a head already did.
+
+- The composite is measured through motion and a changing exposure, so a cut that follows the light
+  rather than the subject fails the suite.
+
+- A composite can state the matte confidence it refuses to draw below, and holds the camera frame
+  instead of cutting a guessed edge through the subject.
+
+- An overlay garment is fitted to the figure wearing it: its width follows the measured
+  shoulders and its length the torso, rather than one uniform torso scale.
+
+- A worn piece can name the body joint it rides, so footwear sits on the ankles, a bag on a
+  shoulder and a brace on a knee or an elbow, each turned by the bone that reaches it. The
+  wardrobe gains shoes, bags and worn devices built on that anchor.
+
+- The character catalogue grows past a thousand: new families with their own sculpts, builds,
+  worn geometry, grades and voices, and more colourways in every family, each one proven to
+  activate, draw over a tracked face, and differ from every other.
+
+- A worn piece travels with a walking subject, measured step by step across the frame.
+
+- Hair in front of a worn piece hides it: every face-worn package carries the strand-matte pass, so
+  a drop under a curtain of hair goes behind the hair rather than over it.
+
+- A worn piece behind a turned head is hidden by the head: the tracked face and the skull behind it
+  are written into the depth that anchored meshes draw against, and chain targets carry the depth
+  buffer that ordering needs.
+
+- Worn geometry draws as a solid: a model mesh anchored to a face, a hand or a skeleton is lit by
+  the lens light, its back faces culled and its depths ordered inside its own view, so a horn's far
+  side stays behind its near one and a ring reads as metal rather than a flat patch of colour.
+
+- The Academy's colour spaces sit beside the display ones: ACES2065-1 and ACEScg built from their
+  own primaries, ACEScct for grading, and a white adapted in the Bradford cone response when a
+  conversion crosses between two different whites rather than pretending they are the same.
+
+- The register says what the engine does today: the transition contract is qualified now that a
+  library is read file by file and an import draws its own join; the drawing, animation and
+  material entries carry the transforms, gradients, shape contents, archives and the end to end
+  drawing that have since landed.
+
+- An inventory names every subsystem and every adapter, what each is for and the standards entries
+  that govern it, written by walking the tree so a part nobody described fails the step rather than
+  going unnoticed.
+
+- Three register entries that a pinned entry had already superseded are gone, one of them still
+  claiming no upstream shader was imported; package signatures are qualified against the tests that
+  now cover them.
+
+- A third party's own experience ships as an example: a lens and a template authored outside the
+  engine, packed and signed by the published tool, and drawn by the engine as their look rather
+  than its own.
+
+- A packed package is read by an independent consumer's own tools, the standard library's zip
+  reader and JSON parser, so interoperability is measured rather than asserted.
+
+- A drawing is drawn, not only read: its shapes are rasterised into the pixels a caller asks for,
+  filled with their own colour or the gradient they name, which the rasteriser now paints across a
+  shape rather than flat.
+
+- An animation document is drawn, not only read: every shape layer live at a frame is placed by
+  its own transform and filled with the colour its author gave, so a motion graphic authored
+  elsewhere plays here.
+
+- A scene document in its text form is read for what it holds: the stage's units and default prim,
+  the prims this engine has a kind for at their own paths with their transforms composed, a mesh's
+  stated geometry, and the layers a prim points at. What it does not carry it names.
+
+- A project works out the reel its tracks describe once and keeps it until an edit changes them,
+  so a host scrubbing or walking an export is not paying for the same derivation many times a
+  second.
+
+- An editing benchmark measures importing, editing, seeking and exporting over the templates the
+  build ships, each stage against a budget per operation.
+
+- An imported transition may name one texture of its own and read it: the host binds a defined
+  source as that texture, the shader wipes along it, and a file naming more textures than the
+  engine has slots for is refused by name rather than drawn with one it did not ask for.
+
+- A reel's audio mixes through buses rather than one bus: a bus carries its own level and
+  processing and may feed another, an item feeds a bus and may send to a second at a level, and the
+  music takes a route of its own. A routing that loops still renders, landing on the mix rather
+  than going round.
+
+- A written file is read in every form the container edition allows, the large box size a platform
+  encoder stamps included, which is what the engine's own reader could not open before.
+
+- An export is checked where it ends and where a seek lands: frames read out of order carry their
+  own pictures, the video covers the frames that went in, and the audio ends beside it.
+
+- The templates every build carries are the qualified catalogue: the five thin ones written before
+  this work are gone, and the twenty-five that ship are the ones the suite plans with, each pacing
+  a reel no other paces and each listed with its licence beside them.
+
+- The five benchmark families are packages of their own: a clean montage, paper reveals, a
+  cinematic warmth, a glitch and a seasonal layered look, each with its own lens and template, and
+  each drawing a look no other family draws from the same frame.
+
+- An alpha catalogue of templates ships beside them, every one registering, planning a reel from
+  the same stills and pacing it unlike every other, listed with its licence, and the registry's own
+  replacement rule checked against the catalogue rather than a document written for the test.
+
+- A device probe runs the benchmark slice through the shipped library itself, resolving each op
+  by the name the header carries rather than linking the engine's own sources.
+
+- The benchmark template carries its own artwork: a paper sheet and the torn edge it reveals
+  through, generated from a seed with the generator's version recorded beside them, packaged with
+  the lens and drawn over the graded frame.
+
+- A package can be checked by the engine rather than by the tool that signed it: a host asks
+  whether what it was handed is what the author signed before anything inside it runs, and one
+  flipped byte is not.
+
+- The benchmark slice is written against the published surface in C, Swift, Kotlin and the web, the
+  same calls in each: check the package, build the reel from stills, read it back as a project and
+  pace the export. The C one runs in the suite.
+
+- A material document is drawn end to end: it becomes the JSON a lens carries, the packaged lens
+  carries the shader compiled from it, and a reference lens built from `lenses/materials` draws the
+  tint its document states.
+
+- A shape layer's own contents are read: paths with the tangents either side of each vertex,
+  rectangles and ellipses with their size, fills and strokes with their colour, and groups nested
+  under their own transform. A shape type outside the set is named rather than drawn as something
+  else.
+
+- A dotLottie archive hands over the animations it carries, so the reader that reads a bare
+  document reads an archived one too.
+
+- A drawing's own transforms are applied rather than reported as dropped: translate, scale, rotate
+  about a point, matrix and the skews. Its gradients are read with their stops, and a shape says
+  which gradient paints it.
+
+- Three categories are calibrated rather than one: the engine's own classifier was run over a
+  held-back corpus through the engine's own runtime, and alcohol, weapons and fire each reach a
+  point where at least nine of ten positives are found while fewer than one negative in twenty is
+  called positive. Every row now names the net it measured, and a category whose curve never
+  reaches a usable point stays raw with its curve published.
+
+- The perception record says what each of its numbers rests on: the frame's own geometry and counts
+  carry no claim, and a reading of the world is raw until a measurement backs it. The record cannot
+  declare a reading calibrated while nothing measures it.
+
+- Subsampled colour is handled where the standards disagree: a chroma plane is written at half
+  resolution and read back at the siting its standard states, on the first luma sample of a pair or
+  between the two, rather than assuming one of them.
+
+- A frame is drawn the way it is meant to be seen, by the EXIF arrangement a file carries. A
+  quarter turn swaps the frame's own axes and the size it lands at is reported.
+
+- The lens edition publishes a field schema per node type: every field each type's settings object
+  carries, its kind, whether a document must carry it and the default it takes. It is written from
+  the engine's own structs, and the build fails if the two disagree.
+
+- A project is the canonical object the reel comes from: it answers a frame at an instant, the
+  cadence walk of an export, and the media behind an item index, all from its own tracks, and the
+  answers agree with the automatic edit it was built from.
+
+- Text, graphics and effect tracks are edited through the project: a track says what it carries, a
+  text item carries the words to draw, and an effect hangs on a clip with the scalar a linear
+  retime reads. The roles ride a video track's metadata, which is where the interchange edition
+  leaves room for them.
+
+- A build answers what its project API can do, from its own limits: the track roles it edits, the
+  tracks and children it holds, the transitions it draws and imports, and the interchange edition.
+
+- A cut's speed ramp is enacted in the audio path: a cut at half speed reads half its source over
+  the span and plays it over twice as long, at pitch rather than resampled.
+
+- An imported transition reads the frame's aspect ratio where the upstream dialect puts it, rather
+  than the recipe angle the engine's own pass carries in that slot.
+
+- A reel's media is opened, kept and let go by the scheduler rather than by a host guessing: an
+  item binds to the media it decodes from, a budget says how many may stay open and how far ahead
+  to read, a step reports what opened, closed, starved and stays, and a frame is decoded by seeking
+  inside media already open. An item nothing holds open is refused rather than opened behind the
+  budget's back.
+
+- Android decode no longer reads the media type from a format it has already deleted, which is why
+  no decoder would open there.
+
+- A second device probe drives the scheduler against real decoders: a reel of more media than the
+  budget holds, walked end to end, with every frame decoded from what is open and the cost of each
+  open and each decode reported.
+
+- An offline export on Android encodes the composite's own cpu pixels: the encoder moves off its
+  input surface for the first such frame and the pixels convert through the kit's one conversion
+  authority. Both encoders now wait for a buffer and drain what is ready rather than failing when a
+  whole file arrives faster than the codec takes it.
+
+- A written file's tracks can be read back for their own timing: each track's timescale, duration,
+  sample count and the range of steps between its samples, which is where drift shows.
+
+- A device probe measures an export where it will run: a reel of cpu frames and the matching audio
+  through the platform encoder, then the written file read back for frame count, frame spacing and
+  how far the audio runs past the video.
+
+- Paper, film and digital transitions are drawn from qualified shaders: a torn paper edge with
+  its warm fibre, a burn through the frame with its hot ring, and slipped blocks with the channels
+  pulled apart. Each is imported through the same reader and importer any upstream file takes, and
+  a session picks one by the name this build reports for it.
+
+- A library of upstream transition shaders is qualified file by file: each file's author,
+  licence, parameters and refusal are reported, and a report is written for the library. A
+  shader may now define its own helper functions and count loops to a literal bound, both of
+  which are compiled rather than refused.
+
+- An imported transition draws the join itself, with its author's own knob bound at draw time,
+  and a session chooses between the imported pass and the registry's recipe. The imported
+  reference fade draws the same halfway frame as the crossfade it is a fade of.
+
+- An upstream-contract transition shader is imported in the build: read for its author, licence and
+  uniforms, turned into a pass, and compiled for every backend alongside the engine's own shaders.
+  The reference file is `lenses/transitions/fade.glsl`.
+
+- A classified upstream shader is rewritten into the dialect this engine compiles: the frame reads
+  and the progress become the uniforms the join pass already carries, an author's own knob stays a
+  knob, and the transition function becomes a fragment entry point. A refused shader is never
+  rewritten, because a classification that says no is the answer.
+
+- Upstream transition shaders can be read before any of them is imported: the author, the licence,
+  the uniforms with their defaults, and whether the body stays inside the subset this engine
+  compiles. A file with no licence line is never importable, whatever else it says.
+
+- Compositing gained the non-separable blend modes (hue, saturation, colour, luminosity), which read
+  a whole colour rather than a channel, and group isolation and knock-out: an isolated group blends
+  within itself, a knocked-out one replaces what is behind rather than blending with it.
+
+- One graph serves preview and export: each side of a join is read through its cut's own rectangle
+  and wears its own stops on the renderer as well as on the CPU, and the proof draws the same reel
+  frame both ways and compares them.
+
+- A seek into a temporal effect has a declared policy rather than a guess: `goss_engine_autocut_checkpoint`
+  says where to start rendering and how many frames to run before the one asked for, and the window
+  never crosses a cut, because history from before one belongs to another shot.
+
+- The working space is written down: linear light on Rec.2020 primaries at D65, diffuse white at 203
+  candela per square metre, peak 1000. Conversions pass through it, a signal coming down to a dimmer
+  peak is tone mapped, and one moving between two high dynamic range profiles is not.
+
+- A material document is imported, not only measured: the mapped part is built as a material graph
+  and validated, with a sampler synthesised for an image's file and a constant's literal read from
+  the document's own spelling. A caller is told whether the document is one this engine can draw.
+
+- A project pins the packages and assets it resolved, each with the digest it had at the time, so a
+  registry that moves under an open project is visible rather than silent. A name pinned twice
+  updates rather than repeating, because a project resolves a name once.
+
+- Audio gained the operations a mix needs: a clip stretches in time without moving its pitch, so a
+  speed ramp is enacted rather than resampled; a track carries a three-band equaliser and a
+  compressor; and one part of a sound can be kept through `goss_audio_keep_part`, harmonic for what
+  holds a pitch and percussive for what does not.
+
+- The container carries reordered frames: a composition offset per sample where a codec reports one,
+  an edit list where the first sample is shown after it is decoded, and sixty-four bit chunk offsets
+  once a file passes four gigabytes, decided before the header is written because that decision
+  changes the header's own length.
+
+- Interchange documents are written at the current clip schema, with the media reference map and the
+  key that names the live one, rather than at the older single reference. Upstream reads what comes
+  out, and the reader still accepts both.
+
+- An export can be written from rendered pixels: `goss_engine_recording_submit_rgba` takes a frame
+  a caller drew and the timestamp it belongs at, so a file comes out of a project with no camera, no
+  viewfinder and no wall clock. Proven by decoding the result back at its own shape, frame count and
+  colours.
+
+- Two defined sources can be joined at the head of the composite by a transition, and the frame the
+  renderer draws matches the reference pixel for pixel for a crossfade, a wipe, a zoom and a flash.
+  A preview and an export now run the same arithmetic rather than two that look alike.
+
+- A join draws on the GPU from the same recipe the CPU reference uses: one shader, compiled for
+  every backend, taking the outgoing and incoming frames and the behaviour, progress, angle and
+  reach the registry carries. A preview and an export that disagree are two different edits, so
+  both sides run the same arithmetic.
+
+- An agent can take an edit out: the tool surface gained `export_timeline`, `export_captions`,
+  `frame_at` and `export_walk`, the same operations a host uses, each exercised by the server's own
+  proof.
+
+- A package can carry edit templates. A `templates/` folder is part of the bundle profile, each
+  document read through the engine's own parser at validation, so a package cannot ship a template
+  the engine would refuse at registration. The Paper Memories reference carries one beside the look
+  it grades with.
+
+- Material documents can be read and measured: `goss_material_read_materialx` says how many nodes a
+  document holds, how many map onto a node this engine draws, and how many do not, so a host learns
+  what it would lose before it imports anything.
+
+- Lottie documents can be read: the clock, the layers, and each layer's transform tracks with the
+  Bezier handles every keyframe was authored with, so interpolation stays with whatever evaluates a
+  timing rather than being baked at read time. Shape contents, text and effects are named rather
+  than carried.
+
+- Vector drawings can be read: paths, rectangles, circles, ellipses, lines, polygons and polylines
+  land in the unit square a shape node draws in, scaled by the view box, with fill, stroke and fill
+  rule. An arc, a transform, a gradient or anything else the reader does not carry is named rather
+  than dropped, and one arc does not lose the rest of a path.
+
+- Animation timing follows the W3C profile: a delay, a duration, fractional iterations, a
+  direction and a fill turn a time into an iteration and a progress, and the easing functions are
+  the linear, cubic Bezier and step families with all four jump positions. Outside the active
+  interval with no fill, a caller is told to leave the value alone rather than writing a default
+  over it.
+
+- A transition is a name and a recipe, and a host can add one at run time through
+  `goss_edit_transition_register` with no change to the header or any SDK. A wipe sweeping down and
+  the wipe sweeping across are the same behaviour with different parameters, which is what lets the
+  registry grow. The retired closed transition enum is gone from the header.
+
+- The lens edition carries a node catalogue, and the engine's own registry is checked against it in
+  the build: a type in one and not the other fails rather than surprising somebody later.
+
+- A whole frame can be converted between colour spaces and transfer functions, with alpha carried
+  untouched and an optional tone map for the highlights, through `goss_color_convert_frame`.
+
+- Nested compositions, effects and markers travel through interchange instead of being reported as
+  losses. A stack inside a track is read and written as one, a clip's effects and markers come
+  through with a time warp's scalar, and the project's clip read-back names a nested composition
+  rather than skipping it.
+
+- `zig build otio-oracle` hands a document this engine wrote to the upstream implementation at the
+  pinned edition and checks what it reads back. The lane skips loudly when upstream is absent,
+  because a lane that passes by being absent is worse than no lane.
+
+- Interchange is checked against documents this engine did not write. Fixtures from the upstream
+  implementation at the pinned edition are read in the build, which found two defects: a clip's
+  media was invisible because the current schema holds its references in a map, and effects and
+  markers on a clip were dropped without a word.
+
+- A project pins the template it was drawn by, with the digest that template had at the time, so a
+  later version registered under the same id does not change what an open project resolved.
+
+- The generated-lens editing path is retired. A plan used to be written out as a lens that drew
+  itself from timer triggers, which was a second renderer living beside the canonical one;
+  `goss_engine_autocut_to_lens`, `goss_engine_autocut_lens_window` and
+  `goss_edit_transition_lens_drawable` are gone, and the compatibility revision moves with them. A
+  reel is drawn through the explicit-time renderer, the audio bed and the muxer; the lens format
+  itself is unchanged and still what an AR lens is written in.
+
+- A project can be edited: a track added, a clip placed at a position, a join set before a clip by
+  the name the registry carries, a child removed, a child moved. A join with no clip before it is
+  refused rather than written, because a transition joins two shots.
+
+- A project is a thing a caller holds. `goss_project_*` opens one empty, from the plan an automatic
+  edit built, or from an interchange document, reads its tracks and children back, and writes it out
+  again, with what the subset could not carry counted rather than dropped.
+
+- A reel's audio is mixed by the engine: each cut's own sound placed at its own sample and played
+  at the gain the plan gave it, the chosen track ducked under it, and the programme loudness of the
+  result reported with the mix.
+
+- The engine renders the reel's own frame at a time, rather than handing a host the fields and
+  leaving it to apply them: each side is read through its cut's rectangle and wears its cut's
+  exposure and white balance before the transition joins them.
+
+- An export lands as a file. The ISO base media container is written from encoded samples through
+  a muxer a host feeds incrementally: tracks keep their own clocks, every sample offset points at
+  its own bytes, a variable frame rate writes runs rather than a row per sample, and closing a
+  muxer without finishing cancels the export and leaves no partial file.
+
+- A score becomes a verdict in one place. `goss_reading_decide` compares a reading to a threshold
+  only where a measurement backs it and abstains otherwise, and a presence built from raw readings
+  now reports no verdict however many readings agreed.
+
+- A scheduler decides which media stays open: what to open for a time and a read-ahead window,
+  what to let go when the budget is full, and which media the budget could not hold. Decisions come
+  from the timeline rather than from playback history, so a seek reopens nothing that is already
+  resident.
+
+- Colour is converted, not only tagged. The sRGB, BT.709, perceptual quantiser and hybrid log
+  gamma transfer functions, primaries matrices built from each standard's own chromaticities, a
+  named tone map, and studio to full range for eight-bit video, reachable through
+  `goss_color_convert`.
+
+- An export is planned at an exact cadence. A rate is a numerator over a denominator, so 30000/1001
+  is itself rather than 29.97, a frame index maps to an instant with no drift however long the reel
+  runs, audio samples are placed against that same clock, and a reel that ends mid-frame still ends
+  on a whole frame.
+
+- A join can be composed frame by frame on the CPU from the transition's own sampling, through
+  `goss_composite_join`. A wipe hands pixels over by column, a flash throws its colour over the
+  result, and either side of a join may be absent. This is the reference a GPU path is compared
+  against, and what a host without one renders with.
+
+- Captions are a track of the project, not a loss reported at the edge. A reel carries its cues on
+  the reel's own clock, exports them as WebVTT through `goss_engine_autocut_to_vtt`, and carries
+  the same text in the interchange document; a WebVTT file reads back as cues, and a cue setting
+  this does not apply is named rather than dropped.
+
+- Offline audio: several tracks of clips mixed on one timeline at sample-accurate positions, with
+  gain, linear and equal-power fades, ducking and written silence in the gaps, plus programme
+  loudness by ITU-R BS.1770 and the gain to an EBU R128 target. The meter found a filter bug that
+  read every measurement 2.8 dB hot.
+
+- A host can ask which media a reel needs resident over a time range, so a thousand-clip project
+  binds textures for the cuts that overlap the window rather than for the whole project.
+
+- A lens no longer draws every join as a fade. A lens ramps a sprite's opacity, which is a
+  crossfade; a wipe, slide, flash or zoom written that way was a different transition wearing the
+  name. Those joins are written into a lens as cuts now, and `goss_edit_transition_lens_drawable`
+  says which is which so a host can draw the real join from the transition sample.
+
+- Compositing and blending follow the W3C formulas rather than whatever a shader happened to do.
+  The twelve separable blend modes and source-over are implemented on non-premultiplied colour and
+  reachable through `goss_composite_blend`, so a host drawing its own overlay uses the engine's
+  arithmetic.
+
+- A reel can be read at an explicit time rather than played forward. `goss_engine_autocut_frame_at`
+  answers which media is live at a value-over-rate time, where each is read from, and how far
+  through a join the frame is, and it answers the same whatever order the times are asked in.
+  `goss_edit_transition_sample` hands a host the join itself, so one drawing its own frames joins
+  two shots the way the engine would instead of fading them.
+
+- A transition is defined by what it draws, not by its name alone. The registry edition pins the
+  sampling contract: where each frame is read, how much of the incoming frame shows and how much
+  white is thrown over it, with progress 0 resolving the outgoing frame and 1 the incoming. Wipe,
+  slide, flash and zoom are now distinguishable from a crossfade and from each other, which the
+  vectors hold them to.
+
+- The edit template, lens and perception formats are defined by published editions under `spec/`,
+  with normative text and test vectors beside it, rather than by whichever reader happened to be
+  compiled. The readers run every vector in the build, so a sentence nothing exercises cannot ship.
+  Two defects the vectors found: the perception reader trusted a buffer over the record's own stated
+  length, and a template member the format does not define was read as an absence and filled with a
+  default, so a misspelled member silently produced a cut nobody wrote.
+
+- A template is registered by id, version and digest. An id is the identity a template keeps while
+  the index an engine hands back moves, and `goss_engine_template_by_id` answers it. Registering an
+  id already held replaces it only at a later version; the same version with changed content is
+  refused, told apart by `goss_engine_template_digest`, which is taken over the template as parsed
+  so reformatting changes nothing. Templates now carry their version across the boundary, which
+  grows `goss_edit_template` and lifts the ABI compatibility revision to 2. The web SDK read that
+  struct at a stale size and allocated short for it.
+
+- A template the engine cannot hold is refused instead of quietly shortened. A longer cadence,
+  transition list or palette used to be truncated at the limit and parse as if it were what the
+  author wrote; now it fails and says so. A value that is not finite never reaches a field, and a
+  clip count must be a whole number inside a range rather than a float the cast rounded away.
+
+- A plan opens as a timeline rather than a list of cuts. Each cut becomes a clip that keeps the
+  identity the planner gave it, transitions sit between the clips they join, the chosen track is
+  its own, and the speed ramp, colour stops, gain and reframe path travel as a binding beside the
+  document because the published vocabulary does not carry them. Captions have no track in that
+  vocabulary, so their loss is reported rather than assumed.
+
+- A transition is named, not numbered. The closed list of six is gone; a template, a document and
+  a package all carry the stable name, the engine answers which names it draws and what number
+  each has in this build, and that number is an index a host must not write down. Each name also
+  says what an OpenTimelineIO document calls it, and whether the clips either side overlap, which
+  a cut does not.
+
+- Timelines are read and written as OpenTimelineIO rather than as a format of our own. Tracks,
+  clips, gaps, transitions, media references and time ranges come in and go back out at the exact
+  rational times they arrived with, metadata the engine does not own is carried through untouched,
+  and anything outside the supported subset is named in a loss report instead of disappearing.
+
+- Edit time is exact. A frame at 29.97 is 1001/30000 of a second and no binary float holds it, so
+  times are an integer value over the clock they were counted against, conversions round to a
+  named rule, and anything that would wrap is refused rather than silently landing elsewhere.
+  Ranges are half-open, so cuts sit end to end without overlapping or losing the instant between.
+
+- A long reel no longer writes a lens the runtime refuses to read. Each cut costs a sprite, five
+  parameters and six moves, so a reel past about forty cuts exceeded what a manifest may hold and
+  the lens failed at load rather than at write. The engine now says how many cuts one lens carries
+  and writes the reel a window at a time from a cut a caller names, with the ceilings read from the
+  runtime that parses them rather than copied.
+
+- The engine says which specification each capability answers to, and the build refuses a claim
+  without evidence. A register carries the edition, class, status, scope, tests, deviations and
+  licensing per capability; an entry that says qualified without naming a test, or against an
+  unpinned edition, fails.
+
+- A caller now names the compatibility revision it was built against, not just the major. While
+  the major is zero the major alone cannot separate two incompatible surfaces, and saying nothing
+  read as agreement. Both are refused now, and every sdk passes the revision.
 
 ## v0.18.0 (2026-12-14)
 

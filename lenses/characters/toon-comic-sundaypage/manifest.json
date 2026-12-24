@@ -1,0 +1,21 @@
+{
+  "glf": "1.0",
+  "id": "goss.character.toon-comic-sundaypage",
+  "version": "1.0.0",
+  "display_name": "Sundaypage Comic",
+  "engine_compat": ">=0.5",
+  "capabilities": ["face", "segmentation", "audio_level"],
+  "light": {"direction": [0.0, -0.25, -1.0], "color": [1.0, 0.98, 0.94], "intensity": 0.85, "ambient": 0.3},
+  "parameters": [],
+  "nodes": [
+    {"id": "sculpt", "type": "reshape.bank", "inputs": {"frame": "camera"}, "params": {}, "reshape": {"jaw_angle": 0.3, "brow_thickness": 0.4, "chin_width": 0.25, "face_overall": 0.115, "cheek_scale": 0.04}},
+    {"id": "skin", "type": "mesh.face", "inputs": {"frame": "sculpt"}, "params": {}},
+    {"id": "body", "type": "tint.pass", "inputs": {"frame": "skin"}, "params": {}, "tint": {"color": [0.9, 0.78, 0.68], "opacity": 0.7, "mask": "body_skin"}},
+    {"id": "hands", "type": "tint.pass", "inputs": {"frame": "body"}, "params": {}, "tint": {"color": [0.9, 0.78, 0.68], "opacity": 0.7, "mask": "hand"}},
+    {"id": "eyes", "type": "tint.pass", "inputs": {"frame": "hands"}, "params": {}, "tint": {"color": [0.26, 0.46, 0.8], "opacity": 0.75, "mask": "iris"}},
+    {"id": "style", "type": "stylize.pass", "inputs": {"frame": "eyes"}, "params": {}, "stylize": {"mode": "crosshatch", "strength": 0.9}},
+    {"id": "voice", "type": "voice.transform", "inputs": {"frame": "camera"}, "params": {}, "voice": {"pitch": 0.94, "formant": 1.05, "robot": 0}},
+    {"id": "look", "type": "grade.pass", "inputs": {"frame": "style"}, "params": {}, "grade": {"exposure": 0, "contrast": 1.25, "saturation": 1.12, "temperature": 0, "hue": 0}}
+  ],
+  "triggers": []
+}

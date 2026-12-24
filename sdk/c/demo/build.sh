@@ -27,11 +27,14 @@ fi
 # Compile and link. The binary goes next to the staged library under zig-out,
 # which is not part of the tracked tree. -rpath lets it find the shared library
 # at its staged location without an install step.
-"$cc" "$here/main.c" \
-    -std=c11 \
-    -I"$sdk/include" \
-    -L"$sdk/lib" -lgosslens \
-    -Wl,-rpath,"$sdk/lib" \
-    -o "$sdk/main"
+for example in main paper_memories; do
+    "$cc" "$here/$example.c" \
+        -std=c11 \
+        -I"$sdk/include" \
+        -L"$sdk/lib" -lgosslens \
+        -Wl,-rpath,"$sdk/lib" \
+        -o "$sdk/$example"
+done
 
-exec "$sdk/main"
+"$sdk/main"
+exec "$sdk/paper_memories"

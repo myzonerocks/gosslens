@@ -1,0 +1,35 @@
+{
+  "get": "1.0",
+  "id": "goss.alpha.cinematic-slow",
+  "version": "1.0.0",
+  "display_name": "Cinematic Slow",
+  "cadence": [
+    8,
+    8,
+    16
+  ],
+  "transitions": [
+    {
+      "kind": "crossfade",
+      "beats": 2.0
+    }
+  ],
+  "palette": [
+    "crossfade"
+  ],
+  "order": "build",
+  "clips": {
+    "min": 3,
+    "max": 16
+  },
+  "photo_motion": "zoom_out",
+  "motion_amount": 0.16,
+  "speed": 0.8,
+  "start": "section",
+  "music": {
+    "tempo_min": 50,
+    "tempo_max": 80,
+    "energy_min": 0.05,
+    "energy_max": 0.4
+  }
+}

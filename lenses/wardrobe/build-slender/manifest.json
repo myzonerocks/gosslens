@@ -1,0 +1,13 @@
+{
+  "glf": "1.0",
+  "id": "goss.wardrobe.build-slender",
+  "version": "1.0.0",
+  "display_name": "Slender",
+  "engine_compat": ">=0.5",
+  "capabilities": ["segmentation"],
+  "parameters": [],
+  "nodes": [
+    {"id": "build", "type": "reshape.body", "inputs": {"frame": "camera"}, "params": {}, "body": {"torso_slim": 0.35, "waist_slim": 0.3, "arm_slim": 0.3, "leg_slim": 0.25}}
+  ],
+  "triggers": []
+}

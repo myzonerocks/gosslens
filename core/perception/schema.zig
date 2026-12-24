@@ -20,9 +20,22 @@ pub const FieldType = enum(u8) {
     }
 };
 
+/// What a number in the record rests on. Geometry, counts and identifiers are
+/// measurements of the frame itself and carry no claim about the world; a
+/// reading of the world is raw unless a measurement backs it, and a
+/// measurement is the only thing that makes one calibrated.
+pub const Standing = enum(u8) {
+    not_a_reading = 0,
+    raw = 1,
+    calibrated = 2,
+};
+
 pub const Field = struct {
     name: []const u8,
     type: FieldType,
+    /// Readings say what they rest on. Everything else is the frame's own
+    /// geometry or bookkeeping, which is what the default says.
+    standing: Standing = .not_a_reading,
 };
 
 /// One section's fixed head. Everything after it is repeated per entry and
@@ -136,7 +149,7 @@ pub const sections = [_]Section{
         .head = &.{.{ .name = "count", .type = .u32 }},
         .repeat = &.{
             .{ .name = "channel", .type = .u32 },
-            .{ .name = "score", .type = .f32 },
+            .{ .name = "score", .type = .f32, .standing = .raw },
         },
     },
     .{
@@ -175,7 +188,7 @@ pub const sections = [_]Section{
         // the camera's size, beside what it is and how sure the model was.
         .repeat = &.{
             .{ .name = "label", .type = .u32 },
-            .{ .name = "score", .type = .f32 },
+            .{ .name = "score", .type = .f32, .standing = .raw },
             .{ .name = "x", .type = .f32 },
             .{ .name = "y", .type = .f32 },
             .{ .name = "width", .type = .f32 },
@@ -211,7 +224,7 @@ pub const sections = [_]Section{
             .{ .name = "y2", .type = .f32 },
             .{ .name = "x3", .type = .f32 },
             .{ .name = "y3", .type = .f32 },
-            .{ .name = "confidence", .type = .f32 },
+            .{ .name = "confidence", .type = .f32, .standing = .raw },
             .{ .name = "origin", .type = .u32 },
             .{ .name = "script", .type = .u32 },
             .{ .name = "direction", .type = .u32 },
@@ -293,4 +306,25 @@ test "every declared section names a tag the record can carry" {
             try testing.expect(has_count);
         }
     }
+}
+
+test "no reading in the record claims a calibration nothing measured" {
+    // A record's numbers are the frame's own geometry or a model's ordering of
+    // what it saw. Nothing in this build has a measurement behind it past the
+    // one category the calibration list carries, so nothing here may say
+    // calibrated: the field states raw, which is what it is.
+    var readings: usize = 0;
+    for (sections) |s| {
+        for (s.head) |f| {
+            try testing.expect(f.standing != .calibrated);
+            if (f.standing == .raw) readings += 1;
+        }
+        for (s.repeat) |f| {
+            try testing.expect(f.standing != .calibrated);
+            if (f.standing == .raw) readings += 1;
+        }
+    }
+    // And the discipline is only worth anything if the record carries readings
+    // at all, so a record that declared none would be a mistake here.
+    try testing.expect(readings > 0);
 }

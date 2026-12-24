@@ -15,6 +15,68 @@ public struct GossSessionConfig {
 /// same reason (see GossEngine's own note).
 public final class GossSession: @unchecked Sendable {
     let handle: OpaquePointer
+    /// Joins two defined sources at the head of the composite: the frame draws
+    /// as the transition says instead of as a layout.
+    public func setJoin(from: String, to: String, transition: UInt32, progress: Float) throws {
+        var fromBytes = Array(from.utf8)
+        var toBytes = Array(to.utf8)
+        try fromBytes.withUnsafeMutableBufferPointer { f in
+            try toBytes.withUnsafeMutableBufferPointer { t in
+                try checked(goss_session_set_join(self.handle, f.baseAddress, f.count, t.baseAddress, t.count, transition, progress))
+            }
+        }
+    }
+
+    /// What each side of a join reads and wears: its own rectangle, exposure
+    /// in stops and white balance.
+    public func setJoinLayers(fromRect: [Float]?, toRect: [Float]?, fromExposure: Float, fromWhiteBalance: Float, toExposure: Float, toWhiteBalance: Float) throws {
+        var from = fromRect ?? []
+        var to = toRect ?? []
+        // Whether a side is empty is read before the buffer is borrowed: the
+        // array itself is not readable while its own pointer is held.
+        let hasFrom = !from.isEmpty
+        let hasTo = !to.isEmpty
+        try from.withUnsafeMutableBufferPointer { f in
+            try to.withUnsafeMutableBufferPointer { t in
+                try checked(goss_session_set_join_layers(
+                    self.handle,
+                    hasFrom ? f.baseAddress : nil,
+                    hasTo ? t.baseAddress : nil,
+                    fromExposure,
+                    fromWhiteBalance,
+                    toExposure,
+                    toWhiteBalance
+                ))
+            }
+        }
+    }
+
+    /// Draws the join through one of the imported transitions, with the knob
+    /// its author declared. The id is one-based in import order, and zero goes
+    /// back to the registry's own drawing.
+    public func setJoinImport(_ importID: UInt32, knob: [Float]? = nil) throws {
+        var held = knob ?? []
+        let hasKnob = !held.isEmpty
+        try held.withUnsafeMutableBufferPointer { k in
+            try checked(goss_session_set_join_import(self.handle, importID, hasKnob ? k.baseAddress : nil))
+        }
+    }
+
+    /// Binds a defined source as the texture an imported transition named for
+    /// itself. An empty name unbinds it.
+    public func setJoinTexture(_ name: String) throws {
+        var bytes = Array(name.utf8)
+        let named = !bytes.isEmpty
+        try bytes.withUnsafeMutableBufferPointer { b in
+            try checked(goss_session_set_join_texture(self.handle, named ? b.baseAddress : nil, b.count))
+        }
+    }
+
+    /// Ends the join, so the composite goes back to its layout.
+    public func clearJoin() {
+        goss_session_clear_join(handle)
+    }
+
     /// A live session dereferences engine state (gpa, renderer, recording)
     /// on every call and at destroy, so it holds the engine strongly: ARC
     /// cannot deinit the engine while any session is still alive, which
@@ -158,6 +220,16 @@ public final class GossSession: @unchecked Sendable {
     public func reportFrame(frameTimeUs: UInt32, thermal: GossThermal) -> GossDegradeLevel {
         let raw = goss_session_report_frame(handle, frameTimeUs, goss_thermal(rawValue: thermal.rawValue))
         return GossDegradeLevel(rawValue: raw.rawValue) ?? .passthrough
+    }
+
+    /// What this session's frames have cost, from the times reported: the
+    /// middle one, the worst, and how many went over its budget.
+    public func frameCost() -> (middleUs: UInt32, worstUs: UInt32, overBudget: UInt32) {
+        var middle: UInt32 = 0
+        var worst: UInt32 = 0
+        var over: UInt32 = 0
+        guard goss_session_frame_cost(handle, &middle, &worst, &over) == GOSS_OK else { return (0, 0, 0) }
+        return (middle, worst, over)
     }
 
     /// The platform's current thermal pressure, mapped onto the engine's
@@ -506,6 +578,140 @@ public final class GossSession: @unchecked Sendable {
         var out: UInt32 = 0
         let ok = goss_session_face_track_id(handle, index, &out) == GOSS_OK
         return ok ? out : nil
+    }
+
+    /// Turns the active lens's voice transform off or back on without touching
+    /// anything it draws, so a person keeps their own voice while wearing a
+    /// character. The change crossfades, so a switch mid-word does not click.
+    public func setVoiceBypass(_ bypass: Bool) throws {
+        try checked(goss_session_set_voice_bypass(handle, bypass ? 1 : 0))
+    }
+
+    /// Whether the lens's voice is bypassed right now.
+    public func voiceBypassed() -> Bool {
+        var out: UInt32 = 0
+        guard goss_session_voice_bypassed(handle, &out) == GOSS_OK else { return false }
+        return out != 0
+    }
+
+    /// How the submitted footage looks: sharpness 0 to 1 and the grain
+    /// riding on it. A composited scene is drawn to these.
+    public func frameLook() -> (sharpness: Float, grain: Float) {
+        var sharpness: Float = 0
+        var grain: Float = 0
+        guard goss_session_frame_look(handle, &sharpness, &grain) == GOSS_OK else { return (0, 0) }
+        return (sharpness, grain)
+    }
+
+    /// How sure the subject matte a composite keys through is: the share of
+    /// its cells that are plainly in or plainly out. A matte the engine
+    /// learned reports the model's own certainty here.
+    public func matteConfidence() -> Float {
+        var confidence: Float = 0
+        guard goss_session_matte_confidence(handle, &confidence) == GOSS_OK else { return 0 }
+        return confidence
+    }
+
+    /// The average colour the submitted footage is, with how much of the
+    /// frame was neither crushed nor blown out as the certainty of it.
+    public func frameTone() -> (rgb: [Float], certainty: Float) {
+        var rgb = [Float](repeating: 0, count: 3)
+        var certainty: Float = 0
+        guard goss_session_frame_tone(handle, &rgb, &certainty) == GOSS_OK else { return ([0, 0, 0], 0) }
+        return (rgb, certainty)
+    }
+
+    /// How shallow the footage's own depth of field reads, zero where the
+    /// whole frame carries the same detail.
+    public func frameDepthOfField() -> Float {
+        var amount: Float = 0
+        guard goss_session_frame_depth_of_field(handle, &amount) == GOSS_OK else { return 0 }
+        return amount
+    }
+
+    /// How much of each mouth shape the audio is speaking, in the order
+    /// aa, ee, oo, ss, mm.
+    public func visemes() -> [Float] {
+        var count = 0
+        guard goss_session_visemes(handle, nil, 0, &count) == GOSS_OK, count > 0 else { return [] }
+        var out = [Float](repeating: 0, count: count)
+        guard goss_session_visemes(handle, &out, count, &count) == GOSS_OK else { return [] }
+        return out
+    }
+
+    /// How wide the real piece a node draws is, in millimetres, as the
+    /// document stated it, and whether that was taken off the product or is
+    /// the nominal figure for its kind. Zero where it states none.
+    public func wornSize(node: String) -> (millimetres: Float, measured: Bool) {
+        var mm: Float = 0
+        var measured: UInt32 = 0
+        let bytes = Array(node.utf8)
+        guard goss_session_worn_size(handle, bytes, bytes.count, &mm, &measured) == GOSS_OK else { return (0, false) }
+        return (mm, measured != 0)
+    }
+
+    /// How long the body part a worn piece rides measures, with its sigma;
+    /// known is false where the engine will not state a size from pixels.
+    public func wornFit(joint: UInt32) -> (metres: Float, sigma: Float, known: Bool) {
+        var metres: Float = 0
+        var sigma: Float = 0
+        var known: UInt32 = 0
+        guard goss_session_worn_fit(handle, joint, &metres, &sigma, &known) == GOSS_OK else { return (0, 0, false) }
+        return (metres, sigma, known != 0)
+    }
+
+    /// How far across the person in frame is at the chest, the waist or the
+    /// hip, in metres, with its sigma. Known is false where it was not read.
+    public func bodyGirth(place: UInt32) -> (metres: Float, sigma: Float, known: Bool) {
+        var metres: Float = 0
+        var sigma: Float = 0
+        var known: UInt32 = 0
+        guard goss_session_body_girth(handle, place, &metres, &sigma, &known) == GOSS_OK else { return (0, 0, false) }
+        return (metres, sigma, known != 0)
+    }
+
+    /// Which way the picture moved since the last frame and how much of it
+    /// moved rather than changed. Nil where nothing moved.
+    public func cameraMotion() -> (across: Float, down: Float, speed: Float)? {
+        var across: Float = 0
+        var down: Float = 0
+        var speed: Float = 0
+        var known: UInt32 = 0
+        guard goss_session_camera_motion(handle, &across, &down, &speed, &known) == GOSS_OK, known != 0 else { return nil }
+        return (across, down, speed)
+    }
+
+    /// Forgets everyone the session is tracking and keeps every model, so a
+    /// camera switch or a new clip starts from nobody.
+    public func resetTracking() {
+        _ = goss_session_reset_tracking(handle)
+    }
+
+    /// The build the engine reads off the subject, in the order a lens states
+    /// its body sculpt. Nothing is stated until all three bands are measured,
+    /// so the answer is nil rather than a row of zeroes.
+    public func bodyBuild() -> [Float]? {
+        var amounts = [Float](repeating: 0, count: Int(GOSS_BODY_SCULPT_COUNT))
+        var known: UInt32 = 0
+        guard goss_session_body_build(handle, &amounts, amounts.count, &known) == GOSS_OK else { return nil }
+        return known != 0 ? amounts : nil
+    }
+
+    /// Whether the body sculpt and the garments over it follow the measured
+    /// build rather than the one the lens states.
+    @discardableResult
+    public func fitToMeasuredBody(_ on: Bool) -> Bool {
+        return goss_session_fit_to_measured_body(handle, on ? 1 : 0) == GOSS_OK
+    }
+
+    /// Where the face the active lens wears came from: 0 none, 1 synthetic,
+    /// 2 an original creation, 3 a consented likeness, and whether the lens
+    /// asks for the change to be disclosed.
+    public func identityChange() -> (source: UInt32, disclose: Bool) {
+        var source: UInt32 = 0
+        var disclose: UInt32 = 0
+        guard goss_session_identity_change(handle, &source, &disclose) == GOSS_OK else { return (0, true) }
+        return (source, disclose != 0)
     }
 
     /// Stands the segmentation worker up from a raw selfie or hair segmenter

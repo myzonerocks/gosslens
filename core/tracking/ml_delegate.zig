@@ -7,8 +7,8 @@ const std = @import("std");
 
 /// What a caller asks for: `auto` unless somebody says otherwise, `cpu` for the
 /// portable XNNPACK path the conformance run uses, `neural` for the platform's
-/// accelerator by name. On Apple `auto` is not the accelerator - see the note
-/// on delegateOrderFor for what the CoreML delegate does on a device.
+/// accelerator by name. `auto` is never the accelerator: see delegateOrderFor
+/// for what each platform's own delegate does on a device.
 pub const Accelerator = enum { auto, cpu, neural };
 
 /// A concrete delegate. nnapi is Android's NPU/GPU/DSP path, coreml is Apple's
@@ -19,14 +19,13 @@ pub const Backend = enum { nnapi, coreml, xnnpack };
 pub const max_backends = 2;
 
 /// The delegates to try for `requested`, most accelerated first and always
-/// ending at xnnpack. Apple's accelerator is opt-in: tflite's CoreML delegate
-/// builds against the face landmark model and then segfaults at invoke on
-/// iPhone W, and a crash cannot be caught and fallen back from.
+/// ending at xnnpack. Both platform accelerators are opt-in, for the same
+/// reason: CoreML segfaults at invoke on iPhone W, and the NNAPI delegate
+/// segfaults preparing the face model on the Pixel. A crash cannot be caught.
 pub fn delegateOrderFor(requested: Accelerator, os_tag: std.Target.Os.Tag, is_android: bool, buf: *[max_backends]Backend) []Backend {
     var n: usize = 0;
-    // Android's own accelerator is the default; Apple's is opt-in, for the
-    // reason written on Accelerator above.
-    const wants_accelerator = requested == .neural or (requested == .auto and is_android);
+    // An accelerator is taken only when a host asks for it by name.
+    const wants_accelerator = requested == .neural;
     if (wants_accelerator) {
         if (is_android) {
             buf[n] = .nnapi;
@@ -46,10 +45,10 @@ pub fn delegateOrderFor(requested: Accelerator, os_tag: std.Target.Os.Tag, is_an
 
 const testing = std.testing;
 
-test "android auto tries nnapi then falls back to cpu" {
+test "android auto runs on the cpu path, because nnapi crashes preparing a model on device" {
     var buf: [max_backends]Backend = undefined;
     const order = delegateOrderFor(.auto, .linux, true, &buf);
-    try testing.expectEqualSlices(Backend, &.{ .nnapi, .xnnpack }, order);
+    try testing.expectEqualSlices(Backend, &.{.xnnpack}, order);
 }
 
 test "ios auto runs on the cpu path, because coreml crashes at invoke on device" {
@@ -64,9 +63,9 @@ test "ios asked for the neural engine still gets it, ahead of the cpu" {
     try testing.expectEqualSlices(Backend, &.{ .coreml, .xnnpack }, order);
 }
 
-test "android auto still leads with its own accelerator" {
+test "android asked for its accelerator still gets it, ahead of the cpu" {
     var buf: [max_backends]Backend = undefined;
-    const order = delegateOrderFor(.auto, .linux, true, &buf);
+    const order = delegateOrderFor(.neural, .linux, true, &buf);
     try testing.expectEqualSlices(Backend, &.{ .nnapi, .xnnpack }, order);
 }
 

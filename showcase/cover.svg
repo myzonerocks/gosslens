@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 420" width="1280" height="420" role="img" aria-label="Gosslens: real-time multimodal perception, one core behind a unified C ABI">
+  <defs>
+    <linearGradient id="ground" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1b1446"/>
+      <stop offset="0.55" stop-color="#3b2ea8"/>
+      <stop offset="1" stop-color="#8a6cff"/>
+    </linearGradient>
+    <linearGradient id="sheen" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0.16"/>
+    </linearGradient>
+    <linearGradient id="rule" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#b9a8ff" stop-opacity="0.9"/>
+      <stop offset="1" stop-color="#b9a8ff" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1280" height="420" rx="18" fill="url(#ground)"/>
+  <rect width="1280" height="420" rx="18" fill="url(#sheen)"/>
+
+  <g opacity="0.18" stroke="#ffffff" stroke-width="1">
+    <path d="M0 105 H1280 M0 210 H1280 M0 315 H1280"/>
+    <path d="M160 0 V420 M320 0 V420 M480 0 V420 M640 0 V420 M800 0 V420 M960 0 V420 M1120 0 V420"/>
+  </g>
+
+  <g transform="translate(960 210)" opacity="0.9">
+    <circle r="132" fill="none" stroke="#ffffff" stroke-opacity="0.22" stroke-width="2"/>
+    <circle r="96" fill="none" stroke="#ffffff" stroke-opacity="0.3" stroke-width="2"/>
+    <circle r="56" fill="none" stroke="#ffffff" stroke-opacity="0.45" stroke-width="2"/>
+    <circle r="18" fill="#ffffff" fill-opacity="0.9"/>
+    <path d="M-132 0 H-56 M56 0 H132 M0 -132 V-56 M0 56 V132" stroke="#ffffff" stroke-opacity="0.45" stroke-width="2"/>
+  </g>
+
+  <text x="86" y="166" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="78" font-weight="700" fill="#ffffff" letter-spacing="-1.5">Gosslens</text>
+  <rect x="88" y="190" width="300" height="3" fill="url(#rule)"/>
+
+  <text font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="30" font-weight="500" fill="#ffffff" fill-opacity="0.94">
+    <tspan x="86" y="250">Real-time multimodal perception: one core behind a</tspan>
+    <tspan x="86" y="292">unified C ABI that connects any model to cameras,</tspan>
+    <tspan x="86" y="334">video, audio, text, screens and sensors.</tspan>
+  </text>
+
+  <text x="86" y="382" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="21" font-weight="600" fill="#cdbcff" letter-spacing="2.4">UNDERSTANDING · CREATION · INTERACTION</text>
+</svg>

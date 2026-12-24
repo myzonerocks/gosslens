@@ -9,12 +9,20 @@ const std = @import("std");
 
 /// Lens composition: components spliced into a parent before this parser reads it.
 pub const component = @import("component.zig");
-const material = @import("material");
+pub const material = @import("material");
+/// Whether a package is the one its author signed, reached through this
+/// module so one verifier serves the engine and the authoring tools.
+pub const signature = @import("signature.zig");
 
 /// The highest tracked-face count a face_index binding may name, mirroring the
 /// tracker's own face cap; kept as a local constant so the lens-format parser
 /// stays independent of the tracking layer.
 const max_faces_bound = 4;
+/// The tracked hand's own landmark count, which is what a hand_joint indexes.
+const hand_joint_bound = 21;
+
+/// The tracked body's own landmark count, which is what a body_joint indexes.
+const body_joint_bound = 33;
 
 pub const max_manifest_bytes = 256 * 1024;
 pub const max_json_depth = 32;
@@ -75,7 +83,7 @@ pub const mask_channels = [_][]const u8{
     "highlight", "lash_line",  "under_eye",  "nasolabial", "sclera",
     "t_zone",    "hair_matte", "sky",        "ground",     "building",
     "ear",       "lid_inner",  "lid_center", "lid_outer",  "lid_crease",
-    "saliency",  "upper_body", "lower_body", "dress",
+    "saliency",  "upper_body", "lower_body", "dress",      "neck",
 };
 
 /// mask_channels[1..model_class_end] are the selfie_multiclass model outputs
@@ -143,6 +151,10 @@ pub const saliency_channel = 30;
 pub const upper_body_channel = 31;
 pub const lower_body_channel = 32;
 pub const dress_channel = 33;
+/// The neck under the jaw, filled from the jaw line and the same line carried
+/// down by a share of the face's own height. A face mesh stops at the chin, so
+/// without this an aged face stops at the chin too. Rides the face landmarks.
+pub const neck_channel = 34;
 
 pub fn maskChannelIndex(name: []const u8) ?u8 {
     for (mask_channels, 0..) |candidate, i| {
@@ -153,12 +165,104 @@ pub fn maskChannelIndex(name: []const u8) ?u8 {
 
 /// A rigid body a model.gltf node rides: the body's pose drives the
 /// model matrix once simulation starts.
+/// The settings object each node type reads, and the struct whose fields
+/// define it. The published field schema is generated from here, so a field
+/// added to one of these structs reaches the edition rather than needing a
+/// second place to be written down.
+pub const NodeFieldSet = struct {
+    type: []const u8,
+    key: []const u8,
+    Schema: type,
+};
+
+pub const node_field_sets = [_]NodeFieldSet{
+    .{ .type = "grade.pass", .key = "grade", .Schema = GradeField },
+    .{ .type = "dehaze.pass", .key = "dehaze", .Schema = DehazeField },
+    .{ .type = "relight.pass", .key = "relight", .Schema = RelightField },
+    .{ .type = "glare.pass", .key = "glare", .Schema = GlareField },
+    .{ .type = "vignette.pass", .key = "vignette", .Schema = VignetteField },
+    .{ .type = "fxaa.pass", .key = "fxaa", .Schema = FxaaField },
+    .{ .type = "taa.pass", .key = "taa", .Schema = TaaField },
+    .{ .type = "grain.pass", .key = "grain", .Schema = GrainField },
+    .{ .type = "flare.pass", .key = "flare", .Schema = FlareField },
+    .{ .type = "volume.pass", .key = "volume", .Schema = VolumeField },
+    .{ .type = "lowlight.pass", .key = "lowlight", .Schema = LowLightField },
+    .{ .type = "undistort.pass", .key = "undistort", .Schema = UndistortField },
+    .{ .type = "awb.pass", .key = "awb", .Schema = AwbField },
+    .{ .type = "stabilize.pass", .key = "stabilize", .Schema = StabilizeField },
+    .{ .type = "zoom.pass", .key = "zoom", .Schema = ZoomField },
+    .{ .type = "dereflect.pass", .key = "dereflect", .Schema = DereflectField },
+    .{ .type = "harmonize.pass", .key = "harmonize", .Schema = HarmonizeField },
+    .{ .type = "inpaint.pass", .key = "inpaint", .Schema = InpaintField },
+    .{ .type = "rolling.pass", .key = "rolling", .Schema = RollingShutterField },
+    .{ .type = "parallax.pass", .key = "parallax", .Schema = ParallaxField },
+    .{ .type = "bloom.pass", .key = "bloom", .Schema = BloomField },
+    .{ .type = "dof.pass", .key = "dof", .Schema = DofField },
+    .{ .type = "fog.pass", .key = "fog", .Schema = FogField },
+    .{ .type = "outline.pass", .key = "outline", .Schema = OutlineField },
+    .{ .type = "occluder.pass", .key = "occluder", .Schema = OccluderField },
+    .{ .type = "blend.pass", .key = "blend", .Schema = BlendField },
+    .{ .type = "cutout.pass", .key = "cutout", .Schema = CutoutField },
+    .{ .type = "tint.pass", .key = "tint", .Schema = TintField },
+    .{ .type = "smooth.pass", .key = "smooth", .Schema = SmoothField },
+    .{ .type = "retouch.pass", .key = "retouch", .Schema = RetouchField },
+    .{ .type = "matte.refine", .key = "matte", .Schema = MatteField },
+    .{ .type = "matte.hair", .key = "hair_matte", .Schema = HairMatteField },
+    .{ .type = "stylize.pass", .key = "stylize", .Schema = StylizeField },
+    .{ .type = "edge.pass", .key = "edge", .Schema = EdgeField },
+    .{ .type = "warp.pass", .key = "warp", .Schema = WarpField },
+    .{ .type = "reshape.bank", .key = "reshape", .Schema = ReshapeField },
+    .{ .type = "reshape.body", .key = "body", .Schema = BodyReshapeField },
+    .{ .type = "trail.pass", .key = "trail", .Schema = TrailField },
+    .{ .type = "ssr.pass", .key = "ssr", .Schema = SsrField },
+    .{ .type = "env.pass", .key = "env", .Schema = EnvField },
+    .{ .type = "sprite.2d", .key = "sprite", .Schema = SpriteField },
+    .{ .type = "text.2d", .key = "text", .Schema = TextField },
+    .{ .type = "shape.2d", .key = "shape", .Schema = ShapeField },
+    .{ .type = "video.texture", .key = "video", .Schema = VideoField },
+    .{ .type = "layout.composite", .key = "layout", .Schema = LayoutField },
+    .{ .type = "meter.2d", .key = "meter", .Schema = MeterField },
+    .{ .type = "paint.face", .key = "paint", .Schema = PaintField },
+    .{ .type = "face.swap", .key = "swap", .Schema = SwapField },
+    .{ .type = "mesh.lashes", .key = "lashes", .Schema = LashField },
+    .{ .type = "ml.infer", .key = "ml", .Schema = MlField },
+    .{ .type = "temporal.fuse", .key = "temporal", .Schema = TemporalField },
+    .{ .type = "diffusion", .key = "diffusion", .Schema = DiffusionField },
+    .{ .type = "splat.cloud", .key = "splat", .Schema = SplatField },
+    .{ .type = "model.gltf", .key = "controller", .Schema = ControllerField },
+    .{ .type = "model.gltf", .key = "path", .Schema = PathField },
+    .{ .type = "model.gltf", .key = "particles", .Schema = ParticleField },
+    .{ .type = "model.gltf", .key = "cloth", .Schema = ClothField },
+    .{ .type = "model.gltf", .key = "hair", .Schema = HairField },
+    .{ .type = "model.gltf", .key = "sway", .Schema = SwayField },
+    .{ .type = "model.gltf", .key = "balloon", .Schema = BalloonField },
+    .{ .type = "audio.infer", .key = "audio", .Schema = AudioField },
+    .{ .type = "audio.infer", .key = "caption", .Schema = CaptionField },
+    .{ .type = "audio.infer", .key = "diarize", .Schema = DiarizeField },
+    .{ .type = "audio.infer", .key = "translate", .Schema = TranslateField },
+    .{ .type = "audio.infer", .key = "dub", .Schema = DubField },
+    .{ .type = "audio.enhance", .key = "enhance", .Schema = AudioEnhanceField },
+    .{ .type = "voice.transform", .key = "voice", .Schema = VoiceTransformField },
+};
+
 pub const ClothField = struct {
     /// Grid resolution and world-space size of the cloth sheet.
     cols: u32,
     rows: u32,
     width: f32,
     height: f32,
+    /// How thick the sheet is, in metres: a sheet with a thickness carries a
+    /// surface another sheet rests on rather than passes through. Zero leaves
+    /// it as one layer.
+    thickness: f32 = 0,
+    /// How stiff the fabric is, zero to one, where one is the stiffest the
+    /// solver draws. Denim holds a fold a silk does not, and a sheet that
+    /// states nothing is left at the solver's own middle.
+    stiffness: f32 = 0,
+    /// Whether the sheet hangs from the hips rather than the shoulders. A
+    /// skirt pinned at the shoulders is a dress, and answers the legs under it
+    /// only by accident.
+    from_hip: bool = false,
 };
 
 pub const HairField = struct {
@@ -166,6 +270,10 @@ pub const HairField = struct {
     strands: u32,
     verts: u32,
     length: f32,
+    /// How hard strands that crowd each other push apart, zero to one. Zero
+    /// lets a strand pass through the strand beside it, which is what a head
+    /// of hair never does.
+    spread: f32 = 0.5,
 };
 
 pub const BalloonField = struct {
@@ -496,9 +604,22 @@ pub const BloomField = struct {
 pub const DofField = struct {
     /// A dof.pass node's focus plane (0..1 in the submitted depth's
     /// near..far range) and blur strength (how sharply the frame softens
-    /// with distance from that plane).
+    /// with distance from that plane). A declared lens sets the strength
+    /// instead: an f-number with the focal length and sensor height.
     focus: f32 = 0.5,
     strength: f32 = 4.0,
+    f_number: f32 = 0.0,
+    focal_mm: f32 = 50.0,
+    sensor_mm: f32 = 24.0,
+
+    /// The blur strength a declared aperture gives: the entrance pupil's
+    /// size against the sensor, scaled so a 50 mm lens at f/1.8 on a 24 mm
+    /// sensor reads near nine and the same lens at f/16 near one. Without an
+    /// f-number the stated strength stands.
+    pub fn effectiveStrength(self: DofField) f32 {
+        if (!(self.f_number > 0) or !(self.focal_mm > 0) or !(self.sensor_mm > 0)) return self.strength;
+        return (self.focal_mm / self.f_number) / self.sensor_mm * 8.0;
+    }
 };
 
 pub const FogField = struct {
@@ -532,6 +653,67 @@ pub const OccluderField = struct {
     mask_channel: u8 = head_channel,
 };
 
+pub const BlendField = struct {
+    /// How sure the subject matte has to be before the composite draws at all.
+    /// The share of matte pixels that are decisive rather than halfway; below
+    /// it the pass takes its fallback, because a guessed cut is worse than no
+    /// cut. Zero composites whatever the matte says.
+    min_confidence: f32 = 0.0,
+    /// What the pass does when it refuses: hold the camera frame, or cover it
+    /// with the backdrop. Somebody hiding their room needs the second, because
+    /// holding the frame hands the room back.
+    fallback: enum { frame, cover } = .frame,
+    /// Whether the scene is placed by the camera that is filming: `camera`
+    /// reads the submitted focal length and gravity, so a long lens sees less
+    /// of the scene and a tilted phone moves its horizon. `none` draws the
+    /// scene as the flat picture it is.
+    match: enum { none, camera } = .none,
+    /// Where the subject's contact shadow falls and how it lands: the
+    /// direction in frame fractions (down by default), how far it reaches,
+    /// and how dark it is where it does. A scene lit from one side wants its
+    /// shadow thrown to the other.
+    shadow_x: f32 = 0,
+    shadow_y: f32 = 1,
+    shadow_reach: f32 = 6,
+    shadow_strength: f32 = 0.45,
+    /// How far the scene's own light is allowed to shape the subject standing
+    /// in it: zero leaves the subject as the camera saw them, one lets the
+    /// scene's brighter side light them as far as the reading is trusted.
+    relight: f32 = 0,
+    /// How far the scene is drawn to match the camera's own look: softened by
+    /// the footage's softness and carrying its grain, so one side of the join
+    /// is not cleaner than the other.
+    look: f32 = 0,
+    /// How far the scene behind the subject is thrown back onto them: zero
+    /// leaves the edge as the camera saw it, one gives a figure standing in a
+    /// lit room that room's colour down the side facing it.
+    reflect: f32 = 0,
+    /// How far the scene answers the person in it: the scene slides against
+    /// their own movement across the frame, so stepping one way opens up the
+    /// room the other way instead of carrying it along.
+    parallax: f32 = 0,
+    /// Where the subject stands in the scene's own depth, one at the front
+    /// and zero at the back: a scene shipping a depth draws whatever is
+    /// nearer than this over them, so a person walks behind what is there.
+    stand_at: f32 = 1,
+    /// Which tracked person this composite keys, counted from zero in
+    /// submission order; -1 keys everybody, which is what a document that
+    /// says nothing gets. A scene replaces around the people it does not key.
+    person: i32 = -1,
+    /// The learned matte the keying is refined by, beside the lens. With one
+    /// named, which pixels are the keyed person's is answered by the model
+    /// rather than by the line their body runs along alone.
+    person_model: []const u8 = "",
+    /// The matte channel the scene may replace, named rather than numbered,
+    /// so a document can put a new sky behind a room and leave the room
+    /// alone. Zero, the default, replaces everything the subject is not.
+    region: u8 = 0,
+    /// How shallow the scene is drawn: with a depth beside it, the parts of
+    /// the scene away from where the subject stands go soft, the way a lens
+    /// wide open leaves everything but its subject soft.
+    focus: f32 = 0,
+};
+
 pub const CutoutField = struct {
     /// A cutout.pass node isolates the face: the matte keys the camera frame
     /// through, and the rest of the frame is replaced by a flat color. color is
@@ -555,6 +737,15 @@ pub const TintBlend = enum { normal, multiply, screen };
 /// normal. matte is the flat blend today's tint already draws; gloss, shimmer,
 /// and metallic each add a sheen on top of it.
 pub const TintFinish = enum { matte, gloss, shimmer, metallic };
+
+/// How a worn piece hangs: a spring that chases where its anchor went, so an
+/// earring trails the head and overshoots when it stops. Stiffness is how hard
+/// it chases, damping how quickly it settles, reach how far it may trail.
+pub const SwayField = struct {
+    stiffness: f32 = 6.0,
+    damping: f32 = 0.5,
+    reach: f32 = 0.5,
+};
 
 pub const TintField = struct {
     /// A tint.pass node's color (rgb, 0..1) and the opacity it blends into
@@ -598,6 +789,11 @@ pub const PaintField = struct {
     blend: TintBlend = .normal,
 };
 
+/// Where the face a swap wears came from. A photorealistic identity is the
+/// one transformation that can be mistaken for a person, so a document that
+/// wears one says which of these it is and nothing may be assumed.
+pub const IdentitySource = enum { synthetic, original, consented };
+
 pub const SwapField = struct {
     /// A face.swap node warps a donor face (assets/<id>.png, baked in the
     /// canonical face-mesh UVs) onto the live tracked mesh, blending it inside
@@ -609,6 +805,15 @@ pub const SwapField = struct {
     /// An optional face region the swap is further confined to within the mesh;
     /// null lets the face mesh and its feather define the region.
     mask_channel: ?u8 = null,
+    /// Where the worn face came from, and whether the document asks for the
+    /// change to be disclosed to whoever sees it. A swap that names neither is
+    /// refused rather than drawn.
+    identity: ?IdentitySource = null,
+    disclose: bool = true,
+    /// The identity model the donor is drawn through, beside the lens. The
+    /// donor goes in, the code of who that is comes out, and the face the
+    /// model draws from that code is what the engine wears.
+    model: []const u8 = "",
 };
 
 pub const LashField = struct {
@@ -628,11 +833,21 @@ pub const RetouchField = struct {
     /// A retouch.pass node's selective skin filter over a masked region. blemish
     /// is a wider edge-aware smooth that evens small spots while keeping real
     /// edges and skin texture; shine pulls bright pixels back toward the local
-    /// mean to matte a specular highlight. amount (0..1) scales the effect.
-    mode: enum { blemish, shine } = .blemish,
+    /// mean to matte a specular highlight; age deepens what is already creased
+    /// and takes a little colour out of it; youth evens further and lifts.
+    /// amount (0..1) scales the effect.
+    mode: enum { blemish, shine, age, youth } = .blemish,
     amount: f32 = 0.5,
     /// The mask channel the retouch acts on; a retouch naming none is inert.
     mask_channel: ?u8 = null,
+    /// How deeply an age retouch draws the lines a face creases into, which
+    /// run the way the named region's own lines run. Zero draws none and only
+    /// deepens what the frame already has.
+    lines: f32 = 0,
+    /// How much skin texture an age retouch carries: the fine grain a face
+    /// gains with age, drawn from the pixel's own place so it holds still
+    /// rather than crawling frame to frame.
+    texture: f32 = 0,
 };
 
 pub const MatteField = struct {
@@ -815,6 +1030,17 @@ pub const ReshapeField = struct {
     face_scale: f32 = 0,
     face_symmetry: f32 = 0,
     face_overall: f32 = 0,
+    /// The upper lid's own shape, which is where faces differ most and a
+    /// bank with no control for it cannot sculpt: `eye_fold` sets the crease
+    /// from a smooth lid to a deep double fold, `eye_hood` draws the outer lid
+    /// down over the lash line, `eye_depth` sets the eye deep or prominent.
+    eye_fold: f32 = 0,
+    eye_hood: f32 = 0,
+    eye_depth: f32 = 0,
+    /// How far the jawline gives way to its own weight: the jaw corners and
+    /// the chin fall and spread, which is what a face does with age and what
+    /// slimming it cannot stand in for.
+    jaw_slack: f32 = 0,
 };
 
 /// A reshape.body node's per-region body sculpt: each in [-1,1] with 0 the
@@ -833,6 +1059,12 @@ pub const BodyReshapeField = struct {
     arm_slim: f32 = 0,
     leg_length: f32 = 0,
     leg_slim: f32 = 0,
+    /// How far the upper back rounds forward and the head carries with it,
+    /// which is what a body does with age and no slimming reads as.
+    stoop: f32 = 0,
+    /// How far the shoulders roll forward over the chest, which narrows the
+    /// shoulder line and drops its ends without leaning the whole back.
+    shoulder_roll: f32 = 0,
 };
 
 pub const TrailField = struct {
@@ -1438,6 +1670,12 @@ pub const VoiceTransformField = struct {
     pitch: f32 = 1,
     formant: f32 = 1,
     robot: f32 = 0,
+    /// What the voice is made of past its pitch: the tilt of its spectral
+    /// envelope, and how much of it sits in the nasal and the chest bands.
+    /// Each runs minus one to one, and zero leaves the envelope alone.
+    tilt: f32 = 0,
+    nasal: f32 = 0,
+    chest: f32 = 0,
     /// Pitch correction: `tune` (0..1) is how far the detected note is pulled to
     /// the nearest note of `scale` (0 chromatic, 1 major, 2 minor) rooted at
     /// `key` (0 C to 11 B). Zero leaves the pitch where it is.
@@ -1448,6 +1686,13 @@ pub const VoiceTransformField = struct {
     /// of the mic, by `separate_strength` (0..1); 0 is off.
     separate: u8 = 0,
     separate_strength: f32 = 1,
+    /// The trained conversion the voice is carried onto: the model file beside
+    /// the lens, and which of the voices it learned to speak as. An empty
+    /// model leaves the voice as the knobs above shape it.
+    convert: []const u8 = "",
+    convert_voice: u8 = 0,
+    /// How much of the converted voice is taken, zero to one.
+    convert_amount: f32 = 1,
 };
 
 pub const MeterMode = enum(u8) { bars, wave, level };
@@ -1553,6 +1798,28 @@ pub const Node = struct {
     body_anchor: bool = false,
     /// True when a model.gltf node anchors to the tracked pet's head.
     pet_anchor: bool = false,
+    /// True when a model.gltf node anchors to a tracked hand joint, which is
+    /// how a ring, a watch or a nail rides the finger or wrist it belongs on.
+    hand_anchor: bool = false,
+    /// Which hand joint a hand-anchored model.gltf rides, in the tracked hand's
+    /// own landmark order. Out of range draws nothing rather than guessing.
+    hand_joint: i32 = 0,
+    /// True when a body-anchored model.gltf is fitted to the tracked figure:
+    /// its width follows the measured shoulders and its height the torso,
+    /// rather than riding one uniform torso scale.
+    fit: bool = false,
+    /// Which body joint a body-anchored model.gltf rides, in the tracked body's
+    /// own landmark order, or -1 for the torso the body anchor places by
+    /// default. This is how a shoe rides an ankle and a bag a shoulder.
+    body_joint: i32 = -1,
+    /// How wide the real piece is, in millimetres, across the part it is sized
+    /// by: a frame's lens width, a watch case, a ring. Zero when the piece
+    /// states no size, and the engine then states no fit for it.
+    size_mm: f32 = 0,
+    /// Whether that size was taken off the real product or is the nominal
+    /// figure a standard states for its kind. A nominal figure is not a
+    /// measurement and is never reported as one.
+    size_measured: bool = false,
     /// True when a model.gltf node draws once per bone of every tracked body.
     skeleton_anchor: bool = false,
     /// True when a model.gltf node anchors to the tracked world.
@@ -1582,6 +1849,9 @@ pub const Node = struct {
     balloon: ?BalloonField = null,
     /// Set when the node is simulated strand hair instead of a glb.
     hair: ?HairField = null,
+    /// Set on an anchored model.gltf that hangs rather than rides: the spring
+    /// that trails its anchor.
+    sway: ?SwayField = null,
     /// Set when the node is a particle fountain instead of a glb.
     particles: ?ParticleField = null,
     /// model.gltf only: a parameter name per animation clip, in clip
@@ -1649,6 +1919,9 @@ pub const Node = struct {
     /// Set only on an occluder.pass node: its silhouette expand, edge softness,
     /// and the head-matte channel it reveals.
     occluder: ?OccluderField = null,
+    /// Set only on a blend.pass node: the matte confidence it refuses to
+    /// composite below.
+    blend: ?BlendField = null,
     /// Set only on a cutout.pass node: its background color, edge softness, and
     /// the face-matte channel it keeps.
     cutout: ?CutoutField = null,
@@ -2436,7 +2709,108 @@ fn parseWeightNames(arena: std.mem.Allocator, diags: *Diagnostics, path: *PathSt
     return names;
 }
 
-fn parseNodes(arena: std.mem.Allocator, diags: *Diagnostics, path: *PathStack, array: std.json.Array) error{OutOfMemory}!?[]const Node {
+/// Every member a node may carry. A member nobody reads does nothing, and an
+/// author who misspelled one drew without it rather than being told.
+/// The minor this reader is written to. A document naming a later one may
+/// carry members this edition does not define.
+const this_glf_minor: u16 = 0;
+
+const node_members = [_][]const u8{
+    "blend",
+    "body_joint",
+    "fit",
+    "size_mm",
+    "hand_joint",
+    "anchor",
+    "audio",
+    "awb",
+    "balloon",
+    "bloom",
+    "body",
+    "clip_range",
+    "clip_weights",
+    "cloth",
+    "control",
+    "controller",
+    "cutout",
+    "default",
+    "dehaze",
+    "dereflect",
+    "diffusion",
+    "dof",
+    "edge",
+    "enhance",
+    "env",
+    "face_index",
+    "file",
+    "flare",
+    "fog",
+    "fxaa",
+    "glare",
+    "grade",
+    "grain",
+    "graph",
+    "hair",
+    "hair_matte",
+    "harmonize",
+    "id",
+    "info_source",
+    "inpaint",
+    "inputs",
+    "lashes",
+    "layout",
+    "lowlight",
+    "mask",
+    "material",
+    "matte",
+    "max",
+    "meter",
+    "min",
+    "ml",
+    "morph_weights",
+    "name",
+    "occluder",
+    "optional",
+    "outline",
+    "paint",
+    "parallax",
+    "params",
+    "particles",
+    "path",
+    "physics",
+    "relight",
+    "reshape",
+    "retarget",
+    "retouch",
+    "rolling",
+    "shape",
+    "smooth",
+    "source",
+    "splat",
+    "sprite",
+    "ssr",
+    "stabilize",
+    "stylize",
+    "swap",
+    "sway",
+    "taa",
+    "talk",
+    "temporal",
+    "text",
+    "tint",
+    "trail",
+    "type",
+    "undistort",
+    "video",
+    "vignette",
+    "voice",
+    "volume",
+    "warp",
+    "z_order",
+    "zoom",
+};
+
+fn parseNodes(arena: std.mem.Allocator, diags: *Diagnostics, path: *PathStack, array: std.json.Array, glf_minor: u16) error{OutOfMemory}!?[]const Node {
     if (array.items.len > max_nodes) {
         try diags.add(path.slice(), "at most {d} nodes, found {d}", .{ max_nodes, array.items.len });
         return null;
@@ -2447,6 +2821,22 @@ fn parseNodes(arena: std.mem.Allocator, diags: *Diagnostics, path: *PathStack, a
         const mark = path.pushIndex(i);
         defer path.pop(mark);
         const object = try expectObject(diags, path, item) orelse continue;
+
+        // A document of this minor carries only members this edition defines:
+        // a misspelled one drew nothing and said nothing, which is how an
+        // author loses an anchor without being told. A later minor keeps its
+        // forward compatibility, since its members are informative here.
+        if (glf_minor <= this_glf_minor) {
+            var member_it = object.iterator();
+            while (member_it.next()) |member| {
+                var known = false;
+                for (node_members) |allowed| known = known or std.mem.eql(u8, allowed, member.key_ptr.*);
+                if (known) continue;
+                const member_mark = path.push(member.key_ptr.*);
+                try diags.add(path.slice(), "unknown node member '{s}'", .{member.key_ptr.*});
+                path.pop(member_mark);
+            }
+        }
 
         const id_mark = path.push("id");
         const id = try expectString(diags, path, getField(object, "id")) orelse {
@@ -2525,6 +2915,12 @@ fn parseNodes(arena: std.mem.Allocator, diags: *Diagnostics, path: *PathStack, a
         var face_anchor = false;
         var body_anchor = false;
         var pet_anchor = false;
+        var hand_anchor = false;
+        var hand_joint: i32 = 0;
+        var body_joint: i32 = -1;
+        var fit = false;
+        var size_mm: f32 = 0;
+        var size_measured = false;
         var skeleton_anchor = false;
         var world_anchor = false;
         var model_control: ?ModelControl = null;
@@ -3100,6 +3496,9 @@ fn parseNodes(arena: std.mem.Allocator, diags: *Diagnostics, path: *PathStack, a
                 var field: DofField = .{};
                 if (getField(dv.object, "focus")) |v| field.focus = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.focus)), 0.0, 1.0);
                 if (getField(dv.object, "strength")) |v| field.strength = @floatCast(numberOf(v) orelse field.strength);
+                if (getField(dv.object, "f_number")) |v| field.f_number = @floatCast(numberOf(v) orelse field.f_number);
+                if (getField(dv.object, "focal_mm")) |v| field.focal_mm = @floatCast(numberOf(v) orelse field.focal_mm);
+                if (getField(dv.object, "sensor_mm")) |v| field.sensor_mm = @floatCast(numberOf(v) orelse field.sensor_mm);
                 dof_field = field;
             }
             path.pop(dmark);
@@ -3129,6 +3528,67 @@ fn parseNodes(arena: std.mem.Allocator, diags: *Diagnostics, path: *PathStack, a
             path.pop(fmark);
         } else if (std.mem.eql(u8, node_type, "fog.pass")) {
             fog_field = .{};
+        }
+        var blend_field: ?BlendField = null;
+        if (getField(object, "blend")) |bv| {
+            const bmark = path.push("blend");
+            if (!std.mem.eql(u8, node_type, "blend.pass")) {
+                try diags.add(path.slice(), "blend is a blend.pass field, found it on '{s}'", .{node_type});
+            } else if (bv != .object) {
+                try diags.add(path.slice(), "blend must be an object", .{});
+            } else {
+                try rejectUnknownKeys(diags, path, "blend", bv.object, &.{ "fallback", "focus", "look", "match", "min_confidence", "parallax", "person_model", "reflect", "person", "region", "relight", "shadow", "stand_at" });
+                var field: BlendField = .{};
+                if (getField(bv.object, "min_confidence")) |v| {
+                    field.min_confidence = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.min_confidence)), 0, 1);
+                }
+                if (getField(bv.object, "fallback")) |v| {
+                    if (try expectString(diags, path, v)) |name| {
+                        if (std.meta.stringToEnum(@TypeOf(field.fallback), name)) |held| field.fallback = held else try diags.add(path.slice(), "blend fallback must be frame or cover", .{});
+                    }
+                }
+                if (getField(bv.object, "look")) |v| field.look = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.look)), 0, 1);
+                if (getField(bv.object, "focus")) |v| field.focus = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.focus)), 0, 1);
+                if (getField(bv.object, "region")) |v| {
+                    if (try expectString(diags, path, v)) |name| {
+                        if (maskChannelIndex(name)) |channel| field.region = channel else try diags.add(path.slice(), "blend region names an unknown channel '{s}'", .{name});
+                    }
+                }
+                if (getField(bv.object, "person")) |v| field.person = std.math.clamp(@as(i32, @intFromFloat(numberOf(v) orelse @as(f64, @floatFromInt(field.person)))), -1, 7);
+                if (getField(bv.object, "person_model")) |v| {
+                    // Kept in the arena: the document does not outlive the parse.
+                    if (try expectString(diags, path, v)) |name| field.person_model = try arena.dupe(u8, name);
+                }
+                if (getField(bv.object, "stand_at")) |v| field.stand_at = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.stand_at)), 0, 1);
+                if (getField(bv.object, "parallax")) |v| field.parallax = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.parallax)), 0, 1);
+                if (getField(bv.object, "reflect")) |v| field.reflect = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.reflect)), 0, 1);
+                if (getField(bv.object, "relight")) |v| field.relight = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.relight)), 0, 1);
+                if (getField(bv.object, "shadow")) |v| {
+                    const smark = path.push("shadow");
+                    if (v != .object) {
+                        try diags.add(path.slice(), "blend shadow must be an object", .{});
+                    } else {
+                        try rejectUnknownKeys(diags, path, "shadow", v.object, &.{ "direction", "reach", "strength" });
+                        if (getField(v.object, "direction")) |dv| {
+                            var fall: [3]f32 = undefined;
+                            if (readVec3(dv, &fall)) {
+                                field.shadow_x = std.math.clamp(fall[0], -1, 1);
+                                field.shadow_y = std.math.clamp(fall[1], -1, 1);
+                            } else try diags.add(path.slice(), "blend shadow direction must be three numbers", .{});
+                        }
+                        if (getField(v.object, "reach")) |rv2| field.shadow_reach = std.math.clamp(@as(f32, @floatCast(numberOf(rv2) orelse field.shadow_reach)), 0.5, 32);
+                        if (getField(v.object, "strength")) |sv| field.shadow_strength = std.math.clamp(@as(f32, @floatCast(numberOf(sv) orelse field.shadow_strength)), 0, 1);
+                    }
+                    path.pop(smark);
+                }
+                if (getField(bv.object, "match")) |v| {
+                    if (try expectString(diags, path, v)) |name| {
+                        if (std.meta.stringToEnum(@TypeOf(field.match), name)) |held| field.match = held else try diags.add(path.slice(), "blend match must be none or camera", .{});
+                    }
+                }
+                blend_field = field;
+            }
+            path.pop(bmark);
         }
         var outline_field: ?OutlineField = null;
         if (getField(object, "outline")) |ov| {
@@ -3320,11 +3780,27 @@ fn parseNodes(arena: std.mem.Allocator, diags: *Diagnostics, path: *PathStack, a
                 var field: SwapField = .{};
                 if (getField(sv.object, "opacity")) |v| field.opacity = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.opacity)), 0.0, 1.0);
                 if (getField(sv.object, "feather")) |v| field.feather = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.feather)), 0.02, 1.0);
+                if (getField(sv.object, "identity")) |v| {
+                    if (try expectString(diags, path, v)) |name| {
+                        if (std.meta.stringToEnum(IdentitySource, name)) |held| field.identity = held else try diags.add(path.slice(), "swap identity must be synthetic, original or consented", .{});
+                    }
+                }
+                if (getField(sv.object, "disclose")) |v| {
+                    if (v == .bool) field.disclose = v.bool else try diags.add(path.slice(), "swap disclose must be true or false", .{});
+                }
                 if (getField(sv.object, "mask")) |v| {
                     if (try expectString(diags, path, v)) |name| {
                         if (maskChannelIndex(name)) |channel| field.mask_channel = channel else try diags.add(path.slice(), "swap mask names an unknown channel '{s}'", .{name});
                     }
                 }
+                if (getField(sv.object, "model")) |v| {
+                    // Kept in the arena: the document it was read from does
+                    // not outlive the parse.
+                    if (try expectString(diags, path, v)) |name| field.model = try arena.dupe(u8, name);
+                }
+                // A face a viewer could take for a real person is the one
+                // change that must say where it came from.
+                if (field.identity == null) try diags.add(path.slice(), "swap must say whose face it wears: identity synthetic, original or consented", .{});
                 swap_field = field;
             }
             path.pop(swapmark);
@@ -3368,10 +3844,12 @@ fn parseNodes(arena: std.mem.Allocator, diags: *Diagnostics, path: *PathStack, a
                 var field: RetouchField = .{};
                 if (getField(rv.object, "mode")) |v| {
                     if (try expectString(diags, path, v)) |name| {
-                        if (std.meta.stringToEnum(@TypeOf(field.mode), name)) |m| field.mode = m else try diags.add(path.slice(), "retouch mode must be blemish or shine", .{});
+                        if (std.meta.stringToEnum(@TypeOf(field.mode), name)) |m| field.mode = m else try diags.add(path.slice(), "retouch mode must be blemish, shine, age or youth", .{});
                     }
                 }
                 if (getField(rv.object, "amount")) |v| field.amount = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.amount)), 0.0, 1.0);
+                if (getField(rv.object, "texture")) |v| field.texture = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.texture)), 0.0, 1.0);
+                if (getField(rv.object, "lines")) |v| field.lines = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.lines)), 0.0, 1.0);
                 if (getField(rv.object, "mask")) |v| {
                     if (try expectString(diags, path, v)) |name| {
                         if (maskChannelIndex(name)) |channel| field.mask_channel = channel else try diags.add(path.slice(), "retouch mask names an unknown channel '{s}'", .{name});
@@ -4026,9 +4504,26 @@ fn parseNodes(arena: std.mem.Allocator, diags: *Diagnostics, path: *PathStack, a
                         else => {},
                     }
                 }
+                if (getField(hair_value.object, "spread")) |v| field.spread = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.spread)), 0, 1);
                 hair_field = field;
             }
             path.pop(hair_mark);
+        }
+        var sway_field: ?SwayField = null;
+        if (getField(object, "sway")) |sway_value| {
+            const sway_mark = path.push("sway");
+            if (!std.mem.eql(u8, node_type, "model.gltf")) {
+                try diags.add(path.slice(), "sway is a model.gltf field, found it on '{s}'", .{node_type});
+            } else if (sway_value != .object) {
+                try diags.add(path.slice(), "sway must be an object", .{});
+            } else {
+                var field: SwayField = .{};
+                if (numberOf(getField(sway_value.object, "stiffness") orelse .null)) |n| field.stiffness = std.math.clamp(@as(f32, @floatCast(n)), 0.1, 60.0);
+                if (numberOf(getField(sway_value.object, "damping") orelse .null)) |n| field.damping = std.math.clamp(@as(f32, @floatCast(n)), 0.0, 4.0);
+                if (numberOf(getField(sway_value.object, "reach") orelse .null)) |n| field.reach = std.math.clamp(@as(f32, @floatCast(n)), 0.0, 4.0);
+                sway_field = field;
+            }
+            path.pop(sway_mark);
         }
         var cloth_field: ?ClothField = null;
         if (getField(object, "cloth")) |cloth_value| {
@@ -4070,6 +4565,34 @@ fn parseNodes(arena: std.mem.Allocator, diags: *Diagnostics, path: *PathStack, a
                             try diags.add(path.slice(), "cloth height must be a number", .{});
                             ok = false;
                         },
+                    }
+                }
+                if (getField(cloth_value.object, "thickness")) |v| {
+                    const read: f32 = switch (v) {
+                        .float => |f| @floatCast(f),
+                        .integer => |n| @floatFromInt(n),
+                        else => -1,
+                    };
+                    if (read >= 0 and read <= 0.5) field.thickness = read else {
+                        try diags.add(path.slice(), "cloth thickness must be a number 0..0.5", .{});
+                        ok = false;
+                    }
+                }
+                if (getField(cloth_value.object, "from_hip")) |v| {
+                    if (v == .bool) field.from_hip = v.bool else {
+                        try diags.add(path.slice(), "cloth from_hip must be a boolean", .{});
+                        ok = false;
+                    }
+                }
+                if (getField(cloth_value.object, "stiffness")) |v| {
+                    const read: f32 = switch (v) {
+                        .float => |f| @floatCast(f),
+                        .integer => |n| @floatFromInt(n),
+                        else => -1,
+                    };
+                    if (read >= 0 and read <= 1) field.stiffness = read else {
+                        try diags.add(path.slice(), "cloth stiffness must be a number 0..1", .{});
+                        ok = false;
                     }
                 }
                 if (ok) cloth_field = field;
@@ -4347,6 +4870,8 @@ fn parseNodes(arena: std.mem.Allocator, diags: *Diagnostics, path: *PathStack, a
                     body_anchor = true;
                 } else if (std.mem.eql(u8, anchor_name, "pet")) {
                     pet_anchor = true;
+                } else if (std.mem.eql(u8, anchor_name, "hand")) {
+                    hand_anchor = true;
                 } else if (std.mem.eql(u8, anchor_name, "skeleton")) {
                     skeleton_anchor = true;
                 } else if (std.mem.eql(u8, anchor_name, "world")) {
@@ -4366,6 +4891,37 @@ fn parseNodes(arena: std.mem.Allocator, diags: *Diagnostics, path: *PathStack, a
                     try diags.add(path.slice(), "face_index must be 0..{d}", .{max_faces_bound - 1});
                 } else face_index = @intFromFloat(@round(n));
             } else try diags.add(path.slice(), "face_index must be a number", .{});
+        }
+        if (getField(object, "hand_joint")) |hjv| {
+            if (!hand_anchor) {
+                try diags.add(path.slice(), "hand_joint needs a hand anchor", .{});
+            } else if (numberOf(hjv)) |n| {
+                if (!(n >= 0 and n < hand_joint_bound)) {
+                    try diags.add(path.slice(), "hand_joint must be 0..{d}", .{hand_joint_bound - 1});
+                } else hand_joint = @intFromFloat(@round(n));
+            } else try diags.add(path.slice(), "hand_joint must be a number", .{});
+        }
+        if (getField(object, "body_joint")) |bjv| {
+            if (!body_anchor) {
+                try diags.add(path.slice(), "body_joint needs a body anchor", .{});
+            } else if (numberOf(bjv)) |n| {
+                if (!(n >= 0 and n < body_joint_bound)) {
+                    try diags.add(path.slice(), "body_joint must be 0..{d}", .{body_joint_bound - 1});
+                } else body_joint = @intFromFloat(@round(n));
+            } else try diags.add(path.slice(), "body_joint must be a number", .{});
+        }
+        if (getField(object, "size_measured")) |mv| {
+            if (mv == .bool) size_measured = mv.bool else try diags.add(path.slice(), "size_measured must be a boolean", .{});
+        }
+        if (getField(object, "size_mm")) |sv| {
+            if (numberOf(sv)) |held| size_mm = @floatCast(std.math.clamp(held, 0, 10_000)) else try diags.add(path.slice(), "size_mm must be a number", .{});
+        }
+        if (getField(object, "fit")) |fv| {
+            if (!body_anchor) {
+                try diags.add(path.slice(), "fit needs a body anchor", .{});
+            } else if (fv == .bool) {
+                fit = fv.bool;
+            } else try diags.add(path.slice(), "fit must be a boolean", .{});
         }
         var retarget = false;
         if (getField(object, "retarget")) |rv| {
@@ -4505,7 +5061,17 @@ fn parseNodes(arena: std.mem.Allocator, diags: *Diagnostics, path: *PathStack, a
             var field: VoiceTransformField = .{};
             if (getField(object, "voice")) |vv| {
                 if (vv == .object) {
-                    try rejectUnknownKeys(diags, path, "voice", vv.object, &.{ "formant", "key", "pitch", "robot", "scale", "separate", "separate_strength", "tune" });
+                    try rejectUnknownKeys(diags, path, "voice", vv.object, &.{ "chest", "convert", "convert_amount", "convert_voice", "formant", "key", "nasal", "pitch", "robot", "scale", "separate", "separate_strength", "tilt", "tune" });
+                    if (getField(vv.object, "convert")) |v| {
+                        // Kept in the arena: the document it was read from
+                        // does not outlive the parse.
+                        if (try expectString(diags, path, v)) |name| field.convert = try arena.dupe(u8, name);
+                    }
+                    if (getField(vv.object, "convert_voice")) |v| field.convert_voice = @intFromFloat(std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse 0)), 0, 255));
+                    if (getField(vv.object, "convert_amount")) |v| field.convert_amount = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.convert_amount)), 0, 1);
+                    if (getField(vv.object, "tilt")) |v| field.tilt = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.tilt)), -1, 1);
+                    if (getField(vv.object, "nasal")) |v| field.nasal = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.nasal)), -1, 1);
+                    if (getField(vv.object, "chest")) |v| field.chest = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.chest)), -1, 1);
                     if (getField(vv.object, "tune")) |v| field.tune = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.tune)), 0, 1);
                     if (getField(vv.object, "key")) |v| field.key = @intFromFloat(std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse 0)), 0, 11));
                     if (getField(vv.object, "scale")) |v| {
@@ -4671,12 +5237,19 @@ fn parseNodes(arena: std.mem.Allocator, diags: *Diagnostics, path: *PathStack, a
             .splat = splat_field,
             .body_anchor = body_anchor,
             .pet_anchor = pet_anchor,
+            .hand_anchor = hand_anchor,
+            .hand_joint = hand_joint,
+            .body_joint = body_joint,
+            .fit = fit,
+            .size_mm = size_mm,
+            .size_measured = size_measured,
             .skeleton_anchor = skeleton_anchor,
             .world_anchor = world_anchor,
             .physics = physics_body,
             .cloth = cloth_field,
             .balloon = balloon_field,
             .hair = hair_field,
+            .sway = sway_field,
             .particles = particle_field,
             .clip_weights = clip_weights,
             .clip_range = clip_range,
@@ -4708,6 +5281,7 @@ fn parseNodes(arena: std.mem.Allocator, diags: *Diagnostics, path: *PathStack, a
             .fog = fog_field,
             .outline = outline_field,
             .occluder = occluder_field,
+            .blend = blend_field,
             .cutout = cutout_field,
             .tint = tint_field,
             .smooth = smooth_field,
@@ -5444,7 +6018,7 @@ pub fn parse(gpa: std.mem.Allocator, diags: *Diagnostics, source: []const u8) er
             path.pop(cmark);
         }
         if (try expectArray(diags, &path, getField(root, "nodes"))) |array| {
-            manifest.nodes = try parseNodes(arena, diags, &path, array) orelse &.{};
+            manifest.nodes = try parseNodes(arena, diags, &path, array, manifest.glf_minor) orelse &.{};
         }
         path.pop(mark);
     }
@@ -5943,6 +6517,7 @@ test "a cloth field parses on a model node" {
     defer manifest.deinit();
     const cloth = manifest.nodes[0].cloth.?;
     try t.expectEqual(@as(u32, 10), cloth.cols);
+    try t.expectEqual(@as(f32, 0), cloth.thickness);
     try t.expectEqual(@as(u32, 6), cloth.rows);
     try t.expectEqual(@as(f32, 1.5), cloth.width);
 }
@@ -6599,7 +7174,10 @@ test "scene classes append at the frozen mask-channel tail" {
     try t.expectEqual(upper_body_channel, maskChannelIndex("upper_body").?);
     try t.expectEqual(lower_body_channel, maskChannelIndex("lower_body").?);
     try t.expectEqual(dress_channel, maskChannelIndex("dress").?);
-    try t.expectEqual(@as(usize, 34), mask_channels.len);
+    // The neck appends after the garment channels; nothing before it moves.
+    try t.expectEqual(@as(?u8, 34), maskChannelIndex("neck"));
+    try t.expectEqual(neck_channel, maskChannelIndex("neck").?);
+    try t.expectEqual(@as(usize, 35), mask_channels.len);
 }
 
 /// The on-device prompt-to-lens compiler: it turns a short text prompt into a

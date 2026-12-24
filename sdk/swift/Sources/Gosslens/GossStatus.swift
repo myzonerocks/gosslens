@@ -17,6 +17,8 @@ public enum GossStatus: Error {
     /// The session's scope does not carry the verb this op needs. A host can grant
     /// it; `unsupported` means no amount of asking will help.
     case outOfScope
+    /// Nothing is registered under the id the caller named.
+    case notFound
 
     init?(_ raw: goss_status) {
         switch raw {
@@ -30,6 +32,7 @@ public enum GossStatus: Error {
         case GOSS_AGAIN: self = .again
         case GOSS_LENS_NODE_FAILED: self = .lensNodeFailed
         case GOSS_OUT_OF_SCOPE: self = .outOfScope
+        case GOSS_NOT_FOUND: self = .notFound
         // A status this wrapper does not know reads as unsupported rather than as
         // a bad argument: the caller passed nothing wrong, and the honest answer is
         // that this build does not explain itself.

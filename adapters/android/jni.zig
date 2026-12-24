@@ -36,6 +36,12 @@ export fn Java_com_gosslens_Gosslens_nativeAbiVersion(env: *JniEnv, cls: jobject
     return @bitCast(abi.goss_abi_version());
 }
 
+export fn Java_com_gosslens_Gosslens_nativeAbiCompat(env: *JniEnv, cls: jobject) i32 {
+    _ = env;
+    _ = cls;
+    return @intCast(abi.goss_abi_compat());
+}
+
 export fn Java_com_gosslens_Gosslens_nativeAbiCheck(env: *JniEnv, cls: jobject, caller_version: i32) i32 {
     _ = env;
     _ = cls;
@@ -1209,6 +1215,177 @@ export fn Java_com_gosslens_Gosslens_nativeFaceTrackId(env: *JniEnv, cls: jobjec
     return @intCast(id);
 }
 
+export fn Java_com_gosslens_Gosslens_nativeSetVoiceBypass(env: *JniEnv, cls: jobject, session: i64, bypass: i32) i32 {
+    _ = env;
+    _ = cls;
+    return @backingInt(abi.goss_session_set_voice_bypass(sessionFromHandle(session), @intCast(@max(bypass, 0))));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeVoiceBypassed(env: *JniEnv, cls: jobject, session: i64) i32 {
+    _ = env;
+    _ = cls;
+    var on: u32 = 0;
+    if (abi.goss_session_voice_bypassed(sessionFromHandle(session), &on) != .ok) return -1;
+    return @intCast(on);
+}
+
+export fn Java_com_gosslens_Gosslens_nativeWornSize(env: *JniEnv, cls: jobject, session: i64, node_id_buffer: jobject, node_id_len: i32, out_buffer: jobject) i32 {
+    _ = cls;
+    const node_id = getDirectBufferAddress(env, node_id_buffer) orelse return @backingInt(abi.Status.invalid_argument);
+    const bytes = getDirectBufferAddress(env, out_buffer) orelse return @backingInt(abi.Status.invalid_argument);
+    const out: [*]f32 = @ptrCast(@alignCast(bytes));
+    var measured: u32 = 0;
+    const status = abi.goss_session_worn_size(sessionFromHandle(session), @ptrCast(node_id), @intCast(@max(node_id_len, 0)), &out[0], &measured);
+    out[1] = @floatFromInt(measured);
+    return @backingInt(status);
+}
+
+export fn Java_com_gosslens_Gosslens_nativeWornFit(env: *JniEnv, cls: jobject, session: i64, joint: i32, out_buffer: jobject) i32 {
+    _ = cls;
+    const bytes = getDirectBufferAddress(env, out_buffer) orelse return -1;
+    const out: [*]f32 = @ptrCast(@alignCast(bytes));
+    var known: u32 = 0;
+    if (abi.goss_session_worn_fit(sessionFromHandle(session), @intCast(@max(joint, 0)), &out[0], &out[1], &known) != .ok) return -1;
+    return @intCast(known);
+}
+
+export fn Java_com_gosslens_Gosslens_nativeBodyGirth(env: *JniEnv, cls: jobject, session: i64, place: i32, out_buffer: jobject) i32 {
+    _ = cls;
+    const bytes = getDirectBufferAddress(env, out_buffer) orelse return -1;
+    const out: [*]f32 = @ptrCast(@alignCast(bytes));
+    var known: u32 = 0;
+    if (abi.goss_session_body_girth(sessionFromHandle(session), @intCast(@max(place, 0)), &out[0], &out[1], &known) != .ok) return -1;
+    return @intCast(known);
+}
+
+export fn Java_com_gosslens_Gosslens_nativeWardrobeTransfer(env: *JniEnv, cls: jobject, engine: i64, model: jobject, model_len: i32, wearer: jobject, garment: jobject, garment_mask: jobject, occluder: jobject, width: i32, height: i32, out: jobject) i32 {
+    _ = cls;
+    const raw = getDirectBufferAddress(env, model) orelse return @backingInt(abi.Status.invalid_argument);
+    const worn = getDirectBufferAddress(env, wearer) orelse return @backingInt(abi.Status.invalid_argument);
+    const piece = getDirectBufferAddress(env, garment) orelse return @backingInt(abi.Status.invalid_argument);
+    const shape = getDirectBufferAddress(env, garment_mask) orelse return @backingInt(abi.Status.invalid_argument);
+    const into = getDirectBufferAddress(env, out) orelse return @backingInt(abi.Status.invalid_argument);
+    return @backingInt(abi.goss_wardrobe_transfer(
+        engineFromHandle(engine),
+        raw,
+        @intCast(@max(model_len, 0)),
+        worn,
+        piece,
+        shape,
+        getDirectBufferAddress(env, occluder),
+        @intCast(@max(width, 0)),
+        @intCast(@max(height, 0)),
+        into,
+    ));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeCameraMotion(env: *JniEnv, cls: jobject, session: i64, out_buffer: jobject) i32 {
+    _ = cls;
+    const bytes = getDirectBufferAddress(env, out_buffer) orelse return -1;
+    const out: [*]f32 = @ptrCast(@alignCast(bytes));
+    var known: u32 = 0;
+    if (abi.goss_session_camera_motion(sessionFromHandle(session), &out[0], &out[1], &out[2], &known) != .ok) return -1;
+    return @intCast(known);
+}
+
+export fn Java_com_gosslens_Gosslens_nativeResetTracking(env: *JniEnv, cls: jobject, session: i64) i32 {
+    _ = env;
+    _ = cls;
+    return if (abi.goss_session_reset_tracking(sessionFromHandle(session)) == .ok) 0 else -1;
+}
+
+export fn Java_com_gosslens_Gosslens_nativeBodyBuild(env: *JniEnv, cls: jobject, session: i64, out_buffer: jobject) i32 {
+    _ = cls;
+    const bytes = getDirectBufferAddress(env, out_buffer) orelse return -1;
+    const out: [*]f32 = @ptrCast(@alignCast(bytes));
+    var known: u32 = 0;
+    if (abi.goss_session_body_build(sessionFromHandle(session), out, 16, &known) != .ok) return -1;
+    return @intCast(known);
+}
+
+export fn Java_com_gosslens_Gosslens_nativeFitToMeasuredBody(env: *JniEnv, cls: jobject, session: i64, enabled: i32) i32 {
+    _ = cls;
+    return @backingInt(abi.goss_session_fit_to_measured_body(sessionFromHandle(session), @intCast(@max(enabled, 0))));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeIdentityChange(env: *JniEnv, cls: jobject, session: i64, out_buffer: jobject) i32 {
+    _ = cls;
+    const bytes = getDirectBufferAddress(env, out_buffer) orelse return -1;
+    const out: *[2]u32 = @ptrCast(@alignCast(bytes));
+    if (abi.goss_session_identity_change(sessionFromHandle(session), &out[0], &out[1]) != .ok) return -1;
+    return 0;
+}
+
+export fn Java_com_gosslens_Gosslens_nativeVisemes(env: *JniEnv, cls: jobject, session: i64, out_buffer: jobject, capacity: i32) i32 {
+    _ = cls;
+    const bytes = getDirectBufferAddress(env, out_buffer) orelse return -1;
+    const out: [*]f32 = @ptrCast(@alignCast(bytes));
+    var count: usize = 0;
+    if (abi.goss_session_visemes(sessionFromHandle(session), out, @intCast(@max(capacity, 0)), &count) != .ok) return -1;
+    return @intCast(count);
+}
+
+export fn Java_com_gosslens_Gosslens_nativeFrameLook(env: *JniEnv, cls: jobject, session: i64, out_buffer: jobject) i32 {
+    _ = cls;
+    const bytes = getDirectBufferAddress(env, out_buffer) orelse return @backingInt(abi.Status.invalid_argument);
+    const look: *[2]f32 = @ptrCast(@alignCast(bytes));
+    return @backingInt(abi.goss_session_frame_look(sessionFromHandle(session), &look[0], &look[1]));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeSceneMesh(env: *JniEnv, cls: jobject, engine: i64, document: jobject, document_len: i32, index: i32, points: jobject, face_counts: jobject, indices: jobject, counts: jobject, transform: jobject) i32 {
+    _ = cls;
+    const src = getDirectBufferAddress(env, document) orelse return @backingInt(abi.Status.invalid_argument);
+    const counted: [*]u32 = @ptrCast(@alignCast(getDirectBufferAddress(env, counts) orelse return @backingInt(abi.Status.invalid_argument)));
+    const moved: *[16]f32 = @ptrCast(@alignCast(getDirectBufferAddress(env, transform) orelse return @backingInt(abi.Status.invalid_argument)));
+    const point_values: ?[*]f32 = if (getDirectBufferAddress(env, points)) |at| @ptrCast(@alignCast(at)) else null;
+    const face_values: ?[*]u32 = if (getDirectBufferAddress(env, face_counts)) |at| @ptrCast(@alignCast(at)) else null;
+    const index_values: ?[*]u32 = if (getDirectBufferAddress(env, indices)) |at| @ptrCast(@alignCast(at)) else null;
+    return @backingInt(abi.goss_scene_usd_mesh(
+        engineFromHandle(engine),
+        src,
+        @intCast(@max(document_len, 0)),
+        @intCast(index),
+        point_values,
+        if (point_values != null) counted[0] else 0,
+        &counted[0],
+        face_values,
+        if (face_values != null) counted[1] else 0,
+        &counted[1],
+        index_values,
+        if (index_values != null) counted[2] else 0,
+        &counted[2],
+        moved,
+    ));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeMatteConfidence(env: *JniEnv, cls: jobject, session: i64, out_buffer: jobject) i32 {
+    _ = cls;
+    const bytes = getDirectBufferAddress(env, out_buffer) orelse return @backingInt(abi.Status.invalid_argument);
+    const out: *f32 = @ptrCast(@alignCast(bytes));
+    return @backingInt(abi.goss_session_matte_confidence(sessionFromHandle(session), out));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeFrameCost(env: *JniEnv, cls: jobject, session: i64, out_buffer: jobject) i32 {
+    _ = cls;
+    const bytes = getDirectBufferAddress(env, out_buffer) orelse return @backingInt(abi.Status.invalid_argument);
+    const out: *[3]u32 = @ptrCast(@alignCast(bytes));
+    return @backingInt(abi.goss_session_frame_cost(sessionFromHandle(session), &out[0], &out[1], &out[2]));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeFrameTone(env: *JniEnv, cls: jobject, session: i64, out_buffer: jobject) i32 {
+    _ = cls;
+    const bytes = getDirectBufferAddress(env, out_buffer) orelse return @backingInt(abi.Status.invalid_argument);
+    const tone: *[4]f32 = @ptrCast(@alignCast(bytes));
+    return @backingInt(abi.goss_session_frame_tone(sessionFromHandle(session), tone, &tone[3]));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeFrameDepthOfField(env: *JniEnv, cls: jobject, session: i64, out_buffer: jobject) i32 {
+    _ = cls;
+    const bytes = getDirectBufferAddress(env, out_buffer) orelse return @backingInt(abi.Status.invalid_argument);
+    const out: *f32 = @ptrCast(@alignCast(bytes));
+    return @backingInt(abi.goss_session_frame_depth_of_field(sessionFromHandle(session), out));
+}
+
 export fn Java_com_gosslens_Gosslens_nativeSubmitBodies(env: *JniEnv, cls: jobject, session: i64, bodies_buffer: jobject, count: i32) i32 {
     _ = cls;
     if (count == 0) return @backingInt(abi.goss_session_submit_bodies(sessionFromHandle(session), null, 0));
@@ -1494,6 +1671,894 @@ export fn Java_com_gosslens_Gosslens_nativeTemplateRegister(env: *JniEnv, cls: j
     return if (status == .ok) @intCast(index) else -1;
 }
 
+export fn Java_com_gosslens_Gosslens_nativeAutoCutFrameAt(env: *JniEnv, cls: jobject, engine: i64, autocut: i32, time_value: i64, time_rate: i64, frame_buffer: jobject) i32 {
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return @backingInt(abi.Status.invalid_argument);
+    const bytes = getDirectBufferAddress(env, frame_buffer) orelse return @backingInt(abi.Status.invalid_argument);
+    const frame: *abi.AutoCutFrame = @ptrCast(@alignCast(bytes));
+    return @backingInt(abi.goss_engine_autocut_frame_at(e, @intCast(@max(autocut, 0)), time_value, time_rate, frame));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeProjectOpen(env: *JniEnv, cls: jobject, engine: i64) i32 {
+    _ = env;
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return -1;
+    var project: u32 = 0;
+    if (abi.goss_project_open(e, &project) != .ok) return -1;
+    return @intCast(project);
+}
+
+export fn Java_com_gosslens_Gosslens_nativeProjectClose(env: *JniEnv, cls: jobject, engine: i64, project: i32) void {
+    _ = env;
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return;
+    abi.goss_project_close(e, @intCast(@max(project, 0)));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeProjectFromAutoCut(env: *JniEnv, cls: jobject, engine: i64, autocut: i32, prefix: jobject, prefix_len: i32) i32 {
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return -1;
+    const bytes = getDirectBufferAddress(env, prefix) orelse return -1;
+    var project: u32 = 0;
+    const status = abi.goss_project_from_autocut(e, @intCast(@max(autocut, 0)), bytes, @intCast(@max(prefix_len, 0)), &project);
+    return if (status == .ok) @intCast(project) else -1;
+}
+
+export fn Java_com_gosslens_Gosslens_nativeProjectFromOtio(env: *JniEnv, cls: jobject, engine: i64, json: jobject, json_len: i32) i32 {
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return -1;
+    const bytes = getDirectBufferAddress(env, json) orelse return -1;
+    var project: u32 = 0;
+    var losses: u32 = 0;
+    const status = abi.goss_project_from_otio(e, bytes, @intCast(@max(json_len, 0)), &project, &losses);
+    return if (status == .ok) @intCast(project) else -1;
+}
+
+export fn Java_com_gosslens_Gosslens_nativeProjectToOtio(env: *JniEnv, cls: jobject, engine: i64, project: i32, out: jobject, capacity: i32) i32 {
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return -1;
+    var needed: usize = 0;
+    var losses: u32 = 0;
+    const held: usize = @intCast(@max(capacity, 0));
+    const status = abi.goss_project_to_otio(
+        e,
+        @intCast(@max(project, 0)),
+        if (held == 0) null else getDirectBufferAddress(env, out),
+        held,
+        &needed,
+        &losses,
+    );
+    return if (status == .ok) @intCast(needed) else -1;
+}
+
+export fn Java_com_gosslens_Gosslens_nativeProjectTemplatePin(env: *JniEnv, cls: jobject, engine: i64, project: i32, out: jobject, capacity: i32, digest: jobject) i32 {
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return -1;
+    const digest_bytes = getDirectBufferAddress(env, digest) orelse return -1;
+    var needed: usize = 0;
+    const held: usize = @intCast(@max(capacity, 0));
+    const status = abi.goss_project_template_pin(
+        e,
+        @intCast(@max(project, 0)),
+        if (held == 0) null else getDirectBufferAddress(env, out),
+        held,
+        &needed,
+        @ptrCast(@alignCast(digest_bytes)),
+    );
+    return if (status == .ok) @intCast(needed) else -1;
+}
+
+export fn Java_com_gosslens_Gosslens_nativeProjectPinResource(env: *JniEnv, cls: jobject, engine: i64, project: i32, kind: i32, name: jobject, name_len: i32, digest: i64) i32 {
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return @backingInt(abi.Status.invalid_argument);
+    const bytes = getDirectBufferAddress(env, name) orelse return @backingInt(abi.Status.invalid_argument);
+    return @backingInt(abi.goss_project_pin_resource(
+        e,
+        @intCast(@max(project, 0)),
+        @intCast(@max(kind, 0)),
+        bytes,
+        @intCast(@max(name_len, 0)),
+        @bitCast(digest),
+    ));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeProjectResourceCount(env: *JniEnv, cls: jobject, engine: i64, project: i32) i32 {
+    _ = env;
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return -1;
+    var count: u32 = 0;
+    if (abi.goss_project_resource_count(e, @intCast(@max(project, 0)), &count) != .ok) return -1;
+    return @intCast(count);
+}
+
+export fn Java_com_gosslens_Gosslens_nativeProjectResourceAt(env: *JniEnv, cls: jobject, engine: i64, project: i32, index: i32, out: jobject) i32 {
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return @backingInt(abi.Status.invalid_argument);
+    const bytes = getDirectBufferAddress(env, out) orelse return @backingInt(abi.Status.invalid_argument);
+    const resource: *abi.ProjectResource = @ptrCast(@alignCast(bytes));
+    return @backingInt(abi.goss_project_resource_at(e, @intCast(@max(project, 0)), @intCast(@max(index, 0)), resource));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeProjectAddTrack(env: *JniEnv, cls: jobject, engine: i64, project: i32, kind: i32, name: jobject, name_len: i32) i32 {
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return -1;
+    const bytes = getDirectBufferAddress(env, name) orelse return -1;
+    var track: u32 = 0;
+    const status = abi.goss_project_add_track(e, @intCast(@max(project, 0)), @intCast(@max(kind, 0)), bytes, @intCast(@max(name_len, 0)), &track);
+    return if (status == .ok) @intCast(track) else -1;
+}
+
+export fn Java_com_gosslens_Gosslens_nativeProjectAddText(env: *JniEnv, cls: jobject, engine: i64, project: i32, track: i32, index: i32, text: jobject, text_len: i32, start: i64, end: i64, rate: i64) i32 {
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return @backingInt(abi.Status.invalid_argument);
+    const bytes = getDirectBufferAddress(env, text) orelse return @backingInt(abi.Status.invalid_argument);
+    return @backingInt(abi.goss_project_add_text(
+        e,
+        @intCast(@max(project, 0)),
+        @intCast(@max(track, 0)),
+        @intCast(@max(index, 0)),
+        bytes,
+        @intCast(@max(text_len, 0)),
+        start,
+        end,
+        rate,
+    ));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeProjectAddEffect(env: *JniEnv, cls: jobject, engine: i64, project: i32, track: i32, index: i32, effect: jobject, effect_len: i32, time_scalar: f64) i32 {
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return @backingInt(abi.Status.invalid_argument);
+    const bytes = getDirectBufferAddress(env, effect) orelse return @backingInt(abi.Status.invalid_argument);
+    return @backingInt(abi.goss_project_add_effect(
+        e,
+        @intCast(@max(project, 0)),
+        @intCast(@max(track, 0)),
+        @intCast(@max(index, 0)),
+        bytes,
+        @intCast(@max(effect_len, 0)),
+        time_scalar,
+    ));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeProjectFrameAt(env: *JniEnv, cls: jobject, engine: i64, project: i32, time_value: i64, time_rate: i64, frame: jobject) i32 {
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return @backingInt(abi.Status.invalid_argument);
+    const bytes = getDirectBufferAddress(env, frame) orelse return @backingInt(abi.Status.invalid_argument);
+    const out: *abi.AutoCutFrame = @ptrCast(@alignCast(bytes));
+    return @backingInt(abi.goss_project_frame_at(e, @intCast(@max(project, 0)), time_value, time_rate, out));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeProjectExportWalk(env: *JniEnv, cls: jobject, engine: i64, project: i32, rate_numerator: i64, rate_denominator: i64, sample_rate: i64, walk: jobject) i32 {
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return @backingInt(abi.Status.invalid_argument);
+    const bytes = getDirectBufferAddress(env, walk) orelse return @backingInt(abi.Status.invalid_argument);
+    const out: *abi.ExportWalk = @ptrCast(@alignCast(bytes));
+    return @backingInt(abi.goss_project_export_walk(e, @intCast(@max(project, 0)), rate_numerator, rate_denominator, sample_rate, out));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeProjectMediaAt(env: *JniEnv, cls: jobject, engine: i64, project: i32, item: i32, out: jobject, capacity: i32) i32 {
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return -1;
+    const bytes = getDirectBufferAddress(env, out) orelse return -1;
+    var needed: usize = 0;
+    if (abi.goss_project_media_at(e, @intCast(@max(project, 0)), @intCast(@max(item, 0)), bytes, @intCast(@max(capacity, 0)), &needed) != .ok) return -1;
+    return @intCast(@min(needed, std.math.maxInt(i32)));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeProjectTrackRole(env: *JniEnv, cls: jobject, engine: i64, project: i32, track: i32, out: jobject) i32 {
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return @backingInt(abi.Status.invalid_argument);
+    const bytes = getDirectBufferAddress(env, out) orelse return @backingInt(abi.Status.invalid_argument);
+    const role: *u32 = @ptrCast(@alignCast(bytes));
+    return @backingInt(abi.goss_project_track_role(e, @intCast(@max(project, 0)), @intCast(@max(track, 0)), role));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeProjectCapabilities(env: *JniEnv, cls: jobject, engine: i64, out: jobject) i32 {
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return @backingInt(abi.Status.invalid_argument);
+    const bytes = getDirectBufferAddress(env, out) orelse return @backingInt(abi.Status.invalid_argument);
+    const capabilities: *abi.ProjectCapabilities = @ptrCast(@alignCast(bytes));
+    return @backingInt(abi.goss_project_read_capabilities(e, capabilities));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeProjectAddClip(env: *JniEnv, cls: jobject, engine: i64, project: i32, track: i32, index: i32, name: jobject, name_len: i32, media: jobject, media_len: i32, source_start: i64, source_end: i64, source_rate: i64) i32 {
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return @backingInt(abi.Status.invalid_argument);
+    const name_bytes = getDirectBufferAddress(env, name) orelse return @backingInt(abi.Status.invalid_argument);
+    const media_bytes = getDirectBufferAddress(env, media) orelse return @backingInt(abi.Status.invalid_argument);
+    return @backingInt(abi.goss_project_add_clip(
+        e,
+        @intCast(@max(project, 0)),
+        @intCast(@max(track, 0)),
+        @intCast(@max(index, 0)),
+        name_bytes,
+        @intCast(@max(name_len, 0)),
+        media_bytes,
+        @intCast(@max(media_len, 0)),
+        source_start,
+        source_end,
+        source_rate,
+    ));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeProjectSetTransition(env: *JniEnv, cls: jobject, engine: i64, project: i32, track: i32, index: i32, transition: i32, in_value: i64, out_value: i64, rate: i64) i32 {
+    _ = env;
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return @backingInt(abi.Status.invalid_argument);
+    return @backingInt(abi.goss_project_set_transition(
+        e,
+        @intCast(@max(project, 0)),
+        @intCast(@max(track, 0)),
+        @intCast(@max(index, 0)),
+        @intCast(@max(transition, 0)),
+        in_value,
+        out_value,
+        rate,
+    ));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeProjectRemoveChild(env: *JniEnv, cls: jobject, engine: i64, project: i32, track: i32, index: i32) i32 {
+    _ = env;
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return @backingInt(abi.Status.invalid_argument);
+    return @backingInt(abi.goss_project_remove_child(e, @intCast(@max(project, 0)), @intCast(@max(track, 0)), @intCast(@max(index, 0))));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeProjectMoveChild(env: *JniEnv, cls: jobject, engine: i64, project: i32, track: i32, from_index: i32, to_index: i32) i32 {
+    _ = env;
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return @backingInt(abi.Status.invalid_argument);
+    return @backingInt(abi.goss_project_move_child(e, @intCast(@max(project, 0)), @intCast(@max(track, 0)), @intCast(@max(from_index, 0)), @intCast(@max(to_index, 0))));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeProjectTrackCount(env: *JniEnv, cls: jobject, engine: i64, project: i32) i32 {
+    _ = env;
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return -1;
+    var count: u32 = 0;
+    if (abi.goss_project_track_count(e, @intCast(@max(project, 0)), &count) != .ok) return -1;
+    return @intCast(count);
+}
+
+export fn Java_com_gosslens_Gosslens_nativeProjectTrackAt(env: *JniEnv, cls: jobject, engine: i64, project: i32, track: i32, out: jobject) i32 {
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return @backingInt(abi.Status.invalid_argument);
+    const bytes = getDirectBufferAddress(env, out) orelse return @backingInt(abi.Status.invalid_argument);
+    const fields: [*]u32 = @ptrCast(@alignCast(bytes));
+    return @backingInt(abi.goss_project_track_at(e, @intCast(@max(project, 0)), @intCast(@max(track, 0)), &fields[0], &fields[1]));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeProjectClipAt(env: *JniEnv, cls: jobject, engine: i64, project: i32, track: i32, index: i32, clip: jobject) i32 {
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return @backingInt(abi.Status.invalid_argument);
+    const bytes = getDirectBufferAddress(env, clip) orelse return @backingInt(abi.Status.invalid_argument);
+    const out: *abi.ProjectClip = @ptrCast(@alignCast(bytes));
+    return @backingInt(abi.goss_project_clip_at(e, @intCast(@max(project, 0)), @intCast(@max(track, 0)), @intCast(@max(index, 0)), out));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeAudioKeepPart(env: *JniEnv, cls: jobject, part: i32, strength: f32, channels: i32, samples: jobject, frames: i32, out: jobject) i32 {
+    _ = cls;
+    const src = getDirectBufferAddress(env, samples) orelse return @backingInt(abi.Status.invalid_argument);
+    const dst = getDirectBufferAddress(env, out) orelse return @backingInt(abi.Status.invalid_argument);
+    return @backingInt(abi.goss_audio_keep_part(
+        @intCast(@max(part, 0)),
+        strength,
+        @intCast(@max(channels, 0)),
+        @ptrCast(@alignCast(src)),
+        @intCast(@max(frames, 0)),
+        @ptrCast(@alignCast(dst)),
+    ));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeAudioBedOpen(env: *JniEnv, cls: jobject, engine: i64, autocut: i32, sample_rate: i32, channels: i32) i32 {
+    _ = env;
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return -1;
+    var bed: u32 = 0;
+    const status = abi.goss_engine_autocut_audio_open(
+        e,
+        @intCast(@max(autocut, 0)),
+        @intCast(@max(sample_rate, 0)),
+        @intCast(@max(channels, 0)),
+        &bed,
+    );
+    return if (status == .ok) @intCast(bed) else -1;
+}
+
+export fn Java_com_gosslens_Gosslens_nativeAudioBedClose(env: *JniEnv, cls: jobject, engine: i64, bed: i32) void {
+    _ = env;
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return;
+    abi.goss_engine_autocut_audio_close(e, @intCast(@max(bed, 0)));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeAudioBedAdd(env: *JniEnv, cls: jobject, engine: i64, bed: i32, item: i32, samples: jobject, frames: i32) i32 {
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return @backingInt(abi.Status.invalid_argument);
+    const bytes = getDirectBufferAddress(env, samples) orelse return @backingInt(abi.Status.invalid_argument);
+    // Minus one is how Kotlin writes the music item, which is the unsigned
+    // sentinel the engine carries.
+    const held: u32 = if (item < 0) abi.autocut_music_item else @intCast(item);
+    return @backingInt(abi.goss_engine_autocut_audio_add(
+        e,
+        @intCast(@max(bed, 0)),
+        held,
+        @ptrCast(@alignCast(bytes)),
+        @intCast(@max(frames, 0)),
+    ));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeAudioBedAddBus(env: *JniEnv, cls: jobject, engine: i64, bed: i32, name: jobject, name_len: i32, gain: f32, output_bus: i32) i32 {
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return -1;
+    const bytes = getDirectBufferAddress(env, name) orelse return -1;
+    var bus: u32 = 0;
+    if (abi.goss_engine_autocut_audio_add_bus(e, @intCast(@max(bed, 0)), bytes, @intCast(@max(name_len, 0)), gain, output_bus, &bus) != .ok) return -1;
+    return @intCast(@min(bus, std.math.maxInt(i32)));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeAudioBedRoute(env: *JniEnv, cls: jobject, engine: i64, bed: i32, item: i32, output_bus: i32, send_bus: i32, send_gain: f32) i32 {
+    _ = env;
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return @backingInt(abi.Status.invalid_argument);
+    return @backingInt(abi.goss_engine_autocut_audio_route(e, @intCast(@max(bed, 0)), @intCast(@max(item, 0)), output_bus, send_bus, send_gain));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeAudioBedRouteMusic(env: *JniEnv, cls: jobject, engine: i64, bed: i32, output_bus: i32) i32 {
+    _ = env;
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return @backingInt(abi.Status.invalid_argument);
+    return @backingInt(abi.goss_engine_autocut_audio_route_music(e, @intCast(@max(bed, 0)), output_bus));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeAudioBedMix(env: *JniEnv, cls: jobject, engine: i64, bed: i32, out: jobject, capacity_frames: i32, lufs: jobject) i32 {
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return -1;
+    const lufs_bytes = getDirectBufferAddress(env, lufs) orelse return -1;
+    var frames: usize = 0;
+    const held: usize = @intCast(@max(capacity_frames, 0));
+    const status = abi.goss_engine_autocut_audio_mix(
+        e,
+        @intCast(@max(bed, 0)),
+        if (held == 0) null else @ptrCast(@alignCast(getDirectBufferAddress(env, out))),
+        held,
+        &frames,
+        @ptrCast(@alignCast(lufs_bytes)),
+    );
+    if (held == 0) return if (status == .ok) @intCast(frames) else -1;
+    return if (status == .ok) @intCast(frames) else -1;
+}
+
+export fn Java_com_gosslens_Gosslens_nativeAutoCutCheckpoint(env: *JniEnv, cls: jobject, engine: i64, autocut: i32, time_value: i64, time_rate: i64, warmup_us: i64, frame_us: i64, out: jobject) i32 {
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return @backingInt(abi.Status.invalid_argument);
+    const bytes = getDirectBufferAddress(env, out) orelse return @backingInt(abi.Status.invalid_argument);
+    const start: *i64 = @ptrCast(@alignCast(bytes));
+    const frames: *u32 = @ptrCast(@alignCast(bytes + 8));
+    return @backingInt(abi.goss_engine_autocut_checkpoint(
+        e,
+        @intCast(@max(autocut, 0)),
+        time_value,
+        time_rate,
+        warmup_us,
+        frame_us,
+        start,
+        frames,
+    ));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeAutoCutRenderFrame(env: *JniEnv, cls: jobject, engine: i64, autocut: i32, time_value: i64, time_rate: i64, width: i32, height: i32, from: jobject, to: jobject, out: jobject) i32 {
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return @backingInt(abi.Status.invalid_argument);
+    const dst = getDirectBufferAddress(env, out) orelse return @backingInt(abi.Status.invalid_argument);
+    return @backingInt(abi.goss_engine_autocut_render_frame(
+        e,
+        @intCast(@max(autocut, 0)),
+        time_value,
+        time_rate,
+        @intCast(@max(width, 0)),
+        @intCast(@max(height, 0)),
+        getDirectBufferAddress(env, from),
+        getDirectBufferAddress(env, to),
+        dst,
+    ));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeMuxerOpen(env: *JniEnv, cls: jobject, engine: i64) i32 {
+    _ = env;
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return -1;
+    var muxer: u32 = 0;
+    if (abi.goss_muxer_open(e, &muxer) != .ok) return -1;
+    return @intCast(muxer);
+}
+
+export fn Java_com_gosslens_Gosslens_nativeMuxerClose(env: *JniEnv, cls: jobject, engine: i64, muxer: i32) void {
+    _ = env;
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return;
+    abi.goss_muxer_close(e, @intCast(@max(muxer, 0)));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeMuxerAddTrack(env: *JniEnv, cls: jobject, engine: i64, muxer: i32, kind: i32, timescale: i32, codec: jobject, config_kind: jobject, config: jobject, config_len: i32, width: i32, height: i32, channels: i32, sample_rate: i32) i32 {
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return -1;
+    const codec_bytes = getDirectBufferAddress(env, codec) orelse return -1;
+    const kind_bytes = getDirectBufferAddress(env, config_kind) orelse return -1;
+    var track: u32 = 0;
+    const status = abi.goss_muxer_add_track(
+        e,
+        @intCast(@max(muxer, 0)),
+        @intCast(@max(kind, 0)),
+        @intCast(@max(timescale, 0)),
+        codec_bytes,
+        kind_bytes,
+        getDirectBufferAddress(env, config),
+        @intCast(@max(config_len, 0)),
+        @intCast(@max(width, 0)),
+        @intCast(@max(height, 0)),
+        @intCast(@max(channels, 0)),
+        @intCast(@max(sample_rate, 0)),
+        &track,
+    );
+    return if (status == .ok) @intCast(track) else -1;
+}
+
+export fn Java_com_gosslens_Gosslens_nativeMuxerAddSample(env: *JniEnv, cls: jobject, engine: i64, muxer: i32, track: i32, bytes: jobject, len: i32, duration: i32, sync: i32, composition_offset: i32) i32 {
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return @backingInt(abi.Status.invalid_argument);
+    const src = getDirectBufferAddress(env, bytes) orelse return @backingInt(abi.Status.invalid_argument);
+    return @backingInt(abi.goss_muxer_add_sample(
+        e,
+        @intCast(@max(muxer, 0)),
+        @intCast(@max(track, 0)),
+        src,
+        @intCast(@max(len, 0)),
+        @intCast(@max(duration, 0)),
+        @intCast(@max(sync, 0)),
+        composition_offset,
+    ));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeMuxerFinish(env: *JniEnv, cls: jobject, engine: i64, muxer: i32, out: jobject, capacity: i32) i32 {
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return -1;
+    var needed: usize = 0;
+    const held: usize = @intCast(@max(capacity, 0));
+    const status = abi.goss_muxer_finish(
+        e,
+        @intCast(@max(muxer, 0)),
+        if (held == 0) null else getDirectBufferAddress(env, out),
+        held,
+        &needed,
+    );
+    if (held == 0) return if (status == .ok) @intCast(needed) else -1;
+    return if (status == .ok) @intCast(needed) else -1;
+}
+
+export fn Java_com_gosslens_Gosslens_nativeAutoCutBindMedia(env: *JniEnv, cls: jobject, engine: i64, autocut: i32, item: i32, path: jobject, path_len: i32) i32 {
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return @backingInt(abi.Status.invalid_argument);
+    const bytes = getDirectBufferAddress(env, path) orelse return @backingInt(abi.Status.invalid_argument);
+    return @backingInt(abi.goss_engine_autocut_bind_media(e, @intCast(@max(autocut, 0)), @intCast(@max(item, 0)), bytes, @intCast(@max(path_len, 0))));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeAutoCutSetDecoderBudget(env: *JniEnv, cls: jobject, engine: i64, autocut: i32, capacity: i32, prefetch_us: i64) i32 {
+    _ = env;
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return @backingInt(abi.Status.invalid_argument);
+    return @backingInt(abi.goss_engine_autocut_set_decoder_budget(e, @intCast(@max(autocut, 0)), @intCast(@max(capacity, 0)), prefetch_us));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeAutoCutAdvance(env: *JniEnv, cls: jobject, engine: i64, autocut: i32, when_us: i64, step: jobject) i32 {
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return @backingInt(abi.Status.invalid_argument);
+    const bytes = getDirectBufferAddress(env, step) orelse return @backingInt(abi.Status.invalid_argument);
+    const out: *abi.ReelStep = @ptrCast(@alignCast(bytes));
+    return @backingInt(abi.goss_engine_autocut_advance(e, @intCast(@max(autocut, 0)), when_us, out));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeAutoCutFrameBgra(env: *JniEnv, cls: jobject, engine: i64, autocut: i32, item: i32, when_us: i64, out: jobject, capacity: i32, sizes: jobject) i32 {
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return @backingInt(abi.Status.invalid_argument);
+    const size_bytes = getDirectBufferAddress(env, sizes) orelse return @backingInt(abi.Status.invalid_argument);
+    const width: *u32 = @ptrCast(@alignCast(size_bytes));
+    const height: *u32 = @ptrCast(@alignCast(size_bytes + 4));
+    return @backingInt(abi.goss_engine_autocut_frame_bgra(
+        e,
+        @intCast(@max(autocut, 0)),
+        @intCast(@max(item, 0)),
+        when_us,
+        getDirectBufferAddress(env, out),
+        @intCast(@max(capacity, 0)),
+        width,
+        height,
+    ));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeAutoCutReelFrameBgra(env: *JniEnv, cls: jobject, engine: i64, autocut: i32, when_us: i64, side: i32, out: jobject, capacity: i32, sizes: jobject) i32 {
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return @backingInt(abi.Status.invalid_argument);
+    const size_bytes = getDirectBufferAddress(env, sizes) orelse return @backingInt(abi.Status.invalid_argument);
+    const width: *u32 = @ptrCast(@alignCast(size_bytes));
+    const height: *u32 = @ptrCast(@alignCast(size_bytes + 4));
+    return @backingInt(abi.goss_engine_autocut_reel_frame_bgra(
+        e,
+        @intCast(@max(autocut, 0)),
+        when_us,
+        @intCast(@max(side, 0)),
+        getDirectBufferAddress(env, out),
+        @intCast(@max(capacity, 0)),
+        width,
+        height,
+    ));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeAutoCutExportWalk(env: *JniEnv, cls: jobject, engine: i64, autocut: i32, rate_numerator: i64, rate_denominator: i64, sample_rate: i64, walk: jobject) i32 {
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return @backingInt(abi.Status.invalid_argument);
+    const bytes = getDirectBufferAddress(env, walk) orelse return @backingInt(abi.Status.invalid_argument);
+    const out: *abi.ExportWalk = @ptrCast(@alignCast(bytes));
+    return @backingInt(abi.goss_engine_autocut_export_walk(e, @intCast(@max(autocut, 0)), rate_numerator, rate_denominator, sample_rate, out));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeAutoCutToVtt(env: *JniEnv, cls: jobject, engine: i64, autocut: i32, out: jobject, capacity: i32) i32 {
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return -1;
+    const bytes = getDirectBufferAddress(env, out) orelse return -1;
+    var needed: usize = 0;
+    const held: usize = @intCast(@max(capacity, 0));
+    const status = abi.goss_engine_autocut_to_vtt(
+        e,
+        @intCast(@max(autocut, 0)),
+        if (held == 0) null else bytes,
+        held,
+        &needed,
+    );
+    if (held == 0) return @intCast(needed);
+    return if (status == .ok) @intCast(needed) else -1;
+}
+
+export fn Java_com_gosslens_Gosslens_nativeAutoCutLiveSources(env: *JniEnv, cls: jobject, engine: i64, autocut: i32, from_value: i64, to_value: i64, time_rate: i64, items: jobject, capacity: i32) i32 {
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return -1;
+    const bytes = getDirectBufferAddress(env, items) orelse return -1;
+    var count: u32 = 0;
+    const status = abi.goss_engine_autocut_live_sources(
+        e,
+        @intCast(@max(autocut, 0)),
+        from_value,
+        to_value,
+        time_rate,
+        @ptrCast(@alignCast(bytes)),
+        @intCast(@max(capacity, 0)),
+        &count,
+    );
+    return if (status == .ok) @intCast(count) else -1;
+}
+
+export fn Java_com_gosslens_Gosslens_nativeReadingDecide(env: *JniEnv, cls: jobject, score: f32, calibration: i32, threshold: f32) i32 {
+    _ = env;
+    _ = cls;
+    return @intCast(abi.goss_reading_decide(score, @intCast(@max(calibration, 0)), threshold));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeColorUpsampleChroma(env: *JniEnv, cls: jobject, width: i32, height: i32, sampling: i32, siting: i32, input: jobject, out: jobject) i32 {
+    _ = cls;
+    const src = getDirectBufferAddress(env, input) orelse return @backingInt(abi.Status.invalid_argument);
+    const dst = getDirectBufferAddress(env, out) orelse return @backingInt(abi.Status.invalid_argument);
+    return @backingInt(abi.goss_color_upsample_chroma(
+        @intCast(@max(width, 0)),
+        @intCast(@max(height, 0)),
+        @intCast(@max(sampling, 0)),
+        @intCast(@max(siting, 0)),
+        src,
+        dst,
+    ));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeColorDownsampleChroma(env: *JniEnv, cls: jobject, width: i32, height: i32, sampling: i32, input: jobject, out: jobject) i32 {
+    _ = cls;
+    const src = getDirectBufferAddress(env, input) orelse return @backingInt(abi.Status.invalid_argument);
+    const dst = getDirectBufferAddress(env, out) orelse return @backingInt(abi.Status.invalid_argument);
+    return @backingInt(abi.goss_color_downsample_chroma(
+        @intCast(@max(width, 0)),
+        @intCast(@max(height, 0)),
+        @intCast(@max(sampling, 0)),
+        src,
+        dst,
+    ));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeColorOrientFrame(env: *JniEnv, cls: jobject, width: i32, height: i32, orientation: i32, input: jobject, out: jobject, sizes: jobject) i32 {
+    _ = cls;
+    const size_bytes = getDirectBufferAddress(env, sizes) orelse return @backingInt(abi.Status.invalid_argument);
+    const out_width: *u32 = @ptrCast(@alignCast(size_bytes));
+    const out_height: *u32 = @ptrCast(@alignCast(size_bytes + 4));
+    return @backingInt(abi.goss_color_orient_frame(
+        @intCast(@max(width, 0)),
+        @intCast(@max(height, 0)),
+        @intCast(@max(orientation, 0)),
+        getDirectBufferAddress(env, input),
+        getDirectBufferAddress(env, out),
+        out_width,
+        out_height,
+    ));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeColorConvertFrame(env: *JniEnv, cls: jobject, from_space: i32, from_transfer: i32, to_space: i32, to_transfer: i32, tone_map_peak: f64, width: i32, height: i32, input: jobject, out: jobject) i32 {
+    _ = cls;
+    const src = getDirectBufferAddress(env, input) orelse return @backingInt(abi.Status.invalid_argument);
+    const dst = getDirectBufferAddress(env, out) orelse return @backingInt(abi.Status.invalid_argument);
+    return @backingInt(abi.goss_color_convert_frame(
+        @intCast(@max(from_space, 0)),
+        @intCast(@max(from_transfer, 0)),
+        @intCast(@max(to_space, 0)),
+        @intCast(@max(to_transfer, 0)),
+        tone_map_peak,
+        @intCast(@max(width, 0)),
+        @intCast(@max(height, 0)),
+        src,
+        dst,
+    ));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeColorConvert(env: *JniEnv, cls: jobject, from_space: i32, from_transfer: i32, to_space: i32, to_transfer: i32, rgb: jobject, out: jobject) i32 {
+    _ = cls;
+    const src = getDirectBufferAddress(env, rgb) orelse return @backingInt(abi.Status.invalid_argument);
+    const dst = getDirectBufferAddress(env, out) orelse return @backingInt(abi.Status.invalid_argument);
+    return @backingInt(abi.goss_color_convert(
+        @intCast(@max(from_space, 0)),
+        @intCast(@max(from_transfer, 0)),
+        @intCast(@max(to_space, 0)),
+        @intCast(@max(to_transfer, 0)),
+        @ptrCast(@alignCast(src)),
+        @ptrCast(@alignCast(dst)),
+    ));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeSessionSetJoin(env: *JniEnv, cls: jobject, session: i64, from: jobject, from_len: i32, to: jobject, to_len: i32, transition: i32, progress: f32) i32 {
+    _ = cls;
+    const s = sessionFromHandle(session) orelse return @backingInt(abi.Status.invalid_argument);
+    const from_bytes = getDirectBufferAddress(env, from) orelse return @backingInt(abi.Status.invalid_argument);
+    const to_bytes = getDirectBufferAddress(env, to) orelse return @backingInt(abi.Status.invalid_argument);
+    return @backingInt(abi.goss_session_set_join(
+        s,
+        from_bytes,
+        @intCast(@max(from_len, 0)),
+        to_bytes,
+        @intCast(@max(to_len, 0)),
+        @intCast(@max(transition, 0)),
+        progress,
+    ));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeSessionSetJoinTexture(env: *JniEnv, cls: jobject, session: i64, name: jobject, name_len: i32) i32 {
+    _ = cls;
+    const s = sessionFromHandle(session) orelse return @backingInt(abi.Status.invalid_argument);
+    return @backingInt(abi.goss_session_set_join_texture(s, getDirectBufferAddress(env, name), @intCast(@max(name_len, 0))));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeSessionSetJoinImport(env: *JniEnv, cls: jobject, session: i64, imported: i32, knob: jobject) i32 {
+    _ = cls;
+    const s = sessionFromHandle(session) orelse return @backingInt(abi.Status.invalid_argument);
+    const bytes = getDirectBufferAddress(env, knob);
+    return @backingInt(abi.goss_session_set_join_import(
+        s,
+        @intCast(@max(imported, 0)),
+        if (bytes) |p| @ptrCast(@alignCast(p)) else null,
+    ));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeSessionSetJoinLayers(env: *JniEnv, cls: jobject, session: i64, from_rect: jobject, to_rect: jobject, from_exposure: f32, from_white_balance: f32, to_exposure: f32, to_white_balance: f32) i32 {
+    _ = cls;
+    const s = sessionFromHandle(session) orelse return @backingInt(abi.Status.invalid_argument);
+    const from_bytes = getDirectBufferAddress(env, from_rect);
+    const to_bytes = getDirectBufferAddress(env, to_rect);
+    return @backingInt(abi.goss_session_set_join_layers(
+        s,
+        if (from_bytes) |p| @ptrCast(@alignCast(p)) else null,
+        if (to_bytes) |p| @ptrCast(@alignCast(p)) else null,
+        from_exposure,
+        from_white_balance,
+        to_exposure,
+        to_white_balance,
+    ));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeSessionClearJoin(env: *JniEnv, cls: jobject, session: i64) void {
+    _ = env;
+    _ = cls;
+    const s = sessionFromHandle(session) orelse return;
+    abi.goss_session_clear_join(s);
+}
+
+export fn Java_com_gosslens_Gosslens_nativeCompositeJoin(env: *JniEnv, cls: jobject, transition: i32, progress: f32, width: i32, height: i32, from: jobject, to: jobject, out: jobject) i32 {
+    _ = cls;
+    const dst = getDirectBufferAddress(env, out) orelse return @backingInt(abi.Status.invalid_argument);
+    return @backingInt(abi.goss_composite_join(
+        @intCast(@max(transition, 0)),
+        progress,
+        @intCast(@max(width, 0)),
+        @intCast(@max(height, 0)),
+        getDirectBufferAddress(env, from),
+        getDirectBufferAddress(env, to),
+        dst,
+    ));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeCompositeBlend(env: *JniEnv, cls: jobject, mode: i32, backdrop: jobject, source: jobject, out: jobject) i32 {
+    _ = cls;
+    const b = getDirectBufferAddress(env, backdrop) orelse return @backingInt(abi.Status.invalid_argument);
+    const s = getDirectBufferAddress(env, source) orelse return @backingInt(abi.Status.invalid_argument);
+    const o = getDirectBufferAddress(env, out) orelse return @backingInt(abi.Status.invalid_argument);
+    return @backingInt(abi.goss_composite_blend(
+        @intCast(@max(mode, 0)),
+        @ptrCast(@alignCast(b)),
+        @ptrCast(@alignCast(s)),
+        @ptrCast(@alignCast(o)),
+    ));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeRecordingSubmitRgba(env: *JniEnv, cls: jobject, engine: i64, rgba: jobject, stride: i32, timestamp_us: i64) i32 {
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return @backingInt(abi.Status.invalid_argument);
+    const bytes = getDirectBufferAddress(env, rgba) orelse return @backingInt(abi.Status.invalid_argument);
+    return @backingInt(abi.goss_engine_recording_submit_rgba(e, bytes, @intCast(@max(stride, 0)), timestamp_us));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeLensVerifyPackage(env: *JniEnv, cls: jobject, bytes: jobject, len: i32, public_key: jobject, key_len: i32, signature: jobject, signature_len: i32) i32 {
+    _ = cls;
+    const data = getDirectBufferAddress(env, bytes) orelse return -1;
+    const key = getDirectBufferAddress(env, public_key) orelse return -1;
+    const sig = getDirectBufferAddress(env, signature) orelse return -1;
+    var verified: u32 = 0;
+    if (abi.goss_lens_verify_package(
+        data,
+        @intCast(@max(len, 0)),
+        key,
+        @intCast(@max(key_len, 0)),
+        sig,
+        @intCast(@max(signature_len, 0)),
+        &verified,
+    ) != .ok) return -1;
+    return @intCast(verified);
+}
+
+export fn Java_com_gosslens_Gosslens_nativeSvgRender(env: *JniEnv, cls: jobject, engine: i64, document: jobject, document_len: i32, width: i32, height: i32, out: jobject) i32 {
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return @backingInt(abi.Status.invalid_argument);
+    const src = getDirectBufferAddress(env, document) orelse return @backingInt(abi.Status.invalid_argument);
+    const dst = getDirectBufferAddress(env, out) orelse return @backingInt(abi.Status.invalid_argument);
+    return @backingInt(abi.goss_svg_render(e, src, @intCast(@max(document_len, 0)), @intCast(@max(width, 0)), @intCast(@max(height, 0)), dst));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeLottieRenderFrame(env: *JniEnv, cls: jobject, engine: i64, document: jobject, document_len: i32, frame: f32, width: i32, height: i32, out: jobject) i32 {
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return @backingInt(abi.Status.invalid_argument);
+    const src = getDirectBufferAddress(env, document) orelse return @backingInt(abi.Status.invalid_argument);
+    const dst = getDirectBufferAddress(env, out) orelse return @backingInt(abi.Status.invalid_argument);
+    return @backingInt(abi.goss_lottie_render_frame(
+        e,
+        src,
+        @intCast(@max(document_len, 0)),
+        frame,
+        @intCast(@max(width, 0)),
+        @intCast(@max(height, 0)),
+        dst,
+    ));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeLottieArchiveCount(env: *JniEnv, cls: jobject, bytes: jobject, len: i32) i32 {
+    _ = cls;
+    const src = getDirectBufferAddress(env, bytes) orelse return -1;
+    var count: u32 = 0;
+    if (abi.goss_lottie_archive_count(src, @intCast(@max(len, 0)), &count) != .ok) return -1;
+    return @intCast(@min(count, std.math.maxInt(i32)));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeLottieArchiveAnimation(env: *JniEnv, cls: jobject, engine: i64, bytes: jobject, len: i32, index: i32, out: jobject, capacity: i32) i32 {
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return -1;
+    const src = getDirectBufferAddress(env, bytes) orelse return -1;
+    const dst = getDirectBufferAddress(env, out) orelse return -1;
+    var needed: usize = 0;
+    if (abi.goss_lottie_archive_animation(e, src, @intCast(@max(len, 0)), @intCast(@max(index, 0)), dst, @intCast(@max(capacity, 0)), &needed) != .ok) return -1;
+    return @intCast(@min(needed, std.math.maxInt(i32)));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeSceneReadUsd(env: *JniEnv, cls: jobject, engine: i64, document: jobject, document_len: i32, out: jobject) i32 {
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return @backingInt(abi.Status.invalid_argument);
+    const src = getDirectBufferAddress(env, document) orelse return @backingInt(abi.Status.invalid_argument);
+    const bytes = getDirectBufferAddress(env, out) orelse return @backingInt(abi.Status.invalid_argument);
+    const held: *abi.SceneRead = @ptrCast(@alignCast(bytes));
+    return @backingInt(abi.goss_scene_read_usd(e, src, @intCast(@max(document_len, 0)), held));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeMaterialXToGlf(env: *JniEnv, cls: jobject, engine: i64, document: jobject, document_len: i32, out: jobject, capacity: i32) i32 {
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return -1;
+    const src = getDirectBufferAddress(env, document) orelse return -1;
+    const dst = getDirectBufferAddress(env, out) orelse return -1;
+    var needed: usize = 0;
+    if (abi.goss_material_materialx_to_glf(e, src, @intCast(@max(document_len, 0)), dst, @intCast(@max(capacity, 0)), &needed) != .ok) return -1;
+    return @intCast(@min(needed, std.math.maxInt(i32)));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeMaterialReadMaterialX(env: *JniEnv, cls: jobject, engine: i64, document: jobject, document_len: i32, out: jobject) i32 {
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return @backingInt(abi.Status.invalid_argument);
+    const bytes = getDirectBufferAddress(env, document) orelse return @backingInt(abi.Status.invalid_argument);
+    const out_bytes = getDirectBufferAddress(env, out) orelse return @backingInt(abi.Status.invalid_argument);
+    const fields: [*]u32 = @ptrCast(@alignCast(out_bytes));
+    return @backingInt(abi.goss_material_read_materialx(
+        e,
+        bytes,
+        @intCast(@max(document_len, 0)),
+        &fields[0],
+        &fields[1],
+        &fields[2],
+        &fields[3],
+    ));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeTimingProgress(env: *JniEnv, cls: jobject, timing: jobject, local_us: i64, out: jobject) i32 {
+    _ = cls;
+    const timing_bytes = getDirectBufferAddress(env, timing) orelse return @backingInt(abi.Status.invalid_argument);
+    const out_bytes = getDirectBufferAddress(env, out) orelse return @backingInt(abi.Status.invalid_argument);
+    const held: *const abi.Timing = @ptrCast(@alignCast(timing_bytes));
+    const progress: *f32 = @ptrCast(@alignCast(out_bytes));
+    const fields: [*]u32 = @ptrCast(@alignCast(out_bytes));
+    return @backingInt(abi.goss_timing_progress(held, local_us, progress, &fields[1], &fields[2]));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeEditTransitionRegister(env: *JniEnv, cls: jobject, name: jobject, name_len: i32, otio_type: jobject, otio_type_len: i32, overlaps: i32, behaviour: i32, angle: f32, reach: f32, color: jobject) i32 {
+    _ = cls;
+    const name_bytes = getDirectBufferAddress(env, name) orelse return -1;
+    const type_bytes = getDirectBufferAddress(env, otio_type) orelse return -1;
+    const color_bytes = getDirectBufferAddress(env, color) orelse return -1;
+    var id: u32 = 0;
+    const status = abi.goss_edit_transition_register(
+        name_bytes,
+        @intCast(@max(name_len, 0)),
+        type_bytes,
+        @intCast(@max(otio_type_len, 0)),
+        @intCast(@max(overlaps, 0)),
+        @intCast(@max(behaviour, 0)),
+        angle,
+        reach,
+        @ptrCast(@alignCast(color_bytes)),
+        &id,
+    );
+    return if (status == .ok) @intCast(id) else -1;
+}
+
+export fn Java_com_gosslens_Gosslens_nativeEditTransitionSample(env: *JniEnv, cls: jobject, id: i32, u: f32, v: f32, progress: f32, sample_buffer: jobject) i32 {
+    _ = cls;
+    const bytes = getDirectBufferAddress(env, sample_buffer) orelse return @backingInt(abi.Status.invalid_argument);
+    const sample: *abi.TransitionSample = @ptrCast(@alignCast(bytes));
+    return @backingInt(abi.goss_edit_transition_sample(@intCast(@max(id, 0)), u, v, progress, sample));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeTemplateById(env: *JniEnv, cls: jobject, engine: i64, id: jobject, id_len: i32) i32 {
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return -1;
+    const bytes = getDirectBufferAddress(env, id) orelse return -1;
+    var index: u32 = 0;
+    const status = abi.goss_engine_template_by_id(e, bytes, @intCast(@max(id_len, 0)), &index);
+    return if (status == .ok) @intCast(index) else -1;
+}
+
+export fn Java_com_gosslens_Gosslens_nativeTemplateDigest(env: *JniEnv, cls: jobject, engine: i64, index: i32) i64 {
+    _ = env;
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return 0;
+    var digest: u64 = 0;
+    if (abi.goss_engine_template_digest(e, @intCast(@max(index, 0)), &digest) != .ok) return 0;
+    return @bitCast(digest);
+}
+
 export fn Java_com_gosslens_Gosslens_nativeAutoCutOpen(env: *JniEnv, cls: jobject, engine: i64) i32 {
     _ = env;
     _ = cls;
@@ -1684,15 +2749,52 @@ export fn Java_com_gosslens_Gosslens_nativeAutoCutCaptions(env: *JniEnv, cls: jo
 
 /// Answers the lens's length; a null out asks for the size, and a negative
 /// answer is the failure.
-export fn Java_com_gosslens_Gosslens_nativeAutoCutToLens(env: *JniEnv, cls: jobject, engine: i64, autocut: i32, prefix: jobject, prefix_len: i32, out: jobject, capacity: i32) i32 {
+export fn Java_com_gosslens_Gosslens_nativeAutoCutToOtio(env: *JniEnv, cls: jobject, engine: i64, autocut: i32, prefix: jobject, prefix_len: i32, out: jobject, capacity: i32) i32 {
     _ = cls;
     const e = engineFromHandle(engine) orelse return -1;
     const prefix_bytes = getDirectBufferAddress(env, prefix) orelse return -1;
     const out_bytes: ?[*]u8 = if (getDirectBufferAddress(env, out)) |b| b else null;
     var needed: usize = 0;
-    const status = abi.goss_engine_autocut_to_lens(e, @intCast(@max(autocut, 0)), prefix_bytes, @intCast(@max(prefix_len, 0)), out_bytes, @intCast(@max(capacity, 0)), &needed);
+    var losses: u32 = 0;
+    const status = abi.goss_engine_autocut_to_otio(e, @intCast(@max(autocut, 0)), prefix_bytes, @intCast(@max(prefix_len, 0)), out_bytes, @intCast(@max(capacity, 0)), &needed, &losses);
     if (status != .ok) return -1;
     return @intCast(@min(needed, std.math.maxInt(i32)));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeEditTransitionCount(env: *JniEnv, cls: jobject) i32 {
+    _ = env;
+    _ = cls;
+    return @intCast(abi.goss_edit_transition_count());
+}
+
+export fn Java_com_gosslens_Gosslens_nativeEditTransitionName(env: *JniEnv, cls: jobject, id: i32, out: jobject, capacity: i32) i32 {
+    _ = cls;
+    const bytes = getDirectBufferAddress(env, out) orelse return -1;
+    var needed: usize = 0;
+    if (abi.goss_edit_transition_name(@intCast(@max(id, 0)), bytes, @intCast(@max(capacity, 0)), &needed) != .ok) return -1;
+    return @intCast(@min(needed, std.math.maxInt(i32)));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeEditImportedTransitionCount(env: *JniEnv, cls: jobject) i32 {
+    _ = env;
+    _ = cls;
+    return @intCast(abi.goss_edit_imported_transition_count());
+}
+
+export fn Java_com_gosslens_Gosslens_nativeEditImportedTransitionName(env: *JniEnv, cls: jobject, import_id: i32, out: jobject, capacity: i32) i32 {
+    _ = cls;
+    const bytes = getDirectBufferAddress(env, out) orelse return -1;
+    var needed: usize = 0;
+    if (abi.goss_edit_imported_transition_name(@intCast(@max(import_id, 0)), bytes, @intCast(@max(capacity, 0)), &needed) != .ok) return -1;
+    return @intCast(@min(needed, std.math.maxInt(i32)));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeEditTransitionByName(env: *JniEnv, cls: jobject, name: jobject, name_len: i32) i32 {
+    _ = cls;
+    const bytes = getDirectBufferAddress(env, name) orelse return -1;
+    var id: u32 = 0;
+    if (abi.goss_edit_transition_by_name(bytes, @intCast(@max(name_len, 0)), &id) != .ok) return -1;
+    return @intCast(id);
 }
 
 export fn Java_com_gosslens_Gosslens_nativeAutoCutCutAt(env: *JniEnv, cls: jobject, engine: i64, autocut: i32, index: i32, cut_buffer: jobject) i32 {
@@ -3050,4 +4152,143 @@ export fn Java_com_gosslens_Gosslens_nativeReportFrame(env: *JniEnv, cls: jobjec
     _ = env;
     _ = cls;
     return abi.goss_session_report_frame(sessionFromHandle(session), @intCast(@max(frame_time_us, 0)), thermal);
+}
+
+export fn Java_com_gosslens_Gosslens_nativeGradeCdlRead(env: *JniEnv, cls: jobject, engine: i64, document: jobject, document_len: i32, out: jobject) i32 {
+    _ = cls;
+    const src = getDirectBufferAddress(env, document) orelse return @backingInt(abi.Status.invalid_argument);
+    const held: [*]f32 = @ptrCast(@alignCast(getDirectBufferAddress(env, out) orelse return @backingInt(abi.Status.invalid_argument)));
+    var unsupported: u32 = 0;
+    const status = abi.goss_grade_cdl_read(
+        engineFromHandle(engine),
+        src,
+        @intCast(@max(document_len, 0)),
+        @ptrCast(held),
+        @ptrCast(held + 3),
+        @ptrCast(held + 6),
+        &held[9],
+        &unsupported,
+    );
+    held[10] = @floatFromInt(unsupported);
+    return @backingInt(status);
+}
+
+export fn Java_com_gosslens_Gosslens_nativeGradeCdlWrite(env: *JniEnv, cls: jobject, engine: i64, grade: jobject, out: jobject, capacity: i32) i32 {
+    _ = cls;
+    const held: [*]f32 = @ptrCast(@alignCast(getDirectBufferAddress(env, grade) orelse return @backingInt(abi.Status.invalid_argument)));
+    const into: ?[*]u8 = if (getDirectBufferAddress(env, out)) |at| at else null;
+    var written: usize = 0;
+    if (abi.goss_grade_cdl_write(
+        engineFromHandle(engine),
+        @ptrCast(held),
+        @ptrCast(held + 3),
+        @ptrCast(held + 6),
+        held[9],
+        into,
+        @intCast(@max(capacity, 0)),
+        &written,
+    ) != .ok) return -1;
+    return @intCast(written);
+}
+
+export fn Java_com_gosslens_Gosslens_nativeGradeCdlApply(env: *JniEnv, cls: jobject, grade: jobject, rgb: jobject) i32 {
+    _ = cls;
+    const held: [*]f32 = @ptrCast(@alignCast(getDirectBufferAddress(env, grade) orelse return @backingInt(abi.Status.invalid_argument)));
+    const colour: *[3]f32 = @ptrCast(@alignCast(getDirectBufferAddress(env, rgb) orelse return @backingInt(abi.Status.invalid_argument)));
+    return @backingInt(abi.goss_grade_cdl_apply(
+        @ptrCast(held),
+        @ptrCast(held + 3),
+        @ptrCast(held + 6),
+        held[9],
+        colour,
+        colour,
+    ));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeGradeClfApply(env: *JniEnv, cls: jobject, engine: i64, document: jobject, document_len: i32, rgb: jobject) i32 {
+    _ = cls;
+    const src = getDirectBufferAddress(env, document) orelse return @backingInt(abi.Status.invalid_argument);
+    const colour: *[3]f32 = @ptrCast(@alignCast(getDirectBufferAddress(env, rgb) orelse return @backingInt(abi.Status.invalid_argument)));
+    var unsupported: u32 = 0;
+    return @backingInt(abi.goss_grade_clf_apply(
+        engineFromHandle(engine),
+        src,
+        @intCast(@max(document_len, 0)),
+        colour,
+        colour,
+        &unsupported,
+    ));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeXrViewProjection(env: *JniEnv, cls: jobject, angles: jobject, near: f32, far: f32, out: jobject) i32 {
+    _ = cls;
+    const held: *const [4]f32 = @ptrCast(@alignCast(getDirectBufferAddress(env, angles) orelse return @backingInt(abi.Status.invalid_argument)));
+    const into: *[16]f32 = @ptrCast(@alignCast(getDirectBufferAddress(env, out) orelse return @backingInt(abi.Status.invalid_argument)));
+    return @backingInt(abi.goss_xr_view_projection(held, near, far, into));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeXrPoseMatrix(env: *JniEnv, cls: jobject, pose: jobject, out: jobject) i32 {
+    _ = cls;
+    const held: [*]f32 = @ptrCast(@alignCast(getDirectBufferAddress(env, pose) orelse return @backingInt(abi.Status.invalid_argument)));
+    const into: *[16]f32 = @ptrCast(@alignCast(getDirectBufferAddress(env, out) orelse return @backingInt(abi.Status.invalid_argument)));
+    return @backingInt(abi.goss_xr_pose_matrix(@ptrCast(held), @ptrCast(held + 4), into));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeFusionAssociateSound(env: *JniEnv, cls: jobject, level: f32, mouths: jobject, ids: jobject, count: i32, out: jobject) i32 {
+    _ = cls;
+    const heard: [*]const f32 = @ptrCast(@alignCast(getDirectBufferAddress(env, mouths) orelse return @backingInt(abi.Status.invalid_argument)));
+    const who: [*]const u32 = @ptrCast(@alignCast(getDirectBufferAddress(env, ids) orelse return @backingInt(abi.Status.invalid_argument)));
+    const into: [*]f32 = @ptrCast(@alignCast(getDirectBufferAddress(env, out) orelse return @backingInt(abi.Status.invalid_argument)));
+    var speaker: u32 = 0;
+    var ambiguous: u32 = 0;
+    const status = abi.goss_fusion_associate_sound(level, heard, who, @intCast(@max(count, 0)), &speaker, &into[1], &ambiguous);
+    into[0] = @floatFromInt(speaker);
+    into[2] = @floatFromInt(ambiguous);
+    return @backingInt(status);
+}
+
+export fn Java_com_gosslens_Gosslens_nativeFusionReadingStrangeness(env: *JniEnv, cls: jobject, reading: jobject, mean: jobject, spread: jobject, count: i32, past: f32, out: jobject) i32 {
+    _ = cls;
+    const read: [*]const f32 = @ptrCast(@alignCast(getDirectBufferAddress(env, reading) orelse return @backingInt(abi.Status.invalid_argument)));
+    const middle: [*]const f32 = @ptrCast(@alignCast(getDirectBufferAddress(env, mean) orelse return @backingInt(abi.Status.invalid_argument)));
+    const width: [*]const f32 = @ptrCast(@alignCast(getDirectBufferAddress(env, spread) orelse return @backingInt(abi.Status.invalid_argument)));
+    const into: [*]f32 = @ptrCast(@alignCast(getDirectBufferAddress(env, out) orelse return @backingInt(abi.Status.invalid_argument)));
+    var abstains: u32 = 0;
+    const status = abi.goss_fusion_reading_strangeness(read, middle, width, @intCast(@max(count, 0)), past, &into[0], &abstains);
+    into[1] = @floatFromInt(abstains);
+    return @backingInt(status);
+}
+
+export fn Java_com_gosslens_Gosslens_nativeFxBundleCount(env: *JniEnv, cls: jobject, path: jobject, path_len: i32) i32 {
+    _ = cls;
+    const src = getDirectBufferAddress(env, path) orelse return -1;
+    var count: u32 = 0;
+    if (abi.goss_fx_bundle_count(src, @intCast(@max(path_len, 0)), &count) != .ok) return -1;
+    return @intCast(count);
+}
+
+export fn Java_com_gosslens_Gosslens_nativeFxBundleIdentifier(env: *JniEnv, cls: jobject, path: jobject, path_len: i32, index: i32, out: jobject, capacity: i32) i32 {
+    _ = cls;
+    const src = getDirectBufferAddress(env, path) orelse return -1;
+    const into: ?[*]u8 = if (getDirectBufferAddress(env, out)) |at| at else null;
+    var written: usize = 0;
+    if (abi.goss_fx_bundle_identifier(src, @intCast(@max(path_len, 0)), @intCast(@max(index, 0)), into, @intCast(@max(capacity, 0)), &written) != .ok) return -1;
+    return @intCast(written);
+}
+
+export fn Java_com_gosslens_Gosslens_nativeFxBundleRender(env: *JniEnv, cls: jobject, engine: i64, path: jobject, path_len: i32, index: i32, width: i32, height: i32, in_rgba: jobject, out_rgba: jobject) i32 {
+    _ = cls;
+    const src = getDirectBufferAddress(env, path) orelse return @backingInt(abi.Status.invalid_argument);
+    const from = getDirectBufferAddress(env, in_rgba) orelse return @backingInt(abi.Status.invalid_argument);
+    const into = getDirectBufferAddress(env, out_rgba) orelse return @backingInt(abi.Status.invalid_argument);
+    return @backingInt(abi.goss_fx_bundle_render(
+        engineFromHandle(engine),
+        src,
+        @intCast(@max(path_len, 0)),
+        @intCast(@max(index, 0)),
+        @intCast(@max(width, 0)),
+        @intCast(@max(height, 0)),
+        from,
+        into,
+    ));
 }

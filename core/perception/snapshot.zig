@@ -243,10 +243,15 @@ pub const Reader = struct {
     at: usize,
     pub const Head = struct { schema: u16, total: u32, snapshot_us: i64 };
 
+    /// A record states its own length, and a reader trusts the smaller of that
+    /// and the buffer it was handed: a total past the buffer is a truncated
+    /// record, and a buffer past the total is somebody else's bytes.
     pub fn init(record: []const u8) Error!Reader {
         if (record.len < header_bytes) return error.Malformed;
         if (!std.mem.eql(u8, record[0..4], &magic)) return error.Malformed;
-        return .{ .record = record, .at = header_bytes };
+        const total = std.mem.readInt(u32, record[8..][0..4], .little);
+        if (total < header_bytes or total > record.len) return error.Malformed;
+        return .{ .record = record[0..total], .at = header_bytes };
     }
 
     pub fn head(r: Reader) Head {

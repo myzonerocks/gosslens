@@ -69,7 +69,10 @@ pub const Decoder = struct {
         var found = false;
         var width: u32 = 0;
         var height: u32 = 0;
-        var mime_z: [*:0]const u8 = undefined;
+        // The mime string belongs to the track format, which is deleted at the
+        // end of each turn of the loop, so it is copied rather than kept.
+        var mime_buf: [64]u8 = @splat(0);
+        var mime_len: usize = 0;
         while (track < tracks) : (track += 1) {
             const fmt = c.AMediaExtractor_getTrackFormat(ex, track) orelse continue;
             defer _ = c.AMediaFormat_delete(fmt);
@@ -83,7 +86,10 @@ pub const Decoder = struct {
                 if (w <= 0 or h <= 0) return error.OpenFailed;
                 width = @intCast(w);
                 height = @intCast(h);
-                mime_z = mime;
+                const named = std.mem.span(mime);
+                if (named.len >= mime_buf.len) return error.OpenFailed;
+                @memcpy(mime_buf[0..named.len], named);
+                mime_len = named.len;
                 found = true;
                 break;
             }
@@ -91,6 +97,7 @@ pub const Decoder = struct {
         if (!found) return error.OpenFailed;
         if (c.AMediaExtractor_selectTrack(ex, track) != c.AMEDIA_OK) return error.OpenFailed;
 
+        const mime_z: [*:0]const u8 = @ptrCast(mime_buf[0..mime_len :0]);
         const codec = c.AMediaCodec_createDecoderByType(mime_z) orelse return error.OpenFailed;
         errdefer _ = c.AMediaCodec_delete(codec);
         const cfg = c.AMediaExtractor_getTrackFormat(ex, track) orelse return error.OpenFailed;

@@ -10,7 +10,7 @@ const vibe = @import("vibe.zig");
 const template = @import("template.zig");
 
 const Template = template.Template;
-const Transition = template.Transition;
+const transition_registry = @import("transition.zig");
 const PhotoMotion = template.PhotoMotion;
 
 /// The most cuts one plan holds. Past this a reel is a film, not a montage.
@@ -538,7 +538,7 @@ pub fn build(items: []const Item, sounds: []const Sound, tpl: *const Template, c
             .end_us = cut_end,
             .transition_us = trans_us,
             .item = order[k],
-            .transition = if (k == 0) @backingInt(Transition.cut) else @backingInt(trans.kind),
+            .transition = if (k == 0) transition_registry.hard_cut else trans.kind,
             .speed = speed,
             // A cut that lands on a hard beat arrives fast and settles, which
             // is the shape an editor gives it by hand.
@@ -588,9 +588,28 @@ fn photo(score: f32) Item {
     return .{ .kind = @backingInt(ItemKind.photo), .score = score };
 }
 
+/// A template written here rather than taken from the catalogue, so a test of
+/// the planner's own arithmetic does not move when the catalogue does.
+fn paced(beats: f32, join: []const u8, motion: template.PhotoMotion) template.Template {
+    var tpl: template.Template = .{};
+    @memcpy(tpl.id[0..5], "paced");
+    @memcpy(tpl.display_name[0..5], "Paced");
+    tpl.cadence[0] = beats;
+    tpl.cadence_len = 1;
+    tpl.transitions[0] = transition_registry.byName(join).?;
+    tpl.transition_beats[0] = 0;
+    tpl.transition_len = 1;
+    tpl.min_clips = 1;
+    tpl.max_clips = 64;
+    tpl.photo_motion = @backingInt(motion);
+    tpl.speed = 1;
+    return tpl;
+}
+
 test "every cut lands on a beat and the reel runs the cadence the template names" {
     const gpa = t.allocator;
-    const tpl = (try template.builtinAt(gpa, 0)).?; // punch: 1, 1, 2
+    // One beat a cut, four of them: every cut lands on a beat of its own.
+    const tpl = (try template.builtinByIdentity(gpa, "goss.alpha.beat-sync-pop")).?;
     const items = [_]Item{ photo(0.9), photo(0.8), photo(0.7), photo(0.6), photo(0.5), photo(0.4) };
     const sounds = [_]Sound{.{ .grid = gridAt(120, 30), .id = 77 }};
     var cuts: [max_cuts]Cut = undefined;
@@ -600,42 +619,44 @@ test "every cut lands on a beat and the reel runs the cadence the template names
     try t.expectEqual(@as(u32, 77), p.sound_id);
     try t.expectEqual(@as(f32, 120), p.tempo_bpm);
     const period: i64 = 500_000;
-    // Punch cuts 1, 1, 2 beats and repeats, so the starts are 0, 1, 2, 4, 5, 6.
-    const want = [_]i64{ 0, 1, 2, 4, 5, 6 };
+    // A beat a cut, so the starts are the beats themselves.
+    const want = [_]i64{ 0, 1, 2, 3, 4, 5 };
     for (cuts[0..p.cut_count], want) |c, beats| {
         try t.expectEqual(beats * period, c.start_us);
         try t.expectEqual(@as(i64, 0), @rem(c.start_us, period));
         try t.expect(c.end_us > c.start_us);
     }
-    try t.expectEqual(@as(i64, 8 * period), p.duration_us);
+    try t.expectEqual(@as(i64, 6 * period), p.duration_us);
 }
 
 test "the same inputs plan the same bytes and a different template plans differently" {
     const gpa = t.allocator;
-    const punch = (try template.builtinAt(gpa, 0)).?;
-    const drift = (try template.builtinAt(gpa, 1)).?;
+    const fast = (try template.builtinByIdentity(gpa, "goss.alpha.beat-sync-pop")).?;
+    const slow = (try template.builtinByIdentity(gpa, "goss.alpha.cinematic-slow")).?;
     const items = [_]Item{ photo(0.9), photo(0.8), photo(0.7), photo(0.6) };
     const sounds = [_]Sound{.{ .grid = gridAt(120, 60), .id = 1 }};
 
     var a: [max_cuts]Cut = undefined;
     var b: [max_cuts]Cut = undefined;
-    const pa = build(&items, &sounds, &punch, 0, 3, &a);
-    const pb = build(&items, &sounds, &punch, 0, 3, &b);
+    const pa = build(&items, &sounds, &fast, 0, 3, &a);
+    const pb = build(&items, &sounds, &fast, 0, 3, &b);
     try t.expectEqualSlices(u8, std.mem.asBytes(&pa), std.mem.asBytes(&pb));
     try t.expectEqualSlices(u8, std.mem.sliceAsBytes(a[0..pa.cut_count]), std.mem.sliceAsBytes(b[0..pb.cut_count]));
 
     var c: [max_cuts]Cut = undefined;
-    const pc = build(&items, &sounds, &drift, 0, 3, &c);
-    // Drift holds each item four beats, so it covers the same media slower.
+    const pc = build(&items, &sounds, &slow, 0, 3, &c);
+    // The slow one holds each item eight beats, so it covers the same media
+    // over longer and its first two cuts are further apart.
     try t.expect(pc.duration_us > pa.duration_us);
-    try t.expectEqual(@as(i64, 2_000_000), c[1].start_us - c[0].start_us);
+    try t.expectEqual(@as(i64, 4_000_000), c[1].start_us - c[0].start_us);
 }
 
 test "the best media is kept when there is more than the music holds, in the caller's order" {
     const gpa = t.allocator;
-    const tpl = (try template.builtinAt(gpa, 2)).?; // flip: two beats a cut
-    // Eight seconds at 120 bpm is sixteen beats, which flip fills with eight
-    // cuts; the two weakest of ten pictures have to go.
+    // Four beats a cut, which fills sixteen beats with four cuts.
+    const tpl = (try template.builtinByIdentity(gpa, "goss.alpha.essentials-soft")).?;
+    // Eight seconds at 120 bpm is sixteen beats, which this fills with four
+    // cuts; the six weakest of ten pictures have to go.
     const items = [_]Item{
         photo(0.9), photo(0.1),  photo(0.8),  photo(0.7),  photo(0.6),
         photo(0.2), photo(0.95), photo(0.85), photo(0.75), photo(0.65),
@@ -643,8 +664,8 @@ test "the best media is kept when there is more than the music holds, in the cal
     const sounds = [_]Sound{.{ .grid = gridAt(120, 8), .id = 5 }};
     var cuts: [max_cuts]Cut = undefined;
     const p = build(&items, &sounds, &tpl, no_sound, 0, &cuts);
-    try t.expectEqual(@as(u32, 8), p.cut_count);
-    // The two lowest scores are gone and the rest keep their given order.
+    try t.expectEqual(@as(u32, 4), p.cut_count);
+    // The weakest are gone and the rest keep their given order.
     var prev: u32 = 0;
     for (cuts[0..p.cut_count], 0..) |c, i| {
         try t.expect(c.item != 1 and c.item != 5);
@@ -655,7 +676,8 @@ test "the best media is kept when there is more than the music holds, in the cal
 
 test "a track the template suits wins over one that merely looks alike" {
     const gpa = t.allocator;
-    const punch = (try template.builtinAt(gpa, 0)).?; // wants 105 bpm and up
+    // Written for a fast track: it wants 124 bpm and up.
+    const fast = (try template.builtinByIdentity(gpa, "goss.alpha.digital-glitch")).?;
     const items = [_]Item{
         .{ .score = 0.8, .look = .{ .energy = 0.8, .pace = 0.7, .brightness = 0.6, .warmth = 0.5 } },
         .{ .score = 0.7, .look = .{ .energy = 0.8, .pace = 0.7, .brightness = 0.6, .warmth = 0.5 } },
@@ -664,22 +686,24 @@ test "a track the template suits wins over one that merely looks alike" {
     const sounds = [_]Sound{
         // A slow track that matches the pictures closely.
         .{ .grid = gridAt(70, 40), .look = .{ .energy = 0.8, .pace = 0.7, .brightness = 0.6, .warmth = 0.5 }, .id = 10 },
-        // A fast one that matches less well but is what punch was written for.
+        // A fast one that matches less well but is what this was written for.
         .{ .grid = gridAt(150, 40), .look = .{ .energy = 0.7, .pace = 0.8, .brightness = 0.5, .warmth = 0.4 }, .id = 20 },
     };
     var cuts: [max_cuts]Cut = undefined;
-    const p = build(&items, &sounds, &punch, no_sound, 0, &cuts);
+    const p = build(&items, &sounds, &fast, no_sound, 0, &cuts);
     try t.expectEqual(@as(u32, 20), p.sound_id);
     try t.expect(p.match > 0.5);
 
     // A caller that insists gets what it asked for instead.
-    const forced = build(&items, &sounds, &punch, 0, 0, &cuts);
+    const forced = build(&items, &sounds, &fast, 0, 0, &cuts);
     try t.expectEqual(@as(u32, 10), forced.sound_id);
 }
 
 test "a clip shorter than its cut slows to fill it and never reads past its end" {
     const gpa = t.allocator;
-    const tpl = (try template.builtinAt(gpa, 1)).?; // drift: four beats a cut
+    // Four beats a cut, so a two-second cut at 120 bpm.
+    const tpl = paced(4, "crossfade", .auto);
+    _ = gpa;
     const items = [_]Item{
         // Two seconds of material for a two-second cut: plays as shot.
         .{ .kind = @backingInt(ItemKind.clip), .source_start_us = 0, .source_end_us = 2_000_000, .best_us = 1_000_000, .score = 0.9 },
@@ -700,7 +724,9 @@ test "a clip shorter than its cut slows to fill it and never reads past its end"
 
 test "a zoom moves toward what the eye goes to and stays inside the frame" {
     const gpa = t.allocator;
-    const tpl = (try template.builtinAt(gpa, 0)).?; // punch zooms in
+    // Zooming in, so a cut ends tighter than it began.
+    const tpl = paced(2, "cut", .zoom_in);
+    _ = gpa;
     const items = [_]Item{
         .{ .score = 0.9, .focus_x = 0.9, .focus_y = 0.1 },
         .{ .score = 0.8, .focus_x = 0.5, .focus_y = 0.5 },
@@ -724,8 +750,7 @@ test "a zoom moves toward what the eye goes to and stays inside the frame" {
 }
 
 test "pictures with no track still cut, and no media is no plan" {
-    const gpa = t.allocator;
-    const tpl = (try template.builtinAt(gpa, 0)).?;
+    const tpl = paced(2, "cut", .auto);
     const items = [_]Item{ photo(0.9), photo(0.8) };
     var cuts: [max_cuts]Cut = undefined;
     const p = build(&items, &.{}, &tpl, no_sound, 0, &cuts);
@@ -747,15 +772,18 @@ test "pictures with no track still cut, and no media is no plan" {
 
 test "the first cut opens without a transition and no transition eats its cut" {
     const gpa = t.allocator;
-    const tpl = (try template.builtinAt(gpa, 1)).?; // drift crossfades a beat
+    // A crossfade on every join but the first, which opens on nothing.
+    var tpl = paced(4, "crossfade", .auto);
+    tpl.transition_beats[0] = 1;
+    _ = gpa;
     const items = [_]Item{ photo(0.9), photo(0.8), photo(0.7) };
     const sounds = [_]Sound{.{ .grid = gridAt(120, 40), .id = 1 }};
     var cuts: [max_cuts]Cut = undefined;
     const p = build(&items, &sounds, &tpl, no_sound, 0, &cuts);
     try t.expectEqual(@as(i64, 0), cuts[0].transition_us);
-    try t.expectEqual(@backingInt(Transition.cut), cuts[0].transition);
+    try t.expectEqual(transition_registry.hard_cut, cuts[0].transition);
     for (cuts[1..p.cut_count]) |c| {
-        try t.expectEqual(@backingInt(Transition.crossfade), c.transition);
+        try t.expectEqual(transition_registry.byName("crossfade").?, c.transition);
         try t.expect(c.transition_us > 0);
         try t.expect(c.transition_us * 2 <= c.end_us - c.start_us);
     }

@@ -10,6 +10,10 @@
 
 const std = @import("std");
 
+/// Animation timing and easing by the W3C profile, which a lens trigger and an
+/// edit keyframe both read.
+pub const timing = @import("timing.zig");
+
 /// ~120hz. Fine enough that a spring never visibly steps, coarse enough
 /// that a lens with many in-flight ramps stays cheap.
 pub const fixed_step_us: u32 = 8_333;
@@ -252,4 +256,8 @@ test "an absurd duration saturates instead of overflowing the us field" {
     const ramp = Ramp.startLinear(0, 1, std.math.maxInt(u32));
     try t.expectEqual(std.math.maxInt(u32), ramp.duration_us);
     try t.expect(!ramp.done);
+}
+
+test {
+    _ = timing;
 }

@@ -1,0 +1,366 @@
+{
+  "edition": "glf-1.0",
+  "note": "The node types this edition defines. A document may name a type outside this catalogue; it never draws, and activation reports that node and the reason. The engine's own registry is checked against this file in the build, so a type added to one and not the other fails.",
+  "types": [
+    {
+      "type": "beauty.face",
+      "identifier": "beauty_face",
+      "family": "beauty",
+      "note": "Beauty and retouch, which key a face region and act only inside it."
+    },
+    {
+      "type": "beauty.reshape",
+      "identifier": "beauty_reshape",
+      "family": "beauty",
+      "note": "Beauty and retouch, which key a face region and act only inside it."
+    },
+    {
+      "type": "beauty.lipstick",
+      "identifier": "beauty_lipstick",
+      "family": "beauty",
+      "note": "Beauty and retouch, which key a face region and act only inside it."
+    },
+    {
+      "type": "beauty.blusher",
+      "identifier": "beauty_blusher",
+      "family": "beauty",
+      "note": "Beauty and retouch, which key a face region and act only inside it."
+    },
+    {
+      "type": "shader.pass",
+      "identifier": "shader_pass",
+      "family": "shader",
+      "note": "A full-frame pass drawn by a shader the bundle ships."
+    },
+    {
+      "type": "mesh.face",
+      "identifier": "mesh_face",
+      "family": "mesh",
+      "note": "Geometry fitted to a tracked subject."
+    },
+    {
+      "type": "mesh.lashes",
+      "identifier": "mesh_lashes",
+      "family": "mesh",
+      "note": "Geometry fitted to a tracked subject."
+    },
+    {
+      "type": "paint.face",
+      "identifier": "paint_face",
+      "family": "paint",
+      "note": "A texture laid onto a tracked subject through its own mesh."
+    },
+    {
+      "type": "face.swap",
+      "identifier": "face_swap",
+      "family": "face",
+      "note": "A face operation that replaces rather than retouches."
+    },
+    {
+      "type": "lut.pass",
+      "identifier": "lut_pass",
+      "family": "lut",
+      "note": "A full-frame image pass composited in declared order."
+    },
+    {
+      "type": "blend.pass",
+      "identifier": "blend_pass",
+      "family": "blend",
+      "note": "A full-frame image pass composited in declared order."
+    },
+    {
+      "type": "blur.pass",
+      "identifier": "blur_pass",
+      "family": "blur",
+      "note": "A full-frame image pass composited in declared order."
+    },
+    {
+      "type": "grade.pass",
+      "identifier": "grade_pass",
+      "family": "grade",
+      "note": "A full-frame image pass composited in declared order."
+    },
+    {
+      "type": "dehaze.pass",
+      "identifier": "dehaze_pass",
+      "family": "dehaze",
+      "note": "A full-frame image pass composited in declared order."
+    },
+    {
+      "type": "relight.pass",
+      "identifier": "relight_pass",
+      "family": "relight",
+      "note": "A full-frame image pass composited in declared order."
+    },
+    {
+      "type": "glare.pass",
+      "identifier": "glare_pass",
+      "family": "glare",
+      "note": "A full-frame image pass composited in declared order."
+    },
+    {
+      "type": "vignette.pass",
+      "identifier": "vignette_pass",
+      "family": "vignette",
+      "note": "A full-frame image pass composited in declared order."
+    },
+    {
+      "type": "fxaa.pass",
+      "identifier": "fxaa_pass",
+      "family": "fxaa",
+      "note": "A full-frame image pass composited in declared order."
+    },
+    {
+      "type": "taa.pass",
+      "identifier": "taa_pass",
+      "family": "taa",
+      "note": "A full-frame image pass composited in declared order."
+    },
+    {
+      "type": "grain.pass",
+      "identifier": "grain_pass",
+      "family": "grain",
+      "note": "A full-frame image pass composited in declared order."
+    },
+    {
+      "type": "flare.pass",
+      "identifier": "flare_pass",
+      "family": "flare",
+      "note": "A full-frame image pass composited in declared order."
+    },
+    {
+      "type": "volume.pass",
+      "identifier": "volume_pass",
+      "family": "volume",
+      "note": "A full-frame image pass composited in declared order."
+    },
+    {
+      "type": "lowlight.pass",
+      "identifier": "lowlight_pass",
+      "family": "lowlight",
+      "note": "A full-frame image pass composited in declared order."
+    },
+    {
+      "type": "undistort.pass",
+      "identifier": "undistort_pass",
+      "family": "undistort",
+      "note": "A full-frame image pass composited in declared order."
+    },
+    {
+      "type": "awb.pass",
+      "identifier": "awb_pass",
+      "family": "awb",
+      "note": "A full-frame image pass composited in declared order."
+    },
+    {
+      "type": "stabilize.pass",
+      "identifier": "stabilize_pass",
+      "family": "stabilize",
+      "note": "A full-frame image pass composited in declared order."
+    },
+    {
+      "type": "zoom.pass",
+      "identifier": "zoom_pass",
+      "family": "zoom",
+      "note": "A full-frame image pass composited in declared order."
+    },
+    {
+      "type": "dereflect.pass",
+      "identifier": "dereflect_pass",
+      "family": "dereflect",
+      "note": "A full-frame image pass composited in declared order."
+    },
+    {
+      "type": "harmonize.pass",
+      "identifier": "harmonize_pass",
+      "family": "harmonize",
+      "note": "A full-frame image pass composited in declared order."
+    },
+    {
+      "type": "inpaint.pass",
+      "identifier": "inpaint_pass",
+      "family": "inpaint",
+      "note": "A full-frame image pass composited in declared order."
+    },
+    {
+      "type": "rolling.pass",
+      "identifier": "rolling_pass",
+      "family": "rolling",
+      "note": "A full-frame image pass composited in declared order."
+    },
+    {
+      "type": "parallax.pass",
+      "identifier": "parallax_pass",
+      "family": "parallax",
+      "note": "A full-frame image pass composited in declared order."
+    },
+    {
+      "type": "bloom.pass",
+      "identifier": "bloom_pass",
+      "family": "bloom",
+      "note": "A full-frame image pass composited in declared order."
+    },
+    {
+      "type": "dof.pass",
+      "identifier": "dof_pass",
+      "family": "dof",
+      "note": "A full-frame image pass composited in declared order."
+    },
+    {
+      "type": "fog.pass",
+      "identifier": "fog_pass",
+      "family": "fog",
+      "note": "A full-frame image pass composited in declared order."
+    },
+    {
+      "type": "outline.pass",
+      "identifier": "outline_pass",
+      "family": "outline",
+      "note": "A full-frame image pass composited in declared order."
+    },
+    {
+      "type": "occluder.pass",
+      "identifier": "occluder_pass",
+      "family": "occluder",
+      "note": "A full-frame image pass composited in declared order."
+    },
+    {
+      "type": "cutout.pass",
+      "identifier": "cutout_pass",
+      "family": "cutout",
+      "note": "A full-frame image pass composited in declared order."
+    },
+    {
+      "type": "tint.pass",
+      "identifier": "tint_pass",
+      "family": "tint",
+      "note": "A full-frame image pass composited in declared order."
+    },
+    {
+      "type": "smooth.pass",
+      "identifier": "smooth_pass",
+      "family": "smooth",
+      "note": "A full-frame image pass composited in declared order."
+    },
+    {
+      "type": "retouch.pass",
+      "identifier": "retouch_pass",
+      "family": "retouch",
+      "note": "A full-frame image pass composited in declared order."
+    },
+    {
+      "type": "matte.refine",
+      "identifier": "matte_refine",
+      "family": "matte",
+      "note": "A matte refined or grown from a segmentation channel."
+    },
+    {
+      "type": "matte.hair",
+      "identifier": "matte_hair",
+      "family": "matte",
+      "note": "A matte refined or grown from a segmentation channel."
+    },
+    {
+      "type": "stylize.pass",
+      "identifier": "stylize_pass",
+      "family": "stylize",
+      "note": "A full-frame image pass composited in declared order."
+    },
+    {
+      "type": "edge.pass",
+      "identifier": "edge_pass",
+      "family": "edge",
+      "note": "A full-frame image pass composited in declared order."
+    },
+    {
+      "type": "warp.pass",
+      "identifier": "warp_pass",
+      "family": "warp",
+      "note": "A full-frame image pass composited in declared order."
+    },
+    {
+      "type": "reshape.bank",
+      "identifier": "reshape_bank",
+      "family": "reshape",
+      "note": "A shape change driven by a bank of named amounts."
+    },
+    {
+      "type": "reshape.body",
+      "identifier": "reshape_body",
+      "family": "reshape",
+      "note": "A shape change driven by a bank of named amounts."
+    },
+    {
+      "type": "trail.pass",
+      "identifier": "trail_pass",
+      "family": "trail",
+      "note": "A full-frame image pass composited in declared order."
+    },
+    {
+      "type": "ssr.pass",
+      "identifier": "ssr_pass",
+      "family": "ssr",
+      "note": "A full-frame image pass composited in declared order."
+    },
+    {
+      "type": "env.pass",
+      "identifier": "env_pass",
+      "family": "env",
+      "note": "A full-frame image pass composited in declared order."
+    },
+    {
+      "type": "model.gltf",
+      "identifier": "model_gltf",
+      "family": "model",
+      "note": "Content loaded from an asset the bundle carries."
+    },
+    {
+      "type": "draw.board",
+      "identifier": "draw_board",
+      "family": "draw",
+      "note": "A surface a person draws onto."
+    },
+    {
+      "type": "layout.composite",
+      "identifier": "layout_composite",
+      "family": "layout",
+      "note": "The composite of several sources into one frame."
+    },
+    {
+      "type": "sprite.2d",
+      "identifier": "sprite_2d",
+      "family": "sprite",
+      "note": "A quad drawn from an image or a host source."
+    },
+    {
+      "type": "text.2d",
+      "identifier": "text_2d",
+      "family": "text",
+      "note": "Text drawn in the built-in font or one the bundle ships."
+    },
+    {
+      "type": "meter.2d",
+      "identifier": "meter_2d",
+      "family": "meter",
+      "note": "A reading of the submitted audio, drawn."
+    },
+    {
+      "type": "shape.2d",
+      "identifier": "shape_2d",
+      "family": "shape",
+      "note": "A vector path, filled and stroked."
+    },
+    {
+      "type": "video.texture",
+      "identifier": "video_texture",
+      "family": "video",
+      "note": "A clip drawn as a texture."
+    },
+    {
+      "type": "splat.cloud",
+      "identifier": "splat_cloud",
+      "family": "splat",
+      "note": "A point cloud drawn as splats."
+    }
+  ]
+}

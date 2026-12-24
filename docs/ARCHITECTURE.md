@@ -147,10 +147,10 @@ other dependency and stay behind their adapters; engine-owned ones live in
   read by an animal keypoint model), segmentation, and gesture models run on
   the tracking module's inference rail, the same one the face pipeline uses. Creator
   models load through that rail's model-loading contract. The rail schedules
-  its own delegate: it tries the platform accelerator first, CoreML on Apple
-  and NNAPI on Android, and falls back to the XNNPACK CPU delegate wherever a
-  device has no accelerator, so the same model loads everywhere and runs on
-  the fastest path the target offers.
+  its own delegate: the XNNPACK CPU delegate by default on every target, and a
+  platform accelerator (CoreML on Apple, NNAPI on Android) when a host asks for
+  one by name. Both accelerators are opt-in because each crashes inside its own
+  vendor code on a device, which no caller can catch and fall back from.
 - Every landmark stream, the face, hand and pose workers and the results a
   host submits, runs through one engine-owned temporal filter in
   `core/tracking/smoothing.zig`: a one-euro low-pass per coordinate, a
@@ -181,7 +181,11 @@ other dependency and stay behind their adapters; engine-owned ones live in
   separation, each deterministic and model-free.
 - Particles and post effects are engine-owned bgfx passes, not a dependency;
   a lens light that casts shadows draws every lit caster into one shadow map
-  before the chain, and every lit model reads it.
+  before the chain, and every lit model reads it. A model mesh draws as a
+  solid wherever its anchor puts it: back faces culled, depths ordered inside
+  the node's view, and the lens light shading it. The tracked head and the
+  tracked body's own limbs are written into that depth first, so worn geometry
+  behind a head or a torso is hidden by it.
 - Capture and recording produce a photo, an HD still with supersample and
   tiling, a GIF, or an H.264 or HEVC recording from the same composited frame
   the screen shows, through platform encoders behind `adapters/media/`.

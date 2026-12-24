@@ -1,0 +1,14 @@
+{
+  "glf": "1.0",
+  "id": "goss.wardrobe.replace-ink-dress",
+  "version": "1.0.0",
+  "display_name": "Ink Dress",
+  "engine_compat": ">=0.5",
+  "capabilities": ["segmentation"],
+  "parameters": [],
+  "nodes": [
+    {"id": "clear", "type": "inpaint.pass", "inputs": {"frame": "camera"}, "params": {}, "inpaint": {"mask": "dress", "radius": 0.16, "coherence": 1.0}},
+    {"id": "recolour", "type": "tint.pass", "inputs": {"frame": "clear"}, "params": {}, "tint": {"color": [0.14, 0.14, 0.2], "opacity": 0.95, "mask": "dress", "blend": "normal", "finish": "matte"}}
+  ],
+  "triggers": []
+}

@@ -1,0 +1,42 @@
+{
+  "get": "1.0",
+  "id": "goss.reference.golden-memories",
+  "version": "1.0.0",
+  "display_name": "Golden Memories",
+  "cadence": [
+    4,
+    4,
+    2,
+    2,
+    8
+  ],
+  "transitions": [
+    {
+      "kind": "crossfade",
+      "beats": 1.0
+    },
+    {
+      "kind": "zoom",
+      "beats": 0.5
+    }
+  ],
+  "palette": [
+    "crossfade",
+    "zoom"
+  ],
+  "order": "build",
+  "clips": {
+    "min": 4,
+    "max": 28
+  },
+  "photo_motion": "zoom_in",
+  "motion_amount": 0.1,
+  "speed": 0.95,
+  "start": "section",
+  "music": {
+    "tempo_min": 60,
+    "tempo_max": 96,
+    "energy_min": 0.1,
+    "energy_max": 0.5
+  }
+}

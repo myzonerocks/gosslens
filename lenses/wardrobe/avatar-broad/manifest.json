@@ -1,0 +1,13 @@
+{
+  "glf": "1.0",
+  "id": "goss.wardrobe.avatar-broad",
+  "version": "1.0.0",
+  "display_name": "Broad Avatar",
+  "engine_compat": ">=0.5",
+  "capabilities": [],
+  "parameters": [],
+  "nodes": [
+    {"id": "figure", "type": "model.gltf", "inputs": {"frame": "camera"}, "params": {}, "anchor": "body"}
+  ],
+  "triggers": []
+}

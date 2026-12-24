@@ -1,0 +1,42 @@
+{
+  "get": "1.0",
+  "id": "goss.alpha.paper-scrapbook",
+  "version": "1.0.0",
+  "display_name": "Paper Scrapbook",
+  "cadence": [
+    2,
+    2,
+    1,
+    1,
+    4
+  ],
+  "transitions": [
+    {
+      "kind": "wipe",
+      "beats": 0.5
+    },
+    {
+      "kind": "crossfade",
+      "beats": 0.75
+    }
+  ],
+  "palette": [
+    "wipe",
+    "crossfade"
+  ],
+  "order": "build",
+  "clips": {
+    "min": 4,
+    "max": 24
+  },
+  "photo_motion": "zoom_in",
+  "motion_amount": 0.08,
+  "speed": 1.0,
+  "start": "downbeat",
+  "music": {
+    "tempo_min": 70,
+    "tempo_max": 104,
+    "energy_min": 0.15,
+    "energy_max": 0.6
+  }
+}
