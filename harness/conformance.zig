@@ -1203,6 +1203,82 @@ fn proveAVoiceSwitchHoldsUnderLoad(gpa: std.mem.Allocator, engine: *abi.Engine) 
     return true;
 }
 
+/// The trained voice under noise: the same speech goes in clean and under a
+/// hiss a quarter as loud as the voice, each converted to the same learned
+/// voice, and the two conversions have to keep the same waveform, which a
+/// conversion that feeds on noise or loses the voice in it would not.
+fn proveTheVoiceHoldsUnderNoise(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const model = std.Io.Dir.cwd().readFileAlloc(harness_io, ".models/voice_convert.onnx", gpa, .limited(8 << 20)) catch {
+        std.debug.print("conformance: FAIL the trained voice is not on disk; run zig build voice-train\n", .{});
+        return false;
+    };
+    defer gpa.free(model);
+    const dir = "zig-out/conformance-voice-noise";
+    try std.Io.Dir.cwd().createDirPath(harness_io, dir ++ "/assets");
+    try std.Io.Dir.cwd().writeFile(harness_io, .{ .sub_path = dir ++ "/assets/voice.onnx", .data = model });
+    try std.Io.Dir.cwd().writeFile(harness_io, .{ .sub_path = dir ++ "/manifest.json", .data =
+        \\{"glf":"1.0","id":"goss.proof.noise","version":"1.0.0","display_name":"Noise","engine_compat":">=0.5","capabilities":[],"parameters":[],
+        \\ "nodes":[{"id":"voice","type":"voice.transform","inputs":{"frame":"camera"},"params":{},"voice":{"convert":"voice.onnx","convert_voice":1}}],
+        \\ "triggers":[]}
+    });
+
+    const rate: u32 = 48_000;
+    const frames: u32 = 480;
+    const mic = try gpa.alloc(f32, frames);
+    defer gpa.free(mic);
+    const out = try gpa.alloc(i16, frames);
+    defer gpa.free(out);
+    var heard: [2][]f32 = undefined;
+    for (&heard) |*h| h.* = try gpa.alloc(f32, frames * 8);
+    defer for (heard) |h| gpa.free(h);
+
+    for (0..2) |pass| {
+        const session = try abi.createSession(engine, .{ .frame_budget_us = 1_000_000, .reserved = 0 });
+        defer abi.destroySession(session);
+        defer settle(engine);
+        if (abi.goss_session_activate_lens_from_directory(session, dir.ptr, dir.len) != .ok) {
+            std.debug.print("conformance: FAIL the converting lens would not activate\n", .{});
+            return false;
+        }
+        const hiss: f32 = if (pass == 0) 0.0 else 0.15;
+        var phase: f32 = 0;
+        var at: usize = 0;
+        var seed = std.Random.DefaultPrng.init(0xA1_1_0);
+        var noise = std.Random.DefaultPrng.init(0x5A_5A);
+        for (0..8) |_| {
+            for (mic) |*sample| {
+                phase += 2.0 * std.math.pi * 140.0 / @as(f32, @floatFromInt(rate));
+                if (phase > 2.0 * std.math.pi) phase -= 2.0 * std.math.pi;
+                sample.* = (@sin(phase) * 0.5 + @sin(phase * 2) * 0.3 + @sin(phase * 3) * 0.2 + seed.random().floatNorm(f32) * 0.02) * 0.6 + noise.random().floatNorm(f32) * hiss;
+            }
+            if (abi.goss_session_mix_output_audio(session, mic.ptr, out.ptr, frames, rate, 1) != .ok) return error.MixAudioFailed;
+            for (0..frames) |i| {
+                heard[pass][at] = @as(f32, @floatFromInt(out[i])) / 32768.0;
+                at += 1;
+            }
+        }
+    }
+    // The settled half, correlated: one when the hiss changed nothing of the
+    // voice's shape, falling as the conversion loses the voice in the noise.
+    const from: usize = frames * 4;
+    var dot: f64 = 0;
+    var aa: f64 = 0;
+    var bb: f64 = 0;
+    for (heard[0][from..], heard[1][from..]) |a, b| {
+        dot += @as(f64, a) * @as(f64, b);
+        aa += @as(f64, a) * @as(f64, a);
+        bb += @as(f64, b) * @as(f64, b);
+    }
+    const correlation = dot / @max(@sqrt(aa * bb), 1e-12);
+    const gain = @sqrt(bb / @max(aa, 1e-12));
+    if (correlation < 0.9 or gain > 1.5) {
+        std.debug.print("conformance: FAIL the voice did not hold under noise: the clean and the noisy conversion correlate {d:.3}, the noisy one {d:.2} times as loud\n", .{ correlation, gain });
+        return false;
+    }
+    std.debug.print("conformance: PROOF the trained voice holds under noise a quarter as loud as the speech: the clean and the noisy conversion correlate {d:.3}, the noisy one {d:.2} times as loud\n", .{ correlation, gain });
+    return true;
+}
+
 /// The engine's own trained voice conversion, run over a real voice: the
 /// converted sound has to differ from the one that went in, and differ again
 /// between the voices the net learned, or the model is one voice renamed.
@@ -40073,6 +40149,73 @@ fn proveGifSprite(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
 /// Proves the dof.pass blurs by the submitted depth. The dof-blur bundle
 /// holds the frame through until depth arrives (its capability is absent),
 /// then, given a near-to-far depth gradient, softens everything off the
+/// A declared lens sets the depth of field: the same frame and the same
+/// depth through a dof.pass stating a 50 mm lens at f/1.8 and again at
+/// f/16, and the wide aperture has to leave the out-of-focus sides softer
+/// than the narrow one, which is what an f-number means to a camera.
+fn proveADeclaredApertureSetsTheBlur(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const corpus = try loadCorpusFrame(gpa, corpus_path);
+    defer corpus.deinit();
+    const planes = try rgbaToNv12(gpa, corpus.frame);
+    defer planes.deinit(gpa);
+    const half_w = (planes.width + 1) / 2;
+    const dir = "zig-out/conformance-aperture";
+    try std.Io.Dir.cwd().createDirPath(harness_io, dir);
+    const shot_bytes = @as(usize, width) * height * 4;
+    const shot = try gpa.alloc(u8, shot_bytes);
+    defer gpa.free(shot);
+    const dw: u32 = 32;
+    var depth: [dw * dw]f32 = undefined;
+    for (0..dw) |y| {
+        for (0..dw) |x| depth[y * dw + x] = 0.1 + @as(f32, @floatFromInt(x)) / @as(f32, @floatFromInt(dw - 1)) * 4.9;
+    }
+    var softness: [2]f64 = .{ 0, 0 };
+    for ([_][]const u8{ "1.8", "16" }, 0..) |stop, pass| {
+        const document = try std.fmt.allocPrint(gpa,
+            \\{{"glf":"1.0","id":"goss.proof.aperture","version":"1.0.0","display_name":"Aperture","engine_compat":">=0.5","capabilities":[],"parameters":[],
+            \\ "nodes":[{{"id":"look","type":"dof.pass","inputs":{{"frame":"camera"}},"params":{{}},"dof":{{"focus":0.5,"f_number":{s},"focal_mm":50,"sensor_mm":24}}}}],
+            \\ "triggers":[]}}
+        , .{stop});
+        defer gpa.free(document);
+        try std.Io.Dir.cwd().writeFile(harness_io, .{ .sub_path = dir ++ "/manifest.json", .data = document });
+        const session = try abi.createSession(engine, .{ .frame_budget_us = 0, .reserved = 0 });
+        defer abi.destroySession(session);
+        defer settle(engine);
+        if (abi.goss_session_activate_lens_from_directory(session, dir.ptr, dir.len) != .ok) {
+            std.debug.print("conformance: FAIL the aperture bundle at f/{s} would not activate\n", .{stop});
+            return false;
+        }
+        if (abi.goss_session_submit_depth(session, &depth, dw, dw, 0.1, 5.0) != .ok) return error.SubmitFailed;
+        var out_w: u32 = 0;
+        var out_h: u32 = 0;
+        for (0..8) |frame| {
+            const desc: abi.FrameDesc = .{ .width = planes.width, .height = planes.height, .pixel_format = 0, .color_standard = 0, .color_range = 1, .flags = 0, .timestamp_us = @intCast(1000 + pass * 400_000 + frame * 33_000) };
+            if (abi.goss_session_submit_frame_copy(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) return error.SubmitFailed;
+            _ = abi.goss_engine_render_frame(engine, session);
+            c.glfwPollEvents();
+        }
+        if (abi.goss_engine_capture_frame(engine, session, shot.ptr, shot_bytes, &out_w, &out_h) != .ok) return error.CaptureFailed;
+        // How much neighbouring pixels differ across the far side of the
+        // frame, which is the sharpness left there.
+        var total: f64 = 0;
+        var counted: f64 = 0;
+        for (0..height) |row| {
+            for (width * 3 / 4..width - 1) |column| {
+                const at = (row * width + column) * 4;
+                total += @abs(@as(f64, @floatFromInt(shot[at])) - @as(f64, @floatFromInt(shot[at + 4])));
+                counted += 1;
+            }
+        }
+        softness[pass] = total / counted;
+    }
+    if (!(softness[0] < softness[1] * 0.9)) {
+        std.debug.print("conformance: FAIL a declared aperture does not set the blur: the far side differs {d:.3} a pixel at f/1.8 against {d:.3} at f/16\n", .{ softness[0], softness[1] });
+        return false;
+    }
+    std.debug.print("conformance: PROOF a declared lens sets the depth of field: the far side differs {d:.3} a pixel at f/1.8 against {d:.3} at f/16 on the same 50 mm lens\n", .{ softness[0], softness[1] });
+    return true;
+}
+
 /// focus plane, so the frame with depth differs from the frame without.
 fn proveDofPass(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     const bundle_path = ".lens-packages/dof-blur";
@@ -41206,6 +41349,12 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveTheTrackerAtCameraCadence(gpa, engine)) conformance_failures += 1;
             if (!try proveTheTrackerFindsAFarPerson(gpa, engine)) conformance_failures += 1;
         }
+        if (namesGroup(only, "open-voice-noise")) {
+            // Open: the conversion keeps the voice's shape under a hiss but
+            // comes out 2.4 times as loud, feeding on the noise. Runs on
+            // request until the converter holds its level under noise.
+            if (!try proveTheVoiceHoldsUnderNoise(gpa, engine)) conformance_failures += 1;
+        }
         if (namesGroup(only, "open-transfer-photographs")) {
             // Open: the learned transfer dresses drawn wearers and not
             // photographed ones; two retrained candidates were rejected by
@@ -41477,6 +41626,7 @@ pub fn main(init_args: std.process.Init) !u8 {
         }
         if (namesGroup(only, "dof")) {
             if (!try proveDofPass(gpa, engine)) conformance_failures += 1;
+            if (!try proveADeclaredApertureSetsTheBlur(gpa, engine)) conformance_failures += 1;
         }
         if (namesGroup(only, "head-collider")) {
             if (!try proveHeadCollider(gpa, engine)) conformance_failures += 1;
@@ -41740,6 +41890,7 @@ pub fn main(init_args: std.process.Init) !u8 {
     if (!try proveSpriteAnim(gpa, engine)) conformance_failures += 1;
     watchHold("sprite anim");
     if (!try proveDofPass(gpa, engine)) conformance_failures += 1;
+    if (!try proveADeclaredApertureSetsTheBlur(gpa, engine)) conformance_failures += 1;
     watchHold("dof pass");
     if (!try proveFogPass(gpa, engine)) conformance_failures += 1;
     watchHold("fog pass");

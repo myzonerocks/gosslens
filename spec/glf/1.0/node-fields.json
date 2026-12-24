@@ -105,7 +105,10 @@
     ]},
     { "type": "dof.pass", "key": "dof", "fields": [
       { "name": "focus", "kind": "number", "required": false, "default": 0.5 },
-      { "name": "strength", "kind": "number", "required": false, "default": 4 }
+      { "name": "strength", "kind": "number", "required": false, "default": 4 },
+      { "name": "f_number", "kind": "number", "required": false, "default": 0 },
+      { "name": "focal_mm", "kind": "number", "required": false, "default": 50 },
+      { "name": "sensor_mm", "kind": "number", "required": false, "default": 24 }
     ]},
     { "type": "fog.pass", "key": "fog", "fields": [
       { "name": "r", "kind": "number", "required": false, "default": 0.7 },

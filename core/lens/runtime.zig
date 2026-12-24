@@ -1378,7 +1378,7 @@ pub const Lens = struct {
             const node = self.findNode(graph_index) orelse continue;
             if (node.node_type != .dof_pass) continue;
             const d = node.dof orelse manifest.DofField{};
-            try out.append(gpa, .{ .graph_index = node.graph_index, .focus = d.focus, .strength = d.strength });
+            try out.append(gpa, .{ .graph_index = node.graph_index, .focus = d.focus, .strength = d.effectiveStrength() });
         }
         return out.toOwnedSlice(gpa);
     }

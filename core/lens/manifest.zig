@@ -83,8 +83,7 @@ pub const mask_channels = [_][]const u8{
     "highlight", "lash_line",  "under_eye",  "nasolabial", "sclera",
     "t_zone",    "hair_matte", "sky",        "ground",     "building",
     "ear",       "lid_inner",  "lid_center", "lid_outer",  "lid_crease",
-    "saliency",  "upper_body", "lower_body", "dress",
-    "neck",
+    "saliency",  "upper_body", "lower_body", "dress",      "neck",
 };
 
 /// mask_channels[1..model_class_end] are the selfie_multiclass model outputs
@@ -605,9 +604,22 @@ pub const BloomField = struct {
 pub const DofField = struct {
     /// A dof.pass node's focus plane (0..1 in the submitted depth's
     /// near..far range) and blur strength (how sharply the frame softens
-    /// with distance from that plane).
+    /// with distance from that plane). A declared lens sets the strength
+    /// instead: an f-number with the focal length and sensor height.
     focus: f32 = 0.5,
     strength: f32 = 4.0,
+    f_number: f32 = 0.0,
+    focal_mm: f32 = 50.0,
+    sensor_mm: f32 = 24.0,
+
+    /// The blur strength a declared aperture gives: the entrance pupil's
+    /// size against the sensor, scaled so a 50 mm lens at f/1.8 on a 24 mm
+    /// sensor reads near nine and the same lens at f/16 near one. Without an
+    /// f-number the stated strength stands.
+    pub fn effectiveStrength(self: DofField) f32 {
+        if (!(self.f_number > 0) or !(self.focal_mm > 0) or !(self.sensor_mm > 0)) return self.strength;
+        return (self.focal_mm / self.f_number) / self.sensor_mm * 8.0;
+    }
 };
 
 pub const FogField = struct {
@@ -3484,6 +3496,9 @@ fn parseNodes(arena: std.mem.Allocator, diags: *Diagnostics, path: *PathStack, a
                 var field: DofField = .{};
                 if (getField(dv.object, "focus")) |v| field.focus = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.focus)), 0.0, 1.0);
                 if (getField(dv.object, "strength")) |v| field.strength = @floatCast(numberOf(v) orelse field.strength);
+                if (getField(dv.object, "f_number")) |v| field.f_number = @floatCast(numberOf(v) orelse field.f_number);
+                if (getField(dv.object, "focal_mm")) |v| field.focal_mm = @floatCast(numberOf(v) orelse field.focal_mm);
+                if (getField(dv.object, "sensor_mm")) |v| field.sensor_mm = @floatCast(numberOf(v) orelse field.sensor_mm);
                 dof_field = field;
             }
             path.pop(dmark);

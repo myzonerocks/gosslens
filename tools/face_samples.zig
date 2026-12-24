@@ -39,6 +39,72 @@ fn writeFace(gpa: std.mem.Allocator, io: std.Io, path: []const u8, values: *cons
     try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = path, .data = encoded.items });
 }
 
+/// One held-back face: its mean error and three readings of the picture
+/// itself, so the error can be split by the light on the face, its tone and
+/// how far from frontal it is, without any label the corpus does not carry.
+const Reading = struct { err: f64, light: f64, tone: f64, turn: f64 };
+
+/// Light is the face's mean luma; tone is its mean red against blue; turn is
+/// how unlike its own mirror image the face is, which rises as a head turns.
+fn describe(face: *const [identity.pixels]f32, err: f64) Reading {
+    const side = identity.side;
+    const plane = side * side;
+    var luma: f64 = 0;
+    var red: f64 = 0;
+    var blue: f64 = 0;
+    var mirror: f64 = 0;
+    for (0..side) |row| {
+        for (0..side) |column| {
+            const i = row * side + column;
+            const r = face[i];
+            const g = face[plane + i];
+            const b = face[2 * plane + i];
+            luma += 0.299 * r + 0.587 * g + 0.114 * b;
+            red += r;
+            blue += b;
+            const j = row * side + (side - 1 - column);
+            mirror += @abs(0.299 * (face[j] - r) + 0.587 * (face[plane + j] - g) + 0.114 * (face[2 * plane + j] - b));
+        }
+    }
+    const n: f64 = @floatFromInt(plane);
+    return .{ .err = err, .light = luma / n, .tone = (red - blue) / n, .turn = mirror / n };
+}
+
+/// The mean error over every held-back face, then by terciles of each
+/// reading, lowest third first, so a weakness under one light, one tone or
+/// one angle shows against the other two thirds.
+fn reportBreakdown(readings: []Reading) void {
+    if (readings.len < 3) return;
+    var total: f64 = 0;
+    for (readings) |r| total += r.err;
+    std.debug.print("face_samples: {d} held-back faces redrawn {d:.4} away on average\n", .{ readings.len, total / @as(f64, @floatFromInt(readings.len)) });
+    const axes = [_]struct { name: []const u8, key: enum { light, tone, turn } }{
+        .{ .name = "light, darkest third to brightest", .key = .light },
+        .{ .name = "tone, bluest third to reddest", .key = .tone },
+        .{ .name = "turn, most frontal third to most turned", .key = .turn },
+    };
+    for (axes) |axis| {
+        const key = axis.key;
+        std.mem.sort(Reading, readings, key, struct {
+            fn less(k: @TypeOf(key), a: Reading, b: Reading) bool {
+                return switch (k) {
+                    .light => a.light < b.light,
+                    .tone => a.tone < b.tone,
+                    .turn => a.turn < b.turn,
+                };
+            }
+        }.less);
+        var thirds: [3]f64 = .{ 0, 0, 0 };
+        var counts: [3]usize = .{ 0, 0, 0 };
+        for (readings, 0..) |r, at| {
+            const third = @min(at * 3 / readings.len, 2);
+            thirds[third] += r.err;
+            counts[third] += 1;
+        }
+        std.debug.print("face_samples: by {s}: {d:.4}, {d:.4}, {d:.4}\n", .{ axis.name, thirds[0] / @as(f64, @floatFromInt(@max(counts[0], 1))), thirds[1] / @as(f64, @floatFromInt(@max(counts[1], 1))), thirds[2] / @as(f64, @floatFromInt(@max(counts[2], 1))) });
+    }
+}
+
 pub fn main(init: std.process.Init) !u8 {
     const gpa = init.arena.allocator();
     const io = init.io;
@@ -92,8 +158,10 @@ pub fn main(init: std.process.Init) !u8 {
     var drawn: [identity.pixels]f32 = undefined;
     var held: [identity.code]f32 = undefined;
     var written: usize = 0;
+    // Every held-back face is read for the breakdown, by the light on it, its
+    // tone and how far from frontal it is, all read off the picture itself.
+    var readings: std.ArrayList(Reading) = .empty;
     for (names.items, 0..) |name, at| {
-        if (written >= wanted) break;
         if (at % held_back_every != held_back_every - 1) continue;
         const path = try std.fmt.allocPrint(gpa, "{s}/{s}", .{ root, name });
         if (!try readFace(gpa, io, path, &face)) continue;
@@ -102,6 +170,8 @@ pub fn main(init: std.process.Init) !u8 {
 
         var error_sum: f64 = 0;
         for (face, drawn) |want, got| error_sum += @abs(want - got);
+        try readings.append(gpa, describe(&face, error_sum / @as(f64, @floatFromInt(identity.pixels))));
+        if (written >= wanted) continue;
         const stem = name[0 .. name.len - 4];
         const original = try std.fmt.allocPrint(gpa, "{s}/{s}.png", .{ out_root, stem });
         const redrawn = try std.fmt.allocPrint(gpa, "{s}/{s}-drawn.png", .{ out_root, stem });
@@ -125,5 +195,6 @@ pub fn main(init: std.process.Init) !u8 {
     const manifest_path = try std.fmt.allocPrint(gpa, "{s}/samples.json", .{out_root});
     try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = manifest_path, .data = manifest.writer.buffered() });
     std.debug.print("face_samples: wrote {d} pair(s) under {s}\n", .{ written, out_root });
+    reportBreakdown(readings.items);
     return 0;
 }

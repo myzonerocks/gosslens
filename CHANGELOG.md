@@ -112,6 +112,28 @@ A release moves that section under its tag with the date, and the release notes 
   in for a third of a second, then the sheet is let go rather than pinned to
   somebody who has left.
 
+- A depth of field can be declared as a lens: a `dof.pass` takes an f-number
+  with a focal length and a sensor height, and the blur follows the aperture,
+  a 50 mm lens at f/1.8 leaving the out-of-focus sides softer than the same
+  lens at f/16, so a look is stated the way a camera is.
+
+- The body tracker finds a person far from the camera. When the whole frame
+  holds nobody it reads nine overlapping tiles at more than twice the detail,
+  every fourth empty frame, and a figure at a quarter size in one corner is
+  found within a frame with its nose inside that corner.
+
+- A worn piece keeps its size when the body foreshortens: a torso bent toward
+  the camera or an arm pointed at it reads shorter on screen and the pendant
+  or armband on it no longer shrinks with it, a piece on an arm folded over
+  the torso comes forward with the arm, and a torso-worn piece lies on the
+  chest rather than at the body's own depth. Every try-on class now answers
+  every pose of its anchor, a head turned to 0.9 radians included, and every
+  sized class states its width and draws the larger size larger.
+
+- Two people keep their identities through a crossing. Each face is matched
+  to where its own motion predicts it rather than to its last place, so the
+  frame where two people pass through each other no longer swaps them.
+
 - A session forgets everyone it is tracking on request and keeps every model:
   `goss_session_reset_tracking` starts the body worker, the face identities
   and the held body from nobody, which is what a camera switch or a new clip
