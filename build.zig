@@ -2420,6 +2420,10 @@ pub fn build(b: *std.Build) void {
 
     const harness_step = b.step("harness", "Build and run the desktop harness (draws through the graph on screen)");
     const conformance_step = b.step("conformance", "Run a reference lens through the real ABI twice and prove bit-stable output");
+    // The proofs activate the reference and wardrobe packages by name, so a
+    // fresh checkout packages them first rather than failing to find them.
+    conformance_step.dependOn(lens_package_reference_step);
+    conformance_step.dependOn(wardrobe_package_step);
     if (have_render_stack and gltf_module != null and target.result.os.tag == .macos) {
         const bgfx_lib = buildBgfxLib(b, target, optimize);
         const glfw_lib = buildGlfwLib(b, target, optimize);
