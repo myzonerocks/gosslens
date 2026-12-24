@@ -112,6 +112,12 @@ A release moves that section under its tag with the date, and the release notes 
   in for a third of a second, then the sheet is let go rather than pinned to
   somebody who has left.
 
+- A developer's bundle is accepted by one step: `zig build developer-accept`
+  with the bundle's directory validates it against the edition, packs it,
+  signs and verifies it with a key made on the spot, and reads the package
+  back with tools none of this project wrote, which is the same road the
+  reference packages travel.
+
 - A depth of field can be declared as a lens: a `dof.pass` takes an f-number
   with a focal length and a sensor height, and the blur follows the aperture,
   a 50 mm lens at f/1.8 leaving the out-of-focus sides softer than the same

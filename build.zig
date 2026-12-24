@@ -496,7 +496,6 @@ pub fn build(b: *std.Build) void {
 
         b.step("matte-train", "Train the engine's own instance matte and write it as ONNX").dependOn(&matte_train_run.step);
 
-
         const wardrobe = b.addExecutable(.{
             .name = "gosslens-wardrobe-catalogue",
             .root_module = b.createModule(.{
@@ -1035,6 +1034,36 @@ pub fn build(b: *std.Build) void {
     interop.step.dependOn(&paper_verify.step);
     b.step("package-interop", "Read a package with an independent consumer's own tools").dependOn(&interop.step);
 
+    // What a third party runs on a bundle of their own before they ship it,
+    // ending in a read by tools none of this project wrote.
+    const accept_bundle = b.option([]const u8, "accept-bundle", "The bundle directory a developer submits for acceptance") orelse "lenses/reference/paper-memories";
+    const accept_name = std.fs.path.basename(accept_bundle);
+    const accept_validate = b.addRunArtifact(lens_validator_exe);
+    accept_validate.setCwd(b.path("."));
+    accept_validate.addArg(accept_bundle);
+    const accept_pack = b.addRunArtifact(cli_exe);
+    accept_pack.setCwd(b.path("."));
+    accept_pack.addArgs(&.{ "pack", accept_bundle, "zig-out/accept" });
+    accept_pack.step.dependOn(&accept_validate.step);
+    const accept_glens = b.fmt("zig-out/accept/{s}.glens", .{accept_name});
+    const accept_key = b.fmt("zig-out/accept/{s}.key", .{accept_name});
+    const accept_keygen = b.addRunArtifact(cli_exe);
+    accept_keygen.setCwd(b.path("."));
+    accept_keygen.addArgs(&.{ "keygen", accept_key });
+    accept_keygen.step.dependOn(&accept_pack.step);
+    const accept_sign = b.addRunArtifact(cli_exe);
+    accept_sign.setCwd(b.path("."));
+    accept_sign.addArgs(&.{ "sign", accept_glens, accept_key });
+    accept_sign.step.dependOn(&accept_keygen.step);
+    const accept_verify = b.addRunArtifact(cli_exe);
+    accept_verify.setCwd(b.path("."));
+    accept_verify.addArgs(&.{ "verify", accept_glens, b.fmt("{s}.pub", .{accept_key}) });
+    accept_verify.step.dependOn(&accept_sign.step);
+    const accept_read = b.addSystemCommand(&.{ "python3", "tools/package_interop.py", accept_glens });
+    accept_read.setCwd(b.path("."));
+    accept_read.step.dependOn(&accept_verify.step);
+    b.step("developer-accept", "Validate, pack, sign, verify and independently read a developer's bundle (-Daccept-bundle=<dir>)").dependOn(&accept_read.step);
+
     const cli_proof_step = b.step("cli-proof", "Drive the gosslens cli end to end on a scratch bundle");
     cli_proof_step.dependOn(&cli_selftest.step);
     ci_step.dependOn(&cli_selftest.step);
@@ -1197,7 +1226,6 @@ pub fn build(b: *std.Build) void {
             .{ .name = "lens_manifest", .module = lens_manifest_module },
             .{ .name = "lens_runtime", .module = lens_runtime_module },
             .{ .name = "perception", .module = perceptionModule(b, target, optimize) },
-
         },
     }) });
 
@@ -5798,7 +5826,7 @@ fn swiftTypecheckCommand(b: *std.Build) ?*std.Build.Step.Run {
     _ = b.runAllowFail(&.{ "xcrun", "swiftc", "--version" }, &swift_code, .ignore) catch return null;
     if (swift_code != 0) return null;
     const cmd = b.addSystemCommand(&.{
-        "/bin/sh",                                                                                                                                                                          "-c",
+        "/bin/sh",                                                                                                                                                                                                     "-c",
         b.fmt("xcrun swiftc -typecheck -swift-version 6 -sdk {s} -target arm64-apple-ios17.0-simulator -I sdk/swift/Sources/CGosslens/include sdk/swift/Sources/Gosslens/*.swift sdk/swift/Examples/*.swift", .{sdk}),
     });
     cmd.setCwd(b.path("."));
