@@ -3688,10 +3688,14 @@ fn navmeshModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.
 /// per target and memoised, because both the engine and the host's own tests
 /// read the same structures.
 fn fxHeaders(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) *std.Build.Step.TranslateC {
+    // The published headers reach only for limits.h, which the compiler
+    // carries itself, so no libc is linked: on a Linux runner a libc for the
+    // Android slices resolved to the host's own and failed the translation.
     const headers = b.addTranslateC(.{
         .root_source_file = b.path("core/fx/openfx_c.h"),
         .target = target,
         .optimize = optimize,
+        .link_libc = false,
     });
     headers.addIncludePath(b.path(".vendor/openfx/include"));
     return headers;
