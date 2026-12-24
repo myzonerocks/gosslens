@@ -1313,6 +1313,7 @@ pub fn build(b: *std.Build) void {
         .imports = &.{.{ .name = "ofx_c", .module = fxHeaders(b, target, optimize).createModule() }},
     }) });
     fx_host_tests.root_module.addIncludePath(b.path(".vendor/openfx/include"));
+    fx_host_tests.root_module.addCSourceFile(.{ .file = b.path("core/fx/fx_varargs.c"), .flags = &.{ "-std=c99", "-fno-sanitize=undefined" } });
     fx_host_tests.root_module.addCSourceFile(.{ .file = b.path("examples/openfx-reference/dissolve.c"), .flags = &.{"-std=c11"} });
     // The upstream project's own example plugin, unmodified, compiled from the
     // pinned tree: an effect somebody else wrote, run by this host.
@@ -3688,27 +3689,34 @@ fn navmeshModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.
 /// per target and memoised, because both the engine and the host's own tests
 /// read the same structures.
 fn fxHeaders(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) *std.Build.Step.TranslateC {
-    // The published headers reach only for limits.h, which the compiler
-    // carries itself, so no libc is linked: on a Linux runner a libc for the
-    // Android slices resolved to the host's own and failed the translation.
+    // The published headers reach only for limits.h, and a system limits.h
+    // chains on into whatever sysroot the host has: on a Linux runner the
+    // host's own for an Android slice. A shim answers the two limits they
+    // use from the compiler's constants, so no libc is linked or searched.
     const headers = b.addTranslateC(.{
         .root_source_file = b.path("core/fx/openfx_c.h"),
         .target = target,
         .optimize = optimize,
         .link_libc = false,
     });
+    headers.addIncludePath(b.path("core/fx/shim"));
     headers.addIncludePath(b.path(".vendor/openfx/include"));
     return headers;
 }
 
 fn fxHostModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) *std.Build.Module {
     const key = b.fmt("goss-fx-host-{s}-{s}", .{ target.result.zigTriple(b.allocator) catch "t", @tagName(optimize) });
-    return memoModule(b, key, .{
+    if (memoized(key)) |existing| return existing;
+    const module = memoModule(b, key, .{
         .root_source_file = b.path("core/fx/fx_host.zig"),
         .target = target,
         .optimize = optimize,
         .imports = &.{.{ .name = "ofx_c", .module = fxHeaders(b, target, optimize).createModule() }},
     });
+    // The suite's variadic entries are read in C, which reads them on every
+    // target this engine builds for.
+    module.addCSourceFile(.{ .file = b.path("core/fx/fx_varargs.c"), .flags = &.{ "-std=c99", "-fno-sanitize=undefined" } });
+    return module;
 }
 
 fn spatialModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, math: *std.Build.Module) *std.Build.Module {

@@ -305,6 +305,8 @@ pub const Host = struct {
     var only: ?*Host = null;
 
     pub fn init(gpa: std.mem.Allocator) !*Host {
+        // The variadic parameter entries read in C are pointed here once.
+        goss_fx_varargs_bind(&paramGetValueFixed, &paramGetValueAtTimeFixed, &paramSetValueFixed, &paramSetValueAtTimeFixed);
         const held = try gpa.create(Host);
         held.* = .{ .gpa = gpa, .properties = fx.Properties.init(gpa) };
         try held.properties.setText(fx.prop.name, "goss.engine");
@@ -746,46 +748,49 @@ fn paramProperties(param: ?*fx.c.OfxParamStruct, out: [*c]?*fx.c.OfxPropertySetS
     return fx.c.kOfxStatOK;
 }
 
-/// The contract reads a value through a variadic call, so the host takes the
-/// pointer the plugin passed and writes what the parameter is worth.
-fn paramGetValue(param: ?*fx.c.OfxParamStruct, ...) callconv(.c) fx.c.OfxStatus {
+/// The contract reads and writes a parameter through variadic calls, which
+/// C reads for every target (fx_varargs.c) and hands on here with the one
+/// argument the plugin passed: a pointer to write into, or a value.
+fn paramGetValueFixed(param: ?*fx.c.OfxParamStruct, into: [*c]f64) callconv(.c) fx.c.OfxStatus {
     const live = Host.only orelse return fx.c.kOfxStatFailed;
     const held = live.live orelse return fx.c.kOfxStatFailed;
     const one = paramFor(param) orelse return fx.c.kOfxStatErrBadIndex;
-    var args = @cVaStart();
-    defer @cVaEnd(&args);
-    const into = @cVaArg(&args, [*c]f64);
     into[0] = one.at(held.at_time);
     return fx.c.kOfxStatOK;
 }
 
-fn paramGetValueAtTime(param: ?*fx.c.OfxParamStruct, when: fx.c.OfxTime, ...) callconv(.c) fx.c.OfxStatus {
+fn paramGetValueAtTimeFixed(param: ?*fx.c.OfxParamStruct, when: fx.c.OfxTime, into: [*c]f64) callconv(.c) fx.c.OfxStatus {
     const one = paramFor(param) orelse return fx.c.kOfxStatErrBadIndex;
-    var args = @cVaStart();
-    defer @cVaEnd(&args);
-    const into = @cVaArg(&args, [*c]f64);
     into[0] = one.at(when);
     return fx.c.kOfxStatOK;
 }
 
-fn paramSetValue(param: ?*fx.c.OfxParamStruct, ...) callconv(.c) fx.c.OfxStatus {
+fn paramSetValueFixed(param: ?*fx.c.OfxParamStruct, value: f64) callconv(.c) fx.c.OfxStatus {
     const one = paramFor(param) orelse return fx.c.kOfxStatErrBadIndex;
-    var args = @cVaStart();
-    defer @cVaEnd(&args);
-    one.value = @cVaArg(&args, f64);
+    one.value = value;
     return fx.c.kOfxStatOK;
 }
 
-fn paramSetValueAtTime(param: ?*fx.c.OfxParamStruct, when: fx.c.OfxTime, ...) callconv(.c) fx.c.OfxStatus {
+fn paramSetValueAtTimeFixed(param: ?*fx.c.OfxParamStruct, when: fx.c.OfxTime, value: f64) callconv(.c) fx.c.OfxStatus {
     const live = Host.only orelse return fx.c.kOfxStatFailed;
     const held = live.live orelse return fx.c.kOfxStatFailed;
     const one = paramFor(param) orelse return fx.c.kOfxStatErrBadIndex;
-    var args = @cVaStart();
-    defer @cVaEnd(&args);
-    const value = @cVaArg(&args, f64);
     one.keys.append(held.gpa, .{ .at = when, .value = value }) catch return fx.c.kOfxStatErrMemory;
     return fx.c.kOfxStatOK;
 }
+
+extern fn goss_fx_varargs_bind(
+    get_value: *const fn (?*fx.c.OfxParamStruct, [*c]f64) callconv(.c) fx.c.OfxStatus,
+    get_value_at_time: *const fn (?*fx.c.OfxParamStruct, fx.c.OfxTime, [*c]f64) callconv(.c) fx.c.OfxStatus,
+    set_value: *const fn (?*fx.c.OfxParamStruct, f64) callconv(.c) fx.c.OfxStatus,
+    set_value_at_time: *const fn (?*fx.c.OfxParamStruct, fx.c.OfxTime, f64) callconv(.c) fx.c.OfxStatus,
+) callconv(.c) void;
+extern fn goss_fx_param_get_value(param: ?*fx.c.OfxParamStruct, ...) callconv(.c) fx.c.OfxStatus;
+extern fn goss_fx_param_get_value_at_time(param: ?*fx.c.OfxParamStruct, when: fx.c.OfxTime, ...) callconv(.c) fx.c.OfxStatus;
+extern fn goss_fx_param_set_value(param: ?*fx.c.OfxParamStruct, ...) callconv(.c) fx.c.OfxStatus;
+extern fn goss_fx_param_set_value_at_time(param: ?*fx.c.OfxParamStruct, when: fx.c.OfxTime, ...) callconv(.c) fx.c.OfxStatus;
+extern fn goss_fx_param_derivative(param: ?*fx.c.OfxParamStruct, when: fx.c.OfxTime, ...) callconv(.c) fx.c.OfxStatus;
+extern fn goss_fx_param_integral(param: ?*fx.c.OfxParamStruct, from: fx.c.OfxTime, to: fx.c.OfxTime, ...) callconv(.c) fx.c.OfxStatus;
 
 fn paramKeyCount(param: ?*fx.c.OfxParamStruct, out: [*c]c_uint) callconv(.c) fx.c.OfxStatus {
     const one = paramFor(param) orelse return fx.c.kOfxStatErrBadIndex;
@@ -859,32 +864,17 @@ fn paramEditEnd(params: ?*fx.c.OfxParamSetStruct) callconv(.c) fx.c.OfxStatus {
     return fx.c.kOfxStatOK;
 }
 
-/// Reading a slope or an area under an animated parameter is not something
-/// this host answers yet, and it says so rather than returning a wrong number.
-fn paramDerivative(param: ?*fx.c.OfxParamStruct, when: fx.c.OfxTime, ...) callconv(.c) fx.c.OfxStatus {
-    _ = param;
-    _ = when;
-    return fx.c.kOfxStatErrMissingHostFeature;
-}
-
-fn paramIntegral(param: ?*fx.c.OfxParamStruct, from: fx.c.OfxTime, to: fx.c.OfxTime, ...) callconv(.c) fx.c.OfxStatus {
-    _ = param;
-    _ = from;
-    _ = to;
-    return fx.c.kOfxStatErrMissingHostFeature;
-}
-
 const parameter_suite: fx.c.OfxParameterSuiteV1 = .{
     .paramDefine = paramDefine,
     .paramGetHandle = paramHandle,
     .paramSetGetPropertySet = paramSetProperties,
     .paramGetPropertySet = paramProperties,
-    .paramGetValue = paramGetValue,
-    .paramGetValueAtTime = paramGetValueAtTime,
-    .paramGetDerivative = paramDerivative,
-    .paramGetIntegral = paramIntegral,
-    .paramSetValue = paramSetValue,
-    .paramSetValueAtTime = paramSetValueAtTime,
+    .paramGetValue = goss_fx_param_get_value,
+    .paramGetValueAtTime = goss_fx_param_get_value_at_time,
+    .paramGetDerivative = goss_fx_param_derivative,
+    .paramGetIntegral = goss_fx_param_integral,
+    .paramSetValue = goss_fx_param_set_value,
+    .paramSetValueAtTime = goss_fx_param_set_value_at_time,
     .paramGetNumKeys = paramKeyCount,
     .paramGetKeyTime = paramKeyTime,
     .paramGetKeyIndex = paramKeyIndex,
