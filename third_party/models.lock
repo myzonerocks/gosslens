@@ -251,8 +251,8 @@
             // The engine's own instance matte, trained by tools/matte_train
             // from Open Images person masks: the weights are ours to license.
             .name = "instance_matte.onnx",
-            .url = "https://github.com/myzonerocks/gosslens/releases/download/models-matte-own-1/instance_matte.onnx",
-            .sha256 = "6b34126d3665f2b94f9ccd7967689514dcdb0548b6e8ed2202c4401df44858b5",
+            .url = "https://github.com/myzonerocks/gosslens/releases/download/models-matte-own-2/instance_matte.onnx",
+            .sha256 = "a739db286fd0e9665b368c0eb32fa633a9b7fa7c41d8c7bce87072a9f38e31ab",
             .license = "Apache-2.0",
         },
         .{
@@ -267,8 +267,16 @@
             // The engine's own voice conversion, trained by tools/voice_train
             // from openly licensed speech: the licence on the weights is ours.
             .name = "voice_convert.onnx",
-            .url = "https://github.com/myzonerocks/gosslens/releases/download/models-voice-own-1/voice_convert.onnx",
-            .sha256 = "1f83f7d2afb86c02dfd65df697336f4303a86370d23e975275b76000d4343da3",
+            .url = "https://github.com/myzonerocks/gosslens/releases/download/models-voice-own-2/voice_convert.onnx",
+            .sha256 = "383b73fc7760da1c27f6176cb37fdb81456908a2ac78b940f560f833264f0270",
+            .license = "Apache-2.0",
+        },
+        .{
+            // The engine's own clothing transfer, trained by tools/wardrobe_train
+            // on scenes this engine drew: the licence on the weights is ours.
+            .name = "wardrobe_transfer.onnx",
+            .url = "https://github.com/myzonerocks/gosslens/releases/download/models-wardrobe-own-1/wardrobe_transfer.onnx",
+            .sha256 = "34c01be158f1a4cdeaa4e497a3afc9291e605423674c6eddbaf1131519814823",
             .license = "Apache-2.0",
         },
         .{
