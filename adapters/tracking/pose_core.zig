@@ -22,6 +22,8 @@ const presence_floor = 0.5;
 /// How often a carried lock is checked against the detector, in frames, and
 /// how far a detection may sit from the lock and still be the same body.
 const verify_every: u32 = 8;
+/// How often an empty frame is read by quarters for a far person.
+const far_every: u32 = 4;
 const same_body_reach: f32 = 0.6;
 /// The coarse frame a scene cut is read from, and how much of it has to change.
 const thumb_side: u32 = 12;
@@ -70,6 +72,8 @@ pub const Core = struct {
     /// holding a different person, so the detector lets go of a lock carried
     /// across a cut or onto a neighbour, not the flag.
     locked_frames: u32 = 0,
+    /// Frames in a row with nobody found, which paces the far pass.
+    empty_frames: u32 = 0,
     /// A coarse picture of the last frame, so a frame that changed wholesale
     /// reads as the cut it is and drops the lock at once.
     thumb: [thumb_side * thumb_side * 3]f32 = @splat(0),
@@ -162,6 +166,43 @@ pub const Core = struct {
 
     /// Whether the detector finds a body near a carried lock. False on any
     /// failure, because a lock nobody can confirm is a lock to let go of.
+    /// The detector over one region of the frame: the region the most
+    /// confident body in it would be read from, or null for nobody.
+    fn detectIn(core: *Core, image: sampler.Frame, region: sampler.Region, floor: f32) ?sampler.Region {
+        // Symmetric input, the pose detector's own tensor range - the face
+        // detector's convention, not the palm detector's.
+        sampler.sampleRegion(image, region, .symmetric, core.detector_side, core.detector_tensor);
+        core.detector_engine.writeInput(0, std.mem.sliceAsBytes(core.detector_tensor)) catch return null;
+        core.detector_engine.invoke() catch return null;
+        const raw_boxes = core.detector_engine.outputFloats(0) catch return null;
+        const raw_scores = core.detector_engine.outputFloats(1) catch return null;
+        var candidates: [max_candidates]detector.pose.Detection = undefined;
+        const found = detector.pose.decode(raw_boxes, raw_scores, core.anchors, @floatFromInt(core.detector_side), floor, &candidates);
+        if (found.len == 0) return null;
+        return pose.regionFromDetection(found[0], region);
+    }
+
+    /// Nine overlapping tiles of the frame, each read at more than twice the
+    /// detail of the whole, for a person too small to be found in it. A
+    /// lower detector floor than the whole frame's, since the landmark
+    /// model's own presence still gates what is published.
+    fn detectFar(core: *Core, image: sampler.Frame, square: sampler.Region) ?sampler.Region {
+        const tile_side = square.side * 0.45;
+        const steps = [_]f32{ -0.275, 0, 0.275 };
+        for (steps) |down| {
+            for (steps) |across| {
+                const tile: sampler.Region = .{
+                    .center_x = square.center_x + across * square.side,
+                    .center_y = square.center_y + down * square.side,
+                    .side = tile_side,
+                    .rotation = 0,
+                };
+                if (core.detectIn(image, tile, 0.35)) |region| return region;
+            }
+        }
+        return null;
+    }
+
     fn detectorSeesBodyNear(core: *Core, image: sampler.Frame, square: sampler.Region, held: sampler.Region) bool {
         sampler.sampleRegion(image, square, .symmetric, core.detector_side, core.detector_tensor);
         core.detector_engine.writeInput(0, std.mem.sliceAsBytes(core.detector_tensor)) catch return false;
@@ -182,6 +223,17 @@ pub const Core = struct {
     /// Runs detection when there is no lock, then the landmark model, and
     /// publishes the result. Every failure publishes an empty result rather
     /// than leaving the last one to look current.
+    /// Nobody is being followed: no lock, no hold, no thumbnail to read a cut
+    /// against, and a filter with no history.
+    pub fn forget(core: *Core) void {
+        core.lock = null;
+        core.locked_frames = 0;
+        core.has_thumb = false;
+        core.has_held = false;
+        core.empty_frames = 0;
+        core.filter = .{};
+    }
+
     pub fn compute(core: *Core, image: sampler.Frame, timestamp_us: i64) void {
         const square = sampler.frameSquare(image.width, image.height);
         // A frame that changed wholesale is a cut: whoever was tracked is not
@@ -214,34 +266,21 @@ pub const Core = struct {
         }
         const crop = core.lock orelse detect: {
             core.locked_frames = 0;
-            // Symmetric input, the pose detector's own tensor range - the
-            // face detector's convention, not the palm detector's.
-            sampler.sampleRegion(image, square, .symmetric, core.detector_side, core.detector_tensor);
-            core.detector_engine.writeInput(0, std.mem.sliceAsBytes(core.detector_tensor)) catch {
-                core.publishEmpty(timestamp_us);
-                return;
-            };
-            core.detector_engine.invoke() catch {
-                core.publishEmpty(timestamp_us);
-                return;
-            };
-            const raw_boxes = core.detector_engine.outputFloats(0) catch {
-                core.publishEmpty(timestamp_us);
-                return;
-            };
-            const raw_scores = core.detector_engine.outputFloats(1) catch {
-                core.publishEmpty(timestamp_us);
-                return;
-            };
-            var candidates: [max_candidates]detector.pose.Detection = undefined;
-            const found = detector.pose.decode(raw_boxes, raw_scores, core.anchors, @floatFromInt(core.detector_side), 0.5, &candidates);
-            if (found.len == 0) {
-                core.publishEmpty(timestamp_us);
-                return;
+            var region = core.detectIn(image, square, 0.5);
+            if (region == null) {
+                // A person far from the camera is a few pixels to a detector
+                // reading the whole frame, so when the frame holds nobody the
+                // four quarters are read at twice the size, now and then.
+                if (core.empty_frames % far_every == 0) region = core.detectFar(image, square);
+                core.empty_frames +%= 1;
             }
-            const region = pose.regionFromDetection(found[0], square);
-            core.lock = region;
-            break :detect region;
+            const found = region orelse {
+                core.publishEmpty(timestamp_us);
+                return;
+            };
+            core.empty_frames = 0;
+            core.lock = found;
+            break :detect found;
         };
 
         sampler.sampleRegion(image, crop, .unit, core.landmark_side, core.landmark_tensor);

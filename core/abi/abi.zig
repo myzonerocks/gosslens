@@ -878,6 +878,7 @@ pub const abi_functions = [_][]const u8{
     "goss_status goss_scene_usd_mesh(goss_engine *engine, const uint8_t *document, size_t document_len, uint32_t mesh_index, float *out_points, size_t points_capacity, uint32_t *out_point_count, uint32_t *out_face_counts, size_t face_capacity, uint32_t *out_face_count, uint32_t *out_indices, size_t indices_capacity, uint32_t *out_index_count, float *out_transform)",
     "goss_status goss_wardrobe_transfer(goss_engine *engine, const uint8_t *model_bytes, size_t model_len, const uint8_t *wearer_rgba, const uint8_t *garment_rgba, const uint8_t *garment_mask_rgba, const uint8_t *occluder_rgba, uint32_t width, uint32_t height, uint8_t *out_rgba)",
     "goss_status goss_session_camera_motion(goss_session *session, float *out_across, float *out_down, float *out_speed, uint32_t *out_known)",
+    "goss_status goss_session_reset_tracking(goss_session *session)",
     "goss_status goss_session_body_build(goss_session *session, float *out_amounts, size_t capacity, uint32_t *out_known)",
     "goss_status goss_session_fit_to_measured_body(goss_session *session, uint32_t enabled)",
     "goss_status goss_grade_cdl_read(goss_engine *engine, const uint8_t *document, size_t document_len, float *out_slope, float *out_offset, float *out_power, float *out_saturation, uint32_t *out_unsupported)",
@@ -2457,6 +2458,7 @@ pub const Session = struct {
     /// crowd even as the submission order shuffles. The previous frame's
     /// centroids and ids feed the match; an unmatched face takes a fresh id.
     face_track_ids: [face.max_faces]u32 = @splat(0),
+    face_prev_velocities: [face.max_faces][2]f32 = @splat(.{ 0, 0 }),
     face_prev_centroids: [face.max_faces][2]f32 = @splat(.{ 0, 0 }),
     face_prev_ids: [face.max_faces]u32 = @splat(0),
     face_prev_count: u32 = 0,
@@ -12840,8 +12842,10 @@ pub export fn goss_session_submit_faces(session: ?*Session, faces: ?[*]const fac
     }
     var ids: [face.max_faces]u32 = @splat(0);
     const reach = @max(extent, 1.0) * 0.25;
+    var predicted: [face.max_faces][2]f32 = undefined;
+    predictedFaceCentroids(s, &predicted);
     s.next_face_track_id = associateFaceIds(
-        s.face_prev_centroids[0..s.face_prev_count],
+        predicted[0..s.face_prev_count],
         s.face_prev_ids[0..s.face_prev_count],
         centroids[0..incoming],
         reach * reach,
@@ -12860,11 +12864,7 @@ pub export fn goss_session_submit_faces(session: ?*Session, faces: ?[*]const fac
         s.face_track_ids[kept] = ids[kept];
         kept += 1;
     }
-    for (0..kept) |at| {
-        s.face_prev_centroids[at] = centroids[at];
-        s.face_prev_ids[at] = ids[at];
-    }
-    s.face_prev_count = kept;
+    rememberFaceCentroids(s, centroids[0..kept], ids[0..kept]);
     // A face arriving or leaving is what an agent watches for, so the count
     // changing is an event rather than something a poller has to notice.
     if (kept != s.face_count) {
@@ -14843,6 +14843,14 @@ pub fn injectPersonMaskCpu(session: *Session, mask: *const [segmentation.mask_le
 /// caller chose, so a proof can hand it the line a tracker gave and the line
 /// the fixture carries and measure them against the same alpha. The engine's
 /// own frame path builds the same planes from the same model.
+/// The tracker's newest answer for the harness, nobody included: the public
+/// read holds the last body through a blink, which is right for a lens and
+/// hides from a proof which frame the worker has reached.
+pub fn harnessPoseFrame(s: *Session, out: *pose.Result) bool {
+    const worker = s.pose_tracking orelse return false;
+    return tracking.pose_worker.readResult(worker, out);
+}
+
 pub fn harnessMatteWithLine(gpa: std.mem.Allocator, model_bytes: []const u8, rgba: []const u8, head: [2]f32, hip: [2]f32, out: *[instance_matte.pixels]f32) bool {
     var net = instance_matte.read(gpa, model_bytes) orelse return false;
     defer net.deinit(gpa);
@@ -27632,16 +27640,36 @@ fn bodyJointPose(landmarks: *const [pose.landmark_count * 3]f32, joint: u32) ?ma
     const other = neighbour orelse return null;
     const jx = landmarks[joint * 3];
     const jy = landmarks[joint * 3 + 1];
-    const dx = landmarks[other * 3] - jx;
-    const dy = landmarks[other * 3 + 1] - jy;
+    var dx = landmarks[other * 3] - jx;
+    var dy = landmarks[other * 3 + 1] - jy;
     const len = @sqrt(dx * dx + dy * dy);
     if (len <= 0) return null;
-    const scale = len * 0.5;
+    // A limb pointed at the camera foreshortens and the piece worn on it
+    // does not: it is sized by no less than the shoulder span, which holds
+    // its length while the body bends.
+    const span = @sqrt((landmarks[11 * 3] - landmarks[12 * 3]) * (landmarks[11 * 3] - landmarks[12 * 3]) + (landmarks[11 * 3 + 1] - landmarks[12 * 3 + 1]) * (landmarks[11 * 3 + 1] - landmarks[12 * 3 + 1]));
+    const scale = @max(len, span * 0.7) * 0.5;
+    // A piece on an arm folded over the torso comes nearer the camera with
+    // the arm, as the arm's own bone does, or the arm hides what it wears.
+    const seg = [2]usize{ @min(joint, other), @max(joint, other) };
+    const depth: f32 = if (armOverTheTorso(landmarks, seg)) -arm_over_torso_px else 0;
+    // A piece on an ankle is sized by the shin and pointed by the foot: the
+    // toe landmark says where the foot faces, which the shin cannot.
+    if (joint == 27 or joint == 28) {
+        const toe: usize = if (joint == 27) 31 else 32;
+        const tx = landmarks[toe * 3] - jx;
+        const ty = landmarks[toe * 3 + 1] - jy;
+        const toe_len = @sqrt(tx * tx + ty * ty);
+        if (toe_len > 0) {
+            dx = -tx / toe_len * len;
+            dy = -ty / toe_len * len;
+        }
+    }
     return .{ .cols = .{
         .{ (dy / len) * scale, -(dx / len) * scale, 0, 0 },
         .{ (dx / len) * scale, (dy / len) * scale, 0, 0 },
         .{ 0, 0, scale, 0 },
-        .{ jx, jy, 0, 1 },
+        .{ jx, jy, depth, 1 },
     } };
 }
 
@@ -28163,6 +28191,18 @@ pub export fn goss_wardrobe_transfer(
 /// rather than changed. This is the reading a composited scene is already
 /// smeared along, published so a host matches its own drawing to the same
 /// motion instead of estimating it again. Known is zero where nothing moved.
+/// Forgets everyone the session is tracking, keeping every model: the body
+/// worker, the face identities and the held body start from nobody, which
+/// is what a camera switch or a new clip needs.
+pub export fn goss_session_reset_tracking(session: ?*Session) Status {
+    const s = session orelse return .invalid_argument;
+    if (s.pose_tracking) |worker| tracking.pose_worker.reset(worker);
+    s.face_prev_count = 0;
+    s.next_face_track_id = 0;
+    s.has_held_body = false;
+    return .ok;
+}
+
 pub export fn goss_session_camera_motion(
     session: ?*Session,
     out_across: ?*f32,
@@ -28463,14 +28503,16 @@ fn handOccluderBones(s: *Session, pixel_to_world: math.Mat4, out: []math.Mat4, w
             if (!(len > 1e-3)) continue;
             const scale = len * 0.5;
             const mid: [2]f32 = .{ (from[0] + to[0]) * 0.5, (from[1] + to[1]) * 0.5 };
-            const sp: math.Mat4 = .{ .cols = .{
-                .{ (dy / len) * scale * 0.8, -(dx / len) * scale * 0.8, 0, 0 },
-                .{ (dx / len) * scale, (dy / len) * scale, 0, 0 },
-                .{ 0, 0, scale * 0.8, 0 },
-                // A raised hand is in front of the chest, so the tube sits a
-                // little nearer the camera than the garment it covers.
-                .{ mid[0], mid[1], -scale, 1 },
-            } };
+            const sp: math.Mat4 = .{
+                .cols = .{
+                    .{ (dy / len) * scale * 0.8, -(dx / len) * scale * 0.8, 0, 0 },
+                    .{ (dx / len) * scale, (dy / len) * scale, 0, 0 },
+                    .{ 0, 0, scale * 0.8, 0 },
+                    // A raised hand is in front of the chest, so the tube sits a
+                    // little nearer the camera than the garment it covers.
+                    .{ mid[0], mid[1], -scale, 1 },
+                },
+            };
             out[written] = pixel_to_world.mul(sp);
             written += 1;
         }
@@ -28568,11 +28610,17 @@ fn bodyAnchorPose(landmarks: *const [pose.landmark_count * 3]f32) ?math.Mat4 {
     if (torso <= 0) return null;
     const nux = ux / torso;
     const nuy = uy / torso;
+    // A torso bent toward the camera foreshortens, and a piece worn on it
+    // does not shrink with it: its size is the torso or twice the shoulder
+    // span, whichever is longer. It lies on the chest, nearer the camera
+    // than the body's own bones, or a bent torso's sides hide a pendant.
+    const span = @sqrt((lsh[0] - rsh[0]) * (lsh[0] - rsh[0]) + (lsh[1] - rsh[1]) * (lsh[1] - rsh[1]));
+    const size = @max(torso, span * 2.0);
     return .{ .cols = .{
-        .{ nuy * torso, -nux * torso, 0, 0 },
-        .{ nux * torso, nuy * torso, 0, 0 },
-        .{ 0, 0, torso, 0 },
-        .{ (sh_cx + hip_cx) * 0.5, (sh_cy + hip_cy) * 0.5, 0, 1 },
+        .{ nuy * size, -nux * size, 0, 0 },
+        .{ nux * size, nuy * size, 0, 0 },
+        .{ 0, 0, size, 0 },
+        .{ (sh_cx + hip_cx) * 0.5, (sh_cy + hip_cy) * 0.5, -size * 0.2, 1 },
     } };
 }
 
@@ -28670,6 +28718,14 @@ test "bodyAnchorPose centres on the torso, scales by its length, and rejects a d
     try t.expectApproxEqAbs(@as(f32, 200), m.cols[3][1], 0.01); // torso centre y
     try t.expectApproxEqAbs(@as(f32, 0), m.cols[1][0], 0.01); // model up maps straight up,
     try t.expectApproxEqAbs(@as(f32, -200), m.cols[1][1], 0.01); // scaled by the torso length
+    try t.expectApproxEqAbs(@as(f32, -40), m.cols[3][2], 0.01); // on the chest, nearer the camera
+
+    // Bent toward the camera: the torso reads 50 but the shoulders still 40
+    // apart, so the piece keeps the size the shoulders say.
+    set(&lm, 23, 180, 150);
+    set(&lm, 24, 220, 150);
+    const bent = bodyAnchorPose(&lm).?;
+    try t.expectApproxEqAbs(@as(f32, -80), bent.cols[1][1], 0.01);
 
     var flat: [pose.landmark_count * 3]f32 = @splat(0);
     try t.expect(bodyAnchorPose(&flat) == null);
@@ -29333,6 +29389,34 @@ fn faceCentroid(result: *const face.Result) [2]f32 {
     return .{ sx * inv, sy * inv };
 }
 
+/// Where each face of the last frame will be this frame if it kept moving as
+/// it was: two people walking through each other are nearest to each other's
+/// last place at the crossing, and nearest to their own next place.
+fn predictedFaceCentroids(s: *const Session, out: *[face.max_faces][2]f32) void {
+    for (0..s.face_prev_count) |i| {
+        out[i] = .{ s.face_prev_centroids[i][0] + s.face_prev_velocities[i][0], s.face_prev_centroids[i][1] + s.face_prev_velocities[i][1] };
+    }
+}
+
+/// Stores this frame's centroids and ids as the next frame's reference, with
+/// the step each identity took since its last place.
+fn rememberFaceCentroids(s: *Session, centroids: []const [2]f32, ids: []const u32) void {
+    var velocities: [face.max_faces][2]f32 = @splat(.{ 0, 0 });
+    for (centroids, ids, 0..) |c, id, at| {
+        for (0..s.face_prev_count) |pi| {
+            if (s.face_prev_ids[pi] != id) continue;
+            velocities[at] = .{ c[0] - s.face_prev_centroids[pi][0], c[1] - s.face_prev_centroids[pi][1] };
+            break;
+        }
+    }
+    for (centroids, ids, 0..) |c, id, at| {
+        s.face_prev_centroids[at] = c;
+        s.face_prev_ids[at] = id;
+        s.face_prev_velocities[at] = velocities[at];
+    }
+    s.face_prev_count = @intCast(centroids.len);
+}
+
 /// Assigns each current face a stable id by matching it to the nearest face of
 /// the previous frame within `threshold2` (squared distance), smallest gap
 /// first so a swap in submission order still follows position. A face that
@@ -29392,19 +29476,17 @@ fn updateFaceTrackIds(s: *Session) void {
     const frame_w: f32 = if (s.current) |cf| @floatFromInt(cf.desc.width) else 1280.0;
     const reach = frame_w * 0.25;
     const threshold2 = reach * reach;
+    var predicted: [face.max_faces][2]f32 = undefined;
+    predictedFaceCentroids(s, &predicted);
     s.next_face_track_id = associateFaceIds(
-        s.face_prev_centroids[0..s.face_prev_count],
+        predicted[0..s.face_prev_count],
         s.face_prev_ids[0..s.face_prev_count],
         cur_c[0..n],
         threshold2,
         s.next_face_track_id,
         s.face_track_ids[0..n],
     );
-    for (0..n) |i| {
-        s.face_prev_centroids[i] = cur_c[i];
-        s.face_prev_ids[i] = s.face_track_ids[i];
-    }
-    s.face_prev_count = n;
+    rememberFaceCentroids(s, cur_c[0..n], s.face_track_ids[0..n]);
 }
 
 const SphereMesh = struct {

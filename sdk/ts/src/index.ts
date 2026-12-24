@@ -6156,6 +6156,12 @@ export class GossSession {
     return { across: view.getFloat32(0, true), down: view.getFloat32(4, true), speed: view.getFloat32(8, true) };
   }
 
+  /// Forgets everyone the session is tracking and keeps every model, so a
+  /// camera switch or a new clip starts from nobody.
+  resetTracking(): void {
+    this.mod.ccall("goss_session_reset_tracking", "number", ["number"], [this.handle]);
+  }
+
   /// The build the engine reads off the subject, in the order a lens states
   /// its body sculpt. Null until all three bands are measured.
   bodyBuild(): Float32Array | null {

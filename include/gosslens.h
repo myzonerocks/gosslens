@@ -33,7 +33,7 @@ extern "C" {
 #endif
 
 #define GOSS_ABI_MAJOR 0u
-#define GOSS_ABI_MINOR 757u
+#define GOSS_ABI_MINOR 758u
 /* Advances with every approved incompatible change, which the pre-1.0 migration
  * permits. The major alone cannot separate two incompatible surfaces in one
  * pre-1.0 line, so a caller built against another revision is refused. */
@@ -1675,6 +1675,11 @@ goss_status goss_wardrobe_transfer(goss_engine *engine, const uint8_t *model_byt
    it moved rather than changed, which is the motion a composited scene is
    already smeared along. Known is zero where nothing moved. */
 goss_status goss_session_camera_motion(goss_session *session, float *out_across, float *out_down, float *out_speed, uint32_t *out_known);
+
+/* Session thread. Forgets everyone the session is tracking and keeps every
+   model: the body worker, the face identities and the held body start from
+   nobody, which is what a camera switch or a new clip needs. */
+goss_status goss_session_reset_tracking(goss_session *session);
 
 /* How many amounts a body sculpt carries, which is how large a buffer
    goss_session_body_build fills. */

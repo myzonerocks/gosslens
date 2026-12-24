@@ -153,6 +153,64 @@ fn drawReference(garment: Garment, rgba: []u8, mask: []u8) void {
     }
 }
 
+/// A lesson on a photograph: a real person from the matte corpus, their own
+/// mask between the shoulder and hip lines as the garment region, and the
+/// answer that region painted with the garment under the photograph's own
+/// light. Real pixels outside the cloth, a known answer inside it.
+fn drawPhotographLesson(gpa: std.mem.Allocator, io: std.Io, root: []const u8, stem: []const u8, want: Garment, wearing: []u8, target: []u8, worn: []f32) !bool {
+    const img_bytes = std.Io.Dir.cwd().readFileAlloc(io, try std.fmt.allocPrint(gpa, "{s}/{s}.img.png", .{ root, stem }), gpa, .limited(1 << 20)) catch return false;
+    defer gpa.free(img_bytes);
+    const msk_bytes = std.Io.Dir.cwd().readFileAlloc(io, try std.fmt.allocPrint(gpa, "{s}/{s}.msk.png", .{ root, stem }), gpa, .limited(1 << 20)) catch return false;
+    defer gpa.free(msk_bytes);
+    const told = std.Io.Dir.cwd().readFileAlloc(io, try std.fmt.allocPrint(gpa, "{s}/{s}.json", .{ root, stem }), gpa, .limited(4 << 10)) catch return false;
+    defer gpa.free(told);
+    const img = png.decodeRgba(gpa, img_bytes) catch return false;
+    defer img.deinit(gpa);
+    const msk = png.decodeRgba(gpa, msk_bytes) catch return false;
+    defer msk.deinit(gpa);
+    if (img.width != side or img.height != side or msk.width != side or msk.height != side) return false;
+    const shoulder = lineY(told, "\"head\"") orelse return false;
+    const hip = lineY(told, "\"hip\"") orelse return false;
+    if (hip <= shoulder + 0.05) return false;
+    // One person, filling enough of the patch to be dressed: a crowd's edge
+    // or a sliver of torso teaches the wrong lesson.
+    if (std.mem.indexOf(u8, told, "\"people\": 1") == null) return false;
+    @memcpy(wearing, img.pixels[0 .. cells * 4]);
+    for (0..side) |row| {
+        const y = (@as(f32, @floatFromInt(row)) + 0.5) / @as(f32, @floatFromInt(side));
+        for (0..side) |column| {
+            const x = (@as(f32, @floatFromInt(column)) + 0.5) / @as(f32, @floatFromInt(side));
+            const at = (row * side + column) * 4;
+            const on_person = msk.pixels[at] > 128;
+            const down = (y - shoulder) / (hip - shoulder);
+            const covered = on_person and down >= 0 and down <= want.reach;
+            if (covered) {
+                // The garment takes the light the photograph had on the body.
+                const luma = (0.299 * @as(f32, @floatFromInt(img.pixels[at])) + 0.587 * @as(f32, @floatFromInt(img.pixels[at + 1])) + 0.114 * @as(f32, @floatFromInt(img.pixels[at + 2]))) / 255.0;
+                const shade = 0.55 + 0.9 * luma;
+                const cloth = clothAt(want, x, y);
+                for (0..3) |channel| target[at + channel] = @intFromFloat(std.math.clamp(cloth[channel] * shade * 255.0, 0, 255));
+                target[at + 3] = 255;
+            } else {
+                @memcpy(target[at..][0..4], img.pixels[at..][0..4]);
+            }
+            worn[row * side + column] = if (covered) 1 else 0;
+        }
+    }
+    var region: usize = 0;
+    for (worn) |w| region += @intFromBool(w > 0.5);
+    return region >= cells / 12;
+}
+
+/// The y of a named line in a patch's json, written as a pair.
+fn lineY(told: []const u8, key: []const u8) ?f32 {
+    const at = std.mem.indexOf(u8, told, key) orelse return null;
+    const open = std.mem.indexOfScalarPos(u8, told, at, '[') orelse return null;
+    const comma = std.mem.indexOfScalarPos(u8, told, open, ',') orelse return null;
+    const close = std.mem.indexOfScalarPos(u8, told, comma, ']') orelse return null;
+    return std.fmt.parseFloat(f32, std.mem.trim(u8, told[comma + 1 .. close], " ")) catch null;
+}
+
 fn writeRgba(gpa: std.mem.Allocator, io: std.Io, path: []const u8, rgba: []const u8) !void {
     var bytes: std.ArrayList(u8) = .empty;
     defer bytes.deinit(gpa);
@@ -168,6 +226,9 @@ pub fn main(init: std.process.Init) !u8 {
     const root = args.next() orelse "/private/tmp/wardrobe-drawn";
     const wanted: usize = if (args.next()) |n| try std.fmt.parseInt(usize, n, 10) else 2000;
     const seed: u64 = if (args.next()) |n| try std.fmt.parseInt(u64, n, 10) else 0x5EED_C107;
+    // A root of real patches, when given: every lesson after the drawn ones
+    // dresses a photographed person, as many as the root holds.
+    const photographs = args.next();
 
     try std.Io.Dir.cwd().createDirPath(io, root);
     var prng = std.Random.DefaultPrng.init(seed);
@@ -211,6 +272,33 @@ pub fn main(init: std.process.Init) !u8 {
         try writeRgba(gpa, io, try std.fmt.allocPrint(gpa, "{s}.wornmsk.png", .{stem}), reference_mask);
         written += 1;
     }
-    std.debug.print("wardrobe_corpus: wrote {d} lesson(s) under {s}\n", .{ written, root });
+    var photographed: usize = 0;
+    if (photographs) |real_root| {
+        var dir = try std.Io.Dir.cwd().openDir(io, real_root, .{ .iterate = true });
+        defer dir.close(io);
+        var walk = dir.iterate();
+        while (try walk.next(io)) |entry| {
+            if (entry.kind != .file or !std.mem.endsWith(u8, entry.name, ".json") or std.mem.endsWith(u8, entry.name, ".tracked.json")) continue;
+            const stem = entry.name[0 .. entry.name.len - ".json".len];
+            const want = randomGarment(rand);
+            if (!try drawPhotographLesson(gpa, io, real_root, stem, want, wearing, target, worn)) continue;
+            drawReference(want, reference, reference_mask);
+            const lesson = try std.fmt.allocPrint(gpa, "{s}/photo{d:0>6}", .{ root, photographed });
+            try writeRgba(gpa, io, try std.fmt.allocPrint(gpa, "{s}.had.png", .{lesson}), wearing);
+            try writeRgba(gpa, io, try std.fmt.allocPrint(gpa, "{s}.ref.png", .{lesson}), reference);
+            try writeRgba(gpa, io, try std.fmt.allocPrint(gpa, "{s}.refmsk.png", .{lesson}), reference_mask);
+            try writeRgba(gpa, io, try std.fmt.allocPrint(gpa, "{s}.want.png", .{lesson}), target);
+            for (0..cells) |i| {
+                const held: u8 = @intFromFloat(std.math.clamp(worn[i] * 255.0, 0, 255));
+                reference_mask[i * 4] = held;
+                reference_mask[i * 4 + 1] = held;
+                reference_mask[i * 4 + 2] = held;
+                reference_mask[i * 4 + 3] = 255;
+            }
+            try writeRgba(gpa, io, try std.fmt.allocPrint(gpa, "{s}.wornmsk.png", .{lesson}), reference_mask);
+            photographed += 1;
+        }
+    }
+    std.debug.print("wardrobe_corpus: wrote {d} drawn lesson(s) and {d} on photographs under {s}\n", .{ written, photographed, root });
     return 0;
 }

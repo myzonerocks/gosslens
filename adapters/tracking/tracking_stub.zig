@@ -126,6 +126,10 @@ pub const pose_worker = struct {
         _ = tracking;
     }
 
+    pub fn reset(tracking: *PoseTracking) void {
+        _ = tracking;
+    }
+
     pub fn submitNv12(
         tracking: *PoseTracking,
         width: u32,

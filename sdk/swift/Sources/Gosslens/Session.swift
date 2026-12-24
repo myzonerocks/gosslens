@@ -681,6 +681,12 @@ public final class GossSession: @unchecked Sendable {
         return (across, down, speed)
     }
 
+    /// Forgets everyone the session is tracking and keeps every model, so a
+    /// camera switch or a new clip starts from nobody.
+    public func resetTracking() {
+        _ = goss_session_reset_tracking(handle)
+    }
+
     /// The build the engine reads off the subject, in the order a lens states
     /// its body sculpt. Nothing is stated until all three bands are measured,
     /// so the answer is nil rather than a row of zeroes.

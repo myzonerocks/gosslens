@@ -1288,6 +1288,12 @@ export fn Java_com_gosslens_Gosslens_nativeCameraMotion(env: *JniEnv, cls: jobje
     return @intCast(known);
 }
 
+export fn Java_com_gosslens_Gosslens_nativeResetTracking(env: *JniEnv, cls: jobject, session: i64) i32 {
+    _ = env;
+    _ = cls;
+    return if (abi.goss_session_reset_tracking(sessionFromHandle(session)) == .ok) 0 else -1;
+}
+
 export fn Java_com_gosslens_Gosslens_nativeBodyBuild(env: *JniEnv, cls: jobject, session: i64, out_buffer: jobject) i32 {
     _ = cls;
     const bytes = getDirectBufferAddress(env, out_buffer) orelse return -1;

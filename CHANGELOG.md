@@ -112,6 +112,11 @@ A release moves that section under its tag with the date, and the release notes 
   in for a third of a second, then the sheet is let go rather than pinned to
   somebody who has left.
 
+- A session forgets everyone it is tracking on request and keeps every model:
+  `goss_session_reset_tracking` starts the body worker, the face identities
+  and the held body from nobody, which is what a camera switch or a new clip
+  needs, without paying for the models again.
+
 - How the picture moved since the last frame is published rather than kept
   inside: `goss_session_camera_motion` reports the direction and how much of the
   frame moved rather than changed, which is the same reading a composited scene

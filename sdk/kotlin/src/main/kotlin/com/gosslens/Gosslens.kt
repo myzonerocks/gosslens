@@ -2698,6 +2698,7 @@ object Gosslens {
     internal external fun nativeWardrobeTransfer(engine: Long, model: ByteBuffer, modelLen: Int, wearer: ByteBuffer, garment: ByteBuffer, garmentMask: ByteBuffer, occluder: ByteBuffer?, width: Int, height: Int, out: ByteBuffer): Int
 
     internal external fun nativeCameraMotion(session: Long, out: ByteBuffer): Int
+    internal external fun nativeResetTracking(session: Long): Int
 
     internal external fun nativeBodyBuild(session: Long, out: ByteBuffer): Int
 
@@ -7447,6 +7448,12 @@ private val wornSizeBuffer: ByteBuffer =
         val out = ByteBuffer.allocateDirect(16).order(ByteOrder.nativeOrder())
         if (Gosslens.nativeCameraMotion(handle, out) != 1) return null
         return FloatArray(3) { out.getFloat(it * 4) }
+    }
+
+    /** Forgets everyone the session is tracking and keeps every model, so a
+     * camera switch or a new clip starts from nobody. */
+    fun resetTracking() {
+        Gosslens.nativeResetTracking(handle)
     }
 
     /** The build the engine reads off the subject, in the order a lens states

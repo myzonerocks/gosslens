@@ -14,6 +14,8 @@ const Lesson = struct {
     in: [model.input]f32,
     want: [model.pixels]f32,
     worn: [cells]f32,
+    /// A photographed wearer rather than a drawn one.
+    photographed: bool = false,
 };
 
 fn readRgba(gpa: std.mem.Allocator, io: std.Io, path: []const u8) ?[]u8 {
@@ -47,6 +49,7 @@ fn readLessons(gpa: std.mem.Allocator, io: std.Io, root: []const u8, into: *std.
             // the wearer, which the engine drew beside the target.
             lesson.want[model.channels * cells + i] = lesson.worn[i];
         }
+        lesson.photographed = std.mem.startsWith(u8, stem, "photo");
         try into.append(gpa, lesson);
     }
 }
@@ -75,13 +78,18 @@ pub fn main(init: std.process.Init) !u8 {
         return 1;
     }
     // Every fifth lesson is held back whole, so what is reported is read off
-    // garments and figures the model was never taught.
+    // garments and figures the model was never taught. The lessons are
+    // shuffled once first, so the drawn and the photographed are held back
+    // alike rather than whichever the directory listed last.
+    var prng = std.Random.DefaultPrng.init(0xC107_4E55);
+    prng.random().shuffle(Lesson, lessons.items);
     const learn_from = lessons.items.len * 4 / 5;
-    std.debug.print("wardrobe_train: {d} lesson(s), {d} held back\n", .{ lessons.items.len, lessons.items.len - learn_from });
+    var photographed: usize = 0;
+    for (lessons.items[0..learn_from]) |lesson| photographed += @intFromBool(lesson.photographed);
+    std.debug.print("wardrobe_train: {d} lesson(s), {d} held back, {d} of the learned photographed\n", .{ lessons.items.len, lessons.items.len - learn_from, photographed });
 
     var net = try model.Net.init(gpa);
     defer net.deinit(gpa);
-    var prng = std.Random.DefaultPrng.init(0xC107_4E55);
     net.seed(prng.random());
 
     const hands = @max(1, (std.Thread.getCpuCount() catch 2) - 1);
@@ -94,9 +102,20 @@ pub fn main(init: std.process.Init) !u8 {
     const shares = try gpa.alloc(f64, hands);
     defer gpa.free(shares);
 
-    const order = try gpa.alloc(usize, learn_from);
+    // A photographed lesson is taken as many times a round as it takes to
+    // weigh the same as the drawn ones, so the model sees both kinds equally.
+    const drawn_count = learn_from - photographed;
+    const repeat: usize = if (photographed == 0) 1 else @max(1, drawn_count / photographed);
+    const order = try gpa.alloc(usize, drawn_count + photographed * repeat);
     defer gpa.free(order);
-    for (order, 0..) |*at, i| at.* = i;
+    var filled: usize = 0;
+    for (lessons.items[0..learn_from], 0..) |lesson, i| {
+        const times: usize = if (lesson.photographed) repeat else 1;
+        for (0..times) |_| {
+            order[filled] = i;
+            filled += 1;
+        }
+    }
 
     const batch: usize = 64;
     var rate: f32 = given_rate;

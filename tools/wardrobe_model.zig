@@ -113,12 +113,19 @@ pub fn gather(self: *Net, in: *const [input]f32, want: *const [pixels]f32, worn_
     var d_out: [pixels]f32 = undefined;
     const scale = 2.0 / @as(f32, @floatFromInt(pixels));
     const cells = side * side;
+    // The garment's share of the patch, so a small region on a photograph
+    // weighs as much as a large one drawn: otherwise the cheapest answer on
+    // a small region is to copy the wearer and let the region go.
+    var region: f32 = 0;
+    for (worn_mask) |covers| region += covers;
+    const whole: f32 = @floatFromInt(cells);
+    const inside_weight = inside * @sqrt(whole / @max(region, whole / 64.0));
     for (self.drawn, want.*, 0..) |drew, wanted, i| {
         // The coverage plane is judged on its own against the garment's own
         // mask, and the colour planes only where the garment is: what the
         // model draws under cloth that is not there is nobody's business.
         const covers = worn_mask[i % cells];
-        const weight = if (i >= channels * cells) inside else 1.0 + inside * covers;
+        const weight = if (i >= channels * cells) inside else 1.0 + inside_weight * covers;
         const diff = (drew - wanted) * weight;
         loss += diff * diff;
         d_out[i] = diff * scale;
