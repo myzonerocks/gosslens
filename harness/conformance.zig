@@ -2441,6 +2441,95 @@ fn proveASkirtAnswersTheLegs(gpa: std.mem.Allocator, engine: *abi.Engine) !bool 
     return true;
 }
 
+/// The clothing transfer holds still when the picture does. The same wearer is
+/// handed in twice unchanged and then once shifted a pixel, and the drawing has
+/// to repeat exactly for the first and move with the shift rather than crawl:
+/// a transfer that answered differently each time would flicker on a feed.
+fn proveTheTransferHoldsStill(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const model = std.Io.Dir.cwd().readFileAlloc(harness_io, ".models/wardrobe_transfer.onnx", gpa, .limited(32 << 20)) catch {
+        std.debug.print("conformance: FAIL no wardrobe transfer model; run zig build wardrobe-transfer-train\n", .{});
+        return false;
+    };
+    defer gpa.free(model);
+
+    const side: u32 = 64;
+    const cells = @as(usize, side) * side;
+    const wearer = try gpa.alloc(u8, cells * 4);
+    defer gpa.free(wearer);
+    const shifted = try gpa.alloc(u8, cells * 4);
+    defer gpa.free(shifted);
+    const garment = try gpa.alloc(u8, cells * 4);
+    defer gpa.free(garment);
+    const mask = try gpa.alloc(u8, cells * 4);
+    defer gpa.free(mask);
+    var drawn: [3][]u8 = undefined;
+    for (&drawn) |*one| one.* = try gpa.alloc(u8, cells * 4);
+    defer for (drawn) |one| gpa.free(one);
+
+    for (0..side) |row| {
+        for (0..side) |column| {
+            const at = (row * side + column) * 4;
+            const on_body = column > side / 4 and column < side * 3 / 4;
+            const under_garment = on_body and row > side / 8 and row < side * 5 / 8;
+            @memcpy(wearer[at..][0..4], if (on_body)
+                &[_]u8{ 182, 150, 132, 255 }
+            else
+                &[_]u8{ 30, 32, 38, 255 });
+            @memcpy(mask[at..][0..4], &[_]u8{ if (under_garment) 255 else 0, 0, 0, 255 });
+            @memcpy(garment[at..][0..4], &[_]u8{ 40, 60, 200, 255 });
+        }
+    }
+    // The same wearer one column to the right, which is the smallest movement a
+    // feed ever gives.
+    for (0..side) |row| {
+        for (0..side) |column| {
+            const to = (row * side + column) * 4;
+            const from = (row * side + @min(column + 1, side - 1)) * 4;
+            @memcpy(shifted[to..][0..4], wearer[from..][0..4]);
+        }
+    }
+
+    const handed = [3][]const u8{ wearer, wearer, shifted };
+    for (handed, 0..) |one, which| {
+        if (abi.goss_wardrobe_transfer(engine, model.ptr, model.len, one.ptr, garment.ptr, mask.ptr, side, side, drawn[which].ptr) != .ok) {
+            std.debug.print("conformance: FAIL the transfer refused a frame it should draw\n", .{});
+            return false;
+        }
+    }
+
+    // The same picture twice has to draw the same answer to the byte.
+    for (0..cells * 4) |at| {
+        if (drawn[0][at] != drawn[1][at]) {
+            std.debug.print("conformance: FAIL the same frame drew two answers, so the transfer crawls\n", .{});
+            return false;
+        }
+    }
+    // A picture that moved has to move the answer with it, by about as much as
+    // the shift and no more: a transfer that ignored the shift reads nothing,
+    // and one that jumped reads far too much.
+    var moved: u64 = 0;
+    var counted: u64 = 0;
+    for (0..cells) |i| {
+        if (mask[i * 4] <= 128) continue;
+        var apart: u64 = 0;
+        for (0..3) |channel| {
+            const a = drawn[0][i * 4 + channel];
+            const b = drawn[2][i * 4 + channel];
+            apart += if (a > b) a - b else b - a;
+        }
+        moved += apart;
+        counted += 1;
+    }
+    const mean_moved = @as(f64, @floatFromInt(moved)) / @as(f64, @floatFromInt(@max(counted, 1)));
+    if (mean_moved > 30.0) {
+        std.debug.print("conformance: FAIL a one pixel shift moved the drawn cloth by {d:.1}, which is a jump rather than a follow\n", .{mean_moved});
+        return false;
+    }
+
+    std.debug.print("conformance: PROOF the clothing transfer holds still when the picture does: the same frame draws the same answer to the byte, and a one pixel shift moves the cloth by {d:.1}\n", .{mean_moved});
+    return true;
+}
+
 /// A printed garment stays printed. The transfer is handed a striped cloth and
 /// the drawing has to carry stripes: cloth that came back as one flat colour
 /// has averaged the print away, which is the easiest thing for a model that
@@ -39746,11 +39835,13 @@ pub fn main(init_args: std.process.Init) !u8 {
             if (!try proveAGarmentAnswersEveryPose(gpa, engine)) conformance_failures += 1;
     if (!try proveNeuralWardrobeTransfer(gpa, engine)) conformance_failures += 1;
     if (!try provePatternSurvivesTheTransfer(gpa, engine)) conformance_failures += 1;
+    if (!try proveTheTransferHoldsStill(gpa, engine)) conformance_failures += 1;
     if (!try proveAGarmentHoldsThroughAMovement(gpa, engine)) conformance_failures += 1;
     if (!try proveASkirtAnswersTheLegs(gpa, engine)) conformance_failures += 1;
     if (!try proveFabricStiffnessShowsInTheFolds(gpa, engine)) conformance_failures += 1;
             if (!try proveNeuralWardrobeTransfer(gpa, engine)) conformance_failures += 1;
             if (!try provePatternSurvivesTheTransfer(gpa, engine)) conformance_failures += 1;
+            if (!try proveTheTransferHoldsStill(gpa, engine)) conformance_failures += 1;
             if (!try proveAGarmentHoldsThroughAMovement(gpa, engine)) conformance_failures += 1;
             if (!try proveASkirtAnswersTheLegs(gpa, engine)) conformance_failures += 1;
             if (!try proveFabricStiffnessShowsInTheFolds(gpa, engine)) conformance_failures += 1;

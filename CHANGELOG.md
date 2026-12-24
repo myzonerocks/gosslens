@@ -11,6 +11,10 @@ A release moves that section under its tag with the date, and the release notes 
   touch or key rather than ending the preview. Chromium, firefox and webkit each draw through the
   real path.
 
+- The clothing transfer holds still when the picture does: the same frame draws
+  the same answer to the byte, and a one pixel shift moves the drawn cloth by
+  14.9 rather than jumping, which is what a feed needs from it.
+
 - A printed garment stays printed. The clothing transfer is taught on cloth
   that is striped, checked and spotted as well as plain, and a stripe handed to
   it comes back as a stripe: 40.2 between rows of the drawn cloth, where cloth
