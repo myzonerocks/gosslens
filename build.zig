@@ -2427,6 +2427,14 @@ pub fn build(b: *std.Build) void {
     conformance_step.dependOn(character_package_step);
     conformance_step.dependOn(ensemble_package_step);
     conformance_step.dependOn(environment_package_step);
+    // The signed benchmark package and the third party's own experience,
+    // packaged by the published tool: both are read by name as well, and a
+    // lane that cached neither had been passing on what an older run left.
+    conformance_step.dependOn(&paper_verify.step);
+    const third_party_pack = b.addRunArtifact(lens_validator_exe);
+    third_party_pack.setCwd(b.path("."));
+    third_party_pack.addArgs(&.{ "examples/third-party/aurora-nights", "--package", "zig-out/packages/aurora-nights" });
+    conformance_step.dependOn(&third_party_pack.step);
     if (have_render_stack and gltf_module != null and target.result.os.tag == .macos) {
         const bgfx_lib = buildBgfxLib(b, target, optimize);
         const glfw_lib = buildGlfwLib(b, target, optimize);
