@@ -1,0 +1,65 @@
+name: catalogue
+
+# Publishes the five lens catalogues the way a client fetches them: one prerelease per
+# family, catalogue-<family>-<edition>, carrying one zip per lens and the family's catalogue
+# file in the shape an api serves. A new edition is a new release; nothing under a pinned
+# digest ever changes.
+
+on:
+  workflow_dispatch:
+    inputs:
+      edition:
+        description: "The catalogue edition to publish, a whole number"
+        required: true
+        default: "1"
+
+concurrency:
+  group: catalogue-${{ inputs.edition }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: .local/zig
+          key: zig-${{ runner.os }}-${{ hashFiles('.zigversion') }}
+      - uses: actions/cache@v4
+        with:
+          path: |
+            .vendor
+            .vendor-archives
+          key: vendor-catalogue-${{ runner.os }}-${{ hashFiles('third_party/**') }}
+          restore-keys: |
+            vendor-catalogue-${{ runner.os }}-
+      - name: toolchain
+        run: |
+          tools/toolchain-sync
+          echo "$PWD/.local/zig/current" >> "$GITHUB_PATH"
+      - name: vendor sync
+        run: zig build vendor-sync
+      - name: zip every catalogue lens
+        run: zig build catalogue-zip -Dcatalogue-edition=${{ inputs.edition }}
+      - name: publish one prerelease per family
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EDITION: ${{ inputs.edition }}
+        run: |
+          set -eu
+          for family in wardrobe characters ensembles environments voices; do
+            tag="catalogue-$family-$EDITION"
+            count=$(ls zig-out/catalogue/$family/*.zip | wc -l | tr -d ' ')
+            if ! gh release view "$tag" >/dev/null 2>&1; then
+              gh release create "$tag" --prerelease --target "$GITHUB_SHA" --title "$tag" \
+                --notes "The $family catalogue, edition $EDITION: $count lenses, one zip each with manifest.json at the root, listed with their digests in catalogue-$family.json."
+            fi
+            gh release upload "$tag" "zig-out/catalogue/catalogue-$family.json" --clobber
+            ls zig-out/catalogue/$family/*.zip | xargs -n 50 gh release upload "$tag" --clobber
+            echo "$tag: $count lenses"
+          done
