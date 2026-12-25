@@ -1,4 +1,4 @@
-abi 0.771
+abi 0.772
 type abi.FrameDesc size=32 align=8
   field width offset=0 size=4
   field height offset=4 size=4
@@ -1010,6 +1010,7 @@ fn goss_status goss_grade_cdl_write(goss_engine *engine, const float *slope, con
 fn goss_status goss_grade_cdl_apply(const float *slope, const float *offset, const float *power, float saturation, const float *in_rgb, float *out_rgb)
 fn goss_status goss_grade_clf_apply(goss_engine *engine, const uint8_t *document, size_t document_len, const float *in_rgb, float *out_rgb, uint32_t *out_unsupported)
 fn goss_status goss_grade_gamut_compress(const float *in_rgb, float *out_rgb, const float *params, uint32_t invert)
+fn goss_status goss_grade_config_apply(goss_engine *engine, const uint8_t *config, size_t config_len, const uint8_t *src, size_t src_len, const uint8_t *dst, size_t dst_len, const char *const *reference_paths, const uint8_t *const *reference_documents, const size_t *reference_lens, uint32_t reference_count, const float *in_rgb, float *out_rgb, uint32_t *out_unsupported)
 fn goss_status goss_grade_clf_apply_with(goss_engine *engine, const uint8_t *document, size_t document_len, const char *const *reference_paths, const uint8_t *const *reference_documents, const size_t *reference_lens, uint32_t reference_count, const float *in_rgb, float *out_rgb, uint32_t *out_unsupported)
 fn goss_status goss_xr_view_projection(const float *angles, float near, float far, float *out_matrix)
 fn goss_status goss_xr_pose_matrix(const float *orientation, const float *position, float *out_matrix)

@@ -2796,6 +2796,20 @@ object Gosslens {
         rgb: ByteBuffer,
     ): Int
 
+    @PublishedApi internal external fun nativeGradeConfigApply(
+        engine: Long,
+        config: ByteBuffer,
+        configLen: Int,
+        src: ByteBuffer,
+        srcLen: Int,
+        dst: ByteBuffer,
+        dstLen: Int,
+        blob: ByteBuffer,
+        lens: ByteBuffer,
+        count: Int,
+        rgb: ByteBuffer,
+    ): Int
+
     @PublishedApi internal external fun nativeGradeClfApplyWith(
         engine: Long,
         document: ByteBuffer,
@@ -10346,16 +10360,38 @@ class GossAutoCut internal constructor(
         return FloatArray(3) { colour.getFloat(it * 4) }
     }
 
-    /** A colour through a published look-up document whose references the host resolved,
-     *  each path the document names paired with the document it names. */
-    fun applyLookDocument(
-        document: String,
+    /** A colour from one space of a published colour configuration to another, the files it
+     *  names handed in by name. Null when a space is not in the configuration. */
+    fun applyColorConfig(
+        config: String,
+        src: String,
+        dst: String,
         references: Map<String, String>,
         rgb: FloatArray,
     ): FloatArray? {
-        val bytes = document.toByteArray(Charsets.UTF_8)
+        val bytes = config.toByteArray(Charsets.UTF_8)
         val held = direct(maxOf(bytes.size, 1))
         held.put(bytes).rewind()
+        val srcBytes = src.toByteArray(Charsets.UTF_8)
+        val srcBuf = direct(maxOf(srcBytes.size, 1))
+        srcBuf.put(srcBytes).rewind()
+        val dstBytes = dst.toByteArray(Charsets.UTF_8)
+        val dstBuf = direct(maxOf(dstBytes.size, 1))
+        dstBuf.put(dstBytes).rewind()
+        val (blob, lens, count) = referenceBlob(references)
+        val colour = direct(12)
+        for (i in 0 until 3) colour.putFloat(i * 4, rgb[i])
+        if (Gosslens.nativeGradeConfigApply(engine.handle, held, bytes.size, srcBuf, srcBytes.size, dstBuf, dstBytes.size, blob, lens, count, colour) !=
+            0
+        ) {
+            return null
+        }
+        return FloatArray(3) { colour.getFloat(it * 4) }
+    }
+
+    /** The documents a look or a configuration names, packed as one blob of name, zero, bytes
+     *  and a table of the two lengths each, which is how they cross to the native side. */
+    private fun referenceBlob(references: Map<String, String>): Triple<ByteBuffer, ByteBuffer, Int> {
         val names = references.keys.map { it.toByteArray(Charsets.UTF_8) }
         val docs = references.keys.map { references.getValue(it).toByteArray(Charsets.UTF_8) }
         val blobSize = names.sumOf { it.size + 1 } + docs.sumOf { it.size }
@@ -10367,9 +10403,23 @@ class GossAutoCut internal constructor(
             lens.putInt(i * 8, names[i].size).putInt(i * 8 + 4, docs[i].size)
         }
         blob.rewind()
+        return Triple(blob, lens, names.size)
+    }
+
+    /** A colour through a published look-up document whose references the host resolved,
+     *  each path the document names paired with the document it names. */
+    fun applyLookDocument(
+        document: String,
+        references: Map<String, String>,
+        rgb: FloatArray,
+    ): FloatArray? {
+        val bytes = document.toByteArray(Charsets.UTF_8)
+        val held = direct(maxOf(bytes.size, 1))
+        held.put(bytes).rewind()
+        val (blob, lens, count) = referenceBlob(references)
         val colour = direct(12)
         for (i in 0 until 3) colour.putFloat(i * 4, rgb[i])
-        if (Gosslens.nativeGradeClfApplyWith(engine.handle, held, bytes.size, blob, lens, names.size, colour) != 0) return null
+        if (Gosslens.nativeGradeClfApplyWith(engine.handle, held, bytes.size, blob, lens, count, colour) != 0) return null
         return FloatArray(3) { colour.getFloat(it * 4) }
     }
 

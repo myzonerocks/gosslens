@@ -895,6 +895,7 @@ pub const abi_functions = [_][]const u8{
     "goss_status goss_grade_cdl_apply(const float *slope, const float *offset, const float *power, float saturation, const float *in_rgb, float *out_rgb)",
     "goss_status goss_grade_clf_apply(goss_engine *engine, const uint8_t *document, size_t document_len, const float *in_rgb, float *out_rgb, uint32_t *out_unsupported)",
     "goss_status goss_grade_gamut_compress(const float *in_rgb, float *out_rgb, const float *params, uint32_t invert)",
+    "goss_status goss_grade_config_apply(goss_engine *engine, const uint8_t *config, size_t config_len, const uint8_t *src, size_t src_len, const uint8_t *dst, size_t dst_len, const char *const *reference_paths, const uint8_t *const *reference_documents, const size_t *reference_lens, uint32_t reference_count, const float *in_rgb, float *out_rgb, uint32_t *out_unsupported)",
     "goss_status goss_grade_clf_apply_with(goss_engine *engine, const uint8_t *document, size_t document_len, const char *const *reference_paths, const uint8_t *const *reference_documents, const size_t *reference_lens, uint32_t reference_count, const float *in_rgb, float *out_rgb, uint32_t *out_unsupported)",
     "goss_status goss_xr_view_projection(const float *angles, float near, float far, float *out_matrix)",
     "goss_status goss_xr_pose_matrix(const float *orientation, const float *position, float *out_matrix)",
@@ -32565,6 +32566,51 @@ pub export fn goss_grade_clf_apply_with(
     const answer = look.apply(.{ from[0], from[1], from[2] });
     for (0..3) |i| into[i] = @floatCast(answer[i]);
     if (out_unsupported) |held| held.* = @intCast(unsupported.items.len);
+    return .ok;
+}
+
+/// A colour from one space of a published colour configuration to another:
+/// the source's road to the reference and the destination's road from it,
+/// the files the configuration names read from the documents the host hands
+/// in by name. What the roads hold that this engine does not run is counted.
+pub export fn goss_grade_config_apply(
+    engine: ?*Engine,
+    config: ?[*]const u8,
+    config_len: usize,
+    src: ?[*]const u8,
+    src_len: usize,
+    dst: ?[*]const u8,
+    dst_len: usize,
+    reference_paths: ?[*]const [*:0]const u8,
+    reference_documents: ?[*]const [*]const u8,
+    reference_lens: ?[*]const usize,
+    reference_count: u32,
+    in_rgb: ?*const [3]f32,
+    out_rgb: ?*[3]f32,
+    out_unsupported: ?*u32,
+) Status {
+    const e = engine orelse return .invalid_argument;
+    const text = config orelse return .invalid_argument;
+    const from_name = src orelse return .invalid_argument;
+    const to_name = dst orelse return .invalid_argument;
+    const from = in_rgb orelse return .invalid_argument;
+    const into = out_rgb orelse return .invalid_argument;
+    if (config_len == 0 or config_len > 16 << 20 or src_len == 0 or src_len > 256 or dst_len == 0 or dst_len > 256) return .invalid_argument;
+    if (reference_count > 256) return .invalid_argument;
+    if (reference_count > 0 and (reference_paths == null or reference_documents == null or reference_lens == null)) return .invalid_argument;
+    var arena_state = std.heap.ArenaAllocator.init(e.gpa);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const references = arena.alloc(media.grade.Reference, reference_count) catch return .out_of_memory;
+    for (0..reference_count) |i| {
+        if (reference_lens.?[i] > 64 << 20) return .invalid_argument;
+        references[i] = .{ .path = std.mem.sliceTo(reference_paths.?[i], 0), .document = reference_documents.?[i][0..reference_lens.?[i]] };
+    }
+    const parsed = media.ocio.read(arena, text[0..config_len]) catch return .invalid_argument;
+    const run = media.ocio.processor(arena, parsed, from_name[0..src_len], to_name[0..dst_len], references) catch |failed| return if (failed == error.OutOfMemory) .out_of_memory else .not_found;
+    const answer = run.apply(.{ from[0], from[1], from[2] });
+    for (0..3) |i| into[i] = @floatCast(answer[i]);
+    if (out_unsupported) |held| held.* = @intCast(run.unsupported.len);
     return .ok;
 }
 

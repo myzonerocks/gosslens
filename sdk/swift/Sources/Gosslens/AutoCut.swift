@@ -1408,6 +1408,40 @@ public final class GossAutoCut: @unchecked Sendable {
         return out
     }
 
+    /// A colour from one space of a published colour configuration to another, the files it
+    /// names handed in by name.
+    public func applyColorConfig(_ config: String, from src: String, to dst: String, references: [String: String], rgb: [Float]) throws -> (rgb: [Float], unsupported: UInt32) {
+        var bytes = Array(config.utf8)
+        var srcBytes = Array(src.utf8)
+        var dstBytes = Array(dst.utf8)
+        var out = [Float](repeating: 0, count: 3)
+        var unsupported: UInt32 = 0
+        let names = Array(references.keys)
+        let docs = names.map { Array(references[$0]!.utf8) }
+        let lens = docs.map { $0.count }
+        var cNames: [UnsafePointer<CChar>?] = names.map { strdup($0).map { UnsafePointer($0) } }
+        defer { for p in cNames { free(UnsafeMutablePointer(mutating: p)) } }
+        let docPtrs: [UnsafeMutablePointer<UInt8>] = docs.map { d in
+            let p = UnsafeMutablePointer<UInt8>.allocate(capacity: max(d.count, 1))
+            p.initialize(from: d, count: d.count)
+            return p
+        }
+        defer { for p in docPtrs { p.deallocate() } }
+        var cDocs: [UnsafePointer<UInt8>?] = docPtrs.map { UnsafePointer($0) }
+        try bytes.withUnsafeMutableBufferPointer { buffer in
+            try srcBytes.withUnsafeMutableBufferPointer { s in
+                try dstBytes.withUnsafeMutableBufferPointer { d in
+                    try cNames.withUnsafeMutableBufferPointer { n in
+                        try cDocs.withUnsafeMutableBufferPointer { docsPtr in
+                            try checked(goss_grade_config_apply(self.engine.handle, buffer.baseAddress, buffer.count, s.baseAddress, s.count, d.baseAddress, d.count, n.baseAddress, docsPtr.baseAddress, lens, UInt32(names.count), rgb, &out, &unsupported))
+                        }
+                    }
+                }
+            }
+        }
+        return (out, unsupported)
+    }
+
     /// A colour through a published look-up document whose references the host resolved,
     /// each path the document names paired with the document it names.
     public func applyLookDocument(_ document: String, references: [String: String], rgb: [Float]) throws -> (rgb: [Float], unsupported: UInt32) {

@@ -2666,6 +2666,51 @@ export class GossAutoCut {
     return out;
   }
 
+  /// A colour from one space of a published colour configuration to another, the files it
+  /// names handed in by name. Null when a space is not in the configuration.
+  applyColorConfig(config: string, src: string, dst: string, references: Record<string, string>, rgb: ArrayLike<number>): Float32Array | null {
+    const enc = new TextEncoder();
+    const bytes = enc.encode(config);
+    const srcBytes = enc.encode(src);
+    const dstBytes = enc.encode(dst);
+    const names = Object.keys(references);
+    if (names.length > 256) return null;
+    const freed: Array<[number, number]> = [];
+    const alloc = (size: number): number => {
+      const ptr = this.mod.ccall("goss_alloc", "number", ["number"], [size || 4]) as number;
+      freed.push([ptr, size || 4]);
+      return ptr;
+    };
+    const put = (data: Uint8Array): number => {
+      const ptr = alloc(data.length);
+      this.mod.HEAPU8.set(data, ptr);
+      return ptr;
+    };
+    const inPtr = put(bytes);
+    const srcPtr = put(srcBytes);
+    const dstPtr = put(dstBytes);
+    const pathsPtr = alloc(names.length * 4);
+    const docsPtr = alloc(names.length * 4);
+    const lensPtr = alloc(names.length * 4);
+    names.forEach((name, i) => {
+      const d = enc.encode(references[name]!);
+      this.mod.HEAPU32[(pathsPtr >> 2) + i] = put(enc.encode(name + "\0"));
+      this.mod.HEAPU32[(docsPtr >> 2) + i] = put(d);
+      this.mod.HEAPU32[(lensPtr >> 2) + i] = d.length;
+    });
+    const colourPtr = alloc(24);
+    this.mod.HEAPU8.set(new Uint8Array(new Float32Array([rgb[0], rgb[1], rgb[2]]).buffer), colourPtr);
+    const status = this.mod.ccall(
+      "goss_grade_config_apply",
+      "number",
+      ["number", "number", "number", "number", "number", "number", "number", "number", "number", "number", "number", "number", "number", "number"],
+      [this.handle, inPtr, bytes.length, srcPtr, srcBytes.length, dstPtr, dstBytes.length, pathsPtr, docsPtr, lensPtr, names.length, colourPtr, colourPtr + 12, 0],
+    ) as number;
+    const out = status === 0 ? new Float32Array(this.mod.HEAPU8.buffer.slice(colourPtr + 12, colourPtr + 24)) : null;
+    for (const [ptr, size] of freed) this.mod.ccall("goss_free", null, ["number", "number"], [ptr, size]);
+    return out;
+  }
+
   /// A colour through a published look-up document whose references the host resolved,
   /// each path the document names paired with the document it names.
   applyLookDocumentWith(document: string, references: Record<string, string>, rgb: ArrayLike<number>): Float32Array | null {

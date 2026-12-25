@@ -632,6 +632,26 @@
       "deviations": []
     },
     {
+      "id": "aswf.opencolorio",
+      "domain": "color",
+      "specification": "OpenColorIO configuration, the colour spaces a pipeline names and their roads to the reference",
+      "publisher": "Academy Software Foundation",
+      "edition": "OpenColorIO 2.x configuration, profile version 2",
+      "url": "https://opencolorio.readthedocs.io/en/latest/configurations/index.html",
+      "class": "interchange",
+      "status": "partial",
+      "licensing": "The configuration format is published under BSD-3 with the library; no library code is taken. Agreement is measured against the library itself (PyOpenColorIO 2.6) on a configuration of this project's own.",
+      "scope": "A configuration read for its search path, roles and colour spaces, each with its roads to and from the reference; a road stated one way serves the other inverted and reversed where its transforms invert. A processor from one space to another runs matrix, exponent, decision list, range, log, group, colour-space and file transforms, the files read from documents the host hands in by name; anything else is counted and the colour passes it.",
+      "tests": [
+        "ocio.test.a configuration's spaces, roles and roads read, and a processor runs one space to another"
+      ],
+      "deviations": [
+        "The YAML read is the subset configurations use: keyed lines, lists and tagged flow mappings; anchors, aliases and multi-line scalars are not read.",
+        "Builtin, display-view, look, allocation and camera transforms are counted, not run; a file transform runs forward only.",
+        "Displays, views, looks and the named transforms table are not read."
+      ]
+    },
+    {
       "id": "aswf.clf",
       "domain": "color",
       "specification": "Common LUT Format, the process list a look travels in",

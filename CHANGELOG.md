@@ -5,6 +5,10 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- A published colour configuration is read for its spaces, roles and roads,
+  and a colour runs from one space to another through
+  `goss_grade_config_apply` in every SDK, the files it names handed in by
+  name, with what the engine does not run counted rather than guessed.
 - The look-document reader is checked against the reference colour library's
   own test files: every one reads with nothing unsupported and answers within
   three parts in ten thousand of what that library answers.

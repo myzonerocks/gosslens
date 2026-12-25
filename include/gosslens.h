@@ -33,7 +33,7 @@ extern "C" {
 #endif
 
 #define GOSS_ABI_MAJOR 0u
-#define GOSS_ABI_MINOR 771u
+#define GOSS_ABI_MINOR 772u
 /* Advances with every approved incompatible change, which the pre-1.0 migration
  * permits. The major alone cannot separate two incompatible surfaces in one
  * pre-1.0 line, so a caller built against another revision is refused. */
@@ -1756,6 +1756,12 @@ goss_status goss_grade_clf_apply(goss_engine *engine, const uint8_t *document, s
    the host resolved: the paths the document names and the documents they name,
    each followed in place as the format orders. */
 goss_status goss_grade_clf_apply_with(goss_engine *engine, const uint8_t *document, size_t document_len, const char *const *reference_paths, const uint8_t *const *reference_documents, const size_t *reference_lens, uint32_t reference_count, const float *in_rgb, float *out_rgb, uint32_t *out_unsupported);
+
+/* Any-thread. A colour from one space of a published colour configuration to
+   another, the source's road to the reference then the destination's road from
+   it; the files the configuration names come from the documents handed in by
+   name. What the roads hold that the engine does not run is counted. */
+goss_status goss_grade_config_apply(goss_engine *engine, const uint8_t *config, size_t config_len, const uint8_t *src, size_t src_len, const uint8_t *dst, size_t dst_len, const char *const *reference_paths, const uint8_t *const *reference_documents, const size_t *reference_lens, uint32_t reference_count, const float *in_rgb, float *out_rgb, uint32_t *out_unsupported);
 
 /* Any-thread. A colour through the ACES reference gamut compression, or back
    out of it when invert is set. params is seven reals, the three thresholds,
