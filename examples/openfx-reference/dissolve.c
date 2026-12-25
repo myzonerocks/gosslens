@@ -23,6 +23,16 @@ static OfxStatus describe(OfxImageEffectHandle effect) {
   props->propSetString(out, kOfxPropLabel, 0, "Reference Dissolve");
   props->propSetString(out, kOfxImageEffectPropSupportedContexts, 0, kOfxImageEffectContextTransition);
   props->propSetString(out, kOfxImageEffectPropSupportedPixelDepths, 0, kOfxBitDepthByte);
+  props->propSetString(out, kOfxImageEffectPropSupportedPixelDepths, 1, kOfxBitDepthFloat);
+  return kOfxStatOK;
+}
+
+/* Asked how it wants its clips, the dissolve asks for reals on every one:
+   a blend between two pictures is exact there and rounded at a byte. */
+static OfxStatus clip_preferences(OfxPropertySetHandle out_args) {
+  props->propSetString(out_args, "OfxImageClipPropDepth_" kOfxImageEffectTransitionSourceFromClipName, 0, kOfxBitDepthFloat);
+  props->propSetString(out_args, "OfxImageClipPropDepth_" kOfxImageEffectTransitionSourceToClipName, 0, kOfxBitDepthFloat);
+  props->propSetString(out_args, "OfxImageClipPropDepth_" kOfxImageEffectOutputClipName, 0, kOfxBitDepthFloat);
   return kOfxStatOK;
 }
 
@@ -102,15 +112,27 @@ static OfxStatus render(OfxImageEffectHandle effect, OfxPropertySetHandle in_arg
   props->propGetInt(output, kOfxImagePropRowBytes, 0, &out_row);
   if (!from_pixels || !to_pixels || !out_pixels) return kOfxStatFailed;
 
+  /* The depth is the output image's own; the host hands every clip the same. */
+  char *depth = NULL;
+  props->propGetString(output, kOfxImageEffectPropPixelDepth, 0, &depth);
+  int reals = depth && strcmp(depth, kOfxBitDepthFloat) == 0;
+
   for (int row = window[1]; row < window[3]; row++) {
-    const uint8_t *a = (const uint8_t *)from_pixels + (size_t)row * (size_t)from_row;
-    const uint8_t *b = (const uint8_t *)to_pixels + (size_t)row * (size_t)to_row;
-    uint8_t *into = (uint8_t *)out_pixels + (size_t)row * (size_t)out_row;
     for (int column = window[0]; column < window[2]; column++) {
       size_t at = (size_t)column * 4;
-      for (int channel = 0; channel < 4; channel++) {
-        double held = (double)a[at + channel] * (1.0 - amount) + (double)b[at + channel] * amount;
-        into[at + channel] = (uint8_t)(held + 0.5);
+      if (reals) {
+        const float *a = (const float *)((const uint8_t *)from_pixels + (size_t)row * (size_t)from_row);
+        const float *b = (const float *)((const uint8_t *)to_pixels + (size_t)row * (size_t)to_row);
+        float *into = (float *)((uint8_t *)out_pixels + (size_t)row * (size_t)out_row);
+        for (int channel = 0; channel < 4; channel++) into[at + channel] = (float)(a[at + channel] * (1.0 - amount) + b[at + channel] * amount);
+      } else {
+        const uint8_t *a = (const uint8_t *)from_pixels + (size_t)row * (size_t)from_row;
+        const uint8_t *b = (const uint8_t *)to_pixels + (size_t)row * (size_t)to_row;
+        uint8_t *into = (uint8_t *)out_pixels + (size_t)row * (size_t)out_row;
+        for (int channel = 0; channel < 4; channel++) {
+          double held = (double)a[at + channel] * (1.0 - amount) + (double)b[at + channel] * amount;
+          into[at + channel] = (uint8_t)(held + 0.5);
+        }
       }
     }
   }
@@ -138,6 +160,7 @@ static OfxStatus main_entry(const char *action, const void *handle, OfxPropertyS
   if (strcmp(action, kOfxImageEffectActionIsIdentity) == 0)
     return is_identity((OfxImageEffectHandle)handle, in_args, out_args);
   if (strcmp(action, kOfxImageEffectActionRender) == 0) return render((OfxImageEffectHandle)handle, in_args);
+  if (strcmp(action, kOfxImageEffectActionGetClipPreferences) == 0) return clip_preferences(out_args);
   return kOfxStatReplyDefault;
 }
 

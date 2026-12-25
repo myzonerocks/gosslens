@@ -5,6 +5,11 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- The OpenFX host offers eight-bit, sixteen-bit and real pixels, refuses an
+  image at a depth a plugin never claimed, and takes a plugin's clip
+  preferences through the published action; a string property holds every
+  value a plugin lists rather than the last one, and an image names its depth
+  under the property the contract gives it.
 - A look file is run whole: every process node in the order the file lists
   them, each read down to the unit range from the depth it states, the
   matrix, range, log, exponent, decision list, one-dimensional and cube

@@ -562,17 +562,18 @@
       "url": "https://openeffects.org/",
       "class": "interchange",
       "status": "partial",
-      "scope": "A plugin's lifecycle through the published entry points; the property, image effect, parameter, memory, multi-thread, progress, timeline and message suites answered in the order the headers name their functions, the progress and message suites in both their editions; an animated parameter read at the rendered time; a clip answering the frame a plugin asks for; two-source effects joined; a plugin's progress and its messages kept on the effect, an error or fatal message saying it should stop the host, a question answered no since nobody is here to ask; and the project's own example plugin rendered unmodified.",
+      "scope": "A plugin's lifecycle through the published entry points; the property, image effect, parameter, memory, multi-thread, progress, timeline and message suites answered in the order the headers name their functions, the progress and message suites in both their editions; an animated parameter read at the rendered time; a clip answering the frame a plugin asks for; two-source effects joined; a plugin's progress and its messages kept on the effect, an error or fatal message saying it should stop the host, a question answered no since nobody is here to ask; the project's own example plugin rendered unmodified; eight-bit, sixteen-bit and real pixels offered, an image at a depth a plugin never claimed refused, and a plugin's clip preferences taken through the published action.",
       "tests": [
         "fx_host.test.the upstream project's own plugin, unmodified, renders through this host",
         "fx_host.test.a transition plugin reads an animated parameter and joins two sources",
         "fx_host.test.a clip answers the frame a plugin asks for rather than only the last one",
-        "fx_host.test.the timeline, progress and message suites answer a plugin as the contract says"
+        "fx_host.test.the timeline, progress and message suites answer a plugin as the contract says",
+        "fx_host.test.a plugin that takes reals renders them exactly, asks for them, and a byte-only plugin is never handed them"
       ],
       "deviations": [
         "A message's format is laid out by the host's own formatter: %s %c %d %i %u %x %f %g %% and a width or precision; another specifier is written as it came.",
         "Interacts and custom parameter drawing are not answered; the host draws no interface.",
-        "Pixel depths above eight bit, clip preference negotiation, sequence renders and tiled render requests larger than the bound image are not answered.",
+        "Clip preferences are taken for pixel depth; a frame rate, fielding or aspect a plugin asks for is not yet acted on; sequence renders and tiled render requests larger than the bound image are not answered.",
         "A parameter's derivative and integral are declared missing rather than answered."
       ],
       "licensing": "The headers are the project's own under their published licence; no host code is taken from any other implementation."

@@ -37,13 +37,38 @@ pub const Handle = ?*anyopaque;
 /// A property set: the one way a plugin and a host exchange anything that is
 /// not an image. Everything the contract calls a property lives here, keyed by
 /// the published name and an index.
+/// A copy of a string with its terminator, which a plugin reads it back by.
+fn dupeZ(gpa: std.mem.Allocator, text: []const u8) ![:0]u8 {
+    const held = try gpa.allocSentinel(u8, text.len, 0);
+    @memcpy(held, text);
+    return held;
+}
+
 pub const Properties = struct {
     const Value = union(enum) {
-        text: []u8,
+        /// Strings are kept with their terminator, since a plugin reads them
+        /// back as C strings through a pointer the host still owns.
+        text: [:0]u8,
+        /// A string property with more than one value, as a plugin's list of
+        /// supported depths or contexts is stated: one entry per index.
+        texts: [][:0]u8,
         integers: []i32,
         doubles: []f64,
         pointer: ?*anyopaque,
     };
+
+    fn freeValue(self: *Properties, value: Value) void {
+        switch (value) {
+            .text => |held| self.gpa.free(held),
+            .texts => |held| {
+                for (held) |one| self.gpa.free(one);
+                self.gpa.free(held);
+            },
+            .integers => |held| self.gpa.free(held),
+            .doubles => |held| self.gpa.free(held),
+            .pointer => {},
+        }
+    }
 
     gpa: std.mem.Allocator,
     held: std.StringArrayHashMapUnmanaged(Value) = .empty,
@@ -57,6 +82,10 @@ pub const Properties = struct {
             self.gpa.free(key);
             switch (value) {
                 .text => |held| self.gpa.free(held),
+                .texts => |held| {
+                    for (held) |one| self.gpa.free(one);
+                    self.gpa.free(held);
+                },
                 .integers => |held| self.gpa.free(held),
                 .doubles => |held| self.gpa.free(held),
                 .pointer => {},
@@ -68,12 +97,7 @@ pub const Properties = struct {
     fn put(self: *Properties, name: []const u8, value: Value) !void {
         const held = try self.held.getOrPut(self.gpa, name);
         if (held.found_existing) {
-            switch (held.value_ptr.*) {
-                .text => |old| self.gpa.free(old),
-                .integers => |old| self.gpa.free(old),
-                .doubles => |old| self.gpa.free(old),
-                .pointer => {},
-            }
+            self.freeValue(held.value_ptr.*);
         } else {
             held.key_ptr.* = try self.gpa.dupe(u8, name);
         }
@@ -81,7 +105,37 @@ pub const Properties = struct {
     }
 
     pub fn setText(self: *Properties, name: []const u8, value: []const u8) !void {
-        try self.put(name, .{ .text = try self.gpa.dupe(u8, value) });
+        try self.put(name, .{ .text = try dupeZ(self.gpa, value) });
+    }
+
+    /// Sets one entry of a string property, growing the list to reach it, so
+    /// a plugin stating its depths one index at a time keeps every one.
+    pub fn setTextAt(self: *Properties, name: []const u8, at: usize, value: []const u8) !void {
+        if (at == 0 and self.dimension(name) <= 1) return self.setText(name, value);
+        const have = self.dimension(name);
+        const wide = @max(have, at + 1);
+        const list = try self.gpa.alloc([:0]u8, wide);
+        var filled: usize = 0;
+        errdefer {
+            for (list[0..filled]) |one| self.gpa.free(one);
+            self.gpa.free(list);
+        }
+        for (0..wide) |i| {
+            const source = if (i == at) value else (self.textAt(name, i) orelse "");
+            list[i] = try dupeZ(self.gpa, source);
+            filled += 1;
+        }
+        try self.put(name, .{ .texts = list });
+    }
+
+    /// One entry of a string property, or nothing past its end.
+    pub fn textAt(self: *const Properties, name: []const u8, at: usize) ?[]const u8 {
+        const held = self.held.get(name) orelse return null;
+        return switch (held) {
+            .text => |value| if (at == 0) value else null,
+            .texts => |value| if (at < value.len) value[at] else null,
+            else => null,
+        };
     }
 
     pub fn setInt(self: *Properties, name: []const u8, values: []const i32) !void {
@@ -100,6 +154,7 @@ pub const Properties = struct {
         const held = self.held.get(name) orelse return null;
         return switch (held) {
             .text => |value| value,
+            .texts => |value| if (value.len > 0) value[0] else null,
             else => null,
         };
     }
@@ -126,6 +181,7 @@ pub const Properties = struct {
         const held = self.held.get(name) orelse return 0;
         return switch (held) {
             .text => 1,
+            .texts => |value| value.len,
             .integers => |value| value.len,
             .doubles => |value| value.len,
             .pointer => 1,
@@ -135,13 +191,7 @@ pub const Properties = struct {
     /// Forgets a property, which is what the contract's own reset does.
     pub fn clear(self: *Properties, name: []const u8) void {
         const at = self.held.getIndex(name) orelse return;
-        const value = self.held.values()[at];
-        switch (value) {
-            .text => |held| self.gpa.free(held),
-            .integers => |held| self.gpa.free(held),
-            .doubles => |held| self.gpa.free(held),
-            .pointer => {},
-        }
+        self.freeValue(self.held.values()[at]);
         self.gpa.free(self.held.keys()[at]);
         self.held.orderedRemoveAt(at);
     }
@@ -167,7 +217,9 @@ pub const prop = struct {
     pub const context = "OfxImageEffectPropContext";
     pub const supported_contexts = "OfxImageEffectPropSupportedContexts";
     pub const supported_components = "OfxImageEffectPropSupportedPixelDepths";
-    pub const pixel_depth = "OfxBitDepth";
+    /// The depth of an image's pixels, under the name the contract gives
+    /// the property on an image and a clip alike.
+    pub const pixel_depth = "OfxImageEffectPropPixelDepth";
     pub const components = "OfxImageEffectPropComponents";
     pub const row_bytes = "OfxImagePropRowBytes";
     pub const bounds = "OfxImagePropBounds";
@@ -215,12 +267,21 @@ pub const action = struct {
     pub const begin_sequence = "OfxImageEffectActionBeginSequenceRender";
     pub const end_sequence = "OfxImageEffectActionEndSequenceRender";
     pub const instance_changed = "OfxActionInstanceChanged";
+    pub const get_clip_preferences = "OfxImageEffectActionGetClipPreferences";
 };
 
 /// The pixel depths and component layouts this host offers.
 pub const depth = struct {
     pub const byte = "OfxBitDepthByte";
+    pub const short = "OfxBitDepthShort";
     pub const float = "OfxBitDepthFloat";
+
+    /// How many bytes one four-channel pixel takes at a depth.
+    pub fn bytesPerPixel(named: []const u8) u32 {
+        if (std.mem.eql(u8, named, float)) return 16;
+        if (std.mem.eql(u8, named, short)) return 8;
+        return 4;
+    }
 };
 
 pub const components = struct {
