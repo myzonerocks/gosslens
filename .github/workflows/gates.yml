@@ -186,13 +186,15 @@ jobs:
             echo "cache health: vendor=${{ steps.vendor.outputs.cache-hit || 'miss' }} models=${{ steps.models.outputs.cache-hit || 'miss' }} zigcache=${{ steps.zigcache.outputs.cache-matched-key || 'miss' }}"
           } >> "$GITHUB_STEP_SUMMARY"
 
-  # Both macos gates share one runner: a second macos job spent fifteen minutes
-  # queued and was dropped without running, and the setup is the same anyway.
-  # The whole swift sdk against the header, not one call. A macro the importer
-  # drops, a status named differently and an array address taken in a
-  # conditional each broke the build while every other lane stayed green.
-  swift-sdk:
+  # One macos job: a second spent fifteen minutes queued behind the first and
+  # was dropped without running, so the swift sdk is type-checked here against
+  # the header before the engine builds. A dropped macro, a renamed status and
+  # an array address taken in a conditional each broke it while all else was green.
+  macos-build:
     runs-on: macos-latest
+    needs: changes
+    if: needs.changes.outputs.engine == 'true'
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
       - name: the swift sdk type-checks against this header
@@ -204,14 +206,6 @@ jobs:
           cp include/gosslens.h /tmp/CGosslens/
           printf 'module CGosslens {\n    header "gosslens.h"\n    export *\n}\n' > /tmp/CGosslens/module.modulemap
           swiftc -typecheck -I /tmp/CGosslens sdk/swift/Sources/Gosslens/*.swift
-
-  macos-build:
-    runs-on: macos-latest
-    needs: changes
-    if: needs.changes.outputs.engine == 'true'
-    timeout-minutes: 150
-    steps:
-      - uses: actions/checkout@v4
       # The runner uses the repository's flake, so it builds with the zig 0.17.1 a developer's
       # shell has, pinned by flake.lock.
       - name: set up nix
