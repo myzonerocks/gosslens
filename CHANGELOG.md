@@ -5,6 +5,8 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+## v0.19.1 (2026-12-25)
+
 - The engine's own trained models are pinned at what ships: the instance
   matte and the voice conversion at the weights the release was measured
   with, and the clothing transfer pinned for the first time, each published
