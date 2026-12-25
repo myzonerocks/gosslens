@@ -1729,6 +1729,16 @@ object Gosslens {
         out: ByteBuffer,
     ): Int
 
+    @PublishedApi internal external fun nativeSceneUsdLayer(
+        engine: Long,
+        name: ByteBuffer,
+        nameLen: Int,
+        document: ByteBuffer,
+        documentLen: Int,
+    ): Int
+
+    @PublishedApi internal external fun nativeSceneUsdForgetLayers(engine: Long): Int
+
     @PublishedApi internal external fun nativeMaterialXToGlf(
         engine: Long,
         document: ByteBuffer,
@@ -10342,6 +10352,23 @@ class GossAutoCut internal constructor(
         raw.rewind()
         return GossSceneRead(raw.int, raw.int, raw.int, raw.int, raw.int, raw.int, raw.int, raw.int, raw.int, raw.int, raw.int, raw.int, raw.float)
     }
+
+    /** Gives the engine a scene layer by the name other layers use for it, so a
+     * stage read afterwards composes its sublayers, references and payloads
+     * from it. A name given twice keeps the later text. */
+    fun provideSceneLayer(name: String, document: String): Boolean {
+        val nameBytes = name.toByteArray(Charsets.UTF_8)
+        val held = ByteBuffer.allocateDirect(maxOf(nameBytes.size, 1)).order(ByteOrder.nativeOrder())
+        held.put(nameBytes).rewind()
+        val bytes = document.toByteArray(Charsets.UTF_8)
+        val buffer = ByteBuffer.allocateDirect(maxOf(bytes.size, 1)).order(ByteOrder.nativeOrder())
+        buffer.put(bytes).rewind()
+        return Gosslens.nativeSceneUsdLayer(engine.handle, held, nameBytes.size, buffer, bytes.size) == 0
+    }
+
+    /** Lets every provided scene layer go, so the next stage read composes from
+     * nothing but its own text. */
+    fun forgetSceneLayers(): Boolean = Gosslens.nativeSceneUsdForgetLayers(engine.handle) == 0
 
     /** The imported material as the JSON a lens carries, so a document is
      * packaged and drawn the way an authored material is. */

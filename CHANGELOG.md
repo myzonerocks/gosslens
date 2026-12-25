@@ -16,6 +16,8 @@ A release moves that section under its tag with the date, and the release notes 
   layers a stage names with `goss_scene_usd_layer` and lets them go with
   `goss_scene_usd_forget_layers`, in every SDK. Transform ops now compose in
   the order they apply to a point, so a translate after a scale is unscaled.
+  The standards register says what the stage reader composes and names its
+  proofs, and the OpenFX host now stands in it with its reach and its gaps.
 - The five catalogues publish the way a client fetches a lens: `zig build
   catalogue-zip` zips every wardrobe piece, character, ensemble, environment
   and voice and writes a catalogue file per family naming each lens, its

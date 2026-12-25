@@ -14,6 +14,7 @@ const subsystems = [_]Described{
     .{ .name = "composite", .purpose = "Blending, layering and the join between two shots", .domains = &.{"composite"} },
     .{ .name = "diag", .purpose = "How the engine reports what it could not do", .domains = &.{} },
     .{ .name = "edit", .purpose = "The reel: rational time, plans, projects, transitions, captions and export cadence", .domains = &.{ "edit", "editorial" } },
+    .{ .name = "fx", .purpose = "The OpenFX host: a plugin's lifecycle, the suites it is answered with and the frames it renders", .domains = &.{"fx"} },
     .{ .name = "geo", .purpose = "Places and the world mesh a session anchors to", .domains = &.{} },
     .{ .name = "graph", .purpose = "The node graph a lens and a material are both expressed in", .domains = &.{"lens"} },
     .{ .name = "input", .purpose = "Gestures a lens responds to", .domains = &.{} },

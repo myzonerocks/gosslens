@@ -2846,6 +2846,33 @@ export class GossAutoCut {
 
   /// What a scene document holds: the prims carried, the geometry they state,
   /// the layers they point at, and what the reader did not carry.
+  /** Gives the engine a scene layer by the name other layers use for it, so a stage read
+   *  afterwards composes its sublayers, references and payloads from it. A name given twice
+   *  keeps the later text. */
+  provideSceneLayer(name: string, document: string): boolean {
+    const nameBytes = new TextEncoder().encode(name);
+    const bytes = new TextEncoder().encode(document);
+    const namePtr = this.mod.ccall("goss_alloc", "number", ["number"], [nameBytes.length || 4]) as number;
+    this.mod.HEAPU8.set(nameBytes, namePtr);
+    const inPtr = this.mod.ccall("goss_alloc", "number", ["number"], [bytes.length || 4]) as number;
+    this.mod.HEAPU8.set(bytes, inPtr);
+    const status = this.mod.ccall(
+      "goss_scene_usd_layer",
+      "number",
+      ["number", "number", "number", "number", "number"],
+      [this.handle, namePtr, nameBytes.length, inPtr, bytes.length],
+    );
+    this.mod.ccall("goss_free", null, ["number", "number"], [inPtr, bytes.length || 4]);
+    this.mod.ccall("goss_free", null, ["number", "number"], [namePtr, nameBytes.length || 4]);
+    return status === 0;
+  }
+
+  /** Lets every provided scene layer go, so the next stage read composes from nothing but its
+   *  own text. */
+  forgetSceneLayers(): boolean {
+    return this.mod.ccall("goss_scene_usd_forget_layers", "number", ["number"], [this.handle]) === 0;
+  }
+
   readScene(document: string): GossSceneRead | null {
     const bytes = new TextEncoder().encode(document);
     const inPtr = this.mod.ccall("goss_alloc", "number", ["number"], [bytes.length || 4]) as number;
