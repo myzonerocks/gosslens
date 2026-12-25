@@ -3682,6 +3682,37 @@ export fn Java_com_gosslens_Gosslens_nativeDecodePng(env: *JniEnv, cls: jobject,
     return @backingInt(status);
 }
 
+/// meta takes the width, the height and the reals the decode needs, even when
+/// out_buffer is short or absent; the fourth word counts what the file held
+/// that the reader does not carry.
+export fn Java_com_gosslens_Gosslens_nativeDecodeExr(env: *JniEnv, cls: jobject, in_buffer: jobject, in_len: i32, out_buffer: jobject, capacity: i32, meta_buffer: jobject) i32 {
+    _ = cls;
+    const in_bytes = getDirectBufferAddress(env, in_buffer) orelse return @backingInt(abi.Status.invalid_argument);
+    const meta_bytes = getDirectBufferAddress(env, meta_buffer) orelse return @backingInt(abi.Status.invalid_argument);
+    const input: [*]const u8 = @ptrCast(in_bytes);
+    const meta: [*]u32 = @ptrCast(@alignCast(meta_bytes));
+    const out: ?[*]f32 = if (getDirectBufferAddress(env, out_buffer)) |o| @ptrCast(@alignCast(o)) else null;
+    var needed: usize = 0;
+    const status = abi.goss_engine_decode_exr(input, @intCast(@max(in_len, 0)), out, @intCast(@max(capacity, 0)), &meta[0], &meta[1], &needed, &meta[3]);
+    meta[2] = @intCast(@min(needed, std.math.maxInt(u32)));
+    return @backingInt(status);
+}
+
+/// meta's first word takes the bytes the encode needs, even when out_buffer is
+/// short or absent.
+export fn Java_com_gosslens_Gosslens_nativeEncodeExr(env: *JniEnv, cls: jobject, width: i32, height: i32, rgba_buffer: jobject, half: i32, out_buffer: jobject, capacity: i32, meta_buffer: jobject) i32 {
+    _ = cls;
+    const rgba_bytes = getDirectBufferAddress(env, rgba_buffer) orelse return @backingInt(abi.Status.invalid_argument);
+    const meta_bytes = getDirectBufferAddress(env, meta_buffer) orelse return @backingInt(abi.Status.invalid_argument);
+    const rgba: [*]const f32 = @ptrCast(@alignCast(rgba_bytes));
+    const meta: [*]u32 = @ptrCast(@alignCast(meta_bytes));
+    const out: ?[*]u8 = if (getDirectBufferAddress(env, out_buffer)) |o| @ptrCast(o) else null;
+    var needed: usize = 0;
+    const status = abi.goss_engine_encode_exr(@intCast(@max(width, 0)), @intCast(@max(height, 0)), rgba, @intCast(@max(half, 0)), out, @intCast(@max(capacity, 0)), &needed);
+    meta[0] = @intCast(@min(needed, std.math.maxInt(u32)));
+    return @backingInt(status);
+}
+
 /// out_buffer takes the path as xyz triples and count_buffer the number of points,
 /// which is the count even when the buffer was short.
 export fn Java_com_gosslens_Gosslens_nativePathAcrossWorld(env: *JniEnv, cls: jobject, session: i64, start_buffer: jobject, goal_buffer: jobject, out_buffer: jobject, capacity: i32, count_buffer: jobject) i32 {

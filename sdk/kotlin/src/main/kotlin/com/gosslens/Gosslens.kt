@@ -3099,6 +3099,24 @@ object Gosslens {
         metaBuffer: ByteBuffer,
     ): Int
 
+    @PublishedApi internal external fun nativeDecodeExr(
+        input: ByteBuffer,
+        inputLen: Int,
+        out: ByteBuffer?,
+        capacity: Int,
+        meta: ByteBuffer,
+    ): Int
+
+    @PublishedApi internal external fun nativeEncodeExr(
+        width: Int,
+        height: Int,
+        rgba: ByteBuffer,
+        half: Int,
+        out: ByteBuffer?,
+        capacity: Int,
+        meta: ByteBuffer,
+    ): Int
+
     @PublishedApi internal external fun nativePathAcrossWorld(
         session: Long,
         startBuffer: ByteBuffer,
@@ -8088,6 +8106,53 @@ class GossSession private constructor(
         out.position(0)
         out.get(rgba)
         return DecodedImage(rgba, meta.getInt(0), meta.getInt(4))
+    }
+
+    /** An OpenEXR scanline image as interleaved R G B A reals with its size. */
+    data class DecodedExr(
+        val rgba: FloatArray,
+        val width: Int,
+        val height: Int,
+    )
+
+    /** An OpenEXR scanline image through the reader the engine carries: half and
+     * float channels, plain or deflated. Null when the bytes are not one it reads. */
+    fun decodeExr(bytes: ByteArray): DecodedExr? {
+        val input = ByteBuffer.allocateDirect(maxOf(bytes.size, 1)).order(ByteOrder.nativeOrder())
+        input.put(bytes)
+        val meta = ByteBuffer.allocateDirect(16).order(ByteOrder.nativeOrder())
+        Gosslens.nativeDecodeExr(input, bytes.size, null, 0, meta)
+        val needed = meta.getInt(8)
+        if (needed <= 0) return null
+        val out = ByteBuffer.allocateDirect(needed * 4).order(ByteOrder.nativeOrder())
+        if (Gosslens.nativeDecodeExr(input, bytes.size, out, needed, meta) != 0) return null
+        val rgba = FloatArray(needed)
+        out.position(0)
+        out.asFloatBuffer().get(rgba)
+        return DecodedExr(rgba, meta.getInt(0), meta.getInt(4))
+    }
+
+    /** Interleaved R G B A reals written as an OpenEXR scanline image, half or
+     * float channels, deflated a line at a time. Null when the size is not one. */
+    fun encodeExr(
+        width: Int,
+        height: Int,
+        rgba: FloatArray,
+        half: Boolean = true,
+    ): ByteArray? {
+        if (rgba.size != width * height * 4) return null
+        val input = ByteBuffer.allocateDirect(rgba.size * 4).order(ByteOrder.nativeOrder())
+        input.asFloatBuffer().put(rgba)
+        val meta = ByteBuffer.allocateDirect(8).order(ByteOrder.nativeOrder())
+        Gosslens.nativeEncodeExr(width, height, input, if (half) 1 else 0, null, 0, meta)
+        val needed = meta.getInt(0)
+        if (needed <= 0) return null
+        val out = ByteBuffer.allocateDirect(needed).order(ByteOrder.nativeOrder())
+        if (Gosslens.nativeEncodeExr(width, height, input, if (half) 1 else 0, out, needed, meta) != 0) return null
+        val bytes = ByteArray(needed)
+        out.position(0)
+        out.get(bytes)
+        return bytes
     }
 
     /** A walkable route over the submitted world mesh, so an agent walks content

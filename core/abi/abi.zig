@@ -878,6 +878,8 @@ pub const abi_functions = [_][]const u8{
     "goss_status goss_scene_usd_mesh(goss_engine *engine, const uint8_t *document, size_t document_len, uint32_t mesh_index, float *out_points, size_t points_capacity, uint32_t *out_point_count, uint32_t *out_face_counts, size_t face_capacity, uint32_t *out_face_count, uint32_t *out_indices, size_t indices_capacity, uint32_t *out_index_count, float *out_transform)",
     "goss_status goss_scene_usd_layer(goss_engine *engine, const uint8_t *name, size_t name_len, const uint8_t *document, size_t document_len)",
     "goss_status goss_scene_usd_forget_layers(goss_engine *engine)",
+    "goss_status goss_engine_decode_exr(const uint8_t *bytes, size_t len, float *out_rgba, size_t capacity, uint32_t *out_width, uint32_t *out_height, size_t *out_len, uint32_t *out_unsupported)",
+    "goss_status goss_engine_encode_exr(uint32_t width, uint32_t height, const float *rgba, uint32_t half, uint8_t *out_bytes, size_t capacity, size_t *out_len)",
     "goss_status goss_wardrobe_transfer(goss_engine *engine, const uint8_t *model_bytes, size_t model_len, const uint8_t *wearer_rgba, const uint8_t *garment_rgba, const uint8_t *garment_mask_rgba, const uint8_t *occluder_rgba, uint32_t width, uint32_t height, uint8_t *out_rgba)",
     "goss_status goss_session_camera_motion(goss_session *session, float *out_across, float *out_down, float *out_speed, uint32_t *out_known)",
     "goss_status goss_session_reset_tracking(goss_session *session)",
@@ -11067,6 +11069,83 @@ pub export fn goss_engine_decode_png(
     if (decoded.pixels.len > capacity) return .again;
     const dst = out_rgba orelse return .invalid_argument;
     @memcpy(dst[0..decoded.pixels.len], decoded.pixels);
+    return .ok;
+}
+
+/// Decodes an OpenEXR scanline image to interleaved R G B A reals. A channel
+/// the file lacks is colour zero and alpha one; out_unsupported counts what
+/// the file held that the reader does not carry. GOSS_AGAIN with the size
+/// when the buffer is short, so a caller sizes once.
+pub export fn goss_engine_decode_exr(
+    bytes: ?[*]const u8,
+    len: usize,
+    out_rgba: ?[*]f32,
+    capacity: usize,
+    out_width: ?*u32,
+    out_height: ?*u32,
+    out_len: ?*usize,
+    out_unsupported: ?*u32,
+) Status {
+    const data = bytes orelse return .invalid_argument;
+    const len_out = out_len orelse return .invalid_argument;
+    if (len == 0 or len > 256 << 20) return .invalid_argument;
+    var arena_state = std.heap.ArenaAllocator.init(abiAllocator());
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const picture = media.exr.read(arena, data[0..len]) catch |failed| return switch (failed) {
+        error.OutOfMemory => .out_of_memory,
+        error.Unsupported => .unsupported,
+        error.Malformed => .invalid_argument,
+    };
+    const pixels = picture.rgba(arena) catch return .out_of_memory;
+    len_out.* = pixels.len;
+    if (out_width) |p| p.* = picture.width;
+    if (out_height) |p| p.* = picture.height;
+    if (out_unsupported) |p| p.* = @intCast(picture.diagnostics.len);
+    if (pixels.len > capacity) return .again;
+    const dst = out_rgba orelse return .invalid_argument;
+    @memcpy(dst[0..pixels.len], pixels);
+    return .ok;
+}
+
+/// Encodes interleaved R G B A reals as an OpenEXR scanline image, half or
+/// float channels, deflated a line at a time. GOSS_AGAIN with the size when
+/// the buffer is short, so a caller sizes once.
+pub export fn goss_engine_encode_exr(
+    width: u32,
+    height: u32,
+    rgba: ?[*]const f32,
+    half: u32,
+    out_bytes: ?[*]u8,
+    capacity: usize,
+    out_len: ?*usize,
+) Status {
+    const src = rgba orelse return .invalid_argument;
+    const len_out = out_len orelse return .invalid_argument;
+    if (width == 0 or height == 0 or @as(usize, width) * height > media.exr.max_pixels) return .invalid_argument;
+    const count = @as(usize, width) * height;
+    var arena_state = std.heap.ArenaAllocator.init(abiAllocator());
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var planes: [4][]f32 = undefined;
+    for (0..4) |c| {
+        planes[c] = arena.alloc(f32, count) catch return .out_of_memory;
+        for (0..count) |i| planes[c][i] = src[i * 4 + c];
+    }
+    const pixel_type: media.exr.PixelType = if (half != 0) .half else .float;
+    const encoded = media.exr.write(arena, .{ .width = width, .height = height, .channels = &.{
+        .{ .name = "R", .pixel_type = pixel_type, .samples = planes[0] },
+        .{ .name = "G", .pixel_type = pixel_type, .samples = planes[1] },
+        .{ .name = "B", .pixel_type = pixel_type, .samples = planes[2] },
+        .{ .name = "A", .pixel_type = pixel_type, .samples = planes[3] },
+    } }) catch |failed| return switch (failed) {
+        error.OutOfMemory => .out_of_memory,
+        else => .invalid_argument,
+    };
+    len_out.* = encoded.len;
+    if (encoded.len > capacity) return .again;
+    const dst = out_bytes orelse return .invalid_argument;
+    @memcpy(dst[0..encoded.len], encoded);
     return .ok;
 }
 

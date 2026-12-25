@@ -5,6 +5,10 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- OpenEXR scanline images are read and written: half and float channels,
+  plain or deflated, through `goss_engine_decode_exr` and
+  `goss_engine_encode_exr` in every SDK, so a picture leaves and enters this
+  engine in the interchange form a compositor reads.
 - The OpenFX host renders a run of frames as one sequence, opened with its
   range and step and closed after the last frame, as the contract orders.
 - The OpenFX host offers eight-bit, sixteen-bit and real pixels, refuses an

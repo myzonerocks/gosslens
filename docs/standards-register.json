@@ -602,6 +602,29 @@
         "Metadata, descriptions and the info block are not carried."
       ],
       "licensing": "The specification is published by the Academy; no code is taken from the reference implementation."
+    },
+    {
+      "id": "aswf.openexr",
+      "domain": "graphics",
+      "specification": "OpenEXR, the scanline image file format",
+      "publisher": "Academy Software Foundation",
+      "edition": "OpenEXR 3.x file format, version 2 scanline files",
+      "url": "https://openexr.com/en/latest/OpenEXRFileLayout.html",
+      "class": "interchange",
+      "status": "partial",
+      "scope": "Scanline images read and written: the header's channel list, compression, data and display windows and line order; half, float and unsigned channels widened to reals; pixels stored plain, or deflated a line at a time or sixteen lines at a time with the format's own prediction and interleave undone; a picture handed out as interleaved reals with a missing channel filled the format's way; and written back as half or float channels, plain or deflated a line at a time, through one public operation each way.",
+      "tests": [
+        "exr.test.a float image written plain comes back as itself, channels sorted as the format sorts them",
+        "exr.test.half channels deflated a line at a time survive the prediction and the interleave",
+        "exr.test.what this reader does not carry is refused or named, never guessed"
+      ],
+      "deviations": [
+        "Tiled, deep and multi-part files are refused; this reads scanline files.",
+        "The RLE, PIZ, PXR24, B44 and DWA compressions are refused rather than decoded; plain, ZIPS and ZIP are read.",
+        "Subsampled channels are refused; every channel is read at the full window.",
+        "Attributes past the required set and the three screen-window ones are named rather than carried."
+      ],
+      "licensing": "The file layout is published by the Academy; no code is taken from the reference implementation."
     }
   ]
 }

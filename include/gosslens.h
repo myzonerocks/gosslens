@@ -33,7 +33,7 @@ extern "C" {
 #endif
 
 #define GOSS_ABI_MAJOR 0u
-#define GOSS_ABI_MINOR 760u
+#define GOSS_ABI_MINOR 762u
 /* Advances with every approved incompatible change, which the pre-1.0 migration
  * permits. The major alone cannot separate two incompatible surfaces in one
  * pre-1.0 line, so a caller built against another revision is refused. */
@@ -1669,6 +1669,17 @@ goss_status goss_scene_usd_layer(goss_engine *engine, const uint8_t *name, size_
 /* Any-thread. Lets every provided scene layer go, so the next stage read
    composes from nothing but its own text. */
 goss_status goss_scene_usd_forget_layers(goss_engine *engine);
+
+/* Any-thread. Decodes an OpenEXR scanline image to interleaved R G B A reals: a
+   channel the file lacks is colour zero and alpha one, and out_unsupported
+   counts what the file held that the reader does not carry. GOSS_AGAIN with
+   the size when the buffer is short, so a caller sizes once. */
+goss_status goss_engine_decode_exr(const uint8_t *bytes, size_t len, float *out_rgba, size_t capacity, uint32_t *out_width, uint32_t *out_height, size_t *out_len, uint32_t *out_unsupported);
+
+/* Any-thread. Encodes interleaved R G B A reals as an OpenEXR scanline image,
+   half channels when half is nonzero and float otherwise, deflated a line at
+   a time. GOSS_AGAIN with the size when the buffer is short. */
+goss_status goss_engine_encode_exr(uint32_t width, uint32_t height, const float *rgba, uint32_t half, uint8_t *out_bytes, size_t capacity, size_t *out_len);
 
 /* Any-thread. A colour decision list read into the slopes, offsets and powers
    it carries plus its saturation. What the document said and this engine has no

@@ -5194,6 +5194,62 @@ export class GossSession {
   /// submitted or the ray misses. A tap-to-place lens anchors content there.
   /// Decodes a PNG to packed RGBA8 through the decoder the engine already carries,
   /// for a caller holding an encoded image and none of its own.
+  /** An OpenEXR scanline image as interleaved R G B A reals, through the reader the engine
+   *  carries. Null when the bytes are not an image it reads. */
+  decodeExr(bytes: Uint8Array): { rgba: Float32Array; width: number; height: number } | null {
+    const inPtr = this.mod.ccall("goss_alloc", "number", ["number"], [bytes.length || 4]) as number;
+    const wPtr = this.mod.ccall("goss_alloc", "number", ["number"], [4]) as number;
+    const hPtr = this.mod.ccall("goss_alloc", "number", ["number"], [4]) as number;
+    const lenPtr = this.mod.ccall("goss_alloc", "number", ["number"], [8]) as number;
+    const unsupportedPtr = this.mod.ccall("goss_alloc", "number", ["number"], [4]) as number;
+    let outPtr = 0;
+    let needed = 0;
+    try {
+      this.mod.HEAPU8.set(bytes, inPtr);
+      const args = ["number", "number", "number", "number", "number", "number", "number", "number"];
+      this.mod.ccall("goss_engine_decode_exr", "number", args, [inPtr, bytes.length, 0, 0, wPtr, hPtr, lenPtr, unsupportedPtr]);
+      needed = this.mod.HEAPU32[lenPtr >> 2]!;
+      if (needed === 0) return null;
+      outPtr = this.mod.ccall("goss_alloc", "number", ["number"], [needed * 4]) as number;
+      if (this.mod.ccall("goss_engine_decode_exr", "number", args, [inPtr, bytes.length, outPtr, needed, wPtr, hPtr, lenPtr, unsupportedPtr]) !== GOSS_OK) return null;
+      return {
+        rgba: new Float32Array(this.mod.HEAPU8.buffer, outPtr, needed).slice(),
+        width: this.mod.HEAPU32[wPtr >> 2]!,
+        height: this.mod.HEAPU32[hPtr >> 2]!,
+      };
+    } finally {
+      this.mod.ccall("goss_free", null, ["number", "number"], [inPtr, bytes.length || 4]);
+      if (outPtr !== 0) this.mod.ccall("goss_free", null, ["number", "number"], [outPtr, needed * 4]);
+      for (const [ptr, size] of [[wPtr, 4], [hPtr, 4], [lenPtr, 8], [unsupportedPtr, 4]] as const) {
+        this.mod.ccall("goss_free", null, ["number", "number"], [ptr, size]);
+      }
+    }
+  }
+
+  /** Interleaved R G B A reals written as an OpenEXR scanline image, half or float channels,
+   *  deflated a line at a time. Null when the size is not one. */
+  encodeExr(width: number, height: number, rgba: Float32Array, half = true): Uint8Array | null {
+    if (rgba.length !== width * height * 4) return null;
+    const inPtr = this.mod.ccall("goss_alloc", "number", ["number"], [rgba.length * 4]) as number;
+    const lenPtr = this.mod.ccall("goss_alloc", "number", ["number"], [8]) as number;
+    let outPtr = 0;
+    let needed = 0;
+    try {
+      this.mod.HEAPU8.set(new Uint8Array(rgba.buffer, rgba.byteOffset, rgba.byteLength), inPtr);
+      const args = ["number", "number", "number", "number", "number", "number", "number"];
+      this.mod.ccall("goss_engine_encode_exr", "number", args, [width, height, inPtr, half ? 1 : 0, 0, 0, lenPtr]);
+      needed = this.mod.HEAPU32[lenPtr >> 2]!;
+      if (needed === 0) return null;
+      outPtr = this.mod.ccall("goss_alloc", "number", ["number"], [needed]) as number;
+      if (this.mod.ccall("goss_engine_encode_exr", "number", args, [width, height, inPtr, half ? 1 : 0, outPtr, needed, lenPtr]) !== GOSS_OK) return null;
+      return this.mod.HEAPU8.slice(outPtr, outPtr + needed);
+    } finally {
+      this.mod.ccall("goss_free", null, ["number", "number"], [inPtr, rgba.length * 4]);
+      if (outPtr !== 0) this.mod.ccall("goss_free", null, ["number", "number"], [outPtr, needed]);
+      this.mod.ccall("goss_free", null, ["number", "number"], [lenPtr, 8]);
+    }
+  }
+
   decodePng(bytes: Uint8Array): { rgba: Uint8Array; width: number; height: number } | null {
     const inPtr = this.mod.ccall("goss_alloc", "number", ["number"], [bytes.length]) as number;
     const wPtr = this.mod.ccall("goss_alloc", "number", ["number"], [4]) as number;
