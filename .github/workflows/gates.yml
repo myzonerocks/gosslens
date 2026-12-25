@@ -191,7 +191,9 @@ jobs:
   # the header before the engine builds. A dropped macro, a renamed status and
   # an array address taken in a conditional each broke it while all else was green.
   macos-build:
-    runs-on: macos-latest
+    # The Apple-silicon pool has turned this job away four runs running, cancelled
+    # before a runner was ever acquired; the Intel pool answers.
+    runs-on: macos-15-intel
     needs: changes
     if: needs.changes.outputs.engine == 'true'
     timeout-minutes: 150
