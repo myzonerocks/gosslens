@@ -156,6 +156,13 @@ pub const Context = struct {
         ctx.* = undefined;
     }
 
+    /// bgfx's failed bring-up destroys the device it adopted along with its own state, so
+    /// after that only the instance is still this context's to release.
+    pub fn deinitDeviceGone(ctx: *Context) void {
+        c.vkDestroyInstance(ctx.instance, null);
+        ctx.* = undefined;
+    }
+
     fn memoryTypeIndex(ctx: *const Context, type_bits: u32, wanted_flags: c.VkMemoryPropertyFlags) Error!u32 {
         for (0..ctx.memory_properties.memoryTypeCount) |index| {
             const bit = @as(u32, 1) << @intCast(index);

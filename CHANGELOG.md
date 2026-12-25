@@ -5,6 +5,10 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- On Android a surface the Vulkan swapchain refuses, as Mali does for the
+  usage bgfx asks of its format, is drawn through GL instead of failing the
+  renderer; bgfx's failed bring-up already took the adopted device with it,
+  so only the instance is released on that road.
 - OpenEXR scanline images are read and written: half and float channels,
   plain or deflated, through `goss_engine_decode_exr` and
   `goss_engine_encode_exr` in every SDK, so a picture leaves and enters this
