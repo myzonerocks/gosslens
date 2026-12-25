@@ -2477,6 +2477,21 @@ export fn Java_com_gosslens_Gosslens_nativeSceneReadUsd(env: *JniEnv, cls: jobje
     return @backingInt(abi.goss_scene_read_usd(e, src, @intCast(@max(document_len, 0)), held));
 }
 
+export fn Java_com_gosslens_Gosslens_nativeSceneUsdLayer(env: *JniEnv, cls: jobject, engine: i64, name: jobject, name_len: i32, document: jobject, document_len: i32) i32 {
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return @backingInt(abi.Status.invalid_argument);
+    const name_src = getDirectBufferAddress(env, name) orelse return @backingInt(abi.Status.invalid_argument);
+    const src = getDirectBufferAddress(env, document) orelse return @backingInt(abi.Status.invalid_argument);
+    return @backingInt(abi.goss_scene_usd_layer(e, name_src, @intCast(@max(name_len, 0)), src, @intCast(@max(document_len, 0))));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeSceneUsdForgetLayers(env: *JniEnv, cls: jobject, engine: i64) i32 {
+    _ = env;
+    _ = cls;
+    const e = engineFromHandle(engine) orelse return @backingInt(abi.Status.invalid_argument);
+    return @backingInt(abi.goss_scene_usd_forget_layers(e));
+}
+
 export fn Java_com_gosslens_Gosslens_nativeMaterialXToGlf(env: *JniEnv, cls: jobject, engine: i64, document: jobject, document_len: i32, out: jobject, capacity: i32) i32 {
     _ = cls;
     const e = engineFromHandle(engine) orelse return -1;

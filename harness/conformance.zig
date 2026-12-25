@@ -7075,6 +7075,69 @@ fn proveTheAcceptanceTest(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
         return false;
     }
 
+    // A stage composes from the layers the host provides: a sublayer beneath
+    // the root, a reference bringing a mesh in from another layer, and the
+    // local word winning over both. Read through the public surface alone.
+    const room =
+        \\#usda 1.0
+        \\(
+        \\    subLayers = [ @set.usda@ ]
+        \\)
+        \\over "room"
+        \\{
+        \\    def Xform "seat" (
+        \\        references = @props/chair.usda@</chair>
+        \\    )
+        \\    {
+        \\        double3 xformOp:translate = (2, 0, 0)
+        \\    }
+        \\}
+    ;
+    const set_layer =
+        \\#usda 1.0
+        \\def Xform "room"
+        \\{
+        \\    double3 xformOp:translate = (1, 1, 1)
+        \\}
+    ;
+    const chair_layer =
+        \\#usda 1.0
+        \\def Xform "chair"
+        \\{
+        \\    double3 xformOp:translate = (9, 9, 9)
+        \\    def Mesh "back"
+        \\    {
+        \\        int[] faceVertexCounts = [3]
+        \\        point3f[] points = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]
+        \\    }
+        \\}
+    ;
+    const set_name = "set.usda";
+    const chair_name = "props/chair.usda";
+    if (abi.goss_scene_usd_layer(engine, set_name.ptr, set_name.len, set_layer.ptr, set_layer.len) != .ok or
+        abi.goss_scene_usd_layer(engine, chair_name.ptr, chair_name.len, chair_layer.ptr, chair_layer.len) != .ok)
+    {
+        std.debug.print("conformance: FAIL the engine would not take a scene layer\n", .{});
+        return false;
+    }
+    var composed: abi.SceneRead = .{};
+    if (abi.goss_scene_read_usd(engine, room.ptr, room.len, &composed) != .ok or composed.prims != 3 or composed.meshes != 1 or composed.references != 1) {
+        std.debug.print("conformance: FAIL a stage did not compose its sublayer and reference: {d} prims, {d} meshes, {d} references\n", .{ composed.prims, composed.meshes, composed.references });
+        return false;
+    }
+    var seat_transform: [16]f32 = undefined;
+    var point_count: u32 = 0;
+    if (abi.goss_scene_usd_mesh(engine, room.ptr, room.len, 0, null, 0, &point_count, null, 0, null, null, 0, null, &seat_transform) != .ok or point_count != 9) {
+        std.debug.print("conformance: FAIL the referenced mesh did not come through the stage\n", .{});
+        return false;
+    }
+    if (abi.goss_scene_usd_forget_layers(engine) != .ok) return false;
+    var alone: abi.SceneRead = .{};
+    if (abi.goss_scene_read_usd(engine, room.ptr, room.len, &alone) != .ok or alone.prims != 1 or alone.unsupported < 2) {
+        std.debug.print("conformance: FAIL a stage read without its layers did not name what it lacked\n", .{});
+        return false;
+    }
+
     const motion =
         \\{"v":"5.7.4","fr":30,"ip":0,"op":60,"w":512,"h":512,"layers":[
         \\ {"ty":4,"nm":"square","ip":0,"op":60,"st":0,"ks":{

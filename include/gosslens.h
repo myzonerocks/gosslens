@@ -33,7 +33,7 @@ extern "C" {
 #endif
 
 #define GOSS_ABI_MAJOR 0u
-#define GOSS_ABI_MINOR 758u
+#define GOSS_ABI_MINOR 760u
 /* Advances with every approved incompatible change, which the pre-1.0 migration
  * permits. The major alone cannot separate two incompatible surfaces in one
  * pre-1.0 line, so a caller built against another revision is refused. */
@@ -1660,6 +1660,15 @@ goss_status goss_scene_read_usd(goss_engine *engine, const uint8_t *document, si
    builder needs, with the transform the prim carries. The counts always come
    back, so a caller sizes its buffers from them and calls again. */
 goss_status goss_scene_usd_mesh(goss_engine *engine, const uint8_t *document, size_t document_len, uint32_t mesh_index, float *out_points, size_t points_capacity, uint32_t *out_point_count, uint32_t *out_face_counts, size_t face_capacity, uint32_t *out_face_count, uint32_t *out_indices, size_t indices_capacity, uint32_t *out_index_count, float *out_transform);
+
+/* Any-thread. Gives the engine a scene layer by the name other layers use for
+   it, copied, so a stage read afterwards composes its sublayers, references and
+   payloads from it. A name given twice keeps the later text. */
+goss_status goss_scene_usd_layer(goss_engine *engine, const uint8_t *name, size_t name_len, const uint8_t *document, size_t document_len);
+
+/* Any-thread. Lets every provided scene layer go, so the next stage read
+   composes from nothing but its own text. */
+goss_status goss_scene_usd_forget_layers(goss_engine *engine);
 
 /* Any-thread. A colour decision list read into the slopes, offsets and powers
    it carries plus its saturation. What the document said and this engine has no

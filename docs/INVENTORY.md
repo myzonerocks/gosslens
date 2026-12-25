@@ -18,6 +18,7 @@ that step, so the inventory cannot quietly fall behind the engine.
 | `core/composite` | Blending, layering and the join between two shots | `w3c.compositing` | partial |
 | `core/diag` | How the engine reports what it could not do | none: it implements no published specification | none |
 | `core/edit` | The reel: rational time, plans, projects, transitions, captions and export cadence | `format.get`, `format.transition`, `gl-transitions`, `w3c.webvtt`, `editorial.otio`, `editorial.rational-time` | partial |
+| `core/fx` | The OpenFX host: a plugin's lifecycle, the suites it is answered with and the frames it renders | `openfx.host` | partial |
 | `core/geo` | Places and the world mesh a session anchors to | none: it implements no published specification | none |
 | `core/graph` | The node graph a lens and a material are both expressed in | `format.glf` | qualified |
 | `core/input` | Gestures a lens responds to | none: it implements no published specification | none |

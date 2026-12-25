@@ -1157,6 +1157,25 @@ public final class GossAutoCut: @unchecked Sendable {
         return (points, faceCounts, indices, transform)
     }
 
+    /// Gives the engine a scene layer by the name other layers use for it, so
+    /// a stage read afterwards composes its sublayers, references and
+    /// payloads from it. A name given twice keeps the later text.
+    func provideSceneLayer(named name: String, document: String) throws {
+        var nameBytes = Array(name.utf8)
+        var bytes = Array(document.utf8)
+        try nameBytes.withUnsafeMutableBufferPointer { held in
+            try bytes.withUnsafeMutableBufferPointer { buffer in
+                try checked(goss_scene_usd_layer(self.engine.handle, held.baseAddress, held.count, buffer.baseAddress, buffer.count))
+            }
+        }
+    }
+
+    /// Lets every provided scene layer go, so the next stage read composes
+    /// from nothing but its own text.
+    func forgetSceneLayers() throws {
+        try checked(goss_scene_usd_forget_layers(engine.handle))
+    }
+
     /// The imported material as the JSON a lens carries, so a document is
     /// packaged and drawn the way an authored material is.
     func materialXToGlf(_ document: String) throws -> String {

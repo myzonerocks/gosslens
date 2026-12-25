@@ -876,6 +876,8 @@ pub const abi_functions = [_][]const u8{
     "goss_status goss_material_read_materialx(goss_engine *engine, const uint8_t *document, size_t document_len, uint32_t *out_nodes, uint32_t *out_mapped, uint32_t *out_unmapped, uint32_t *out_imported)",
     "goss_status goss_scene_read_usd(goss_engine *engine, const uint8_t *document, size_t document_len, goss_scene_read *out_read)",
     "goss_status goss_scene_usd_mesh(goss_engine *engine, const uint8_t *document, size_t document_len, uint32_t mesh_index, float *out_points, size_t points_capacity, uint32_t *out_point_count, uint32_t *out_face_counts, size_t face_capacity, uint32_t *out_face_count, uint32_t *out_indices, size_t indices_capacity, uint32_t *out_index_count, float *out_transform)",
+    "goss_status goss_scene_usd_layer(goss_engine *engine, const uint8_t *name, size_t name_len, const uint8_t *document, size_t document_len)",
+    "goss_status goss_scene_usd_forget_layers(goss_engine *engine)",
     "goss_status goss_wardrobe_transfer(goss_engine *engine, const uint8_t *model_bytes, size_t model_len, const uint8_t *wearer_rgba, const uint8_t *garment_rgba, const uint8_t *garment_mask_rgba, const uint8_t *occluder_rgba, uint32_t width, uint32_t height, uint8_t *out_rgba)",
     "goss_status goss_session_camera_motion(goss_session *session, float *out_across, float *out_down, float *out_speed, uint32_t *out_known)",
     "goss_status goss_session_reset_tracking(goss_session *session)",
@@ -1291,6 +1293,9 @@ const pixel_format_mono16_be: u32 = 15;
 
 pub const Engine = struct {
     gpa: std.mem.Allocator,
+    /// The scene layers a host has provided by name, copied, so a stage read
+    /// here composes its sublayers, references and payloads from them.
+    scene_layers: std.ArrayList(media.usd.Layer) = .empty,
     /// What the platform last said this process may capture. Cached on the engine
     /// because a coordinate sent back is resolved against the surface's own
     /// geometry, and re-enumerating per point would be a permission prompt per
@@ -3546,6 +3551,7 @@ pub fn destroyEngine(engine: *Engine) void {
     }
     engine.live_output_slots.deinit(engine.gpa);
     if (engine.capture_convert.len > 0) engine.gpa.free(engine.capture_convert);
+    forgetSceneLayers(engine);
     engine.music_db.deinit();
     for (engine.autocuts.items) |maybe| {
         if (maybe) |ac| ac.destroy();
@@ -21318,7 +21324,7 @@ pub export fn goss_scene_read_usd(engine: ?*Engine, document: ?[*]const u8, docu
 
     var arena_state = std.heap.ArenaAllocator.init(e.gpa);
     defer arena_state.deinit();
-    const stage = media.usd.read(arena_state.allocator(), src[0..document_len]) catch return .invalid_argument;
+    const stage = media.usd.compose(arena_state.allocator(), .{ .name = "", .source = src[0..document_len] }, e.scene_layers.items) catch return .invalid_argument;
 
     var held: SceneRead = .{
         .prims = @intCast(stage.prims.len),
@@ -21367,7 +21373,7 @@ pub export fn goss_scene_usd_mesh(
 
     var arena_state = std.heap.ArenaAllocator.init(e.gpa);
     defer arena_state.deinit();
-    const stage = media.usd.read(arena_state.allocator(), src[0..document_len]) catch return .invalid_argument;
+    const stage = media.usd.compose(arena_state.allocator(), .{ .name = "", .source = src[0..document_len] }, e.scene_layers.items) catch return .invalid_argument;
 
     var seen: u32 = 0;
     for (stage.prims) |prim| {
@@ -21394,6 +21400,63 @@ pub export fn goss_scene_usd_mesh(
         return .ok;
     }
     return .not_found;
+}
+
+/// The most layers one engine holds for a stage to compose from, and the most
+/// bytes they may total: a scene past this is streamed by a tool, not held here.
+pub const max_scene_layers: usize = 64;
+pub const max_scene_layer_bytes: usize = 64 << 20;
+
+fn forgetSceneLayers(e: *Engine) void {
+    for (e.scene_layers.items) |layer| {
+        e.gpa.free(layer.name);
+        e.gpa.free(layer.source);
+    }
+    e.scene_layers.deinit(e.gpa);
+    e.scene_layers = .empty;
+}
+
+/// Any-thread. Gives the engine a scene layer by the name other layers use for
+/// it, copied, so a stage read afterwards composes its sublayers, references
+/// and payloads from it. A name given twice keeps the later text.
+pub export fn goss_scene_usd_layer(engine: ?*Engine, name: ?[*]const u8, name_len: usize, document: ?[*]const u8, document_len: usize) Status {
+    const e = engine orelse return .invalid_argument;
+    const name_src = name orelse return .invalid_argument;
+    const src = document orelse return .invalid_argument;
+    if (name_len == 0 or name_len > 1024 or document_len == 0) return .invalid_argument;
+    var total: usize = document_len;
+    for (e.scene_layers.items) |layer| total += layer.source.len;
+    if (total > max_scene_layer_bytes) return .invalid_argument;
+    const held_name = name_src[0..name_len];
+    const copy = e.gpa.dupe(u8, src[0..document_len]) catch return .out_of_memory;
+    for (e.scene_layers.items) |*layer| {
+        if (std.mem.eql(u8, layer.name, held_name)) {
+            e.gpa.free(layer.source);
+            layer.source = copy;
+            return .ok;
+        }
+    }
+    if (e.scene_layers.items.len >= max_scene_layers) {
+        e.gpa.free(copy);
+        return .invalid_argument;
+    }
+    const name_copy = e.gpa.dupe(u8, held_name) catch {
+        e.gpa.free(copy);
+        return .out_of_memory;
+    };
+    e.scene_layers.append(e.gpa, .{ .name = name_copy, .source = copy }) catch {
+        e.gpa.free(copy);
+        e.gpa.free(name_copy);
+        return .out_of_memory;
+    };
+    return .ok;
+}
+
+/// Any-thread. Lets every provided scene layer go, so the next stage read
+/// composes from nothing but its own text.
+pub export fn goss_scene_usd_forget_layers(engine: ?*Engine) Status {
+    forgetSceneLayers(engine orelse return .invalid_argument);
+    return .ok;
 }
 
 /// A document's own type name as this engine spells it. A document type this

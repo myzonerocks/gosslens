@@ -532,19 +532,49 @@
       "url": "https://openusd.org/release/spec_usda.html",
       "class": "interchange",
       "status": "partial",
-      "scope": "A stage in its text form read for what it holds: its up axis, its metres per unit and its default prim; the prims this engine has a kind for, at their own paths, with translate, scale and an explicit matrix composed into a local transform; a mesh's stated points and faces; and the layer or asset a prim references.",
+      "scope": "A stage in its text form read and composed for what it holds: its up axis, its metres per unit and its default prim; the layers it stacks beneath itself and the layers its references and payloads point at, given to the engine by name; the prims this engine has a kind for, at their own paths, their opinions merged in the published strength order, local, inherits, the selected variant, references, payloads, specializes, a class prim's subtree brought where it is inherited and never drawn on its own, an over alone named rather than drawn; translate, scale, rotation, orient and an explicit matrix composed into a local transform in the order the ops apply; a mesh's stated points and faces; and what the stage held that the reader does not carry, named.",
       "tests": [
         "usd.test.a stage reads its prims, their transforms and what it is not given",
         "usd.test.a stage states its own matrix where it carries one",
+        "usd.test.an inherited class speaks beneath the prim's own word and brings its children",
+        "usd.test.a sublayer speaks beneath the root and an over on its own is no prim",
+        "usd.test.a reference brings a prim from another layer beneath the local word",
+        "usd.test.the arcs speak in the published order: local, inherits, variants, references, payloads, specializes",
+        "usd.test.a layer that names itself stops at the depth bound and says so",
         "abi.test.a scene document reports what it holds and what it does not carry"
       ],
       "deviations": [
         "The binary crate layer and usdz archives are not read; this reads the text layer.",
-        "Rotation ops, variant sets, payloads and inherits are reported rather than composed.",
+        "Asset resolution is the host's: a layer reaches the engine by the name other layers use for it, and a layer named but not given is a diagnostic.",
+        "One variant set is selected per prim; list-edit prefixes on an arc are read as the arc itself, and a prim's transform is the strongest layer's whole op sequence rather than a merge op by op.",
+        "Skeletons, skinning and animation, light and camera parameters, physics, volumes and timed media are not read.",
         "A prim type outside the kinds this engine draws is named rather than read as something else.",
-        "Reading is not building: a host resolves the references and builds the scene it wants."
+        "Reading is not building: a host builds the scene it wants from what the composed stage states."
       ],
       "licensing": "The specification is published by the Academy Software Foundation; no code is taken from the reference implementation."
+    },
+    {
+      "id": "openfx.host",
+      "domain": "fx",
+      "specification": "OpenFX, the open effects plugin API, as a host",
+      "publisher": "Academy Software Foundation",
+      "edition": "OpenFX 1.5 as published with the project's headers of 2026-12",
+      "url": "https://openeffects.org/",
+      "class": "interchange",
+      "status": "partial",
+      "scope": "A plugin's lifecycle through the published entry points, the property, image effect, parameter, memory and multi-thread suites answered in the order the headers name their functions, an animated parameter read at the rendered time, a clip answering the frame a plugin asks for, two-source effects joined, and the project's own example plugin rendered unmodified.",
+      "tests": [
+        "fx_host.test.the upstream project's own plugin, unmodified, renders through this host",
+        "fx_host.test.a transition plugin reads an animated parameter and joins two sources",
+        "fx_host.test.a clip answers the frame a plugin asks for rather than only the last one"
+      ],
+      "deviations": [
+        "The progress, timeline and message suites are not answered; a plugin that asks for them is handed nothing, which the contract says it must survive.",
+        "Interacts and custom parameter drawing are not answered; the host draws no interface.",
+        "Pixel depths above eight bit, clip preference negotiation, sequence renders and tiled render requests larger than the bound image are not answered.",
+        "A parameter's derivative and integral are declared missing rather than answered."
+      ],
+      "licensing": "The headers are the project's own under their published licence; no host code is taken from any other implementation."
     }
   ]
 }
