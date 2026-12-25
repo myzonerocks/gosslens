@@ -14,16 +14,22 @@ on:
         default: "1"
 
 concurrency:
-  group: catalogue-${{ inputs.edition }}
+  group: catalogue-${{ inputs.edition }}-${{ github.run_id }}
   cancel-in-progress: false
 
 permissions:
   contents: write
 
 jobs:
+  # One job per family: a runner that is stopped under a long zip loses one
+  # family's run rather than every family's, and a rerun finishes what is up.
   publish:
     runs-on: ubuntu-latest
     timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        family: [wardrobe, characters, ensembles, environments, voices]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/cache@v4
@@ -44,9 +50,9 @@ jobs:
           echo "$PWD/.local/zig/current" >> "$GITHUB_PATH"
       - name: vendor sync
         run: zig build vendor-sync
-      - name: zip every catalogue lens
-        run: zig build catalogue-zip -Dcatalogue-edition=${{ inputs.edition }}
-      - name: publish one prerelease per family
+      - name: zip the family's lenses
+        run: tools/ci-headroom zig build catalogue-zip-${{ matrix.family }} -Dcatalogue-edition=${{ inputs.edition }}
+      - name: publish the family's prerelease
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           EDITION: ${{ inputs.edition }}
@@ -55,7 +61,7 @@ jobs:
           # A release holds a thousand assets at most, so a family spans parts of 999 lenses,
           # each part its own release; the catalogue file rides the first. An asset already
           # up is left alone, so a rerun finishes a family rather than starting it over.
-          for family in wardrobe characters ensembles environments voices; do
+          for family in ${{ matrix.family }}; do
             count=$(ls zig-out/catalogue/$family/*.zip | wc -l | tr -d ' ')
             for part in $(cut -d' ' -f1 zig-out/catalogue/$family/parts.txt | sort -un); do
               tag="catalogue-$family-$EDITION"

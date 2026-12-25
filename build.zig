@@ -1179,6 +1179,8 @@ pub fn build(b: *std.Build) void {
         .{ .dir = "lenses/environments", .packaged = environment_package_step },
         .{ .dir = "lenses/voices", .packaged = voice_package_step },
     };
+    // One step per family as well, so a lane can publish the families as
+    // separate short jobs rather than one long one a runner may not outlive.
     for (catalogue_families) |family| {
         const name = std.fs.path.basename(family.dir);
         const run = b.addSystemCommand(&.{ "/bin/sh", "tools/catalogue-publish.sh" });
@@ -1188,6 +1190,7 @@ pub fn build(b: *std.Build) void {
         run.setName(b.fmt("catalogue-zip {s}", .{name}));
         run.step.dependOn(family.packaged);
         catalogue_zip_step.dependOn(&run.step);
+        b.step(b.fmt("catalogue-zip-{s}", .{name}), b.fmt("Zip the {s} catalogue and write its catalogue file", .{name})).dependOn(&run.step);
     }
 
     // Every packaged lens zipped and each archive checked the way a client checks
