@@ -5,6 +5,16 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- A frame's rotation turns it clockwise, as the flag is documented and as
+  cameras report it; tracker input is turned upright inside track_frame, and
+  masks and landmarks follow the picture's turn and mirror. The mirror is the
+  picture's left-right under any turn, pieces anchored in three dimensions and
+  the face meshes take the same turn, and a render target is drawn top-down on
+  OpenGL too, so a host on that backend reads, blits and captures it like the rest.
+- The pixel conformance baseline is kept per target: the intel macOS lane
+  pins its own digests.
+- A catalogue family publishes in its table's order, so the pieces that read at
+  once lead the rail.
 - A published colour configuration is read for its spaces, roles and roads,
   and a colour runs from one space to another through
   `goss_grade_config_apply` in every SDK, the files it names handed in by

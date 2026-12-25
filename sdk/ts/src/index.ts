@@ -6918,7 +6918,7 @@ export class GossSession {
     this.mod.ccall("goss_session_submit_frame_bracket", "number", ["number", "number", "number", "number", "number", "number"], [this.handle, this.frameDescPtr, yPtr, yStride, uvPtr, uvStride]);
   }
 
-  private submitPlanes(sym: string, y: Uint8Array, yStride: number, uv: Uint8Array, uvStride: number, width: number, height: number, colorStandard: number, colorRange: number): void {
+  private submitPlanes(sym: string, y: Uint8Array, yStride: number, uv: Uint8Array, uvStride: number, width: number, height: number, colorStandard: number, colorRange: number, flags = 0): void {
     const yPtr = this.scratch(y.length + uv.length);
     this.mod.HEAPU8.set(y, yPtr);
     const uvPtr = yPtr + y.length;
@@ -6928,7 +6928,7 @@ export class GossSession {
     this.mod.setValue(this.frameDescPtr + 8, 0, "i32");
     this.mod.setValue(this.frameDescPtr + 12, colorStandard, "i32");
     this.mod.setValue(this.frameDescPtr + 16, colorRange, "i32");
-    this.mod.setValue(this.frameDescPtr + 20, 0, "i32");
+    this.mod.setValue(this.frameDescPtr + 20, flags, "i32");
     this.mod.setValue(this.frameDescPtr + 24, 0, "i32");
     this.mod.setValue(this.frameDescPtr + 28, 0, "i32");
     this.mod.ccall(sym, "number", ["number", "number", "number", "number", "number", "number"], [this.handle, this.frameDescPtr, yPtr, yStride, uvPtr, uvStride]);
@@ -6937,8 +6937,9 @@ export class GossSession {
   /// Feeds one NV12 frame to the in-engine trackers only (no render), for a host
   /// that renders elsewhere but wants the engine's face/hand/pose tracking. Web
   /// usually tracks in its own worker and feeds results through the producer path.
-  trackFrame(y: Uint8Array, yStride: number, uv: Uint8Array, uvStride: number, width: number, height: number, colorStandard = 1, colorRange = 0): void {
-    this.submitPlanes("goss_session_track_frame", y, yStride, uv, uvStride, width, height, colorStandard, colorRange);
+  trackFrame(y: Uint8Array, yStride: number, uv: Uint8Array, uvStride: number, width: number, height: number, colorStandard = 1, colorRange = 0, rotationDegrees = 0, mirrored = false): void {
+    const flags = (((rotationDegrees / 90) & 3) << 8) | (mirrored ? 1 : 0);
+    this.submitPlanes("goss_session_track_frame", y, yStride, uv, uvStride, width, height, colorStandard, colorRange, flags);
   }
 
   /// Submits one NV12 frame the engine copies into its own buffer (the caller may

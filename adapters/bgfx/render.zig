@@ -2328,6 +2328,28 @@ pub const Renderer = struct {
     /// Full-screen quad geometry and the view's transform, shared by
     /// submitPreview and submitShaderPass - the two differ only in which
     /// program and textures they bind afterward.
+    /// Which views draw into an offscreen target right now, mirrored from
+    /// every binding this module makes.
+    var offscreen_views: [256]bool = @splat(false);
+
+    fn noteViewTarget(view_id: c.bgfx_view_id_t, offscreen: bool) void {
+        offscreen_views[view_id] = offscreen;
+    }
+
+    /// OpenGL stores a render target bottom-up where every other backend
+    /// stores it top-down. Drawing into a target flipped on that backend keeps
+    /// every target top-down, so a later read, blit or readback needs no check.
+    fn flipsOutput(view_id: c.bgfx_view_id_t) bool {
+        return c.bgfx_get_caps().*.originBottomLeft and offscreen_views[view_id];
+    }
+
+    const flip_y: math.Mat4 = .{ .cols = .{ .{ 1, 0, 0, 0 }, .{ 0, -1, 0, 0 }, .{ 0, 0, 1, 0 }, .{ 0, 0, 0, 1 } } };
+
+    fn setViewTransform(view_id: c.bgfx_view_id_t, view: math.Mat4, proj: math.Mat4) void {
+        const p = if (flipsOutput(view_id)) flip_y.mul(proj) else proj;
+        c.bgfx_set_view_transform(view_id, &view.cols, &p.cols);
+    }
+
     fn setupFullScreenQuad(r: *Renderer, view_id: c.bgfx_view_id_t, rotation_degrees: u32, mirror: bool) bool {
         var tvb: c.bgfx_transient_vertex_buffer_t = undefined;
         var tib: c.bgfx_transient_index_buffer_t = undefined;
@@ -2360,7 +2382,7 @@ pub const Renderer = struct {
 
         const view = math.Mat4.identity;
         const proj = math.Mat4.ortho(-1.0, 1.0, -1.0, 1.0, -1.0, 1.0, .zero_to_one);
-        c.bgfx_set_view_transform(view_id, &view.cols, &proj.cols);
+        setViewTransform(view_id, view, proj);
 
         c.bgfx_set_transient_vertex_buffer(0, &tvb, 0, 4);
         c.bgfx_set_transient_index_buffer(&tib, 0, 6);
@@ -2540,6 +2562,7 @@ pub const Renderer = struct {
     /// matches the target's own size, offscreen or not.
     pub fn setViewTarget(view_id: c.bgfx_view_id_t, target: ?OffscreenTarget, width: u16, height: u16) void {
         c.bgfx_set_view_frame_buffer(view_id, if (target) |offscreen| offscreen.framebuffer else .{ .idx = invalid_handle });
+        noteViewTarget(view_id, target != null);
         c.bgfx_set_view_rect(view_id, 0, 0, width, height);
     }
 
@@ -2603,6 +2626,7 @@ pub const Renderer = struct {
     /// of stale contents. The touch forces the clear with no draw.
     pub fn clearComposite(view_id: c.bgfx_view_id_t, target: OffscreenTarget, width: u16, height: u16) void {
         c.bgfx_set_view_frame_buffer(view_id, target.framebuffer);
+        noteViewTarget(view_id, true);
         c.bgfx_set_view_rect(view_id, 0, 0, width, height);
         c.bgfx_set_view_clear(view_id, c.BGFX_CLEAR_COLOR | c.BGFX_CLEAR_DEPTH, 0x000000ff, 1.0, 0);
         c.bgfx_touch(view_id);
@@ -2613,6 +2637,7 @@ pub const Renderer = struct {
     /// with the passthrough program, no clear so earlier sources stay under it.
     pub fn submitLayoutSource(r: *Renderer, view_id: c.bgfx_view_id_t, source_tex: c.bgfx_texture_handle_t, target: OffscreenTarget, dx: u16, dy: u16, dw: u16, dh: u16) void {
         c.bgfx_set_view_frame_buffer(view_id, target.framebuffer);
+        noteViewTarget(view_id, true);
         c.bgfx_set_view_rect(view_id, @intCast(dx), @intCast(dy), dw, dh);
         c.bgfx_set_view_clear(view_id, c.BGFX_CLEAR_NONE, 0, 1.0, 0);
         if (!r.setupFullScreenQuad(view_id, 0, false)) return;
@@ -2627,6 +2652,7 @@ pub const Renderer = struct {
     /// target already holds. No clear, so the sources below it stay.
     pub fn submitCompositeSource(r: *Renderer, view_id: c.bgfx_view_id_t, source_tex: c.bgfx_texture_handle_t, mask_tex: c.bgfx_texture_handle_t, target: OffscreenTarget, dx: u16, dy: u16, dw: u16, dh: u16, params: [4]f32, chroma: [4]f32) void {
         c.bgfx_set_view_frame_buffer(view_id, target.framebuffer);
+        noteViewTarget(view_id, true);
         c.bgfx_set_view_rect(view_id, @intCast(dx), @intCast(dy), dw, dh);
         c.bgfx_set_view_clear(view_id, c.BGFX_CLEAR_NONE, 0, 1.0, 0);
         if (!r.setupFullScreenQuad(view_id, 0, false)) return;
@@ -2705,7 +2731,7 @@ pub const Renderer = struct {
 
         const view = math.Mat4.identity;
         const proj = math.Mat4.ortho(-1.0, 1.0, -1.0, 1.0, -1.0, 1.0, .zero_to_one);
-        c.bgfx_set_view_transform(view_id, &view.cols, &proj.cols);
+        setViewTransform(view_id, view, proj);
         c.bgfx_set_transient_vertex_buffer(0, &tvb, 0, 4);
         c.bgfx_set_transient_index_buffer(&tib, 0, 6);
         c.bgfx_set_texture(0, r.tex_color, sprite_tex, std.math.maxInt(u32));
@@ -2723,6 +2749,7 @@ pub const Renderer = struct {
     /// submitPreview (which fills whatever viewport is set).
     pub fn setLayoutViewport(view_id: c.bgfx_view_id_t, target: OffscreenTarget, dx: u16, dy: u16, dw: u16, dh: u16) void {
         c.bgfx_set_view_frame_buffer(view_id, target.framebuffer);
+        noteViewTarget(view_id, true);
         c.bgfx_set_view_rect(view_id, @intCast(dx), @intCast(dy), dw, dh);
         c.bgfx_set_view_clear(view_id, c.BGFX_CLEAR_NONE, 0, 1.0, 0);
     }
@@ -3919,7 +3946,7 @@ pub const Renderer = struct {
         const eye: math.Vec3 = .{ 0.0, 0.0, 2.0 };
         const view = math.Mat4.lookAt(eye, .{ 0.0, 0.0, 0.0 }, .{ 0.0, 1.0, 0.0 });
         const proj = r.tiledProjection(math.Mat4.perspective(math.scalar.radians(45.0), aspect_ratio, 0.1, 10.0, .zero_to_one));
-        c.bgfx_set_view_transform(mesh_view, &view.cols, &proj.cols);
+        setViewTransform(mesh_view, view, proj);
         _ = c.bgfx_set_transform(&model_matrix.cols, 1);
         c.bgfx_set_dynamic_vertex_buffer(0, mesh.position_buffer, 0, mesh.vertex_count);
         c.bgfx_set_index_buffer(mesh.index_buffer, 0, mesh.index_count);
@@ -4079,7 +4106,7 @@ pub const Renderer = struct {
         const eye: math.Vec3 = .{ 0.0, 0.0, 2.0 };
         const view = math.Mat4.lookAt(eye, .{ 0.0, 0.0, 0.0 }, .{ 0.0, 1.0, 0.0 });
         const proj = r.tiledProjection(math.Mat4.perspective(math.scalar.radians(45.0), aspect_ratio, 0.1, 10.0, .zero_to_one));
-        c.bgfx_set_view_transform(mesh_view, &view.cols, &proj.cols);
+        setViewTransform(mesh_view, view, proj);
         const model = math.Mat4.identity;
         _ = c.bgfx_set_transform(&model.cols, 1);
         c.bgfx_set_dynamic_vertex_buffer(0, mesh.position_buffer, 0, mesh.vertex_count);
@@ -4098,7 +4125,7 @@ pub const Renderer = struct {
         const eye: math.Vec3 = .{ 0.0, 0.0, 2.0 };
         const view = math.Mat4.lookAt(eye, .{ 0.0, 0.0, 0.0 }, .{ 0.0, 1.0, 0.0 });
         const proj = r.tiledProjection(math.Mat4.perspective(math.scalar.radians(45.0), aspect_ratio, 0.1, 10.0, .zero_to_one));
-        c.bgfx_set_view_transform(mesh_view, &view.cols, &proj.cols);
+        setViewTransform(mesh_view, view, proj);
         r.clearMeshDepth(mesh_view);
         // A sheet worn on a figure is placed by that figure; a sheet with
         // nobody to hang on keeps its own world place.
@@ -4256,7 +4283,7 @@ pub const Renderer = struct {
         const eye: math.Vec3 = .{ 0.0, 0.0, 2.0 };
         const view = math.Mat4.lookAt(eye, .{ 0.0, 0.0, 0.0 }, .{ 0.0, 1.0, 0.0 });
         const proj = r.tiledProjection(math.Mat4.perspective(math.scalar.radians(45.0), aspect_ratio, 0.1, 10.0, .zero_to_one));
-        c.bgfx_set_view_transform(mesh_view, &view.cols, &proj.cols);
+        setViewTransform(mesh_view, view, proj);
         const model = math.Mat4.identity;
         _ = c.bgfx_set_transform(&model.cols, 1);
         c.bgfx_set_dynamic_vertex_buffer(0, mesh.position_buffer, 0, mesh.vertex_count);
@@ -4286,7 +4313,7 @@ pub const Renderer = struct {
         const eye: math.Vec3 = .{ 0.0, 0.0, 2.0 };
         const view = math.Mat4.lookAt(eye, .{ 0.0, 0.0, 0.0 }, .{ 0.0, 1.0, 0.0 });
         const proj = r.tiledProjection(math.Mat4.perspective(math.scalar.radians(45.0), aspect_ratio, 0.1, 10.0, .zero_to_one));
-        c.bgfx_set_view_transform(mesh_view, &view.cols, &proj.cols);
+        setViewTransform(mesh_view, view, proj);
         const model = math.Mat4.identity;
         _ = c.bgfx_set_transform(&model.cols, 1);
         c.bgfx_set_dynamic_vertex_buffer(0, mesh.position_buffer, 0, mesh.vertex_count);
@@ -4307,7 +4334,7 @@ pub const Renderer = struct {
         const eye: math.Vec3 = .{ 0.0, 0.0, 2.0 };
         const view = math.Mat4.lookAt(eye, .{ 0.0, 0.0, 0.0 }, .{ 0.0, 1.0, 0.0 });
         const proj = r.tiledProjection(math.Mat4.perspective(math.scalar.radians(45.0), aspect_ratio, 0.1, 10.0, .zero_to_one));
-        c.bgfx_set_view_transform(mesh_view, &view.cols, &proj.cols);
+        setViewTransform(mesh_view, view, proj);
         const model = math.Mat4.identity;
         _ = c.bgfx_set_transform(&model.cols, 1);
         c.bgfx_set_dynamic_vertex_buffer(0, mesh.position_buffer, 0, mesh.vertex_count);
@@ -4548,11 +4575,19 @@ pub const Renderer = struct {
     /// The mesh half of submitModel, without the frame blit. The multi-face
     /// fan-out blits once through submitModel for the first face and draws
     /// each further face's model over it with this, so N faces cost one blit.
+    /// A mirrored picture mirrors its meshes, which turns their winding; the
+    /// far side is still the one culled.
+    fn cullFor(view_id: c.bgfx_view_id_t, model_matrix: math.Mat4) u64 {
+        const m = model_matrix.cols;
+        const det = m[0][0] * (m[1][1] * m[2][2] - m[2][1] * m[1][2]) - m[1][0] * (m[0][1] * m[2][2] - m[2][1] * m[0][2]) + m[2][0] * (m[0][1] * m[1][2] - m[1][1] * m[0][2]);
+        return if ((det < 0) != flipsOutput(view_id)) c.BGFX_STATE_CULL_CCW else c.BGFX_STATE_CULL_CW;
+    }
+
     pub fn drawModelMesh(r: *Renderer, mesh_view: c.bgfx_view_id_t, mesh: ModelMesh, model_matrix: math.Mat4, base_color: [4]f32, aspect_ratio: f32) void {
         const eye: math.Vec3 = .{ 0.0, 0.0, 2.0 };
         const view = math.Mat4.lookAt(eye, .{ 0.0, 0.0, 0.0 }, .{ 0.0, 1.0, 0.0 });
         const proj = r.tiledProjection(math.Mat4.perspective(math.scalar.radians(45.0), aspect_ratio, 0.1, 10.0, .zero_to_one));
-        c.bgfx_set_view_transform(mesh_view, &view.cols, &proj.cols);
+        setViewTransform(mesh_view, view, proj);
         // A mesh is a solid: its own far side belongs behind its near one, and
         // two meshes in one view belong in the order their depths put them.
         // The view clears depth before its first draw and keeps the frame the
@@ -4562,7 +4597,7 @@ pub const Renderer = struct {
         setModelVertexBuffer(mesh);
         c.bgfx_set_index_buffer(mesh.index_buffer, 0, mesh.index_count);
         c.bgfx_set_uniform(r.model_color_uniform, &base_color, 1);
-        c.bgfx_set_state(c.BGFX_STATE_WRITE_RGB | c.BGFX_STATE_WRITE_A | c.BGFX_STATE_WRITE_Z | c.BGFX_STATE_DEPTH_TEST_LESS | c.BGFX_STATE_CULL_CW, 0);
+        c.bgfx_set_state(c.BGFX_STATE_WRITE_RGB | c.BGFX_STATE_WRITE_A | c.BGFX_STATE_WRITE_Z | c.BGFX_STATE_DEPTH_TEST_LESS | cullFor(mesh_view, model_matrix), 0);
         c.bgfx_submit(mesh_view, r.model_program, 0, c.BGFX_DISCARD_ALL);
     }
 
@@ -4591,12 +4626,10 @@ pub const Renderer = struct {
         params: [4]f32,
     };
 
-    /// The y flip a sampled render target needs on this backend: bgfx reads a
-    /// target's rows bottom-up where the origin is bottom-left (OpenGL), top-down
-    /// elsewhere, and a shadow lookup derived from clip space has to match.
+    /// The y flip a shadow lookup derived from clip space needs: every target
+    /// is drawn top-down on every backend (see flipsOutput), so one constant.
     pub fn shadowFlipY() f32 {
-        const caps = c.bgfx_get_caps();
-        return if (caps.*.originBottomLeft) 0.5 else -0.5;
+        return -0.5;
     }
 
     pub fn createShadowMap(size: u16) !ShadowMap {
@@ -4641,10 +4674,11 @@ pub const Renderer = struct {
     /// light's view-projection; every caster of the frame submits into it.
     pub fn beginShadowPass(view_id: c.bgfx_view_id_t, sm: ShadowMap, light_vp: math.Mat4) void {
         c.bgfx_set_view_frame_buffer(view_id, sm.framebuffer);
+        noteViewTarget(view_id, true);
         c.bgfx_set_view_rect(view_id, 0, 0, sm.size, sm.size);
         c.bgfx_set_view_clear(view_id, c.BGFX_CLEAR_COLOR | c.BGFX_CLEAR_DEPTH, 0xffffffff, 1.0, 0);
         const identity = math.Mat4.identity;
-        c.bgfx_set_view_transform(view_id, &identity.cols, &light_vp.cols);
+        setViewTransform(view_id, identity, light_vp);
     }
 
     /// Draws one caster's light-space depth into the shadow view, depth-tested
@@ -4673,7 +4707,7 @@ pub const Renderer = struct {
         const eye: math.Vec3 = .{ 0.0, 0.0, 2.0 };
         const view = math.Mat4.lookAt(eye, .{ 0.0, 0.0, 0.0 }, .{ 0.0, 1.0, 0.0 });
         const proj = r.tiledProjection(math.Mat4.perspective(math.scalar.radians(45.0), aspect_ratio, 0.1, 10.0, .zero_to_one));
-        c.bgfx_set_view_transform(mesh_view, &view.cols, &proj.cols);
+        setViewTransform(mesh_view, view, proj);
         r.clearMeshDepth(mesh_view);
         _ = c.bgfx_set_transform(&model_matrix.cols, 1);
         setModelVertexBuffer(mesh);
@@ -4685,7 +4719,7 @@ pub const Renderer = struct {
         c.bgfx_set_uniform(r.material_uniform, &material_params, 2);
         r.bindShadow(shadow);
         r.bindEnv(env);
-        c.bgfx_set_state(c.BGFX_STATE_WRITE_RGB | c.BGFX_STATE_WRITE_A | c.BGFX_STATE_WRITE_Z | c.BGFX_STATE_DEPTH_TEST_LESS | c.BGFX_STATE_CULL_CW, 0);
+        c.bgfx_set_state(c.BGFX_STATE_WRITE_RGB | c.BGFX_STATE_WRITE_A | c.BGFX_STATE_WRITE_Z | c.BGFX_STATE_DEPTH_TEST_LESS | cullFor(mesh_view, model_matrix), 0);
         c.bgfx_submit(mesh_view, r.model_lit_program, 0, c.BGFX_DISCARD_ALL);
     }
 
@@ -4792,7 +4826,7 @@ pub const Renderer = struct {
         const eye: math.Vec3 = .{ 0.0, 0.0, 2.0 };
         const view = math.Mat4.lookAt(eye, .{ 0.0, 0.0, 0.0 }, .{ 0.0, 1.0, 0.0 });
         const proj = r.tiledProjection(math.Mat4.perspective(math.scalar.radians(45.0), aspect_ratio, 0.1, 10.0, .zero_to_one));
-        c.bgfx_set_view_transform(mesh_view, &view.cols, &proj.cols);
+        setViewTransform(mesh_view, view, proj);
         const data: [*]f32 = @ptrCast(@alignCast(idb.data));
         const sm = math.Mat4.scaling(.{ scale, scale, scale });
         var i: u32 = 0;
@@ -4817,7 +4851,7 @@ pub const Renderer = struct {
         const eye: math.Vec3 = .{ 0.0, 0.0, 2.0 };
         const view = math.Mat4.lookAt(eye, .{ 0.0, 0.0, 0.0 }, .{ 0.0, 1.0, 0.0 });
         const proj = r.tiledProjection(math.Mat4.perspective(math.scalar.radians(45.0), aspect_ratio, 0.1, 10.0, .zero_to_one));
-        c.bgfx_set_view_transform(mesh_view, &view.cols, &proj.cols);
+        setViewTransform(mesh_view, view, proj);
         _ = c.bgfx_set_transform(&model_matrix.cols, 1);
         c.bgfx_set_dynamic_vertex_buffer(0, mesh.position_buffer, 0, mesh.vertex_count);
         c.bgfx_set_index_buffer(mesh.index_buffer, 0, mesh.index_count);
@@ -4833,7 +4867,7 @@ pub const Renderer = struct {
         r.submitShaderPass(blit_view, r.passthroughProgram(), input_texture, r.default_mask_texture);
 
         const projection_tiled = r.tiledProjection(projection);
-        c.bgfx_set_view_transform(mesh_view, &view.cols, &projection_tiled.cols);
+        setViewTransform(mesh_view, view, projection_tiled);
         _ = c.bgfx_set_transform(&model_matrix.cols, 1);
         setModelVertexBuffer(mesh);
         c.bgfx_set_index_buffer(mesh.index_buffer, 0, mesh.index_count);
@@ -5030,29 +5064,22 @@ test "every backend has all three shaders embedded" {
     try t.expect(blobs.vs_preview_essl.len > 0);
 }
 
-/// Where an output point reads from in the source, under a quarter turn and an optional mirror.
-/// The inverse of the turn: the pixel being written asks which source pixel lands on it.
+/// Where an output point reads from in the source, under the frame's clockwise turn and mirror.
 fn sampleAt(u: f32, v: f32, rotation_degrees: u32, mirror: bool) [2]f32 {
-    const turned: [2]f32 = switch (rotation_degrees % 360) {
-        90 => .{ 1.0 - v, u },
-        180 => .{ 1.0 - u, 1.0 - v },
-        270 => .{ v, 1.0 - u },
-        else => .{ u, v },
-    };
-    return .{ if (mirror) 1.0 - turned[0] else turned[0], turned[1] };
+    return math.orient.sourceAt(u, v, (rotation_degrees % 360) / 90, mirror);
 }
 
 test "an upright frame samples itself" {
     try std.testing.expectEqual([2]f32{ 0.25, 0.75 }, sampleAt(0.25, 0.75, 0, false));
 }
 
-test "a quarter turn reads across" {
-    try std.testing.expectEqual([2]f32{ 0.25, 0.25 }, sampleAt(0.25, 0.75, 90, false));
+test "a quarter turn reads across, clockwise as the frame flags count" {
+    try std.testing.expectEqual([2]f32{ 0.75, 0.75 }, sampleAt(0.25, 0.75, 90, false));
     try std.testing.expectEqual([2]f32{ 0.75, 0.25 }, sampleAt(0.25, 0.75, 180, false));
-    try std.testing.expectEqual([2]f32{ 0.75, 0.75 }, sampleAt(0.25, 0.75, 270, false));
+    try std.testing.expectEqual([2]f32{ 0.25, 0.25 }, sampleAt(0.25, 0.75, 270, false));
 }
 
-test "a mirror flips across the source, after the turn" {
+test "a mirror flips the picture's x, whatever the turn" {
     try std.testing.expectEqual([2]f32{ 0.75, 0.75 }, sampleAt(0.25, 0.75, 0, true));
     try std.testing.expectEqual([2]f32{ 0.75, 0.25 }, sampleAt(0.25, 0.75, 90, true));
 }

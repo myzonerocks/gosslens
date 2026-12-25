@@ -1129,6 +1129,7 @@ export fn Java_com_gosslens_Gosslens_nativeTrackFrame(
     height: i32,
     color_standard: i32,
     color_range: i32,
+    flags: i32,
     timestamp_us: i64,
 ) i32 {
     _ = cls;
@@ -1140,7 +1141,7 @@ export fn Java_com_gosslens_Gosslens_nativeTrackFrame(
         .pixel_format = 0,
         .color_standard = @intCast(@max(color_standard, 0)),
         .color_range = @intCast(@max(color_range, 0)),
-        .flags = 0,
+        .flags = @bitCast(flags),
         .timestamp_us = timestamp_us,
     };
     return @backingInt(abi.goss_session_track_frame(sessionFromHandle(session), &desc, y, @intCast(@max(y_stride, 0)), uv, @intCast(@max(uv_stride, 0))));

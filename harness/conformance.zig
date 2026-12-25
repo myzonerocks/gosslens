@@ -11,6 +11,7 @@
 //! block-mean signature another backend holds itself to within 8/255.
 
 const std = @import("std");
+const builtin = @import("builtin");
 const wav = @import("wav");
 const abi = @import("abi");
 const barcode = @import("barcode");
@@ -133,7 +134,11 @@ const reference_lenses = [_]struct { name: []const u8, segmentation_model: []con
     .{ .name = "face-paint", .segmentation_model = single_class_model_path },
     .{ .name = "face-mask", .segmentation_model = single_class_model_path },
 };
-const baseline_path = "lenses/conformance-baseline.txt";
+// A pixel digest is the GPU's: the intel macOS lane keeps its own pinned file.
+const baseline_path = if (builtin.os.tag == .macos and builtin.cpu.arch == .x86_64)
+    "lenses/conformance-baseline-x86_64-macos.txt"
+else
+    "lenses/conformance-baseline.txt";
 const corpus_path = ".models/corpus/face_frontal_b.jpg";
 const face_bundle_path = ".models/face_landmarker.task";
 const body_corpus_path = ".models/corpus/body_standing.jpg";

@@ -1,8 +1,7 @@
 //! What two modalities say about the same moments: events of one paired
 //! with events of the other by time, the lag that lines their clocks up,
 //! how far the two agree once paired, and a verdict that abstains where a
-//! modality it needs said nothing. Nothing here guesses across a gap it
-//! cannot measure.
+//! modality it needs said nothing. Nothing guesses across an unmeasured gap.
 const std = @import("std");
 const fusion = @import("fusion.zig");
 

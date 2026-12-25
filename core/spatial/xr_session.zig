@@ -1,9 +1,7 @@
-//! The applicable OpenXR lifecycle, held as the contract orders it: the
-//! extensions a runtime grants, the session states and the calls each
-//! allows, the frame calls in their order, a swapchain's images acquired,
-//! waited on and released in turn, and actions bound by interaction
-//! profile. A simulated runtime drives it end to end, so the engine's side
-//! is proven before any headset is.
+//! The OpenXR lifecycle as the contract orders it: the extensions a runtime
+//! grants, the session states and the calls each allows, the frame calls in
+//! order, swapchain images acquired, waited on and released in turn, actions
+//! bound by profile. A simulated runtime drives it end to end before any headset.
 const std = @import("std");
 
 /// The refusals the contract names for a call made at the wrong time.

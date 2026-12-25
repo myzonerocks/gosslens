@@ -197,8 +197,8 @@ typedef enum goss_color_range {
     GOSS_COLOR_RANGE_FULL = 1,
 } goss_color_range;
 
-/* goss_frame_desc.flags bits. Rotation is the quarter-turn count to apply for
- * upright display; mirror flips horizontally, for front cameras. */
+/* goss_frame_desc.flags bits. Rotation is the clockwise quarter-turn count
+ * that makes the frame upright; mirror flips horizontally, for front cameras. */
 #define GOSS_FRAME_FLAG_MIRROR 0x1u
 #define GOSS_FRAME_ROTATION_SHIFT 8u
 #define GOSS_FRAME_ROTATION_MASK 0x300u
@@ -885,10 +885,9 @@ goss_status goss_session_ml_output(goss_session *session, const uint8_t *node_id
 goss_status goss_session_ml_mask(goss_session *session, const uint8_t *node_id, size_t node_id_len, float *out, size_t capacity, size_t *out_len);
 void goss_session_disable_segmentation(goss_session *session);
 
-/* Graph thread. Feeds one NV12 frame to the tracking worker. The planes
- * are CPU addresses valid for the duration of the call; the worker copies
- * and returns immediately, dropping stale frames in favor of this one.
- * Feeds the segmentation worker the same frame if it is enabled too. */
+/* Graph thread. Feeds one NV12 frame to every enabled tracker; the planes
+ * are read only inside the call. The frame is turned upright by desc->flags
+ * before any model sees it, so every result sits in the picture's frame. */
 goss_status goss_session_track_frame(goss_session *session, const goss_frame_desc *desc, const uint8_t *y, uint32_t y_stride, const uint8_t *uv, uint32_t uv_stride);
 
 /* Graph thread. Runs each selfie-source splat.cloud once over a submitted

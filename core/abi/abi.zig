@@ -2708,6 +2708,13 @@ pub const Session = struct {
     /// The binary record the json projection reads, grown once and reused so a
     /// poll every frame allocates nothing after the first.
     perception_scratch: []u8 = &.{},
+    /// The tracker frame turned upright, and the quarter turns it was given.
+    track_scratch: []u8 = &.{},
+    track_turns: u32 = 0,
+    track_width: u32 = 0,
+    track_height: u32 = 0,
+    /// Scratch for landmarks carried into the picture's space for one draw.
+    picture_landmarks: [face.landmark_count * 3]f32 = undefined,
     /// The event ring and its slots. Bounded at session create and never grown:
     /// growing under a consumer that stopped draining is the leak the bound
     /// exists to prevent.
@@ -3916,7 +3923,7 @@ fn applyBeautyCompositing(r: *render.Renderer, s: *Session, next_view_id: *u8, w
         var result: face.Result = undefined;
         var tracked: ?*const face.Result = null;
         if (s.face_tracking) |worker| {
-            if (tracking.readResult(worker, &result)) tracked = &result;
+            if (readFace(s, worker, &result)) tracked = &result;
         }
         const processed = beauty.processTexture(input_surface, chain, width, height, rotation, mirror, tracked);
         if (processed) {
@@ -4150,12 +4157,76 @@ fn pixelToWorld(rect_aspect: f32, width: u16, height: u16) math.Mat4 {
     } };
 }
 
+/// Carries a tracker's frame pixels into the picture's pixels: the frame's
+/// clockwise quarter turns, then the mirror, in the turned frame's size.
+fn frameToPicturePixels(rotation: u32, mirror: bool, width: u16, height: u16) math.Mat4 {
+    const w: f32 = @floatFromInt(width);
+    const h: f32 = @floatFromInt(height);
+    const turned: math.Mat4 = switch (rotation % 4) {
+        1 => .{ .cols = .{ .{ 0, 1, 0, 0 }, .{ -1, 0, 0, 0 }, .{ 0, 0, 1, 0 }, .{ h, 0, 0, 1 } } },
+        2 => .{ .cols = .{ .{ -1, 0, 0, 0 }, .{ 0, -1, 0, 0 }, .{ 0, 0, 1, 0 }, .{ w, h, 0, 1 } } },
+        3 => .{ .cols = .{ .{ 0, -1, 0, 0 }, .{ 1, 0, 0, 0 }, .{ 0, 0, 1, 0 }, .{ 0, w, 0, 1 } } },
+        else => math.Mat4.identity,
+    };
+    if (!mirror) return turned;
+    const picture_width: f32 = if (rotation % 2 == 1) h else w;
+    const flipped: math.Mat4 = .{ .cols = .{ .{ -1, 0, 0, 0 }, .{ 0, 1, 0, 0 }, .{ 0, 0, 1, 0 }, .{ picture_width, 0, 0, 1 } } };
+    return flipped.mul(turned);
+}
+
+/// Frame pixels into the picture's world: a tracked pose is measured in the
+/// frame as submitted, and the picture is drawn turned and mirrored from it.
+fn frameToWorld(s: *const Session, rect_aspect: f32, width: u16, height: u16) math.Mat4 {
+    const flags: u32 = if (s.current) |current| current.desc.flags else 0;
+    const rotation = (flags & frame_rotation_mask) >> frame_rotation_shift;
+    const mirror = resolveMirror(s, flags);
+    const picture_width = if (rotation % 2 == 1) height else width;
+    const picture_height = if (rotation % 2 == 1) width else height;
+    return pixelToWorld(rect_aspect, picture_width, picture_height).mul(frameToPicturePixels(rotation, mirror, width, height));
+}
+
+test "frame pixels land where the landmark map puts them, at every camera pose" {
+    const w: u16 = 640;
+    const h: u16 = 480;
+    var rotation: u32 = 0;
+    while (rotation < 4) : (rotation += 1) {
+        for ([_]bool{ false, true }) |mirror| {
+            const m = frameToPicturePixels(rotation, mirror, w, h);
+            const pw: f32 = if (rotation % 2 == 1) 480 else 640;
+            const ph: f32 = if (rotation % 2 == 1) 640 else 480;
+            const px = m.mulPoint(.{ 160, 360, 0 });
+            const expected = face106.transformPoint(160.0 / 640.0, 360.0 / 480.0, rotation, mirror);
+            try std.testing.expectApproxEqAbs(expected[0], px[0] / pw, 1e-5);
+            try std.testing.expectApproxEqAbs(expected[1], px[1] / ph, 1e-5);
+        }
+    }
+}
+
+/// Face landmarks as the picture draws them: each point turned and mirrored
+/// into the picture's normalized space, z kept, for the meshes drawn over
+/// the frame that read their points against a frame of size one.
+fn pictureLandmarks(landmarks: *const [face.landmark_count * 3]f32, width: u16, height: u16, rotation: u32, mirror: bool, out: *[face.landmark_count * 3]f32) void {
+    const w: f32 = @floatFromInt(width);
+    const h: f32 = @floatFromInt(height);
+    for (0..face.landmark_count) |i| {
+        const p = face106.transformPoint(landmarks[i * 3] / w, landmarks[i * 3 + 1] / h, rotation, mirror);
+        out[i * 3] = p[0];
+        out[i * 3 + 1] = p[1];
+        out[i * 3 + 2] = landmarks[i * 3 + 2];
+    }
+}
+
+fn picturePoints(s: *Session, landmarks: *const [face.landmark_count * 3]f32, width: u16, height: u16, rotation: u32, mirror: bool) *const [face.landmark_count * 3]f32 {
+    pictureLandmarks(landmarks, width, height, rotation, mirror, &s.picture_landmarks);
+    return &s.picture_landmarks;
+}
+
 /// The face-anchored model matrix from the engine's own face worker, or null
 /// when no face is tracked well enough to carry it.
 fn trackedFaceMatrix(s: *Session, pixel_to_world: math.Mat4, base: math.Mat4) ?math.Mat4 {
     const worker = s.face_tracking orelse return null;
     var tracked: face.Result = undefined;
-    if (!tracking.readResult(worker, &tracked) or tracked.landmark_count == 0 or tracked.presence < 0.5) return null;
+    if (!readFace(s, worker, &tracked) or tracked.landmark_count == 0 or tracked.presence < 0.5) return null;
     const head = face_geometry.estimateHeadPose(&tracked.landmarks) orelse return null;
     return pixel_to_world.mul(head).mul(base);
 }
@@ -4195,7 +4266,7 @@ fn staticModelMatrix(s: *Session, graph_index: graph.NodeIndex, loaded: LoadedMo
     if (s.model_face_anchors.contains(graph_index)) {
         if (s.face_count > 0) return null;
         without_target = true;
-        if (trackedFaceMatrix(s, pixelToWorld(rect_aspect, width, height), m)) |fm| {
+        if (trackedFaceMatrix(s, frameToWorld(s, rect_aspect, width, height), m)) |fm| {
             m = fm;
             without_target = false;
         }
@@ -4203,14 +4274,14 @@ fn staticModelMatrix(s: *Session, graph_index: graph.NodeIndex, loaded: LoadedMo
     if (s.model_body_anchors.contains(graph_index)) {
         if (loaded.rig != null or s.body_count > 0) return null;
         without_target = true;
-        if (trackedBodyMatrix(s, graph_index, pixelToWorld(rect_aspect, width, height), m)) |bm| {
+        if (trackedBodyMatrix(s, graph_index, frameToWorld(s, rect_aspect, width, height), m)) |bm| {
             m = bm;
             without_target = false;
         }
     }
     if (s.model_pet_anchors.contains(graph_index)) {
         without_target = true;
-        if (trackedPetMatrix(s, pixelToWorld(rect_aspect, width, height), m)) |pm| {
+        if (trackedPetMatrix(s, frameToWorld(s, rect_aspect, width, height), m)) |pm| {
             m = pm;
             without_target = false;
         }
@@ -4341,7 +4412,7 @@ fn headWorldPosition(s: *Session, current: anytype) ?[3]f32 {
         &s.face_results[0].landmarks
     else blk: {
         const worker = s.face_tracking orelse return null;
-        if (!(tracking.readResult(worker, &tracked) and tracked.landmark_count > 0 and tracked.presence >= 0.5)) return null;
+        if (!(readFace(s, worker, &tracked) and tracked.landmark_count > 0 and tracked.presence >= 0.5)) return null;
         break :blk &tracked.landmarks;
     };
     const h = face_geometry.estimateHeadPose(landmarks) orelse return null;
@@ -4635,7 +4706,7 @@ fn reshapeFaceReady(s: *Session) bool {
     if (s.face_count > 0 and s.face_results[0].landmark_count == face.landmark_count and s.face_results[0].presence >= 0.5) return true;
     if (s.face_tracking) |worker| {
         var result: face.Result = undefined;
-        if (tracking.readResult(worker, &result) and result.landmark_count == face.landmark_count and result.presence >= 0.5) return true;
+        if (readFace(s, worker, &result) and result.landmark_count == face.landmark_count and result.presence >= 0.5) return true;
     }
     return false;
 }
@@ -4650,7 +4721,7 @@ fn fillReshapeContour(s: *Session, width: u16, height: u16, rotation: u32, mirro
     if (s.face_count > 0 and s.face_results[0].landmark_count == face.landmark_count and s.face_results[0].presence >= 0.5) {
         flat = &s.face_results[0].landmarks;
     } else if (s.face_tracking) |worker| {
-        if (tracking.readResult(worker, &result) and result.landmark_count == face.landmark_count and result.presence >= 0.5) {
+        if (readFace(s, worker, &result) and result.landmark_count == face.landmark_count and result.presence >= 0.5) {
             flat = &result.landmarks;
         }
     }
@@ -4681,7 +4752,7 @@ fn currentFaceLandmarks(s: *Session, result: *face.Result, scratch: *[face.landm
         return &s.face_results[0].landmarks;
     }
     if (s.face_tracking) |worker| {
-        if (tracking.readResult(worker, result) and result.landmark_count == face.landmark_count and result.presence >= 0.5) {
+        if (readFace(s, worker, result) and result.landmark_count == face.landmark_count and result.presence >= 0.5) {
             return &result.landmarks;
         }
     }
@@ -4702,7 +4773,7 @@ fn currentHands(s: *Session) ?hand.Result {
     if (s.has_submitted_hands and s.submitted_hands.hand_count > 0) return s.submitted_hands;
     const worker = s.hand_tracking orelse return null;
     var result: hand.Result = undefined;
-    if (!tracking.hand_worker.readResult(worker, &result)) return null;
+    if (!readHands(s, worker, &result)) return null;
     return result;
 }
 
@@ -4715,7 +4786,7 @@ fn faceAnchorScreen(s: *Session, idx: u32, width: u16, height: u16, rotation: u3
     if (s.face_count > 0 and s.face_results[0].landmark_count == face.landmark_count and s.face_results[0].presence >= 0.5) {
         flat = &s.face_results[0].landmarks;
     } else if (s.face_tracking) |worker| {
-        if (tracking.readResult(worker, &result) and result.landmark_count == face.landmark_count and result.presence >= 0.5) {
+        if (readFace(s, worker, &result) and result.landmark_count == face.landmark_count and result.presence >= 0.5) {
             flat = &result.landmarks;
         }
     }
@@ -4822,7 +4893,7 @@ fn rollAngle(s: *Session) f32 {
     if (s.face_count > 0 and s.face_results[0].landmark_count == face.landmark_count and s.face_results[0].presence >= 0.5) {
         flat = &s.face_results[0].landmarks;
     } else if (s.face_tracking) |worker| {
-        if (tracking.readResult(worker, &result) and result.landmark_count == face.landmark_count and result.presence >= 0.5) {
+        if (readFace(s, worker, &result) and result.landmark_count == face.landmark_count and result.presence >= 0.5) {
             flat = &result.landmarks;
         }
     }
@@ -4875,7 +4946,7 @@ fn gazeEyePoints(s: *Session, width: u16, height: u16, rotation: u32, mirror: bo
         flat = &s.face_results[0].landmarks;
         bshapes = &s.face_results[0].blendshapes;
     } else if (s.face_tracking) |worker| {
-        if (tracking.readResult(worker, &result) and result.landmark_count == face.landmark_count and result.presence >= 0.5) {
+        if (readFace(s, worker, &result) and result.landmark_count == face.landmark_count and result.presence >= 0.5) {
             flat = &result.landmarks;
             bshapes = &result.blendshapes;
         }
@@ -6377,8 +6448,8 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                 r.submitShaderPass(view_id, r.passthroughProgram(), input_texture, r.default_mask_texture);
                 if (s.face_tracking) |worker| {
                     var tracked: face.Result = undefined;
-                    if (tracking.readResult(worker, &tracked) and tracked.landmark_count > 0 and tracked.presence >= 0.5) {
-                        r.submitFaceMesh(view_id, input_texture, mesh_texture, &tracked.landmarks, @floatFromInt(width), @floatFromInt(height), 1.0);
+                    if (readFace(s, worker, &tracked) and tracked.landmark_count > 0 and tracked.presence >= 0.5) {
+                        r.submitFaceMesh(view_id, input_texture, mesh_texture, picturePoints(s, &tracked.landmarks, width, height, rotation, mirror), 1.0, 1.0, 1.0);
                     }
                 }
                 if (output) |target| {
@@ -6511,8 +6582,8 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                 r.submitShaderPass(view_id, r.passthroughProgram(), input_texture, r.default_mask_texture);
                 if (s.face_tracking) |worker| {
                     var tracked: face.Result = undefined;
-                    if (tracking.readResult(worker, &tracked) and tracked.landmark_count > 0 and tracked.presence >= 0.5) {
-                        r.submitLashMesh(view_id, input_texture, &tracked.landmarks, @floatFromInt(width), @floatFromInt(height), .{ params[0], params[1], params[2], params[3] }, params[4], params[5]);
+                    if (readFace(s, worker, &tracked) and tracked.landmark_count > 0 and tracked.presence >= 0.5) {
+                        r.submitLashMesh(view_id, input_texture, picturePoints(s, &tracked.landmarks, width, height, rotation, mirror), 1.0, 1.0, .{ params[0], params[1], params[2], params[3] }, params[4], params[5]);
                     }
                 }
                 if (output) |target| {
@@ -6543,8 +6614,8 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                 r.submitShaderPass(view_id, r.passthroughProgram(), input_texture, r.default_mask_texture);
                 if (s.face_tracking) |worker| {
                     var tracked: face.Result = undefined;
-                    if (tracking.readResult(worker, &tracked) and tracked.landmark_count > 0 and tracked.presence >= 0.5) {
-                        r.submitFaceMaterial(view_id, input_texture, paint_texture, mask_tex, &tracked.landmarks, @floatFromInt(width), @floatFromInt(height), params[0], params[1]);
+                    if (readFace(s, worker, &tracked) and tracked.landmark_count > 0 and tracked.presence >= 0.5) {
+                        r.submitFaceMaterial(view_id, input_texture, paint_texture, mask_tex, picturePoints(s, &tracked.landmarks, width, height, rotation, mirror), 1.0, 1.0, params[0], params[1]);
                     }
                 }
                 if (output) |target| {
@@ -6575,8 +6646,8 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                 r.submitShaderPass(view_id, r.passthroughProgram(), input_texture, r.default_mask_texture);
                 if (s.face_tracking) |worker| {
                     var tracked: face.Result = undefined;
-                    if (tracking.readResult(worker, &tracked) and tracked.landmark_count > 0 and tracked.presence >= 0.5) {
-                        r.submitFaceSwap(view_id, input_texture, donor_texture, mask_tex, &tracked.landmarks, @floatFromInt(width), @floatFromInt(height), params[0], params[1]);
+                    if (readFace(s, worker, &tracked) and tracked.landmark_count > 0 and tracked.presence >= 0.5) {
+                        r.submitFaceSwap(view_id, input_texture, donor_texture, mask_tex, picturePoints(s, &tracked.landmarks, width, height, rotation, mirror), 1.0, 1.0, params[0], params[1]);
                     }
                 }
                 if (output) |target| {
@@ -7089,7 +7160,7 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                             var head = math.Mat4.identity;
                             if (s.face_tracking) |worker| {
                                 var tracked: face.Result = undefined;
-                                if (tracking.readResult(worker, &tracked) and tracked.landmark_count > 0 and tracked.presence >= 0.5) {
+                                if (readFace(s, worker, &tracked) and tracked.landmark_count > 0 and tracked.presence >= 0.5) {
                                     if (face_geometry.estimateHeadPose(&tracked.landmarks)) |h| head = h;
                                 }
                             }
@@ -7156,7 +7227,7 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                     // depth so the cloth is in front of or behind them.
                     var worn_on: ?math.Mat4 = null;
                     if (s.model_body_anchors.contains(entry.graph_index)) {
-                        const pixel_to_world = pixelToWorld(aspect_ratio, width, height);
+                        const pixel_to_world = frameToWorld(s, aspect_ratio, width, height);
                         const landmarks = wornLandmarks(s, if (s.current) |cf| cf.desc.timestamp_us else 0);
                         // Nobody to wear it, past any hold: the frame passes
                         // through rather than a garment hanging where a
@@ -7258,7 +7329,7 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                 var anchored_without_target = false;
                 if (s.model_face_anchors.get(entry.graph_index)) |bound_face_index| {
                     const rect_aspect = tiledAspect(s, rect_width, rect_height);
-                    const pixel_to_world = pixelToWorld(rect_aspect, width, height);
+                    const pixel_to_world = frameToWorld(s, rect_aspect, width, height);
                     const base_model_matrix = model_matrix;
                     if (s.face_count > 0) {
                         // The host's submitted faces drive one model per face:
@@ -7301,7 +7372,7 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                     anchored_without_target = true;
                     if (s.face_tracking) |worker| {
                         var tracked: face.Result = undefined;
-                        if (tracking.readResult(worker, &tracked) and tracked.landmark_count > 0 and tracked.presence >= 0.5) {
+                        if (readFace(s, worker, &tracked) and tracked.landmark_count > 0 and tracked.presence >= 0.5) {
                             if (face_geometry.estimateHeadPose(&tracked.landmarks)) |head| r.setHeadOccluder(pixel_to_world.mul(head));
                         }
                     }
@@ -7313,7 +7384,7 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                 }
                 if (s.model_body_anchors.contains(entry.graph_index)) {
                     const rect_aspect = tiledAspect(s, rect_width, rect_height);
-                    const pixel_to_world = pixelToWorld(rect_aspect, width, height);
+                    const pixel_to_world = frameToWorld(s, rect_aspect, width, height);
                     const base_model_matrix = model_matrix;
                     if (loaded.rig) |*rig| {
                         // A skinned mesh deforms per body via its joint
@@ -7407,7 +7478,7 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                 // joint it names, so a ring and a watch ride the same hand.
                 if (s.model_hand_anchors.get(entry.graph_index)) |joint| {
                     const rect_aspect = tiledAspect(s, rect_width, rect_height);
-                    const pixel_to_world = pixelToWorld(rect_aspect, width, height);
+                    const pixel_to_world = frameToWorld(s, rect_aspect, width, height);
                     const base_model_matrix = model_matrix;
                     var drawn_hand = false;
                     if (currentHands(s)) |hands| {
@@ -7432,7 +7503,7 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                 }
                 if (s.model_skeleton_anchors.contains(entry.graph_index)) {
                     const rect_aspect = tiledAspect(s, rect_width, rect_height);
-                    const pixel_to_world = pixelToWorld(rect_aspect, width, height);
+                    const pixel_to_world = frameToWorld(s, rect_aspect, width, height);
                     const base_model_matrix = model_matrix;
                     var drawn_bone = false;
                     // One model per bone across every submitted body, or the
@@ -7616,6 +7687,7 @@ pub fn destroySession(session: *Session) void {
     }
     session.clips.deinit(session.engine.gpa);
     if (session.perception_scratch.len != 0) session.engine.gpa.free(session.perception_scratch);
+    if (session.track_scratch.len != 0) session.engine.gpa.free(session.track_scratch);
     if (session.event_slots.len != 0) session.engine.gpa.free(session.event_slots);
     if (session.egress_previous.len != 0) session.engine.gpa.free(session.egress_previous);
     destroySounds(session);
@@ -12683,7 +12755,7 @@ fn pollClothingSegmentation(session: *Session) void {
         const source = clothingChannelSource(channel) orelse continue;
         if (!segmentation.readClassMask(worker, source, mask)) continue;
         const was_live = session.segmentation_class_textures[channel] != null;
-        session.segmentation_class_textures[channel] = uploadMaskFromF32(sessionRenderer(session) orelse return, &session.class_tex[channel], mask);
+        session.segmentation_class_textures[channel] = uploadMaskFromF32(session, sessionRenderer(session) orelse return, &session.class_tex[channel], mask);
         if (!was_live) emit(session, .segmentation_class_appeared, @intCast(channel), source, 0);
     }
 }
@@ -12710,6 +12782,28 @@ pub export fn goss_session_track_frame(session: ?*Session, desc: ?*const FrameDe
     };
     const range: math.color.Range = if (d.color_range == 1) .full else .video;
     const conversion = math.color.yuvToRgb(standard, range);
+    // The trackers see the person upright: a frame that arrives turned is turned
+    // back here, once, so every model reads what the picture shows and its
+    // results already sit in the picture's frame.
+    const turns = (d.flags & frame_rotation_mask) >> frame_rotation_shift;
+    var fw = d.width;
+    var fh = d.height;
+    var fy: [*]const u8 = y_plane;
+    var fys = y_stride;
+    var fuv: [*]const u8 = uv_plane;
+    var fuvs = uv_stride;
+    if (turns != 0) {
+        const turned = turnNv12(s, turns, d.width, d.height, y_plane, y_stride, uv_plane, uv_stride) orelse return .out_of_memory;
+        fw = turned.width;
+        fh = turned.height;
+        fy = turned.y;
+        fys = turned.y_stride;
+        fuv = turned.uv;
+        fuvs = turned.uv_stride;
+    }
+    s.track_turns = turns;
+    s.track_width = d.width;
+    s.track_height = d.height;
     // The rung the last render latched decides how much analysis this frame
     // carries. A worker skipped here keeps publishing its last result, so the
     // render reads a slightly older landmark set instead of stalling on one.
@@ -12718,69 +12812,199 @@ pub export fn goss_session_track_frame(session: ?*Session, desc: ?*const FrameDe
     if (graph.DegradePlan.runs(plan.face_stride, at)) {
         if (s.face_tracking) |worker| {
             s.analysis_submits.face += 1;
-            tracking.submitNv12(worker, d.width, d.height, d.timestamp_us, conversion, y_plane, y_stride, uv_plane, uv_stride);
+            tracking.submitNv12(worker, fw, fh, d.timestamp_us, conversion, fy, fys, fuv, fuvs);
         }
     }
     if (graph.DegradePlan.runs(plan.hand_stride, at)) {
         if (s.hand_tracking) |worker| {
             s.analysis_submits.hand += 1;
-            tracking.hand_worker.submitNv12(worker, d.width, d.height, d.timestamp_us, conversion, y_plane, y_stride, uv_plane, uv_stride);
+            tracking.hand_worker.submitNv12(worker, fw, fh, d.timestamp_us, conversion, fy, fys, fuv, fuvs);
         }
     }
     if (graph.DegradePlan.runs(plan.pose_stride, at)) {
         if (s.pose_tracking) |worker| {
             s.analysis_submits.pose += 1;
-            tracking.pose_worker.submitNv12(worker, d.width, d.height, d.timestamp_us, conversion, y_plane, y_stride, uv_plane, uv_stride);
+            tracking.pose_worker.submitNv12(worker, fw, fh, d.timestamp_us, conversion, fy, fys, fuv, fuvs);
         }
     }
     if (graph.DegradePlan.runs(plan.pet_stride, at)) {
         if (s.pet_tracking) |worker| {
             s.analysis_submits.pet += 1;
-            tracking.pet_worker.submitNv12(worker, d.width, d.height, d.timestamp_us, conversion, y_plane, y_stride, uv_plane, uv_stride);
+            tracking.pet_worker.submitNv12(worker, fw, fh, d.timestamp_us, conversion, fy, fys, fuv, fuvs);
         }
     }
     if (graph.DegradePlan.runs(plan.object_stride, at)) {
         if (s.object_tracking) |worker| {
             s.analysis_submits.object += 1;
-            tracking.object_worker.submitNv12(worker, d.width, d.height, d.timestamp_us, conversion, y_plane, y_stride, uv_plane, uv_stride);
+            tracking.object_worker.submitNv12(worker, fw, fh, d.timestamp_us, conversion, fy, fys, fuv, fuvs);
         }
     }
     if (graph.DegradePlan.runs(plan.segmentation_stride, at)) {
         if (s.segmentation_worker) |worker| {
             s.analysis_submits.segmentation += 1;
-            segmentation.submitNv12(worker, d.width, d.height, d.timestamp_us, conversion, y_plane, y_stride, uv_plane, uv_stride);
+            segmentation.submitNv12(worker, fw, fh, d.timestamp_us, conversion, fy, fys, fuv, fuvs);
         }
         if (s.scene_worker) |worker| {
-            segmentation.submitNv12(worker, d.width, d.height, d.timestamp_us, conversion, y_plane, y_stride, uv_plane, uv_stride);
+            segmentation.submitNv12(worker, fw, fh, d.timestamp_us, conversion, fy, fys, fuv, fuvs);
         }
         if (s.clothing_worker) |worker| {
-            segmentation.submitNv12(worker, d.width, d.height, d.timestamp_us, conversion, y_plane, y_stride, uv_plane, uv_stride);
+            segmentation.submitNv12(worker, fw, fh, d.timestamp_us, conversion, fy, fys, fuv, fuvs);
         }
     }
     if (graph.DegradePlan.runs(plan.ml_stride, at)) {
         for (s.ml_workers.items) |mw| {
             s.analysis_submits.ml += 1;
-            ml_infer.submitNv12(mw.worker, d.width, d.height, d.timestamp_us, conversion, y_plane, y_stride, uv_plane, uv_stride);
+            ml_infer.submitNv12(mw.worker, fw, fh, d.timestamp_us, conversion, fy, fys, fuv, fuvs);
         }
         for (s.temporal_workers.items) |tw| {
             // A bracket-source fusion is fed only by the frame-bracket op; the live
             // camera feeds the rest, one distinct frame per submit into the ring.
             if (tw.is_bracket) continue;
-            ml_infer.temporalSubmitNv12(tw.worker, d.width, d.height, d.timestamp_us, conversion, y_plane, y_stride, uv_plane, uv_stride);
+            ml_infer.temporalSubmitNv12(tw.worker, fw, fh, d.timestamp_us, conversion, fy, fys, fuv, fuvs);
         }
         for (s.diffusion_workers.items) |dw| {
-            diffusion.submitNv12(dw.worker, d.width, d.height, d.timestamp_us, conversion, y_plane, y_stride, uv_plane, uv_stride);
+            diffusion.submitNv12(dw.worker, fw, fh, d.timestamp_us, conversion, fy, fys, fuv, fuvs);
         }
         for (s.splat_workers.items) |sw| {
             // A selfie avatar's model runs once off a submitted still, not the live
             // camera, so the per-frame feed skips it.
             if (sw.selfie) continue;
-            if (sw.worker) |w| ml_infer.submitNv12(w, d.width, d.height, d.timestamp_us, conversion, y_plane, y_stride, uv_plane, uv_stride);
+            if (sw.worker) |w| ml_infer.submitNv12(w, fw, fh, d.timestamp_us, conversion, fy, fys, fuv, fuvs);
         }
     }
     assuranceObserve(s, d, conversion, y_plane, y_stride, uv_plane, uv_stride);
     safetyObserve(s, d, conversion, y_plane, y_stride, uv_plane, uv_stride);
     return .ok;
+}
+
+const TurnedNv12 = struct { width: u32, height: u32, y: [*]const u8, y_stride: u32, uv: [*]const u8, uv_stride: u32 };
+
+/// Turns an NV12 frame by its clockwise quarter turns into the session's
+/// scratch, luma then interleaved chroma, so the trackers read it upright.
+fn turnNv12(s: *Session, turns: u32, width: u32, height: u32, y: [*]const u8, y_stride: u32, uv: [*]const u8, uv_stride: u32) ?TurnedNv12 {
+    const odd = turns % 2 == 1;
+    const ow: u32 = if (odd) height else width;
+    const oh: u32 = if (odd) width else height;
+    const ohw = (ow + 1) / 2;
+    const ohh = (oh + 1) / 2;
+    const y_len = @as(usize, ow) * oh;
+    const need = y_len + @as(usize, ohw) * ohh * 2;
+    const out = growScratch(s.engine.gpa, &s.track_scratch, need) orelse return null;
+    turnPlane(turns, width, height, y, y_stride, 1, out[0..y_len], ow);
+    turnPlane(turns, (width + 1) / 2, (height + 1) / 2, uv, uv_stride, 2, out[y_len..need], ohw * 2);
+    return .{ .width = ow, .height = oh, .y = out.ptr, .y_stride = ow, .uv = out.ptr + y_len, .uv_stride = ohw * 2 };
+}
+
+/// One plane turned clockwise; `unit` bytes per sample, so a chroma pair moves as one.
+fn turnPlane(turns: u32, width: u32, height: u32, src: [*]const u8, src_stride: u32, comptime unit: u32, dst: []u8, dst_stride: u32) void {
+    const odd = turns % 2 == 1;
+    const ow: u32 = if (odd) height else width;
+    const oh: u32 = if (odd) width else height;
+    var yd: u32 = 0;
+    while (yd < oh) : (yd += 1) {
+        const row = dst[@as(usize, yd) * dst_stride ..];
+        var xd: u32 = 0;
+        while (xd < ow) : (xd += 1) {
+            const at: [2]u32 = switch (turns % 4) {
+                1 => .{ yd, height - 1 - xd },
+                2 => .{ width - 1 - xd, height - 1 - yd },
+                else => .{ width - 1 - yd, xd },
+            };
+            const from = src[@as(usize, at[1]) * src_stride + @as(usize, at[0]) * unit ..];
+            @memcpy(row[@as(usize, xd) * unit ..][0..unit], from[0..unit]);
+        }
+    }
+}
+
+/// A tracker result is in the upright frame the trackers saw; every reader of
+/// landmarks normalises by the submitted frame, so the point is turned back.
+fn unturnPoint(s: *const Session, x: *f32, y: *f32) void {
+    const w: f32 = @floatFromInt(s.track_width);
+    const h: f32 = @floatFromInt(s.track_height);
+    switch (s.track_turns % 4) {
+        1 => {
+            const xs = y.*;
+            y.* = h - x.*;
+            x.* = xs;
+        },
+        2 => {
+            x.* = w - x.*;
+            y.* = h - y.*;
+        },
+        3 => {
+            const xs = w - y.*;
+            y.* = x.*;
+            x.* = xs;
+        },
+        else => {},
+    }
+}
+
+fn readFace(s: *const Session, worker: *tracking.Tracking, out: *face.Result) bool {
+    if (!tracking.readResult(worker, out)) return false;
+    for (0..out.landmark_count) |i| unturnPoint(s, &out.landmarks[i * 3], &out.landmarks[i * 3 + 1]);
+    return true;
+}
+
+fn readHands(s: *const Session, worker: *tracking.hand_worker.HandTracking, out: *hand.Result) bool {
+    if (!tracking.hand_worker.readResult(worker, out)) return false;
+    for (out.hands[0..@min(out.hand_count, out.hands.len)]) |*one| {
+        for (0..hand.landmark_count) |i| unturnPoint(s, &one.landmarks[i * 3], &one.landmarks[i * 3 + 1]);
+    }
+    return true;
+}
+
+fn readPose(s: *const Session, worker: *tracking.pose_worker.PoseTracking, out: *pose.Result) bool {
+    if (!tracking.pose_worker.readResult(worker, out)) return false;
+    for (0..@min(out.landmark_count, pose.landmark_count)) |i| unturnPoint(s, &out.landmarks[i * 3], &out.landmarks[i * 3 + 1]);
+    return true;
+}
+
+test "a point in the turned frame goes back to the submitted frame's corner" {
+    var s: Session = undefined;
+    s.track_turns = 1;
+    s.track_width = 640;
+    s.track_height = 480;
+    // Source top-left lands top-right after a clockwise turn: (480, 0) in the 480x640 frame.
+    var x: f32 = 480;
+    var y: f32 = 0;
+    unturnPoint(&s, &x, &y);
+    try std.testing.expectEqual(@as(f32, 0), x);
+    try std.testing.expectEqual(@as(f32, 0), y);
+    s.track_turns = 3;
+    x = 0;
+    y = 0;
+    unturnPoint(&s, &x, &y);
+    try std.testing.expectEqual(@as(f32, 640), x);
+    try std.testing.expectEqual(@as(f32, 0), y);
+}
+
+/// The quarter turns that carry a tracker mask into the picture's frame: the
+/// picture's own turn less the one track_frame already gave the trackers.
+fn landmarkTurns(s: *const Session, rotation: u32) u32 {
+    return turnsBetween(rotation, s.track_turns);
+}
+
+fn turnsBetween(rotation: u32, given: u32) u32 {
+    return (rotation % 4 + 4 - given % 4) % 4;
+}
+
+test "a turned plane lands its corners where a clockwise turn puts them" {
+    // 3 wide, 2 high: a b c / d e f
+    const src = [_]u8{ 'a', 'b', 'c', 'd', 'e', 'f' };
+    var out: [6]u8 = undefined;
+    turnPlane(1, 3, 2, &src, 3, 1, &out, 2);
+    try std.testing.expectEqualSlices(u8, "daebfc", &out);
+    turnPlane(2, 3, 2, &src, 3, 1, &out, 3);
+    try std.testing.expectEqualSlices(u8, "fedcba", &out);
+    turnPlane(3, 3, 2, &src, 3, 1, &out, 2);
+    try std.testing.expectEqualSlices(u8, "cfbead", &out);
+}
+
+test "landmark turns are the picture's turn less the trackers' own" {
+    try std.testing.expectEqual(@as(u32, 1), turnsBetween(1, 0));
+    try std.testing.expectEqual(@as(u32, 0), turnsBetween(1, 1));
+    try std.testing.expectEqual(@as(u32, 2), turnsBetween(1, 3));
 }
 
 /// Runs each selfie-source splat.cloud once over a submitted still (NV12, the
@@ -12872,7 +13096,7 @@ pub export fn goss_session_face_result(session: ?*Session, out_result: ?*face.Re
     const s = session orelse return .invalid_argument;
     const out = out_result orelse return .invalid_argument;
     const worker = s.face_tracking orelse return .again;
-    if (!tracking.readResult(worker, out)) return .again;
+    if (!readFace(s, worker, out)) return .again;
     return .ok;
 }
 
@@ -13133,7 +13357,7 @@ fn assuranceReadModel(worker: *ml_infer.MlInfer, b: *const AssuranceModel, out_b
 /// Returns how many faces are in view.
 fn assuranceFace(s: *Session, out: *face.Result) u32 {
     if (s.face_tracking) |worker| {
-        if (tracking.readResult(worker, out) and out.landmark_count == face.landmark_count and out.presence >= 0.5) return 1;
+        if (readFace(s, worker, out) and out.landmark_count == face.landmark_count and out.presence >= 0.5) return 1;
         return 0;
     }
     if (s.face_count > 0 and s.face_results[0].landmark_count == face.landmark_count) {
@@ -14913,9 +15137,9 @@ pub fn firstSpriteEffectiveRect(session: *Session) ?[4]f32 {
 pub fn injectMaskChannel(session: *Session, channel: usize, mask: *const [segmentation.mask_len]f32) void {
     if (channel == 0) {
         session.matte_confidence = maskConfidence(mask);
-        session.segmentation_texture = uploadMaskFromF32(sessionRenderer(session) orelse return, &session.seg_tex, mask);
+        session.segmentation_texture = uploadMaskFromF32(session, sessionRenderer(session) orelse return, &session.seg_tex, mask);
     } else if (channel < manifest.mask_channels.len) {
-        session.segmentation_class_textures[channel] = uploadMaskFromF32(sessionRenderer(session) orelse return, &session.class_tex[channel], mask);
+        session.segmentation_class_textures[channel] = uploadMaskFromF32(session, sessionRenderer(session) orelse return, &session.class_tex[channel], mask);
     }
 }
 
@@ -14932,7 +15156,7 @@ pub fn injectPersonMaskCpu(session: *Session, mask: *const [segmentation.mask_le
 /// hides from a proof which frame the worker has reached.
 pub fn harnessPoseFrame(s: *Session, out: *pose.Result) bool {
     const worker = s.pose_tracking orelse return false;
-    return tracking.pose_worker.readResult(worker, out);
+    return readPose(s, worker, out);
 }
 
 /// A harness hook: the instance matte run over one patch with a line the
@@ -15087,7 +15311,7 @@ fn faceConfidence(s: *Session, host_has_face: bool) f64 {
     if (s.face_count > 0) return s.face_results[0].presence;
     if (s.face_tracking) |worker| {
         var result: face.Result = undefined;
-        if (tracking.readResult(worker, &result) and result.landmark_count == face.landmark_count) return result.presence;
+        if (readFace(s, worker, &result) and result.landmark_count == face.landmark_count) return result.presence;
     }
     return if (host_has_face) 1 else 0;
 }
@@ -16748,7 +16972,7 @@ pub export fn goss_session_face_region(session: ?*Session, region: u32, out_xyz:
     const r = face.Region.fromU32(region) orelse return .invalid_argument;
     if (s.face_tracking) |worker| {
         var result: face.Result = undefined;
-        if (tracking.readResult(worker, &result) and result.landmark_count > 0 and result.presence >= 0.5) {
+        if (readFace(s, worker, &result) and result.landmark_count > 0 and result.presence >= 0.5) {
             out.* = face.regionPoint(&result.landmarks, r);
             return .ok;
         }
@@ -16902,7 +17126,7 @@ pub export fn goss_session_set_segmentation_mask(session: ?*Session, mask: ?[*]c
     const m = mask orelse return .invalid_argument;
     const r = sessionRenderer(s) orelse return .renderer_unavailable;
     s.matte_confidence = maskConfidence(@ptrCast(m));
-    s.segmentation_texture = uploadMaskFromF32(r, &s.seg_tex, @ptrCast(m));
+    s.segmentation_texture = uploadMaskFromF32(s, r, &s.seg_tex, @ptrCast(m));
     return .ok;
 }
 
@@ -16931,7 +17155,7 @@ pub export fn goss_session_set_segmentation_class_mask(session: ?*Session, chann
     if (mask_len != segmentation.mask_len) return .invalid_argument;
     const m = mask orelse return .invalid_argument;
     const r = sessionRenderer(s) orelse return .renderer_unavailable;
-    s.segmentation_class_textures[channel] = uploadMaskFromF32(r, &s.class_tex[channel], @ptrCast(m));
+    s.segmentation_class_textures[channel] = uploadMaskFromF32(s, r, &s.class_tex[channel], @ptrCast(m));
     return .ok;
 }
 
@@ -16949,7 +17173,7 @@ pub export fn goss_session_beautify_frame(session: ?*Session, rgba_in: ?[*]const
     var result: face.Result = undefined;
     var tracked: ?*const face.Result = null;
     if (s.face_tracking) |worker| {
-        if (tracking.readResult(worker, &result)) tracked = &result;
+        if (readFace(s, worker, &result)) tracked = &result;
     }
     beauty.process(chain, source, width, height, tracked, destination) catch return .invalid_argument;
     return .ok;
@@ -17035,12 +17259,21 @@ fn maskConfidence(mask: *const [segmentation.mask_len]f32) f32 {
     return @as(f32, @floatFromInt(decisive)) / @as(f32, @floatFromInt(segmentation.mask_len));
 }
 
-fn uploadMaskFromF32(r: *render.Renderer, store: *render.Renderer.DynamicMask, mask: *const [segmentation.mask_len]f32) render.TextureHandle {
+/// A mask is read in the trackers' frame; the picture is drawn turned and
+/// mirrored, so the mask takes the same turn into the picture's space here.
+fn uploadMaskFromF32(session: *Session, r: *render.Renderer, store: *render.Renderer.DynamicMask, mask: *const [segmentation.mask_len]f32) render.TextureHandle {
+    const flags: u32 = if (session.current) |current| current.desc.flags else 0;
+    const turns = landmarkTurns(session, (flags & frame_rotation_mask) >> frame_rotation_shift);
+    const mirror = resolveMirror(session, flags);
+    const side = segmentation.mask_side;
     var bytes: [segmentation.mask_len]u8 = undefined;
-    for (mask, 0..) |value, i| {
-        bytes[i] = @intFromFloat(std.math.clamp(value, 0.0, 1.0) * 255.0);
+    for (0..side) |y| {
+        for (0..side) |x| {
+            const from = math.orient.sourceCell(x, y, side, turns, mirror);
+            bytes[y * side + x] = @intFromFloat(std.math.clamp(mask[from[1] * side + from[0]], 0.0, 1.0) * 255.0);
+        }
     }
-    return store.upload(r, segmentation.mask_side, segmentation.mask_side, &bytes);
+    return store.upload(r, side, side, &bytes);
 }
 
 /// Which model output class feeds a named mask channel. selfie_multiclass
@@ -17078,7 +17311,7 @@ fn pollSourceSegmentation(session: *Session) void {
     for (0..session.source_count) |i| {
         const seg = session.source_segmenter[i] orelse continue;
         if (!segmentation.readMask(seg, mask)) continue;
-        _ = uploadMaskFromF32(sessionRenderer(session) orelse return, &session.source_seg_mask[i], mask);
+        _ = uploadMaskFromF32(session, sessionRenderer(session) orelse return, &session.source_seg_mask[i], mask);
     }
 }
 
@@ -17090,7 +17323,7 @@ fn pollSegmentationMask(session: *Session) void {
 
     clearSegmentationTextures(session);
     session.matte_confidence = maskConfidence(mask);
-    session.segmentation_texture = uploadMaskFromF32(sessionRenderer(session) orelse return, &session.seg_tex, mask);
+    session.segmentation_texture = uploadMaskFromF32(session, sessionRenderer(session) orelse return, &session.seg_tex, mask);
 
     // A harmonize.pass measures its region statistics from the CPU mask, so keep
     // a copy when one is active.
@@ -17109,7 +17342,7 @@ fn pollSegmentationMask(session: *Session) void {
         const source = classChannelSource(class_count, channel) orelse continue;
         if (!segmentation.readClassMask(worker, source, mask)) continue;
         const was_live = session.segmentation_class_textures[channel] != null;
-        session.segmentation_class_textures[channel] = uploadMaskFromF32(sessionRenderer(session) orelse return, &session.class_tex[channel], mask);
+        session.segmentation_class_textures[channel] = uploadMaskFromF32(session, sessionRenderer(session) orelse return, &session.class_tex[channel], mask);
         // A class the segmenter had not found before: hair entering frame is an
         // event, not something a lens learns by sampling a mask that used to be zero.
         if (!was_live) emit(session, .segmentation_class_appeared, @intCast(channel), source, 0);
@@ -17127,7 +17360,7 @@ fn pollSceneSegmentation(session: *Session) void {
         const source = sceneChannelSource(channel) orelse continue;
         if (!segmentation.readClassMask(worker, source, mask)) continue;
         const was_live = session.segmentation_class_textures[channel] != null;
-        session.segmentation_class_textures[channel] = uploadMaskFromF32(sessionRenderer(session) orelse return, &session.class_tex[channel], mask);
+        session.segmentation_class_textures[channel] = uploadMaskFromF32(session, sessionRenderer(session) orelse return, &session.class_tex[channel], mask);
         if (!was_live) emit(session, .segmentation_class_appeared, @intCast(channel), source, 0);
     }
 }
@@ -17178,7 +17411,7 @@ fn faceMattePoints(session: *Session, out: *[face.landmark_count][2]f32) bool {
     if (w <= 0 or h <= 0) return false;
     if (session.face_tracking) |worker| {
         var result: face.Result = undefined;
-        if (tracking.readResult(worker, &result) and result.landmark_count > 0 and result.presence >= 0.5) {
+        if (readFace(session, worker, &result) and result.landmark_count > 0 and result.presence >= 0.5) {
             for (0..face.landmark_count) |i| {
                 out[i] = .{ result.landmarks[i * 3] / w, result.landmarks[i * 3 + 1] / h };
             }
@@ -17323,7 +17556,7 @@ fn pollScleraMatte(session: *Session, channel: u8) void {
     }
     for (mask, iris) |*m, i| m.* *= (1.0 - i);
     clearClassTexture(session, channel);
-    session.segmentation_class_textures[channel] = uploadMaskFromF32(sessionRenderer(session) orelse return, &session.class_tex[channel], mask);
+    session.segmentation_class_textures[channel] = uploadMaskFromF32(session, sessionRenderer(session) orelse return, &session.class_tex[channel], mask);
 }
 
 /// Builds the upper lash-line band matte from both eyes' upper lid arcs: each
@@ -17340,7 +17573,7 @@ fn pollLashLineMatte(session: *Session, channel: u8) void {
     fillPolygon(face.lashLineBand(&points, &face.left_eye_loop, &band), mask);
     fillPolygon(face.lashLineBand(&points, &face.right_eye_loop, &band), mask);
     clearClassTexture(session, channel);
-    session.segmentation_class_textures[channel] = uploadMaskFromF32(sessionRenderer(session) orelse return, &session.class_tex[channel], mask);
+    session.segmentation_class_textures[channel] = uploadMaskFromF32(session, sessionRenderer(session) orelse return, &session.class_tex[channel], mask);
 }
 
 /// Builds a contour or highlight matte from clustered face landmarks: each
@@ -17365,7 +17598,7 @@ fn pollNeckMatte(session: *Session, channel: u8) void {
     @memset(mask, 0);
     fillLandmarkHull(&cluster, mask);
     clearClassTexture(session, channel);
-    session.segmentation_class_textures[channel] = uploadMaskFromF32(sessionRenderer(session) orelse return, &session.class_tex[channel], mask);
+    session.segmentation_class_textures[channel] = uploadMaskFromF32(session, sessionRenderer(session) orelse return, &session.class_tex[channel], mask);
 }
 
 fn pollFaceHullMatte(session: *Session, channel: u8, regions: []const []const u16) void {
@@ -17380,7 +17613,7 @@ fn pollFaceHullMatte(session: *Session, channel: u8, regions: []const []const u1
         fillLandmarkHull(cluster[0..region.len], mask);
     }
     clearClassTexture(session, channel);
-    session.segmentation_class_textures[channel] = uploadMaskFromF32(sessionRenderer(session) orelse return, &session.class_tex[channel], mask);
+    session.segmentation_class_textures[channel] = uploadMaskFromF32(session, sessionRenderer(session) orelse return, &session.class_tex[channel], mask);
 }
 
 /// Builds a face-part matte channel from one or more landmark loops, unioned,
@@ -17399,7 +17632,7 @@ fn pollFacePartMatte(session: *Session, channel: u8, loops: []const []const u16)
         fillPolygon(ring[0..loop.len], mask);
     }
     clearClassTexture(session, channel);
-    session.segmentation_class_textures[channel] = uploadMaskFromF32(sessionRenderer(session) orelse return, &session.class_tex[channel], mask);
+    session.segmentation_class_textures[channel] = uploadMaskFromF32(session, sessionRenderer(session) orelse return, &session.class_tex[channel], mask);
 }
 
 fn pollHeadMatte(session: *Session) void {
@@ -17411,7 +17644,7 @@ fn pollHeadMatte(session: *Session) void {
     @memset(mask, 0);
     fillLandmarkHull(points[0..], mask);
     clearClassTexture(session, head);
-    session.segmentation_class_textures[head] = uploadMaskFromF32(sessionRenderer(session) orelse return, &session.class_tex[head], mask);
+    session.segmentation_class_textures[head] = uploadMaskFromF32(session, sessionRenderer(session) orelse return, &session.class_tex[head], mask);
 }
 
 fn pollHandMatte(session: *Session) void {
@@ -17435,7 +17668,7 @@ fn pollHandMatte(session: *Session) void {
         any = true;
     }
     clearClassTexture(session, chan);
-    if (any) session.segmentation_class_textures[chan] = uploadMaskFromF32(sessionRenderer(session) orelse return, &session.class_tex[chan], mask);
+    if (any) session.segmentation_class_textures[chan] = uploadMaskFromF32(session, sessionRenderer(session) orelse return, &session.class_tex[chan], mask);
 }
 
 /// When the host submits depth and no in-engine segmenter runs, the depth
@@ -17459,7 +17692,7 @@ fn pollDepthOcclusion(session: *Session) void {
     }
     clearSegmentationTextures(session);
     session.matte_confidence = maskConfidence(mask);
-    session.segmentation_texture = uploadMaskFromF32(sessionRenderer(session) orelse return, &session.seg_tex, mask);
+    session.segmentation_texture = uploadMaskFromF32(session, sessionRenderer(session) orelse return, &session.seg_tex, mask);
 }
 
 fn destroyLutState(session: *Session) void {
@@ -24420,7 +24653,7 @@ fn refineKeyedPerson(s: *Session, who: usize) void {
         var sure: f32 = 0;
         for (answered) |held| sure += @max(held, 1 - held);
         s.matte_confidence = @min(sure / @as(f32, @floatFromInt(instance_matte.pixels)), maskConfidence(refined));
-        s.segmentation_texture = uploadMaskFromF32(r, &s.seg_tex, refined);
+        s.segmentation_texture = uploadMaskFromF32(s, r, &s.seg_tex, refined);
     }
 }
 
@@ -24510,7 +24743,7 @@ fn feedFaceEmitters(s: *Session, sys: *particles.System, frame_w: u32, frame_h: 
         return;
     };
     var tracked: face.Result = undefined;
-    if (!tracking.readResult(worker, &tracked) or tracked.landmark_count == 0 or tracked.presence < 0.5) {
+    if (!readFace(s, worker, &tracked) or tracked.landmark_count == 0 or tracked.presence < 0.5) {
         sys.setEmitters(&.{});
         return;
     }
@@ -27884,7 +28117,7 @@ fn trackedPetMatrix(s: *Session, pixel_to_world: math.Mat4, base: math.Mat4) ?ma
 fn currentPose(s: *Session) ?pose.Result {
     const worker = s.pose_tracking orelse return heldBody(s);
     var result: pose.Result = undefined;
-    if (!tracking.pose_worker.readResult(worker, &result)) return heldBody(s);
+    if (!readPose(s, worker, &result)) return heldBody(s);
     if (result.landmark_count == 0 or result.presence < 0.5) return heldBody(s);
     applyPoseMode(s, &result);
     rememberBody(s, result);

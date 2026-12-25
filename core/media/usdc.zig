@@ -1,8 +1,7 @@
-//! The binary crate layer, as the project's own file format lays it out:
-//! a table of contents, tokens and strings, fields and field sets, paths
-//! and specs, every table packed the way the format packs it. Read into
-//! the tables and written back from them, so a stage this engine holds
-//! can leave in the form the rest of the pipeline reads.
+//! The binary crate layer as the format lays it out: a table of contents,
+//! tokens and strings, fields and field sets, paths and specs, each table
+//! packed the way the format packs it. Read into the tables and written
+//! back from them, so a stage held here leaves in the form the pipeline reads.
 const std = @import("std");
 
 pub const Error = error{ OutOfMemory, Malformed };

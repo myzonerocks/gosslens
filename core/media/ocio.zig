@@ -147,7 +147,12 @@ pub fn read(arena: std.mem.Allocator, document: []const u8) Error!Config {
             .none => {},
         }
     }
-    return .{ .spaces = try spaces.toOwnedSlice(arena), .roles = try roles.toOwnedSlice(arena), .search_path = try search.toOwnedSlice(arena) };
+    const spaces_out = try spaces.toOwnedSlice(arena);
+    errdefer arena.free(spaces_out);
+    const roles_out = try roles.toOwnedSlice(arena);
+    errdefer arena.free(roles_out);
+    const search_out = try search.toOwnedSlice(arena);
+    return .{ .spaces = spaces_out, .roles = roles_out, .search_path = search_out };
 }
 
 /// A road: one tagged transform, or a group whose children follow in a flow list.
@@ -379,7 +384,10 @@ pub fn processor(arena: std.mem.Allocator, config: Config, src: []const u8, dst:
     const to = config.space(dst) orelse return error.Malformed;
     try walk(arena, config, roadTo(arena, from) catch &.{}, references, &steps, &unsupported, 0);
     try walk(arena, config, roadFrom(arena, to) catch &.{}, references, &steps, &unsupported, 0);
-    return .{ .steps = try steps.toOwnedSlice(arena), .unsupported = try unsupported.toOwnedSlice(arena) };
+    const steps_out = try steps.toOwnedSlice(arena);
+    errdefer arena.free(steps_out);
+    const unsupported_out = try unsupported.toOwnedSlice(arena);
+    return .{ .steps = steps_out, .unsupported = unsupported_out };
 }
 
 /// A space's road to the reference: as stated, else the stated road from it inverted in reverse order.

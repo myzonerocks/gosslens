@@ -2686,6 +2686,7 @@ object Gosslens {
         height: Int,
         colorStandard: Int,
         colorRange: Int,
+        flags: Int,
         timestampUs: Long,
     ): Int
 
@@ -5659,7 +5660,10 @@ class GossEngine private constructor(
         val probeStatus = Gosslens.nativeCapturePhoto(handle, session?.handle ?: 0L, probe, 0L, info)
         val needed = info.getLong(0)
         if (probeStatus == 0 && needed == 0L) return ByteArray(0)
-        if (needed <= 0L) return null
+        if (needed <= 0L) {
+            android.util.Log.w("gosslens", "capture photo refused: status $probeStatus")
+            return null
+        }
         val data = ByteBuffer.allocateDirect(needed.toInt())
         if (Gosslens.nativeCapturePhoto(handle, session?.handle ?: 0L, data, needed, info) != 0) return null
         val encoded = ByteArray(info.getLong(0).toInt())
@@ -7048,6 +7052,9 @@ class GossSession private constructor(
         return true
     }
 
+    /** Feeds one NV12 frame to every enabled tracker. The engine turns it upright
+     * by [rotationDegrees] before any model sees it, so results sit in the picture's
+     * frame; [mirrored] names the front camera the same way submitFrame does. */
     fun trackFrame(
         y: ByteBuffer,
         yStride: Int,
@@ -7057,6 +7064,8 @@ class GossSession private constructor(
         height: Int,
         colorStandard: Int = Gosslens.COLOR_BT709,
         colorRange: Int = Gosslens.RANGE_VIDEO,
+        rotationDegrees: Int = 0,
+        mirrored: Boolean = false,
         timestampUs: Long,
     ): Boolean =
         Gosslens.nativeTrackFrame(
@@ -7069,6 +7078,7 @@ class GossSession private constructor(
             height,
             colorStandard,
             colorRange,
+            Gosslens.flagsFor(rotationDegrees, mirrored),
             timestampUs,
         ) == 0
 

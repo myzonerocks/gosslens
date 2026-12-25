@@ -339,7 +339,7 @@ TS; only the underlying worker differs by build.
 | `goss_session_enable_pose_tracking` | `enablePoseTracking(taskBundle, threads)` | native tracking path |
 | `goss_session_disable_pose_tracking` | `disablePoseTracking()` | native tracking path |
 | `goss_session_set_pose_upper_body` | `setPoseUpperBody(enabled)`, upper-body mode; the tracked pose reports only the upper body, the lower-body joints (knees down) read absent | native tracking path |
-| `goss_session_track_frame` | `trackFrame(y, yStride, uv, uvStride, width, height, colorStandard, colorRange, timestampUs)`; feeds every enabled tracking worker | native tracking path |
+| `goss_session_track_frame` | `trackFrame(y, yStride, uv, uvStride, width, height, colorStandard, colorRange, rotationDegrees, mirrored, timestampUs)`; feeds every enabled tracking worker, turned upright by its rotation first | native tracking path |
 | `goss_session_submit_avatar_source` | `submitAvatarSource(y, yStride, uv, uvStride, width, height, colorStandard, colorRange, timestampUs)`, the NV12 still each selfie-source splat.cloud runs once to generate a held avatar | native path (NV12, like trackFrame; web feeds the still through its RGBA source path) |
 | `goss_session_submit_avatar_source_rgba` | `submitAvatarSourceRgba(rgba, width, height)`, the RGBA sibling: one single-plane RGBA8 still (row major) each selfie-source splat.cloud runs once; again with no selfie avatar | native + web (the web selfie path) |
 | `goss_session_face_result` | `faceResult(result)` | native tracking path |

@@ -769,8 +769,10 @@ public final class GossSession: @unchecked Sendable {
         try checked(goss_session_clear_model_allowlist(handle))
     }
 
-    public func trackFrame(y: UnsafePointer<UInt8>, yStride: UInt32, uv: UnsafePointer<UInt8>, uvStride: UInt32, width: UInt32, height: UInt32, colorStandard: GossColorStandard = .bt709, colorRange: GossColorRange = .video, timestampUs: Int64) throws {
-        var raw = GossFrameDesc(width: width, height: height, pixelFormat: .nv12, colorStandard: colorStandard, colorRange: colorRange, timestampUs: timestampUs).raw
+    /// Feeds one NV12 frame to every enabled tracker. The engine turns it upright by
+    /// `rotationDegrees` before any model sees it, so results sit in the picture's frame.
+    public func trackFrame(y: UnsafePointer<UInt8>, yStride: UInt32, uv: UnsafePointer<UInt8>, uvStride: UInt32, width: UInt32, height: UInt32, colorStandard: GossColorStandard = .bt709, colorRange: GossColorRange = .video, rotationDegrees: UInt32 = 0, mirrored: Bool = false, timestampUs: Int64) throws {
+        var raw = GossFrameDesc(width: width, height: height, pixelFormat: .nv12, colorStandard: colorStandard, colorRange: colorRange, rotationDegrees: rotationDegrees, mirrored: mirrored, timestampUs: timestampUs).raw
         try checked(goss_session_track_frame(handle, &raw, y, yStride, uv, uvStride))
     }
 
