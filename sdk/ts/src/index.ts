@@ -2980,6 +2980,29 @@ export class GossAutoCut {
     return this.mod.ccall("goss_scene_usd_forget_layers", "number", ["number"], [this.handle]) === 0;
   }
 
+  /** A stage read from its text, binary crate or package with the layers provided, written as
+   *  a binary crate layer. Null when the document cannot be read. */
+  writeSceneCrate(document: Uint8Array): Uint8Array | null {
+    const inPtr = this.mod.ccall("goss_alloc", "number", ["number"], [document.length || 4]) as number;
+    const lenPtr = this.mod.ccall("goss_alloc", "number", ["number"], [8]) as number;
+    let outPtr = 0;
+    let needed = 0;
+    try {
+      this.mod.HEAPU8.set(document, inPtr);
+      const args = ["number", "number", "number", "number", "number", "number"];
+      if (this.mod.ccall("goss_scene_usd_write", "number", args, [this.handle, inPtr, document.length, 0, 0, lenPtr]) !== 0) return null;
+      needed = this.mod.HEAPU32[lenPtr >> 2]!;
+      if (needed === 0) return null;
+      outPtr = this.mod.ccall("goss_alloc", "number", ["number"], [needed]) as number;
+      if (this.mod.ccall("goss_scene_usd_write", "number", args, [this.handle, inPtr, document.length, outPtr, needed, lenPtr]) !== 0) return null;
+      return this.mod.HEAPU8.slice(outPtr, outPtr + needed);
+    } finally {
+      this.mod.ccall("goss_free", null, ["number", "number"], [inPtr, document.length || 4]);
+      this.mod.ccall("goss_free", null, ["number", "number"], [lenPtr, 8]);
+      if (outPtr) this.mod.ccall("goss_free", null, ["number", "number"], [outPtr, needed]);
+    }
+  }
+
   readScene(document: string): GossSceneRead | null {
     const bytes = new TextEncoder().encode(document);
     const inPtr = this.mod.ccall("goss_alloc", "number", ["number"], [bytes.length || 4]) as number;

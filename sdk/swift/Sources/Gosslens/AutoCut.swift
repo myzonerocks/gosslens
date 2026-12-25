@@ -1176,6 +1176,16 @@ public final class GossAutoCut: @unchecked Sendable {
         try checked(goss_scene_usd_forget_layers(engine.handle))
     }
 
+    /// A stage read from its text, binary crate or package with the layers provided,
+    /// written as a binary crate layer.
+    public func writeSceneCrate(_ document: [UInt8]) throws -> [UInt8] {
+        var needed = 0
+        try checked(goss_scene_usd_write(engine.handle, document, document.count, nil, 0, &needed))
+        var out = [UInt8](repeating: 0, count: needed)
+        try checked(goss_scene_usd_write(engine.handle, document, document.count, &out, out.count, &needed))
+        return out
+    }
+
     /// The imported material as the JSON a lens carries, so a document is
     /// packaged and drawn the way an authored material is.
     func materialXToGlf(_ document: String) throws -> String {

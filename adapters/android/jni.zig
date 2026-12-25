@@ -2485,6 +2485,17 @@ export fn Java_com_gosslens_Gosslens_nativeSceneUsdLayer(env: *JniEnv, cls: jobj
     return @backingInt(abi.goss_scene_usd_layer(e, name_src, @intCast(@max(name_len, 0)), src, @intCast(@max(document_len, 0))));
 }
 
+export fn Java_com_gosslens_Gosslens_nativeSceneUsdWrite(env: *JniEnv, cls: jobject, engine: i64, document: jobject, document_len: i32, out_buffer: jobject, capacity: i32, meta_buffer: jobject) i32 {
+    _ = cls;
+    const src = getDirectBufferAddress(env, document) orelse return @backingInt(abi.Status.invalid_argument);
+    const meta: [*]u32 = @ptrCast(@alignCast(getDirectBufferAddress(env, meta_buffer) orelse return @backingInt(abi.Status.invalid_argument)));
+    const out: ?[*]u8 = if (getDirectBufferAddress(env, out_buffer)) |o| @ptrCast(o) else null;
+    var needed: usize = 0;
+    const status = abi.goss_scene_usd_write(engineFromHandle(engine), src, @intCast(@max(document_len, 0)), out, @intCast(@max(capacity, 0)), &needed);
+    meta[0] = @intCast(@min(needed, std.math.maxInt(u32)));
+    return @backingInt(status);
+}
+
 export fn Java_com_gosslens_Gosslens_nativeSceneUsdForgetLayers(env: *JniEnv, cls: jobject, engine: i64) i32 {
     _ = env;
     _ = cls;

@@ -4,6 +4,7 @@
 //! payloads, specializes). What this does not carry it names.
 
 const std = @import("std");
+const usdc = @import("usdc.zig");
 
 pub const Error = error{ OutOfMemory, Malformed };
 
@@ -48,6 +49,9 @@ pub const PrimKind = enum {
 pub const Prim = struct {
     path: []const u8,
     kind: PrimKind,
+    /// The type the stage names, in its own words, so a stage written back
+    /// says what was read rather than the nearest kind.
+    type_name: []const u8 = "",
     /// The local transform, as the stage's own ops compose it. A stage that
     /// states none leaves this the identity.
     transform: [16]f64 = identity,
@@ -117,6 +121,7 @@ const Spec = struct {
     /// A class prim is a source for inherits and specializes, never drawn.
     class: bool = false,
     kind: ?PrimKind = null,
+    type_name: ?[]const u8 = null,
     transform: ?[16]f64 = null,
     point_values: ?[]const f32 = null,
     face_counts: ?[]const u32 = null,
@@ -136,6 +141,7 @@ const Spec = struct {
     fn takeWeaker(self: *Spec, other: Spec) void {
         self.defined = self.defined or other.defined;
         if (self.kind == null) self.kind = other.kind;
+        if (self.type_name == null) self.type_name = other.type_name;
         if (self.transform == null) self.transform = other.transform;
         if (self.point_values == null) self.point_values = other.point_values;
         if (self.face_counts == null) self.face_counts = other.face_counts;
@@ -270,6 +276,7 @@ const Block = union(enum) {
 
 /// Reads one layer's text into what its prims say, variants held apart.
 fn parseLayer(arena: std.mem.Allocator, source: []const u8, diagnostics: *std.ArrayList([]const u8)) Error!Parsed {
+    if (std.mem.startsWith(u8, source, usdc.magic)) return parseCrate(arena, source, diagnostics);
     if (!std.mem.startsWith(u8, std.mem.trimStart(u8, source, " \t\r\n"), "#usda")) return error.Malformed;
 
     var out: Parsed = .{};
@@ -342,7 +349,7 @@ fn parseLayer(arena: std.mem.Allocator, source: []const u8, diagnostics: *std.Ar
                 try path.append(arena, '/');
                 try path.appendSlice(arena, part);
             }
-            try specs.append(arena, .{ .path = try path.toOwnedSlice(arena), .defined = is_def, .class = is_class, .kind = kind });
+            try specs.append(arena, .{ .path = try path.toOwnedSlice(arena), .defined = is_def, .class = is_class, .kind = kind, .type_name = try arena.dupe(u8, type_text) });
             try blocks.append(arena, .{ .prim = specs.items.len - 1 });
             awaiting_brace = std.mem.indexOfScalar(u8, line, '{') == null;
             continue;
@@ -677,8 +684,24 @@ pub fn read(arena: std.mem.Allocator, source: []const u8) Error!Stage {
 /// Reads the stage with the layers it may name: sublayers under it and the
 /// layers its references and payloads point at. A layer it names and is not
 /// given is a diagnostic, never a guess.
-pub fn compose(arena: std.mem.Allocator, root: Layer, layers: []const Layer) Error!Stage {
+pub fn compose(arena: std.mem.Allocator, root_in: Layer, layers_in: []const Layer) Error!Stage {
     var diagnostics: std.ArrayList([]const u8) = .empty;
+    // A package is its layers: the first stage file inside is the root and
+    // the rest stand beside the layers the caller brought, by their names.
+    var root = root_in;
+    var layers = layers_in;
+    if (std.mem.startsWith(u8, root.source, "PK\x03\x04")) {
+        const inside = try unpack(arena, root.source, &diagnostics);
+        var first: ?Layer = null;
+        for (inside) |one| if (first == null and isStageName(one.name)) {
+            first = one;
+        };
+        root = first orelse return error.Malformed;
+        const all = try arena.alloc(Layer, inside.len + layers_in.len);
+        @memcpy(all[0..inside.len], inside);
+        @memcpy(all[inside.len..], layers_in);
+        layers = all;
+    }
     const ctx: Context = .{ .arena = arena, .layers = layers, .diagnostics = &diagnostics };
     var composed = try composeSpecs(ctx, root, 0);
 
@@ -707,6 +730,7 @@ pub fn compose(arena: std.mem.Allocator, root: Layer, layers: []const Layer) Err
         try prims.append(arena, .{
             .path = spec.path,
             .kind = kind,
+            .type_name = spec.type_name orelse "",
             .transform = spec.transform orelse identity,
             .points = @intCast(point_values.len / 3),
             .faces = @intCast(face_counts.len),
@@ -727,6 +751,254 @@ pub fn compose(arena: std.mem.Allocator, root: Layer, layers: []const Layer) Err
     out.prims = try prims.toOwnedSlice(arena);
     out.diagnostics = try diagnostics.toOwnedSlice(arena);
     return out;
+}
+
+fn isStageName(name: []const u8) bool {
+    return std.mem.endsWith(u8, name, ".usd") or std.mem.endsWith(u8, name, ".usda") or std.mem.endsWith(u8, name, ".usdc");
+}
+
+/// The files of a package, as the archive stores them: each stored entry by
+/// its name, read off its local header. An entry packed another way is
+/// named and left, since the package format asks for none.
+fn unpack(arena: std.mem.Allocator, bytes: []const u8, diagnostics: *std.ArrayList([]const u8)) Error![]Layer {
+    var out: std.ArrayList(Layer) = .empty;
+    var at: usize = 0;
+    while (at + 30 <= bytes.len and std.mem.readInt(u32, bytes[at..][0..4], .little) == 0x04034b50) {
+        const flags = std.mem.readInt(u16, bytes[at + 6 ..][0..2], .little);
+        const method = std.mem.readInt(u16, bytes[at + 8 ..][0..2], .little);
+        const packed_len: usize = std.mem.readInt(u32, bytes[at + 18 ..][0..4], .little);
+        const name_len: usize = std.mem.readInt(u16, bytes[at + 26 ..][0..2], .little);
+        const extra_len: usize = std.mem.readInt(u16, bytes[at + 28 ..][0..2], .little);
+        const name_at = at + 30;
+        if (name_at + name_len + extra_len > bytes.len) return error.Malformed;
+        const name = bytes[name_at .. name_at + name_len];
+        const data_at = name_at + name_len + extra_len;
+        if (flags & 8 != 0 or data_at + packed_len > bytes.len) return error.Malformed;
+        if (method == 0) {
+            try out.append(arena, .{ .name = name, .source = bytes[data_at .. data_at + packed_len] });
+        } else {
+            try diagnostics.append(arena, try std.fmt.allocPrint(arena, "a packed entry the package format does not allow: {s}", .{name}));
+        }
+        at = data_at + packed_len;
+        if (out.items.len > 4096) return error.Malformed;
+    }
+    if (out.items.len == 0) return error.Malformed;
+    return out.toOwnedSlice(arena);
+}
+
+/// One transform op a crate prim carries, kept until the order says when it applies.
+const CrateOp = struct { name: []const u8, matrix: [16]f64 };
+
+/// Reads a binary crate layer into the same specs the text reader makes, so
+/// the two compose as one.
+fn parseCrate(arena: std.mem.Allocator, bytes: []const u8, diagnostics: *std.ArrayList([]const u8)) Error!Parsed {
+    const crate = usdc.read(arena, bytes) catch return error.Malformed;
+    var out: Parsed = .{};
+    var held: Specs = .empty;
+    var ops: std.StringArrayHashMapUnmanaged(std.ArrayList(CrateOp)) = .empty;
+    var orders: std.StringArrayHashMapUnmanaged([]const []const u8) = .empty;
+    for (crate.specs) |spec| {
+        switch (spec.spec_type) {
+            .pseudo_root => {
+                if (spec.field("upAxis")) |rep| out.up_axis = crate.text(rep) catch null;
+                if (spec.field("metersPerUnit")) |rep| out.metres_per_unit = crate.real(rep) catch null;
+                if (spec.field("defaultPrim")) |rep| out.default_prim = crate.text(rep) catch null;
+                if (spec.field("subLayers")) |rep| out.sublayers = crate.stringList(arena, rep) catch &.{};
+            },
+            .prim, .variant => {
+                const entry = try held.getOrPut(arena, spec.path);
+                if (!entry.found_existing) entry.value_ptr.* = .{ .path = spec.path };
+                const prim = entry.value_ptr;
+                if (spec.field("specifier")) |rep| {
+                    const specifier = crate.integer(rep) catch 1;
+                    prim.defined = specifier == 0;
+                    prim.class = specifier == 2;
+                }
+                if (spec.spec_type == .variant) prim.defined = true;
+                if (spec.field("typeName")) |rep| if (crate.text(rep)) |name| {
+                    prim.type_name = name;
+                    prim.kind = PrimKind.fromName(name);
+                    if (prim.defined and prim.kind == null and name.len > 0) try diagnostics.append(arena, try std.fmt.allocPrint(arena, "prim type {s}", .{name}));
+                } else |_| {};
+                if (spec.field("references")) |rep| if (crate.arcs(arena, rep)) |arcs| {
+                    if (arcs.len > 0) prim.reference = .{ .asset = arcs[0].asset, .prim = if (std.mem.eql(u8, arcs[0].prim, "/")) "" else arcs[0].prim };
+                } else |_| {};
+                if (spec.field("payload")) |rep| if (crate.arcs(arena, rep)) |arcs| {
+                    if (arcs.len > 0) prim.payload = .{ .asset = arcs[0].asset, .prim = if (std.mem.eql(u8, arcs[0].prim, "/")) "" else arcs[0].prim };
+                } else |_| {};
+                if (spec.field("inheritPaths")) |rep| if (crate.pathList(arena, rep)) |paths| {
+                    if (paths.len > 0) prim.inherits = paths[0];
+                } else |_| {};
+                if (spec.field("specializes")) |rep| if (crate.pathList(arena, rep)) |paths| {
+                    if (paths.len > 0) prim.specializes = paths[0];
+                } else |_| {};
+                if (spec.field("instanceable")) |rep| prim.instanceable = crate.boolean(rep) catch null;
+                if (spec.field("variantSelection")) |rep| if (crate.selections(arena, rep)) |picks| {
+                    if (picks.len > 0) {
+                        prim.variant_set = picks[0][0];
+                        prim.variant = picks[0][1];
+                    }
+                } else |_| {};
+            },
+            .attribute, .relationship => {
+                const dot = std.mem.lastIndexOfScalar(u8, spec.path, '.') orelse continue;
+                const parent = spec.path[0..dot];
+                const name = spec.path[dot + 1 ..];
+                const entry = try held.getOrPut(arena, parent);
+                if (!entry.found_existing) entry.value_ptr.* = .{ .path = parent };
+                const prim = entry.value_ptr;
+                const rep = spec.field(if (spec.spec_type == .attribute) "default" else "targetPaths") orelse continue;
+                if (std.mem.eql(u8, name, "points")) {
+                    prim.point_values = crate.floats(arena, rep) catch null;
+                } else if (std.mem.eql(u8, name, "faceVertexCounts") or std.mem.eql(u8, name, "faceVertexIndices")) {
+                    const whole = crate.ints(arena, rep) catch continue;
+                    const list = try arena.alloc(u32, whole.len);
+                    for (whole, 0..) |one, i| list[i] = if (one < 0) 0 else @intCast(one);
+                    if (name[10] == 'C') prim.face_counts = list else prim.face_indices = list;
+                } else if (std.mem.eql(u8, name, "xformOpOrder")) {
+                    try orders.put(arena, parent, crate.tokenList(arena, rep) catch continue);
+                } else if (std.mem.startsWith(u8, name, "xformOp:")) {
+                    const op = name["xformOp:".len..];
+                    var matrix: ?[16]f64 = null;
+                    if (std.mem.startsWith(u8, op, "transform")) {
+                        matrix = crate.matrix4(rep) catch null;
+                    } else if (std.mem.startsWith(u8, op, "translate")) {
+                        if (crate.vec3(rep)) |v| matrix = .{ 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, v[0], v[1], v[2], 1 } else |_| {}
+                    } else if (std.mem.startsWith(u8, op, "scale")) {
+                        if (crate.vec3(rep)) |v| matrix = .{ v[0], 0, 0, 0, 0, v[1], 0, 0, 0, 0, v[2], 0, 0, 0, 0, 1 } else |_| {}
+                    } else if (std.mem.startsWith(u8, op, "rotateXYZ")) {
+                        if (crate.vec3(rep)) |v| matrix = fromEuler(v[0], v[1], v[2]) else |_| {}
+                    } else if (std.mem.startsWith(u8, op, "rotateX")) {
+                        if (crate.real(rep)) |v| matrix = fromEuler(v, 0, 0) else |_| {}
+                    } else if (std.mem.startsWith(u8, op, "rotateY")) {
+                        if (crate.real(rep)) |v| matrix = fromEuler(0, v, 0) else |_| {}
+                    } else if (std.mem.startsWith(u8, op, "rotateZ")) {
+                        if (crate.real(rep)) |v| matrix = fromEuler(0, 0, v) else |_| {}
+                    } else if (std.mem.startsWith(u8, op, "orient")) {
+                        // A quaternion lies in memory imaginary first, real last.
+                        if (crate.quat(rep)) |q| matrix = fromQuaternion(q[3], q[0], q[1], q[2]) else |_| {}
+                    }
+                    if (matrix) |m| {
+                        const slot = try ops.getOrPut(arena, parent);
+                        if (!slot.found_existing) slot.value_ptr.* = .empty;
+                        try slot.value_ptr.append(arena, .{ .name = name, .matrix = m });
+                    }
+                } else if (std.mem.eql(u8, name, "purpose")) {
+                    prim.purpose = crate.text(rep) catch null;
+                } else if (std.mem.eql(u8, name, "visibility")) {
+                    if (crate.text(rep)) |text| prim.visible = !std.mem.eql(u8, text, "invisible") else |_| {}
+                } else if (std.mem.eql(u8, name, "material:binding")) {
+                    if (crate.pathList(arena, rep)) |paths| {
+                        if (paths.len > 0) prim.material = paths[0];
+                    } else |_| {}
+                }
+            },
+            else => {},
+        }
+    }
+    // The ops in the order the prim states, else as they came, each standing
+    // to the left of what came before, as the text reader composes them.
+    var op_it = ops.iterator();
+    while (op_it.next()) |entry| {
+        const prim = held.getPtr(entry.key_ptr.*) orelse continue;
+        var transform = identity;
+        if (orders.get(entry.key_ptr.*)) |order| {
+            for (order) |name| for (entry.value_ptr.items) |op| if (std.mem.eql(u8, op.name, name)) {
+                transform = multiply(op.matrix, transform);
+            };
+        } else {
+            for (entry.value_ptr.items) |op| transform = multiply(op.matrix, transform);
+        }
+        prim.transform = transform;
+    }
+    var specs: std.ArrayList(Spec) = .empty;
+    var variants: std.ArrayList(VariantSpec) = .empty;
+    for (held.values()) |spec| {
+        if (std.mem.indexOfScalar(u8, spec.path, '{')) |open| {
+            const close = std.mem.indexOfScalarPos(u8, spec.path, open, '}') orelse continue;
+            const eq = std.mem.indexOfScalarPos(u8, spec.path, open, '=') orelse continue;
+            if (close + 1 != spec.path.len) continue;
+            var rebased = spec;
+            rebased.path = spec.path[0..open];
+            try variants.append(arena, .{ .set = spec.path[open + 1 .. eq], .value = spec.path[eq + 1 .. close], .spec = rebased });
+        } else {
+            try specs.append(arena, spec);
+        }
+    }
+    out.specs = try specs.toOwnedSlice(arena);
+    out.variants = try variants.toOwnedSlice(arena);
+    return out;
+}
+
+/// Writes a stage as a binary crate layer: the adopted subset, every prim
+/// with its type, transform, mesh, binding, purpose, visibility, arcs and
+/// selection, in the tables the format reads.
+pub fn writeCrate(arena: std.mem.Allocator, stage: Stage) Error![]u8 {
+    var w = try usdc.Writer.init(arena);
+    var root_fields: std.ArrayList(usdc.Field) = .empty;
+    try root_fields.append(arena, .{ .name = "upAxis", .rep = try w.tokenRep(stage.up_axis) });
+    try root_fields.append(arena, .{ .name = "metersPerUnit", .rep = try w.doubleRep(stage.metres_per_unit) });
+    if (stage.default_prim.len > 0) try root_fields.append(arena, .{ .name = "defaultPrim", .rep = try w.tokenRep(stage.default_prim) });
+    try root_fields.append(arena, .{ .name = "primChildren", .rep = try w.tokenVectorRep(try childNames(arena, stage, "/")) });
+    try w.addSpec("/", .pseudo_root, root_fields.items);
+    for (stage.prims) |prim| {
+        var fields: std.ArrayList(usdc.Field) = .empty;
+        try fields.append(arena, .{ .name = "specifier", .rep = w.specifierRep(0) });
+        const type_name = if (prim.type_name.len > 0) prim.type_name else switch (prim.kind) {
+            .xform => "Xform",
+            .mesh => "Mesh",
+            .camera => "Camera",
+            .light => "SphereLight",
+            .scope => "Scope",
+            .material => "Material",
+        };
+        try fields.append(arena, .{ .name = "typeName", .rep = try w.tokenRep(type_name) });
+        const children = try childNames(arena, stage, prim.path);
+        if (children.len > 0) try fields.append(arena, .{ .name = "primChildren", .rep = try w.tokenVectorRep(children) });
+        if (prim.reference.len > 0) try fields.append(arena, .{ .name = "references", .rep = try w.arcRep(prim.reference, "/", false) });
+        if (prim.payload.len > 0) try fields.append(arena, .{ .name = "payload", .rep = try w.arcRep(prim.payload, "/", true) });
+        if (prim.instanceable) try fields.append(arena, .{ .name = "instanceable", .rep = w.boolRep(true) });
+        if (prim.variant_set.len > 0) try fields.append(arena, .{ .name = "variantSelection", .rep = try w.selectionsRep(&.{.{ prim.variant_set, prim.variant }}) });
+        var properties: std.ArrayList([]const u8) = .empty;
+        const Property = struct { name: []const u8, type_name: []const u8, rep: usdc.Rep, relationship: bool = false, uniform: bool = false };
+        var props: std.ArrayList(Property) = .empty;
+        if (!std.mem.eql(f64, &prim.transform, &identity)) {
+            try props.append(arena, .{ .name = "xformOp:transform", .type_name = "matrix4d", .rep = try w.matrix4Rep(prim.transform) });
+            try props.append(arena, .{ .name = "xformOpOrder", .type_name = "token[]", .rep = try w.tokenArrayRep(&.{"xformOp:transform"}), .uniform = true });
+        }
+        if (prim.point_values.len > 0) try props.append(arena, .{ .name = "points", .type_name = "point3f[]", .rep = try w.vec3fArrayRep(prim.point_values) });
+        if (prim.face_counts.len > 0) try props.append(arena, .{ .name = "faceVertexCounts", .type_name = "int[]", .rep = try w.intArrayRep(prim.face_counts) });
+        if (prim.face_indices.len > 0) try props.append(arena, .{ .name = "faceVertexIndices", .type_name = "int[]", .rep = try w.intArrayRep(prim.face_indices) });
+        if (!std.mem.eql(u8, prim.purpose, "default")) try props.append(arena, .{ .name = "purpose", .type_name = "token", .rep = try w.tokenRep(prim.purpose), .uniform = true });
+        if (!prim.visible) try props.append(arena, .{ .name = "visibility", .type_name = "token", .rep = try w.tokenRep("invisible") });
+        if (prim.material.len > 0) try props.append(arena, .{ .name = "material:binding", .type_name = "", .rep = try w.pathListRep(&.{prim.material}), .relationship = true });
+        for (props.items) |one| try properties.append(arena, one.name);
+        if (properties.items.len > 0) try fields.append(arena, .{ .name = "properties", .rep = try w.tokenVectorRep(properties.items) });
+        try w.addSpec(prim.path, .prim, fields.items);
+        for (props.items) |one| {
+            const path = try std.fmt.allocPrint(arena, "{s}.{s}", .{ prim.path, one.name });
+            // A relationship is uniform by the schema, as are the ops' order and the purpose.
+            if (one.relationship) {
+                try w.addSpec(path, .relationship, &.{ .{ .name = "variability", .rep = w.variabilityRep(true) }, .{ .name = "targetPaths", .rep = one.rep } });
+            } else if (one.uniform) {
+                try w.addSpec(path, .attribute, &.{ .{ .name = "typeName", .rep = try w.tokenRep(one.type_name) }, .{ .name = "variability", .rep = w.variabilityRep(true) }, .{ .name = "default", .rep = one.rep } });
+            } else {
+                try w.addSpec(path, .attribute, &.{ .{ .name = "typeName", .rep = try w.tokenRep(one.type_name) }, .{ .name = "default", .rep = one.rep } });
+            }
+        }
+    }
+    return w.finish();
+}
+
+/// The names of the prims directly under a path, in stage order.
+fn childNames(arena: std.mem.Allocator, stage: Stage, parent: []const u8) Error![]const []const u8 {
+    var out: std.ArrayList([]const u8) = .empty;
+    for (stage.prims) |prim| {
+        const slash = std.mem.lastIndexOfScalar(u8, prim.path, '/') orelse continue;
+        const above = if (slash == 0) "/" else prim.path[0..slash];
+        if (std.mem.eql(u8, above, parent)) try out.append(arena, prim.path[slash + 1 ..]);
+    }
+    return out.toOwnedSlice(arena);
 }
 
 /// A rotation in degrees about each axis in turn, as the format orders them.
@@ -1113,4 +1385,114 @@ test "a layer that names itself stops at the depth bound and says so" {
         named = true;
     };
     try t.expect(named);
+}
+
+test "a stage written as a crate reads back the same, alone and inside a package" {
+    var arena_state = std.heap.ArenaAllocator.init(t.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const text =
+        \\#usda 1.0
+        \\(
+        \\    defaultPrim = "world"
+        \\    metersPerUnit = 0.01
+        \\    upAxis = "Z"
+        \\)
+        \\def Xform "world"
+        \\{
+        \\    double3 xformOp:translate = (1, 2, 3)
+        \\    uniform token[] xformOpOrder = ["xformOp:translate"]
+        \\    def Mesh "tri"
+        \\    {
+        \\        int[] faceVertexCounts = [3]
+        \\        int[] faceVertexIndices = [0, 1, 2]
+        \\        point3f[] points = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]
+        \\        rel material:binding = </looks/oak>
+        \\        uniform token purpose = "proxy"
+        \\        token visibility = "invisible"
+        \\    }
+        \\}
+        \\def Material "looks"
+        \\{
+        \\}
+    ;
+    const first = try read(arena, text);
+    const crate = try writeCrate(arena, first);
+    try t.expect(std.mem.startsWith(u8, crate, usdc.magic));
+    const again = try read(arena, crate);
+    try t.expectEqualStrings("Z", again.up_axis);
+    try t.expectApproxEqAbs(@as(f64, 0.01), again.metres_per_unit, 1e-12);
+    try t.expectEqualStrings("world", again.default_prim);
+    try t.expectEqual(first.prims.len, again.prims.len);
+    const tri = again.prims[1];
+    try t.expectEqualStrings("/world/tri", tri.path);
+    try t.expectEqual(PrimKind.mesh, tri.kind);
+    try t.expectEqualStrings("Mesh", tri.type_name);
+    try t.expectEqual(@as(u32, 3), tri.points);
+    try t.expectEqualSlices(u32, &.{ 0, 1, 2 }, tri.face_indices);
+    try t.expectEqualStrings("/looks/oak", tri.material);
+    try t.expectEqualStrings("proxy", tri.purpose);
+    try t.expect(!tri.visible);
+    try t.expectApproxEqAbs(@as(f64, 3), again.prims[0].transform[14], 1e-12);
+    try t.expectEqual(@as(usize, 0), again.diagnostics.len);
+
+    // The same crate inside a package, beside a text layer it references.
+    const other =
+        \\#usda 1.0
+        \\def Xform "lamp"
+        \\{
+        \\}
+    ;
+    var package: std.ArrayList(u8) = .empty;
+    try zipStored(arena, &package, "scene.usdc", crate);
+    try zipStored(arena, &package, "lamp.usda", other);
+    const unpacked = try read(arena, package.items);
+    try t.expectEqual(first.prims.len, unpacked.prims.len);
+    try t.expectEqualStrings("/world/tri", unpacked.prims[1].path);
+}
+
+fn zipStored(arena: std.mem.Allocator, into: *std.ArrayList(u8), name: []const u8, data: []const u8) !void {
+    var head: [30]u8 = @splat(0);
+    std.mem.writeInt(u32, head[0..4], 0x04034b50, .little);
+    std.mem.writeInt(u16, head[4..6], 20, .little);
+    std.mem.writeInt(u32, head[18..22], @intCast(data.len), .little);
+    std.mem.writeInt(u32, head[22..26], @intCast(data.len), .little);
+    std.mem.writeInt(u16, head[26..28], @intCast(name.len), .little);
+    try into.appendSlice(arena, &head);
+    try into.appendSlice(arena, name);
+    try into.appendSlice(arena, data);
+}
+
+test "a crate the reference library wrote reads with its ops in order, its packed arrays and its variant" {
+    var arena_state = std.heap.ArenaAllocator.init(t.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    // fixtures/upstream.usdc is fixtures/upstream.usda exported by the reference library.
+    const stage = try read(arena, @embedFile("fixtures/upstream.usdc"));
+    try t.expectEqualStrings("set", stage.default_prim);
+    try t.expectEqual(@as(usize, 5), stage.prims.len);
+    var set: ?Prim = null;
+    var floor: ?Prim = null;
+    var lamp: ?Prim = null;
+    for (stage.prims) |prim| {
+        if (std.mem.eql(u8, prim.path, "/set")) set = prim;
+        if (std.mem.eql(u8, prim.path, "/set/floor")) floor = prim;
+        if (std.mem.eql(u8, prim.path, "/set/lamp")) lamp = prim;
+    }
+    // Translate, then a quarter turn about Y, then a doubling, in the stated order.
+    try t.expectApproxEqAbs(@as(f64, -2), set.?.transform[2], 1e-6);
+    try t.expectApproxEqAbs(@as(f64, 2), set.?.transform[8], 1e-6);
+    try t.expectApproxEqAbs(@as(f64, 4), set.?.transform[12], 1e-9);
+    try t.expectEqualStrings("render", set.?.purpose);
+    try t.expectEqualStrings("look", set.?.variant_set);
+    try t.expectEqualStrings("night", set.?.variant);
+    try t.expectEqual(@as(u32, 4), floor.?.points);
+    try t.expectEqualSlices(u32, &.{ 0, 1, 2, 3, 3, 2, 1, 0 }, floor.?.face_indices);
+    try t.expectEqualStrings("/looks/stone", floor.?.material);
+    try t.expect(!floor.?.visible);
+    try t.expect(floor.?.instanceable);
+    try t.expectEqualStrings("lamp.usda", lamp.?.reference);
+    // The same text read directly agrees prim for prim.
+    const text = try read(arena, @embedFile("fixtures/upstream.usda"));
+    try t.expectEqual(text.prims.len, stage.prims.len);
 }

@@ -33,7 +33,7 @@ extern "C" {
 #endif
 
 #define GOSS_ABI_MAJOR 0u
-#define GOSS_ABI_MINOR 766u
+#define GOSS_ABI_MINOR 767u
 /* Advances with every approved incompatible change, which the pre-1.0 migration
  * permits. The major alone cannot separate two incompatible surfaces in one
  * pre-1.0 line, so a caller built against another revision is refused. */
@@ -1669,6 +1669,11 @@ goss_status goss_scene_usd_layer(goss_engine *engine, const uint8_t *name, size_
 /* Any-thread. Lets every provided scene layer go, so the next stage read
    composes from nothing but its own text. */
 goss_status goss_scene_usd_forget_layers(goss_engine *engine);
+
+/* Any-thread. A stage, read from its text, binary crate or package with the
+   layers provided, written as a binary crate layer. A first call with no
+   buffer answers the size in out_len. */
+goss_status goss_scene_usd_write(goss_engine *engine, const uint8_t *document, size_t document_len, uint8_t *out_bytes, size_t capacity, size_t *out_len);
 
 /* Any-thread. Decodes an OpenEXR scanline image to interleaved R G B A reals: a
    channel the file lacks is colour zero and alpha one, and out_unsupported

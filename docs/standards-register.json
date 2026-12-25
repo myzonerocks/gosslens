@@ -541,10 +541,15 @@
         "usd.test.a reference brings a prim from another layer beneath the local word",
         "usd.test.the arcs speak in the published order: local, inherits, variants, references, payloads, specializes",
         "usd.test.a layer that names itself stops at the depth bound and says so",
+        "usd.test.a stage written as a crate reads back the same, alone and inside a package",
+        "usd.test.a crate the reference library wrote reads with its ops in order, its packed arrays and its variant",
+        "usdc.test.a crate written here is read back table for table",
+        "usdc.test.packed whole numbers in every step width come back, and a block of literals unpacks",
         "abi.test.a scene document reports what it holds and what it does not carry"
       ],
       "deviations": [
-        "The binary crate layer and usdz archives are not read; this reads the text layer.",
+        "The binary crate is read and written in its 0.8 tables for the adopted subset: a value kind outside it, time samples and dictionaries among them, is stepped over, not read. The reference library (0.26) opens a crate this writes with every prim, property and arc as written, and this reads a crate it writes, packed arrays and variant paths included.",
+        "A package is read by its stored entries, the first stage file as the root and the rest as the layers it names; a packed entry is named and left, as the package format asks for none.",
         "Asset resolution is the host's: a layer reaches the engine by the name other layers use for it, and a layer named but not given is a diagnostic.",
         "One variant set is selected per prim; list-edit prefixes on an arc are read as the arc itself, and a prim's transform is the strongest layer's whole op sequence rather than a merge op by op.",
         "Skeletons, skinning and animation, light and camera parameters, physics, volumes and timed media are not read.",

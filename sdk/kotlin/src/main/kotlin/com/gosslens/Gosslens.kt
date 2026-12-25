@@ -1739,6 +1739,15 @@ object Gosslens {
 
     @PublishedApi internal external fun nativeSceneUsdForgetLayers(engine: Long): Int
 
+    @PublishedApi internal external fun nativeSceneUsdWrite(
+        engine: Long,
+        document: ByteBuffer,
+        documentLen: Int,
+        out: ByteBuffer?,
+        capacity: Int,
+        meta: ByteBuffer,
+    ): Int
+
     @PublishedApi internal external fun nativeMaterialXToGlf(
         engine: Long,
         document: ByteBuffer,
@@ -10552,6 +10561,22 @@ class GossAutoCut internal constructor(
     /** Lets every provided scene layer go, so the next stage read composes from
      * nothing but its own text. */
     fun forgetSceneLayers(): Boolean = Gosslens.nativeSceneUsdForgetLayers(engine.handle) == 0
+
+    /** A stage read from its text, binary crate or package with the layers provided, written
+     *  as a binary crate layer. Null when the document cannot be read. */
+    fun writeSceneCrate(document: ByteArray): ByteArray? {
+        val held = direct(maxOf(document.size, 1))
+        held.put(document).rewind()
+        val meta = direct(4)
+        if (Gosslens.nativeSceneUsdWrite(engine.handle, held, document.size, null, 0, meta) != 0) return null
+        val needed = meta.getInt(0)
+        if (needed <= 0) return null
+        val out = direct(needed)
+        if (Gosslens.nativeSceneUsdWrite(engine.handle, held, document.size, out, needed, meta) != 0) return null
+        val bytes = ByteArray(needed)
+        out.get(bytes)
+        return bytes
+    }
 
     /** The imported material as the JSON a lens carries, so a document is
      * packaged and drawn the way an authored material is. */

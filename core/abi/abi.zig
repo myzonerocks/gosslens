@@ -878,6 +878,7 @@ pub const abi_functions = [_][]const u8{
     "goss_status goss_scene_usd_mesh(goss_engine *engine, const uint8_t *document, size_t document_len, uint32_t mesh_index, float *out_points, size_t points_capacity, uint32_t *out_point_count, uint32_t *out_face_counts, size_t face_capacity, uint32_t *out_face_count, uint32_t *out_indices, size_t indices_capacity, uint32_t *out_index_count, float *out_transform)",
     "goss_status goss_scene_usd_layer(goss_engine *engine, const uint8_t *name, size_t name_len, const uint8_t *document, size_t document_len)",
     "goss_status goss_scene_usd_forget_layers(goss_engine *engine)",
+    "goss_status goss_scene_usd_write(goss_engine *engine, const uint8_t *document, size_t document_len, uint8_t *out_bytes, size_t capacity, size_t *out_len)",
     "goss_status goss_engine_decode_exr(const uint8_t *bytes, size_t len, float *out_rgba, size_t capacity, uint32_t *out_width, uint32_t *out_height, size_t *out_len, uint32_t *out_unsupported)",
     "goss_status goss_engine_encode_exr(uint32_t width, uint32_t height, const float *rgba, uint32_t half, uint8_t *out_bytes, size_t capacity, size_t *out_len)",
     "goss_status goss_wardrobe_transfer(goss_engine *engine, const uint8_t *model_bytes, size_t model_len, const uint8_t *wearer_rgba, const uint8_t *garment_rgba, const uint8_t *garment_mask_rgba, const uint8_t *occluder_rgba, uint32_t width, uint32_t height, uint8_t *out_rgba)",
@@ -21537,6 +21538,25 @@ pub export fn goss_scene_usd_layer(engine: ?*Engine, name: ?[*]const u8, name_le
 
 /// Any-thread. Lets every provided scene layer go, so the next stage read
 /// composes from nothing but its own text.
+/// A stage, read from its text, crate or package with the layers provided,
+/// written as a binary crate layer: the adopted subset in the tables the
+/// rest of the pipeline reads. Sized by a first call with no buffer.
+pub export fn goss_scene_usd_write(engine: ?*Engine, document: ?[*]const u8, document_len: usize, out_bytes: ?[*]u8, capacity: usize, out_len: ?*usize) Status {
+    const e = engine orelse return .invalid_argument;
+    const src = document orelse return .invalid_argument;
+    const len = out_len orelse return .invalid_argument;
+    if (document_len == 0 or document_len > 64 << 20) return .invalid_argument;
+    var arena_state = std.heap.ArenaAllocator.init(e.gpa);
+    defer arena_state.deinit();
+    const stage = media.usd.compose(arena_state.allocator(), .{ .name = "", .source = src[0..document_len] }, e.scene_layers.items) catch return .invalid_argument;
+    const bytes = media.usd.writeCrate(arena_state.allocator(), stage) catch |failed| return if (failed == error.OutOfMemory) .out_of_memory else .invalid_argument;
+    len.* = bytes.len;
+    const into = out_bytes orelse return .ok;
+    if (capacity < bytes.len) return .invalid_argument;
+    @memcpy(into[0..bytes.len], bytes);
+    return .ok;
+}
+
 pub export fn goss_scene_usd_forget_layers(engine: ?*Engine) Status {
     forgetSceneLayers(engine orelse return .invalid_argument);
     return .ok;

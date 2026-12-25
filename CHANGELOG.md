@@ -5,6 +5,11 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- A scene's binary crate layer is read, and a package is read by its stored
+  entries with the first stage file as the root; a stage is written back as
+  a crate through `goss_scene_usd_write` in every SDK, the adopted subset in
+  the tables the rest of the pipeline reads; the reference library opens what
+  this writes, and this reads what it writes.
 - A look document's references are followed through the documents the host
   hands in, through `goss_grade_clf_apply_with` in every SDK; half-domain and
   raw-half tables are read by the half's bits, and the older Lut1D spelling
