@@ -5,6 +5,9 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- The look-document reader is checked against the reference colour library's
+  own test files: every one reads with nothing unsupported and answers within
+  three parts in ten thousand of what that library answers.
 - A scene's skeletons and skinned meshes are read and written: the joints
   with their rest and bind transforms, a mesh's joint indices and weights so
   many per point and the skeleton it binds to, reached through

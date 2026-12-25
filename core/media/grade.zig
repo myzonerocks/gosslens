@@ -1020,3 +1020,57 @@ test "a reference is followed through the document the host brings, and a half-d
     try std.testing.expectApproxEqAbs(@as(f64, 7), half.apply(.{ 1, 1, 1 })[0], 1e-9);
     try std.testing.expectApproxEqAbs(@as(f64, 0), half.apply(.{ 0.5, 0.5, 0.5 })[0], 1e-9);
 }
+
+test "the reference library's own look files read and answer as it answers them" {
+    // fixtures/clf holds files from OpenColorIO's test data (BSD-3, Contributors to
+    // the OpenColorIO Project); the expected colours are what OpenColorIO 2.6 gives
+    // for (0.18, 0.5, 0.9) through each, linear interpolation.
+    const cases = [_]struct { []const u8, [3]f64 }{
+        .{ "difficult_syntax.clf", .{ 0.000000, 0.839776, 0.827431 } },
+        .{ "xyz_to_rgb.clf", .{ 0.000000, 0.839776, 0.827431 } },
+        .{ "lut1d_comp.clf", .{ 0.552884, 0.653380, 0.748049 } },
+        .{ "inverseOf_id_test.clf", .{ 0.462243, 0.732041, 0.953694 } },
+        .{ "multiple_ops.clf", .{ 0.017844, 0.773933, 0.886966 } },
+        .{ "exponent_all_styles.clf", .{ 0.249621, 0.238420, 0.777004 } },
+        .{ "log_all_styles.clf", .{ 0.199842, 0.490695, 0.963711 } },
+        .{ "cdl_all_styles.clf", .{ 0.314104, 0.482056, 0.702953 } },
+        .{ "lut1d_example.clf", .{ 0.280532, 0.923544, 1.240462 } },
+        .{ "lut3d_bizarre.clf", .{ -0.017204, 0.277615, 0.871945 } },
+        .{ "matrix_3x4_example.clf", .{ 0.129478, 0.468644, 0.731366 } },
+        .{ "range_test1_noclamp.clf", .{ 0.186424, 0.498090, 0.887674 } },
+        .{ "range_test1_clamp.clf", .{ -0.166295, 0.744420, 1.882812 } },
+        .{ "lut3d_as_matrix.clf", .{ -0.461960, 0.549978, 0.972263 } },
+    };
+    const documents = [_][]const u8{
+        @embedFile("fixtures/clf/difficult_syntax.clf"),
+        @embedFile("fixtures/clf/xyz_to_rgb.clf"),
+        @embedFile("fixtures/clf/lut1d_comp.clf"),
+        @embedFile("fixtures/clf/inverseOf_id_test.clf"),
+        @embedFile("fixtures/clf/multiple_ops.clf"),
+        @embedFile("fixtures/clf/exponent_all_styles.clf"),
+        @embedFile("fixtures/clf/log_all_styles.clf"),
+        @embedFile("fixtures/clf/cdl_all_styles.clf"),
+        @embedFile("fixtures/clf/lut1d_example.clf"),
+        @embedFile("fixtures/clf/lut3d_bizarre.clf"),
+        @embedFile("fixtures/clf/matrix_3x4_example.clf"),
+        @embedFile("fixtures/clf/range_test1_noclamp.clf"),
+        @embedFile("fixtures/clf/range_test1_clamp.clf"),
+        @embedFile("fixtures/clf/lut3d_as_matrix.clf"),
+    };
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    for (cases, documents) |case, document| {
+        var unsupported: std.ArrayListUnmanaged([]const u8) = .empty;
+        const look = readProcessList(arena, document, &unsupported) catch |failed| {
+            std.debug.print("{s}: {s}\n", .{ case[0], @errorName(failed) });
+            return failed;
+        };
+        try std.testing.expectEqual(@as(usize, 0), unsupported.items.len);
+        const out = look.apply(.{ 0.18, 0.5, 0.9 });
+        for (0..3) |i| std.testing.expectApproxEqAbs(case[1][i], out[i], 3e-4) catch |failed| {
+            std.debug.print("{s}: channel {d} ours {d:.6} theirs {d:.6}\n", .{ case[0], i, out[i], case[1][i] });
+            return failed;
+        };
+    }
+}

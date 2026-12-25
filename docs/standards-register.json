@@ -639,20 +639,21 @@
       "edition": "CLF 3.0 as published with OpenColorIO 2.x",
       "url": "https://docs.acescentral.com/specifications/clf/",
       "class": "interchange",
-      "status": "partial",
+      "status": "qualified",
       "scope": "A process list read node by node in the order the file lists them, each read down to the unit range from the bit depth it states: Matrix with its offset column, Range clamped or not, Log in the plain, anti and camera styles with the linear toe below a stated break, Exponent in the basic and monitor-curve styles with their treatment of the negatives, ASC_CDL forward and reversed with and without the clamps, LUT1D read between its samples, LUT3D by the corners of a cell or by its tetrahedra. A colour goes through the whole list through one public operation.",
       "tests": [
         "grade.test.a look file runs every node in order, each read down to the unit range",
         "grade.test.a log op goes out and comes back, with and without its linear toe",
         "grade.test.the exponent styles treat the negatives as named, and the monitor curve meets its toe",
         "grade.test.a cube is read by its corners or by its tetrahedra and a decision list reverses",
-        "grade.test.a reference is followed through the document the host brings, and a half-domain table is read by the half's bits"
+        "grade.test.a reference is followed through the document the host brings, and a half-domain table is read by the half's bits",
+        "grade.test.the reference library's own look files read and answer as it answers them"
       ],
       "deviations": [
         "A Reference is followed only through a document the host hands in by the path named; one the host did not bring is named rather than read from disk.",
         "Metadata, descriptions and the info block are not carried."
       ],
-      "licensing": "The specification is published by the Academy; no code is taken from the reference implementation."
+      "licensing": "The specification is published by the Academy; no code is taken from the reference implementation. The cross-check fixtures are OpenColorIO test files under BSD-3, kept under core/media/fixtures/clf with their origin named in the test; all thirty-four of its files read with nothing unsupported and agree with OpenColorIO 2.6 within three parts in ten thousand at the probe colour, fourteen of them kept here."
     },
     {
       "id": "aswf.openexr",
