@@ -5,6 +5,8 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- The OpenFX host renders a run of frames as one sequence, opened with its
+  range and step and closed after the last frame, as the contract orders.
 - The OpenFX host offers eight-bit, sixteen-bit and real pixels, refuses an
   image at a depth a plugin never claimed, and takes a plugin's clip
   preferences through the published action; a string property holds every

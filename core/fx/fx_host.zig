@@ -388,6 +388,32 @@ pub const Effect = struct {
         self.at_time = at_time;
         if (self.call(fx.action.render, @ptrCast(&self.instance), @ptrCast(&in_args), null) != 0) return error.Render;
     }
+
+    /// Renders a run of frames the way the contract orders it: the sequence
+    /// opened once with its range and step, each frame rendered, the sequence
+    /// closed, so a plugin that readies itself for a run is told it is one.
+    pub fn renderSequence(self: *Effect, first: f64, last: f64, step: f64, window: [4]i32) Error!void {
+        if (!(step > 0) or last < first) return error.Render;
+        var in_args = fx.Properties.init(self.gpa);
+        defer in_args.deinit();
+        try in_args.setDouble("OfxImageEffectPropFrameRange", &.{ first, last });
+        try in_args.setDouble("OfxImageEffectPropFrameStep", &.{step});
+        try in_args.setInt("OfxPropIsInteractive", &.{0});
+        try in_args.setDouble("OfxImageEffectPropRenderScale", &.{ 1, 1 });
+        try in_args.setInt("OfxImageEffectPropSequentialRenderStatus", &.{1});
+        try in_args.setInt("OfxImageEffectPropInteractiveRenderStatus", &.{0});
+        if (!handled(self.call(fx.action.begin_sequence, @ptrCast(&self.instance), @ptrCast(&in_args), null))) return error.Render;
+        var at = first;
+        var result: Error!void = {};
+        while (at <= last + 1e-9) : (at += step) {
+            self.render(at, window) catch |failed| {
+                result = failed;
+                break;
+            };
+        }
+        if (!handled(self.call(fx.action.end_sequence, @ptrCast(&self.instance), @ptrCast(&in_args), null))) return error.Render;
+        return result;
+    }
 };
 
 /// The one host in a process, which every effect it loads points back at.
@@ -1412,4 +1438,33 @@ test "a plugin that takes reals renders them exactly, asks for them, and a byte-
     try invert.describe(fx.context.filter);
     try invert.create();
     try t.expectError(error.Depth, invert.bind("Source", .{ .pixels = std.mem.sliceAsBytes(&from), .width = side, .height = side, .row_bytes = row, .depth = fx.depth.float }));
+}
+
+test "a run of frames is rendered as one sequence, opened and closed around every frame" {
+    const plugin = OfxGetPluginDissolve(0) orelse return error.NoPlugin;
+    const host = try Host.init(t.allocator);
+    defer host.deinit();
+    const effect = try host.open(plugin);
+    defer host.close(effect);
+    host.live = effect;
+    defer host.live = null;
+    try effect.describe(fx.context.transition);
+    try effect.create();
+    const side: u32 = 2;
+    var from: [2 * 2 * 4]u8 = @splat(0);
+    var to: [2 * 2 * 4]u8 = @splat(200);
+    var drawn: [2 * 2 * 4]u8 = @splat(7);
+    try effect.bind("SourceFrom", .{ .pixels = &from, .width = side, .height = side, .row_bytes = side * 4 });
+    try effect.bind("SourceTo", .{ .pixels = &to, .width = side, .height = side, .row_bytes = side * 4 });
+    try effect.bind("Output", .{ .pixels = &drawn, .width = side, .height = side, .row_bytes = side * 4 });
+    // The mix animates from nothing to all over the run; the last frame
+    // rendered is the one left in the output.
+    try effect.keyParam("Transition", 0, 0);
+    try effect.keyParam("Transition", 20, 1);
+    try effect.renderSequence(0, 20, 10, .{ 0, 0, @intCast(side), @intCast(side) });
+    try t.expectEqual(@as(u8, 200), drawn[0]);
+    try effect.renderSequence(0, 10, 10, .{ 0, 0, @intCast(side), @intCast(side) });
+    try t.expectEqual(@as(u8, 100), drawn[0]);
+    // A step that would never advance is refused rather than looped on.
+    try t.expectError(error.Render, effect.renderSequence(0, 10, 0, .{ 0, 0, @intCast(side), @intCast(side) }));
 }
