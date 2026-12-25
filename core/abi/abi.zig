@@ -32292,8 +32292,8 @@ pub export fn goss_grade_clf_apply(
     var arena_state = std.heap.ArenaAllocator.init(e.gpa);
     defer arena_state.deinit();
     var unsupported: std.ArrayListUnmanaged([]const u8) = .empty;
-    const lut = media.grade.readClf(arena_state.allocator(), src[0..document_len], &unsupported) catch return .invalid_argument;
-    const answer = lut.apply1d(.{ from[0], from[1], from[2] });
+    const look = media.grade.readProcessList(arena_state.allocator(), src[0..document_len], &unsupported) catch return .invalid_argument;
+    const answer = look.apply(.{ from[0], from[1], from[2] });
     for (0..3) |i| into[i] = @floatCast(answer[i]);
     if (out_unsupported) |held| held.* = @intCast(unsupported.items.len);
     return .ok;
