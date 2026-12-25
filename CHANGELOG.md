@@ -5,6 +5,10 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- A look file is run whole: every process node in the order the file lists
+  them, each read down to the unit range from the depth it states, the
+  matrix, range, log, exponent, decision list, one-dimensional and cube
+  tables included, where before only the first table was read.
 - The OpenFX host answers the progress, timeline and message suites, each in
   the editions the headers publish: a plugin says what it is doing and how
   far it has come and learns whether the host wants it to stop, stands on the

@@ -576,6 +576,30 @@
         "A parameter's derivative and integral are declared missing rather than answered."
       ],
       "licensing": "The headers are the project's own under their published licence; no host code is taken from any other implementation."
+    },
+    {
+      "id": "aswf.clf",
+      "domain": "color",
+      "specification": "Common LUT Format, the process list a look travels in",
+      "publisher": "Academy Software Foundation",
+      "edition": "CLF 3.0 as published with OpenColorIO 2.x",
+      "url": "https://docs.acescentral.com/specifications/clf/",
+      "class": "interchange",
+      "status": "partial",
+      "scope": "A process list read node by node in the order the file lists them, each read down to the unit range from the bit depth it states: Matrix with its offset column, Range clamped or not, Log in the plain, anti and camera styles with the linear toe below a stated break, Exponent in the basic and monitor-curve styles with their treatment of the negatives, ASC_CDL forward and reversed with and without the clamps, LUT1D read between its samples, LUT3D by the corners of a cell or by its tetrahedra. A colour goes through the whole list through one public operation.",
+      "tests": [
+        "grade.test.a look file runs every node in order, each read down to the unit range",
+        "grade.test.a log op goes out and comes back, with and without its linear toe",
+        "grade.test.the exponent styles treat the negatives as named, and the monitor curve meets its toe",
+        "grade.test.a cube is read by its corners or by its tetrahedra and a decision list reverses"
+      ],
+      "deviations": [
+        "A Reference to another file is named rather than followed; the host resolves files.",
+        "Half-domain and raw-half tables are named rather than read; the table is read as stated reals.",
+        "The 2.0 spelling Lut1D is named rather than read; the 3.0 names are the ones read.",
+        "Metadata, descriptions and the info block are not carried."
+      ],
+      "licensing": "The specification is published by the Academy; no code is taken from the reference implementation."
     }
   ]
 }

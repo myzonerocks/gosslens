@@ -647,7 +647,7 @@ switches between them with no further measurement. The template format is
 | `goss_session_fit_to_measured_body` | `fitToMeasuredBody(on)`, whether the body sculpt and the garments over it follow the measured build instead of the one the lens states | all SDKs |
 | `goss_grade_cdl_read` / `goss_grade_cdl_write` | `readGrade(document)` / `writeGrade(grade)`, a colour decision list read into the slopes, offsets, powers and saturation it carries, and written back as the document another tool reads | all SDKs |
 | `goss_grade_cdl_apply` | `applyGrade(grade, rgb)`, one colour through a grade in the published order: slope, offset, power, then saturation about the luminance it defines | all SDKs |
-| `goss_grade_clf_apply` | `applyLookDocument(document, rgb)`, a colour through a published look-up document, read from the document's own table rather than resampled | all SDKs |
+| `goss_grade_clf_apply` | `applyLookDocument(document, rgb)`, a colour through a published look document: every process node in the order the file lists them, each read down to the unit range from the depth it states, the matrix, range, log, exponent, decision list and tables included; what the file holds that is not run is counted | all SDKs |
 | `goss_xr_view_projection` | `viewProjection(fov, near, far)`, the projection a headset's own field of view asks for, from the four published angles signed from the view axis | all SDKs |
 | `goss_xr_pose_matrix` | `poseMatrix(orientation, position)`, a pose as the matrix a renderer multiplies by, the orientation in the published quaternion order | all SDKs |
 | `goss_fusion_associate_sound` | `associateSound(level, mouths, ids)`, which person in frame heard speech belongs to, and how far ahead of the next that answer is | all SDKs |
