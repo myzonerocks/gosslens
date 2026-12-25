@@ -4675,7 +4675,9 @@ fn buildCpuinfoLib(b: *std.Build, target: std.Build.ResolvedTarget, optimize: st
             }) |file| {
                 files.append(b.allocator, b.fmt(".vendor/cpuinfo/src/{s}", .{file})) catch @panic("oom");
             }
-        } else if (os == .macos) {
+        } else if (os == .macos or os == .ios) {
+            // The x86 simulator is an iOS target on a Mach kernel, so it
+            // reads its processors the way the Mac does.
             for ([_][]const u8{ "mach/topology.c", "x86/mach/init.c" }) |file| {
                 files.append(b.allocator, b.fmt(".vendor/cpuinfo/src/{s}", .{file})) catch @panic("oom");
             }
