@@ -1170,6 +1170,66 @@ public final class GossAutoCut: @unchecked Sendable {
         }
     }
 
+    /// One camera out of a scene document: eight numbers in the schema's units and the
+    /// transform it carries.
+    public func sceneCamera(_ document: String, at index: UInt32) throws -> (values: [Float], transform: [Float]) {
+        return try scenePrim(document, at: index, light: false)
+    }
+
+    /// One light out of a scene document: its shape, intensity, exposure, colour, radius and
+    /// cone angle, with the transform it carries.
+    public func sceneLight(_ document: String, at index: UInt32) throws -> (values: [Float], transform: [Float]) {
+        return try scenePrim(document, at: index, light: true)
+    }
+
+    private func scenePrim(_ document: String, at index: UInt32, light: Bool) throws -> (values: [Float], transform: [Float]) {
+        var bytes = Array(document.utf8)
+        var values = [Float](repeating: 0, count: 8)
+        var transform = [Float](repeating: 0, count: 16)
+        try bytes.withUnsafeMutableBufferPointer { buffer in
+            if light {
+                try checked(goss_scene_usd_light(self.engine.handle, buffer.baseAddress, buffer.count, index, &values, &transform))
+            } else {
+                try checked(goss_scene_usd_camera(self.engine.handle, buffer.baseAddress, buffer.count, index, &values, &transform))
+            }
+        }
+        return (values, transform)
+    }
+
+    /// One skinned mesh's binding: joint indices and weights, so many per point.
+    public func sceneSkin(_ document: String, at index: UInt32) throws -> (indices: [UInt32], weights: [Float], influences: UInt32) {
+        var bytes = Array(document.utf8)
+        var indexCount: UInt32 = 0
+        var weightCount: UInt32 = 0
+        var influences: UInt32 = 0
+        try bytes.withUnsafeMutableBufferPointer { buffer in
+            try checked(goss_scene_usd_skin(self.engine.handle, buffer.baseAddress, buffer.count, index, nil, 0, &indexCount, nil, 0, &weightCount, &influences))
+        }
+        var indices = [UInt32](repeating: 0, count: Int(indexCount))
+        var weights = [Float](repeating: 0, count: Int(weightCount))
+        try bytes.withUnsafeMutableBufferPointer { buffer in
+            try checked(goss_scene_usd_skin(self.engine.handle, buffer.baseAddress, buffer.count, index, &indices, indices.count, &indexCount, &weights, weights.count, &weightCount, &influences))
+        }
+        return (indices, weights, influences)
+    }
+
+    /// One skeleton: the rest and bind transforms of every joint, sixteen numbers each, and the
+    /// skeleton's own transform.
+    public func sceneSkeleton(_ document: String, at index: UInt32) throws -> (joints: UInt32, rest: [Float], bind: [Float], transform: [Float]) {
+        var bytes = Array(document.utf8)
+        var joints: UInt32 = 0
+        var transform = [Float](repeating: 0, count: 16)
+        try bytes.withUnsafeMutableBufferPointer { buffer in
+            try checked(goss_scene_usd_skeleton(self.engine.handle, buffer.baseAddress, buffer.count, index, &joints, nil, 0, nil, 0, &transform))
+        }
+        var rest = [Float](repeating: 0, count: Int(joints) * 16)
+        var bind = [Float](repeating: 0, count: Int(joints) * 16)
+        try bytes.withUnsafeMutableBufferPointer { buffer in
+            try checked(goss_scene_usd_skeleton(self.engine.handle, buffer.baseAddress, buffer.count, index, &joints, &rest, rest.count, &bind, bind.count, &transform))
+        }
+        return (joints, rest, bind, transform)
+    }
+
     /// Lets every provided scene layer go, so the next stage read composes
     /// from nothing but its own text.
     func forgetSceneLayers() throws {

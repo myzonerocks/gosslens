@@ -2496,6 +2496,39 @@ export fn Java_com_gosslens_Gosslens_nativeSceneUsdWrite(env: *JniEnv, cls: jobj
     return @backingInt(status);
 }
 
+export fn Java_com_gosslens_Gosslens_nativeScenePrim(env: *JniEnv, cls: jobject, engine: i64, document: jobject, document_len: i32, index: i32, light: i32, values: jobject, transform: jobject) i32 {
+    _ = cls;
+    const src = getDirectBufferAddress(env, document) orelse return @backingInt(abi.Status.invalid_argument);
+    const held: *[8]f32 = @ptrCast(@alignCast(getDirectBufferAddress(env, values) orelse return @backingInt(abi.Status.invalid_argument)));
+    const moved: *[16]f32 = @ptrCast(@alignCast(getDirectBufferAddress(env, transform) orelse return @backingInt(abi.Status.invalid_argument)));
+    const e = engineFromHandle(engine);
+    const len: usize = @intCast(@max(document_len, 0));
+    const at: u32 = @intCast(@max(index, 0));
+    return @backingInt(if (light != 0) abi.goss_scene_usd_light(e, src, len, at, held, moved) else abi.goss_scene_usd_camera(e, src, len, at, held, moved));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeSceneSkin(env: *JniEnv, cls: jobject, engine: i64, document: jobject, document_len: i32, index: i32, indices: jobject, weights: jobject, counts: jobject) i32 {
+    _ = cls;
+    const src = getDirectBufferAddress(env, document) orelse return @backingInt(abi.Status.invalid_argument);
+    const counted: [*]u32 = @ptrCast(@alignCast(getDirectBufferAddress(env, counts) orelse return @backingInt(abi.Status.invalid_argument)));
+    const index_values: ?[*]u32 = if (getDirectBufferAddress(env, indices)) |at| @ptrCast(@alignCast(at)) else null;
+    const weight_values: ?[*]f32 = if (getDirectBufferAddress(env, weights)) |at| @ptrCast(@alignCast(at)) else null;
+    const index_capacity: usize = if (index_values != null) counted[0] else 0;
+    const weight_capacity: usize = if (weight_values != null) counted[1] else 0;
+    return @backingInt(abi.goss_scene_usd_skin(engineFromHandle(engine), src, @intCast(@max(document_len, 0)), @intCast(@max(index, 0)), index_values, index_capacity, &counted[0], weight_values, weight_capacity, &counted[1], &counted[2]));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeSceneSkeleton(env: *JniEnv, cls: jobject, engine: i64, document: jobject, document_len: i32, index: i32, rest: jobject, bind: jobject, counts: jobject, transform: jobject) i32 {
+    _ = cls;
+    const src = getDirectBufferAddress(env, document) orelse return @backingInt(abi.Status.invalid_argument);
+    const counted: [*]u32 = @ptrCast(@alignCast(getDirectBufferAddress(env, counts) orelse return @backingInt(abi.Status.invalid_argument)));
+    const moved: *[16]f32 = @ptrCast(@alignCast(getDirectBufferAddress(env, transform) orelse return @backingInt(abi.Status.invalid_argument)));
+    const rest_values: ?[*]f32 = if (getDirectBufferAddress(env, rest)) |at| @ptrCast(@alignCast(at)) else null;
+    const bind_values: ?[*]f32 = if (getDirectBufferAddress(env, bind)) |at| @ptrCast(@alignCast(at)) else null;
+    const capacity: usize = if (rest_values != null) @as(usize, counted[0]) * 16 else 0;
+    return @backingInt(abi.goss_scene_usd_skeleton(engineFromHandle(engine), src, @intCast(@max(document_len, 0)), @intCast(@max(index, 0)), &counted[0], rest_values, capacity, bind_values, capacity, moved));
+}
+
 export fn Java_com_gosslens_Gosslens_nativeSceneUsdForgetLayers(env: *JniEnv, cls: jobject, engine: i64) i32 {
     _ = env;
     _ = cls;

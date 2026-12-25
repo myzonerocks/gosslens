@@ -33,7 +33,7 @@ extern "C" {
 #endif
 
 #define GOSS_ABI_MAJOR 0u
-#define GOSS_ABI_MINOR 767u
+#define GOSS_ABI_MINOR 771u
 /* Advances with every approved incompatible change, which the pre-1.0 migration
  * permits. The major alone cannot separate two incompatible surfaces in one
  * pre-1.0 line, so a caller built against another revision is refused. */
@@ -1660,6 +1660,25 @@ goss_status goss_scene_read_usd(goss_engine *engine, const uint8_t *document, si
    builder needs, with the transform the prim carries. The counts always come
    back, so a caller sizes its buffers from them and calls again. */
 goss_status goss_scene_usd_mesh(goss_engine *engine, const uint8_t *document, size_t document_len, uint32_t mesh_index, float *out_points, size_t points_capacity, uint32_t *out_point_count, uint32_t *out_face_counts, size_t face_capacity, uint32_t *out_face_count, uint32_t *out_indices, size_t indices_capacity, uint32_t *out_index_count, float *out_transform);
+
+/* Any-thread. One skinned mesh's binding: the joint indices and weights, so
+   many per point, the counts always answered and whatever fits written, with
+   how many influences each point carries. */
+goss_status goss_scene_usd_skin(goss_engine *engine, const uint8_t *document, size_t document_len, uint32_t mesh_index, uint32_t *out_indices, size_t indices_capacity, uint32_t *out_index_count, float *out_weights, size_t weights_capacity, uint32_t *out_weight_count, uint32_t *out_influences);
+
+/* Any-thread. One skeleton: how many joints, the rest and bind transforms,
+   sixteen numbers a joint as far as they fit, and the skeleton's transform. */
+goss_status goss_scene_usd_skeleton(goss_engine *engine, const uint8_t *document, size_t document_len, uint32_t skeleton_index, uint32_t *out_joint_count, float *out_rest, size_t rest_capacity, float *out_bind, size_t bind_capacity, float *out_transform);
+
+/* Any-thread. One camera out of a scene document: eight numbers in the
+   schema's units, focal length, horizontal and vertical aperture, near and far
+   clip, f-stop, focus distance, one for orthographic; with its transform. */
+goss_status goss_scene_usd_camera(goss_engine *engine, const uint8_t *document, size_t document_len, uint32_t camera_index, float *out_values, float *out_transform);
+
+/* Any-thread. One light out of a scene document: eight numbers, the shape by
+   the schema's type (0 sphere, 1 distant, 2 rect, 3 disk, 4 dome, 5 cylinder,
+   6 other), intensity, exposure, colour, radius, cone angle; with its transform. */
+goss_status goss_scene_usd_light(goss_engine *engine, const uint8_t *document, size_t document_len, uint32_t light_index, float *out_values, float *out_transform);
 
 /* Any-thread. Gives the engine a scene layer by the name other layers use for
    it, copied, so a stage read afterwards composes its sublayers, references and

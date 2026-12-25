@@ -570,6 +570,8 @@
         "usd.test.a layer that names itself stops at the depth bound and says so",
         "usd.test.a stage written as a crate reads back the same, alone and inside a package",
         "usd.test.a crate the reference library wrote reads with its ops in order, its packed arrays and its variant",
+        "usd.test.a camera and a light carry their numbers through the text and the crate",
+        "usd.test.a skeleton and a skinned mesh carry their joints, transforms and weights through text and crate",
         "usdc.test.a crate written here is read back table for table",
         "usdc.test.packed whole numbers in every step width come back, and a block of literals unpacks",
         "abi.test.a scene document reports what it holds and what it does not carry"

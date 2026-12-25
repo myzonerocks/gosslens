@@ -5,6 +5,15 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- A scene's skeletons and skinned meshes are read and written: the joints
+  with their rest and bind transforms, a mesh's joint indices and weights so
+  many per point and the skeleton it binds to, reached through
+  `goss_scene_usd_skeleton` and `goss_scene_usd_skin` in every SDK.
+- A scene's cameras and lights carry their numbers: focal length, apertures,
+  clipping range, f-stop, focus distance and projection for a camera; shape,
+  intensity, exposure, colour, radius and cone angle for a light; read from
+  text and crate, written back, and reached through `goss_scene_usd_camera`
+  and `goss_scene_usd_light` in every SDK.
 - Two modalities about the same moments are paired by time, the lag between
   their clocks is measured, their agreement is measured before it is
   trusted, and a verdict over a window abstains with the modality that was

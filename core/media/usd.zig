@@ -32,15 +32,61 @@ pub const PrimKind = enum {
     light,
     scope,
     material,
+    skeleton,
 
     fn fromName(name: []const u8) ?PrimKind {
-        if (std.mem.eql(u8, name, "Xform")) return .xform;
+        if (std.mem.eql(u8, name, "Xform") or std.mem.eql(u8, name, "SkelRoot")) return .xform;
+        if (std.mem.eql(u8, name, "Skeleton")) return .skeleton;
         if (std.mem.eql(u8, name, "Mesh")) return .mesh;
         if (std.mem.eql(u8, name, "Camera")) return .camera;
         if (std.mem.eql(u8, name, "Scope")) return .scope;
         if (std.mem.eql(u8, name, "Material")) return .material;
         if (std.mem.endsWith(u8, name, "Light")) return .light;
         return null;
+    }
+};
+
+/// What a camera prim states, in the schema's own units: millimetres for the
+/// focal length and apertures, scene units for the clipping range and focus.
+pub const Camera = struct {
+    focal_length: f32 = 50,
+    horizontal_aperture: f32 = 20.955,
+    vertical_aperture: f32 = 15.2908,
+    clip_near: f32 = 1,
+    clip_far: f32 = 1_000_000,
+    f_stop: f32 = 0,
+    focus_distance: f32 = 0,
+    orthographic: bool = false,
+
+    pub fn values(self: Camera) [8]f32 {
+        return .{ self.focal_length, self.horizontal_aperture, self.vertical_aperture, self.clip_near, self.clip_far, self.f_stop, self.focus_distance, if (self.orthographic) 1 else 0 };
+    }
+};
+
+/// What a light prim states: its shape by the schema's type, its intensity
+/// and exposure, its colour, its radius and, for a shaped light, its cone.
+pub const LightShape = enum(u8) { sphere, distant, rect, disk, dome, cylinder, other };
+
+pub const Light = struct {
+    shape: LightShape = .other,
+    intensity: f32 = 1,
+    exposure: f32 = 0,
+    color: [3]f32 = .{ 1, 1, 1 },
+    radius: f32 = 0.5,
+    cone_angle: f32 = 180,
+
+    pub fn fromType(name: []const u8) LightShape {
+        if (std.mem.eql(u8, name, "SphereLight")) return .sphere;
+        if (std.mem.eql(u8, name, "DistantLight")) return .distant;
+        if (std.mem.eql(u8, name, "RectLight")) return .rect;
+        if (std.mem.eql(u8, name, "DiskLight")) return .disk;
+        if (std.mem.eql(u8, name, "DomeLight")) return .dome;
+        if (std.mem.eql(u8, name, "CylinderLight")) return .cylinder;
+        return .other;
+    }
+
+    pub fn values(self: Light) [8]f32 {
+        return .{ @floatFromInt(@backingInt(self.shape)), self.intensity, self.exposure, self.color[0], self.color[1], self.color[2], self.radius, self.cone_angle };
     }
 };
 
@@ -65,6 +111,19 @@ pub const Prim = struct {
     point_values: []const f32 = &.{},
     face_counts: []const u32 = &.{},
     face_indices: []const u32 = &.{},
+    /// What a camera or a light states, where the prim is one.
+    camera: ?Camera = null,
+    light: ?Light = null,
+    /// A skeleton's joints by path, with the rest and bind transform of each,
+    /// sixteen numbers a joint; a skinned mesh's joint indices and weights,
+    /// so many per point, and the skeleton it binds to.
+    joints: []const []const u8 = &.{},
+    rest_transforms: []const f32 = &.{},
+    bind_transforms: []const f32 = &.{},
+    joint_indices: []const u32 = &.{},
+    joint_weights: []const f32 = &.{},
+    influences: u32 = 0,
+    skeleton: []const u8 = "",
     /// The layer or asset this prim references, where it states one, and the
     /// one it defers until something asks for it.
     reference: []const u8 = "",
@@ -122,6 +181,15 @@ const Spec = struct {
     class: bool = false,
     kind: ?PrimKind = null,
     type_name: ?[]const u8 = null,
+    camera: ?Camera = null,
+    light: ?Light = null,
+    joints: ?[]const []const u8 = null,
+    rest_transforms: ?[]const f32 = null,
+    bind_transforms: ?[]const f32 = null,
+    joint_indices: ?[]const u32 = null,
+    joint_weights: ?[]const f32 = null,
+    influences: ?u32 = null,
+    skeleton: ?[]const u8 = null,
     transform: ?[16]f64 = null,
     point_values: ?[]const f32 = null,
     face_counts: ?[]const u32 = null,
@@ -142,6 +210,15 @@ const Spec = struct {
         self.defined = self.defined or other.defined;
         if (self.kind == null) self.kind = other.kind;
         if (self.type_name == null) self.type_name = other.type_name;
+        if (self.camera == null) self.camera = other.camera;
+        if (self.light == null) self.light = other.light;
+        if (self.joints == null) self.joints = other.joints;
+        if (self.rest_transforms == null) self.rest_transforms = other.rest_transforms;
+        if (self.bind_transforms == null) self.bind_transforms = other.bind_transforms;
+        if (self.joint_indices == null) self.joint_indices = other.joint_indices;
+        if (self.joint_weights == null) self.joint_weights = other.joint_weights;
+        if (self.influences == null) self.influences = other.influences;
+        if (self.skeleton == null) self.skeleton = other.skeleton;
         if (self.transform == null) self.transform = other.transform;
         if (self.point_values == null) self.point_values = other.point_values;
         if (self.face_counts == null) self.face_counts = other.face_counts;
@@ -491,6 +568,22 @@ fn parseLayer(arena: std.mem.Allocator, source: []const u8, diagnostics: *std.Ar
         } else if (std.mem.indexOf(u8, attr, "xformOp:rotateZ") != null) {
             var values: [1]f64 = @splat(0);
             if (numbers(rhs, &values) == 1) held.transform = multiply(fromEuler(0, 0, values[0]), held.transform orelse identity);
+        } else if (cameraAttribute(attr, rhs, line, &held.camera) or lightAttribute(attr, rhs, line, &held.light)) {
+            // Read into the camera or the light the prim is.
+        } else if (std.mem.indexOf(u8, attr, "primvars:skel:jointIndices") != null) {
+            held.joint_indices = try wholeNumbers(arena, line);
+            if (elementSize(line)) |n| held.influences = n;
+        } else if (std.mem.indexOf(u8, attr, "primvars:skel:jointWeights") != null) {
+            held.joint_weights = try realNumbers(arena, line);
+            if (elementSize(line)) |n| held.influences = n;
+        } else if (std.mem.indexOf(u8, attr, "skel:skeleton") != null) {
+            if (bracketed(line)) |skeleton| held.skeleton = try arena.dupe(u8, skeleton);
+        } else if (std.mem.indexOf(u8, attr, "restTransforms") != null) {
+            held.rest_transforms = try realNumbers(arena, line);
+        } else if (std.mem.indexOf(u8, attr, "bindTransforms") != null) {
+            held.bind_transforms = try realNumbers(arena, line);
+        } else if (std.mem.indexOf(u8, attr, "token[] joints") != null) {
+            held.joints = try quotedList(arena, rhs);
         } else if (std.mem.indexOf(u8, attr, "faceVertexCounts") != null) {
             held.face_counts = try wholeNumbers(arena, line);
         } else if (std.mem.indexOf(u8, attr, "faceVertexIndices") != null) {
@@ -731,6 +824,15 @@ pub fn compose(arena: std.mem.Allocator, root_in: Layer, layers_in: []const Laye
             .path = spec.path,
             .kind = kind,
             .type_name = spec.type_name orelse "",
+            .camera = if (kind == .camera) (spec.camera orelse Camera{}) else null,
+            .light = if (kind == .light) lightOf(spec) else null,
+            .joints = spec.joints orelse &.{},
+            .rest_transforms = spec.rest_transforms orelse &.{},
+            .bind_transforms = spec.bind_transforms orelse &.{},
+            .joint_indices = spec.joint_indices orelse &.{},
+            .joint_weights = spec.joint_weights orelse &.{},
+            .influences = spec.influences orelse influencesOf(spec),
+            .skeleton = spec.skeleton orelse "",
             .transform = spec.transform orelse identity,
             .points = @intCast(point_values.len / 3),
             .faces = @intCast(face_counts.len),
@@ -818,6 +920,11 @@ fn parseCrate(arena: std.mem.Allocator, bytes: []const u8, diagnostics: *std.Arr
                 if (spec.field("typeName")) |rep| if (crate.text(rep)) |name| {
                     prim.type_name = name;
                     prim.kind = PrimKind.fromName(name);
+                    if (prim.kind == .light) {
+                        var light = prim.light orelse Light{};
+                        light.shape = Light.fromType(name);
+                        prim.light = light;
+                    }
                     if (prim.defined and prim.kind == null and name.len > 0) try diagnostics.append(arena, try std.fmt.allocPrint(arena, "prim type {s}", .{name}));
                 } else |_| {};
                 if (spec.field("references")) |rep| if (crate.arcs(arena, rep)) |arcs| {
@@ -883,6 +990,41 @@ fn parseCrate(arena: std.mem.Allocator, bytes: []const u8, diagnostics: *std.Arr
                         if (!slot.found_existing) slot.value_ptr.* = .empty;
                         try slot.value_ptr.append(arena, .{ .name = name, .matrix = m });
                     }
+                } else if (std.mem.startsWith(u8, name, "inputs:") or std.mem.eql(u8, name, "focalLength") or std.mem.eql(u8, name, "horizontalAperture") or std.mem.eql(u8, name, "verticalAperture") or std.mem.eql(u8, name, "clippingRange") or std.mem.eql(u8, name, "fStop") or std.mem.eql(u8, name, "focusDistance") or std.mem.eql(u8, name, "projection")) {
+                    var one: [3]f64 = .{ 0, 0, 0 };
+                    var count: usize = 0;
+                    if (crate.real(rep)) |v| {
+                        one[0] = v;
+                        count = 1;
+                    } else |_| if (crate.vec3(rep)) |v| {
+                        one = v;
+                        count = 3;
+                    } else |_| if (crate.vec2(rep)) |v| {
+                        one[0] = v[0];
+                        one[1] = v[1];
+                        count = 2;
+                    } else |_| {}
+                    const word = crate.text(rep) catch "";
+                    cameraValue(name, one, count, word, &prim.camera);
+                    lightValue(name, one, count, &prim.light);
+                } else if (std.mem.eql(u8, name, "primvars:skel:jointIndices")) {
+                    const whole = crate.ints(arena, rep) catch continue;
+                    const list = try arena.alloc(u32, whole.len);
+                    for (whole, 0..) |one, i| list[i] = if (one < 0) 0 else @intCast(one);
+                    prim.joint_indices = list;
+                    if (spec.field("elementSize")) |size| prim.influences = @intCast(@max(crate.integer(size) catch 0, 0));
+                } else if (std.mem.eql(u8, name, "primvars:skel:jointWeights")) {
+                    prim.joint_weights = crate.floats(arena, rep) catch null;
+                    if (spec.field("elementSize")) |size| prim.influences = @intCast(@max(crate.integer(size) catch 0, 0));
+                } else if (std.mem.eql(u8, name, "skel:skeleton")) {
+                    if (crate.pathList(arena, rep)) |paths| {
+                        if (paths.len > 0) prim.skeleton = paths[0];
+                    } else |_| {}
+                } else if (std.mem.eql(u8, name, "restTransforms") or std.mem.eql(u8, name, "bindTransforms")) {
+                    const mats = crate.matrices(arena, rep) catch continue;
+                    if (name[0] == 'r') prim.rest_transforms = mats else prim.bind_transforms = mats;
+                } else if (std.mem.eql(u8, name, "joints")) {
+                    prim.joints = crate.tokenList(arena, rep) catch null;
                 } else if (std.mem.eql(u8, name, "purpose")) {
                     prim.purpose = crate.text(rep) catch null;
                 } else if (std.mem.eql(u8, name, "visibility")) {
@@ -945,6 +1087,7 @@ pub fn writeCrate(arena: std.mem.Allocator, stage: Stage) Error![]u8 {
         var fields: std.ArrayList(usdc.Field) = .empty;
         try fields.append(arena, .{ .name = "specifier", .rep = w.specifierRep(0) });
         const type_name = if (prim.type_name.len > 0) prim.type_name else switch (prim.kind) {
+            .skeleton => "Skeleton",
             .xform => "Xform",
             .mesh => "Mesh",
             .camera => "Camera",
@@ -960,7 +1103,7 @@ pub fn writeCrate(arena: std.mem.Allocator, stage: Stage) Error![]u8 {
         if (prim.instanceable) try fields.append(arena, .{ .name = "instanceable", .rep = w.boolRep(true) });
         if (prim.variant_set.len > 0) try fields.append(arena, .{ .name = "variantSelection", .rep = try w.selectionsRep(&.{.{ prim.variant_set, prim.variant }}) });
         var properties: std.ArrayList([]const u8) = .empty;
-        const Property = struct { name: []const u8, type_name: []const u8, rep: usdc.Rep, relationship: bool = false, uniform: bool = false };
+        const Property = struct { name: []const u8, type_name: []const u8, rep: usdc.Rep, relationship: bool = false, uniform: bool = false, element_size: u32 = 0 };
         var props: std.ArrayList(Property) = .empty;
         if (!std.mem.eql(f64, &prim.transform, &identity)) {
             try props.append(arena, .{ .name = "xformOp:transform", .type_name = "matrix4d", .rep = try w.matrix4Rep(prim.transform) });
@@ -972,6 +1115,28 @@ pub fn writeCrate(arena: std.mem.Allocator, stage: Stage) Error![]u8 {
         if (!std.mem.eql(u8, prim.purpose, "default")) try props.append(arena, .{ .name = "purpose", .type_name = "token", .rep = try w.tokenRep(prim.purpose), .uniform = true });
         if (!prim.visible) try props.append(arena, .{ .name = "visibility", .type_name = "token", .rep = try w.tokenRep("invisible") });
         if (prim.material.len > 0) try props.append(arena, .{ .name = "material:binding", .type_name = "", .rep = try w.pathListRep(&.{prim.material}), .relationship = true });
+        if (prim.camera) |camera| {
+            try props.append(arena, .{ .name = "focalLength", .type_name = "float", .rep = try w.floatRep(camera.focal_length) });
+            try props.append(arena, .{ .name = "horizontalAperture", .type_name = "float", .rep = try w.floatRep(camera.horizontal_aperture) });
+            try props.append(arena, .{ .name = "verticalAperture", .type_name = "float", .rep = try w.floatRep(camera.vertical_aperture) });
+            try props.append(arena, .{ .name = "clippingRange", .type_name = "float2", .rep = try w.vec2fRep(.{ camera.clip_near, camera.clip_far }) });
+            try props.append(arena, .{ .name = "fStop", .type_name = "float", .rep = try w.floatRep(camera.f_stop) });
+            try props.append(arena, .{ .name = "focusDistance", .type_name = "float", .rep = try w.floatRep(camera.focus_distance) });
+            try props.append(arena, .{ .name = "projection", .type_name = "token", .rep = try w.tokenRep(if (camera.orthographic) "orthographic" else "perspective") });
+        }
+        if (prim.light) |light| {
+            try props.append(arena, .{ .name = "inputs:intensity", .type_name = "float", .rep = try w.floatRep(light.intensity) });
+            try props.append(arena, .{ .name = "inputs:exposure", .type_name = "float", .rep = try w.floatRep(light.exposure) });
+            try props.append(arena, .{ .name = "inputs:color", .type_name = "color3f", .rep = try w.vec3fRep(.{ light.color[0], light.color[1], light.color[2] }) });
+            try props.append(arena, .{ .name = "inputs:radius", .type_name = "float", .rep = try w.floatRep(light.radius) });
+            if (light.cone_angle < 180) try props.append(arena, .{ .name = "inputs:shaping:cone:angle", .type_name = "float", .rep = try w.floatRep(light.cone_angle) });
+        }
+        if (prim.joints.len > 0) try props.append(arena, .{ .name = "joints", .type_name = "token[]", .rep = try w.tokenArrayRep(prim.joints), .uniform = true });
+        if (prim.rest_transforms.len > 0) try props.append(arena, .{ .name = "restTransforms", .type_name = "matrix4d[]", .rep = try w.matrix4ArrayRep(prim.rest_transforms), .uniform = true });
+        if (prim.bind_transforms.len > 0) try props.append(arena, .{ .name = "bindTransforms", .type_name = "matrix4d[]", .rep = try w.matrix4ArrayRep(prim.bind_transforms), .uniform = true });
+        if (prim.joint_indices.len > 0) try props.append(arena, .{ .name = "primvars:skel:jointIndices", .type_name = "int[]", .rep = try w.intArrayRep(prim.joint_indices), .element_size = prim.influences });
+        if (prim.joint_weights.len > 0) try props.append(arena, .{ .name = "primvars:skel:jointWeights", .type_name = "float[]", .rep = try w.floatArrayRep(prim.joint_weights), .element_size = prim.influences });
+        if (prim.skeleton.len > 0) try props.append(arena, .{ .name = "skel:skeleton", .type_name = "", .rep = try w.pathListRep(&.{prim.skeleton}), .relationship = true });
         for (props.items) |one| try properties.append(arena, one.name);
         if (properties.items.len > 0) try fields.append(arena, .{ .name = "properties", .rep = try w.tokenVectorRep(properties.items) });
         try w.addSpec(prim.path, .prim, fields.items);
@@ -982,6 +1147,8 @@ pub fn writeCrate(arena: std.mem.Allocator, stage: Stage) Error![]u8 {
                 try w.addSpec(path, .relationship, &.{ .{ .name = "variability", .rep = w.variabilityRep(true) }, .{ .name = "targetPaths", .rep = one.rep } });
             } else if (one.uniform) {
                 try w.addSpec(path, .attribute, &.{ .{ .name = "typeName", .rep = try w.tokenRep(one.type_name) }, .{ .name = "variability", .rep = w.variabilityRep(true) }, .{ .name = "default", .rep = one.rep } });
+            } else if (one.element_size > 0) {
+                try w.addSpec(path, .attribute, &.{ .{ .name = "typeName", .rep = try w.tokenRep(one.type_name) }, .{ .name = "elementSize", .rep = w.intRep(@intCast(one.element_size)) }, .{ .name = "default", .rep = one.rep } });
             } else {
                 try w.addSpec(path, .attribute, &.{ .{ .name = "typeName", .rep = try w.tokenRep(one.type_name) }, .{ .name = "default", .rep = one.rep } });
             }
@@ -997,6 +1164,108 @@ fn childNames(arena: std.mem.Allocator, stage: Stage, parent: []const u8) Error!
         const slash = std.mem.lastIndexOfScalar(u8, prim.path, '/') orelse continue;
         const above = if (slash == 0) "/" else prim.path[0..slash];
         if (std.mem.eql(u8, above, parent)) try out.append(arena, prim.path[slash + 1 ..]);
+    }
+    return out.toOwnedSlice(arena);
+}
+
+/// A light as the prim states it, its shape from the type it was declared with.
+fn lightOf(spec: Spec) Light {
+    var held = spec.light orelse Light{};
+    held.shape = Light.fromType(spec.type_name orelse "");
+    return held;
+}
+
+/// Reads a camera's attribute line, where the line is one; false otherwise.
+fn cameraAttribute(attr: []const u8, rhs: []const u8, line: []const u8, into: *?Camera) bool {
+    const name = attributeName(attr);
+    var held: [3]f64 = .{ 0, 0, 0 };
+    const count = numbers(rhs, &held);
+    const word = quoted(line) orelse "";
+    const before = into.*;
+    cameraValue(name, held, count, word, into);
+    return before == null and into.* != null or !std.meta.eql(before, into.*);
+}
+
+fn lightAttribute(attr: []const u8, rhs: []const u8, line: []const u8, into: *?Light) bool {
+    _ = line;
+    const name = attributeName(attr);
+    var held: [3]f64 = .{ 0, 0, 0 };
+    const count = numbers(rhs, &held);
+    const before = into.*;
+    lightValue(name, held, count, into);
+    return before == null and into.* != null or !std.meta.eql(before, into.*);
+}
+
+/// The bare attribute name after its type and qualifiers.
+fn attributeName(attr: []const u8) []const u8 {
+    const space = std.mem.lastIndexOfScalar(u8, attr, ' ') orelse return attr;
+    return attr[space + 1 ..];
+}
+
+fn cameraValue(name: []const u8, held: [3]f64, count: usize, word: []const u8, into: *?Camera) void {
+    const known = std.mem.eql(u8, name, "focalLength") or std.mem.eql(u8, name, "horizontalAperture") or std.mem.eql(u8, name, "verticalAperture") or std.mem.eql(u8, name, "clippingRange") or std.mem.eql(u8, name, "fStop") or std.mem.eql(u8, name, "focusDistance") or std.mem.eql(u8, name, "projection");
+    if (!known) return;
+    var camera = into.* orelse Camera{};
+    if (std.mem.eql(u8, name, "projection")) {
+        camera.orthographic = std.mem.eql(u8, word, "orthographic");
+    } else if (std.mem.eql(u8, name, "clippingRange")) {
+        if (count >= 2) {
+            camera.clip_near = @floatCast(held[0]);
+            camera.clip_far = @floatCast(held[1]);
+        }
+    } else if (count >= 1) {
+        const v: f32 = @floatCast(held[0]);
+        if (std.mem.eql(u8, name, "focalLength")) camera.focal_length = v;
+        if (std.mem.eql(u8, name, "horizontalAperture")) camera.horizontal_aperture = v;
+        if (std.mem.eql(u8, name, "verticalAperture")) camera.vertical_aperture = v;
+        if (std.mem.eql(u8, name, "fStop")) camera.f_stop = v;
+        if (std.mem.eql(u8, name, "focusDistance")) camera.focus_distance = v;
+    }
+    into.* = camera;
+}
+
+fn lightValue(name: []const u8, held: [3]f64, count: usize, into: *?Light) void {
+    if (!std.mem.startsWith(u8, name, "inputs:")) return;
+    const input = name["inputs:".len..];
+    const known = std.mem.eql(u8, input, "intensity") or std.mem.eql(u8, input, "exposure") or std.mem.eql(u8, input, "color") or std.mem.eql(u8, input, "radius") or std.mem.eql(u8, input, "shaping:cone:angle");
+    if (!known or count == 0) return;
+    var light = into.* orelse Light{};
+    const v: f32 = @floatCast(held[0]);
+    if (std.mem.eql(u8, input, "intensity")) light.intensity = v;
+    if (std.mem.eql(u8, input, "exposure")) light.exposure = v;
+    if (std.mem.eql(u8, input, "radius")) light.radius = v;
+    if (std.mem.eql(u8, input, "shaping:cone:angle")) light.cone_angle = v;
+    if (std.mem.eql(u8, input, "color") and count >= 3) light.color = .{ @floatCast(held[0]), @floatCast(held[1]), @floatCast(held[2]) };
+    into.* = light;
+}
+
+/// The element size a primvar line states in its metadata, which is how
+/// many influences each point carries.
+fn elementSize(line: []const u8) ?u32 {
+    const at = std.mem.indexOf(u8, line, "elementSize") orelse return null;
+    var held: [1]f64 = .{0};
+    const after = line[at + "elementSize".len ..];
+    const eq = std.mem.indexOfScalar(u8, after, '=') orelse return null;
+    if (numbers(after[eq + 1 ..], &held) < 1) return null;
+    return @intFromFloat(@max(held[0], 0));
+}
+
+/// Influences per point where a mesh states none: the indices over the points.
+fn influencesOf(spec: Spec) u32 {
+    const indices = spec.joint_indices orelse return 0;
+    const points = spec.point_values orelse return 0;
+    if (points.len < 3) return 0;
+    return @intCast(indices.len / (points.len / 3));
+}
+
+/// Every quoted word in a bracketed list, which is how joints are named.
+fn quotedList(arena: std.mem.Allocator, text: []const u8) Error![]const []const u8 {
+    var out: std.ArrayList([]const u8) = .empty;
+    var rest = text;
+    while (quoted(rest)) |word| {
+        try out.append(arena, try arena.dupe(u8, word));
+        const at = std.mem.indexOf(u8, rest, word).? + word.len + 1;
+        rest = if (at < rest.len) rest[at..] else "";
     }
     return out.toOwnedSlice(arena);
 }
@@ -1495,4 +1764,100 @@ test "a crate the reference library wrote reads with its ops in order, its packe
     // The same text read directly agrees prim for prim.
     const text = try read(arena, @embedFile("fixtures/upstream.usda"));
     try t.expectEqual(text.prims.len, stage.prims.len);
+}
+
+test "a camera and a light carry their numbers through the text and the crate" {
+    var arena_state = std.heap.ArenaAllocator.init(t.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const text =
+        \\#usda 1.0
+        \\def Camera "cam"
+        \\{
+        \\    float focalLength = 35
+        \\    float horizontalAperture = 36
+        \\    float2 clippingRange = (0.1, 500)
+        \\    float fStop = 2.8
+        \\    token projection = "perspective"
+        \\}
+        \\def SphereLight "key"
+        \\{
+        \\    float inputs:intensity = 800
+        \\    float inputs:exposure = 1.5
+        \\    color3f inputs:color = (1, 0.9, 0.8)
+        \\    float inputs:radius = 0.25
+        \\    float inputs:shaping:cone:angle = 40
+        \\}
+    ;
+    const first = try read(arena, text);
+    const cam = first.prims[0].camera.?;
+    try t.expectApproxEqAbs(@as(f32, 35), cam.focal_length, 1e-6);
+    try t.expectApproxEqAbs(@as(f32, 36), cam.horizontal_aperture, 1e-6);
+    try t.expectApproxEqAbs(@as(f32, 500), cam.clip_far, 1e-6);
+    try t.expectApproxEqAbs(@as(f32, 2.8), cam.f_stop, 1e-6);
+    try t.expect(!cam.orthographic);
+    const key = first.prims[1].light.?;
+    try t.expectEqual(LightShape.sphere, key.shape);
+    try t.expectApproxEqAbs(@as(f32, 800), key.intensity, 1e-6);
+    try t.expectApproxEqAbs(@as(f32, 0.9), key.color[1], 1e-6);
+    try t.expectApproxEqAbs(@as(f32, 40), key.cone_angle, 1e-6);
+    const again = try read(arena, try writeCrate(arena, first));
+    try t.expectEqual(cam.values(), again.prims[0].camera.?.values());
+    try t.expectEqual(key.values(), again.prims[1].light.?.values());
+}
+
+test "a skeleton and a skinned mesh carry their joints, transforms and weights through text and crate" {
+    var arena_state = std.heap.ArenaAllocator.init(t.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const text =
+        \\#usda 1.0
+        \\def SkelRoot "body"
+        \\{
+        \\    def Skeleton "rig"
+        \\    {
+        \\        uniform token[] joints = ["hip", "hip/knee"]
+        \\        uniform matrix4d[] restTransforms = [( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1) ), ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 2, 0, 1) )]
+        \\        uniform matrix4d[] bindTransforms = [( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1) ), ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 2, 0, 1) )]
+        \\    }
+        \\    def Mesh "skin"
+        \\    {
+        \\        point3f[] points = [(0, 0, 0), (0, 1, 0), (0, 2, 0)]
+        \\        int[] faceVertexCounts = [3]
+        \\        int[] faceVertexIndices = [0, 1, 2]
+        \\        int[] primvars:skel:jointIndices = [0, 1, 0, 1, 0, 1] ( elementSize = 2 interpolation = "vertex" )
+        \\        float[] primvars:skel:jointWeights = [1, 0, 0.5, 0.5, 0, 1] ( elementSize = 2 interpolation = "vertex" )
+        \\        rel skel:skeleton = </body/rig>
+        \\    }
+        \\}
+    ;
+    const first = try read(arena, text);
+    var rig: ?Prim = null;
+    var skin: ?Prim = null;
+    for (first.prims) |prim| {
+        if (prim.kind == .skeleton) rig = prim;
+        if (prim.kind == .mesh) skin = prim;
+    }
+    try t.expectEqual(@as(usize, 2), rig.?.joints.len);
+    try t.expectEqualStrings("hip/knee", rig.?.joints[1]);
+    try t.expectEqual(@as(usize, 32), rig.?.rest_transforms.len);
+    try t.expectApproxEqAbs(@as(f32, 2), rig.?.rest_transforms[16 + 13], 1e-6);
+    try t.expectEqual(@as(u32, 2), skin.?.influences);
+    try t.expectEqualSlices(u32, &.{ 0, 1, 0, 1, 0, 1 }, skin.?.joint_indices);
+    try t.expectApproxEqAbs(@as(f32, 0.5), skin.?.joint_weights[2], 1e-6);
+    try t.expectEqualStrings("/body/rig", skin.?.skeleton);
+    const again = try read(arena, try writeCrate(arena, first));
+    for (again.prims) |prim| {
+        if (prim.kind == .skeleton) {
+            try t.expectEqualStrings("hip/knee", prim.joints[1]);
+            try t.expectEqualSlices(f32, rig.?.rest_transforms, prim.rest_transforms);
+            try t.expectEqualSlices(f32, rig.?.bind_transforms, prim.bind_transforms);
+        }
+        if (prim.kind == .mesh) {
+            try t.expectEqual(@as(u32, 2), prim.influences);
+            try t.expectEqualSlices(u32, skin.?.joint_indices, prim.joint_indices);
+            try t.expectEqualSlices(f32, skin.?.joint_weights, prim.joint_weights);
+            try t.expectEqualStrings("/body/rig", prim.skeleton);
+        }
+    }
 }

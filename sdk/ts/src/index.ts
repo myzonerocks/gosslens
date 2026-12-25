@@ -2974,6 +2974,104 @@ export class GossAutoCut {
     return status === 0;
   }
 
+  /** One camera out of a scene document: eight numbers in the schema's units and its transform.
+   *  Null when there is no such camera. */
+  sceneCamera(document: string, index: number): { values: Float32Array; transform: Float32Array } | null {
+    return this.scenePrim(document, index, "goss_scene_usd_camera");
+  }
+
+  /** One light out of a scene document: its shape, intensity, exposure, colour, radius and cone
+   *  angle, with its transform. Null when there is no such light. */
+  sceneLight(document: string, index: number): { values: Float32Array; transform: Float32Array } | null {
+    return this.scenePrim(document, index, "goss_scene_usd_light");
+  }
+
+  private scenePrim(document: string, index: number, symbol: string): { values: Float32Array; transform: Float32Array } | null {
+    const bytes = new TextEncoder().encode(document);
+    const inPtr = this.mod.ccall("goss_alloc", "number", ["number"], [bytes.length || 4]) as number;
+    const valuesPtr = this.mod.ccall("goss_alloc", "number", ["number"], [32]) as number;
+    const transformPtr = this.mod.ccall("goss_alloc", "number", ["number"], [64]) as number;
+    try {
+      this.mod.HEAPU8.set(bytes, inPtr);
+      const status = this.mod.ccall(symbol, "number", ["number", "number", "number", "number", "number", "number"], [this.handle, inPtr, bytes.length, index, valuesPtr, transformPtr]) as number;
+      if (status !== 0) return null;
+      return {
+        values: new Float32Array(this.mod.HEAPU8.buffer.slice(valuesPtr, valuesPtr + 32)),
+        transform: new Float32Array(this.mod.HEAPU8.buffer.slice(transformPtr, transformPtr + 64)),
+      };
+    } finally {
+      this.mod.ccall("goss_free", null, ["number", "number"], [inPtr, bytes.length || 4]);
+      this.mod.ccall("goss_free", null, ["number", "number"], [valuesPtr, 32]);
+      this.mod.ccall("goss_free", null, ["number", "number"], [transformPtr, 64]);
+    }
+  }
+
+  /** One skinned mesh's binding: joint indices and weights, so many per point, with how many
+   *  influences each point carries. Null when there is no such mesh. */
+  sceneSkin(document: string, index: number): { indices: Uint32Array; weights: Float32Array; influences: number } | null {
+    const bytes = new TextEncoder().encode(document);
+    const inPtr = this.mod.ccall("goss_alloc", "number", ["number"], [bytes.length || 4]) as number;
+    const countsPtr = this.mod.ccall("goss_alloc", "number", ["number"], [12]) as number;
+    let indicesPtr = 0;
+    let weightsPtr = 0;
+    let indexCount = 0;
+    let weightCount = 0;
+    try {
+      this.mod.HEAPU8.set(bytes, inPtr);
+      const args = ["number", "number", "number", "number", "number", "number", "number", "number", "number", "number", "number"];
+      if (this.mod.ccall("goss_scene_usd_skin", "number", args, [this.handle, inPtr, bytes.length, index, 0, 0, countsPtr, 0, 0, countsPtr + 4, countsPtr + 8]) !== 0) return null;
+      indexCount = this.mod.HEAPU32[countsPtr >> 2]!;
+      weightCount = this.mod.HEAPU32[(countsPtr >> 2) + 1]!;
+      indicesPtr = this.mod.ccall("goss_alloc", "number", ["number"], [indexCount * 4 || 4]) as number;
+      weightsPtr = this.mod.ccall("goss_alloc", "number", ["number"], [weightCount * 4 || 4]) as number;
+      if (this.mod.ccall("goss_scene_usd_skin", "number", args, [this.handle, inPtr, bytes.length, index, indicesPtr, indexCount, countsPtr, weightsPtr, weightCount, countsPtr + 4, countsPtr + 8]) !== 0) return null;
+      return {
+        indices: new Uint32Array(this.mod.HEAPU8.buffer.slice(indicesPtr, indicesPtr + indexCount * 4)),
+        weights: new Float32Array(this.mod.HEAPU8.buffer.slice(weightsPtr, weightsPtr + weightCount * 4)),
+        influences: this.mod.HEAPU32[(countsPtr >> 2) + 2]!,
+      };
+    } finally {
+      this.mod.ccall("goss_free", null, ["number", "number"], [inPtr, bytes.length || 4]);
+      this.mod.ccall("goss_free", null, ["number", "number"], [countsPtr, 12]);
+      if (indicesPtr) this.mod.ccall("goss_free", null, ["number", "number"], [indicesPtr, indexCount * 4 || 4]);
+      if (weightsPtr) this.mod.ccall("goss_free", null, ["number", "number"], [weightsPtr, weightCount * 4 || 4]);
+    }
+  }
+
+  /** One skeleton: the rest and bind transforms of every joint, sixteen numbers each, and the
+   *  skeleton's own transform. Null when there is no such skeleton. */
+  sceneSkeleton(document: string, index: number): { joints: number; rest: Float32Array; bind: Float32Array; transform: Float32Array } | null {
+    const bytes = new TextEncoder().encode(document);
+    const inPtr = this.mod.ccall("goss_alloc", "number", ["number"], [bytes.length || 4]) as number;
+    const countPtr = this.mod.ccall("goss_alloc", "number", ["number"], [4]) as number;
+    const transformPtr = this.mod.ccall("goss_alloc", "number", ["number"], [64]) as number;
+    let restPtr = 0;
+    let bindPtr = 0;
+    let joints = 0;
+    try {
+      this.mod.HEAPU8.set(bytes, inPtr);
+      const args = ["number", "number", "number", "number", "number", "number", "number", "number", "number", "number"];
+      if (this.mod.ccall("goss_scene_usd_skeleton", "number", args, [this.handle, inPtr, bytes.length, index, countPtr, 0, 0, 0, 0, transformPtr]) !== 0) return null;
+      joints = this.mod.HEAPU32[countPtr >> 2]!;
+      const size = joints * 64 || 4;
+      restPtr = this.mod.ccall("goss_alloc", "number", ["number"], [size]) as number;
+      bindPtr = this.mod.ccall("goss_alloc", "number", ["number"], [size]) as number;
+      if (this.mod.ccall("goss_scene_usd_skeleton", "number", args, [this.handle, inPtr, bytes.length, index, countPtr, restPtr, joints * 16, bindPtr, joints * 16, transformPtr]) !== 0) return null;
+      return {
+        joints,
+        rest: new Float32Array(this.mod.HEAPU8.buffer.slice(restPtr, restPtr + joints * 64)),
+        bind: new Float32Array(this.mod.HEAPU8.buffer.slice(bindPtr, bindPtr + joints * 64)),
+        transform: new Float32Array(this.mod.HEAPU8.buffer.slice(transformPtr, transformPtr + 64)),
+      };
+    } finally {
+      this.mod.ccall("goss_free", null, ["number", "number"], [inPtr, bytes.length || 4]);
+      this.mod.ccall("goss_free", null, ["number", "number"], [countPtr, 4]);
+      this.mod.ccall("goss_free", null, ["number", "number"], [transformPtr, 64]);
+      if (restPtr) this.mod.ccall("goss_free", null, ["number", "number"], [restPtr, joints * 64 || 4]);
+      if (bindPtr) this.mod.ccall("goss_free", null, ["number", "number"], [bindPtr, joints * 64 || 4]);
+    }
+  }
+
   /** Lets every provided scene layer go, so the next stage read composes from nothing but its
    *  own text. */
   forgetSceneLayers(): boolean {

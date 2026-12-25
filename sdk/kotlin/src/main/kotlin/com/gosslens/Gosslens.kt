@@ -1739,6 +1739,37 @@ object Gosslens {
 
     @PublishedApi internal external fun nativeSceneUsdForgetLayers(engine: Long): Int
 
+    @PublishedApi internal external fun nativeSceneSkin(
+        engine: Long,
+        document: ByteBuffer,
+        documentLen: Int,
+        index: Int,
+        indices: ByteBuffer?,
+        weights: ByteBuffer?,
+        counts: ByteBuffer,
+    ): Int
+
+    @PublishedApi internal external fun nativeSceneSkeleton(
+        engine: Long,
+        document: ByteBuffer,
+        documentLen: Int,
+        index: Int,
+        rest: ByteBuffer?,
+        bind: ByteBuffer?,
+        counts: ByteBuffer,
+        transform: ByteBuffer,
+    ): Int
+
+    @PublishedApi internal external fun nativeScenePrim(
+        engine: Long,
+        document: ByteBuffer,
+        documentLen: Int,
+        index: Int,
+        light: Int,
+        values: ByteBuffer,
+        transform: ByteBuffer,
+    ): Int
+
     @PublishedApi internal external fun nativeSceneUsdWrite(
         engine: Long,
         document: ByteBuffer,
@@ -9231,6 +9262,14 @@ data class GossSceneRead(
     val metresPerUnit: Float,
 )
 
+/** One skeleton: its joint count, the rest and bind transforms sixteen numbers a joint, and its transform. */
+data class GossSceneSkeleton(
+    val joints: Int,
+    val rest: FloatArray,
+    val bind: FloatArray,
+    val transform: FloatArray,
+)
+
 /** One mesh a scene document carries, as a builder needs it. */
 data class GossSceneMesh(
     val points: FloatArray,
@@ -10556,6 +10595,79 @@ class GossAutoCut internal constructor(
         val buffer = ByteBuffer.allocateDirect(maxOf(bytes.size, 1)).order(ByteOrder.nativeOrder())
         buffer.put(bytes).rewind()
         return Gosslens.nativeSceneUsdLayer(engine.handle, held, nameBytes.size, buffer, bytes.size) == 0
+    }
+
+    /** One camera out of a scene document: eight numbers in the schema's units and its
+     *  transform. Null when there is no such camera. */
+    fun sceneCamera(
+        document: String,
+        index: Int,
+    ): Pair<FloatArray, FloatArray>? = scenePrim(document, index, light = false)
+
+    /** One light out of a scene document: its shape, intensity, exposure, colour, radius and
+     *  cone angle, with its transform. Null when there is no such light. */
+    fun sceneLight(
+        document: String,
+        index: Int,
+    ): Pair<FloatArray, FloatArray>? = scenePrim(document, index, light = true)
+
+    private fun scenePrim(
+        document: String,
+        index: Int,
+        light: Boolean,
+    ): Pair<FloatArray, FloatArray>? {
+        val bytes = document.toByteArray(Charsets.UTF_8)
+        val held = direct(maxOf(bytes.size, 1))
+        held.put(bytes).rewind()
+        val values = direct(32)
+        val transform = direct(64)
+        if (Gosslens.nativeScenePrim(engine.handle, held, bytes.size, index, if (light) 1 else 0, values, transform) != 0) return null
+        return Pair(FloatArray(8) { values.getFloat(it * 4) }, FloatArray(16) { transform.getFloat(it * 4) })
+    }
+
+    /** One skinned mesh's binding: joint indices and weights, so many per point, with how many
+     *  influences each point carries. Null when there is no such mesh. */
+    fun sceneSkin(
+        document: String,
+        index: Int,
+    ): Triple<IntArray, FloatArray, Int>? {
+        val bytes = document.toByteArray(Charsets.UTF_8)
+        val held = direct(maxOf(bytes.size, 1))
+        held.put(bytes).rewind()
+        val counts = direct(12)
+        if (Gosslens.nativeSceneSkin(engine.handle, held, bytes.size, index, null, null, counts) != 0) return null
+        val indexCount = counts.getInt(0)
+        val weightCount = counts.getInt(4)
+        val indices = direct(maxOf(indexCount, 1) * 4)
+        val weights = direct(maxOf(weightCount, 1) * 4)
+        if (Gosslens.nativeSceneSkin(engine.handle, held, bytes.size, index, indices, weights, counts) != 0) return null
+        return Triple(IntArray(indexCount) { indices.getInt(it * 4) }, FloatArray(weightCount) { weights.getFloat(it * 4) }, counts.getInt(8))
+    }
+
+    /** One skeleton: the rest and bind transforms of every joint, sixteen numbers each, and the
+     *  skeleton's own transform. Null when there is no such skeleton. */
+    fun sceneSkeleton(
+        document: String,
+        index: Int,
+    ): GossSceneSkeleton? {
+        val bytes = document.toByteArray(Charsets.UTF_8)
+        val held = direct(maxOf(bytes.size, 1))
+        held.put(bytes).rewind()
+        val counts = direct(4)
+        val transform = direct(64)
+        if (Gosslens.nativeSceneSkeleton(engine.handle, held, bytes.size, index, null, null, counts, transform) != 0) return null
+        val joints = counts.getInt(0)
+        val rest = direct(maxOf(joints * 16, 1) * 4)
+        val bind = direct(maxOf(joints * 16, 1) * 4)
+        if (Gosslens.nativeSceneSkeleton(engine.handle, held, bytes.size, index, rest, bind, counts, transform) != 0) return null
+        return GossSceneSkeleton(
+            joints,
+            FloatArray(joints * 16) { rest.getFloat(it * 4) },
+            FloatArray(joints * 16) { bind.getFloat(it * 4) },
+            FloatArray(16) {
+                transform.getFloat(it * 4)
+            },
+        )
     }
 
     /** Lets every provided scene layer go, so the next stage read composes from

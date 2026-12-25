@@ -230,6 +230,27 @@ pub const Crate = struct {
         };
     }
 
+    /// A vector of two reals; an inlined one holds a signed byte per axis.
+    pub fn vec2(self: Crate, rep: Rep) Error![2]f64 {
+        if (rep.isInlined()) {
+            const load = rep.payload();
+            var out: [2]f64 = undefined;
+            for (0..2) |i| out[i] = @floatFromInt(@as(i8, @bitCast(@as(u8, @truncate(load >> @intCast(8 * i))))));
+            return out;
+        }
+        return switch (rep.kind()) {
+            .vec2f => blk: {
+                const raw = try self.at(rep.payload(), 8);
+                break :blk .{ @as(f32, @bitCast(std.mem.readInt(u32, raw[0..4], .little))), @as(f32, @bitCast(std.mem.readInt(u32, raw[4..8], .little))) };
+            },
+            .vec2d => blk: {
+                const raw = try self.at(rep.payload(), 16);
+                break :blk .{ @bitCast(std.mem.readInt(u64, raw[0..8], .little)), @bitCast(std.mem.readInt(u64, raw[8..16], .little)) };
+            },
+            else => error.Malformed,
+        };
+    }
+
     /// A quaternion as it lies in memory: imaginary x, y, z then the real part.
     pub fn quat(self: Crate, rep: Rep) Error![4]f64 {
         var out: [4]f64 = undefined;
@@ -307,6 +328,18 @@ pub const Crate = struct {
             if (index < 0 or @as(usize, @intCast(index)) >= table_len) return error.Malformed;
             out[i] = table[@intCast(index)];
         }
+        return out;
+    }
+
+    /// An array of four by fours of doubles, sixteen reals each, row major.
+    pub fn matrices(self: Crate, arena: std.mem.Allocator, rep: Rep) Error![]f32 {
+        if (!rep.isArray() or rep.kind() != .matrix4d) return error.Malformed;
+        var cursor = Cursor{ .bytes = self.bytes, .at = rep.payload() };
+        const count: usize = @intCast(try cursor.wide());
+        if (count > (1 << 16)) return error.Malformed;
+        const raw = try self.at(cursor.at, count * 128);
+        const out = try arena.alloc(f32, count * 16);
+        for (0..count * 16) |i| out[i] = @floatCast(@as(f64, @bitCast(std.mem.readInt(u64, raw[i * 8 ..][0..8], .little))));
         return out;
     }
 
@@ -816,6 +849,14 @@ pub const Writer = struct {
     pub fn variabilityRep(_: *Writer, uniform: bool) Rep {
         return Rep.make(.variability, false, true, false, @intFromBool(uniform));
     }
+    pub fn floatRep(_: *Writer, v: f32) Error!Rep {
+        return Rep.make(.float, false, true, false, @as(u32, @bitCast(v)));
+    }
+    pub fn vec2fRep(self: *Writer, v: [2]f32) Error!Rep {
+        const at = self.offset();
+        for (v) |one| try self.putU32(@bitCast(one));
+        return Rep.make(.vec2f, false, false, false, at);
+    }
     pub fn doubleRep(self: *Writer, v: f64) Error!Rep {
         const at = self.offset();
         try self.putF64(v);
@@ -836,6 +877,18 @@ pub const Writer = struct {
         try self.putU64(values.len / 3);
         for (values) |one| try self.putU32(@bitCast(one));
         return Rep.make(.vec3f, true, false, false, at);
+    }
+    pub fn floatArrayRep(self: *Writer, values: []const f32) Error!Rep {
+        const at = self.offset();
+        try self.putU64(values.len);
+        for (values) |one| try self.putU32(@bitCast(one));
+        return Rep.make(.float, true, false, false, at);
+    }
+    pub fn matrix4ArrayRep(self: *Writer, values: []const f32) Error!Rep {
+        const at = self.offset();
+        try self.putU64(values.len / 16);
+        for (values) |one| try self.putF64(one);
+        return Rep.make(.matrix4d, true, false, false, at);
     }
     pub fn intArrayRep(self: *Writer, values: []const u32) Error!Rep {
         const at = self.offset();

@@ -876,6 +876,10 @@ pub const abi_functions = [_][]const u8{
     "goss_status goss_material_read_materialx(goss_engine *engine, const uint8_t *document, size_t document_len, uint32_t *out_nodes, uint32_t *out_mapped, uint32_t *out_unmapped, uint32_t *out_imported)",
     "goss_status goss_scene_read_usd(goss_engine *engine, const uint8_t *document, size_t document_len, goss_scene_read *out_read)",
     "goss_status goss_scene_usd_mesh(goss_engine *engine, const uint8_t *document, size_t document_len, uint32_t mesh_index, float *out_points, size_t points_capacity, uint32_t *out_point_count, uint32_t *out_face_counts, size_t face_capacity, uint32_t *out_face_count, uint32_t *out_indices, size_t indices_capacity, uint32_t *out_index_count, float *out_transform)",
+    "goss_status goss_scene_usd_skin(goss_engine *engine, const uint8_t *document, size_t document_len, uint32_t mesh_index, uint32_t *out_indices, size_t indices_capacity, uint32_t *out_index_count, float *out_weights, size_t weights_capacity, uint32_t *out_weight_count, uint32_t *out_influences)",
+    "goss_status goss_scene_usd_skeleton(goss_engine *engine, const uint8_t *document, size_t document_len, uint32_t skeleton_index, uint32_t *out_joint_count, float *out_rest, size_t rest_capacity, float *out_bind, size_t bind_capacity, float *out_transform)",
+    "goss_status goss_scene_usd_camera(goss_engine *engine, const uint8_t *document, size_t document_len, uint32_t camera_index, float *out_values, float *out_transform)",
+    "goss_status goss_scene_usd_light(goss_engine *engine, const uint8_t *document, size_t document_len, uint32_t light_index, float *out_values, float *out_transform)",
     "goss_status goss_scene_usd_layer(goss_engine *engine, const uint8_t *name, size_t name_len, const uint8_t *document, size_t document_len)",
     "goss_status goss_scene_usd_forget_layers(goss_engine *engine)",
     "goss_status goss_scene_usd_write(goss_engine *engine, const uint8_t *document, size_t document_len, uint8_t *out_bytes, size_t capacity, size_t *out_len)",
@@ -21480,6 +21484,129 @@ pub export fn goss_scene_usd_mesh(
         };
         if (out_transform) |into| for (0..16) |i| {
             into[i] = @floatCast(prim.transform[i]);
+        };
+        return .ok;
+    }
+    return .not_found;
+}
+
+/// One camera out of a scene document: eight numbers in the schema's units,
+/// the focal length, horizontal and vertical apertures, near and far clip,
+/// f-stop, focus distance and one for orthographic, with its transform.
+pub export fn goss_scene_usd_camera(engine: ?*Engine, document: ?[*]const u8, document_len: usize, camera_index: u32, out_values: ?*[8]f32, out_transform: ?*[16]f32) Status {
+    return scenePrimValues(engine, document, document_len, camera_index, .camera, out_values, out_transform);
+}
+
+/// One light out of a scene document: eight numbers, the shape as the
+/// schema's type (sphere, distant, rect, disk, dome, cylinder, other),
+/// intensity, exposure, colour, radius and cone angle, with its transform.
+pub export fn goss_scene_usd_light(engine: ?*Engine, document: ?[*]const u8, document_len: usize, light_index: u32, out_values: ?*[8]f32, out_transform: ?*[16]f32) Status {
+    return scenePrimValues(engine, document, document_len, light_index, .light, out_values, out_transform);
+}
+
+fn scenePrimValues(engine: ?*Engine, document: ?[*]const u8, document_len: usize, index: u32, kind: media.usd.PrimKind, out_values: ?*[8]f32, out_transform: ?*[16]f32) Status {
+    const e = engine orelse return .invalid_argument;
+    const src = document orelse return .invalid_argument;
+    const into = out_values orelse return .invalid_argument;
+    if (document_len == 0 or document_len > 64 << 20) return .invalid_argument;
+    var arena_state = std.heap.ArenaAllocator.init(e.gpa);
+    defer arena_state.deinit();
+    const stage = media.usd.compose(arena_state.allocator(), .{ .name = "", .source = src[0..document_len] }, e.scene_layers.items) catch return .invalid_argument;
+    var seen: u32 = 0;
+    for (stage.prims) |prim| {
+        if (prim.kind != kind) continue;
+        if (seen != index) {
+            seen += 1;
+            continue;
+        }
+        into.* = if (kind == .camera) (prim.camera orelse media.usd.Camera{}).values() else (prim.light orelse media.usd.Light{}).values();
+        if (out_transform) |moved| for (0..16) |i| {
+            moved[i] = @floatCast(prim.transform[i]);
+        };
+        return .ok;
+    }
+    return .not_found;
+}
+
+/// One skinned mesh's binding out of a scene document: the joint indices and
+/// weights, so many per point, as the counts always come back and whatever
+/// fits is written, with how many influences each point carries.
+pub export fn goss_scene_usd_skin(
+    engine: ?*Engine,
+    document: ?[*]const u8,
+    document_len: usize,
+    mesh_index: u32,
+    out_indices: ?[*]u32,
+    indices_capacity: usize,
+    out_index_count: ?*u32,
+    out_weights: ?[*]f32,
+    weights_capacity: usize,
+    out_weight_count: ?*u32,
+    out_influences: ?*u32,
+) Status {
+    const e = engine orelse return .invalid_argument;
+    const src = document orelse return .invalid_argument;
+    if (document_len == 0 or document_len > 64 << 20) return .invalid_argument;
+    var arena_state = std.heap.ArenaAllocator.init(e.gpa);
+    defer arena_state.deinit();
+    const stage = media.usd.compose(arena_state.allocator(), .{ .name = "", .source = src[0..document_len] }, e.scene_layers.items) catch return .invalid_argument;
+    var seen: u32 = 0;
+    for (stage.prims) |prim| {
+        if (prim.kind != .mesh) continue;
+        if (seen != mesh_index) {
+            seen += 1;
+            continue;
+        }
+        if (out_index_count) |held| held.* = @intCast(prim.joint_indices.len);
+        if (out_weight_count) |held| held.* = @intCast(prim.joint_weights.len);
+        if (out_influences) |held| held.* = prim.influences;
+        if (out_indices) |into| for (0..@min(indices_capacity, prim.joint_indices.len)) |i| {
+            into[i] = prim.joint_indices[i];
+        };
+        if (out_weights) |into| for (0..@min(weights_capacity, prim.joint_weights.len)) |i| {
+            into[i] = prim.joint_weights[i];
+        };
+        return .ok;
+    }
+    return .not_found;
+}
+
+/// One skeleton out of a scene document: how many joints, and the rest and
+/// bind transforms, sixteen numbers a joint, as far as they fit.
+pub export fn goss_scene_usd_skeleton(
+    engine: ?*Engine,
+    document: ?[*]const u8,
+    document_len: usize,
+    skeleton_index: u32,
+    out_joint_count: ?*u32,
+    out_rest: ?[*]f32,
+    rest_capacity: usize,
+    out_bind: ?[*]f32,
+    bind_capacity: usize,
+    out_transform: ?*[16]f32,
+) Status {
+    const e = engine orelse return .invalid_argument;
+    const src = document orelse return .invalid_argument;
+    if (document_len == 0 or document_len > 64 << 20) return .invalid_argument;
+    var arena_state = std.heap.ArenaAllocator.init(e.gpa);
+    defer arena_state.deinit();
+    const stage = media.usd.compose(arena_state.allocator(), .{ .name = "", .source = src[0..document_len] }, e.scene_layers.items) catch return .invalid_argument;
+    var seen: u32 = 0;
+    for (stage.prims) |prim| {
+        if (prim.kind != .skeleton) continue;
+        if (seen != skeleton_index) {
+            seen += 1;
+            continue;
+        }
+        if (out_joint_count) |held| held.* = @intCast(prim.joints.len);
+        if (out_rest) |into| for (0..@min(rest_capacity, prim.rest_transforms.len)) |i| {
+            into[i] = prim.rest_transforms[i];
+        };
+        if (out_bind) |into| for (0..@min(bind_capacity, prim.bind_transforms.len)) |i| {
+            into[i] = prim.bind_transforms[i];
+        };
+        if (out_transform) |moved| for (0..16) |i| {
+            moved[i] = @floatCast(prim.transform[i]);
         };
         return .ok;
     }
