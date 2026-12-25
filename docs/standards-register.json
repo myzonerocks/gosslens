@@ -340,11 +340,14 @@
       "url": "docs/VALIDATION.md",
       "class": "normative-profile",
       "status": "qualified",
-      "scope": "A reading is compared to a threshold only where a measurement backs it; everything else abstains. One decision function, and a presence built from raw readings carries no verdict.",
+      "scope": "A reading is compared to a threshold only where a measurement backs it; everything else abstains. One decision function, and a presence built from raw readings carries no verdict. Across modalities the same discipline: events pair by time inside a window, the lag between two clocks is measured and abstained on where the streams do not line up, two modalities' agreement is measured from pairs whose subjects are known and trusted only past a count, and a verdict names the modality that was missing or the pair that was unmeasured rather than deciding over it.",
       "tests": [
         "evidence.test.a raw score abstains rather than answering a threshold",
         "evidence.test.a presence built from raw readings reports no verdict",
-        "calibration.test.a category is calibrated only where a row measured it"
+        "calibration.test.a category is calibrated only where a row measured it",
+        "cross_modal.test.events pair by nearest time, closest first, and the leftovers are counted",
+        "cross_modal.test.the lag between two clocks is found where the streams line up, and not found where they do not",
+        "cross_modal.test.agreement between modalities is measured before it is trusted, and a verdict abstains for the reason it has"
       ],
       "deviations": [
         "The calibration list holds one row, so almost every reading this build produces is raw and says so."

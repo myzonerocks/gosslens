@@ -5,6 +5,10 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- Two modalities about the same moments are paired by time, the lag between
+  their clocks is measured, their agreement is measured before it is
+  trusted, and a verdict over a window abstains with the modality that was
+  missing or the pair that was unmeasured.
 - The spatial session carries the applicable OpenXR lifecycle: the published
   states and what each allows, the frame calls in order, a swapchain's images
   in turn, actions bound by interaction profile and extensions granted only
