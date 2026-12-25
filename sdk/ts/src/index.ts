@@ -2817,6 +2817,51 @@ export class GossAutoCut {
     return out;
   }
 
+  /// A frame through one effect of a published bundle over a window of the caller's, cut to
+  /// the frame and walked in tiles of the side given, or whole with a side of zero.
+  effectBundleRenderWindow(path: string, index: number, width: number, height: number, rgba: Uint8Array, window: ArrayLike<number>, tile: number): Uint8Array | null {
+    if (window.length !== 4) return null;
+    const bytes = new TextEncoder().encode(path);
+    const inPtr = this.mod.ccall("goss_alloc", "number", ["number"], [bytes.length || 4]) as number;
+    this.mod.HEAPU8.set(bytes, inPtr);
+    const count = width * height * 4;
+    const fromPtr = this.mod.ccall("goss_alloc", "number", ["number"], [count || 4]) as number;
+    this.mod.HEAPU8.set(rgba, fromPtr);
+    const intoPtr = this.mod.ccall("goss_alloc", "number", ["number"], [count || 4]) as number;
+    const boxPtr = this.mod.ccall("goss_alloc", "number", ["number"], [16]) as number;
+    this.mod.HEAPU8.set(new Uint8Array(Int32Array.from(window).buffer), boxPtr);
+    const status = this.mod.ccall(
+      "goss_fx_bundle_render_window",
+      "number",
+      ["number", "number", "number", "number", "number", "number", "number", "number", "number", "number"],
+      [this.handle, inPtr, bytes.length, index, width, height, fromPtr, intoPtr, boxPtr, tile],
+    ) as number;
+    const out = status === 0 ? this.mod.HEAPU8.slice(intoPtr, intoPtr + count) : null;
+    for (const [ptr, size] of [[inPtr, bytes.length || 4], [fromPtr, count || 4], [intoPtr, count || 4], [boxPtr, 16]] as const) {
+      this.mod.ccall("goss_free", null, ["number", "number"], [ptr, size]);
+    }
+    return out;
+  }
+
+  /// Whether one effect of a published bundle carries an overlay interact, which this host
+  /// names rather than draws. Null when the bundle cannot be read.
+  effectBundleOverlay(path: string, index: number): boolean | null {
+    const bytes = new TextEncoder().encode(path);
+    const inPtr = this.mod.ccall("goss_alloc", "number", ["number"], [bytes.length || 4]) as number;
+    this.mod.HEAPU8.set(bytes, inPtr);
+    const metaPtr = this.mod.ccall("goss_alloc", "number", ["number"], [4]) as number;
+    const status = this.mod.ccall(
+      "goss_fx_bundle_overlay",
+      "number",
+      ["number", "number", "number", "number", "number"],
+      [this.handle, inPtr, bytes.length, index, metaPtr],
+    ) as number;
+    const out = status === 0 ? this.mod.HEAPU32[metaPtr >> 2]! !== 0 : null;
+    this.mod.ccall("goss_free", null, ["number", "number"], [inPtr, bytes.length || 4]);
+    this.mod.ccall("goss_free", null, ["number", "number"], [metaPtr, 4]);
+    return out;
+  }
+
   /// One mesh a scene document carries, as the points, face corners and
   /// indices a builder needs, with the transform the prim carries.
   sceneMesh(document: string, index: number): GossSceneMesh | null {

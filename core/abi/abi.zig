@@ -897,6 +897,8 @@ pub const abi_functions = [_][]const u8{
     "goss_status goss_fx_bundle_count(const uint8_t *path, size_t path_len, uint32_t *out_count)",
     "goss_status goss_fx_bundle_identifier(const uint8_t *path, size_t path_len, uint32_t index, uint8_t *out_identifier, size_t out_capacity, size_t *out_len)",
     "goss_status goss_fx_bundle_render(goss_engine *engine, const uint8_t *path, size_t path_len, uint32_t index, uint32_t width, uint32_t height, const uint8_t *in_rgba, uint8_t *out_rgba)",
+    "goss_status goss_fx_bundle_render_window(goss_engine *engine, const uint8_t *path, size_t path_len, uint32_t index, uint32_t width, uint32_t height, const uint8_t *in_rgba, uint8_t *out_rgba, const int32_t *window, uint32_t tile)",
+    "goss_status goss_fx_bundle_overlay(goss_engine *engine, const uint8_t *path, size_t path_len, uint32_t index, uint32_t *out_has_overlay)",
     "goss_status goss_material_materialx_to_glf(goss_engine *engine, const uint8_t *document, size_t document_len, uint8_t *out, size_t capacity, size_t *out_len)",
     "goss_status goss_lens_verify_package(const uint8_t *bytes, size_t len, const uint8_t *public_key, size_t key_len, const uint8_t *signature, size_t signature_len, uint32_t *out_verified)",
     "goss_status goss_svg_render(goss_engine *engine, const uint8_t *document, size_t document_len, uint32_t width, uint32_t height, uint8_t *out_rgba)",
@@ -32578,5 +32580,82 @@ pub export fn goss_fx_bundle_render(
     effect.bind("Source", .{ .pixels = held, .width = width, .height = height, .row_bytes = width * 4 }) catch return .out_of_memory;
     effect.bind("Output", .{ .pixels = into[0..count], .width = width, .height = height, .row_bytes = width * 4 }) catch return .out_of_memory;
     effect.render(0, .{ 0, 0, @intCast(width), @intCast(height) }) catch return .unsupported;
+    return .ok;
+}
+
+/// A frame through one effect of a published bundle over a window of the
+/// caller's, cut to the frame and walked in tiles of the side given, or
+/// whole with a side of zero.
+pub export fn goss_fx_bundle_render_window(
+    engine: ?*Engine,
+    path: ?[*]const u8,
+    path_len: usize,
+    index: u32,
+    width: u32,
+    height: u32,
+    in_rgba: ?[*]const u8,
+    out_rgba: ?[*]u8,
+    window: ?*const [4]i32,
+    tile: u32,
+) Status {
+    const e = engine orelse return .invalid_argument;
+    const p = path orelse return .invalid_argument;
+    const source = in_rgba orelse return .invalid_argument;
+    const into = out_rgba orelse return .invalid_argument;
+    const asked = window orelse return .invalid_argument;
+    if (path_len == 0 or path_len > 4096) return .invalid_argument;
+    if (width == 0 or height == 0 or width > 16384 or height > 16384) return .invalid_argument;
+    if (!fx_host.Bundle.loadable) return .unsupported;
+
+    const count: usize = @as(usize, width) * @as(usize, height) * 4;
+    const held = e.gpa.alloc(u8, count) catch return .out_of_memory;
+    defer e.gpa.free(held);
+    @memcpy(held, source[0..count]);
+    @memcpy(into[0..count], source[0..count]);
+
+    var bundle = fx_host.Bundle.open(p[0..path_len]) catch return .not_found;
+    defer bundle.close();
+    const plugin = bundle.plugin(@intCast(index)) catch return .not_found;
+
+    const host = fx_host.Host.init(e.gpa) catch return .out_of_memory;
+    defer host.deinit();
+    const effect = host.open(plugin) catch return .unsupported;
+    defer host.close(effect);
+    host.live = effect;
+    defer host.live = null;
+
+    effect.describe("OfxImageEffectContextFilter") catch return .unsupported;
+    effect.create() catch return .unsupported;
+    effect.bind("Source", .{ .pixels = held, .width = width, .height = height, .row_bytes = width * 4 }) catch return .out_of_memory;
+    effect.bind("Output", .{ .pixels = into[0..count], .width = width, .height = height, .row_bytes = width * 4 }) catch return .out_of_memory;
+    effect.renderTiled(0, asked.*, tile) catch return .invalid_argument;
+    return .ok;
+}
+
+/// Whether one effect of a published bundle carries an overlay interact,
+/// which this host names rather than draws.
+pub export fn goss_fx_bundle_overlay(
+    engine: ?*Engine,
+    path: ?[*]const u8,
+    path_len: usize,
+    index: u32,
+    out_has_overlay: ?*u32,
+) Status {
+    const e = engine orelse return .invalid_argument;
+    const p = path orelse return .invalid_argument;
+    const answer = out_has_overlay orelse return .invalid_argument;
+    if (path_len == 0 or path_len > 4096) return .invalid_argument;
+    if (!fx_host.Bundle.loadable) return .unsupported;
+    var bundle = fx_host.Bundle.open(p[0..path_len]) catch return .not_found;
+    defer bundle.close();
+    const plugin = bundle.plugin(@intCast(index)) catch return .not_found;
+    const host = fx_host.Host.init(e.gpa) catch return .out_of_memory;
+    defer host.deinit();
+    const effect = host.open(plugin) catch return .unsupported;
+    defer host.close(effect);
+    host.live = effect;
+    defer host.live = null;
+    effect.describe("OfxImageEffectContextFilter") catch return .unsupported;
+    answer.* = if (effect.hasOverlay()) 1 else 0;
     return .ok;
 }

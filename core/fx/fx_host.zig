@@ -389,6 +389,36 @@ pub const Effect = struct {
         if (self.call(fx.action.render, @ptrCast(&self.instance), @ptrCast(&in_args), null) != 0) return error.Render;
     }
 
+    /// Renders over a window that may reach past the bound output: the window
+    /// is cut to the output's own bounds, refused when nothing remains, and
+    /// walked in tiles no larger than the side given where the plugin takes
+    /// tiles, or rendered whole where it said it does not.
+    pub fn renderTiled(self: *Effect, at_time: f64, window: [4]i32, tile: u32) Error!void {
+        const output = self.clipNamed("Output") orelse return error.Render;
+        const image = output.at(at_time) orelse return error.Render;
+        const cut: [4]i32 = .{
+            @max(window[0], 0),                               @max(window[1], 0),
+            @min(window[2], @as(i32, @intCast(image.width))), @min(window[3], @as(i32, @intCast(image.height))),
+        };
+        if (cut[2] <= cut[0] or cut[3] <= cut[1]) return error.Render;
+        const takes_tiles = (self.descriptor.int("OfxImageEffectPropSupportsTiles", 0) orelse 1) != 0;
+        if (!takes_tiles or tile == 0) return self.render(at_time, cut);
+        const side: i32 = @intCast(@min(tile, 16384));
+        var y = cut[1];
+        while (y < cut[3]) : (y += side) {
+            var x = cut[0];
+            while (x < cut[2]) : (x += side) {
+                try self.render(at_time, .{ x, y, @min(x + side, cut[2]), @min(y + side, cut[3]) });
+            }
+        }
+    }
+
+    /// Whether the plugin carries an overlay interact. This host draws none,
+    /// so the overlay is named to a caller rather than run.
+    pub fn hasOverlay(self: *const Effect) bool {
+        return self.descriptor.pointer("OfxImageEffectPluginPropOverlayInteractV1") != null;
+    }
+
     /// Renders a run of frames the way the contract orders it: the sequence
     /// opened once with its range and step, each frame rendered, the sequence
     /// closed, so a plugin that readies itself for a run is told it is one.
@@ -436,6 +466,9 @@ pub const Host = struct {
         try held.properties.setText(fx.prop.label, "Gosslens");
         try held.properties.setInt("OfxImageEffectHostPropIsBackground", &.{0});
         try held.properties.setInt("OfxImageEffectPropSupportsMultipleClipDepths", &.{1});
+        try held.properties.setInt("OfxImageEffectPropSupportsTiles", &.{1});
+        try held.properties.setInt("OfxImageEffectPropSupportsMultiResolution", &.{0});
+        try held.properties.setInt("OfxImageEffectPropSupportsOverlays", &.{0});
         try held.properties.setTextAt(fx.prop.supported_components, 0, fx.depth.byte);
         try held.properties.setTextAt(fx.prop.supported_components, 1, fx.depth.short);
         try held.properties.setTextAt(fx.prop.supported_components, 2, fx.depth.float);
@@ -1467,4 +1500,32 @@ test "a run of frames is rendered as one sequence, opened and closed around ever
     try t.expectEqual(@as(u8, 100), drawn[0]);
     // A step that would never advance is refused rather than looped on.
     try t.expectError(error.Render, effect.renderSequence(0, 10, 0, .{ 0, 0, @intCast(side), @intCast(side) }));
+}
+
+test "a window past the bound output is cut to it and rendered in tiles" {
+    const plugin = OfxGetPluginDissolve(0) orelse return error.NoPlugin;
+    const host = try Host.init(t.allocator);
+    defer host.deinit();
+    const effect = try host.open(plugin);
+    defer host.close(effect);
+    host.live = effect;
+    defer host.live = null;
+    try effect.describe(fx.context.transition);
+    try effect.create();
+    const side: u32 = 4;
+    var from: [4 * 4 * 4]u8 = @splat(0);
+    var to: [4 * 4 * 4]u8 = @splat(200);
+    var drawn: [4 * 4 * 4]u8 = @splat(7);
+    try effect.bind("SourceFrom", .{ .pixels = &from, .width = side, .height = side, .row_bytes = side * 4 });
+    try effect.bind("SourceTo", .{ .pixels = &to, .width = side, .height = side, .row_bytes = side * 4 });
+    try effect.bind("Output", .{ .pixels = &drawn, .width = side, .height = side, .row_bytes = side * 4 });
+    try effect.keyParam("Transition", 0, 1);
+    // Asked for twice the image in three-pixel tiles, the host renders the
+    // image and no more: every pixel is drawn, none past the edge is touched.
+    try effect.renderTiled(0, .{ -2, -2, 8, 8 }, 3);
+    for (drawn) |one| try t.expectEqual(@as(u8, 200), one);
+    // A window with nothing inside the output is refused rather than drawn.
+    try t.expectError(error.Render, effect.renderTiled(0, .{ 4, 4, 9, 9 }, 3));
+    // The reference transition carries no overlay, and the host says so.
+    try t.expect(!effect.hasOverlay());
 }

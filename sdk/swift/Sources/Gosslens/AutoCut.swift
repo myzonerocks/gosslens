@@ -1430,6 +1430,31 @@ public final class GossAutoCut: @unchecked Sendable {
         return out
     }
 
+    /// A frame through one effect of a published bundle over a window of the caller's, cut to
+    /// the frame and walked in tiles of the side given, or whole with a side of zero.
+    public func effectBundleRenderWindow(path: String, at index: UInt32, width: UInt32, height: UInt32, rgba: [UInt8], window: [Int32], tile: UInt32) throws -> [UInt8] {
+        guard window.count == 4 else { throw GossStatus.invalidArgument }
+        var bytes = Array(path.utf8)
+        var out = [UInt8](repeating: 0, count: Int(width) * Int(height) * 4)
+        try bytes.withUnsafeMutableBufferPointer { buffer in
+            try out.withUnsafeMutableBufferPointer { o in
+                try checked(goss_fx_bundle_render_window(self.engine.handle, buffer.baseAddress, buffer.count, index, width, height, rgba, o.baseAddress, window, tile))
+            }
+        }
+        return out
+    }
+
+    /// Whether one effect of a published bundle carries an overlay interact, which this host
+    /// names rather than draws.
+    public func effectBundleOverlay(path: String, at index: UInt32) throws -> Bool {
+        var bytes = Array(path.utf8)
+        var has: UInt32 = 0
+        try bytes.withUnsafeMutableBufferPointer { buffer in
+            try checked(goss_fx_bundle_overlay(self.engine.handle, buffer.baseAddress, buffer.count, index, &has))
+        }
+        return has != 0
+    }
+
     /// Every cut of a plan, in order.
     public func cuts(of plan: GossPlan) throws -> [GossCut] {
         var out: [GossCut] = []

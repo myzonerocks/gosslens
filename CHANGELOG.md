@@ -5,6 +5,10 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- The OpenFX host renders over a window of the caller's, cut to the frame
+  and walked in tiles, through `goss_fx_bundle_render_window`, and says
+  whether an effect carries an overlay interact through
+  `goss_fx_bundle_overlay`; overlays are named rather than drawn.
 - A colour goes through the ACES reference gamut compression, or back out of
   it, through `goss_grade_gamut_compress` in every SDK, with the published
   thresholds, limits and power or seven of the caller's own.

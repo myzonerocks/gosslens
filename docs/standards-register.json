@@ -569,9 +569,11 @@
         "fx_host.test.a clip answers the frame a plugin asks for rather than only the last one",
         "fx_host.test.the timeline, progress and message suites answer a plugin as the contract says",
         "fx_host.test.a plugin that takes reals renders them exactly, asks for them, and a byte-only plugin is never handed them",
-        "fx_host.test.a run of frames is rendered as one sequence, opened and closed around every frame"
+        "fx_host.test.a run of frames is rendered as one sequence, opened and closed around every frame",
+        "fx_host.test.a window past the bound output is cut to it and rendered in tiles"
       ],
       "deviations": [
+        "Overlay interacts are named, never drawn: the host says it supports no overlays and answers whether a plugin carries one.",
         "A message's format is laid out by the host's own formatter: %s %c %d %i %u %x %f %g %% and a width or precision; another specifier is written as it came.",
         "Interacts and custom parameter drawing are not answered; the host draws no interface.",
         "Clip preferences are taken for pixel depth; a frame rate, fielding or aspect a plugin asks for is not yet acted on; a tiled render request past the bound image is answered with the bounds of what is there, never with pixels that do not exist.",

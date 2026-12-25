@@ -1,4 +1,4 @@
-abi 0.763
+abi 0.765
 type abi.FrameDesc size=32 align=8
   field width offset=0 size=4
   field height offset=4 size=4
@@ -1012,6 +1012,8 @@ fn goss_status goss_fusion_reading_strangeness(const float *reading, const float
 fn goss_status goss_fx_bundle_count(const uint8_t *path, size_t path_len, uint32_t *out_count)
 fn goss_status goss_fx_bundle_identifier(const uint8_t *path, size_t path_len, uint32_t index, uint8_t *out_identifier, size_t out_capacity, size_t *out_len)
 fn goss_status goss_fx_bundle_render(goss_engine *engine, const uint8_t *path, size_t path_len, uint32_t index, uint32_t width, uint32_t height, const uint8_t *in_rgba, uint8_t *out_rgba)
+fn goss_status goss_fx_bundle_render_window(goss_engine *engine, const uint8_t *path, size_t path_len, uint32_t index, uint32_t width, uint32_t height, const uint8_t *in_rgba, uint8_t *out_rgba, const int32_t *window, uint32_t tile)
+fn goss_status goss_fx_bundle_overlay(goss_engine *engine, const uint8_t *path, size_t path_len, uint32_t index, uint32_t *out_has_overlay)
 fn goss_status goss_material_materialx_to_glf(goss_engine *engine, const uint8_t *document, size_t document_len, uint8_t *out, size_t capacity, size_t *out_len)
 fn goss_status goss_lens_verify_package(const uint8_t *bytes, size_t len, const uint8_t *public_key, size_t key_len, const uint8_t *signature, size_t signature_len, uint32_t *out_verified)
 fn goss_status goss_svg_render(goss_engine *engine, const uint8_t *document, size_t document_len, uint32_t width, uint32_t height, uint8_t *out_rgba)

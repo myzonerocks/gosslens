@@ -4330,6 +4330,33 @@ export fn Java_com_gosslens_Gosslens_nativeFxBundleIdentifier(env: *JniEnv, cls:
     return @intCast(written);
 }
 
+export fn Java_com_gosslens_Gosslens_nativeFxBundleRenderWindow(env: *JniEnv, cls: jobject, engine: i64, path: jobject, path_len: i32, index: i32, width: i32, height: i32, in_rgba: jobject, out_rgba: jobject, window: jobject, tile: i32) i32 {
+    _ = cls;
+    const src = getDirectBufferAddress(env, path) orelse return @backingInt(abi.Status.invalid_argument);
+    const from = getDirectBufferAddress(env, in_rgba) orelse return @backingInt(abi.Status.invalid_argument);
+    const into = getDirectBufferAddress(env, out_rgba) orelse return @backingInt(abi.Status.invalid_argument);
+    const box: *const [4]i32 = @ptrCast(@alignCast(getDirectBufferAddress(env, window) orelse return @backingInt(abi.Status.invalid_argument)));
+    return @backingInt(abi.goss_fx_bundle_render_window(
+        engineFromHandle(engine),
+        src,
+        @intCast(@max(path_len, 0)),
+        @intCast(@max(index, 0)),
+        @intCast(@max(width, 0)),
+        @intCast(@max(height, 0)),
+        from,
+        into,
+        box,
+        @intCast(@max(tile, 0)),
+    ));
+}
+
+export fn Java_com_gosslens_Gosslens_nativeFxBundleOverlay(env: *JniEnv, cls: jobject, engine: i64, path: jobject, path_len: i32, index: i32, meta: jobject) i32 {
+    _ = cls;
+    const src = getDirectBufferAddress(env, path) orelse return @backingInt(abi.Status.invalid_argument);
+    const answer: *u32 = @ptrCast(@alignCast(getDirectBufferAddress(env, meta) orelse return @backingInt(abi.Status.invalid_argument)));
+    return @backingInt(abi.goss_fx_bundle_overlay(engineFromHandle(engine), src, @intCast(@max(path_len, 0)), @intCast(@max(index, 0)), answer));
+}
+
 export fn Java_com_gosslens_Gosslens_nativeFxBundleRender(env: *JniEnv, cls: jobject, engine: i64, path: jobject, path_len: i32, index: i32, width: i32, height: i32, in_rgba: jobject, out_rgba: jobject) i32 {
     _ = cls;
     const src = getDirectBufferAddress(env, path) orelse return @backingInt(abi.Status.invalid_argument);

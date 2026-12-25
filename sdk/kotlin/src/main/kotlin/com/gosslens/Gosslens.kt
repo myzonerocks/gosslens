@@ -2815,6 +2815,27 @@ object Gosslens {
         outRgba: ByteBuffer,
     ): Int
 
+    @PublishedApi internal external fun nativeFxBundleRenderWindow(
+        engine: Long,
+        path: ByteBuffer,
+        pathLen: Int,
+        index: Int,
+        width: Int,
+        height: Int,
+        inRgba: ByteBuffer,
+        outRgba: ByteBuffer,
+        window: ByteBuffer,
+        tile: Int,
+    ): Int
+
+    @PublishedApi internal external fun nativeFxBundleOverlay(
+        engine: Long,
+        path: ByteBuffer,
+        pathLen: Int,
+        index: Int,
+        meta: ByteBuffer,
+    ): Int
+
     @PublishedApi internal external fun nativeSceneMesh(
         engine: Long,
         document: ByteBuffer,
@@ -10393,6 +10414,42 @@ class GossAutoCut internal constructor(
         val out = ByteArray(width * height * 4)
         into.get(out)
         return out
+    }
+
+    /** A frame through one effect of a published bundle over a window of the caller's, cut to
+     *  the frame and walked in tiles of the side given, or whole with a side of zero. */
+    fun effectBundleRenderWindow(
+        path: String,
+        index: Int,
+        width: Int,
+        height: Int,
+        rgba: ByteArray,
+        window: IntArray,
+        tile: Int,
+    ): ByteArray? {
+        if (window.size != 4) return null
+        val (held, size) = pathBuffer(path)
+        val from = direct(maxOf(rgba.size, 1))
+        from.put(rgba).rewind()
+        val into = direct(maxOf(width * height * 4, 1))
+        val box = direct(16)
+        for (i in 0 until 4) box.putInt(i * 4, window[i])
+        if (Gosslens.nativeFxBundleRenderWindow(engine.handle, held, size, index, width, height, from, into, box, tile) != 0) return null
+        val out = ByteArray(width * height * 4)
+        into.get(out)
+        return out
+    }
+
+    /** Whether one effect of a published bundle carries an overlay interact, which this host
+     *  names rather than draws. Null when the bundle cannot be read. */
+    fun effectBundleOverlay(
+        path: String,
+        index: Int,
+    ): Boolean? {
+        val (held, size) = pathBuffer(path)
+        val meta = direct(4)
+        if (Gosslens.nativeFxBundleOverlay(engine.handle, held, size, index, meta) != 0) return null
+        return meta.getInt(0) != 0
     }
 
     /** One mesh a scene document carries: the points, how many corners each

@@ -33,7 +33,7 @@ extern "C" {
 #endif
 
 #define GOSS_ABI_MAJOR 0u
-#define GOSS_ABI_MINOR 763u
+#define GOSS_ABI_MINOR 765u
 /* Advances with every approved incompatible change, which the pre-1.0 migration
  * permits. The major alone cannot separate two incompatible surfaces in one
  * pre-1.0 line, so a caller built against another revision is refused. */
@@ -1762,6 +1762,15 @@ goss_status goss_fx_bundle_identifier(const uint8_t *path, size_t path_len, uint
 /* Any-thread. A frame through one effect of a published bundle, in the filter
    context: the engine owns both pictures and the plugin draws into the second. */
 goss_status goss_fx_bundle_render(goss_engine *engine, const uint8_t *path, size_t path_len, uint32_t index, uint32_t width, uint32_t height, const uint8_t *in_rgba, uint8_t *out_rgba);
+
+/* Any-thread. A frame through one effect of a published bundle over a window
+   of the caller's, x1 y1 x2 y2, cut to the frame and walked in tiles of the
+   side given, or whole with a side of zero. */
+goss_status goss_fx_bundle_render_window(goss_engine *engine, const uint8_t *path, size_t path_len, uint32_t index, uint32_t width, uint32_t height, const uint8_t *in_rgba, uint8_t *out_rgba, const int32_t *window, uint32_t tile);
+
+/* Any-thread. Whether one effect of a published bundle carries an overlay
+   interact, which this host names rather than draws. */
+goss_status goss_fx_bundle_overlay(goss_engine *engine, const uint8_t *path, size_t path_len, uint32_t index, uint32_t *out_has_overlay);
 
 goss_status goss_material_read_materialx(goss_engine *engine, const uint8_t *document, size_t document_len, uint32_t *out_nodes, uint32_t *out_mapped, uint32_t *out_unmapped, uint32_t *out_imported);
 
