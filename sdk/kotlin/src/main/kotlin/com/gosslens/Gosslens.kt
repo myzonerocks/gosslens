@@ -10356,7 +10356,10 @@ class GossAutoCut internal constructor(
     /** Gives the engine a scene layer by the name other layers use for it, so a
      * stage read afterwards composes its sublayers, references and payloads
      * from it. A name given twice keeps the later text. */
-    fun provideSceneLayer(name: String, document: String): Boolean {
+    fun provideSceneLayer(
+        name: String,
+        document: String,
+    ): Boolean {
         val nameBytes = name.toByteArray(Charsets.UTF_8)
         val held = ByteBuffer.allocateDirect(maxOf(nameBytes.size, 1)).order(ByteOrder.nativeOrder())
         held.put(nameBytes).rewind()
