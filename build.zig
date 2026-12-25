@@ -1313,6 +1313,7 @@ pub fn build(b: *std.Build) void {
         .imports = &.{.{ .name = "ofx_c", .module = fxHeaders(b, target, optimize).createModule() }},
     }) });
     fx_host_tests.root_module.addIncludePath(b.path(".vendor/openfx/include"));
+    fx_host_tests.root_module.addCSourceFile(.{ .file = b.path("core/fx/fx_varargs.c"), .flags = &.{ "-std=c99", "-fno-sanitize=undefined" } });
     fx_host_tests.root_module.addCSourceFile(.{ .file = b.path("examples/openfx-reference/dissolve.c"), .flags = &.{"-std=c11"} });
     // The upstream project's own example plugin, unmodified, compiled from the
     // pinned tree: an effect somebody else wrote, run by this host.
@@ -2419,6 +2420,21 @@ pub fn build(b: *std.Build) void {
 
     const harness_step = b.step("harness", "Build and run the desktop harness (draws through the graph on screen)");
     const conformance_step = b.step("conformance", "Run a reference lens through the real ABI twice and prove bit-stable output");
+    // The proofs activate packages from every catalogue by name, so a fresh
+    // checkout packages them all first rather than failing to find one.
+    conformance_step.dependOn(lens_package_reference_step);
+    conformance_step.dependOn(wardrobe_package_step);
+    conformance_step.dependOn(character_package_step);
+    conformance_step.dependOn(ensemble_package_step);
+    conformance_step.dependOn(environment_package_step);
+    // The signed benchmark package and the third party's own experience,
+    // packaged by the published tool: both are read by name as well, and a
+    // lane that cached neither had been passing on what an older run left.
+    conformance_step.dependOn(&paper_verify.step);
+    const third_party_pack = b.addRunArtifact(lens_validator_exe);
+    third_party_pack.setCwd(b.path("."));
+    third_party_pack.addArgs(&.{ "examples/third-party/aurora-nights", "--package", "zig-out/packages/aurora-nights" });
+    conformance_step.dependOn(&third_party_pack.step);
     if (have_render_stack and gltf_module != null and target.result.os.tag == .macos) {
         const bgfx_lib = buildBgfxLib(b, target, optimize);
         const glfw_lib = buildGlfwLib(b, target, optimize);
@@ -3688,23 +3704,34 @@ fn navmeshModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.
 /// per target and memoised, because both the engine and the host's own tests
 /// read the same structures.
 fn fxHeaders(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) *std.Build.Step.TranslateC {
+    // The published headers reach only for limits.h, and a system limits.h
+    // chains on into whatever sysroot the host has: on a Linux runner the
+    // host's own for an Android slice. A shim answers the two limits they
+    // use from the compiler's constants, so no libc is linked or searched.
     const headers = b.addTranslateC(.{
         .root_source_file = b.path("core/fx/openfx_c.h"),
         .target = target,
         .optimize = optimize,
+        .link_libc = false,
     });
+    headers.addIncludePath(b.path("core/fx/shim"));
     headers.addIncludePath(b.path(".vendor/openfx/include"));
     return headers;
 }
 
 fn fxHostModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) *std.Build.Module {
     const key = b.fmt("goss-fx-host-{s}-{s}", .{ target.result.zigTriple(b.allocator) catch "t", @tagName(optimize) });
-    return memoModule(b, key, .{
+    if (memoized(key)) |existing| return existing;
+    const module = memoModule(b, key, .{
         .root_source_file = b.path("core/fx/fx_host.zig"),
         .target = target,
         .optimize = optimize,
         .imports = &.{.{ .name = "ofx_c", .module = fxHeaders(b, target, optimize).createModule() }},
     });
+    // The suite's variadic entries are read in C, which reads them on every
+    // target this engine builds for.
+    module.addCSourceFile(.{ .file = b.path("core/fx/fx_varargs.c"), .flags = &.{ "-std=c99", "-fno-sanitize=undefined" } });
+    return module;
 }
 
 fn spatialModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, math: *std.Build.Module) *std.Build.Module {
@@ -4450,9 +4477,11 @@ const SyncMlChain = struct { engine: *std.Build.Module, sample: *std.Build.Modul
 fn syncMlChain(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, sampler_mod: *std.Build.Module) SyncMlChain {
     // Memoized, because two rails share this chain on the same target now and two
     // modules over one file in one compile is the collision the module rule names.
+    // The sampler is part of the key: a chain handed another sampler of the same
+    // file is another chain, or a rail inherits a second sampler it never asked for.
     const triple = target.result.zigTriple(b.allocator) catch "t";
-    const engine_key = b.fmt("goss-onnx-engine-{s}-{s}", .{ triple, @tagName(optimize) });
-    const sample_key = b.fmt("goss-onnx-sample-{s}-{s}", .{ triple, @tagName(optimize) });
+    const engine_key = b.fmt("goss-onnx-engine-{s}-{s}-{x}", .{ triple, @tagName(optimize), @intFromPtr(sampler_mod) });
+    const sample_key = b.fmt("goss-onnx-sample-{s}-{s}-{x}", .{ triple, @tagName(optimize), @intFromPtr(sampler_mod) });
     if (memoized(engine_key)) |engine| {
         return .{ .engine = engine, .sample = memoized(sample_key).? };
     }

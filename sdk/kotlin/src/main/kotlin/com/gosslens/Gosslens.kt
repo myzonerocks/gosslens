@@ -1666,7 +1666,6 @@ object Gosslens {
         out: ByteBuffer,
     ): Int
 
-
     @PublishedApi internal external fun nativeCompositeBlend(
         mode: Int,
         backdrop: ByteBuffer,
@@ -1978,8 +1977,6 @@ object Gosslens {
         name: ByteBuffer,
         nameLen: Int,
     ): Int
-
-
 
     @PublishedApi internal external fun nativeAutoCutCutAt(
         engine: Long,
@@ -2691,40 +2688,116 @@ object Gosslens {
         bypass: Int,
     ): Int
 
-    @PublishedApi internal external fun nativeVoiceBypassed(
-        session: Long,
+    @PublishedApi internal external fun nativeVoiceBypassed(session: Long): Int
+
+    @PublishedApi internal external fun nativeWardrobeTransfer(
+        engine: Long,
+        model: ByteBuffer,
+        modelLen: Int,
+        wearer: ByteBuffer,
+        garment: ByteBuffer,
+        garmentMask: ByteBuffer,
+        occluder: ByteBuffer?,
+        width: Int,
+        height: Int,
+        out: ByteBuffer,
     ): Int
 
-    @PublishedApi internal external fun nativeWardrobeTransfer(engine: Long, model: ByteBuffer, modelLen: Int, wearer: ByteBuffer, garment: ByteBuffer, garmentMask: ByteBuffer, occluder: ByteBuffer?, width: Int, height: Int, out: ByteBuffer): Int
+    @PublishedApi internal external fun nativeCameraMotion(
+        session: Long,
+        out: ByteBuffer,
+    ): Int
 
-    @PublishedApi internal external fun nativeCameraMotion(session: Long, out: ByteBuffer): Int
     @PublishedApi internal external fun nativeResetTracking(session: Long): Int
 
-    @PublishedApi internal external fun nativeBodyBuild(session: Long, out: ByteBuffer): Int
+    @PublishedApi internal external fun nativeBodyBuild(
+        session: Long,
+        out: ByteBuffer,
+    ): Int
 
-    @PublishedApi internal external fun nativeFitToMeasuredBody(session: Long, enabled: Int): Int
+    @PublishedApi internal external fun nativeFitToMeasuredBody(
+        session: Long,
+        enabled: Int,
+    ): Int
 
-    @PublishedApi internal external fun nativeGradeCdlRead(engine: Long, document: ByteBuffer, documentLen: Int, out: ByteBuffer): Int
+    @PublishedApi internal external fun nativeGradeCdlRead(
+        engine: Long,
+        document: ByteBuffer,
+        documentLen: Int,
+        out: ByteBuffer,
+    ): Int
 
-    @PublishedApi internal external fun nativeGradeCdlWrite(engine: Long, grade: ByteBuffer, out: ByteBuffer?, capacity: Int): Int
+    @PublishedApi internal external fun nativeGradeCdlWrite(
+        engine: Long,
+        grade: ByteBuffer,
+        out: ByteBuffer?,
+        capacity: Int,
+    ): Int
 
-    @PublishedApi internal external fun nativeGradeCdlApply(grade: ByteBuffer, rgb: ByteBuffer): Int
+    @PublishedApi internal external fun nativeGradeCdlApply(
+        grade: ByteBuffer,
+        rgb: ByteBuffer,
+    ): Int
 
-    @PublishedApi internal external fun nativeGradeClfApply(engine: Long, document: ByteBuffer, documentLen: Int, rgb: ByteBuffer): Int
+    @PublishedApi internal external fun nativeGradeClfApply(
+        engine: Long,
+        document: ByteBuffer,
+        documentLen: Int,
+        rgb: ByteBuffer,
+    ): Int
 
-    @PublishedApi internal external fun nativeXrViewProjection(angles: ByteBuffer, near: Float, far: Float, out: ByteBuffer): Int
+    @PublishedApi internal external fun nativeXrViewProjection(
+        angles: ByteBuffer,
+        near: Float,
+        far: Float,
+        out: ByteBuffer,
+    ): Int
 
-    @PublishedApi internal external fun nativeXrPoseMatrix(pose: ByteBuffer, out: ByteBuffer): Int
+    @PublishedApi internal external fun nativeXrPoseMatrix(
+        pose: ByteBuffer,
+        out: ByteBuffer,
+    ): Int
 
-    @PublishedApi internal external fun nativeFusionAssociateSound(level: Float, mouths: ByteBuffer, ids: ByteBuffer, count: Int, out: ByteBuffer): Int
+    @PublishedApi internal external fun nativeFusionAssociateSound(
+        level: Float,
+        mouths: ByteBuffer,
+        ids: ByteBuffer,
+        count: Int,
+        out: ByteBuffer,
+    ): Int
 
-    @PublishedApi internal external fun nativeFusionReadingStrangeness(reading: ByteBuffer, mean: ByteBuffer, spread: ByteBuffer, count: Int, past: Float, out: ByteBuffer): Int
+    @PublishedApi internal external fun nativeFusionReadingStrangeness(
+        reading: ByteBuffer,
+        mean: ByteBuffer,
+        spread: ByteBuffer,
+        count: Int,
+        past: Float,
+        out: ByteBuffer,
+    ): Int
 
-    @PublishedApi internal external fun nativeFxBundleCount(path: ByteBuffer, pathLen: Int): Int
+    @PublishedApi internal external fun nativeFxBundleCount(
+        path: ByteBuffer,
+        pathLen: Int,
+    ): Int
 
-    @PublishedApi internal external fun nativeFxBundleIdentifier(path: ByteBuffer, pathLen: Int, index: Int, out: ByteBuffer?, capacity: Int): Int
+    @PublishedApi internal external fun nativeFxBundleIdentifier(
+        path: ByteBuffer,
+        pathLen: Int,
+        index: Int,
+        out: ByteBuffer?,
+        capacity: Int,
+    ): Int
 
-    @PublishedApi internal external fun nativeFxBundleRender(engine: Long, path: ByteBuffer, pathLen: Int, index: Int, width: Int, height: Int, inRgba: ByteBuffer, outRgba: ByteBuffer): Int
+    @PublishedApi internal external fun nativeFxBundleRender(
+        engine: Long,
+        path: ByteBuffer,
+        pathLen: Int,
+        index: Int,
+        width: Int,
+        height: Int,
+        inRgba: ByteBuffer,
+        outRgba: ByteBuffer,
+    ): Int
 
     @PublishedApi internal external fun nativeSceneMesh(
         engine: Long,
@@ -4275,8 +4348,17 @@ class GossEngine private constructor(
         nameBuffer.put(nameBytes).rewind()
         mediaBuffer.put(mediaBytes).rewind()
         return Gosslens.nativeProjectAddClip(
-            handle, project, track, index, nameBuffer, nameBytes.size, mediaBuffer, mediaBytes.size,
-            sourceStart, sourceEnd, sourceRate,
+            handle,
+            project,
+            track,
+            index,
+            nameBuffer,
+            nameBytes.size,
+            mediaBuffer,
+            mediaBytes.size,
+            sourceStart,
+            sourceEnd,
+            sourceRate,
         ) == 0
     }
 
@@ -4571,10 +4653,21 @@ class GossEngine private constructor(
         codecBuffer.put(codec.toByteArray(Charsets.US_ASCII)).rewind()
         kindBuffer.put(configKind.toByteArray(Charsets.US_ASCII)).rewind()
         if (config.isNotEmpty()) configBuffer.put(config).rewind()
-        val track = Gosslens.nativeMuxerAddTrack(
-            handle, muxer, kind, timescale, codecBuffer, kindBuffer, configBuffer, config.size,
-            width, height, channels, sampleRate,
-        )
+        val track =
+            Gosslens.nativeMuxerAddTrack(
+                handle,
+                muxer,
+                kind,
+                timescale,
+                codecBuffer,
+                kindBuffer,
+                configBuffer,
+                config.size,
+                width,
+                height,
+                channels,
+                sampleRate,
+            )
         return if (track < 0) null else track
     }
 
@@ -7408,12 +7501,12 @@ class GossSession private constructor(
 
     /** Where the face the active lens wears came from (0 none, 1 synthetic,
      * 2 original, 3 consented) and whether to disclose the change. */
-private val wornFitBuffer: ByteBuffer =
+    private val wornFitBuffer: ByteBuffer =
         ByteBuffer.allocateDirect(2 * 4).order(java.nio.ByteOrder.nativeOrder())
 
     /** How long the body part a worn piece rides measures, with its sigma, or
      * null where the engine will not state a size from pixels alone. */
-private val wornSizeBuffer: ByteBuffer =
+    private val wornSizeBuffer: ByteBuffer =
         ByteBuffer.allocateDirect(8).order(java.nio.ByteOrder.nativeOrder())
 
     /** How wide the real piece a node draws is, in millimetres, as the document
@@ -7466,8 +7559,7 @@ private val wornSizeBuffer: ByteBuffer =
 
     /** Whether the body sculpt and the garments over it follow the measured
      * build rather than the one the lens states. */
-    fun fitToMeasuredBody(on: Boolean): Boolean =
-        Gosslens.nativeFitToMeasuredBody(handle, if (on) 1 else 0) == 0
+    fun fitToMeasuredBody(on: Boolean): Boolean = Gosslens.nativeFitToMeasuredBody(handle, if (on) 1 else 0) == 0
 
     fun identityChange(): Pair<Int, Boolean> {
         if (Gosslens.nativeIdentityChange(handle, identityBuffer) != 0) return Pair(0, true)
@@ -8372,16 +8464,18 @@ private val wornSizeBuffer: ByteBuffer =
         toExposure: Float,
         toWhiteBalance: Float,
     ): Boolean {
-        val from = fromRect?.let {
-            val buffer = ByteBuffer.allocateDirect(16).order(ByteOrder.nativeOrder())
-            buffer.asFloatBuffer().put(it.copyOf(4))
-            buffer
-        }
-        val to = toRect?.let {
-            val buffer = ByteBuffer.allocateDirect(16).order(ByteOrder.nativeOrder())
-            buffer.asFloatBuffer().put(it.copyOf(4))
-            buffer
-        }
+        val from =
+            fromRect?.let {
+                val buffer = ByteBuffer.allocateDirect(16).order(ByteOrder.nativeOrder())
+                buffer.asFloatBuffer().put(it.copyOf(4))
+                buffer
+            }
+        val to =
+            toRect?.let {
+                val buffer = ByteBuffer.allocateDirect(16).order(ByteOrder.nativeOrder())
+                buffer.asFloatBuffer().put(it.copyOf(4))
+                buffer
+            }
         return Gosslens.nativeSessionSetJoinLayers(handle, from, to, fromExposure, fromWhiteBalance, toExposure, toWhiteBalance) == 0
     }
 
@@ -8392,11 +8486,12 @@ private val wornSizeBuffer: ByteBuffer =
         importId: Int,
         knob: FloatArray? = null,
     ): Boolean {
-        val buffer = knob?.let {
-            val held = ByteBuffer.allocateDirect(16).order(ByteOrder.nativeOrder())
-            held.asFloatBuffer().put(it.copyOf(4))
-            held
-        }
+        val buffer =
+            knob?.let {
+                val held = ByteBuffer.allocateDirect(16).order(ByteOrder.nativeOrder())
+                held.asFloatBuffer().put(it.copyOf(4))
+                held
+            }
         return Gosslens.nativeSessionSetJoinImport(handle, importId, buffer) == 0
     }
 
@@ -8412,7 +8507,6 @@ private val wornSizeBuffer: ByteBuffer =
 
     /** Ends the join, so the composite goes back to its layout. */
     fun clearJoin() = Gosslens.nativeSessionClearJoin(handle)
-
 
     fun clearLayout(): Boolean = Gosslens.nativeClearLayout(handle) == 0
 
@@ -8999,7 +9093,6 @@ data class GossProjectClip(
     val mediaPresent: Boolean,
 )
 
-/** What an export covers at an exact cadence. */
 /** What a scene document holds, as this engine reads it. */
 data class GossSceneRead(
     val prims: Int,
@@ -9760,10 +9853,6 @@ class GossAutoCut internal constructor(
         return (0 until minOf(written, count)).map { GossEditLayout.captionSpan(buffer) }
     }
 
-    /** The plan last built, written as a lens the engine draws itself: one
-     * sprite per cut reads the host source named `<prefix><item>`, and the
-     * lens's own `reel` timer ramps each cut in at its time. Null when there
-     * is no plan. */
     /** The plan as an OpenTimelineIO document, or null when it cannot be
      * written. */
     fun timeline(sourcePrefix: String = "item"): String? {
@@ -9923,8 +10012,6 @@ class GossAutoCut internal constructor(
         timestampUs: Long,
     ): Boolean = Gosslens.nativeRecordingSubmitRgba(engine.handle, rgba, stride, timestampUs) == 0
 
-    /** How much of a material document this engine draws: nodes held, nodes
-     * mapped onto a node this engine has, and nodes not. */
     /** Whether a package is the one its author signed, which is what a host
      * asks before anything inside it runs. */
     fun verifyPackage(
@@ -9985,11 +10072,17 @@ class GossAutoCut internal constructor(
         return String(held, Charsets.UTF_8)
     }
 
-    /** What a scene document holds: the prims carried, the geometry they
-     * state, the layers they point at, and what the reader did not carry. */
     /** The garment in one picture drawn onto the person in another, through
      * the learned transfer. Every picture is the same size, straight RGBA. */
-    fun wardrobeTransfer(model: ByteArray, wearer: ByteArray, garment: ByteArray, garmentMask: ByteArray, width: Int, height: Int, occluder: ByteArray? = null): ByteArray? {
+    fun wardrobeTransfer(
+        model: ByteArray,
+        wearer: ByteArray,
+        garment: ByteArray,
+        garmentMask: ByteArray,
+        width: Int,
+        height: Int,
+        occluder: ByteArray? = null,
+    ): ByteArray? {
         val count = width * height * 4
         val held = direct(maxOf(model.size, 1))
         held.put(model).rewind()
@@ -9999,11 +10092,12 @@ class GossAutoCut internal constructor(
         piece.put(garment).rewind()
         val shape = direct(maxOf(count, 1))
         shape.put(garmentMask).rewind()
-        val front = occluder?.let {
-            val buffer = direct(maxOf(count, 1))
-            buffer.put(it).rewind()
-            buffer
-        }
+        val front =
+            occluder?.let {
+                val buffer = direct(maxOf(count, 1))
+                buffer.put(it).rewind()
+                buffer
+            }
         val into = direct(maxOf(count, 1))
         if (Gosslens.nativeWardrobeTransfer(engine.handle, held, model.size, worn, piece, shape, front, width, height, into) != 0) return null
         val out = ByteArray(count)
@@ -10021,7 +10115,12 @@ class GossAutoCut internal constructor(
         val unsupported: Int,
     )
 
-    private fun gradeBuffer(slope: FloatArray, offset: FloatArray, power: FloatArray, saturation: Float): ByteBuffer {
+    private fun gradeBuffer(
+        slope: FloatArray,
+        offset: FloatArray,
+        power: FloatArray,
+        saturation: Float,
+    ): ByteBuffer {
         val held = direct(40)
         for (i in 0 until 3) held.putFloat(i * 4, slope[i])
         for (i in 0 until 3) held.putFloat(12 + i * 4, offset[i])
@@ -10045,7 +10144,12 @@ class GossAutoCut internal constructor(
         )
     }
 
-    fun writeGrade(slope: FloatArray, offset: FloatArray, power: FloatArray, saturation: Float): String? {
+    fun writeGrade(
+        slope: FloatArray,
+        offset: FloatArray,
+        power: FloatArray,
+        saturation: Float,
+    ): String? {
         val grade = gradeBuffer(slope, offset, power, saturation)
         val needed = Gosslens.nativeGradeCdlWrite(engine.handle, grade, null, 0)
         if (needed < 0) return null
@@ -10056,14 +10160,23 @@ class GossAutoCut internal constructor(
         return String(bytes, Charsets.UTF_8)
     }
 
-    fun applyGrade(slope: FloatArray, offset: FloatArray, power: FloatArray, saturation: Float, rgb: FloatArray): FloatArray? {
+    fun applyGrade(
+        slope: FloatArray,
+        offset: FloatArray,
+        power: FloatArray,
+        saturation: Float,
+        rgb: FloatArray,
+    ): FloatArray? {
         val colour = direct(12)
         for (i in 0 until 3) colour.putFloat(i * 4, rgb[i])
         if (Gosslens.nativeGradeCdlApply(gradeBuffer(slope, offset, power, saturation), colour) != 0) return null
         return FloatArray(3) { colour.getFloat(it * 4) }
     }
 
-    fun applyLookDocument(document: String, rgb: FloatArray): FloatArray? {
+    fun applyLookDocument(
+        document: String,
+        rgb: FloatArray,
+    ): FloatArray? {
         val bytes = document.toByteArray(Charsets.UTF_8)
         val held = direct(maxOf(bytes.size, 1))
         held.put(bytes).rewind()
@@ -10073,7 +10186,14 @@ class GossAutoCut internal constructor(
         return FloatArray(3) { colour.getFloat(it * 4) }
     }
 
-    fun viewProjection(left: Float, right: Float, up: Float, down: Float, near: Float, far: Float): FloatArray? {
+    fun viewProjection(
+        left: Float,
+        right: Float,
+        up: Float,
+        down: Float,
+        near: Float,
+        far: Float,
+    ): FloatArray? {
         val angles = direct(16)
         for ((i, angle) in listOf(left, right, up, down).withIndex()) angles.putFloat(i * 4, angle)
         val out = direct(64)
@@ -10081,7 +10201,10 @@ class GossAutoCut internal constructor(
         return FloatArray(16) { out.getFloat(it * 4) }
     }
 
-    fun poseMatrix(orientation: FloatArray, position: FloatArray): FloatArray? {
+    fun poseMatrix(
+        orientation: FloatArray,
+        position: FloatArray,
+    ): FloatArray? {
         val pose = direct(28)
         for (i in 0 until 4) pose.putFloat(i * 4, orientation[i])
         for (i in 0 until 3) pose.putFloat(16 + i * 4, position[i])
@@ -10092,9 +10215,17 @@ class GossAutoCut internal constructor(
 
     /** Which person in frame heard speech belongs to. No speaker is a real
      * answer, which is why it is nullable rather than zero. */
-    data class GossSpeakerMatch(val speaker: Int?, val confidence: Float, val ambiguous: Boolean)
+    data class GossSpeakerMatch(
+        val speaker: Int?,
+        val confidence: Float,
+        val ambiguous: Boolean,
+    )
 
-    fun associateSound(level: Float, mouths: FloatArray, ids: IntArray): GossSpeakerMatch {
+    fun associateSound(
+        level: Float,
+        mouths: FloatArray,
+        ids: IntArray,
+    ): GossSpeakerMatch {
         val heard = direct(maxOf(mouths.size * 4, 1))
         for (i in mouths.indices) heard.putFloat(i * 4, mouths[i])
         val who = direct(maxOf(ids.size * 4, 1))
@@ -10108,7 +10239,12 @@ class GossAutoCut internal constructor(
         )
     }
 
-    fun readingStrangeness(reading: FloatArray, mean: FloatArray, spread: FloatArray, past: Float): Pair<Float, Boolean>? {
+    fun readingStrangeness(
+        reading: FloatArray,
+        mean: FloatArray,
+        spread: FloatArray,
+        past: Float,
+    ): Pair<Float, Boolean>? {
         val read = direct(maxOf(reading.size * 4, 1))
         for (i in reading.indices) read.putFloat(i * 4, reading[i])
         val middle = direct(maxOf(mean.size * 4, 1))
@@ -10132,7 +10268,10 @@ class GossAutoCut internal constructor(
         return Gosslens.nativeFxBundleCount(held, size)
     }
 
-    fun effectBundleIdentifier(path: String, index: Int): String? {
+    fun effectBundleIdentifier(
+        path: String,
+        index: Int,
+    ): String? {
         val (held, size) = pathBuffer(path)
         val needed = Gosslens.nativeFxBundleIdentifier(held, size, index, null, 0)
         if (needed < 0) return null
@@ -10143,7 +10282,13 @@ class GossAutoCut internal constructor(
         return String(bytes, Charsets.UTF_8)
     }
 
-    fun effectBundleRender(path: String, index: Int, width: Int, height: Int, rgba: ByteArray): ByteArray? {
+    fun effectBundleRender(
+        path: String,
+        index: Int,
+        width: Int,
+        height: Int,
+        rgba: ByteArray,
+    ): ByteArray? {
         val (held, size) = pathBuffer(path)
         val from = direct(maxOf(rgba.size, 1))
         from.put(rgba).rewind()
@@ -10158,7 +10303,10 @@ class GossAutoCut internal constructor(
      * face has, which point each corner is, and the transform the prim
      * carries. The counts come back first, so the buffers are sized from the
      * document rather than guessed. */
-    fun sceneMesh(document: String, index: Int): GossSceneMesh? {
+    fun sceneMesh(
+        document: String,
+        index: Int,
+    ): GossSceneMesh? {
         val bytes = document.toByteArray(Charsets.UTF_8)
         val held = ByteBuffer.allocateDirect(maxOf(bytes.size, 1)).order(java.nio.ByteOrder.nativeOrder())
         held.put(bytes).rewind()
@@ -10254,10 +10402,18 @@ class GossAutoCut internal constructor(
         nameBuffer.put(nameBytes).rewind()
         typeBuffer.put(typeBytes).rewind()
         colorBuffer.asFloatBuffer().put(color.copyOf(3))
-        val id = Gosslens.nativeEditTransitionRegister(
-            nameBuffer, nameBytes.size, typeBuffer, typeBytes.size,
-            if (overlaps) 1 else 0, behaviour, angle, reach, colorBuffer,
-        )
+        val id =
+            Gosslens.nativeEditTransitionRegister(
+                nameBuffer,
+                nameBytes.size,
+                typeBuffer,
+                typeBytes.size,
+                if (overlaps) 1 else 0,
+                behaviour,
+                angle,
+                reach,
+                colorBuffer,
+            )
         return if (id < 0) null else id
     }
 

@@ -3260,7 +3260,9 @@ const TrackedPose = struct {
     hands: ?hand.Result = null,
 
     /// The hand of the asked-for side, by the tracker's own handedness score.
-    fn side(self: TrackedPose, right: bool) ?*const hand.Hand {
+    /// By pointer, so the hand handed back lives in the caller's pose rather
+    /// than in a copy that is gone when this returns.
+    fn side(self: *const TrackedPose, right: bool) ?*const hand.Hand {
         const held = if (self.hands) |*h| h else return null;
         for (held.hands[0..@min(held.hand_count, hand.max_hands)]) |*one| {
             if (one.presence < 0.5) continue;

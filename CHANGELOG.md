@@ -5,6 +5,16 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- The engine's own trained models are pinned at what ships: the instance
+  matte and the voice conversion at the weights the release was measured
+  with, and the clothing transfer pinned for the first time, each published
+  as a release asset and named by digest, so a fresh clone reads the same
+  nets the proofs did.
+
+- The Kotlin SDK reads as its own lint writes it: four doc comments that had
+  outlived their declarations are gone and the file carries the layout the
+  gate checks, with nothing of the API changed.
+
 ## v0.19.0 (2026-12-24)
 
 - What this release does not claim, measured rather than assumed: the

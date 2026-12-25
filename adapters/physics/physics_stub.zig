@@ -181,7 +181,8 @@ pub const World = struct {
         return 0;
     }
 
-    pub fn addCloth(world: World, cols: u32, rows: u32, width: f32, height: f32, position: [3]f32) !u32 {
+    pub fn addCloth(world: World, cols: u32, rows: u32, width: f32, height: f32, position: [3]f32, compliance: f32) !u32 {
+        _ = compliance;
         _ = world;
         _ = cols;
         _ = rows;

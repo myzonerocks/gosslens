@@ -1304,6 +1304,7 @@ export fn Java_com_gosslens_Gosslens_nativeBodyBuild(env: *JniEnv, cls: jobject,
 }
 
 export fn Java_com_gosslens_Gosslens_nativeFitToMeasuredBody(env: *JniEnv, cls: jobject, session: i64, enabled: i32) i32 {
+    _ = env;
     _ = cls;
     return @backingInt(abi.goss_session_fit_to_measured_body(sessionFromHandle(session), @intCast(@max(enabled, 0))));
 }
