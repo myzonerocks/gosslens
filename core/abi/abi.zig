@@ -889,6 +889,7 @@ pub const abi_functions = [_][]const u8{
     "goss_status goss_grade_cdl_write(goss_engine *engine, const float *slope, const float *offset, const float *power, float saturation, uint8_t *out_document, size_t out_capacity, size_t *out_len)",
     "goss_status goss_grade_cdl_apply(const float *slope, const float *offset, const float *power, float saturation, const float *in_rgb, float *out_rgb)",
     "goss_status goss_grade_clf_apply(goss_engine *engine, const uint8_t *document, size_t document_len, const float *in_rgb, float *out_rgb, uint32_t *out_unsupported)",
+    "goss_status goss_grade_gamut_compress(const float *in_rgb, float *out_rgb, const float *params, uint32_t invert)",
     "goss_status goss_xr_view_projection(const float *angles, float near, float far, float *out_matrix)",
     "goss_status goss_xr_pose_matrix(const float *orientation, const float *position, float *out_matrix)",
     "goss_status goss_fusion_associate_sound(float sound_level, const float *speaker_mouths, const uint32_t *speaker_ids, size_t speaker_count, uint32_t *out_speaker, float *out_confidence, uint32_t *out_ambiguous)",
@@ -32375,6 +32376,30 @@ pub export fn goss_grade_clf_apply(
     const answer = look.apply(.{ from[0], from[1], from[2] });
     for (0..3) |i| into[i] = @floatCast(answer[i]);
     if (out_unsupported) |held| held.* = @intCast(unsupported.items.len);
+    return .ok;
+}
+
+/// A colour through the ACES reference gamut compression, or back out of it.
+/// Seven parameters, the three thresholds, three limits and the power, or
+/// none for the published defaults.
+pub export fn goss_grade_gamut_compress(
+    in_rgb: ?*const [3]f32,
+    out_rgb: ?*[3]f32,
+    params: ?*const [7]f32,
+    invert: u32,
+) Status {
+    const from = in_rgb orelse return .invalid_argument;
+    const into = out_rgb orelse return .invalid_argument;
+    var rgc: media.grade.GamutCompress = .{};
+    if (params) |p| {
+        var held: [7]f64 = undefined;
+        for (0..7) |i| held[i] = p[i];
+        rgc = media.grade.GamutCompress.fromParams(held);
+    }
+    if (!rgc.valid()) return .invalid_argument;
+    const rgb: [3]f64 = .{ from[0], from[1], from[2] };
+    const answer = if (invert != 0) rgc.invert(rgb) else rgc.apply(rgb);
+    for (0..3) |i| into[i] = @floatCast(answer[i]);
     return .ok;
 }
 

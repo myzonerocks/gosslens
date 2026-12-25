@@ -2756,6 +2756,12 @@ object Gosslens {
         rgb: ByteBuffer,
     ): Int
 
+    @PublishedApi internal external fun nativeGradeGamutCompress(
+        rgb: ByteBuffer,
+        params: ByteBuffer?,
+        invert: Int,
+    ): Int
+
     @PublishedApi internal external fun nativeXrViewProjection(
         angles: ByteBuffer,
         near: Float,
@@ -10258,6 +10264,21 @@ class GossAutoCut internal constructor(
         val colour = direct(12)
         for (i in 0 until 3) colour.putFloat(i * 4, rgb[i])
         if (Gosslens.nativeGradeClfApply(engine.handle, held, bytes.size, colour) != 0) return null
+        return FloatArray(3) { colour.getFloat(it * 4) }
+    }
+
+    /** A colour through the ACES reference gamut compression, or back out of it; seven
+     *  parameters, thresholds, limits and the power, or null for the published ones. */
+    fun compressGamut(
+        rgb: FloatArray,
+        params: FloatArray? = null,
+        invert: Boolean = false,
+    ): FloatArray? {
+        if (rgb.size != 3 || (params != null && params.size != 7)) return null
+        val colour = direct(12)
+        for (i in 0 until 3) colour.putFloat(i * 4, rgb[i])
+        val held = params?.let { p -> direct(28).also { b -> for (i in 0 until 7) b.putFloat(i * 4, p[i]) } }
+        if (Gosslens.nativeGradeGamutCompress(colour, held, if (invert) 1 else 0) != 0) return null
         return FloatArray(3) { colour.getFloat(it * 4) }
     }
 

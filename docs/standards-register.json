@@ -580,6 +580,22 @@
       "licensing": "The headers are the project's own under their published licence; no host code is taken from any other implementation."
     },
     {
+      "id": "aswf.aces-rgc",
+      "domain": "color",
+      "specification": "ACES Reference Gamut Compression",
+      "publisher": "Academy of Motion Picture Arts and Sciences",
+      "edition": "ACES 1.3",
+      "url": "https://docs.acescentral.com/guides/rgc-implementation/",
+      "class": "algorithm",
+      "status": "qualified",
+      "licensing": "The algorithm is published by the Academy under its open licence; no code is taken from the reference implementation.",
+      "scope": "The forward and inverse compression on ACEScg values: each channel's distance from the achromatic axis bent toward its limit above its threshold with the published power curve, the published thresholds, limits and power by default, any seven on request.",
+      "tests": [
+        "grade.test.the reference gamut compression bends only past the threshold and comes back"
+      ],
+      "deviations": []
+    },
+    {
       "id": "aswf.clf",
       "domain": "color",
       "specification": "Common LUT Format, the process list a look travels in",

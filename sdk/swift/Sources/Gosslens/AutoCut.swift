@@ -1338,6 +1338,16 @@ public final class GossAutoCut: @unchecked Sendable {
         return out
     }
 
+    /// A colour through the ACES reference gamut compression, or back out of it; seven
+    /// parameters, thresholds, limits and the power, or nil for the published ones.
+    public static func compressGamut(_ rgb: [Float], params: [Float]? = nil, invert: Bool = false) -> [Float]? {
+        guard rgb.count == 3, params == nil || params?.count == 7 else { return nil }
+        var out = [Float](repeating: 0, count: 3)
+        let status: goss_status
+        if let params { status = goss_grade_gamut_compress(rgb, &out, params, invert ? 1 : 0) } else { status = goss_grade_gamut_compress(rgb, &out, nil, invert ? 1 : 0) }
+        return status == GOSS_OK ? out : nil
+    }
+
     /// A colour through a published look-up document.
     public func applyLookDocument(_ document: String, rgb: [Float]) throws -> (rgb: [Float], unsupported: UInt32) {
         var bytes = Array(document.utf8)

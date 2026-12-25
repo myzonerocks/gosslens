@@ -2666,6 +2666,26 @@ export class GossAutoCut {
     return out;
   }
 
+  /// A colour through the ACES reference gamut compression, or back out of it; seven
+  /// parameters, thresholds, limits and the power, or none for the published ones.
+  compressGamut(rgb: ArrayLike<number>, params?: ArrayLike<number>, invert = false): Float32Array | null {
+    if (rgb.length !== 3 || (params !== undefined && params.length !== 7)) return null;
+    const colourPtr = this.mod.ccall("goss_alloc", "number", ["number"], [24]) as number;
+    const paramPtr = params ? (this.mod.ccall("goss_alloc", "number", ["number"], [28]) as number) : 0;
+    this.mod.HEAPU8.set(new Uint8Array(new Float32Array([rgb[0], rgb[1], rgb[2]]).buffer), colourPtr);
+    if (params) this.mod.HEAPU8.set(new Uint8Array(Float32Array.from(params).buffer), paramPtr);
+    const status = this.mod.ccall(
+      "goss_grade_gamut_compress",
+      "number",
+      ["number", "number", "number", "number"],
+      [colourPtr, colourPtr + 12, paramPtr, invert ? 1 : 0],
+    ) as number;
+    const out = status === 0 ? new Float32Array(this.mod.HEAPU8.buffer.slice(colourPtr + 12, colourPtr + 24)) : null;
+    this.mod.ccall("goss_free", null, ["number", "number"], [colourPtr, 24]);
+    if (paramPtr) this.mod.ccall("goss_free", null, ["number", "number"], [paramPtr, 28]);
+    return out;
+  }
+
   /// The projection a headset's own field of view asks for.
   viewProjection(left: number, right: number, up: number, down: number, near: number, far: number): Float32Array | null {
     const anglePtr = this.mod.ccall("goss_alloc", "number", ["number"], [16]) as number;

@@ -5,6 +5,9 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- A colour goes through the ACES reference gamut compression, or back out of
+  it, through `goss_grade_gamut_compress` in every SDK, with the published
+  thresholds, limits and power or seven of the caller's own.
 - On Android a surface the Vulkan swapchain refuses, as Mali does for the
   usage bgfx asks of its format, is drawn through GL instead of failing the
   renderer; bgfx's failed bring-up already took the adopted device with it,

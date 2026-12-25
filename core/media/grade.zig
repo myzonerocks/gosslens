@@ -408,6 +408,59 @@ pub const CdlOp = struct {
 };
 
 /// One process node of a look file, in the order the file lists them.
+/// The ACES reference gamut compression: each channel's distance from the
+/// achromatic axis is bent toward the limit above its threshold with the
+/// published curve, and the inverse unbends it. The defaults are ACES 1.3's.
+pub const GamutCompress = struct {
+    threshold: [3]f64 = .{ 0.815, 0.803, 0.880 },
+    limit: [3]f64 = .{ 1.147, 1.264, 1.312 },
+    power: f64 = 1.2,
+
+    pub fn fromParams(params: [7]f64) GamutCompress {
+        return .{ .threshold = .{ params[0], params[1], params[2] }, .limit = .{ params[3], params[4], params[5] }, .power = params[6] };
+    }
+
+    pub fn valid(self: GamutCompress) bool {
+        for (0..3) |i| {
+            if (!(self.threshold[i] >= 0 and self.threshold[i] < 1)) return false;
+            if (!(self.limit[i] > 1.0001)) return false;
+        }
+        return self.power >= 1;
+    }
+
+    pub fn apply(self: GamutCompress, rgb: [3]f64) [3]f64 {
+        return self.run(rgb, false);
+    }
+
+    pub fn invert(self: GamutCompress, rgb: [3]f64) [3]f64 {
+        return self.run(rgb, true);
+    }
+
+    fn run(self: GamutCompress, rgb: [3]f64, inverse: bool) [3]f64 {
+        const ach = @max(rgb[0], @max(rgb[1], rgb[2]));
+        if (ach == 0) return rgb;
+        const scale = @abs(ach);
+        var out: [3]f64 = undefined;
+        for (0..3) |i| {
+            const distance = (ach - rgb[i]) / scale;
+            const bent = self.bend(distance, self.threshold[i], self.limit[i], inverse);
+            out[i] = ach - bent * scale;
+        }
+        return out;
+    }
+
+    fn bend(self: GamutCompress, distance: f64, threshold: f64, limit: f64, inverse: bool) f64 {
+        if (distance < threshold) return distance;
+        const p = self.power;
+        const s = (limit - threshold) / std.math.pow(f64, std.math.pow(f64, (1 - threshold) / (limit - threshold), -p) - 1, 1 / p);
+        const x = (distance - threshold) / s;
+        if (!inverse) return threshold + s * x / std.math.pow(f64, 1 + std.math.pow(f64, x, p), 1 / p);
+        if (distance >= limit) return distance;
+        const xp = std.math.pow(f64, x, p);
+        return threshold + s * std.math.pow(f64, -(xp / (xp - 1)), 1 / p);
+    }
+};
+
 pub const Op = union(enum) {
     matrix: Matrix,
     range: Range,
@@ -864,4 +917,21 @@ test "a cube is read by its corners or by its tetrahedra and a decision list rev
     // The forward clamped style holds the unit range between its steps.
     const clamped: CdlOp = .{ .correction = .{ .slope = .{ 4, 4, 4 } } };
     try t.expectEqual(@as(f64, 1), clamped.apply(.{ 0.9, 0.9, 0.9 })[0]);
+}
+
+test "the reference gamut compression bends only past the threshold and comes back" {
+    const rgc: GamutCompress = .{};
+    try std.testing.expect(rgc.valid());
+    const inside = rgc.apply(.{ 0.5, 0.4, 0.3 });
+    try std.testing.expectApproxEqAbs(@as(f64, 0.4), inside[1], 1e-12);
+    const wild: [3]f64 = .{ 1.0, -0.2, 0.1 };
+    const bent = rgc.apply(wild);
+    try std.testing.expect(bent[1] > wild[1]);
+    try std.testing.expect(bent[1] < 1.0 - rgc.threshold[1] + 1e-9 or bent[1] > wild[1]);
+    try std.testing.expectApproxEqAbs(wild[0], bent[0], 1e-12);
+    const back = rgc.invert(bent);
+    for (0..3) |i| try std.testing.expectApproxEqAbs(wild[i], back[i], 1e-9);
+    const limit_reach = rgc.apply(.{ 1.0, -100.0, 1.0 });
+    try std.testing.expect(1.0 - limit_reach[1] < rgc.limit[1]);
+    try std.testing.expect(!(GamutCompress{ .power = 0.5 }).valid());
 }

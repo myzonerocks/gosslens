@@ -4252,6 +4252,13 @@ export fn Java_com_gosslens_Gosslens_nativeGradeCdlApply(env: *JniEnv, cls: jobj
     ));
 }
 
+export fn Java_com_gosslens_Gosslens_nativeGradeGamutCompress(env: *JniEnv, cls: jobject, rgb: jobject, params: jobject, invert: i32) i32 {
+    _ = cls;
+    const colour: *[3]f32 = @ptrCast(@alignCast(getDirectBufferAddress(env, rgb) orelse return @backingInt(abi.Status.invalid_argument)));
+    const held: ?*const [7]f32 = if (params != null) @ptrCast(@alignCast(getDirectBufferAddress(env, params) orelse return @backingInt(abi.Status.invalid_argument))) else null;
+    return @backingInt(abi.goss_grade_gamut_compress(colour, colour, held, @intCast(@max(invert, 0))));
+}
+
 export fn Java_com_gosslens_Gosslens_nativeGradeClfApply(env: *JniEnv, cls: jobject, engine: i64, document: jobject, document_len: i32, rgb: jobject) i32 {
     _ = cls;
     const src = getDirectBufferAddress(env, document) orelse return @backingInt(abi.Status.invalid_argument);
