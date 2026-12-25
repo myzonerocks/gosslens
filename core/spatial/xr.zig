@@ -5,6 +5,10 @@
 
 const std = @import("std");
 
+/// The applicable lifecycle, frame order, swapchain ring and action bindings,
+/// driven end to end by a simulated runtime.
+pub const lifecycle = @import("xr_session.zig");
+
 /// Where a pose is said: against the viewer, against where the session
 /// started, or against the room it was set up in.
 pub const Space = enum(u32) { view, local, stage };
@@ -260,4 +264,8 @@ test "a pose says where a view is in the space it was asked for" {
     try t.expectApproxEqAbs(@as(f32, 0.1), held[12], 1e-6);
     try t.expectApproxEqAbs(@as(f32, 1.6), held[13], 1e-6);
     try t.expectApproxEqAbs(@as(f32, -0.3), held[14], 1e-6);
+}
+
+test {
+    std.testing.refAllDecls(lifecycle);
 }

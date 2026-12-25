@@ -5,6 +5,10 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- The spatial session carries the applicable OpenXR lifecycle: the published
+  states and what each allows, the frame calls in order, a swapchain's images
+  in turn, actions bound by interaction profile and extensions granted only
+  where offered, all driven end to end by a simulated runtime.
 - A scene's binary crate layer is read, and a package is read by its stored
   entries with the first stage file as the root; a stage is written back as
   a crate through `goss_scene_usd_write` in every SDK, the adopted subset in

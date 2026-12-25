@@ -524,6 +524,30 @@
       "licensing": "The specifications are published by the Academy for implementation; no code is taken from them."
     },
     {
+      "id": "khronos.openxr",
+      "domain": "xr",
+      "specification": "OpenXR, the session a headset runs an application in",
+      "publisher": "The Khronos Group",
+      "edition": "OpenXR 1.1 core, the lifecycle, frame, swapchain, action and extension chapters",
+      "url": "https://registry.khronos.org/OpenXR/specs/1.1/html/xrspec.html",
+      "class": "interface",
+      "status": "partial",
+      "licensing": "The specification is published by Khronos under its open licence; no loader or runtime code is taken from any implementation.",
+      "scope": "The session states in the published order with the transitions the runtime may take and the calls each state allows: begin only when ready, end only when stopping, frames waited, begun and ended in that order with a second begin discarding the frame in flight, nothing drawn while the session is not visible; a swapchain's images acquired, waited on and released in turn with no more out than it holds; action sets with actions bound by interaction profile, attached once and read from what the runtime reports under the profile it is using; extensions granted only where the runtime offers them, the missing named. A simulated runtime drives all of it; the view projection and pose matrix are the published forms.",
+      "tests": [
+        "xr_session.test.a simulated runtime walks the whole lifecycle, and every call out of its turn is refused",
+        "xr_session.test.a swapchain's images go round in order and no more are out than it holds",
+        "xr_session.test.actions bind by interaction profile, attach once, and read what the runtime reports",
+        "xr.test.a session draws both eyes while it is visible and skips while it is not",
+        "xr.test.a view's angles become the projection a renderer takes",
+        "xr.test.a pose says where a view is in the space it was asked for"
+      ],
+      "deviations": [
+        "No loader is linked and no runtime is called: the lifecycle is proven against a simulated runtime, which is a qualification of this engine's side alone, not an integration.",
+        "An independent runtime pass waits on a Linux machine, where the open runtime builds."
+      ]
+    },
+    {
       "id": "openusd.stage",
       "domain": "graphics",
       "specification": "Universal Scene Description, the text layer format",
