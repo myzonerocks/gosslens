@@ -611,12 +611,11 @@
         "grade.test.a look file runs every node in order, each read down to the unit range",
         "grade.test.a log op goes out and comes back, with and without its linear toe",
         "grade.test.the exponent styles treat the negatives as named, and the monitor curve meets its toe",
-        "grade.test.a cube is read by its corners or by its tetrahedra and a decision list reverses"
+        "grade.test.a cube is read by its corners or by its tetrahedra and a decision list reverses",
+        "grade.test.a reference is followed through the document the host brings, and a half-domain table is read by the half's bits"
       ],
       "deviations": [
-        "A Reference to another file is named rather than followed; the host resolves files.",
-        "Half-domain and raw-half tables are named rather than read; the table is read as stated reals.",
-        "The 2.0 spelling Lut1D is named rather than read; the 3.0 names are the ones read.",
+        "A Reference is followed only through a document the host hands in by the path named; one the host did not bring is named rather than read from disk.",
         "Metadata, descriptions and the info block are not carried."
       ],
       "licensing": "The specification is published by the Academy; no code is taken from the reference implementation."

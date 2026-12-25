@@ -4252,6 +4252,44 @@ export fn Java_com_gosslens_Gosslens_nativeGradeCdlApply(env: *JniEnv, cls: jobj
     ));
 }
 
+export fn Java_com_gosslens_Gosslens_nativeGradeClfApplyWith(env: *JniEnv, cls: jobject, engine: i64, document: jobject, document_len: i32, blob: jobject, lens: jobject, count: i32, rgb: jobject) i32 {
+    _ = cls;
+    const src = getDirectBufferAddress(env, document) orelse return @backingInt(abi.Status.invalid_argument);
+    const colour: *[3]f32 = @ptrCast(@alignCast(getDirectBufferAddress(env, rgb) orelse return @backingInt(abi.Status.invalid_argument)));
+    const n: usize = @intCast(@max(count, 0));
+    if (n > 256) return @backingInt(abi.Status.invalid_argument);
+    var paths: [256][*:0]const u8 = undefined;
+    var docs: [256][*]const u8 = undefined;
+    var sizes: [256]usize = undefined;
+    if (n > 0) {
+        const bytes: [*]const u8 = @ptrCast(getDirectBufferAddress(env, blob) orelse return @backingInt(abi.Status.invalid_argument));
+        const pairs: [*]const i32 = @ptrCast(@alignCast(getDirectBufferAddress(env, lens) orelse return @backingInt(abi.Status.invalid_argument)));
+        var at: usize = 0;
+        for (0..n) |i| {
+            const name_len: usize = @intCast(@max(pairs[i * 2], 0));
+            const doc_len: usize = @intCast(@max(pairs[i * 2 + 1], 0));
+            paths[i] = @ptrCast(bytes + at);
+            at += name_len + 1;
+            docs[i] = bytes + at;
+            sizes[i] = doc_len;
+            at += doc_len;
+        }
+    }
+    var unsupported: u32 = 0;
+    return @backingInt(abi.goss_grade_clf_apply_with(
+        engineFromHandle(engine),
+        src,
+        @intCast(@max(document_len, 0)),
+        if (n > 0) &paths else null,
+        if (n > 0) &docs else null,
+        if (n > 0) &sizes else null,
+        @intCast(n),
+        colour,
+        colour,
+        &unsupported,
+    ));
+}
+
 export fn Java_com_gosslens_Gosslens_nativeGradeGamutCompress(env: *JniEnv, cls: jobject, rgb: jobject, params: jobject, invert: i32) i32 {
     _ = cls;
     const colour: *[3]f32 = @ptrCast(@alignCast(getDirectBufferAddress(env, rgb) orelse return @backingInt(abi.Status.invalid_argument)));

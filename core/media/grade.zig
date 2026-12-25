@@ -138,6 +138,11 @@ pub const Lut = struct {
     /// Whether the cube is read by tetrahedra, as the file may ask, rather
     /// than by the eight corners of a cell.
     tetrahedral: bool = false,
+    /// A half-domain table is indexed by the bits of the input as a half,
+    /// one entry for every half there is, so it covers the whole real line.
+    half_domain: bool = false,
+
+    pub const half_domain_size: u32 = 65536;
 
     /// One colour through a one-dimensional table, read between its samples.
     /// A table with one column serves every channel.
@@ -147,6 +152,12 @@ pub const Lut = struct {
         var held: [3]f64 = undefined;
         for (0..3) |at| {
             const column = if (columns >= 3) at else 0;
+            if (self.half_domain) {
+                const as_half: f16 = @floatCast(std.math.clamp(rgb[at], -65504.0, 65504.0));
+                const index: usize = @as(u16, @bitCast(as_half));
+                held[at] = self.values[@min(index, self.size - 1) * columns + column];
+                continue;
+            }
             const along = std.math.clamp(rgb[at], 0, 1) * @as(f64, @floatFromInt(self.size - 1));
             const low: usize = @intFromFloat(@floor(along));
             const high = @min(low + 1, self.size - 1);
@@ -560,13 +571,30 @@ fn triple(text: ?[]const u8, fallback: [3]f64) [3]f64 {
     return out;
 }
 
+/// Another document a look file refers to by path, handed in by the host,
+/// which is the one that knows where files are.
+pub const Reference = struct { path: []const u8, document: []const u8 };
+
 /// Reads a look file: every process node in order, each with its depths read
 /// down to the unit range. What the file holds that this reader does not run
 /// is named rather than ignored, and a node it cannot read refuses the file.
 pub fn readProcessList(arena: std.mem.Allocator, document: []const u8, unsupported: *std.ArrayListUnmanaged([]const u8)) Error!ProcessList {
+    return readProcessListWith(arena, document, unsupported, &.{});
+}
+
+/// As [readProcessList], with the documents a Reference node may name, each
+/// followed in place as the format orders, up to a depth no real look reaches.
+pub fn readProcessListWith(arena: std.mem.Allocator, document: []const u8, unsupported: *std.ArrayListUnmanaged([]const u8), references: []const Reference) Error!ProcessList {
+    var ops: std.ArrayListUnmanaged(Op) = .empty;
+    try readOps(arena, document, unsupported, references, &ops, 0);
+    if (ops.items.len == 0) return error.Malformed;
     var out: ProcessList = .{};
     if (findAttribute(document, "ProcessList", "id")) |named| out.id = try arena.dupe(u8, named);
-    var ops: std.ArrayListUnmanaged(Op) = .empty;
+    out.ops = try ops.toOwnedSlice(arena);
+    return out;
+}
+
+fn readOps(arena: std.mem.Allocator, document: []const u8, unsupported: *std.ArrayListUnmanaged([]const u8), references: []const Reference, ops: *std.ArrayListUnmanaged(Op), depth: u32) Error!void {
     const names = [_][]const u8{ "Matrix", "Range", "Log", "Exponent", "ASC_CDL", "LUT1D", "LUT3D", "Reference", "Lut1D" };
     var cursor: usize = std.mem.indexOf(u8, document, "<ProcessList") orelse 0;
     while (true) {
@@ -598,8 +626,19 @@ pub fn readProcessList(arena: std.mem.Allocator, document: []const u8, unsupport
         const in_scale = depthScale(tagAttribute(tag, "inBitDepth") orelse "32f") orelse return error.Malformed;
         const out_scale = depthScale(tagAttribute(tag, "outBitDepth") orelse "32f") orelse return error.Malformed;
         const style = tagAttribute(tag, "style") orelse "";
-        if (std.mem.eql(u8, name, "Reference") or std.mem.eql(u8, name, "Lut1D")) {
-            try unsupported.append(arena, try arena.dupe(u8, name));
+        if (std.mem.eql(u8, name, "Reference")) {
+            // The path or alias the node names, followed through the documents the host
+            // handed in; a document the host did not bring is named rather than guessed.
+            const wanted = tagAttribute(tag, "path") orelse tagAttribute(tag, "alias") orelse return error.Malformed;
+            var followed = false;
+            for (references) |one| {
+                if (!std.mem.eql(u8, one.path, wanted)) continue;
+                if (depth >= 8) return error.Malformed;
+                try readOps(arena, one.document, unsupported, references, ops, depth + 1);
+                followed = true;
+                break;
+            }
+            if (!followed) try unsupported.append(arena, try arena.dupe(u8, name));
             continue;
         }
         if (std.mem.eql(u8, name, "Matrix")) {
@@ -683,9 +722,8 @@ pub fn readProcessList(arena: std.mem.Allocator, document: []const u8, unsupport
             } });
         } else {
             const cube = std.mem.eql(u8, name, "LUT3D");
-            if (tagAttribute(tag, "halfDomain") != null or tagAttribute(tag, "rawHalfs") != null) {
-                try unsupported.append(arena, try arena.dupe(u8, "halfDomain"));
-            }
+            const half_domain = !cube and if (tagAttribute(tag, "halfDomain")) |text| std.mem.eql(u8, text, "true") else false;
+            const raw_halfs = !cube and if (tagAttribute(tag, "rawHalfs")) |text| std.mem.eql(u8, text, "true") else false;
             const array_open = std.mem.indexOf(u8, body, "<Array") orelse return error.Malformed;
             const array_tag_end = std.mem.indexOfPos(u8, body, array_open, ">") orelse return error.Malformed;
             const dim = tagAttribute(body[array_open .. array_tag_end + 1], "dim") orelse return error.Malformed;
@@ -696,23 +734,29 @@ pub fn readProcessList(arena: std.mem.Allocator, document: []const u8, unsupport
             var values: std.ArrayListUnmanaged(f32) = .empty;
             var walk = std.mem.tokenizeAny(u8, body[array_tag_end + 1 .. array_close], " \t\r\n");
             while (walk.next()) |text| {
+                if (raw_halfs) {
+                    // The entry is the bits of a half, written as an integer.
+                    const bits = std.fmt.parseInt(u16, text, 10) catch continue;
+                    const as_half: f16 = @bitCast(bits);
+                    try values.append(arena, @floatCast(@as(f64, @floatCast(as_half)) / out_scale));
+                    continue;
+                }
                 const held = std.fmt.parseFloat(f64, text) catch continue;
                 try values.append(arena, @floatCast(held / out_scale));
             }
             const needed: usize = if (cube) @as(usize, size) * size * size * 3 else @as(usize, size) * @as(usize, @intFromFloat(dims[dims.len - 1]));
             if (size < 2 or values.items.len < needed) return error.Malformed;
+            if (half_domain and size != Lut.half_domain_size) return error.Malformed;
             const lut: Lut = .{
                 .size = size,
                 .dimensions = if (cube) 3 else 1,
                 .values = try values.toOwnedSlice(arena),
                 .tetrahedral = if (tagAttribute(tag, "interpolation")) |text| std.mem.eql(u8, text, "tetrahedral") else false,
+                .half_domain = half_domain,
             };
             try ops.append(arena, if (cube) .{ .lut3d = lut } else .{ .lut1d = lut });
         }
     }
-    if (ops.items.len == 0) return error.Malformed;
-    out.ops = try ops.toOwnedSlice(arena);
-    return out;
 }
 
 fn findBetween(document: []const u8, open: []const u8, close: []const u8) ?[]const u8 {
@@ -934,4 +978,45 @@ test "the reference gamut compression bends only past the threshold and comes ba
     const limit_reach = rgc.apply(.{ 1.0, -100.0, 1.0 });
     try std.testing.expect(1.0 - limit_reach[1] < rgc.limit[1]);
     try std.testing.expect(!(GamutCompress{ .power = 0.5 }).valid());
+}
+
+test "a reference is followed through the document the host brings, and a half-domain table is read by the half's bits" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var unsupported: std.ArrayListUnmanaged([]const u8) = .empty;
+    const outer =
+        \\<ProcessList id="outer" compCLFversion="3.0">
+        \\  <Reference path="inner.clf" />
+        \\  <Lut1D inBitDepth="32f" outBitDepth="32f"><Array dim="2 1">0 2</Array></Lut1D>
+        \\</ProcessList>
+    ;
+    const inner =
+        \\<ProcessList id="inner" compCLFversion="3.0">
+        \\  <Matrix inBitDepth="32f" outBitDepth="32f"><Array dim="3 3 3">2 0 0 0 2 0 0 0 2</Array></Matrix>
+        \\</ProcessList>
+    ;
+    const look = try readProcessListWith(arena, outer, &unsupported, &.{.{ .path = "inner.clf", .document = inner }});
+    try std.testing.expectEqual(@as(usize, 2), look.ops.len);
+    try std.testing.expectEqual(@as(usize, 0), unsupported.items.len);
+    const out = look.apply(.{ 0.25, 0.25, 0.25 });
+    try std.testing.expectApproxEqAbs(@as(f64, 1.0), out[0], 1e-9);
+    // Without the document, the reference is named, as before.
+    var missing: std.ArrayListUnmanaged([]const u8) = .empty;
+    _ = try readProcessList(arena, outer, &missing);
+    try std.testing.expectEqualStrings("Reference", missing.items[0]);
+
+    // A half-domain table: every half has its entry; 1.0 is half 0x3C00, so
+    // the entry there is what 1.0 maps to, and nothing is read between.
+    var table = std.ArrayListUnmanaged(u8).empty;
+    try table.appendSlice(arena, "<ProcessList id=\"half\" compCLFversion=\"3.0\"><LUT1D inBitDepth=\"32f\" outBitDepth=\"32f\" halfDomain=\"true\"><Array dim=\"65536 1\">");
+    for (0..65536) |i| {
+        if (i == 0x3C00) try table.appendSlice(arena, "7 ") else try table.appendSlice(arena, "0 ");
+    }
+    try table.appendSlice(arena, "</Array></LUT1D></ProcessList>");
+    var half_unsupported: std.ArrayListUnmanaged([]const u8) = .empty;
+    const half = try readProcessList(arena, table.items, &half_unsupported);
+    try std.testing.expectEqual(@as(usize, 0), half_unsupported.items.len);
+    try std.testing.expectApproxEqAbs(@as(f64, 7), half.apply(.{ 1, 1, 1 })[0], 1e-9);
+    try std.testing.expectApproxEqAbs(@as(f64, 0), half.apply(.{ 0.5, 0.5, 0.5 })[0], 1e-9);
 }

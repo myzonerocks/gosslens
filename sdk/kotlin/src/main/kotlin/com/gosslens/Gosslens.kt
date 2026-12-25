@@ -2756,6 +2756,16 @@ object Gosslens {
         rgb: ByteBuffer,
     ): Int
 
+    @PublishedApi internal external fun nativeGradeClfApplyWith(
+        engine: Long,
+        document: ByteBuffer,
+        documentLen: Int,
+        blob: ByteBuffer,
+        lens: ByteBuffer,
+        count: Int,
+        rgb: ByteBuffer,
+    ): Int
+
     @PublishedApi internal external fun nativeGradeGamutCompress(
         rgb: ByteBuffer,
         params: ByteBuffer?,
@@ -10285,6 +10295,33 @@ class GossAutoCut internal constructor(
         val colour = direct(12)
         for (i in 0 until 3) colour.putFloat(i * 4, rgb[i])
         if (Gosslens.nativeGradeClfApply(engine.handle, held, bytes.size, colour) != 0) return null
+        return FloatArray(3) { colour.getFloat(it * 4) }
+    }
+
+    /** A colour through a published look-up document whose references the host resolved,
+     *  each path the document names paired with the document it names. */
+    fun applyLookDocument(
+        document: String,
+        references: Map<String, String>,
+        rgb: FloatArray,
+    ): FloatArray? {
+        val bytes = document.toByteArray(Charsets.UTF_8)
+        val held = direct(maxOf(bytes.size, 1))
+        held.put(bytes).rewind()
+        val names = references.keys.map { it.toByteArray(Charsets.UTF_8) }
+        val docs = references.keys.map { references.getValue(it).toByteArray(Charsets.UTF_8) }
+        val blobSize = names.sumOf { it.size + 1 } + docs.sumOf { it.size }
+        val blob = direct(maxOf(blobSize, 1))
+        val lens = direct(maxOf(names.size * 8, 1))
+        for (i in names.indices) {
+            blob.put(names[i]).put(0)
+            blob.put(docs[i])
+            lens.putInt(i * 8, names[i].size).putInt(i * 8 + 4, docs[i].size)
+        }
+        blob.rewind()
+        val colour = direct(12)
+        for (i in 0 until 3) colour.putFloat(i * 4, rgb[i])
+        if (Gosslens.nativeGradeClfApplyWith(engine.handle, held, bytes.size, blob, lens, names.size, colour) != 0) return null
         return FloatArray(3) { colour.getFloat(it * 4) }
     }
 

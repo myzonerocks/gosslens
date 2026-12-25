@@ -1338,6 +1338,34 @@ public final class GossAutoCut: @unchecked Sendable {
         return out
     }
 
+    /// A colour through a published look-up document whose references the host resolved,
+    /// each path the document names paired with the document it names.
+    public func applyLookDocument(_ document: String, references: [String: String], rgb: [Float]) throws -> (rgb: [Float], unsupported: UInt32) {
+        var bytes = Array(document.utf8)
+        var out = [Float](repeating: 0, count: 3)
+        var unsupported: UInt32 = 0
+        let names = Array(references.keys)
+        let docs = names.map { Array(references[$0]!.utf8) }
+        let lens = docs.map { $0.count }
+        var cNames: [UnsafePointer<CChar>?] = names.map { strdup($0).map { UnsafePointer($0) } }
+        defer { for p in cNames { free(UnsafeMutablePointer(mutating: p)) } }
+        let docPtrs: [UnsafeMutablePointer<UInt8>] = docs.map { d in
+            let p = UnsafeMutablePointer<UInt8>.allocate(capacity: max(d.count, 1))
+            p.initialize(from: d, count: d.count)
+            return p
+        }
+        defer { for p in docPtrs { p.deallocate() } }
+        var cDocs: [UnsafePointer<UInt8>?] = docPtrs.map { UnsafePointer($0) }
+        try bytes.withUnsafeMutableBufferPointer { buffer in
+            try cNames.withUnsafeMutableBufferPointer { n in
+                try cDocs.withUnsafeMutableBufferPointer { d in
+                    try checked(goss_grade_clf_apply_with(self.engine.handle, buffer.baseAddress, buffer.count, n.baseAddress, d.baseAddress, lens, UInt32(names.count), rgb, &out, &unsupported))
+                }
+            }
+        }
+        return (out, unsupported)
+    }
+
     /// A colour through the ACES reference gamut compression, or back out of it; seven
     /// parameters, thresholds, limits and the power, or nil for the published ones.
     public static func compressGamut(_ rgb: [Float], params: [Float]? = nil, invert: Bool = false) -> [Float]? {

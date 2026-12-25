@@ -5,6 +5,10 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- A look document's references are followed through the documents the host
+  hands in, through `goss_grade_clf_apply_with` in every SDK; half-domain and
+  raw-half tables are read by the half's bits, and the older Lut1D spelling
+  is read as the table it is.
 - The OpenFX host renders over a window of the caller's, cut to the frame
   and walked in tiles, through `goss_fx_bundle_render_window`, and says
   whether an effect carries an overlay interact through

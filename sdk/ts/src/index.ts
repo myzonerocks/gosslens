@@ -2666,6 +2666,48 @@ export class GossAutoCut {
     return out;
   }
 
+  /// A colour through a published look-up document whose references the host resolved,
+  /// each path the document names paired with the document it names.
+  applyLookDocumentWith(document: string, references: Record<string, string>, rgb: ArrayLike<number>): Float32Array | null {
+    const enc = new TextEncoder();
+    const bytes = enc.encode(document);
+    const names = Object.keys(references);
+    if (names.length > 256) return null;
+    const freed: Array<[number, number]> = [];
+    const alloc = (size: number): number => {
+      const ptr = this.mod.ccall("goss_alloc", "number", ["number"], [size || 4]) as number;
+      freed.push([ptr, size || 4]);
+      return ptr;
+    };
+    const inPtr = alloc(bytes.length);
+    this.mod.HEAPU8.set(bytes, inPtr);
+    const pathsPtr = alloc(names.length * 4);
+    const docsPtr = alloc(names.length * 4);
+    const lensPtr = alloc(names.length * 4);
+    names.forEach((name, i) => {
+      const n = enc.encode(name + "\0");
+      const d = enc.encode(references[name]!);
+      const nPtr = alloc(n.length);
+      const dPtr = alloc(d.length);
+      this.mod.HEAPU8.set(n, nPtr);
+      this.mod.HEAPU8.set(d, dPtr);
+      this.mod.HEAPU32[(pathsPtr >> 2) + i] = nPtr;
+      this.mod.HEAPU32[(docsPtr >> 2) + i] = dPtr;
+      this.mod.HEAPU32[(lensPtr >> 2) + i] = d.length;
+    });
+    const colourPtr = alloc(24);
+    this.mod.HEAPU8.set(new Uint8Array(new Float32Array([rgb[0], rgb[1], rgb[2]]).buffer), colourPtr);
+    const status = this.mod.ccall(
+      "goss_grade_clf_apply_with",
+      "number",
+      ["number", "number", "number", "number", "number", "number", "number", "number", "number", "number"],
+      [this.handle, inPtr, bytes.length, pathsPtr, docsPtr, lensPtr, names.length, colourPtr, colourPtr + 12, 0],
+    ) as number;
+    const out = status === 0 ? new Float32Array(this.mod.HEAPU8.buffer.slice(colourPtr + 12, colourPtr + 24)) : null;
+    for (const [ptr, size] of freed) this.mod.ccall("goss_free", null, ["number", "number"], [ptr, size]);
+    return out;
+  }
+
   /// A colour through the ACES reference gamut compression, or back out of it; seven
   /// parameters, thresholds, limits and the power, or none for the published ones.
   compressGamut(rgb: ArrayLike<number>, params?: ArrayLike<number>, invert = false): Float32Array | null {
