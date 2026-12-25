@@ -7,3 +7,6 @@
 #include "ofxMemory.h"
 #include "ofxMultiThread.h"
 #include "ofxParametricParam.h"
+#include "ofxProgress.h"
+#include "ofxTimeLine.h"
+#include "ofxMessage.h"

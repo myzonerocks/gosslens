@@ -5,6 +5,11 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- The OpenFX host answers the progress, timeline and message suites, each in
+  the editions the headers publish: a plugin says what it is doing and how
+  far it has come and learns whether the host wants it to stop, stands on the
+  footage's timeline and moves along it, and posts messages the host keeps,
+  an error or fatal one saying the render should stop.
 - A catalogue family past a thousand lenses publishes in parts, since a
   release holds a thousand assets at most: the later parts under the same
   name with `-p2`, `-p3` appended, and the catalogue file naming each lens's
