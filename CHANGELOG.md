@@ -5,6 +5,17 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- A catalogue family past a thousand lenses publishes in parts, since a
+  release holds a thousand assets at most: the later parts under the same
+  name with `-p2`, `-p3` appended, and the catalogue file naming each lens's
+  own part. The lane skips assets already up, so a rerun finishes a family.
+- A scene stage composes: sublayers beneath the root, inherits, the chosen
+  variant, references, payloads and specializes in the published strength
+  order, a class prim's subtree brought where it is inherited and never drawn
+  on its own, an over alone named rather than drawn. A host provides the
+  layers a stage names with `goss_scene_usd_layer` and lets them go with
+  `goss_scene_usd_forget_layers`, in every SDK. Transform ops now compose in
+  the order they apply to a point, so a translate after a scale is unscaled.
 - The five catalogues publish the way a client fetches a lens: `zig build
   catalogue-zip` zips every wardrobe piece, character, ensemble, environment
   and voice and writes a catalogue file per family naming each lens, its
