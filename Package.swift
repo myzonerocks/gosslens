@@ -15,8 +15,8 @@ let kit: Target = FileManager.default.fileExists(atPath: localKit)
     ? .binaryTarget(name: "GosslensKit", path: "zig-out/GosslensKit.xcframework")
     : .binaryTarget(
         name: "GosslensKit",
-        url: "https://github.com/myzonerocks/gosslens/releases/download/v0.18.0/GosslensKit.xcframework.zip",
-        checksum: "16e3978bfd4598e1fa04fdd2ce099a7880d412b68cd05a2b893630e91606b7a1"
+        url: "https://github.com/myzonerocks/gosslens/releases/download/v0.19.1/GosslensKit.xcframework.zip",
+        checksum: "bd65be9bb2675000a465d9c0dd7ec327b4faf03ecfbb9582ac1d2a7edee76618"
     )
 let package = Package(
     name: "Gosslens",
