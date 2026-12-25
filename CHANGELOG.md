@@ -10,6 +10,9 @@ A release moves that section under its tag with the date, and the release notes 
   far it has come and learns whether the host wants it to stop, stands on the
   footage's timeline and moves along it, and posts messages the host keeps,
   an error or fatal one saying the render should stop.
+- The catalogue lane publishes each family as its own short job, so a runner
+  stopped under one family's zip loses that family alone and a rerun finishes
+  what is up; `zig build catalogue-zip-<family>` zips one family on its own.
 - A catalogue family past a thousand lenses publishes in parts, since a
   release holds a thousand assets at most: the later parts under the same
   name with `-p2`, `-p3` appended, and the catalogue file naming each lens's
