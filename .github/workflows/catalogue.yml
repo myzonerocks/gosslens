@@ -52,14 +52,25 @@ jobs:
           EDITION: ${{ inputs.edition }}
         run: |
           set -eu
+          # A release holds a thousand assets at most, so a family spans parts of 999 lenses,
+          # each part its own release; the catalogue file rides the first. An asset already
+          # up is left alone, so a rerun finishes a family rather than starting it over.
           for family in wardrobe characters ensembles environments voices; do
-            tag="catalogue-$family-$EDITION"
             count=$(ls zig-out/catalogue/$family/*.zip | wc -l | tr -d ' ')
-            if ! gh release view "$tag" >/dev/null 2>&1; then
-              gh release create "$tag" --prerelease --target "$GITHUB_SHA" --title "$tag" \
-                --notes "The $family catalogue, edition $EDITION: $count lenses, one zip each with manifest.json at the root, listed with their digests in catalogue-$family.json."
-            fi
-            gh release upload "$tag" "zig-out/catalogue/catalogue-$family.json" --clobber
-            ls zig-out/catalogue/$family/*.zip | xargs -n 50 gh release upload "$tag" --clobber
-            echo "$tag: $count lenses"
+            for part in $(cut -d' ' -f1 zig-out/catalogue/$family/parts.txt | sort -un); do
+              tag="catalogue-$family-$EDITION"
+              [ "$part" = 1 ] || tag="$tag-p$part"
+              if ! gh release view "$tag" >/dev/null 2>&1; then
+                gh release create "$tag" --prerelease --target "$GITHUB_SHA" --title "$tag" \
+                  --notes "The $family catalogue, edition $EDITION, part $part: $count lenses in all, one zip each with manifest.json at the root, listed with their digests in catalogue-$family.json on the first part."
+              fi
+              gh release view "$tag" --json assets --jq '.assets[].name' > have.txt
+              if [ "$part" = 1 ] && ! grep -qx "catalogue-$family.json" have.txt; then
+                gh release upload "$tag" "zig-out/catalogue/catalogue-$family.json"
+              fi
+              awk -v p="$part" '$1 == p { print $2 }' zig-out/catalogue/$family/parts.txt | grep -vxF -f have.txt \
+                | sed "s#^#zig-out/catalogue/$family/#" | xargs -r -n 50 gh release upload "$tag"
+              echo "$tag: $(wc -l < have.txt | tr -d ' ') were up"
+            done
+            echo "$family: $count lenses"
           done

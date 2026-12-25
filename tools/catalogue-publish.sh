@@ -1,7 +1,9 @@
 #!/bin/sh
 # Zips every packaged lens of one catalogue family the way a client fetches it and writes the
-# catalogue the api serves: id, name, family, url, sha256 and bytes per lens, each url under
-# the release given. usage: tools/catalogue-publish.sh <family-dir> <release-url> [out-dir]
+# catalogue the api serves: id, name, family, url, sha256 and bytes per lens. A release holds a
+# thousand assets at most, so a family past that spans parts: the first under the release url
+# given, the rest under that url with -p2, -p3 appended, 999 lenses to a part in name order.
+# usage: tools/catalogue-publish.sh <family-dir> <release-url> [out-dir]
 set -eu
 [ $# -ge 2 ] || { echo "usage: $0 <family-dir> <release-url> [out-dir]" >&2; exit 2; }
 family=$(basename "$1")
@@ -18,18 +20,24 @@ done
 python3 - "$family" "$release" "$out" > "$out/../catalogue-$family.json" <<'PY'
 import json, sys
 family, release, out = sys.argv[1:4]
+PART = 999
 entries = []
-for name in open(f"{out}/entries.txt").read().split():
+parts = []
+for index, name in enumerate(open(f"{out}/entries.txt").read().split()):
     side = json.load(open(f"{out}/{name}.json"))
     manifest = json.load(open(f"lenses/{family}/{name}/manifest.json"))
+    part = index // PART + 1
+    where = release if part == 1 else f"{release}-p{part}"
+    parts.append(f"{part} {name}.zip")
     entries.append({
         "id": name,
         "name": manifest["display_name"],
         "family": manifest["id"].split(".")[1],
-        "url": f"{release}/{name}.zip",
+        "url": f"{where}/{name}.zip",
         "sha256": side["sha256"],
         "bytes": side["bytes"],
     })
+open(f"{out}/parts.txt", "w").write("\n".join(parts) + "\n")
 json.dump(entries, sys.stdout, indent=1)
 sys.stdout.write("\n")
 PY

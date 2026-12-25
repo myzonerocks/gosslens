@@ -65,4 +65,7 @@ shape an api serves to its clients: `id`, `name`, `family`, `url`, `sha256`
 and `bytes`. The url is `<catalogue-url>/catalogue-<family>-<catalogue-edition>/<id>.zip`,
 so a family's zips are the assets of one release named for it, and a new
 edition is a new release rather than a changed file under a pinned digest.
+A release holds a thousand assets at most, so a family past that spans parts
+of 999 lenses in name order, the later parts under the same name with `-p2`,
+`-p3` appended; `parts.txt` beside the zips says which part each is in.
 `-Dcatalogue-url` and `-Dcatalogue-edition` move both.
