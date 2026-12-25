@@ -54,3 +54,15 @@ binary (`zig build conformance`), the same engine the proofs run.
 `zig build cli-proof` runs the command's own self test: new, inspect, validate,
 pack twice (byte-identical), keygen, sign, verify, and a tampered archive
 refused. It is part of `zig build ci`.
+
+## Publishing the catalogues
+
+`zig build catalogue-zip` packages the wardrobe, character, ensemble,
+environment and voice catalogues the way a client fetches a lens: one zip per
+lens under `zig-out/catalogue/<family>/`, each with the sidecar `pack` writes,
+and one `zig-out/catalogue/catalogue-<family>.json` listing every lens in the
+shape an api serves to its clients: `id`, `name`, `family`, `url`, `sha256`
+and `bytes`. The url is `<catalogue-url>/catalogue-<family>-<catalogue-edition>/<id>.zip`,
+so a family's zips are the assets of one release named for it, and a new
+edition is a new release rather than a changed file under a pinned digest.
+`-Dcatalogue-url` and `-Dcatalogue-edition` move both.

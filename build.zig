@@ -1156,6 +1156,40 @@ pub fn build(b: *std.Build) void {
         character_package_step.dependOn(&run.step);
     }
 
+    const voice_package_step = b.step("voice-package", "Package every voice into .lens-packages/");
+    for (listLensesUnder(b, "lenses/voices")) |lens_dir| {
+        const run = b.addRunArtifact(lens_validator_exe);
+        run.setCwd(b.path("."));
+        run.addArg(lens_dir);
+        run.addArg("--package");
+        run.addArg(b.fmt(".lens-packages/{s}", .{std.fs.path.basename(lens_dir)}));
+        voice_package_step.dependOn(&run.step);
+    }
+
+    // The five catalogues as a client downloads them: one zip per lens and one
+    // catalogue file per family in the shape the api serves, each url under the
+    // family's own release.
+    const catalogue_zip_step = b.step("catalogue-zip", "Zip every catalogue lens and write the catalogue file per family");
+    const catalogue_root = b.option([]const u8, "catalogue-url", "Where catalogue releases are downloaded from") orelse "https://github.com/myzonerocks/gosslens/releases/download";
+    const catalogue_edition = b.option([]const u8, "catalogue-edition", "The catalogue releases' edition number") orelse "1";
+    const catalogue_families = [_]struct { dir: []const u8, packaged: *std.Build.Step }{
+        .{ .dir = "lenses/wardrobe", .packaged = wardrobe_package_step },
+        .{ .dir = "lenses/characters", .packaged = character_package_step },
+        .{ .dir = "lenses/ensembles", .packaged = ensemble_package_step },
+        .{ .dir = "lenses/environments", .packaged = environment_package_step },
+        .{ .dir = "lenses/voices", .packaged = voice_package_step },
+    };
+    for (catalogue_families) |family| {
+        const name = std.fs.path.basename(family.dir);
+        const run = b.addSystemCommand(&.{ "/bin/sh", "tools/catalogue-publish.sh" });
+        run.setCwd(b.path("."));
+        run.addArg(family.dir);
+        run.addArg(b.fmt("{s}/catalogue-{s}-{s}", .{ catalogue_root, name, catalogue_edition }));
+        run.setName(b.fmt("catalogue-zip {s}", .{name}));
+        run.step.dependOn(family.packaged);
+        catalogue_zip_step.dependOn(&run.step);
+    }
+
     // Every packaged lens zipped and each archive checked the way a client checks
     // it. No probe for the archiver: a step that skips itself when a tool is
     // missing is a gate that quietly does nothing.

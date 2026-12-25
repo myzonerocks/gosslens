@@ -5,6 +5,11 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- The five catalogues publish the way a client fetches a lens: `zig build
+  catalogue-zip` zips every wardrobe piece, character, ensemble, environment
+  and voice and writes a catalogue file per family naming each lens, its
+  family, its url, digest and size, so an api can offer them and a client can
+  verify what it downloads.
 ## v0.19.1 (2026-12-25)
 
 - The engine's own trained models are pinned at what ships: the instance
