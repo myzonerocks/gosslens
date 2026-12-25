@@ -93,10 +93,12 @@ and morph weight names, trigger expressions and action targets under the prefix
 and splices its nodes, parameters, triggers, scenes, gestures and capabilities
 into the parent; the component's assets are reached under the prefixed names
 and its sounds from its own directory. A component may not itself declare
-components. Composition happens when a bundle directory activates; an inline
-manifest carrying `components` fails validation, since it has no directory to
-resolve them from. The composed lens is one ordinary manifest, so every limit
-and every proof that holds for a lens holds for a composed one.
+components. Composition happens when a bundle directory activates, and when an
+inline manifest activates whose component manifests the host staged first as
+`components/<bundle>/manifest.json`, each component's assets staged as
+`<id>.<file>` and its shaders as `shaders/<id>.<file>`. The composed lens is
+one ordinary manifest, so every limit and every proof that holds for a lens
+holds for a composed one.
 
 Optional fields group the nodes into scenes. `"scenes"` is an array of
 `{"name", "nodes": [ids]}` (each id a declared node, an unknown one fails

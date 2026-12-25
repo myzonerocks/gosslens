@@ -446,7 +446,7 @@ wasm engine by default) returns `unsupported`, and the web producer path
 
 | ABI function | Public operation | Scope |
 |---|---|---|
-| `goss_session_activate_lens` | `activateLens(manifestJson)`, answering whether every node reached ready. `GOSS_LENS_NODE_FAILED` means the lens is live and a node the manifest did not mark `"optional": true` could not do what it asked, which the node reports name; the SDKs return that as false rather than an error, since the lens is drawing | all SDKs |
+| `goss_session_activate_lens` | `activateLens(manifestJson)`, composing any components from the staged `components/<bundle>/manifest.json` first, answering whether every node reached ready. `GOSS_LENS_NODE_FAILED` means the lens is live and a node the manifest did not mark `"optional": true` could not do what it asked, which the node reports name; the SDKs return that as false rather than an error, since the lens is drawing | all SDKs |
 | `goss_session_activate_lens_from_directory` | `activateLensFromDirectory(bundlePath)`, the same answer from a bundle directory | native SDKs |
 | `goss_session_deactivate_lens` | `deactivateLens()` | all SDKs |
 | `goss_session_tick_lens` | `tickLens(dtUs, signals)` | all SDKs |

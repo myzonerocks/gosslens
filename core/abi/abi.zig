@@ -22391,7 +22391,22 @@ pub export fn goss_session_activate_lens(session: ?*Session, manifest_json: ?[*]
     const bytes = manifest_json orelse return .invalid_argument;
     if (manifest_len == 0) return .invalid_argument;
     const gpa = s.engine.gpa;
-    activateLens(s, gpa, bytes[0..manifest_len]) catch |err| return switch (err) {
+    // A manifest with components composes them first, as a bundle directory does, from the
+    // component manifests the host staged as components/<bundle>/manifest.json; the host
+    // stages each component's assets under the prefixed names the composed nodes read.
+    var arena = std.heap.ArenaAllocator.init(gpa);
+    defer arena.deinit();
+    const refs = manifest.component.list(arena.allocator(), bytes[0..manifest_len]) catch return .invalid_argument;
+    var source_json: []const u8 = bytes[0..manifest_len];
+    if (refs.len > 0) {
+        const sources = arena.allocator().alloc([]const u8, refs.len) catch return .out_of_memory;
+        for (refs, 0..) |ref, i| {
+            const key = std.fmt.allocPrint(arena.allocator(), "components/{s}/manifest.json", .{ref.bundle}) catch return .out_of_memory;
+            sources[i] = s.staged_assets.get(key) orelse return .invalid_argument;
+        }
+        source_json = manifest.component.compose(arena.allocator(), source_json, refs, sources) catch return .invalid_argument;
+    }
+    activateLens(s, gpa, source_json) catch |err| return switch (err) {
         error.OutOfMemory => .out_of_memory,
         // A lens whose own range excludes this engine is not a malformed lens: the
         // manifest is fine and this build is the wrong one for it.

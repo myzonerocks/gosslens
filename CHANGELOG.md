@@ -15,6 +15,9 @@ A release moves that section under its tag with the date, and the release notes 
   pins its own digests.
 - A catalogue family publishes in its table's order, so the pieces that read at
   once lead the rail.
+- An inline manifest with components composes them from the component
+  manifests the host staged, so a host with no file system wears several
+  pieces at once the way a bundle directory does.
 - A published colour configuration is read for its spaces, roles and roads,
   and a colour runs from one space to another through
   `goss_grade_config_apply` in every SDK, the files it names handed in by
