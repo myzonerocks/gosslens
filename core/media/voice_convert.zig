@@ -96,9 +96,11 @@ const Fields = struct {
             0 => return .{ .field = field, .wire = wire, .value = self.varint() orelse return null },
             2 => {
                 const len = self.varint() orelse return null;
-                if (self.at + len > self.bytes.len) return null;
-                const slice = self.bytes[self.at .. self.at + len];
-                self.at += len;
+                // A varint length is a u64; an index is a usize, 32 bits on the web.
+                const span: usize = std.math.cast(usize, len) orelse return null;
+                if (self.at + span > self.bytes.len) return null;
+                const slice = self.bytes[self.at .. self.at + span];
+                self.at += span;
                 return .{ .field = field, .wire = wire, .bytes = slice };
             },
             5 => {
