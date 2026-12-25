@@ -133,6 +133,53 @@ pub const Effect = struct {
     /// Whether the host has asked for the render in flight to be abandoned,
     /// which a plugin reads inside its own loop.
     cancelled: bool = false,
+    /// The timeline the effect stands on: its bounds, set by the host from the
+    /// footage, and where the plugin last asked it to go.
+    time_first: f64 = 0,
+    time_last: f64 = 0,
+    /// How far the plugin says its work has come, nil between a start and no
+    /// end, and the label it gave the work.
+    progress: ?f64 = null,
+    progress_label: [128]u8 = @splat(0),
+    progress_label_len: usize = 0,
+    /// The last line the plugin posted and the one it asked to persist, each
+    /// with its kind, so a host can show them and an error can stop a render.
+    last_message: Message = .{},
+    persistent_message: Message = .{},
+
+    pub const Message = struct {
+        kind: [32]u8 = @splat(0),
+        kind_len: usize = 0,
+        text: [1024]u8 = @splat(0),
+        text_len: usize = 0,
+
+        pub fn kindText(self: *const Message) []const u8 {
+            return self.kind[0..self.kind_len];
+        }
+
+        pub fn body(self: *const Message) []const u8 {
+            return self.text[0..self.text_len];
+        }
+
+        /// Whether the message is one the contract says should stop the host.
+        pub fn stops(self: *const Message) bool {
+            const kind = self.kindText();
+            return std.mem.eql(u8, kind, "OfxMessageError") or std.mem.eql(u8, kind, "OfxMessageFatal");
+        }
+
+        fn set(self: *Message, kind: []const u8, text: []const u8) void {
+            self.kind_len = @min(kind.len, self.kind.len);
+            @memcpy(self.kind[0..self.kind_len], kind[0..self.kind_len]);
+            self.text_len = @min(text.len, self.text.len);
+            @memcpy(self.text[0..self.text_len], text[0..self.text_len]);
+        }
+    };
+
+    /// Where the footage begins and ends, which the timeline suite answers.
+    pub fn setTimeBounds(self: *Effect, first: f64, last: f64) void {
+        self.time_first = first;
+        self.time_last = if (last < first) first else last;
+    }
 
     pub fn deinit(self: *Effect) void {
         if (self.created) {
@@ -307,6 +354,7 @@ pub const Host = struct {
     pub fn init(gpa: std.mem.Allocator) !*Host {
         // The variadic parameter entries read in C are pointed here once.
         goss_fx_varargs_bind(&paramGetValueFixed, &paramGetValueAtTimeFixed, &paramSetValueFixed, &paramSetValueAtTimeFixed);
+        goss_fx_message_bind(&messageSink);
         const held = try gpa.create(Host);
         held.* = .{ .gpa = gpa, .properties = fx.Properties.init(gpa) };
         try held.properties.setText(fx.prop.name, "goss.engine");
@@ -357,7 +405,24 @@ pub const Host = struct {
 fn fetchSuite(host: ?*fx.c.OfxPropertySetStruct, suite_name: [*c]const u8, suite_version: c_int) callconv(.c) ?*const anyopaque {
     _ = host;
     const named = std.mem.span(suite_name);
+    // The suites that come in two editions: the later one is a superset, and
+    // a plugin asks for the edition it was written against.
+    if (std.mem.eql(u8, named, std.mem.span(@as([*:0]const u8, fx.c.kOfxProgressSuite)))) {
+        return switch (suite_version) {
+            1 => @ptrCast(&progress_suite_v1),
+            2 => @ptrCast(&progress_suite_v2),
+            else => null,
+        };
+    }
+    if (std.mem.eql(u8, named, std.mem.span(@as([*:0]const u8, fx.c.kOfxMessageSuite)))) {
+        return switch (suite_version) {
+            1 => @ptrCast(&message_suite_v1),
+            2 => @ptrCast(&message_suite_v2),
+            else => null,
+        };
+    }
     if (suite_version != 1) return null;
+    if (std.mem.eql(u8, named, std.mem.span(@as([*:0]const u8, fx.c.kOfxTimeLineSuite)))) return @ptrCast(&timeline_suite);
     if (std.mem.eql(u8, named, std.mem.span(@as([*:0]const u8, fx.c.kOfxPropertySuite)))) return @ptrCast(&property_suite);
     if (std.mem.eql(u8, named, std.mem.span(@as([*:0]const u8, fx.c.kOfxImageEffectSuite)))) return @ptrCast(&effect_suite);
     if (std.mem.eql(u8, named, std.mem.span(@as([*:0]const u8, fx.c.kOfxParameterSuite)))) return @ptrCast(&parameter_suite);
@@ -909,6 +974,114 @@ fn memoryFree(pointer: ?*anyopaque) callconv(.c) fx.c.OfxStatus {
 
 const memory_suite: fx.c.OfxMemorySuiteV1 = .{ .memoryAlloc = memoryAlloc, .memoryFree = memoryFree };
 
+/// The effect an instance handle names, which is the handle this host hands
+/// a plugin at creation and the one it hands back on every suite call.
+fn effectOf(instance: ?*anyopaque) ?*Effect {
+    const live = (Host.only orelse return null).live orelse return null;
+    if (instance == null) return null;
+    const asked: *anyopaque = instance.?;
+    if (asked == @as(*anyopaque, @ptrCast(live)) or asked == @as(*anyopaque, @ptrCast(&live.instance))) return live;
+    return null;
+}
+
+/// The timeline suite: where the footage stands, and where the plugin asks it
+/// to go. A time outside the footage is refused as the contract says.
+fn timelineGetTime(instance: ?*anyopaque, time: [*c]f64) callconv(.c) fx.c.OfxStatus {
+    const effect = effectOf(instance) orelse return fx.c.kOfxStatErrBadHandle;
+    if (time == null) return fx.c.kOfxStatErrBadHandle;
+    time[0] = effect.at_time;
+    return fx.c.kOfxStatOK;
+}
+
+fn timelineGotoTime(instance: ?*anyopaque, time: f64) callconv(.c) fx.c.OfxStatus {
+    const effect = effectOf(instance) orelse return fx.c.kOfxStatErrBadHandle;
+    if (!std.math.isFinite(time) or time < effect.time_first or time > effect.time_last) return fx.c.kOfxStatErrValue;
+    effect.at_time = time;
+    return fx.c.kOfxStatOK;
+}
+
+fn timelineGetTimeBounds(instance: ?*anyopaque, first: [*c]f64, last: [*c]f64) callconv(.c) fx.c.OfxStatus {
+    const effect = effectOf(instance) orelse return fx.c.kOfxStatErrBadHandle;
+    if (first == null or last == null) return fx.c.kOfxStatErrBadHandle;
+    first[0] = effect.time_first;
+    last[0] = effect.time_last;
+    return fx.c.kOfxStatOK;
+}
+
+const timeline_suite: fx.c.OfxTimeLineSuiteV1 = .{
+    .getTime = timelineGetTime,
+    .gotoTime = timelineGotoTime,
+    .getTimeBounds = timelineGetTimeBounds,
+};
+
+/// The progress suite: a plugin says what it is doing and how far it has
+/// come, and learns from the update whether the host wants it to stop.
+fn progressBegin(effect: *Effect, label: ?[*:0]const u8) void {
+    effect.progress = 0;
+    const text: []const u8 = if (label) |held| std.mem.span(held) else "";
+    effect.progress_label_len = @min(text.len, effect.progress_label.len);
+    @memcpy(effect.progress_label[0..effect.progress_label_len], text[0..effect.progress_label_len]);
+}
+
+fn progressStartV1(instance: ?*anyopaque, label: [*c]const u8) callconv(.c) fx.c.OfxStatus {
+    const effect = effectOf(instance) orelse return fx.c.kOfxStatErrBadHandle;
+    progressBegin(effect, label);
+    return fx.c.kOfxStatOK;
+}
+
+fn progressStartV2(instance: ?*anyopaque, message: [*c]const u8, message_id: [*c]const u8) callconv(.c) fx.c.OfxStatus {
+    _ = message_id;
+    const effect = effectOf(instance) orelse return fx.c.kOfxStatErrBadHandle;
+    progressBegin(effect, message);
+    return fx.c.kOfxStatOK;
+}
+
+fn progressUpdate(instance: ?*anyopaque, progress: f64) callconv(.c) fx.c.OfxStatus {
+    const effect = effectOf(instance) orelse return fx.c.kOfxStatErrBadHandle;
+    if (!std.math.isFinite(progress)) return fx.c.kOfxStatErrValue;
+    effect.progress = @min(1, @max(0, progress));
+    return if (effect.cancelled) fx.c.kOfxStatReplyNo else fx.c.kOfxStatOK;
+}
+
+fn progressEnd(instance: ?*anyopaque) callconv(.c) fx.c.OfxStatus {
+    const effect = effectOf(instance) orelse return fx.c.kOfxStatErrBadHandle;
+    effect.progress = null;
+    effect.progress_label_len = 0;
+    return fx.c.kOfxStatOK;
+}
+
+const progress_suite_v1: fx.c.OfxProgressSuiteV1 = .{ .progressStart = progressStartV1, .progressUpdate = progressUpdate, .progressEnd = progressEnd };
+const progress_suite_v2: fx.c.OfxProgressSuiteV2 = .{ .progressStart = progressStartV2, .progressUpdate = progressUpdate, .progressEnd = progressEnd };
+
+/// Where a formatted message lands: kept on the effect by kind, the persistent
+/// one apart. A question has nobody here to answer it and is answered no.
+fn messageSink(handle: ?*anyopaque, kind: [*c]const u8, id: [*c]const u8, text: [*c]const u8, persistent: c_int) callconv(.c) fx.c.OfxStatus {
+    _ = id;
+    const effect = effectOf(handle) orelse return fx.c.kOfxStatErrBadHandle;
+    const kind_text: []const u8 = if (kind) |held| std.mem.span(held) else "";
+    const body: []const u8 = if (text) |held| std.mem.span(held) else "";
+    if (persistent != 0) effect.persistent_message.set(kind_text, body) else effect.last_message.set(kind_text, body);
+    if (std.mem.eql(u8, kind_text, std.mem.span(@as([*:0]const u8, fx.c.kOfxMessageQuestion)))) return fx.c.kOfxStatReplyNo;
+    return fx.c.kOfxStatOK;
+}
+
+fn clearPersistentMessage(handle: ?*anyopaque) callconv(.c) fx.c.OfxStatus {
+    const effect = effectOf(handle) orelse return fx.c.kOfxStatErrBadHandle;
+    effect.persistent_message = .{};
+    return fx.c.kOfxStatOK;
+}
+
+extern fn goss_fx_message_bind(sink: *const fn (?*anyopaque, [*c]const u8, [*c]const u8, [*c]const u8, c_int) callconv(.c) fx.c.OfxStatus) callconv(.c) void;
+extern fn goss_fx_message(handle: ?*anyopaque, kind: [*c]const u8, id: [*c]const u8, format: [*c]const u8, ...) callconv(.c) fx.c.OfxStatus;
+extern fn goss_fx_set_persistent_message(handle: ?*anyopaque, kind: [*c]const u8, id: [*c]const u8, format: [*c]const u8, ...) callconv(.c) fx.c.OfxStatus;
+
+const message_suite_v1: fx.c.OfxMessageSuiteV1 = .{ .message = goss_fx_message };
+const message_suite_v2: fx.c.OfxMessageSuiteV2 = .{
+    .message = goss_fx_message,
+    .setPersistentMessage = goss_fx_set_persistent_message,
+    .clearPersistentMessage = clearPersistentMessage,
+};
+
 /// The threading suite. The engine owns its own threads, so a plugin asking
 /// to be spread across them is run on the calling thread and told there is
 /// one, which the contract allows and a plugin must handle.
@@ -1096,4 +1269,58 @@ test "a clip answers the frame a plugin asks for rather than only the last one" 
     try t.expectEqual(@as(u8, 200), drawn[0]);
     try effect.render(0, .{ 0, 0, @intCast(side), @intCast(side) });
     try t.expectEqual(@as(u8, 10), drawn[0]);
+}
+
+test "the timeline, progress and message suites answer a plugin as the contract says" {
+    if (OfxGetNumberOfPlugins() < 1) return error.SkipZigTest;
+    const plugin = OfxGetPlugin(0) orelse return error.NoPlugin;
+    const host = try Host.init(t.allocator);
+    defer host.deinit();
+    const effect = try host.open(plugin);
+    defer host.close(effect);
+    host.live = effect;
+    defer host.live = null;
+    try effect.describe(fx.context.filter);
+    try effect.create();
+    const handle: ?*anyopaque = @ptrCast(effect);
+
+    // The timeline stands on the footage: a frame outside it is refused.
+    const timeline: *const fx.c.OfxTimeLineSuiteV1 = @ptrCast(@alignCast(fetchSuite(null, fx.c.kOfxTimeLineSuite, 1).?));
+    effect.setTimeBounds(0, 48);
+    var first: f64 = -1;
+    var last: f64 = -1;
+    try t.expectEqual(fx.c.kOfxStatOK, timeline.getTimeBounds.?(handle, &first, &last));
+    try t.expectEqual(@as(f64, 48), last);
+    try t.expectEqual(fx.c.kOfxStatOK, timeline.gotoTime.?(handle, 12));
+    var now: f64 = 0;
+    try t.expectEqual(fx.c.kOfxStatOK, timeline.getTime.?(handle, &now));
+    try t.expectEqual(@as(f64, 12), now);
+    try t.expectEqual(fx.c.kOfxStatErrValue, timeline.gotoTime.?(handle, 49));
+    try t.expectEqual(fx.c.kOfxStatErrBadHandle, timeline.getTime.?(null, &now));
+
+    // Progress is kept while the work runs and answers the host's cancel.
+    const progress: *const fx.c.OfxProgressSuiteV2 = @ptrCast(@alignCast(fetchSuite(null, fx.c.kOfxProgressSuite, 2).?));
+    try t.expectEqual(fx.c.kOfxStatOK, progress.progressStart.?(handle, "Inverting", "invert"));
+    try t.expectEqualStrings("Inverting", effect.progress_label[0..effect.progress_label_len]);
+    try t.expectEqual(fx.c.kOfxStatOK, progress.progressUpdate.?(handle, 0.5));
+    try t.expectEqual(@as(f64, 0.5), effect.progress.?);
+    effect.cancelled = true;
+    try t.expectEqual(fx.c.kOfxStatReplyNo, progress.progressUpdate.?(handle, 0.75));
+    effect.cancelled = false;
+    try t.expectEqual(fx.c.kOfxStatOK, progress.progressEnd.?(handle));
+    try t.expect(effect.progress == null);
+    try t.expect(fetchSuite(null, fx.c.kOfxProgressSuite, 3) == null);
+
+    // A message is laid out from the plugin's own format; an error persists
+    // until cleared and says it should stop the host; a question is answered no.
+    const messages: *const fx.c.OfxMessageSuiteV2 = @ptrCast(@alignCast(fetchSuite(null, fx.c.kOfxMessageSuite, 2).?));
+    try t.expectEqual(fx.c.kOfxStatOK, messages.message.?(handle, fx.c.kOfxMessageMessage, "note", "frame %d of %d at %.2f (%s)", @as(c_int, 3), @as(c_int, 48), @as(f64, 0.25), "fine"));
+    try t.expectEqualStrings("frame 3 of 48 at 0.25 (fine)", effect.last_message.body());
+    try t.expect(!effect.last_message.stops());
+    try t.expectEqual(fx.c.kOfxStatOK, messages.setPersistentMessage.?(handle, fx.c.kOfxMessageError, "bad", "no %s", "source"));
+    try t.expectEqualStrings("no source", effect.persistent_message.body());
+    try t.expect(effect.persistent_message.stops());
+    try t.expectEqual(fx.c.kOfxStatOK, messages.clearPersistentMessage.?(handle));
+    try t.expectEqual(@as(usize, 0), effect.persistent_message.text_len);
+    try t.expectEqual(fx.c.kOfxStatReplyNo, messages.message.?(handle, fx.c.kOfxMessageQuestion, "ask", "continue?"));
 }
