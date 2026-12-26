@@ -3151,6 +3151,13 @@ object Gosslens {
         outBuffer: ByteBuffer,
     ): Int
 
+    @PublishedApi internal external fun nativeSetParameter(
+        session: Long,
+        nameBuffer: ByteBuffer,
+        nameLen: Int,
+        value: Float,
+    ): Int
+
     @PublishedApi internal external fun nativeHitTest(
         session: Long,
         screenX: Float,
@@ -8094,6 +8101,21 @@ class GossSession private constructor(
             }
         val outBuf = ByteBuffer.allocateDirect(4).order(ByteOrder.nativeOrder())
         return if (Gosslens.nativeParameterValue(handle, nameBuf, nameBytes.size, outBuf) == 0) outBuf.getFloat(0) else null
+    }
+
+    /** Writes a live parameter of the active lens by name, clamped into the range
+     * the manifest declares: what a strength or amount dial calls as it moves. */
+    fun setParameter(
+        name: String,
+        value: Float,
+    ): Boolean {
+        val nameBytes = name.toByteArray(Charsets.UTF_8)
+        val nameBuf =
+            ByteBuffer.allocateDirect(nameBytes.size).apply {
+                put(nameBytes)
+                rewind()
+            }
+        return Gosslens.nativeSetParameter(handle, nameBuf, nameBytes.size, value) == 0
     }
 
     /** Raycasts a normalized screen point (0..1, origin top-left) against the

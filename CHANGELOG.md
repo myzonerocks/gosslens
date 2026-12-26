@@ -5,6 +5,12 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- A strength or amount dial writes a lens parameter as it moves: the new
+  `goss_session_set_parameter` clamps the value into the range the manifest
+  declares, so a look fades and a piece eases from the host as a finger drags.
+- A makeup pass follows that dial: a tint takes `opacity_param`, a smooth and a
+  retouch take `amount_param`, so a lipstick, a hair colour or a skin smooth
+  eases live instead of standing at the value its manifest was authored with.
 - A frame's rotation turns it clockwise, as the flag is documented and as
   cameras report it; tracker input is turned upright inside track_frame, and
   masks and landmarks follow the picture's turn and mirror. The mirror is the

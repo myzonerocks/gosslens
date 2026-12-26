@@ -5435,6 +5435,17 @@ export class GossSession {
     return value;
   }
 
+  /// Writes a live parameter of the active lens by name, clamped into the range
+  /// the manifest declares: what a strength or amount dial calls as it moves.
+  setParameter(name: string, value: number): boolean {
+    const bytes = new TextEncoder().encode(name);
+    const namePtr = this.mod.ccall("goss_alloc", "number", ["number"], [bytes.length]);
+    this.mod.HEAPU8.set(bytes, namePtr);
+    const status = this.mod.ccall("goss_session_set_parameter", "number", ["number", "number", "number", "number"], [this.handle, namePtr, bytes.length, value]);
+    this.mod.ccall("goss_free", null, ["number", "number"], [namePtr, bytes.length]);
+    return status === 0;
+  }
+
   /// Raycasts a normalized screen point (0..1, origin top-left) against the
   /// tracked ground plane, returning the world hit position [x, y, z], or null
   /// until world tracking is live and the ray meets the plane. A tap-to-place

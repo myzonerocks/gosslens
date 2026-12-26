@@ -1,0 +1,32 @@
+{
+  "glf": "1.0",
+  "id": "goss.beauty.skin-smooth",
+  "version": "1.0.0",
+  "display_name": "Smooth",
+  "engine_compat": ">=0.5",
+  "capabilities": [
+    "face"
+  ],
+  "parameters": [
+    {
+      "name": "amount",
+      "type": "float",
+      "default": 0.8,
+      "min": 0.0,
+      "max": 1.0
+    }
+  ],
+  "nodes": [
+    {
+      "id": "face",
+      "type": "beauty.face",
+      "inputs": {
+        "frame": "camera"
+      },
+      "params": {
+        "smooth": "$amount"
+      }
+    }
+  ],
+  "triggers": []
+}

@@ -610,6 +610,7 @@ pub const abi_functions = [_][]const u8{
     "goss_status goss_engine_capture_live_frame(goss_engine *engine, goss_session *session, uint32_t format, uint8_t *out_data, size_t out_capacity, uint32_t *out_width, uint32_t *out_height)",
     "goss_status goss_engine_render_to_live_texture(goss_engine *engine, goss_session *session, uint64_t native_handle, uint32_t width, uint32_t height)",
     "goss_status goss_session_parameter_value(goss_session *session, const uint8_t *name, size_t name_len, float *out_value)",
+    "goss_status goss_session_set_parameter(goss_session *session, const uint8_t *name, size_t name_len, float value)",
     "goss_status goss_session_pull_audio(goss_session *session, int16_t *out, uint32_t frames)",
     "goss_status goss_session_caption_text(goss_session *session, const uint8_t *node_id, size_t node_id_len, uint8_t *out, size_t capacity, size_t *out_len)",
     "goss_status goss_session_caption_segment(goss_session *session, uint32_t index, goss_caption_segment *out)",
@@ -27866,6 +27867,17 @@ pub export fn goss_session_parameter_value(session: ?*Session, name: ?[*]const u
     const out = out_value orelse return .invalid_argument;
     const lens = if (s.active_lens) |*l| l else return .again;
     out.* = lens.paramValue(n[0..name_len]) orelse return .invalid_argument;
+    return .ok;
+}
+
+/// Writes one named parameter of the worn lens, clamped into its declared range.
+pub export fn goss_session_set_parameter(session: ?*Session, name: ?[*]const u8, name_len: usize, value: f32) Status {
+    const s = session orelse return .invalid_argument;
+    const n = name orelse return .invalid_argument;
+    const lens = if (s.active_lens) |*l| l else return .again;
+    const named = n[0..name_len];
+    if (lens.paramValue(named) == null) return .invalid_argument;
+    lens.setParam(named, value);
     return .ok;
 }
 

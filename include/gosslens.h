@@ -3891,6 +3891,12 @@ goss_status goss_session_fire_event(goss_session *session, const uint8_t *name, 
  * name. */
 goss_status goss_session_parameter_value(goss_session *session, const uint8_t *name, size_t name_len, float *out_value);
 
+/* Graph thread. Writes a live parameter of the active lens by name, clamped
+ * into the range the manifest declares: the call a strength or amount dial
+ * makes as a finger moves. GOSS_AGAIN with no active lens and
+ * GOSS_INVALID_ARGUMENT for an unknown name. */
+goss_status goss_session_set_parameter(goss_session *session, const uint8_t *name, size_t name_len, float value);
+
 /* Graph thread. Pulls the next block of mixed lens audio (frames * channels
  * interleaved s16) that play_sound triggers produced, for the SDK to hand to
  * the platform audio output. Writes silence when no lens sound is active. */

@@ -1470,7 +1470,8 @@ pub const Lens = struct {
             const node = self.findNode(graph_index) orelse continue;
             if (node.node_type != .tint_pass) continue;
             const tf = node.tint orelse manifest.TintField{};
-            try out.append(gpa, .{ .graph_index = node.graph_index, .color = .{ tf.r, tf.g, tf.b }, .opacity = tf.opacity, .mask_channel = tf.mask_channel, .from_reference = tf.from_reference, .blend = @backingInt(tf.blend), .finish = @backingInt(tf.finish) });
+            const tint_opacity = self.liveValue(tf.opacity_param, tf.opacity);
+            try out.append(gpa, .{ .graph_index = node.graph_index, .color = .{ tf.r, tf.g, tf.b }, .opacity = tint_opacity, .mask_channel = tf.mask_channel, .from_reference = tf.from_reference, .blend = @backingInt(tf.blend), .finish = @backingInt(tf.finish) });
         }
         return out.toOwnedSlice(gpa);
     }
@@ -1485,7 +1486,7 @@ pub const Lens = struct {
             const node = self.findNode(graph_index) orelse continue;
             if (node.node_type != .smooth_pass) continue;
             const sf = node.smooth orelse manifest.SmoothField{};
-            try out.append(gpa, .{ .graph_index = node.graph_index, .amount = sf.amount, .mask_channel = sf.mask_channel });
+            try out.append(gpa, .{ .graph_index = node.graph_index, .amount = self.liveValue(sf.amount_param, sf.amount), .mask_channel = sf.mask_channel });
         }
         return out.toOwnedSlice(gpa);
     }
@@ -1500,7 +1501,7 @@ pub const Lens = struct {
             const node = self.findNode(graph_index) orelse continue;
             if (node.node_type != .retouch_pass) continue;
             const rf = node.retouch orelse manifest.RetouchField{};
-            try out.append(gpa, .{ .graph_index = node.graph_index, .params = .{ @floatFromInt(@backingInt(rf.mode)), rf.amount, rf.lines, rf.texture }, .mask_channel = rf.mask_channel });
+            try out.append(gpa, .{ .graph_index = node.graph_index, .params = .{ @floatFromInt(@backingInt(rf.mode)), self.liveValue(rf.amount_param, rf.amount), rf.lines, rf.texture }, .mask_channel = rf.mask_channel });
         }
         return out.toOwnedSlice(gpa);
     }
@@ -2086,6 +2087,13 @@ pub const Lens = struct {
     }
 
     /// Reads a live parameter by name, or null if there is no such name.
+    /// A named parameter's live value when the name is set and known, else the
+    /// authored one: how a host dial drives a makeup pass as a finger moves.
+    pub fn liveValue(self: *const Lens, name: []const u8, authored: f32) f32 {
+        if (name.len == 0) return authored;
+        return self.paramValue(name) orelse authored;
+    }
+
     pub fn paramValue(self: *const Lens, name: []const u8) ?f32 {
         const i = paramIndex(self, name) orelse return null;
         return self.param_values[i];

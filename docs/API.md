@@ -467,6 +467,7 @@ wasm engine by default) returns `unsupported`, and the web producer path
 | `goss_session_set_named_geofence_polygon` | `setNamedGeofencePolygon(name, vertices)`, a named region that is a ring of `(lat, lon)` pairs (three or more), the non-circular counterpart for named regions | all SDKs |
 | `goss_session_set_geo_accuracy` | `setGeoAccuracy(maxAccuracyM)`, refuses a fix vaguer than this so a lens does not fire on an uncertain location; zero clears the gate | all SDKs |
 | `goss_session_parameter_value` | `parameterValue(name)`, reads a live lens parameter by name, including whatever a script node last wrote | all SDKs |
+| `goss_session_set_parameter` | `setParameter(name, value)`, writes a live lens parameter by name, clamped into the range the manifest declares: the call a strength or amount dial makes | all SDKs |
 | `goss_session_pull_audio` | `pullAudio(out, frames)`, the next block of mixed lens audio (interleaved s16) a play_sound trigger produced, for the SDK to route to platform audio out; silence when no lens sound is active | all SDKs |
 | `goss_session_caption_text` | `captionText(nodeId)`, the latest caption an audio.infer node CTC-decoded, by the node's id, as UTF-8 (a length probe sizes the buffer); again when that node has no caption yet | native + web captions |
 | `goss_session_set_dubbing` | `setDubbing(enabled)`, enables or disables on-device dubbing: when on, a dub-bound audio.infer node synthesizes its decoded caption or translation to speech and plays it into the lens mixer; off by default | native + web dubbing |

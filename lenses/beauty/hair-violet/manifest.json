@@ -1,0 +1,42 @@
+{
+  "glf": "1.0",
+  "id": "goss.beauty.hair-violet",
+  "version": "1.0.0",
+  "display_name": "Violet",
+  "engine_compat": ">=0.5",
+  "capabilities": [
+    "face",
+    "segmentation"
+  ],
+  "parameters": [
+    {
+      "name": "amount",
+      "type": "float",
+      "default": 0.8,
+      "min": 0.0,
+      "max": 1.0
+    }
+  ],
+  "nodes": [
+    {
+      "id": "colour",
+      "type": "tint.pass",
+      "inputs": {
+        "frame": "camera"
+      },
+      "params": {},
+      "tint": {
+        "color": [
+          0.52,
+          0.36,
+          0.78
+        ],
+        "opacity": 0.8,
+        "opacity_param": "amount",
+        "mask": "hair",
+        "finish": "matte"
+      }
+    }
+  ],
+  "triggers": []
+}

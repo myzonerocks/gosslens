@@ -181,6 +181,11 @@ the standard capability degradation. They carry no mask field: the makeup
 region comes from the landmarks, not a named channel, which is what separates
 them from the mask-keyed `tint.pass` and `smooth.pass` passes below.
 
+A makeup pass takes its strength from a live parameter when one is named:
+`"opacity_param"` on a `tint.pass`, `"amount_param"` on a `smooth.pass` or a
+`retouch.pass`. The host writes it with `goss_session_set_parameter`, so a
+strength dial eases a lipstick, a hair colour or a skin smooth as it moves.
+
 A `model.gltf` node may add `"anchor": "face"`, pinning the model to the
 tracked head: the runtime fits the canonical face's metric geometry to
 the live landmarks and poses the model with that transform, so model
@@ -722,7 +727,7 @@ behind the landmark face. With no face the matte is the zero mask, so the pass
 is not ready and holds the frame through rather than flooding the flat color.
 
 A `"tint.pass"` node is a masked color layer. It carries a `"tint": {"color",
-"opacity", "mask", "source", "blend", "finish"}` block: it folds `color` (three
+"opacity", "opacity_param", "mask", "source", "blend", "finish"}` block: it folds `color` (three
 0..1 numbers) into the region a named `mask` channel marks, scaled by the mask
 and `opacity` (0..1), so a face-part matte or a segmentation class reads as soft
 makeup. `blend` picks how the color folds in: `normal` (the default) blends
