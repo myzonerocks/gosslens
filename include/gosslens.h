@@ -3795,15 +3795,10 @@ goss_status goss_session_erase_collider(goss_session *session, float x, float y,
  * row. */
 goss_status goss_session_beautify_frame(goss_session *session, const uint8_t *rgba_in, uint32_t width, uint32_t height, uint8_t *rgba_out);
 
-/* Graph thread. Replaces any currently active lens (unsplicing it first)
- * with the one manifest_json describes, splices its node subgraph into
- * the session's frame graph, and applies its default effect values to
- * the beauty chain if one is enabled. The bytes are copied; the caller
- * may release them on return. A manifest with components composes them
- * from the component manifests staged as components/<bundle>/manifest.json,
- * their assets staged as <id>.<file>. A manifest that fails to parse, or
- * that names a node type this build does not support, activates nothing
- * and reports GOSS_INVALID_ARGUMENT. */
+/* Graph thread. Replaces the active lens with the one manifest_json describes, splicing
+ * its nodes into the frame graph and applying its defaults to the beauty chain. The bytes
+ * are copied. Components compose from manifests staged as components/<bundle>/manifest.json
+ * with assets as <id>.<file>; a manifest that fails to parse reports GOSS_INVALID_ARGUMENT. */
 goss_status goss_session_activate_lens(goss_session *session, const uint8_t *manifest_json, size_t manifest_len);
 
 /* Graph thread. Same activation goss_session_activate_lens performs, from

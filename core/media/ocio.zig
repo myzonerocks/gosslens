@@ -1,8 +1,7 @@
-//! An OpenColorIO configuration, read for what a colour pipeline asks of it:
-//! the colour spaces it names, each with the transforms that take it to the
-//! reference and back, the roles that alias them, and a processor from one
-//! space to another built from those. The files a config points at come
-//! from the host by name, as a look document's references do.
+//! An OpenColorIO configuration, read for what a colour pipeline asks of it: the
+//! colour spaces it names with the transforms to the reference and back, the roles
+//! that alias them, and a processor from one space to another built from those.
+//! The files a config points at come from the host by name, as a look's references do.
 const std = @import("std");
 const grade = @import("grade.zig");
 
