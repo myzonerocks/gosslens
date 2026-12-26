@@ -610,6 +610,7 @@ pub const abi_functions = [_][]const u8{
     "goss_status goss_engine_capture_live_frame(goss_engine *engine, goss_session *session, uint32_t format, uint8_t *out_data, size_t out_capacity, uint32_t *out_width, uint32_t *out_height)",
     "goss_status goss_engine_render_to_live_texture(goss_engine *engine, goss_session *session, uint64_t native_handle, uint32_t width, uint32_t height)",
     "goss_status goss_session_parameter_value(goss_session *session, const uint8_t *name, size_t name_len, float *out_value)",
+    "goss_status goss_session_set_parameter(goss_session *session, const uint8_t *name, size_t name_len, float value)",
     "goss_status goss_session_pull_audio(goss_session *session, int16_t *out, uint32_t frames)",
     "goss_status goss_session_caption_text(goss_session *session, const uint8_t *node_id, size_t node_id_len, uint8_t *out, size_t capacity, size_t *out_len)",
     "goss_status goss_session_caption_segment(goss_session *session, uint32_t index, goss_caption_segment *out)",
@@ -876,8 +877,15 @@ pub const abi_functions = [_][]const u8{
     "goss_status goss_material_read_materialx(goss_engine *engine, const uint8_t *document, size_t document_len, uint32_t *out_nodes, uint32_t *out_mapped, uint32_t *out_unmapped, uint32_t *out_imported)",
     "goss_status goss_scene_read_usd(goss_engine *engine, const uint8_t *document, size_t document_len, goss_scene_read *out_read)",
     "goss_status goss_scene_usd_mesh(goss_engine *engine, const uint8_t *document, size_t document_len, uint32_t mesh_index, float *out_points, size_t points_capacity, uint32_t *out_point_count, uint32_t *out_face_counts, size_t face_capacity, uint32_t *out_face_count, uint32_t *out_indices, size_t indices_capacity, uint32_t *out_index_count, float *out_transform)",
+    "goss_status goss_scene_usd_skin(goss_engine *engine, const uint8_t *document, size_t document_len, uint32_t mesh_index, uint32_t *out_indices, size_t indices_capacity, uint32_t *out_index_count, float *out_weights, size_t weights_capacity, uint32_t *out_weight_count, uint32_t *out_influences)",
+    "goss_status goss_scene_usd_skeleton(goss_engine *engine, const uint8_t *document, size_t document_len, uint32_t skeleton_index, uint32_t *out_joint_count, float *out_rest, size_t rest_capacity, float *out_bind, size_t bind_capacity, float *out_transform)",
+    "goss_status goss_scene_usd_camera(goss_engine *engine, const uint8_t *document, size_t document_len, uint32_t camera_index, float *out_values, float *out_transform)",
+    "goss_status goss_scene_usd_light(goss_engine *engine, const uint8_t *document, size_t document_len, uint32_t light_index, float *out_values, float *out_transform)",
     "goss_status goss_scene_usd_layer(goss_engine *engine, const uint8_t *name, size_t name_len, const uint8_t *document, size_t document_len)",
     "goss_status goss_scene_usd_forget_layers(goss_engine *engine)",
+    "goss_status goss_scene_usd_write(goss_engine *engine, const uint8_t *document, size_t document_len, uint8_t *out_bytes, size_t capacity, size_t *out_len)",
+    "goss_status goss_engine_decode_exr(const uint8_t *bytes, size_t len, float *out_rgba, size_t capacity, uint32_t *out_width, uint32_t *out_height, size_t *out_len, uint32_t *out_unsupported)",
+    "goss_status goss_engine_encode_exr(uint32_t width, uint32_t height, const float *rgba, uint32_t half, uint8_t *out_bytes, size_t capacity, size_t *out_len)",
     "goss_status goss_wardrobe_transfer(goss_engine *engine, const uint8_t *model_bytes, size_t model_len, const uint8_t *wearer_rgba, const uint8_t *garment_rgba, const uint8_t *garment_mask_rgba, const uint8_t *occluder_rgba, uint32_t width, uint32_t height, uint8_t *out_rgba)",
     "goss_status goss_session_camera_motion(goss_session *session, float *out_across, float *out_down, float *out_speed, uint32_t *out_known)",
     "goss_status goss_session_reset_tracking(goss_session *session)",
@@ -887,6 +895,9 @@ pub const abi_functions = [_][]const u8{
     "goss_status goss_grade_cdl_write(goss_engine *engine, const float *slope, const float *offset, const float *power, float saturation, uint8_t *out_document, size_t out_capacity, size_t *out_len)",
     "goss_status goss_grade_cdl_apply(const float *slope, const float *offset, const float *power, float saturation, const float *in_rgb, float *out_rgb)",
     "goss_status goss_grade_clf_apply(goss_engine *engine, const uint8_t *document, size_t document_len, const float *in_rgb, float *out_rgb, uint32_t *out_unsupported)",
+    "goss_status goss_grade_gamut_compress(const float *in_rgb, float *out_rgb, const float *params, uint32_t invert)",
+    "goss_status goss_grade_config_apply(goss_engine *engine, const uint8_t *config, size_t config_len, const uint8_t *src, size_t src_len, const uint8_t *dst, size_t dst_len, const char *const *reference_paths, const uint8_t *const *reference_documents, const size_t *reference_lens, uint32_t reference_count, const float *in_rgb, float *out_rgb, uint32_t *out_unsupported)",
+    "goss_status goss_grade_clf_apply_with(goss_engine *engine, const uint8_t *document, size_t document_len, const char *const *reference_paths, const uint8_t *const *reference_documents, const size_t *reference_lens, uint32_t reference_count, const float *in_rgb, float *out_rgb, uint32_t *out_unsupported)",
     "goss_status goss_xr_view_projection(const float *angles, float near, float far, float *out_matrix)",
     "goss_status goss_xr_pose_matrix(const float *orientation, const float *position, float *out_matrix)",
     "goss_status goss_fusion_associate_sound(float sound_level, const float *speaker_mouths, const uint32_t *speaker_ids, size_t speaker_count, uint32_t *out_speaker, float *out_confidence, uint32_t *out_ambiguous)",
@@ -894,6 +905,8 @@ pub const abi_functions = [_][]const u8{
     "goss_status goss_fx_bundle_count(const uint8_t *path, size_t path_len, uint32_t *out_count)",
     "goss_status goss_fx_bundle_identifier(const uint8_t *path, size_t path_len, uint32_t index, uint8_t *out_identifier, size_t out_capacity, size_t *out_len)",
     "goss_status goss_fx_bundle_render(goss_engine *engine, const uint8_t *path, size_t path_len, uint32_t index, uint32_t width, uint32_t height, const uint8_t *in_rgba, uint8_t *out_rgba)",
+    "goss_status goss_fx_bundle_render_window(goss_engine *engine, const uint8_t *path, size_t path_len, uint32_t index, uint32_t width, uint32_t height, const uint8_t *in_rgba, uint8_t *out_rgba, const int32_t *window, uint32_t tile)",
+    "goss_status goss_fx_bundle_overlay(goss_engine *engine, const uint8_t *path, size_t path_len, uint32_t index, uint32_t *out_has_overlay)",
     "goss_status goss_material_materialx_to_glf(goss_engine *engine, const uint8_t *document, size_t document_len, uint8_t *out, size_t capacity, size_t *out_len)",
     "goss_status goss_lens_verify_package(const uint8_t *bytes, size_t len, const uint8_t *public_key, size_t key_len, const uint8_t *signature, size_t signature_len, uint32_t *out_verified)",
     "goss_status goss_svg_render(goss_engine *engine, const uint8_t *document, size_t document_len, uint32_t width, uint32_t height, uint8_t *out_rgba)",
@@ -2598,6 +2611,9 @@ pub const Session = struct {
     cutout_masks: graph.NodeMap(u8) = .empty,
     /// tint.pass nodes by graph index: their color (rgb) and opacity.
     tint_params: graph.NodeMap([4]f32) = .empty,
+    /// Whether any makeup pass takes its strength from a parameter, so a write or a
+    /// ramp re-reads them rather than leaving the activation's values in force.
+    has_driven_passes: bool = false,
     /// tint.pass nodes' mask channel by graph index (0 person, else a class).
     tint_masks: graph.NodeMap(u8) = .empty,
     /// tint.pass nodes' blend mode by graph index: 0 normal blend, 1 multiply
@@ -2696,6 +2712,13 @@ pub const Session = struct {
     /// The binary record the json projection reads, grown once and reused so a
     /// poll every frame allocates nothing after the first.
     perception_scratch: []u8 = &.{},
+    /// The tracker frame turned upright, and the quarter turns it was given.
+    track_scratch: []u8 = &.{},
+    track_turns: u32 = 0,
+    track_width: u32 = 0,
+    track_height: u32 = 0,
+    /// Scratch for landmarks carried into the picture's space for one draw.
+    picture_landmarks: [face.landmark_count * 3]f32 = undefined,
     /// The event ring and its slots. Bounded at session create and never grown:
     /// growing under a consumer that stopped draining is the leak the bound
     /// exists to prevent.
@@ -3904,7 +3927,7 @@ fn applyBeautyCompositing(r: *render.Renderer, s: *Session, next_view_id: *u8, w
         var result: face.Result = undefined;
         var tracked: ?*const face.Result = null;
         if (s.face_tracking) |worker| {
-            if (tracking.readResult(worker, &result)) tracked = &result;
+            if (readFace(s, worker, &result)) tracked = &result;
         }
         const processed = beauty.processTexture(input_surface, chain, width, height, rotation, mirror, tracked);
         if (processed) {
@@ -4138,12 +4161,76 @@ fn pixelToWorld(rect_aspect: f32, width: u16, height: u16) math.Mat4 {
     } };
 }
 
+/// Carries a tracker's frame pixels into the picture's pixels: the frame's
+/// clockwise quarter turns, then the mirror, in the turned frame's size.
+fn frameToPicturePixels(rotation: u32, mirror: bool, width: u16, height: u16) math.Mat4 {
+    const w: f32 = @floatFromInt(width);
+    const h: f32 = @floatFromInt(height);
+    const turned: math.Mat4 = switch (rotation % 4) {
+        1 => .{ .cols = .{ .{ 0, 1, 0, 0 }, .{ -1, 0, 0, 0 }, .{ 0, 0, 1, 0 }, .{ h, 0, 0, 1 } } },
+        2 => .{ .cols = .{ .{ -1, 0, 0, 0 }, .{ 0, -1, 0, 0 }, .{ 0, 0, 1, 0 }, .{ w, h, 0, 1 } } },
+        3 => .{ .cols = .{ .{ 0, -1, 0, 0 }, .{ 1, 0, 0, 0 }, .{ 0, 0, 1, 0 }, .{ 0, w, 0, 1 } } },
+        else => math.Mat4.identity,
+    };
+    if (!mirror) return turned;
+    const picture_width: f32 = if (rotation % 2 == 1) h else w;
+    const flipped: math.Mat4 = .{ .cols = .{ .{ -1, 0, 0, 0 }, .{ 0, 1, 0, 0 }, .{ 0, 0, 1, 0 }, .{ picture_width, 0, 0, 1 } } };
+    return flipped.mul(turned);
+}
+
+/// Frame pixels into the picture's world: a tracked pose is measured in the
+/// frame as submitted, and the picture is drawn turned and mirrored from it.
+fn frameToWorld(s: *const Session, rect_aspect: f32, width: u16, height: u16) math.Mat4 {
+    const flags: u32 = if (s.current) |current| current.desc.flags else 0;
+    const rotation = (flags & frame_rotation_mask) >> frame_rotation_shift;
+    const mirror = resolveMirror(s, flags);
+    const picture_width = if (rotation % 2 == 1) height else width;
+    const picture_height = if (rotation % 2 == 1) width else height;
+    return pixelToWorld(rect_aspect, picture_width, picture_height).mul(frameToPicturePixels(rotation, mirror, width, height));
+}
+
+test "frame pixels land where the landmark map puts them, at every camera pose" {
+    const w: u16 = 640;
+    const h: u16 = 480;
+    var rotation: u32 = 0;
+    while (rotation < 4) : (rotation += 1) {
+        for ([_]bool{ false, true }) |mirror| {
+            const m = frameToPicturePixels(rotation, mirror, w, h);
+            const pw: f32 = if (rotation % 2 == 1) 480 else 640;
+            const ph: f32 = if (rotation % 2 == 1) 640 else 480;
+            const px = m.mulPoint(.{ 160, 360, 0 });
+            const expected = face106.transformPoint(160.0 / 640.0, 360.0 / 480.0, rotation, mirror);
+            try std.testing.expectApproxEqAbs(expected[0], px[0] / pw, 1e-5);
+            try std.testing.expectApproxEqAbs(expected[1], px[1] / ph, 1e-5);
+        }
+    }
+}
+
+/// Face landmarks as the picture draws them: each point turned and mirrored
+/// into the picture's normalized space, z kept, for the meshes drawn over
+/// the frame that read their points against a frame of size one.
+fn pictureLandmarks(landmarks: *const [face.landmark_count * 3]f32, width: u16, height: u16, rotation: u32, mirror: bool, out: *[face.landmark_count * 3]f32) void {
+    const w: f32 = @floatFromInt(width);
+    const h: f32 = @floatFromInt(height);
+    for (0..face.landmark_count) |i| {
+        const p = face106.transformPoint(landmarks[i * 3] / w, landmarks[i * 3 + 1] / h, rotation, mirror);
+        out[i * 3] = p[0];
+        out[i * 3 + 1] = p[1];
+        out[i * 3 + 2] = landmarks[i * 3 + 2];
+    }
+}
+
+fn picturePoints(s: *Session, landmarks: *const [face.landmark_count * 3]f32, width: u16, height: u16, rotation: u32, mirror: bool) *const [face.landmark_count * 3]f32 {
+    pictureLandmarks(landmarks, width, height, rotation, mirror, &s.picture_landmarks);
+    return &s.picture_landmarks;
+}
+
 /// The face-anchored model matrix from the engine's own face worker, or null
 /// when no face is tracked well enough to carry it.
 fn trackedFaceMatrix(s: *Session, pixel_to_world: math.Mat4, base: math.Mat4) ?math.Mat4 {
     const worker = s.face_tracking orelse return null;
     var tracked: face.Result = undefined;
-    if (!tracking.readResult(worker, &tracked) or tracked.landmark_count == 0 or tracked.presence < 0.5) return null;
+    if (!readFace(s, worker, &tracked) or tracked.landmark_count == 0 or tracked.presence < 0.5) return null;
     const head = face_geometry.estimateHeadPose(&tracked.landmarks) orelse return null;
     return pixel_to_world.mul(head).mul(base);
 }
@@ -4183,7 +4270,7 @@ fn staticModelMatrix(s: *Session, graph_index: graph.NodeIndex, loaded: LoadedMo
     if (s.model_face_anchors.contains(graph_index)) {
         if (s.face_count > 0) return null;
         without_target = true;
-        if (trackedFaceMatrix(s, pixelToWorld(rect_aspect, width, height), m)) |fm| {
+        if (trackedFaceMatrix(s, frameToWorld(s, rect_aspect, width, height), m)) |fm| {
             m = fm;
             without_target = false;
         }
@@ -4191,14 +4278,14 @@ fn staticModelMatrix(s: *Session, graph_index: graph.NodeIndex, loaded: LoadedMo
     if (s.model_body_anchors.contains(graph_index)) {
         if (loaded.rig != null or s.body_count > 0) return null;
         without_target = true;
-        if (trackedBodyMatrix(s, graph_index, pixelToWorld(rect_aspect, width, height), m)) |bm| {
+        if (trackedBodyMatrix(s, graph_index, frameToWorld(s, rect_aspect, width, height), m)) |bm| {
             m = bm;
             without_target = false;
         }
     }
     if (s.model_pet_anchors.contains(graph_index)) {
         without_target = true;
-        if (trackedPetMatrix(s, pixelToWorld(rect_aspect, width, height), m)) |pm| {
+        if (trackedPetMatrix(s, frameToWorld(s, rect_aspect, width, height), m)) |pm| {
             m = pm;
             without_target = false;
         }
@@ -4329,7 +4416,7 @@ fn headWorldPosition(s: *Session, current: anytype) ?[3]f32 {
         &s.face_results[0].landmarks
     else blk: {
         const worker = s.face_tracking orelse return null;
-        if (!(tracking.readResult(worker, &tracked) and tracked.landmark_count > 0 and tracked.presence >= 0.5)) return null;
+        if (!(readFace(s, worker, &tracked) and tracked.landmark_count > 0 and tracked.presence >= 0.5)) return null;
         break :blk &tracked.landmarks;
     };
     const h = face_geometry.estimateHeadPose(landmarks) orelse return null;
@@ -4623,7 +4710,7 @@ fn reshapeFaceReady(s: *Session) bool {
     if (s.face_count > 0 and s.face_results[0].landmark_count == face.landmark_count and s.face_results[0].presence >= 0.5) return true;
     if (s.face_tracking) |worker| {
         var result: face.Result = undefined;
-        if (tracking.readResult(worker, &result) and result.landmark_count == face.landmark_count and result.presence >= 0.5) return true;
+        if (readFace(s, worker, &result) and result.landmark_count == face.landmark_count and result.presence >= 0.5) return true;
     }
     return false;
 }
@@ -4638,7 +4725,7 @@ fn fillReshapeContour(s: *Session, width: u16, height: u16, rotation: u32, mirro
     if (s.face_count > 0 and s.face_results[0].landmark_count == face.landmark_count and s.face_results[0].presence >= 0.5) {
         flat = &s.face_results[0].landmarks;
     } else if (s.face_tracking) |worker| {
-        if (tracking.readResult(worker, &result) and result.landmark_count == face.landmark_count and result.presence >= 0.5) {
+        if (readFace(s, worker, &result) and result.landmark_count == face.landmark_count and result.presence >= 0.5) {
             flat = &result.landmarks;
         }
     }
@@ -4669,7 +4756,7 @@ fn currentFaceLandmarks(s: *Session, result: *face.Result, scratch: *[face.landm
         return &s.face_results[0].landmarks;
     }
     if (s.face_tracking) |worker| {
-        if (tracking.readResult(worker, result) and result.landmark_count == face.landmark_count and result.presence >= 0.5) {
+        if (readFace(s, worker, result) and result.landmark_count == face.landmark_count and result.presence >= 0.5) {
             return &result.landmarks;
         }
     }
@@ -4690,7 +4777,7 @@ fn currentHands(s: *Session) ?hand.Result {
     if (s.has_submitted_hands and s.submitted_hands.hand_count > 0) return s.submitted_hands;
     const worker = s.hand_tracking orelse return null;
     var result: hand.Result = undefined;
-    if (!tracking.hand_worker.readResult(worker, &result)) return null;
+    if (!readHands(s, worker, &result)) return null;
     return result;
 }
 
@@ -4703,7 +4790,7 @@ fn faceAnchorScreen(s: *Session, idx: u32, width: u16, height: u16, rotation: u3
     if (s.face_count > 0 and s.face_results[0].landmark_count == face.landmark_count and s.face_results[0].presence >= 0.5) {
         flat = &s.face_results[0].landmarks;
     } else if (s.face_tracking) |worker| {
-        if (tracking.readResult(worker, &result) and result.landmark_count == face.landmark_count and result.presence >= 0.5) {
+        if (readFace(s, worker, &result) and result.landmark_count == face.landmark_count and result.presence >= 0.5) {
             flat = &result.landmarks;
         }
     }
@@ -4810,7 +4897,7 @@ fn rollAngle(s: *Session) f32 {
     if (s.face_count > 0 and s.face_results[0].landmark_count == face.landmark_count and s.face_results[0].presence >= 0.5) {
         flat = &s.face_results[0].landmarks;
     } else if (s.face_tracking) |worker| {
-        if (tracking.readResult(worker, &result) and result.landmark_count == face.landmark_count and result.presence >= 0.5) {
+        if (readFace(s, worker, &result) and result.landmark_count == face.landmark_count and result.presence >= 0.5) {
             flat = &result.landmarks;
         }
     }
@@ -4863,7 +4950,7 @@ fn gazeEyePoints(s: *Session, width: u16, height: u16, rotation: u32, mirror: bo
         flat = &s.face_results[0].landmarks;
         bshapes = &s.face_results[0].blendshapes;
     } else if (s.face_tracking) |worker| {
-        if (tracking.readResult(worker, &result) and result.landmark_count == face.landmark_count and result.presence >= 0.5) {
+        if (readFace(s, worker, &result) and result.landmark_count == face.landmark_count and result.presence >= 0.5) {
             flat = &result.landmarks;
             bshapes = &result.blendshapes;
         }
@@ -6365,8 +6452,8 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                 r.submitShaderPass(view_id, r.passthroughProgram(), input_texture, r.default_mask_texture);
                 if (s.face_tracking) |worker| {
                     var tracked: face.Result = undefined;
-                    if (tracking.readResult(worker, &tracked) and tracked.landmark_count > 0 and tracked.presence >= 0.5) {
-                        r.submitFaceMesh(view_id, input_texture, mesh_texture, &tracked.landmarks, @floatFromInt(width), @floatFromInt(height), 1.0);
+                    if (readFace(s, worker, &tracked) and tracked.landmark_count > 0 and tracked.presence >= 0.5) {
+                        r.submitFaceMesh(view_id, input_texture, mesh_texture, picturePoints(s, &tracked.landmarks, width, height, rotation, mirror), 1.0, 1.0, 1.0);
                     }
                 }
                 if (output) |target| {
@@ -6499,8 +6586,8 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                 r.submitShaderPass(view_id, r.passthroughProgram(), input_texture, r.default_mask_texture);
                 if (s.face_tracking) |worker| {
                     var tracked: face.Result = undefined;
-                    if (tracking.readResult(worker, &tracked) and tracked.landmark_count > 0 and tracked.presence >= 0.5) {
-                        r.submitLashMesh(view_id, input_texture, &tracked.landmarks, @floatFromInt(width), @floatFromInt(height), .{ params[0], params[1], params[2], params[3] }, params[4], params[5]);
+                    if (readFace(s, worker, &tracked) and tracked.landmark_count > 0 and tracked.presence >= 0.5) {
+                        r.submitLashMesh(view_id, input_texture, picturePoints(s, &tracked.landmarks, width, height, rotation, mirror), 1.0, 1.0, .{ params[0], params[1], params[2], params[3] }, params[4], params[5]);
                     }
                 }
                 if (output) |target| {
@@ -6531,8 +6618,8 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                 r.submitShaderPass(view_id, r.passthroughProgram(), input_texture, r.default_mask_texture);
                 if (s.face_tracking) |worker| {
                     var tracked: face.Result = undefined;
-                    if (tracking.readResult(worker, &tracked) and tracked.landmark_count > 0 and tracked.presence >= 0.5) {
-                        r.submitFaceMaterial(view_id, input_texture, paint_texture, mask_tex, &tracked.landmarks, @floatFromInt(width), @floatFromInt(height), params[0], params[1]);
+                    if (readFace(s, worker, &tracked) and tracked.landmark_count > 0 and tracked.presence >= 0.5) {
+                        r.submitFaceMaterial(view_id, input_texture, paint_texture, mask_tex, picturePoints(s, &tracked.landmarks, width, height, rotation, mirror), 1.0, 1.0, params[0], params[1]);
                     }
                 }
                 if (output) |target| {
@@ -6563,8 +6650,8 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                 r.submitShaderPass(view_id, r.passthroughProgram(), input_texture, r.default_mask_texture);
                 if (s.face_tracking) |worker| {
                     var tracked: face.Result = undefined;
-                    if (tracking.readResult(worker, &tracked) and tracked.landmark_count > 0 and tracked.presence >= 0.5) {
-                        r.submitFaceSwap(view_id, input_texture, donor_texture, mask_tex, &tracked.landmarks, @floatFromInt(width), @floatFromInt(height), params[0], params[1]);
+                    if (readFace(s, worker, &tracked) and tracked.landmark_count > 0 and tracked.presence >= 0.5) {
+                        r.submitFaceSwap(view_id, input_texture, donor_texture, mask_tex, picturePoints(s, &tracked.landmarks, width, height, rotation, mirror), 1.0, 1.0, params[0], params[1]);
                     }
                 }
                 if (output) |target| {
@@ -7077,7 +7164,7 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                             var head = math.Mat4.identity;
                             if (s.face_tracking) |worker| {
                                 var tracked: face.Result = undefined;
-                                if (tracking.readResult(worker, &tracked) and tracked.landmark_count > 0 and tracked.presence >= 0.5) {
+                                if (readFace(s, worker, &tracked) and tracked.landmark_count > 0 and tracked.presence >= 0.5) {
                                     if (face_geometry.estimateHeadPose(&tracked.landmarks)) |h| head = h;
                                 }
                             }
@@ -7144,7 +7231,7 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                     // depth so the cloth is in front of or behind them.
                     var worn_on: ?math.Mat4 = null;
                     if (s.model_body_anchors.contains(entry.graph_index)) {
-                        const pixel_to_world = pixelToWorld(aspect_ratio, width, height);
+                        const pixel_to_world = frameToWorld(s, aspect_ratio, width, height);
                         const landmarks = wornLandmarks(s, if (s.current) |cf| cf.desc.timestamp_us else 0);
                         // Nobody to wear it, past any hold: the frame passes
                         // through rather than a garment hanging where a
@@ -7246,7 +7333,7 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                 var anchored_without_target = false;
                 if (s.model_face_anchors.get(entry.graph_index)) |bound_face_index| {
                     const rect_aspect = tiledAspect(s, rect_width, rect_height);
-                    const pixel_to_world = pixelToWorld(rect_aspect, width, height);
+                    const pixel_to_world = frameToWorld(s, rect_aspect, width, height);
                     const base_model_matrix = model_matrix;
                     if (s.face_count > 0) {
                         // The host's submitted faces drive one model per face:
@@ -7289,7 +7376,7 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                     anchored_without_target = true;
                     if (s.face_tracking) |worker| {
                         var tracked: face.Result = undefined;
-                        if (tracking.readResult(worker, &tracked) and tracked.landmark_count > 0 and tracked.presence >= 0.5) {
+                        if (readFace(s, worker, &tracked) and tracked.landmark_count > 0 and tracked.presence >= 0.5) {
                             if (face_geometry.estimateHeadPose(&tracked.landmarks)) |head| r.setHeadOccluder(pixel_to_world.mul(head));
                         }
                     }
@@ -7301,7 +7388,7 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                 }
                 if (s.model_body_anchors.contains(entry.graph_index)) {
                     const rect_aspect = tiledAspect(s, rect_width, rect_height);
-                    const pixel_to_world = pixelToWorld(rect_aspect, width, height);
+                    const pixel_to_world = frameToWorld(s, rect_aspect, width, height);
                     const base_model_matrix = model_matrix;
                     if (loaded.rig) |*rig| {
                         // A skinned mesh deforms per body via its joint
@@ -7395,7 +7482,7 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                 // joint it names, so a ring and a watch ride the same hand.
                 if (s.model_hand_anchors.get(entry.graph_index)) |joint| {
                     const rect_aspect = tiledAspect(s, rect_width, rect_height);
-                    const pixel_to_world = pixelToWorld(rect_aspect, width, height);
+                    const pixel_to_world = frameToWorld(s, rect_aspect, width, height);
                     const base_model_matrix = model_matrix;
                     var drawn_hand = false;
                     if (currentHands(s)) |hands| {
@@ -7420,7 +7507,7 @@ fn renderCompositeChain(e: *Engine, r: *render.Renderer, s: *Session, current: C
                 }
                 if (s.model_skeleton_anchors.contains(entry.graph_index)) {
                     const rect_aspect = tiledAspect(s, rect_width, rect_height);
-                    const pixel_to_world = pixelToWorld(rect_aspect, width, height);
+                    const pixel_to_world = frameToWorld(s, rect_aspect, width, height);
                     const base_model_matrix = model_matrix;
                     var drawn_bone = false;
                     // One model per bone across every submitted body, or the
@@ -7604,6 +7691,7 @@ pub fn destroySession(session: *Session) void {
     }
     session.clips.deinit(session.engine.gpa);
     if (session.perception_scratch.len != 0) session.engine.gpa.free(session.perception_scratch);
+    if (session.track_scratch.len != 0) session.engine.gpa.free(session.track_scratch);
     if (session.event_slots.len != 0) session.engine.gpa.free(session.event_slots);
     if (session.egress_previous.len != 0) session.engine.gpa.free(session.egress_previous);
     destroySounds(session);
@@ -11070,6 +11158,83 @@ pub export fn goss_engine_decode_png(
     return .ok;
 }
 
+/// Decodes an OpenEXR scanline image to interleaved R G B A reals. A channel
+/// the file lacks is colour zero and alpha one; out_unsupported counts what
+/// the file held that the reader does not carry. GOSS_AGAIN with the size
+/// when the buffer is short, so a caller sizes once.
+pub export fn goss_engine_decode_exr(
+    bytes: ?[*]const u8,
+    len: usize,
+    out_rgba: ?[*]f32,
+    capacity: usize,
+    out_width: ?*u32,
+    out_height: ?*u32,
+    out_len: ?*usize,
+    out_unsupported: ?*u32,
+) Status {
+    const data = bytes orelse return .invalid_argument;
+    const len_out = out_len orelse return .invalid_argument;
+    if (len == 0 or len > 256 << 20) return .invalid_argument;
+    var arena_state = std.heap.ArenaAllocator.init(abiAllocator());
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const picture = media.exr.read(arena, data[0..len]) catch |failed| return switch (failed) {
+        error.OutOfMemory => .out_of_memory,
+        error.Unsupported => .unsupported,
+        error.Malformed => .invalid_argument,
+    };
+    const pixels = picture.rgba(arena) catch return .out_of_memory;
+    len_out.* = pixels.len;
+    if (out_width) |p| p.* = picture.width;
+    if (out_height) |p| p.* = picture.height;
+    if (out_unsupported) |p| p.* = @intCast(picture.diagnostics.len);
+    if (pixels.len > capacity) return .again;
+    const dst = out_rgba orelse return .invalid_argument;
+    @memcpy(dst[0..pixels.len], pixels);
+    return .ok;
+}
+
+/// Encodes interleaved R G B A reals as an OpenEXR scanline image, half or
+/// float channels, deflated a line at a time. GOSS_AGAIN with the size when
+/// the buffer is short, so a caller sizes once.
+pub export fn goss_engine_encode_exr(
+    width: u32,
+    height: u32,
+    rgba: ?[*]const f32,
+    half: u32,
+    out_bytes: ?[*]u8,
+    capacity: usize,
+    out_len: ?*usize,
+) Status {
+    const src = rgba orelse return .invalid_argument;
+    const len_out = out_len orelse return .invalid_argument;
+    if (width == 0 or height == 0 or @as(usize, width) * height > media.exr.max_pixels) return .invalid_argument;
+    const count = @as(usize, width) * height;
+    var arena_state = std.heap.ArenaAllocator.init(abiAllocator());
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var planes: [4][]f32 = undefined;
+    for (0..4) |c| {
+        planes[c] = arena.alloc(f32, count) catch return .out_of_memory;
+        for (0..count) |i| planes[c][i] = src[i * 4 + c];
+    }
+    const pixel_type: media.exr.PixelType = if (half != 0) .half else .float;
+    const encoded = media.exr.write(arena, .{ .width = width, .height = height, .channels = &.{
+        .{ .name = "R", .pixel_type = pixel_type, .samples = planes[0] },
+        .{ .name = "G", .pixel_type = pixel_type, .samples = planes[1] },
+        .{ .name = "B", .pixel_type = pixel_type, .samples = planes[2] },
+        .{ .name = "A", .pixel_type = pixel_type, .samples = planes[3] },
+    } }) catch |failed| return switch (failed) {
+        error.OutOfMemory => .out_of_memory,
+        else => .invalid_argument,
+    };
+    len_out.* = encoded.len;
+    if (encoded.len > capacity) return .again;
+    const dst = out_bytes orelse return .invalid_argument;
+    @memcpy(dst[0..encoded.len], encoded);
+    return .ok;
+}
+
 /// The CPU-copy path for a single-plane BGRA8/RGBA8 frame, a canvas or video
 /// element's own byte buffer with no native GPU handle behind it the way
 /// goss_session_submit_frame's zero-copy path needs. Same shape as
@@ -12594,7 +12759,7 @@ fn pollClothingSegmentation(session: *Session) void {
         const source = clothingChannelSource(channel) orelse continue;
         if (!segmentation.readClassMask(worker, source, mask)) continue;
         const was_live = session.segmentation_class_textures[channel] != null;
-        session.segmentation_class_textures[channel] = uploadMaskFromF32(sessionRenderer(session) orelse return, &session.class_tex[channel], mask);
+        session.segmentation_class_textures[channel] = uploadMaskFromF32(session, sessionRenderer(session) orelse return, &session.class_tex[channel], mask);
         if (!was_live) emit(session, .segmentation_class_appeared, @intCast(channel), source, 0);
     }
 }
@@ -12621,6 +12786,28 @@ pub export fn goss_session_track_frame(session: ?*Session, desc: ?*const FrameDe
     };
     const range: math.color.Range = if (d.color_range == 1) .full else .video;
     const conversion = math.color.yuvToRgb(standard, range);
+    // The trackers see the person upright: a frame that arrives turned is turned
+    // back here, once, so every model reads what the picture shows and its
+    // results already sit in the picture's frame.
+    const turns = (d.flags & frame_rotation_mask) >> frame_rotation_shift;
+    var fw = d.width;
+    var fh = d.height;
+    var fy: [*]const u8 = y_plane;
+    var fys = y_stride;
+    var fuv: [*]const u8 = uv_plane;
+    var fuvs = uv_stride;
+    if (turns != 0) {
+        const turned = turnNv12(s, turns, d.width, d.height, y_plane, y_stride, uv_plane, uv_stride) orelse return .out_of_memory;
+        fw = turned.width;
+        fh = turned.height;
+        fy = turned.y;
+        fys = turned.y_stride;
+        fuv = turned.uv;
+        fuvs = turned.uv_stride;
+    }
+    s.track_turns = turns;
+    s.track_width = d.width;
+    s.track_height = d.height;
     // The rung the last render latched decides how much analysis this frame
     // carries. A worker skipped here keeps publishing its last result, so the
     // render reads a slightly older landmark set instead of stalling on one.
@@ -12629,69 +12816,199 @@ pub export fn goss_session_track_frame(session: ?*Session, desc: ?*const FrameDe
     if (graph.DegradePlan.runs(plan.face_stride, at)) {
         if (s.face_tracking) |worker| {
             s.analysis_submits.face += 1;
-            tracking.submitNv12(worker, d.width, d.height, d.timestamp_us, conversion, y_plane, y_stride, uv_plane, uv_stride);
+            tracking.submitNv12(worker, fw, fh, d.timestamp_us, conversion, fy, fys, fuv, fuvs);
         }
     }
     if (graph.DegradePlan.runs(plan.hand_stride, at)) {
         if (s.hand_tracking) |worker| {
             s.analysis_submits.hand += 1;
-            tracking.hand_worker.submitNv12(worker, d.width, d.height, d.timestamp_us, conversion, y_plane, y_stride, uv_plane, uv_stride);
+            tracking.hand_worker.submitNv12(worker, fw, fh, d.timestamp_us, conversion, fy, fys, fuv, fuvs);
         }
     }
     if (graph.DegradePlan.runs(plan.pose_stride, at)) {
         if (s.pose_tracking) |worker| {
             s.analysis_submits.pose += 1;
-            tracking.pose_worker.submitNv12(worker, d.width, d.height, d.timestamp_us, conversion, y_plane, y_stride, uv_plane, uv_stride);
+            tracking.pose_worker.submitNv12(worker, fw, fh, d.timestamp_us, conversion, fy, fys, fuv, fuvs);
         }
     }
     if (graph.DegradePlan.runs(plan.pet_stride, at)) {
         if (s.pet_tracking) |worker| {
             s.analysis_submits.pet += 1;
-            tracking.pet_worker.submitNv12(worker, d.width, d.height, d.timestamp_us, conversion, y_plane, y_stride, uv_plane, uv_stride);
+            tracking.pet_worker.submitNv12(worker, fw, fh, d.timestamp_us, conversion, fy, fys, fuv, fuvs);
         }
     }
     if (graph.DegradePlan.runs(plan.object_stride, at)) {
         if (s.object_tracking) |worker| {
             s.analysis_submits.object += 1;
-            tracking.object_worker.submitNv12(worker, d.width, d.height, d.timestamp_us, conversion, y_plane, y_stride, uv_plane, uv_stride);
+            tracking.object_worker.submitNv12(worker, fw, fh, d.timestamp_us, conversion, fy, fys, fuv, fuvs);
         }
     }
     if (graph.DegradePlan.runs(plan.segmentation_stride, at)) {
         if (s.segmentation_worker) |worker| {
             s.analysis_submits.segmentation += 1;
-            segmentation.submitNv12(worker, d.width, d.height, d.timestamp_us, conversion, y_plane, y_stride, uv_plane, uv_stride);
+            segmentation.submitNv12(worker, fw, fh, d.timestamp_us, conversion, fy, fys, fuv, fuvs);
         }
         if (s.scene_worker) |worker| {
-            segmentation.submitNv12(worker, d.width, d.height, d.timestamp_us, conversion, y_plane, y_stride, uv_plane, uv_stride);
+            segmentation.submitNv12(worker, fw, fh, d.timestamp_us, conversion, fy, fys, fuv, fuvs);
         }
         if (s.clothing_worker) |worker| {
-            segmentation.submitNv12(worker, d.width, d.height, d.timestamp_us, conversion, y_plane, y_stride, uv_plane, uv_stride);
+            segmentation.submitNv12(worker, fw, fh, d.timestamp_us, conversion, fy, fys, fuv, fuvs);
         }
     }
     if (graph.DegradePlan.runs(plan.ml_stride, at)) {
         for (s.ml_workers.items) |mw| {
             s.analysis_submits.ml += 1;
-            ml_infer.submitNv12(mw.worker, d.width, d.height, d.timestamp_us, conversion, y_plane, y_stride, uv_plane, uv_stride);
+            ml_infer.submitNv12(mw.worker, fw, fh, d.timestamp_us, conversion, fy, fys, fuv, fuvs);
         }
         for (s.temporal_workers.items) |tw| {
             // A bracket-source fusion is fed only by the frame-bracket op; the live
             // camera feeds the rest, one distinct frame per submit into the ring.
             if (tw.is_bracket) continue;
-            ml_infer.temporalSubmitNv12(tw.worker, d.width, d.height, d.timestamp_us, conversion, y_plane, y_stride, uv_plane, uv_stride);
+            ml_infer.temporalSubmitNv12(tw.worker, fw, fh, d.timestamp_us, conversion, fy, fys, fuv, fuvs);
         }
         for (s.diffusion_workers.items) |dw| {
-            diffusion.submitNv12(dw.worker, d.width, d.height, d.timestamp_us, conversion, y_plane, y_stride, uv_plane, uv_stride);
+            diffusion.submitNv12(dw.worker, fw, fh, d.timestamp_us, conversion, fy, fys, fuv, fuvs);
         }
         for (s.splat_workers.items) |sw| {
             // A selfie avatar's model runs once off a submitted still, not the live
             // camera, so the per-frame feed skips it.
             if (sw.selfie) continue;
-            if (sw.worker) |w| ml_infer.submitNv12(w, d.width, d.height, d.timestamp_us, conversion, y_plane, y_stride, uv_plane, uv_stride);
+            if (sw.worker) |w| ml_infer.submitNv12(w, fw, fh, d.timestamp_us, conversion, fy, fys, fuv, fuvs);
         }
     }
     assuranceObserve(s, d, conversion, y_plane, y_stride, uv_plane, uv_stride);
     safetyObserve(s, d, conversion, y_plane, y_stride, uv_plane, uv_stride);
     return .ok;
+}
+
+const TurnedNv12 = struct { width: u32, height: u32, y: [*]const u8, y_stride: u32, uv: [*]const u8, uv_stride: u32 };
+
+/// Turns an NV12 frame by its clockwise quarter turns into the session's
+/// scratch, luma then interleaved chroma, so the trackers read it upright.
+fn turnNv12(s: *Session, turns: u32, width: u32, height: u32, y: [*]const u8, y_stride: u32, uv: [*]const u8, uv_stride: u32) ?TurnedNv12 {
+    const odd = turns % 2 == 1;
+    const ow: u32 = if (odd) height else width;
+    const oh: u32 = if (odd) width else height;
+    const ohw = (ow + 1) / 2;
+    const ohh = (oh + 1) / 2;
+    const y_len = @as(usize, ow) * oh;
+    const need = y_len + @as(usize, ohw) * ohh * 2;
+    const out = growScratch(s.engine.gpa, &s.track_scratch, need) orelse return null;
+    turnPlane(turns, width, height, y, y_stride, 1, out[0..y_len], ow);
+    turnPlane(turns, (width + 1) / 2, (height + 1) / 2, uv, uv_stride, 2, out[y_len..need], ohw * 2);
+    return .{ .width = ow, .height = oh, .y = out.ptr, .y_stride = ow, .uv = out.ptr + y_len, .uv_stride = ohw * 2 };
+}
+
+/// One plane turned clockwise; `unit` bytes per sample, so a chroma pair moves as one.
+fn turnPlane(turns: u32, width: u32, height: u32, src: [*]const u8, src_stride: u32, comptime unit: u32, dst: []u8, dst_stride: u32) void {
+    const odd = turns % 2 == 1;
+    const ow: u32 = if (odd) height else width;
+    const oh: u32 = if (odd) width else height;
+    var yd: u32 = 0;
+    while (yd < oh) : (yd += 1) {
+        const row = dst[@as(usize, yd) * dst_stride ..];
+        var xd: u32 = 0;
+        while (xd < ow) : (xd += 1) {
+            const at: [2]u32 = switch (turns % 4) {
+                1 => .{ yd, height - 1 - xd },
+                2 => .{ width - 1 - xd, height - 1 - yd },
+                else => .{ width - 1 - yd, xd },
+            };
+            const from = src[@as(usize, at[1]) * src_stride + @as(usize, at[0]) * unit ..];
+            @memcpy(row[@as(usize, xd) * unit ..][0..unit], from[0..unit]);
+        }
+    }
+}
+
+/// A tracker result is in the upright frame the trackers saw; every reader of
+/// landmarks normalises by the submitted frame, so the point is turned back.
+fn unturnPoint(s: *const Session, x: *f32, y: *f32) void {
+    const w: f32 = @floatFromInt(s.track_width);
+    const h: f32 = @floatFromInt(s.track_height);
+    switch (s.track_turns % 4) {
+        1 => {
+            const xs = y.*;
+            y.* = h - x.*;
+            x.* = xs;
+        },
+        2 => {
+            x.* = w - x.*;
+            y.* = h - y.*;
+        },
+        3 => {
+            const xs = w - y.*;
+            y.* = x.*;
+            x.* = xs;
+        },
+        else => {},
+    }
+}
+
+fn readFace(s: *const Session, worker: *tracking.Tracking, out: *face.Result) bool {
+    if (!tracking.readResult(worker, out)) return false;
+    for (0..out.landmark_count) |i| unturnPoint(s, &out.landmarks[i * 3], &out.landmarks[i * 3 + 1]);
+    return true;
+}
+
+fn readHands(s: *const Session, worker: *tracking.hand_worker.HandTracking, out: *hand.Result) bool {
+    if (!tracking.hand_worker.readResult(worker, out)) return false;
+    for (out.hands[0..@min(out.hand_count, out.hands.len)]) |*one| {
+        for (0..hand.landmark_count) |i| unturnPoint(s, &one.landmarks[i * 3], &one.landmarks[i * 3 + 1]);
+    }
+    return true;
+}
+
+fn readPose(s: *const Session, worker: *tracking.pose_worker.PoseTracking, out: *pose.Result) bool {
+    if (!tracking.pose_worker.readResult(worker, out)) return false;
+    for (0..@min(out.landmark_count, pose.landmark_count)) |i| unturnPoint(s, &out.landmarks[i * 3], &out.landmarks[i * 3 + 1]);
+    return true;
+}
+
+test "a point in the turned frame goes back to the submitted frame's corner" {
+    var s: Session = undefined;
+    s.track_turns = 1;
+    s.track_width = 640;
+    s.track_height = 480;
+    // Source top-left lands top-right after a clockwise turn: (480, 0) in the 480x640 frame.
+    var x: f32 = 480;
+    var y: f32 = 0;
+    unturnPoint(&s, &x, &y);
+    try std.testing.expectEqual(@as(f32, 0), x);
+    try std.testing.expectEqual(@as(f32, 0), y);
+    s.track_turns = 3;
+    x = 0;
+    y = 0;
+    unturnPoint(&s, &x, &y);
+    try std.testing.expectEqual(@as(f32, 640), x);
+    try std.testing.expectEqual(@as(f32, 0), y);
+}
+
+/// The quarter turns that carry a tracker mask into the picture's frame: the
+/// picture's own turn less the one track_frame already gave the trackers.
+fn landmarkTurns(s: *const Session, rotation: u32) u32 {
+    return turnsBetween(rotation, s.track_turns);
+}
+
+fn turnsBetween(rotation: u32, given: u32) u32 {
+    return (rotation % 4 + 4 - given % 4) % 4;
+}
+
+test "a turned plane lands its corners where a clockwise turn puts them" {
+    // 3 wide, 2 high: a b c / d e f
+    const src = [_]u8{ 'a', 'b', 'c', 'd', 'e', 'f' };
+    var out: [6]u8 = undefined;
+    turnPlane(1, 3, 2, &src, 3, 1, &out, 2);
+    try std.testing.expectEqualSlices(u8, "daebfc", &out);
+    turnPlane(2, 3, 2, &src, 3, 1, &out, 3);
+    try std.testing.expectEqualSlices(u8, "fedcba", &out);
+    turnPlane(3, 3, 2, &src, 3, 1, &out, 2);
+    try std.testing.expectEqualSlices(u8, "cfbead", &out);
+}
+
+test "landmark turns are the picture's turn less the trackers' own" {
+    try std.testing.expectEqual(@as(u32, 1), turnsBetween(1, 0));
+    try std.testing.expectEqual(@as(u32, 0), turnsBetween(1, 1));
+    try std.testing.expectEqual(@as(u32, 2), turnsBetween(1, 3));
 }
 
 /// Runs each selfie-source splat.cloud once over a submitted still (NV12, the
@@ -12783,7 +13100,7 @@ pub export fn goss_session_face_result(session: ?*Session, out_result: ?*face.Re
     const s = session orelse return .invalid_argument;
     const out = out_result orelse return .invalid_argument;
     const worker = s.face_tracking orelse return .again;
-    if (!tracking.readResult(worker, out)) return .again;
+    if (!readFace(s, worker, out)) return .again;
     return .ok;
 }
 
@@ -13044,7 +13361,7 @@ fn assuranceReadModel(worker: *ml_infer.MlInfer, b: *const AssuranceModel, out_b
 /// Returns how many faces are in view.
 fn assuranceFace(s: *Session, out: *face.Result) u32 {
     if (s.face_tracking) |worker| {
-        if (tracking.readResult(worker, out) and out.landmark_count == face.landmark_count and out.presence >= 0.5) return 1;
+        if (readFace(s, worker, out) and out.landmark_count == face.landmark_count and out.presence >= 0.5) return 1;
         return 0;
     }
     if (s.face_count > 0 and s.face_results[0].landmark_count == face.landmark_count) {
@@ -14824,9 +15141,9 @@ pub fn firstSpriteEffectiveRect(session: *Session) ?[4]f32 {
 pub fn injectMaskChannel(session: *Session, channel: usize, mask: *const [segmentation.mask_len]f32) void {
     if (channel == 0) {
         session.matte_confidence = maskConfidence(mask);
-        session.segmentation_texture = uploadMaskFromF32(sessionRenderer(session) orelse return, &session.seg_tex, mask);
+        session.segmentation_texture = uploadMaskFromF32(session, sessionRenderer(session) orelse return, &session.seg_tex, mask);
     } else if (channel < manifest.mask_channels.len) {
-        session.segmentation_class_textures[channel] = uploadMaskFromF32(sessionRenderer(session) orelse return, &session.class_tex[channel], mask);
+        session.segmentation_class_textures[channel] = uploadMaskFromF32(session, sessionRenderer(session) orelse return, &session.class_tex[channel], mask);
     }
 }
 
@@ -14843,7 +15160,7 @@ pub fn injectPersonMaskCpu(session: *Session, mask: *const [segmentation.mask_le
 /// hides from a proof which frame the worker has reached.
 pub fn harnessPoseFrame(s: *Session, out: *pose.Result) bool {
     const worker = s.pose_tracking orelse return false;
-    return tracking.pose_worker.readResult(worker, out);
+    return readPose(s, worker, out);
 }
 
 /// A harness hook: the instance matte run over one patch with a line the
@@ -14998,7 +15315,7 @@ fn faceConfidence(s: *Session, host_has_face: bool) f64 {
     if (s.face_count > 0) return s.face_results[0].presence;
     if (s.face_tracking) |worker| {
         var result: face.Result = undefined;
-        if (tracking.readResult(worker, &result) and result.landmark_count == face.landmark_count) return result.presence;
+        if (readFace(s, worker, &result) and result.landmark_count == face.landmark_count) return result.presence;
     }
     return if (host_has_face) 1 else 0;
 }
@@ -16659,7 +16976,7 @@ pub export fn goss_session_face_region(session: ?*Session, region: u32, out_xyz:
     const r = face.Region.fromU32(region) orelse return .invalid_argument;
     if (s.face_tracking) |worker| {
         var result: face.Result = undefined;
-        if (tracking.readResult(worker, &result) and result.landmark_count > 0 and result.presence >= 0.5) {
+        if (readFace(s, worker, &result) and result.landmark_count > 0 and result.presence >= 0.5) {
             out.* = face.regionPoint(&result.landmarks, r);
             return .ok;
         }
@@ -16813,7 +17130,7 @@ pub export fn goss_session_set_segmentation_mask(session: ?*Session, mask: ?[*]c
     const m = mask orelse return .invalid_argument;
     const r = sessionRenderer(s) orelse return .renderer_unavailable;
     s.matte_confidence = maskConfidence(@ptrCast(m));
-    s.segmentation_texture = uploadMaskFromF32(r, &s.seg_tex, @ptrCast(m));
+    s.segmentation_texture = uploadMaskFromF32(s, r, &s.seg_tex, @ptrCast(m));
     return .ok;
 }
 
@@ -16842,7 +17159,7 @@ pub export fn goss_session_set_segmentation_class_mask(session: ?*Session, chann
     if (mask_len != segmentation.mask_len) return .invalid_argument;
     const m = mask orelse return .invalid_argument;
     const r = sessionRenderer(s) orelse return .renderer_unavailable;
-    s.segmentation_class_textures[channel] = uploadMaskFromF32(r, &s.class_tex[channel], @ptrCast(m));
+    s.segmentation_class_textures[channel] = uploadMaskFromF32(s, r, &s.class_tex[channel], @ptrCast(m));
     return .ok;
 }
 
@@ -16860,7 +17177,7 @@ pub export fn goss_session_beautify_frame(session: ?*Session, rgba_in: ?[*]const
     var result: face.Result = undefined;
     var tracked: ?*const face.Result = null;
     if (s.face_tracking) |worker| {
-        if (tracking.readResult(worker, &result)) tracked = &result;
+        if (readFace(s, worker, &result)) tracked = &result;
     }
     beauty.process(chain, source, width, height, tracked, destination) catch return .invalid_argument;
     return .ok;
@@ -16946,12 +17263,21 @@ fn maskConfidence(mask: *const [segmentation.mask_len]f32) f32 {
     return @as(f32, @floatFromInt(decisive)) / @as(f32, @floatFromInt(segmentation.mask_len));
 }
 
-fn uploadMaskFromF32(r: *render.Renderer, store: *render.Renderer.DynamicMask, mask: *const [segmentation.mask_len]f32) render.TextureHandle {
+/// A mask is read in the trackers' frame; the picture is drawn turned and
+/// mirrored, so the mask takes the same turn into the picture's space here.
+fn uploadMaskFromF32(session: *Session, r: *render.Renderer, store: *render.Renderer.DynamicMask, mask: *const [segmentation.mask_len]f32) render.TextureHandle {
+    const flags: u32 = if (session.current) |current| current.desc.flags else 0;
+    const turns = landmarkTurns(session, (flags & frame_rotation_mask) >> frame_rotation_shift);
+    const mirror = resolveMirror(session, flags);
+    const side = segmentation.mask_side;
     var bytes: [segmentation.mask_len]u8 = undefined;
-    for (mask, 0..) |value, i| {
-        bytes[i] = @intFromFloat(std.math.clamp(value, 0.0, 1.0) * 255.0);
+    for (0..side) |y| {
+        for (0..side) |x| {
+            const from = math.orient.sourceCell(x, y, side, turns, mirror);
+            bytes[y * side + x] = @intFromFloat(std.math.clamp(mask[from[1] * side + from[0]], 0.0, 1.0) * 255.0);
+        }
     }
-    return store.upload(r, segmentation.mask_side, segmentation.mask_side, &bytes);
+    return store.upload(r, side, side, &bytes);
 }
 
 /// Which model output class feeds a named mask channel. selfie_multiclass
@@ -16989,7 +17315,7 @@ fn pollSourceSegmentation(session: *Session) void {
     for (0..session.source_count) |i| {
         const seg = session.source_segmenter[i] orelse continue;
         if (!segmentation.readMask(seg, mask)) continue;
-        _ = uploadMaskFromF32(sessionRenderer(session) orelse return, &session.source_seg_mask[i], mask);
+        _ = uploadMaskFromF32(session, sessionRenderer(session) orelse return, &session.source_seg_mask[i], mask);
     }
 }
 
@@ -17001,7 +17327,7 @@ fn pollSegmentationMask(session: *Session) void {
 
     clearSegmentationTextures(session);
     session.matte_confidence = maskConfidence(mask);
-    session.segmentation_texture = uploadMaskFromF32(sessionRenderer(session) orelse return, &session.seg_tex, mask);
+    session.segmentation_texture = uploadMaskFromF32(session, sessionRenderer(session) orelse return, &session.seg_tex, mask);
 
     // A harmonize.pass measures its region statistics from the CPU mask, so keep
     // a copy when one is active.
@@ -17020,7 +17346,7 @@ fn pollSegmentationMask(session: *Session) void {
         const source = classChannelSource(class_count, channel) orelse continue;
         if (!segmentation.readClassMask(worker, source, mask)) continue;
         const was_live = session.segmentation_class_textures[channel] != null;
-        session.segmentation_class_textures[channel] = uploadMaskFromF32(sessionRenderer(session) orelse return, &session.class_tex[channel], mask);
+        session.segmentation_class_textures[channel] = uploadMaskFromF32(session, sessionRenderer(session) orelse return, &session.class_tex[channel], mask);
         // A class the segmenter had not found before: hair entering frame is an
         // event, not something a lens learns by sampling a mask that used to be zero.
         if (!was_live) emit(session, .segmentation_class_appeared, @intCast(channel), source, 0);
@@ -17038,7 +17364,7 @@ fn pollSceneSegmentation(session: *Session) void {
         const source = sceneChannelSource(channel) orelse continue;
         if (!segmentation.readClassMask(worker, source, mask)) continue;
         const was_live = session.segmentation_class_textures[channel] != null;
-        session.segmentation_class_textures[channel] = uploadMaskFromF32(sessionRenderer(session) orelse return, &session.class_tex[channel], mask);
+        session.segmentation_class_textures[channel] = uploadMaskFromF32(session, sessionRenderer(session) orelse return, &session.class_tex[channel], mask);
         if (!was_live) emit(session, .segmentation_class_appeared, @intCast(channel), source, 0);
     }
 }
@@ -17089,7 +17415,7 @@ fn faceMattePoints(session: *Session, out: *[face.landmark_count][2]f32) bool {
     if (w <= 0 or h <= 0) return false;
     if (session.face_tracking) |worker| {
         var result: face.Result = undefined;
-        if (tracking.readResult(worker, &result) and result.landmark_count > 0 and result.presence >= 0.5) {
+        if (readFace(session, worker, &result) and result.landmark_count > 0 and result.presence >= 0.5) {
             for (0..face.landmark_count) |i| {
                 out[i] = .{ result.landmarks[i * 3] / w, result.landmarks[i * 3 + 1] / h };
             }
@@ -17234,7 +17560,7 @@ fn pollScleraMatte(session: *Session, channel: u8) void {
     }
     for (mask, iris) |*m, i| m.* *= (1.0 - i);
     clearClassTexture(session, channel);
-    session.segmentation_class_textures[channel] = uploadMaskFromF32(sessionRenderer(session) orelse return, &session.class_tex[channel], mask);
+    session.segmentation_class_textures[channel] = uploadMaskFromF32(session, sessionRenderer(session) orelse return, &session.class_tex[channel], mask);
 }
 
 /// Builds the upper lash-line band matte from both eyes' upper lid arcs: each
@@ -17251,7 +17577,7 @@ fn pollLashLineMatte(session: *Session, channel: u8) void {
     fillPolygon(face.lashLineBand(&points, &face.left_eye_loop, &band), mask);
     fillPolygon(face.lashLineBand(&points, &face.right_eye_loop, &band), mask);
     clearClassTexture(session, channel);
-    session.segmentation_class_textures[channel] = uploadMaskFromF32(sessionRenderer(session) orelse return, &session.class_tex[channel], mask);
+    session.segmentation_class_textures[channel] = uploadMaskFromF32(session, sessionRenderer(session) orelse return, &session.class_tex[channel], mask);
 }
 
 /// Builds a contour or highlight matte from clustered face landmarks: each
@@ -17276,7 +17602,7 @@ fn pollNeckMatte(session: *Session, channel: u8) void {
     @memset(mask, 0);
     fillLandmarkHull(&cluster, mask);
     clearClassTexture(session, channel);
-    session.segmentation_class_textures[channel] = uploadMaskFromF32(sessionRenderer(session) orelse return, &session.class_tex[channel], mask);
+    session.segmentation_class_textures[channel] = uploadMaskFromF32(session, sessionRenderer(session) orelse return, &session.class_tex[channel], mask);
 }
 
 fn pollFaceHullMatte(session: *Session, channel: u8, regions: []const []const u16) void {
@@ -17291,7 +17617,7 @@ fn pollFaceHullMatte(session: *Session, channel: u8, regions: []const []const u1
         fillLandmarkHull(cluster[0..region.len], mask);
     }
     clearClassTexture(session, channel);
-    session.segmentation_class_textures[channel] = uploadMaskFromF32(sessionRenderer(session) orelse return, &session.class_tex[channel], mask);
+    session.segmentation_class_textures[channel] = uploadMaskFromF32(session, sessionRenderer(session) orelse return, &session.class_tex[channel], mask);
 }
 
 /// Builds a face-part matte channel from one or more landmark loops, unioned,
@@ -17310,7 +17636,7 @@ fn pollFacePartMatte(session: *Session, channel: u8, loops: []const []const u16)
         fillPolygon(ring[0..loop.len], mask);
     }
     clearClassTexture(session, channel);
-    session.segmentation_class_textures[channel] = uploadMaskFromF32(sessionRenderer(session) orelse return, &session.class_tex[channel], mask);
+    session.segmentation_class_textures[channel] = uploadMaskFromF32(session, sessionRenderer(session) orelse return, &session.class_tex[channel], mask);
 }
 
 fn pollHeadMatte(session: *Session) void {
@@ -17322,7 +17648,7 @@ fn pollHeadMatte(session: *Session) void {
     @memset(mask, 0);
     fillLandmarkHull(points[0..], mask);
     clearClassTexture(session, head);
-    session.segmentation_class_textures[head] = uploadMaskFromF32(sessionRenderer(session) orelse return, &session.class_tex[head], mask);
+    session.segmentation_class_textures[head] = uploadMaskFromF32(session, sessionRenderer(session) orelse return, &session.class_tex[head], mask);
 }
 
 fn pollHandMatte(session: *Session) void {
@@ -17346,7 +17672,7 @@ fn pollHandMatte(session: *Session) void {
         any = true;
     }
     clearClassTexture(session, chan);
-    if (any) session.segmentation_class_textures[chan] = uploadMaskFromF32(sessionRenderer(session) orelse return, &session.class_tex[chan], mask);
+    if (any) session.segmentation_class_textures[chan] = uploadMaskFromF32(session, sessionRenderer(session) orelse return, &session.class_tex[chan], mask);
 }
 
 /// When the host submits depth and no in-engine segmenter runs, the depth
@@ -17370,7 +17696,7 @@ fn pollDepthOcclusion(session: *Session) void {
     }
     clearSegmentationTextures(session);
     session.matte_confidence = maskConfidence(mask);
-    session.segmentation_texture = uploadMaskFromF32(sessionRenderer(session) orelse return, &session.seg_tex, mask);
+    session.segmentation_texture = uploadMaskFromF32(session, sessionRenderer(session) orelse return, &session.seg_tex, mask);
 }
 
 fn destroyLutState(session: *Session) void {
@@ -21402,6 +21728,129 @@ pub export fn goss_scene_usd_mesh(
     return .not_found;
 }
 
+/// One camera out of a scene document: eight numbers in the schema's units,
+/// the focal length, horizontal and vertical apertures, near and far clip,
+/// f-stop, focus distance and one for orthographic, with its transform.
+pub export fn goss_scene_usd_camera(engine: ?*Engine, document: ?[*]const u8, document_len: usize, camera_index: u32, out_values: ?*[8]f32, out_transform: ?*[16]f32) Status {
+    return scenePrimValues(engine, document, document_len, camera_index, .camera, out_values, out_transform);
+}
+
+/// One light out of a scene document: eight numbers, the shape as the
+/// schema's type (sphere, distant, rect, disk, dome, cylinder, other),
+/// intensity, exposure, colour, radius and cone angle, with its transform.
+pub export fn goss_scene_usd_light(engine: ?*Engine, document: ?[*]const u8, document_len: usize, light_index: u32, out_values: ?*[8]f32, out_transform: ?*[16]f32) Status {
+    return scenePrimValues(engine, document, document_len, light_index, .light, out_values, out_transform);
+}
+
+fn scenePrimValues(engine: ?*Engine, document: ?[*]const u8, document_len: usize, index: u32, kind: media.usd.PrimKind, out_values: ?*[8]f32, out_transform: ?*[16]f32) Status {
+    const e = engine orelse return .invalid_argument;
+    const src = document orelse return .invalid_argument;
+    const into = out_values orelse return .invalid_argument;
+    if (document_len == 0 or document_len > 64 << 20) return .invalid_argument;
+    var arena_state = std.heap.ArenaAllocator.init(e.gpa);
+    defer arena_state.deinit();
+    const stage = media.usd.compose(arena_state.allocator(), .{ .name = "", .source = src[0..document_len] }, e.scene_layers.items) catch return .invalid_argument;
+    var seen: u32 = 0;
+    for (stage.prims) |prim| {
+        if (prim.kind != kind) continue;
+        if (seen != index) {
+            seen += 1;
+            continue;
+        }
+        into.* = if (kind == .camera) (prim.camera orelse media.usd.Camera{}).values() else (prim.light orelse media.usd.Light{}).values();
+        if (out_transform) |moved| for (0..16) |i| {
+            moved[i] = @floatCast(prim.transform[i]);
+        };
+        return .ok;
+    }
+    return .not_found;
+}
+
+/// One skinned mesh's binding out of a scene document: the joint indices and
+/// weights, so many per point, as the counts always come back and whatever
+/// fits is written, with how many influences each point carries.
+pub export fn goss_scene_usd_skin(
+    engine: ?*Engine,
+    document: ?[*]const u8,
+    document_len: usize,
+    mesh_index: u32,
+    out_indices: ?[*]u32,
+    indices_capacity: usize,
+    out_index_count: ?*u32,
+    out_weights: ?[*]f32,
+    weights_capacity: usize,
+    out_weight_count: ?*u32,
+    out_influences: ?*u32,
+) Status {
+    const e = engine orelse return .invalid_argument;
+    const src = document orelse return .invalid_argument;
+    if (document_len == 0 or document_len > 64 << 20) return .invalid_argument;
+    var arena_state = std.heap.ArenaAllocator.init(e.gpa);
+    defer arena_state.deinit();
+    const stage = media.usd.compose(arena_state.allocator(), .{ .name = "", .source = src[0..document_len] }, e.scene_layers.items) catch return .invalid_argument;
+    var seen: u32 = 0;
+    for (stage.prims) |prim| {
+        if (prim.kind != .mesh) continue;
+        if (seen != mesh_index) {
+            seen += 1;
+            continue;
+        }
+        if (out_index_count) |held| held.* = @intCast(prim.joint_indices.len);
+        if (out_weight_count) |held| held.* = @intCast(prim.joint_weights.len);
+        if (out_influences) |held| held.* = prim.influences;
+        if (out_indices) |into| for (0..@min(indices_capacity, prim.joint_indices.len)) |i| {
+            into[i] = prim.joint_indices[i];
+        };
+        if (out_weights) |into| for (0..@min(weights_capacity, prim.joint_weights.len)) |i| {
+            into[i] = prim.joint_weights[i];
+        };
+        return .ok;
+    }
+    return .not_found;
+}
+
+/// One skeleton out of a scene document: how many joints, and the rest and
+/// bind transforms, sixteen numbers a joint, as far as they fit.
+pub export fn goss_scene_usd_skeleton(
+    engine: ?*Engine,
+    document: ?[*]const u8,
+    document_len: usize,
+    skeleton_index: u32,
+    out_joint_count: ?*u32,
+    out_rest: ?[*]f32,
+    rest_capacity: usize,
+    out_bind: ?[*]f32,
+    bind_capacity: usize,
+    out_transform: ?*[16]f32,
+) Status {
+    const e = engine orelse return .invalid_argument;
+    const src = document orelse return .invalid_argument;
+    if (document_len == 0 or document_len > 64 << 20) return .invalid_argument;
+    var arena_state = std.heap.ArenaAllocator.init(e.gpa);
+    defer arena_state.deinit();
+    const stage = media.usd.compose(arena_state.allocator(), .{ .name = "", .source = src[0..document_len] }, e.scene_layers.items) catch return .invalid_argument;
+    var seen: u32 = 0;
+    for (stage.prims) |prim| {
+        if (prim.kind != .skeleton) continue;
+        if (seen != skeleton_index) {
+            seen += 1;
+            continue;
+        }
+        if (out_joint_count) |held| held.* = @intCast(prim.joints.len);
+        if (out_rest) |into| for (0..@min(rest_capacity, prim.rest_transforms.len)) |i| {
+            into[i] = prim.rest_transforms[i];
+        };
+        if (out_bind) |into| for (0..@min(bind_capacity, prim.bind_transforms.len)) |i| {
+            into[i] = prim.bind_transforms[i];
+        };
+        if (out_transform) |moved| for (0..16) |i| {
+            moved[i] = @floatCast(prim.transform[i]);
+        };
+        return .ok;
+    }
+    return .not_found;
+}
+
 /// The most layers one engine holds for a stage to compose from, and the most
 /// bytes they may total: a scene past this is streamed by a tool, not held here.
 pub const max_scene_layers: usize = 64;
@@ -21454,6 +21903,25 @@ pub export fn goss_scene_usd_layer(engine: ?*Engine, name: ?[*]const u8, name_le
 
 /// Any-thread. Lets every provided scene layer go, so the next stage read
 /// composes from nothing but its own text.
+/// A stage, read from its text, crate or package with the layers provided,
+/// written as a binary crate layer: the adopted subset in the tables the
+/// rest of the pipeline reads. Sized by a first call with no buffer.
+pub export fn goss_scene_usd_write(engine: ?*Engine, document: ?[*]const u8, document_len: usize, out_bytes: ?[*]u8, capacity: usize, out_len: ?*usize) Status {
+    const e = engine orelse return .invalid_argument;
+    const src = document orelse return .invalid_argument;
+    const len = out_len orelse return .invalid_argument;
+    if (document_len == 0 or document_len > 64 << 20) return .invalid_argument;
+    var arena_state = std.heap.ArenaAllocator.init(e.gpa);
+    defer arena_state.deinit();
+    const stage = media.usd.compose(arena_state.allocator(), .{ .name = "", .source = src[0..document_len] }, e.scene_layers.items) catch return .invalid_argument;
+    const bytes = media.usd.writeCrate(arena_state.allocator(), stage) catch |failed| return if (failed == error.OutOfMemory) .out_of_memory else .invalid_argument;
+    len.* = bytes.len;
+    const into = out_bytes orelse return .ok;
+    if (capacity < bytes.len) return .invalid_argument;
+    @memcpy(into[0..bytes.len], bytes);
+    return .ok;
+}
+
 pub export fn goss_scene_usd_forget_layers(engine: ?*Engine) Status {
     forgetSceneLayers(engine orelse return .invalid_argument);
     return .ok;
@@ -21927,7 +22395,22 @@ pub export fn goss_session_activate_lens(session: ?*Session, manifest_json: ?[*]
     const bytes = manifest_json orelse return .invalid_argument;
     if (manifest_len == 0) return .invalid_argument;
     const gpa = s.engine.gpa;
-    activateLens(s, gpa, bytes[0..manifest_len]) catch |err| return switch (err) {
+    // A manifest with components composes them first, as a bundle directory does, from the
+    // component manifests the host staged as components/<bundle>/manifest.json; the host
+    // stages each component's assets under the prefixed names the composed nodes read.
+    var arena = std.heap.ArenaAllocator.init(gpa);
+    defer arena.deinit();
+    const refs = manifest.component.list(arena.allocator(), bytes[0..manifest_len]) catch return .invalid_argument;
+    var source_json: []const u8 = bytes[0..manifest_len];
+    if (refs.len > 0) {
+        const sources = arena.allocator().alloc([]const u8, refs.len) catch return .out_of_memory;
+        for (refs, 0..) |ref, i| {
+            const key = std.fmt.allocPrint(arena.allocator(), "components/{s}/manifest.json", .{ref.bundle}) catch return .out_of_memory;
+            sources[i] = s.staged_assets.get(key) orelse return .invalid_argument;
+        }
+        source_json = manifest.component.compose(arena.allocator(), source_json, refs, sources) catch return .invalid_argument;
+    }
+    activateLens(s, gpa, source_json) catch |err| return switch (err) {
         error.OutOfMemory => .out_of_memory,
         // A lens whose own range excludes this engine is not a malformed lens: the
         // manifest is fine and this build is the wrong one for it.
@@ -24189,7 +24672,7 @@ fn refineKeyedPerson(s: *Session, who: usize) void {
         var sure: f32 = 0;
         for (answered) |held| sure += @max(held, 1 - held);
         s.matte_confidence = @min(sure / @as(f32, @floatFromInt(instance_matte.pixels)), maskConfidence(refined));
-        s.segmentation_texture = uploadMaskFromF32(r, &s.seg_tex, refined);
+        s.segmentation_texture = uploadMaskFromF32(s, r, &s.seg_tex, refined);
     }
 }
 
@@ -24279,7 +24762,7 @@ fn feedFaceEmitters(s: *Session, sys: *particles.System, frame_w: u32, frame_h: 
         return;
     };
     var tracked: face.Result = undefined;
-    if (!tracking.readResult(worker, &tracked) or tracked.landmark_count == 0 or tracked.presence < 0.5) {
+    if (!readFace(s, worker, &tracked) or tracked.landmark_count == 0 or tracked.presence < 0.5) {
         sys.setEmitters(&.{});
         return;
     }
@@ -27223,6 +27706,7 @@ fn createLensResources(session: *Session, gpa: std.mem.Allocator, bundle_path: [
     try createCutoutParams(session, gpa);
     try createTintParams(session, gpa);
     try createSmoothParams(session, gpa);
+    session.has_driven_passes = if (session.active_lens) |*l| l.hasDrivenPasses() else false;
     try createPaintFaceParams(session, gpa);
     try createFaceSwapParams(session, gpa);
     // After the swap has been read, so the model it named is known.
@@ -27388,6 +27872,31 @@ pub export fn goss_session_parameter_value(session: ?*Session, name: ?[*]const u
     const lens = if (s.active_lens) |*l| l else return .again;
     out.* = lens.paramValue(n[0..name_len]) orelse return .invalid_argument;
     return .ok;
+}
+
+/// Writes one named parameter of the worn lens, clamped into its declared range.
+pub export fn goss_session_set_parameter(session: ?*Session, name: ?[*]const u8, name_len: usize, value: f32) Status {
+    const s = session orelse return .invalid_argument;
+    const n = name orelse return .invalid_argument;
+    const lens = if (s.active_lens) |*l| l else return .again;
+    const named = n[0..name_len];
+    if (lens.paramValue(named) == null) return .invalid_argument;
+    lens.setParam(named, value);
+    refreshDrivenPasses(s);
+    return .ok;
+}
+
+/// Re-reads the makeup passes a parameter drives. Their values are resolved once when a
+/// lens splices, so without this a dial would move the parameter and never the picture.
+fn refreshDrivenPasses(session: *Session) void {
+    if (!session.has_driven_passes) return;
+    const gpa = session.engine.gpa;
+    // failure ignored: a pass that cannot be re-read keeps the value it drew with last.
+    createTintParams(session, gpa) catch {};
+    // failure ignored: as above.
+    createSmoothParams(session, gpa) catch {};
+    // failure ignored: as above.
+    createRetouchParams(session, gpa) catch {};
 }
 
 /// Advances the active lens by dt_us of real time and applies every
@@ -27653,7 +28162,7 @@ fn trackedPetMatrix(s: *Session, pixel_to_world: math.Mat4, base: math.Mat4) ?ma
 fn currentPose(s: *Session) ?pose.Result {
     const worker = s.pose_tracking orelse return heldBody(s);
     var result: pose.Result = undefined;
-    if (!tracking.pose_worker.readResult(worker, &result)) return heldBody(s);
+    if (!readPose(s, worker, &result)) return heldBody(s);
     if (result.landmark_count == 0 or result.presence < 0.5) return heldBody(s);
     applyPoseMode(s, &result);
     rememberBody(s, result);
@@ -29653,6 +30162,8 @@ pub export fn goss_session_tick_lens(session: ?*Session, dt_us: u32, signals: ?*
         return .again;
     }
     updateFaceTrackIds(s);
+    // A ramp or a script may have moved a parameter a makeup pass follows.
+    refreshDrivenPasses(s);
     // Borrowed from the lens's own activation-sized storage, valid
     // until the next tick - nothing to free, nothing allocated.
     var live_signals = toTriggerSignals(sig);
@@ -32299,6 +32810,114 @@ pub export fn goss_grade_clf_apply(
     return .ok;
 }
 
+/// A colour through a published look-up document whose references the host
+/// resolved: the paths named and the documents they name, each followed in
+/// place as the format orders.
+pub export fn goss_grade_clf_apply_with(
+    engine: ?*Engine,
+    document: ?[*]const u8,
+    document_len: usize,
+    reference_paths: ?[*]const [*:0]const u8,
+    reference_documents: ?[*]const [*]const u8,
+    reference_lens: ?[*]const usize,
+    reference_count: u32,
+    in_rgb: ?*const [3]f32,
+    out_rgb: ?*[3]f32,
+    out_unsupported: ?*u32,
+) Status {
+    const e = engine orelse return .invalid_argument;
+    const src = document orelse return .invalid_argument;
+    const from = in_rgb orelse return .invalid_argument;
+    const into = out_rgb orelse return .invalid_argument;
+    if (document_len == 0 or document_len > 64 << 20) return .invalid_argument;
+    if (reference_count > 256) return .invalid_argument;
+    if (reference_count > 0 and (reference_paths == null or reference_documents == null or reference_lens == null)) return .invalid_argument;
+
+    var arena_state = std.heap.ArenaAllocator.init(e.gpa);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const references = arena.alloc(media.grade.Reference, reference_count) catch return .out_of_memory;
+    for (0..reference_count) |i| {
+        if (reference_lens.?[i] > 64 << 20) return .invalid_argument;
+        references[i] = .{ .path = std.mem.sliceTo(reference_paths.?[i], 0), .document = reference_documents.?[i][0..reference_lens.?[i]] };
+    }
+    var unsupported: std.ArrayListUnmanaged([]const u8) = .empty;
+    const look = media.grade.readProcessListWith(arena, src[0..document_len], &unsupported, references) catch return .invalid_argument;
+    const answer = look.apply(.{ from[0], from[1], from[2] });
+    for (0..3) |i| into[i] = @floatCast(answer[i]);
+    if (out_unsupported) |held| held.* = @intCast(unsupported.items.len);
+    return .ok;
+}
+
+/// A colour from one space of a published colour configuration to another:
+/// the source's road to the reference and the destination's road from it,
+/// the files the configuration names read from the documents the host hands
+/// in by name. What the roads hold that this engine does not run is counted.
+pub export fn goss_grade_config_apply(
+    engine: ?*Engine,
+    config: ?[*]const u8,
+    config_len: usize,
+    src: ?[*]const u8,
+    src_len: usize,
+    dst: ?[*]const u8,
+    dst_len: usize,
+    reference_paths: ?[*]const [*:0]const u8,
+    reference_documents: ?[*]const [*]const u8,
+    reference_lens: ?[*]const usize,
+    reference_count: u32,
+    in_rgb: ?*const [3]f32,
+    out_rgb: ?*[3]f32,
+    out_unsupported: ?*u32,
+) Status {
+    const e = engine orelse return .invalid_argument;
+    const text = config orelse return .invalid_argument;
+    const from_name = src orelse return .invalid_argument;
+    const to_name = dst orelse return .invalid_argument;
+    const from = in_rgb orelse return .invalid_argument;
+    const into = out_rgb orelse return .invalid_argument;
+    if (config_len == 0 or config_len > 16 << 20 or src_len == 0 or src_len > 256 or dst_len == 0 or dst_len > 256) return .invalid_argument;
+    if (reference_count > 256) return .invalid_argument;
+    if (reference_count > 0 and (reference_paths == null or reference_documents == null or reference_lens == null)) return .invalid_argument;
+    var arena_state = std.heap.ArenaAllocator.init(e.gpa);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const references = arena.alloc(media.grade.Reference, reference_count) catch return .out_of_memory;
+    for (0..reference_count) |i| {
+        if (reference_lens.?[i] > 64 << 20) return .invalid_argument;
+        references[i] = .{ .path = std.mem.sliceTo(reference_paths.?[i], 0), .document = reference_documents.?[i][0..reference_lens.?[i]] };
+    }
+    const parsed = media.ocio.read(arena, text[0..config_len]) catch return .invalid_argument;
+    const run = media.ocio.processor(arena, parsed, from_name[0..src_len], to_name[0..dst_len], references) catch |failed| return if (failed == error.OutOfMemory) .out_of_memory else .not_found;
+    const answer = run.apply(.{ from[0], from[1], from[2] });
+    for (0..3) |i| into[i] = @floatCast(answer[i]);
+    if (out_unsupported) |held| held.* = @intCast(run.unsupported.len);
+    return .ok;
+}
+
+/// A colour through the ACES reference gamut compression, or back out of it.
+/// Seven parameters, the three thresholds, three limits and the power, or
+/// none for the published defaults.
+pub export fn goss_grade_gamut_compress(
+    in_rgb: ?*const [3]f32,
+    out_rgb: ?*[3]f32,
+    params: ?*const [7]f32,
+    invert: u32,
+) Status {
+    const from = in_rgb orelse return .invalid_argument;
+    const into = out_rgb orelse return .invalid_argument;
+    var rgc: media.grade.GamutCompress = .{};
+    if (params) |p| {
+        var held: [7]f64 = undefined;
+        for (0..7) |i| held[i] = p[i];
+        rgc = media.grade.GamutCompress.fromParams(held);
+    }
+    if (!rgc.valid()) return .invalid_argument;
+    const rgb: [3]f64 = .{ from[0], from[1], from[2] };
+    const answer = if (invert != 0) rgc.invert(rgb) else rgc.apply(rgb);
+    for (0..3) |i| into[i] = @floatCast(answer[i]);
+    return .ok;
+}
+
 /// The projection a headset's own field of view asks for. The four angles are
 /// the published ones, signed from the view axis, so a runtime's numbers go in
 /// without being reshaped first.
@@ -32474,5 +33093,82 @@ pub export fn goss_fx_bundle_render(
     effect.bind("Source", .{ .pixels = held, .width = width, .height = height, .row_bytes = width * 4 }) catch return .out_of_memory;
     effect.bind("Output", .{ .pixels = into[0..count], .width = width, .height = height, .row_bytes = width * 4 }) catch return .out_of_memory;
     effect.render(0, .{ 0, 0, @intCast(width), @intCast(height) }) catch return .unsupported;
+    return .ok;
+}
+
+/// A frame through one effect of a published bundle over a window of the
+/// caller's, cut to the frame and walked in tiles of the side given, or
+/// whole with a side of zero.
+pub export fn goss_fx_bundle_render_window(
+    engine: ?*Engine,
+    path: ?[*]const u8,
+    path_len: usize,
+    index: u32,
+    width: u32,
+    height: u32,
+    in_rgba: ?[*]const u8,
+    out_rgba: ?[*]u8,
+    window: ?*const [4]i32,
+    tile: u32,
+) Status {
+    const e = engine orelse return .invalid_argument;
+    const p = path orelse return .invalid_argument;
+    const source = in_rgba orelse return .invalid_argument;
+    const into = out_rgba orelse return .invalid_argument;
+    const asked = window orelse return .invalid_argument;
+    if (path_len == 0 or path_len > 4096) return .invalid_argument;
+    if (width == 0 or height == 0 or width > 16384 or height > 16384) return .invalid_argument;
+    if (!fx_host.Bundle.loadable) return .unsupported;
+
+    const count: usize = @as(usize, width) * @as(usize, height) * 4;
+    const held = e.gpa.alloc(u8, count) catch return .out_of_memory;
+    defer e.gpa.free(held);
+    @memcpy(held, source[0..count]);
+    @memcpy(into[0..count], source[0..count]);
+
+    var bundle = fx_host.Bundle.open(p[0..path_len]) catch return .not_found;
+    defer bundle.close();
+    const plugin = bundle.plugin(@intCast(index)) catch return .not_found;
+
+    const host = fx_host.Host.init(e.gpa) catch return .out_of_memory;
+    defer host.deinit();
+    const effect = host.open(plugin) catch return .unsupported;
+    defer host.close(effect);
+    host.live = effect;
+    defer host.live = null;
+
+    effect.describe("OfxImageEffectContextFilter") catch return .unsupported;
+    effect.create() catch return .unsupported;
+    effect.bind("Source", .{ .pixels = held, .width = width, .height = height, .row_bytes = width * 4 }) catch return .out_of_memory;
+    effect.bind("Output", .{ .pixels = into[0..count], .width = width, .height = height, .row_bytes = width * 4 }) catch return .out_of_memory;
+    effect.renderTiled(0, asked.*, tile) catch return .invalid_argument;
+    return .ok;
+}
+
+/// Whether one effect of a published bundle carries an overlay interact,
+/// which this host names rather than draws.
+pub export fn goss_fx_bundle_overlay(
+    engine: ?*Engine,
+    path: ?[*]const u8,
+    path_len: usize,
+    index: u32,
+    out_has_overlay: ?*u32,
+) Status {
+    const e = engine orelse return .invalid_argument;
+    const p = path orelse return .invalid_argument;
+    const answer = out_has_overlay orelse return .invalid_argument;
+    if (path_len == 0 or path_len > 4096) return .invalid_argument;
+    if (!fx_host.Bundle.loadable) return .unsupported;
+    var bundle = fx_host.Bundle.open(p[0..path_len]) catch return .not_found;
+    defer bundle.close();
+    const plugin = bundle.plugin(@intCast(index)) catch return .not_found;
+    const host = fx_host.Host.init(e.gpa) catch return .out_of_memory;
+    defer host.deinit();
+    const effect = host.open(plugin) catch return .unsupported;
+    defer host.close(effect);
+    host.live = effect;
+    defer host.live = null;
+    effect.describe("OfxImageEffectContextFilter") catch return .unsupported;
+    answer.* = if (effect.hasOverlay()) 1 else 0;
     return .ok;
 }

@@ -340,11 +340,14 @@
       "url": "docs/VALIDATION.md",
       "class": "normative-profile",
       "status": "qualified",
-      "scope": "A reading is compared to a threshold only where a measurement backs it; everything else abstains. One decision function, and a presence built from raw readings carries no verdict.",
+      "scope": "A reading is compared to a threshold only where a measurement backs it; everything else abstains. One decision function, and a presence built from raw readings carries no verdict. Across modalities the same discipline: events pair by time inside a window, the lag between two clocks is measured and abstained on where the streams do not line up, two modalities' agreement is measured from pairs whose subjects are known and trusted only past a count, and a verdict names the modality that was missing or the pair that was unmeasured rather than deciding over it.",
       "tests": [
         "evidence.test.a raw score abstains rather than answering a threshold",
         "evidence.test.a presence built from raw readings reports no verdict",
-        "calibration.test.a category is calibrated only where a row measured it"
+        "calibration.test.a category is calibrated only where a row measured it",
+        "cross_modal.test.events pair by nearest time, closest first, and the leftovers are counted",
+        "cross_modal.test.the lag between two clocks is found where the streams line up, and not found where they do not",
+        "cross_modal.test.agreement between modalities is measured before it is trusted, and a verdict abstains for the reason it has"
       ],
       "deviations": [
         "The calibration list holds one row, so almost every reading this build produces is raw and says so."
@@ -524,6 +527,30 @@
       "licensing": "The specifications are published by the Academy for implementation; no code is taken from them."
     },
     {
+      "id": "khronos.openxr",
+      "domain": "xr",
+      "specification": "OpenXR, the session a headset runs an application in",
+      "publisher": "The Khronos Group",
+      "edition": "OpenXR 1.1 core, the lifecycle, frame, swapchain, action and extension chapters",
+      "url": "https://registry.khronos.org/OpenXR/specs/1.1/html/xrspec.html",
+      "class": "interface",
+      "status": "partial",
+      "licensing": "The specification is published by Khronos under its open licence; no loader or runtime code is taken from any implementation.",
+      "scope": "The session states in the published order with the transitions the runtime may take and the calls each state allows: begin only when ready, end only when stopping, frames waited, begun and ended in that order with a second begin discarding the frame in flight, nothing drawn while the session is not visible; a swapchain's images acquired, waited on and released in turn with no more out than it holds; action sets with actions bound by interaction profile, attached once and read from what the runtime reports under the profile it is using; extensions granted only where the runtime offers them, the missing named. A simulated runtime drives all of it; the view projection and pose matrix are the published forms.",
+      "tests": [
+        "xr_session.test.a simulated runtime walks the whole lifecycle, and every call out of its turn is refused",
+        "xr_session.test.a swapchain's images go round in order and no more are out than it holds",
+        "xr_session.test.actions bind by interaction profile, attach once, and read what the runtime reports",
+        "xr.test.a session draws both eyes while it is visible and skips while it is not",
+        "xr.test.a view's angles become the projection a renderer takes",
+        "xr.test.a pose says where a view is in the space it was asked for"
+      ],
+      "deviations": [
+        "No loader is linked and no runtime is called: the lifecycle is proven against a simulated runtime, which is a qualification of this engine's side alone, not an integration.",
+        "An independent runtime pass waits on a Linux machine, where the open runtime builds."
+      ]
+    },
+    {
       "id": "openusd.stage",
       "domain": "graphics",
       "specification": "Universal Scene Description, the text layer format",
@@ -541,10 +568,17 @@
         "usd.test.a reference brings a prim from another layer beneath the local word",
         "usd.test.the arcs speak in the published order: local, inherits, variants, references, payloads, specializes",
         "usd.test.a layer that names itself stops at the depth bound and says so",
+        "usd.test.a stage written as a crate reads back the same, alone and inside a package",
+        "usd.test.a crate the reference library wrote reads with its ops in order, its packed arrays and its variant",
+        "usd.test.a camera and a light carry their numbers through the text and the crate",
+        "usd.test.a skeleton and a skinned mesh carry their joints, transforms and weights through text and crate",
+        "usdc.test.a crate written here is read back table for table",
+        "usdc.test.packed whole numbers in every step width come back, and a block of literals unpacks",
         "abi.test.a scene document reports what it holds and what it does not carry"
       ],
       "deviations": [
-        "The binary crate layer and usdz archives are not read; this reads the text layer.",
+        "The binary crate is read and written in its 0.8 tables for the adopted subset: a value kind outside it, time samples and dictionaries among them, is stepped over, not read. The reference library (0.26) opens a crate this writes with every prim, property and arc as written, and this reads a crate it writes, packed arrays and variant paths included.",
+        "A package is read by its stored entries, the first stage file as the root and the rest as the layers it names; a packed entry is named and left, as the package format asks for none.",
         "Asset resolution is the host's: a layer reaches the engine by the name other layers use for it, and a layer named but not given is a diagnostic.",
         "One variant set is selected per prim; list-edit prefixes on an arc are read as the arc itself, and a prim's transform is the strongest layer's whole op sequence rather than a merge op by op.",
         "Skeletons, skinning and animation, light and camera parameters, physics, volumes and timed media are not read.",
@@ -562,20 +596,60 @@
       "url": "https://openeffects.org/",
       "class": "interchange",
       "status": "partial",
-      "scope": "A plugin's lifecycle through the published entry points; the property, image effect, parameter, memory, multi-thread, progress, timeline and message suites answered in the order the headers name their functions, the progress and message suites in both their editions; an animated parameter read at the rendered time; a clip answering the frame a plugin asks for; two-source effects joined; a plugin's progress and its messages kept on the effect, an error or fatal message saying it should stop the host, a question answered no since nobody is here to ask; and the project's own example plugin rendered unmodified.",
+      "scope": "A plugin's lifecycle through the published entry points; the property, image effect, parameter, memory, multi-thread, progress, timeline and message suites answered in the order the headers name their functions, the progress and message suites in both their editions; an animated parameter read at the rendered time; a clip answering the frame a plugin asks for; two-source effects joined; a plugin's progress and its messages kept on the effect, an error or fatal message saying it should stop the host, a question answered no since nobody is here to ask; the project's own example plugin rendered unmodified; eight-bit, sixteen-bit and real pixels offered, an image at a depth a plugin never claimed refused, and a plugin's clip preferences taken through the published action; a run of frames rendered as one sequence, opened and closed around the frames as the contract orders.",
       "tests": [
         "fx_host.test.the upstream project's own plugin, unmodified, renders through this host",
         "fx_host.test.a transition plugin reads an animated parameter and joins two sources",
         "fx_host.test.a clip answers the frame a plugin asks for rather than only the last one",
-        "fx_host.test.the timeline, progress and message suites answer a plugin as the contract says"
+        "fx_host.test.the timeline, progress and message suites answer a plugin as the contract says",
+        "fx_host.test.a plugin that takes reals renders them exactly, asks for them, and a byte-only plugin is never handed them",
+        "fx_host.test.a run of frames is rendered as one sequence, opened and closed around every frame",
+        "fx_host.test.a window past the bound output is cut to it and rendered in tiles"
       ],
       "deviations": [
+        "Overlay interacts are named, never drawn: the host says it supports no overlays and answers whether a plugin carries one.",
         "A message's format is laid out by the host's own formatter: %s %c %d %i %u %x %f %g %% and a width or precision; another specifier is written as it came.",
         "Interacts and custom parameter drawing are not answered; the host draws no interface.",
-        "Pixel depths above eight bit, clip preference negotiation, sequence renders and tiled render requests larger than the bound image are not answered.",
+        "Clip preferences are taken for pixel depth; a frame rate, fielding or aspect a plugin asks for is not yet acted on; a tiled render request past the bound image is answered with the bounds of what is there, never with pixels that do not exist.",
         "A parameter's derivative and integral are declared missing rather than answered."
       ],
       "licensing": "The headers are the project's own under their published licence; no host code is taken from any other implementation."
+    },
+    {
+      "id": "aswf.aces-rgc",
+      "domain": "color",
+      "specification": "ACES Reference Gamut Compression",
+      "publisher": "Academy of Motion Picture Arts and Sciences",
+      "edition": "ACES 1.3",
+      "url": "https://docs.acescentral.com/guides/rgc-implementation/",
+      "class": "algorithm",
+      "status": "qualified",
+      "licensing": "The algorithm is published by the Academy under its open licence; no code is taken from the reference implementation.",
+      "scope": "The forward and inverse compression on ACEScg values: each channel's distance from the achromatic axis bent toward its limit above its threshold with the published power curve, the published thresholds, limits and power by default, any seven on request.",
+      "tests": [
+        "grade.test.the reference gamut compression bends only past the threshold and comes back"
+      ],
+      "deviations": []
+    },
+    {
+      "id": "aswf.opencolorio",
+      "domain": "color",
+      "specification": "OpenColorIO configuration, the colour spaces a pipeline names and their roads to the reference",
+      "publisher": "Academy Software Foundation",
+      "edition": "OpenColorIO 2.x configuration, profile version 2",
+      "url": "https://opencolorio.readthedocs.io/en/latest/configurations/index.html",
+      "class": "interchange",
+      "status": "partial",
+      "licensing": "The configuration format is published under BSD-3 with the library; no library code is taken. Agreement is measured against the library itself (PyOpenColorIO 2.6) on a configuration of this project's own.",
+      "scope": "A configuration read for its search path, roles and colour spaces, each with its roads to and from the reference; a road stated one way serves the other inverted and reversed where its transforms invert. A processor from one space to another runs matrix, exponent, decision list, range, log, group, colour-space and file transforms, the files read from documents the host hands in by name; anything else is counted and the colour passes it.",
+      "tests": [
+        "ocio.test.a configuration's spaces, roles and roads read, and a processor runs one space to another"
+      ],
+      "deviations": [
+        "The YAML read is the subset configurations use: keyed lines, lists and tagged flow mappings; anchors, aliases and multi-line scalars are not read.",
+        "Builtin, display-view, look, allocation and camera transforms are counted, not run; a file transform runs forward only.",
+        "Displays, views, looks and the named transforms table are not read."
+      ]
     },
     {
       "id": "aswf.clf",
@@ -585,21 +659,44 @@
       "edition": "CLF 3.0 as published with OpenColorIO 2.x",
       "url": "https://docs.acescentral.com/specifications/clf/",
       "class": "interchange",
-      "status": "partial",
+      "status": "qualified",
       "scope": "A process list read node by node in the order the file lists them, each read down to the unit range from the bit depth it states: Matrix with its offset column, Range clamped or not, Log in the plain, anti and camera styles with the linear toe below a stated break, Exponent in the basic and monitor-curve styles with their treatment of the negatives, ASC_CDL forward and reversed with and without the clamps, LUT1D read between its samples, LUT3D by the corners of a cell or by its tetrahedra. A colour goes through the whole list through one public operation.",
       "tests": [
         "grade.test.a look file runs every node in order, each read down to the unit range",
         "grade.test.a log op goes out and comes back, with and without its linear toe",
         "grade.test.the exponent styles treat the negatives as named, and the monitor curve meets its toe",
-        "grade.test.a cube is read by its corners or by its tetrahedra and a decision list reverses"
+        "grade.test.a cube is read by its corners or by its tetrahedra and a decision list reverses",
+        "grade.test.a reference is followed through the document the host brings, and a half-domain table is read by the half's bits",
+        "grade.test.the reference library's own look files read and answer as it answers them"
       ],
       "deviations": [
-        "A Reference to another file is named rather than followed; the host resolves files.",
-        "Half-domain and raw-half tables are named rather than read; the table is read as stated reals.",
-        "The 2.0 spelling Lut1D is named rather than read; the 3.0 names are the ones read.",
+        "A Reference is followed only through a document the host hands in by the path named; one the host did not bring is named rather than read from disk.",
         "Metadata, descriptions and the info block are not carried."
       ],
-      "licensing": "The specification is published by the Academy; no code is taken from the reference implementation."
+      "licensing": "The specification is published by the Academy; no code is taken from the reference implementation. The cross-check fixtures are OpenColorIO test files under BSD-3, kept under core/media/fixtures/clf with their origin named in the test; all thirty-four of its files read with nothing unsupported and agree with OpenColorIO 2.6 within three parts in ten thousand at the probe colour, fourteen of them kept here."
+    },
+    {
+      "id": "aswf.openexr",
+      "domain": "graphics",
+      "specification": "OpenEXR, the scanline image file format",
+      "publisher": "Academy Software Foundation",
+      "edition": "OpenEXR 3.x file format, version 2 scanline files",
+      "url": "https://openexr.com/en/latest/OpenEXRFileLayout.html",
+      "class": "interchange",
+      "status": "partial",
+      "scope": "Scanline images read and written: the header's channel list, compression, data and display windows and line order; half, float and unsigned channels widened to reals; pixels stored plain, or deflated a line at a time or sixteen lines at a time with the format's own prediction and interleave undone; a picture handed out as interleaved reals with a missing channel filled the format's way; and written back as half or float channels, plain or deflated a line at a time, through one public operation each way.",
+      "tests": [
+        "exr.test.a float image written plain comes back as itself, channels sorted as the format sorts them",
+        "exr.test.half channels deflated a line at a time survive the prediction and the interleave",
+        "exr.test.what this reader does not carry is refused or named, never guessed"
+      ],
+      "deviations": [
+        "Tiled, deep and multi-part files are refused; this reads scanline files.",
+        "The RLE, PIZ, PXR24, B44 and DWA compressions are refused rather than decoded; plain, ZIPS and ZIP are read.",
+        "Subsampled channels are refused; every channel is read at the full window.",
+        "Attributes past the required set and the three screen-window ones are named rather than carried."
+      ],
+      "licensing": "The file layout is published by the Academy; no code is taken from the reference implementation."
     }
   ]
 }

@@ -161,15 +161,18 @@
       { "name": "mask_channel", "kind": "integer", "required": false, "default": null },
       { "name": "from_reference", "kind": "boolean", "required": false, "default": false },
       { "name": "blend", "kind": "string", "required": false, "default": null },
-      { "name": "finish", "kind": "string", "required": false, "default": null }
+      { "name": "finish", "kind": "string", "required": false, "default": null },
+      { "name": "opacity_param", "kind": "string", "required": false, "default": "" }
     ]},
     { "type": "smooth.pass", "key": "smooth", "fields": [
       { "name": "amount", "kind": "number", "required": false, "default": 0.5 },
-      { "name": "mask_channel", "kind": "integer", "required": false, "default": null }
+      { "name": "mask_channel", "kind": "integer", "required": false, "default": null },
+      { "name": "amount_param", "kind": "string", "required": false, "default": "" }
     ]},
     { "type": "retouch.pass", "key": "retouch", "fields": [
       { "name": "mode", "kind": "string", "required": false, "default": null },
       { "name": "amount", "kind": "number", "required": false, "default": 0.5 },
+      { "name": "amount_param", "kind": "string", "required": false, "default": "" },
       { "name": "mask_channel", "kind": "integer", "required": false, "default": null },
       { "name": "lines", "kind": "number", "required": false, "default": 0 },
       { "name": "texture", "kind": "number", "required": false, "default": 0 }

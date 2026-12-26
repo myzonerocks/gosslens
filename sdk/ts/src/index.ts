@@ -2666,6 +2666,113 @@ export class GossAutoCut {
     return out;
   }
 
+  /// A colour from one space of a published colour configuration to another, the files it
+  /// names handed in by name. Null when a space is not in the configuration.
+  applyColorConfig(config: string, src: string, dst: string, references: Record<string, string>, rgb: ArrayLike<number>): Float32Array | null {
+    const enc = new TextEncoder();
+    const bytes = enc.encode(config);
+    const srcBytes = enc.encode(src);
+    const dstBytes = enc.encode(dst);
+    const names = Object.keys(references);
+    if (names.length > 256) return null;
+    const freed: Array<[number, number]> = [];
+    const alloc = (size: number): number => {
+      const ptr = this.mod.ccall("goss_alloc", "number", ["number"], [size || 4]) as number;
+      freed.push([ptr, size || 4]);
+      return ptr;
+    };
+    const put = (data: Uint8Array): number => {
+      const ptr = alloc(data.length);
+      this.mod.HEAPU8.set(data, ptr);
+      return ptr;
+    };
+    const inPtr = put(bytes);
+    const srcPtr = put(srcBytes);
+    const dstPtr = put(dstBytes);
+    const pathsPtr = alloc(names.length * 4);
+    const docsPtr = alloc(names.length * 4);
+    const lensPtr = alloc(names.length * 4);
+    names.forEach((name, i) => {
+      const d = enc.encode(references[name]!);
+      this.mod.HEAPU32[(pathsPtr >> 2) + i] = put(enc.encode(name + "\0"));
+      this.mod.HEAPU32[(docsPtr >> 2) + i] = put(d);
+      this.mod.HEAPU32[(lensPtr >> 2) + i] = d.length;
+    });
+    const colourPtr = alloc(24);
+    this.mod.HEAPU8.set(new Uint8Array(new Float32Array([rgb[0], rgb[1], rgb[2]]).buffer), colourPtr);
+    const status = this.mod.ccall(
+      "goss_grade_config_apply",
+      "number",
+      ["number", "number", "number", "number", "number", "number", "number", "number", "number", "number", "number", "number", "number", "number"],
+      [this.handle, inPtr, bytes.length, srcPtr, srcBytes.length, dstPtr, dstBytes.length, pathsPtr, docsPtr, lensPtr, names.length, colourPtr, colourPtr + 12, 0],
+    ) as number;
+    const out = status === 0 ? new Float32Array(this.mod.HEAPU8.buffer.slice(colourPtr + 12, colourPtr + 24)) : null;
+    for (const [ptr, size] of freed) this.mod.ccall("goss_free", null, ["number", "number"], [ptr, size]);
+    return out;
+  }
+
+  /// A colour through a published look-up document whose references the host resolved,
+  /// each path the document names paired with the document it names.
+  applyLookDocumentWith(document: string, references: Record<string, string>, rgb: ArrayLike<number>): Float32Array | null {
+    const enc = new TextEncoder();
+    const bytes = enc.encode(document);
+    const names = Object.keys(references);
+    if (names.length > 256) return null;
+    const freed: Array<[number, number]> = [];
+    const alloc = (size: number): number => {
+      const ptr = this.mod.ccall("goss_alloc", "number", ["number"], [size || 4]) as number;
+      freed.push([ptr, size || 4]);
+      return ptr;
+    };
+    const inPtr = alloc(bytes.length);
+    this.mod.HEAPU8.set(bytes, inPtr);
+    const pathsPtr = alloc(names.length * 4);
+    const docsPtr = alloc(names.length * 4);
+    const lensPtr = alloc(names.length * 4);
+    names.forEach((name, i) => {
+      const n = enc.encode(name + "\0");
+      const d = enc.encode(references[name]!);
+      const nPtr = alloc(n.length);
+      const dPtr = alloc(d.length);
+      this.mod.HEAPU8.set(n, nPtr);
+      this.mod.HEAPU8.set(d, dPtr);
+      this.mod.HEAPU32[(pathsPtr >> 2) + i] = nPtr;
+      this.mod.HEAPU32[(docsPtr >> 2) + i] = dPtr;
+      this.mod.HEAPU32[(lensPtr >> 2) + i] = d.length;
+    });
+    const colourPtr = alloc(24);
+    this.mod.HEAPU8.set(new Uint8Array(new Float32Array([rgb[0], rgb[1], rgb[2]]).buffer), colourPtr);
+    const status = this.mod.ccall(
+      "goss_grade_clf_apply_with",
+      "number",
+      ["number", "number", "number", "number", "number", "number", "number", "number", "number", "number"],
+      [this.handle, inPtr, bytes.length, pathsPtr, docsPtr, lensPtr, names.length, colourPtr, colourPtr + 12, 0],
+    ) as number;
+    const out = status === 0 ? new Float32Array(this.mod.HEAPU8.buffer.slice(colourPtr + 12, colourPtr + 24)) : null;
+    for (const [ptr, size] of freed) this.mod.ccall("goss_free", null, ["number", "number"], [ptr, size]);
+    return out;
+  }
+
+  /// A colour through the ACES reference gamut compression, or back out of it; seven
+  /// parameters, thresholds, limits and the power, or none for the published ones.
+  compressGamut(rgb: ArrayLike<number>, params?: ArrayLike<number>, invert = false): Float32Array | null {
+    if (rgb.length !== 3 || (params !== undefined && params.length !== 7)) return null;
+    const colourPtr = this.mod.ccall("goss_alloc", "number", ["number"], [24]) as number;
+    const paramPtr = params ? (this.mod.ccall("goss_alloc", "number", ["number"], [28]) as number) : 0;
+    this.mod.HEAPU8.set(new Uint8Array(new Float32Array([rgb[0], rgb[1], rgb[2]]).buffer), colourPtr);
+    if (params) this.mod.HEAPU8.set(new Uint8Array(Float32Array.from(params).buffer), paramPtr);
+    const status = this.mod.ccall(
+      "goss_grade_gamut_compress",
+      "number",
+      ["number", "number", "number", "number"],
+      [colourPtr, colourPtr + 12, paramPtr, invert ? 1 : 0],
+    ) as number;
+    const out = status === 0 ? new Float32Array(this.mod.HEAPU8.buffer.slice(colourPtr + 12, colourPtr + 24)) : null;
+    this.mod.ccall("goss_free", null, ["number", "number"], [colourPtr, 24]);
+    if (paramPtr) this.mod.ccall("goss_free", null, ["number", "number"], [paramPtr, 28]);
+    return out;
+  }
+
   /// The projection a headset's own field of view asks for.
   viewProjection(left: number, right: number, up: number, down: number, near: number, far: number): Float32Array | null {
     const anglePtr = this.mod.ccall("goss_alloc", "number", ["number"], [16]) as number;
@@ -2797,6 +2904,51 @@ export class GossAutoCut {
     return out;
   }
 
+  /// A frame through one effect of a published bundle over a window of the caller's, cut to
+  /// the frame and walked in tiles of the side given, or whole with a side of zero.
+  effectBundleRenderWindow(path: string, index: number, width: number, height: number, rgba: Uint8Array, window: ArrayLike<number>, tile: number): Uint8Array | null {
+    if (window.length !== 4) return null;
+    const bytes = new TextEncoder().encode(path);
+    const inPtr = this.mod.ccall("goss_alloc", "number", ["number"], [bytes.length || 4]) as number;
+    this.mod.HEAPU8.set(bytes, inPtr);
+    const count = width * height * 4;
+    const fromPtr = this.mod.ccall("goss_alloc", "number", ["number"], [count || 4]) as number;
+    this.mod.HEAPU8.set(rgba, fromPtr);
+    const intoPtr = this.mod.ccall("goss_alloc", "number", ["number"], [count || 4]) as number;
+    const boxPtr = this.mod.ccall("goss_alloc", "number", ["number"], [16]) as number;
+    this.mod.HEAPU8.set(new Uint8Array(Int32Array.from(window).buffer), boxPtr);
+    const status = this.mod.ccall(
+      "goss_fx_bundle_render_window",
+      "number",
+      ["number", "number", "number", "number", "number", "number", "number", "number", "number", "number"],
+      [this.handle, inPtr, bytes.length, index, width, height, fromPtr, intoPtr, boxPtr, tile],
+    ) as number;
+    const out = status === 0 ? this.mod.HEAPU8.slice(intoPtr, intoPtr + count) : null;
+    for (const [ptr, size] of [[inPtr, bytes.length || 4], [fromPtr, count || 4], [intoPtr, count || 4], [boxPtr, 16]] as const) {
+      this.mod.ccall("goss_free", null, ["number", "number"], [ptr, size]);
+    }
+    return out;
+  }
+
+  /// Whether one effect of a published bundle carries an overlay interact, which this host
+  /// names rather than draws. Null when the bundle cannot be read.
+  effectBundleOverlay(path: string, index: number): boolean | null {
+    const bytes = new TextEncoder().encode(path);
+    const inPtr = this.mod.ccall("goss_alloc", "number", ["number"], [bytes.length || 4]) as number;
+    this.mod.HEAPU8.set(bytes, inPtr);
+    const metaPtr = this.mod.ccall("goss_alloc", "number", ["number"], [4]) as number;
+    const status = this.mod.ccall(
+      "goss_fx_bundle_overlay",
+      "number",
+      ["number", "number", "number", "number", "number"],
+      [this.handle, inPtr, bytes.length, index, metaPtr],
+    ) as number;
+    const out = status === 0 ? this.mod.HEAPU32[metaPtr >> 2]! !== 0 : null;
+    this.mod.ccall("goss_free", null, ["number", "number"], [inPtr, bytes.length || 4]);
+    this.mod.ccall("goss_free", null, ["number", "number"], [metaPtr, 4]);
+    return out;
+  }
+
   /// One mesh a scene document carries, as the points, face corners and
   /// indices a builder needs, with the transform the prim carries.
   sceneMesh(document: string, index: number): GossSceneMesh | null {
@@ -2867,10 +3019,131 @@ export class GossAutoCut {
     return status === 0;
   }
 
+  /** One camera out of a scene document: eight numbers in the schema's units and its transform.
+   *  Null when there is no such camera. */
+  sceneCamera(document: string, index: number): { values: Float32Array; transform: Float32Array } | null {
+    return this.scenePrim(document, index, "goss_scene_usd_camera");
+  }
+
+  /** One light out of a scene document: its shape, intensity, exposure, colour, radius and cone
+   *  angle, with its transform. Null when there is no such light. */
+  sceneLight(document: string, index: number): { values: Float32Array; transform: Float32Array } | null {
+    return this.scenePrim(document, index, "goss_scene_usd_light");
+  }
+
+  private scenePrim(document: string, index: number, symbol: string): { values: Float32Array; transform: Float32Array } | null {
+    const bytes = new TextEncoder().encode(document);
+    const inPtr = this.mod.ccall("goss_alloc", "number", ["number"], [bytes.length || 4]) as number;
+    const valuesPtr = this.mod.ccall("goss_alloc", "number", ["number"], [32]) as number;
+    const transformPtr = this.mod.ccall("goss_alloc", "number", ["number"], [64]) as number;
+    try {
+      this.mod.HEAPU8.set(bytes, inPtr);
+      const status = this.mod.ccall(symbol, "number", ["number", "number", "number", "number", "number", "number"], [this.handle, inPtr, bytes.length, index, valuesPtr, transformPtr]) as number;
+      if (status !== 0) return null;
+      return {
+        values: new Float32Array(this.mod.HEAPU8.buffer.slice(valuesPtr, valuesPtr + 32)),
+        transform: new Float32Array(this.mod.HEAPU8.buffer.slice(transformPtr, transformPtr + 64)),
+      };
+    } finally {
+      this.mod.ccall("goss_free", null, ["number", "number"], [inPtr, bytes.length || 4]);
+      this.mod.ccall("goss_free", null, ["number", "number"], [valuesPtr, 32]);
+      this.mod.ccall("goss_free", null, ["number", "number"], [transformPtr, 64]);
+    }
+  }
+
+  /** One skinned mesh's binding: joint indices and weights, so many per point, with how many
+   *  influences each point carries. Null when there is no such mesh. */
+  sceneSkin(document: string, index: number): { indices: Uint32Array; weights: Float32Array; influences: number } | null {
+    const bytes = new TextEncoder().encode(document);
+    const inPtr = this.mod.ccall("goss_alloc", "number", ["number"], [bytes.length || 4]) as number;
+    const countsPtr = this.mod.ccall("goss_alloc", "number", ["number"], [12]) as number;
+    let indicesPtr = 0;
+    let weightsPtr = 0;
+    let indexCount = 0;
+    let weightCount = 0;
+    try {
+      this.mod.HEAPU8.set(bytes, inPtr);
+      const args = ["number", "number", "number", "number", "number", "number", "number", "number", "number", "number", "number"];
+      if (this.mod.ccall("goss_scene_usd_skin", "number", args, [this.handle, inPtr, bytes.length, index, 0, 0, countsPtr, 0, 0, countsPtr + 4, countsPtr + 8]) !== 0) return null;
+      indexCount = this.mod.HEAPU32[countsPtr >> 2]!;
+      weightCount = this.mod.HEAPU32[(countsPtr >> 2) + 1]!;
+      indicesPtr = this.mod.ccall("goss_alloc", "number", ["number"], [indexCount * 4 || 4]) as number;
+      weightsPtr = this.mod.ccall("goss_alloc", "number", ["number"], [weightCount * 4 || 4]) as number;
+      if (this.mod.ccall("goss_scene_usd_skin", "number", args, [this.handle, inPtr, bytes.length, index, indicesPtr, indexCount, countsPtr, weightsPtr, weightCount, countsPtr + 4, countsPtr + 8]) !== 0) return null;
+      return {
+        indices: new Uint32Array(this.mod.HEAPU8.buffer.slice(indicesPtr, indicesPtr + indexCount * 4)),
+        weights: new Float32Array(this.mod.HEAPU8.buffer.slice(weightsPtr, weightsPtr + weightCount * 4)),
+        influences: this.mod.HEAPU32[(countsPtr >> 2) + 2]!,
+      };
+    } finally {
+      this.mod.ccall("goss_free", null, ["number", "number"], [inPtr, bytes.length || 4]);
+      this.mod.ccall("goss_free", null, ["number", "number"], [countsPtr, 12]);
+      if (indicesPtr) this.mod.ccall("goss_free", null, ["number", "number"], [indicesPtr, indexCount * 4 || 4]);
+      if (weightsPtr) this.mod.ccall("goss_free", null, ["number", "number"], [weightsPtr, weightCount * 4 || 4]);
+    }
+  }
+
+  /** One skeleton: the rest and bind transforms of every joint, sixteen numbers each, and the
+   *  skeleton's own transform. Null when there is no such skeleton. */
+  sceneSkeleton(document: string, index: number): { joints: number; rest: Float32Array; bind: Float32Array; transform: Float32Array } | null {
+    const bytes = new TextEncoder().encode(document);
+    const inPtr = this.mod.ccall("goss_alloc", "number", ["number"], [bytes.length || 4]) as number;
+    const countPtr = this.mod.ccall("goss_alloc", "number", ["number"], [4]) as number;
+    const transformPtr = this.mod.ccall("goss_alloc", "number", ["number"], [64]) as number;
+    let restPtr = 0;
+    let bindPtr = 0;
+    let joints = 0;
+    try {
+      this.mod.HEAPU8.set(bytes, inPtr);
+      const args = ["number", "number", "number", "number", "number", "number", "number", "number", "number", "number"];
+      if (this.mod.ccall("goss_scene_usd_skeleton", "number", args, [this.handle, inPtr, bytes.length, index, countPtr, 0, 0, 0, 0, transformPtr]) !== 0) return null;
+      joints = this.mod.HEAPU32[countPtr >> 2]!;
+      const size = joints * 64 || 4;
+      restPtr = this.mod.ccall("goss_alloc", "number", ["number"], [size]) as number;
+      bindPtr = this.mod.ccall("goss_alloc", "number", ["number"], [size]) as number;
+      if (this.mod.ccall("goss_scene_usd_skeleton", "number", args, [this.handle, inPtr, bytes.length, index, countPtr, restPtr, joints * 16, bindPtr, joints * 16, transformPtr]) !== 0) return null;
+      return {
+        joints,
+        rest: new Float32Array(this.mod.HEAPU8.buffer.slice(restPtr, restPtr + joints * 64)),
+        bind: new Float32Array(this.mod.HEAPU8.buffer.slice(bindPtr, bindPtr + joints * 64)),
+        transform: new Float32Array(this.mod.HEAPU8.buffer.slice(transformPtr, transformPtr + 64)),
+      };
+    } finally {
+      this.mod.ccall("goss_free", null, ["number", "number"], [inPtr, bytes.length || 4]);
+      this.mod.ccall("goss_free", null, ["number", "number"], [countPtr, 4]);
+      this.mod.ccall("goss_free", null, ["number", "number"], [transformPtr, 64]);
+      if (restPtr) this.mod.ccall("goss_free", null, ["number", "number"], [restPtr, joints * 64 || 4]);
+      if (bindPtr) this.mod.ccall("goss_free", null, ["number", "number"], [bindPtr, joints * 64 || 4]);
+    }
+  }
+
   /** Lets every provided scene layer go, so the next stage read composes from nothing but its
    *  own text. */
   forgetSceneLayers(): boolean {
     return this.mod.ccall("goss_scene_usd_forget_layers", "number", ["number"], [this.handle]) === 0;
+  }
+
+  /** A stage read from its text, binary crate or package with the layers provided, written as
+   *  a binary crate layer. Null when the document cannot be read. */
+  writeSceneCrate(document: Uint8Array): Uint8Array | null {
+    const inPtr = this.mod.ccall("goss_alloc", "number", ["number"], [document.length || 4]) as number;
+    const lenPtr = this.mod.ccall("goss_alloc", "number", ["number"], [8]) as number;
+    let outPtr = 0;
+    let needed = 0;
+    try {
+      this.mod.HEAPU8.set(document, inPtr);
+      const args = ["number", "number", "number", "number", "number", "number"];
+      if (this.mod.ccall("goss_scene_usd_write", "number", args, [this.handle, inPtr, document.length, 0, 0, lenPtr]) !== 0) return null;
+      needed = this.mod.HEAPU32[lenPtr >> 2]!;
+      if (needed === 0) return null;
+      outPtr = this.mod.ccall("goss_alloc", "number", ["number"], [needed]) as number;
+      if (this.mod.ccall("goss_scene_usd_write", "number", args, [this.handle, inPtr, document.length, outPtr, needed, lenPtr]) !== 0) return null;
+      return this.mod.HEAPU8.slice(outPtr, outPtr + needed);
+    } finally {
+      this.mod.ccall("goss_free", null, ["number", "number"], [inPtr, document.length || 4]);
+      this.mod.ccall("goss_free", null, ["number", "number"], [lenPtr, 8]);
+      if (outPtr) this.mod.ccall("goss_free", null, ["number", "number"], [outPtr, needed]);
+    }
   }
 
   readScene(document: string): GossSceneRead | null {
@@ -5162,6 +5435,17 @@ export class GossSession {
     return value;
   }
 
+  /// Writes a live parameter of the active lens by name, clamped into the range
+  /// the manifest declares: what a strength or amount dial calls as it moves.
+  setParameter(name: string, value: number): boolean {
+    const bytes = new TextEncoder().encode(name);
+    const namePtr = this.mod.ccall("goss_alloc", "number", ["number"], [bytes.length]);
+    this.mod.HEAPU8.set(bytes, namePtr);
+    const status = this.mod.ccall("goss_session_set_parameter", "number", ["number", "number", "number", "number"], [this.handle, namePtr, bytes.length, value]);
+    this.mod.ccall("goss_free", null, ["number", "number"], [namePtr, bytes.length]);
+    return status === 0;
+  }
+
   /// Raycasts a normalized screen point (0..1, origin top-left) against the
   /// tracked ground plane, returning the world hit position [x, y, z], or null
   /// until world tracking is live and the ray meets the plane. A tap-to-place
@@ -5194,6 +5478,62 @@ export class GossSession {
   /// submitted or the ray misses. A tap-to-place lens anchors content there.
   /// Decodes a PNG to packed RGBA8 through the decoder the engine already carries,
   /// for a caller holding an encoded image and none of its own.
+  /** An OpenEXR scanline image as interleaved R G B A reals, through the reader the engine
+   *  carries. Null when the bytes are not an image it reads. */
+  decodeExr(bytes: Uint8Array): { rgba: Float32Array; width: number; height: number } | null {
+    const inPtr = this.mod.ccall("goss_alloc", "number", ["number"], [bytes.length || 4]) as number;
+    const wPtr = this.mod.ccall("goss_alloc", "number", ["number"], [4]) as number;
+    const hPtr = this.mod.ccall("goss_alloc", "number", ["number"], [4]) as number;
+    const lenPtr = this.mod.ccall("goss_alloc", "number", ["number"], [8]) as number;
+    const unsupportedPtr = this.mod.ccall("goss_alloc", "number", ["number"], [4]) as number;
+    let outPtr = 0;
+    let needed = 0;
+    try {
+      this.mod.HEAPU8.set(bytes, inPtr);
+      const args = ["number", "number", "number", "number", "number", "number", "number", "number"];
+      this.mod.ccall("goss_engine_decode_exr", "number", args, [inPtr, bytes.length, 0, 0, wPtr, hPtr, lenPtr, unsupportedPtr]);
+      needed = this.mod.HEAPU32[lenPtr >> 2]!;
+      if (needed === 0) return null;
+      outPtr = this.mod.ccall("goss_alloc", "number", ["number"], [needed * 4]) as number;
+      if (this.mod.ccall("goss_engine_decode_exr", "number", args, [inPtr, bytes.length, outPtr, needed, wPtr, hPtr, lenPtr, unsupportedPtr]) !== GOSS_OK) return null;
+      return {
+        rgba: new Float32Array(this.mod.HEAPU8.buffer, outPtr, needed).slice(),
+        width: this.mod.HEAPU32[wPtr >> 2]!,
+        height: this.mod.HEAPU32[hPtr >> 2]!,
+      };
+    } finally {
+      this.mod.ccall("goss_free", null, ["number", "number"], [inPtr, bytes.length || 4]);
+      if (outPtr !== 0) this.mod.ccall("goss_free", null, ["number", "number"], [outPtr, needed * 4]);
+      for (const [ptr, size] of [[wPtr, 4], [hPtr, 4], [lenPtr, 8], [unsupportedPtr, 4]] as const) {
+        this.mod.ccall("goss_free", null, ["number", "number"], [ptr, size]);
+      }
+    }
+  }
+
+  /** Interleaved R G B A reals written as an OpenEXR scanline image, half or float channels,
+   *  deflated a line at a time. Null when the size is not one. */
+  encodeExr(width: number, height: number, rgba: Float32Array, half = true): Uint8Array | null {
+    if (rgba.length !== width * height * 4) return null;
+    const inPtr = this.mod.ccall("goss_alloc", "number", ["number"], [rgba.length * 4]) as number;
+    const lenPtr = this.mod.ccall("goss_alloc", "number", ["number"], [8]) as number;
+    let outPtr = 0;
+    let needed = 0;
+    try {
+      this.mod.HEAPU8.set(new Uint8Array(rgba.buffer, rgba.byteOffset, rgba.byteLength), inPtr);
+      const args = ["number", "number", "number", "number", "number", "number", "number"];
+      this.mod.ccall("goss_engine_encode_exr", "number", args, [width, height, inPtr, half ? 1 : 0, 0, 0, lenPtr]);
+      needed = this.mod.HEAPU32[lenPtr >> 2]!;
+      if (needed === 0) return null;
+      outPtr = this.mod.ccall("goss_alloc", "number", ["number"], [needed]) as number;
+      if (this.mod.ccall("goss_engine_encode_exr", "number", args, [width, height, inPtr, half ? 1 : 0, outPtr, needed, lenPtr]) !== GOSS_OK) return null;
+      return this.mod.HEAPU8.slice(outPtr, outPtr + needed);
+    } finally {
+      this.mod.ccall("goss_free", null, ["number", "number"], [inPtr, rgba.length * 4]);
+      if (outPtr !== 0) this.mod.ccall("goss_free", null, ["number", "number"], [outPtr, needed]);
+      this.mod.ccall("goss_free", null, ["number", "number"], [lenPtr, 8]);
+    }
+  }
+
   decodePng(bytes: Uint8Array): { rgba: Uint8Array; width: number; height: number } | null {
     const inPtr = this.mod.ccall("goss_alloc", "number", ["number"], [bytes.length]) as number;
     const wPtr = this.mod.ccall("goss_alloc", "number", ["number"], [4]) as number;
@@ -6589,7 +6929,7 @@ export class GossSession {
     this.mod.ccall("goss_session_submit_frame_bracket", "number", ["number", "number", "number", "number", "number", "number"], [this.handle, this.frameDescPtr, yPtr, yStride, uvPtr, uvStride]);
   }
 
-  private submitPlanes(sym: string, y: Uint8Array, yStride: number, uv: Uint8Array, uvStride: number, width: number, height: number, colorStandard: number, colorRange: number): void {
+  private submitPlanes(sym: string, y: Uint8Array, yStride: number, uv: Uint8Array, uvStride: number, width: number, height: number, colorStandard: number, colorRange: number, flags = 0): void {
     const yPtr = this.scratch(y.length + uv.length);
     this.mod.HEAPU8.set(y, yPtr);
     const uvPtr = yPtr + y.length;
@@ -6599,7 +6939,7 @@ export class GossSession {
     this.mod.setValue(this.frameDescPtr + 8, 0, "i32");
     this.mod.setValue(this.frameDescPtr + 12, colorStandard, "i32");
     this.mod.setValue(this.frameDescPtr + 16, colorRange, "i32");
-    this.mod.setValue(this.frameDescPtr + 20, 0, "i32");
+    this.mod.setValue(this.frameDescPtr + 20, flags, "i32");
     this.mod.setValue(this.frameDescPtr + 24, 0, "i32");
     this.mod.setValue(this.frameDescPtr + 28, 0, "i32");
     this.mod.ccall(sym, "number", ["number", "number", "number", "number", "number", "number"], [this.handle, this.frameDescPtr, yPtr, yStride, uvPtr, uvStride]);
@@ -6608,8 +6948,9 @@ export class GossSession {
   /// Feeds one NV12 frame to the in-engine trackers only (no render), for a host
   /// that renders elsewhere but wants the engine's face/hand/pose tracking. Web
   /// usually tracks in its own worker and feeds results through the producer path.
-  trackFrame(y: Uint8Array, yStride: number, uv: Uint8Array, uvStride: number, width: number, height: number, colorStandard = 1, colorRange = 0): void {
-    this.submitPlanes("goss_session_track_frame", y, yStride, uv, uvStride, width, height, colorStandard, colorRange);
+  trackFrame(y: Uint8Array, yStride: number, uv: Uint8Array, uvStride: number, width: number, height: number, colorStandard = 1, colorRange = 0, rotationDegrees = 0, mirrored = false): void {
+    const flags = (((rotationDegrees / 90) & 3) << 8) | (mirrored ? 1 : 0);
+    this.submitPlanes("goss_session_track_frame", y, yStride, uv, uvStride, width, height, colorStandard, colorRange, flags);
   }
 
   /// Submits one NV12 frame the engine copies into its own buffer (the caller may

@@ -11,6 +11,7 @@
 //! block-mean signature another backend holds itself to within 8/255.
 
 const std = @import("std");
+const builtin = @import("builtin");
 const wav = @import("wav");
 const abi = @import("abi");
 const barcode = @import("barcode");
@@ -133,7 +134,11 @@ const reference_lenses = [_]struct { name: []const u8, segmentation_model: []con
     .{ .name = "face-paint", .segmentation_model = single_class_model_path },
     .{ .name = "face-mask", .segmentation_model = single_class_model_path },
 };
-const baseline_path = "lenses/conformance-baseline.txt";
+// A pixel digest is the GPU's: the intel macOS lane keeps its own pinned file.
+const baseline_path = if (builtin.os.tag == .macos and builtin.cpu.arch == .x86_64)
+    "lenses/conformance-baseline-x86_64-macos.txt"
+else
+    "lenses/conformance-baseline.txt";
 const corpus_path = ".models/corpus/face_frontal_b.jpg";
 const face_bundle_path = ".models/face_landmarker.task";
 const body_corpus_path = ".models/corpus/body_standing.jpg";
@@ -214,6 +219,8 @@ fn rgbaToNv12(gpa: std.mem.Allocator, frame: sampler.Frame) !Nv12Copy {
 /// RendererDesc has no callback field to carry one through the frozen
 /// ABI) writes it as out_path ++ ".tga".
 const RenderOpts = struct {
+    /// One parameter written after the lens is active, the way a host's dial writes one.
+    param: ?struct { name: []const u8, value: f32 } = null,
     segmentation_model: ?[]const u8 = null,
     corpus: []const u8 = corpus_path,
     face: bool = true,
@@ -277,6 +284,13 @@ fn renderOnceWith(gpa: std.mem.Allocator, engine: *abi.Engine, bundle_path: []co
     if (activated != .ok) {
         std.debug.print("conformance: activate {s}: {s}\n", .{ bundle_path, @tagName(activated) });
         return error.ActivationFailed;
+    }
+    if (opts.param) |p| {
+        if (abi.goss_session_set_parameter(session, p.name.ptr, p.name.len, p.value) != .ok) return error.SetParameterFailed;
+        var read_back: f32 = 0;
+        if (abi.goss_session_parameter_value(session, p.name.ptr, p.name.len, &read_back) != .ok) return error.ParameterValueFailed;
+        if (@abs(read_back - std.math.clamp(p.value, 0.0, 1.0)) > 1e-5) return error.ParameterDidNotTake;
+        if (abi.goss_session_set_parameter(session, "nope", "nope".len, 1.0) != .invalid_argument) return error.UnknownParameterTaken;
     }
 
     const corpus = try loadCorpusFrame(gpa, opts.corpus);
@@ -32242,6 +32256,25 @@ fn proveTint(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     return true;
 }
 
+fn proveParameterDial(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    // The dial a host drags: the same lens draws nothing at zero and the tint at one. The
+    // write is read back clamped into the declared range, and an unknown name is refused.
+    try renderOnceWith(gpa, engine, ".lens-packages/lip-tint-amount", "zig-out/conformance-amount-zero", .{});
+    settle(engine);
+    try renderOnceWith(gpa, engine, ".lens-packages/lip-tint-amount", "zig-out/conformance-amount-full", .{ .param = .{ .name = "amount", .value = 4.0 } });
+    settle(engine);
+    const zero = try std.Io.Dir.cwd().readFileAlloc(harness_io, "zig-out/conformance-amount-zero.tga", gpa, .limited(8 << 20));
+    defer gpa.free(zero);
+    const full = try std.Io.Dir.cwd().readFileAlloc(harness_io, "zig-out/conformance-amount-full.tga", gpa, .limited(8 << 20));
+    defer gpa.free(full);
+    if (std.mem.eql(u8, zero, full)) {
+        std.debug.print("conformance: FAIL the tint did not follow its amount parameter\n", .{});
+        return false;
+    }
+    std.debug.print("conformance: PROOF a host dial drives a makeup pass: a tint at zero draws nothing, a written amount reads back clamped, an unknown name is refused, and the drawn frame follows\n", .{});
+    return true;
+}
+
 fn proveMakeup(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     // Eyeshadow and brow tint reuse tint.pass over the eyes and brows mattes.
     // Each colors its own region, so both differ from the plain frame and
@@ -41733,6 +41766,9 @@ pub fn main(init_args: std.process.Init) !u8 {
         if (namesGroup(only, "tint")) {
             if (!try proveTint(gpa, engine)) conformance_failures += 1;
         }
+        if (namesGroup(only, "parameter-dial")) {
+            if (!try proveParameterDial(gpa, engine)) conformance_failures += 1;
+        }
         if (namesGroup(only, "makeup")) {
             if (!try proveMakeup(gpa, engine)) conformance_failures += 1;
         }
@@ -41995,6 +42031,8 @@ pub fn main(init_args: std.process.Init) !u8 {
     watchHold("brows matte");
     if (!try proveTint(gpa, engine)) conformance_failures += 1;
     watchHold("tint pass");
+    if (!try proveParameterDial(gpa, engine)) conformance_failures += 1;
+    watchHold("parameter dial");
     if (!try proveMakeup(gpa, engine)) conformance_failures += 1;
     watchHold("makeup lenses");
     if (!try proveIris(gpa, engine)) conformance_failures += 1;

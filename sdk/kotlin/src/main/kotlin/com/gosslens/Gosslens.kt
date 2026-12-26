@@ -1739,6 +1739,46 @@ object Gosslens {
 
     @PublishedApi internal external fun nativeSceneUsdForgetLayers(engine: Long): Int
 
+    @PublishedApi internal external fun nativeSceneSkin(
+        engine: Long,
+        document: ByteBuffer,
+        documentLen: Int,
+        index: Int,
+        indices: ByteBuffer?,
+        weights: ByteBuffer?,
+        counts: ByteBuffer,
+    ): Int
+
+    @PublishedApi internal external fun nativeSceneSkeleton(
+        engine: Long,
+        document: ByteBuffer,
+        documentLen: Int,
+        index: Int,
+        rest: ByteBuffer?,
+        bind: ByteBuffer?,
+        counts: ByteBuffer,
+        transform: ByteBuffer,
+    ): Int
+
+    @PublishedApi internal external fun nativeScenePrim(
+        engine: Long,
+        document: ByteBuffer,
+        documentLen: Int,
+        index: Int,
+        light: Int,
+        values: ByteBuffer,
+        transform: ByteBuffer,
+    ): Int
+
+    @PublishedApi internal external fun nativeSceneUsdWrite(
+        engine: Long,
+        document: ByteBuffer,
+        documentLen: Int,
+        out: ByteBuffer?,
+        capacity: Int,
+        meta: ByteBuffer,
+    ): Int
+
     @PublishedApi internal external fun nativeMaterialXToGlf(
         engine: Long,
         document: ByteBuffer,
@@ -2646,6 +2686,7 @@ object Gosslens {
         height: Int,
         colorStandard: Int,
         colorRange: Int,
+        flags: Int,
         timestampUs: Long,
     ): Int
 
@@ -2756,6 +2797,36 @@ object Gosslens {
         rgb: ByteBuffer,
     ): Int
 
+    @PublishedApi internal external fun nativeGradeConfigApply(
+        engine: Long,
+        config: ByteBuffer,
+        configLen: Int,
+        src: ByteBuffer,
+        srcLen: Int,
+        dst: ByteBuffer,
+        dstLen: Int,
+        blob: ByteBuffer,
+        lens: ByteBuffer,
+        count: Int,
+        rgb: ByteBuffer,
+    ): Int
+
+    @PublishedApi internal external fun nativeGradeClfApplyWith(
+        engine: Long,
+        document: ByteBuffer,
+        documentLen: Int,
+        blob: ByteBuffer,
+        lens: ByteBuffer,
+        count: Int,
+        rgb: ByteBuffer,
+    ): Int
+
+    @PublishedApi internal external fun nativeGradeGamutCompress(
+        rgb: ByteBuffer,
+        params: ByteBuffer?,
+        invert: Int,
+    ): Int
+
     @PublishedApi internal external fun nativeXrViewProjection(
         angles: ByteBuffer,
         near: Float,
@@ -2807,6 +2878,27 @@ object Gosslens {
         height: Int,
         inRgba: ByteBuffer,
         outRgba: ByteBuffer,
+    ): Int
+
+    @PublishedApi internal external fun nativeFxBundleRenderWindow(
+        engine: Long,
+        path: ByteBuffer,
+        pathLen: Int,
+        index: Int,
+        width: Int,
+        height: Int,
+        inRgba: ByteBuffer,
+        outRgba: ByteBuffer,
+        window: ByteBuffer,
+        tile: Int,
+    ): Int
+
+    @PublishedApi internal external fun nativeFxBundleOverlay(
+        engine: Long,
+        path: ByteBuffer,
+        pathLen: Int,
+        index: Int,
+        meta: ByteBuffer,
     ): Int
 
     @PublishedApi internal external fun nativeSceneMesh(
@@ -3059,6 +3151,13 @@ object Gosslens {
         outBuffer: ByteBuffer,
     ): Int
 
+    @PublishedApi internal external fun nativeSetParameter(
+        session: Long,
+        nameBuffer: ByteBuffer,
+        nameLen: Int,
+        value: Float,
+    ): Int
+
     @PublishedApi internal external fun nativeHitTest(
         session: Long,
         screenX: Float,
@@ -3097,6 +3196,24 @@ object Gosslens {
         outBuffer: ByteBuffer?,
         capacity: Int,
         metaBuffer: ByteBuffer,
+    ): Int
+
+    @PublishedApi internal external fun nativeDecodeExr(
+        input: ByteBuffer,
+        inputLen: Int,
+        out: ByteBuffer?,
+        capacity: Int,
+        meta: ByteBuffer,
+    ): Int
+
+    @PublishedApi internal external fun nativeEncodeExr(
+        width: Int,
+        height: Int,
+        rgba: ByteBuffer,
+        half: Int,
+        out: ByteBuffer?,
+        capacity: Int,
+        meta: ByteBuffer,
     ): Int
 
     @PublishedApi internal external fun nativePathAcrossWorld(
@@ -5550,7 +5667,10 @@ class GossEngine private constructor(
         val probeStatus = Gosslens.nativeCapturePhoto(handle, session?.handle ?: 0L, probe, 0L, info)
         val needed = info.getLong(0)
         if (probeStatus == 0 && needed == 0L) return ByteArray(0)
-        if (needed <= 0L) return null
+        if (needed <= 0L) {
+            android.util.Log.w("gosslens", "capture photo refused: status $probeStatus")
+            return null
+        }
         val data = ByteBuffer.allocateDirect(needed.toInt())
         if (Gosslens.nativeCapturePhoto(handle, session?.handle ?: 0L, data, needed, info) != 0) return null
         val encoded = ByteArray(info.getLong(0).toInt())
@@ -6939,6 +7059,9 @@ class GossSession private constructor(
         return true
     }
 
+    /** Feeds one NV12 frame to every enabled tracker. The engine turns it upright
+     * by [rotationDegrees] before any model sees it, so results sit in the picture's
+     * frame; [mirrored] names the front camera the same way submitFrame does. */
     fun trackFrame(
         y: ByteBuffer,
         yStride: Int,
@@ -6948,6 +7071,8 @@ class GossSession private constructor(
         height: Int,
         colorStandard: Int = Gosslens.COLOR_BT709,
         colorRange: Int = Gosslens.RANGE_VIDEO,
+        rotationDegrees: Int = 0,
+        mirrored: Boolean = false,
         timestampUs: Long,
     ): Boolean =
         Gosslens.nativeTrackFrame(
@@ -6960,6 +7085,7 @@ class GossSession private constructor(
             height,
             colorStandard,
             colorRange,
+            Gosslens.flagsFor(rotationDegrees, mirrored),
             timestampUs,
         ) == 0
 
@@ -7977,6 +8103,21 @@ class GossSession private constructor(
         return if (Gosslens.nativeParameterValue(handle, nameBuf, nameBytes.size, outBuf) == 0) outBuf.getFloat(0) else null
     }
 
+    /** Writes a live parameter of the active lens by name, clamped into the range
+     * the manifest declares: what a strength or amount dial calls as it moves. */
+    fun setParameter(
+        name: String,
+        value: Float,
+    ): Boolean {
+        val nameBytes = name.toByteArray(Charsets.UTF_8)
+        val nameBuf =
+            ByteBuffer.allocateDirect(nameBytes.size).apply {
+                put(nameBytes)
+                rewind()
+            }
+        return Gosslens.nativeSetParameter(handle, nameBuf, nameBytes.size, value) == 0
+    }
+
     /** Raycasts a normalized screen point (0..1, origin top-left) against the
      * tracked ground plane, returning the world hit position as [x, y, z], or
      * null until world tracking is live and the ray meets the plane. A
@@ -8088,6 +8229,53 @@ class GossSession private constructor(
         out.position(0)
         out.get(rgba)
         return DecodedImage(rgba, meta.getInt(0), meta.getInt(4))
+    }
+
+    /** An OpenEXR scanline image as interleaved R G B A reals with its size. */
+    data class DecodedExr(
+        val rgba: FloatArray,
+        val width: Int,
+        val height: Int,
+    )
+
+    /** An OpenEXR scanline image through the reader the engine carries: half and
+     * float channels, plain or deflated. Null when the bytes are not one it reads. */
+    fun decodeExr(bytes: ByteArray): DecodedExr? {
+        val input = ByteBuffer.allocateDirect(maxOf(bytes.size, 1)).order(ByteOrder.nativeOrder())
+        input.put(bytes)
+        val meta = ByteBuffer.allocateDirect(16).order(ByteOrder.nativeOrder())
+        Gosslens.nativeDecodeExr(input, bytes.size, null, 0, meta)
+        val needed = meta.getInt(8)
+        if (needed <= 0) return null
+        val out = ByteBuffer.allocateDirect(needed * 4).order(ByteOrder.nativeOrder())
+        if (Gosslens.nativeDecodeExr(input, bytes.size, out, needed, meta) != 0) return null
+        val rgba = FloatArray(needed)
+        out.position(0)
+        out.asFloatBuffer().get(rgba)
+        return DecodedExr(rgba, meta.getInt(0), meta.getInt(4))
+    }
+
+    /** Interleaved R G B A reals written as an OpenEXR scanline image, half or
+     * float channels, deflated a line at a time. Null when the size is not one. */
+    fun encodeExr(
+        width: Int,
+        height: Int,
+        rgba: FloatArray,
+        half: Boolean = true,
+    ): ByteArray? {
+        if (rgba.size != width * height * 4) return null
+        val input = ByteBuffer.allocateDirect(rgba.size * 4).order(ByteOrder.nativeOrder())
+        input.asFloatBuffer().put(rgba)
+        val meta = ByteBuffer.allocateDirect(8).order(ByteOrder.nativeOrder())
+        Gosslens.nativeEncodeExr(width, height, input, if (half) 1 else 0, null, 0, meta)
+        val needed = meta.getInt(0)
+        if (needed <= 0) return null
+        val out = ByteBuffer.allocateDirect(needed).order(ByteOrder.nativeOrder())
+        if (Gosslens.nativeEncodeExr(width, height, input, if (half) 1 else 0, out, needed, meta) != 0) return null
+        val bytes = ByteArray(needed)
+        out.position(0)
+        out.get(bytes)
+        return bytes
     }
 
     /** A walkable route over the submitted world mesh, so an agent walks content
@@ -9118,6 +9306,14 @@ data class GossSceneRead(
     val unsupported: Int,
     val upAxis: Int,
     val metresPerUnit: Float,
+)
+
+/** One skeleton: its joint count, the rest and bind transforms sixteen numbers a joint, and its transform. */
+data class GossSceneSkeleton(
+    val joints: Int,
+    val rest: FloatArray,
+    val bind: FloatArray,
+    val transform: FloatArray,
 )
 
 /** One mesh a scene document carries, as a builder needs it. */
@@ -10196,6 +10392,84 @@ class GossAutoCut internal constructor(
         return FloatArray(3) { colour.getFloat(it * 4) }
     }
 
+    /** A colour from one space of a published colour configuration to another, the files it
+     *  names handed in by name. Null when a space is not in the configuration. */
+    fun applyColorConfig(
+        config: String,
+        src: String,
+        dst: String,
+        references: Map<String, String>,
+        rgb: FloatArray,
+    ): FloatArray? {
+        val bytes = config.toByteArray(Charsets.UTF_8)
+        val held = direct(maxOf(bytes.size, 1))
+        held.put(bytes).rewind()
+        val srcBytes = src.toByteArray(Charsets.UTF_8)
+        val srcBuf = direct(maxOf(srcBytes.size, 1))
+        srcBuf.put(srcBytes).rewind()
+        val dstBytes = dst.toByteArray(Charsets.UTF_8)
+        val dstBuf = direct(maxOf(dstBytes.size, 1))
+        dstBuf.put(dstBytes).rewind()
+        val (blob, lens, count) = referenceBlob(references)
+        val colour = direct(12)
+        for (i in 0 until 3) colour.putFloat(i * 4, rgb[i])
+        if (Gosslens.nativeGradeConfigApply(engine.handle, held, bytes.size, srcBuf, srcBytes.size, dstBuf, dstBytes.size, blob, lens, count, colour) !=
+            0
+        ) {
+            return null
+        }
+        return FloatArray(3) { colour.getFloat(it * 4) }
+    }
+
+    /** The documents a look or a configuration names, packed as one blob of name, zero, bytes
+     *  and a table of the two lengths each, which is how they cross to the native side. */
+    private fun referenceBlob(references: Map<String, String>): Triple<ByteBuffer, ByteBuffer, Int> {
+        val names = references.keys.map { it.toByteArray(Charsets.UTF_8) }
+        val docs = references.keys.map { references.getValue(it).toByteArray(Charsets.UTF_8) }
+        val blobSize = names.sumOf { it.size + 1 } + docs.sumOf { it.size }
+        val blob = direct(maxOf(blobSize, 1))
+        val lens = direct(maxOf(names.size * 8, 1))
+        for (i in names.indices) {
+            blob.put(names[i]).put(0)
+            blob.put(docs[i])
+            lens.putInt(i * 8, names[i].size).putInt(i * 8 + 4, docs[i].size)
+        }
+        blob.rewind()
+        return Triple(blob, lens, names.size)
+    }
+
+    /** A colour through a published look-up document whose references the host resolved,
+     *  each path the document names paired with the document it names. */
+    fun applyLookDocument(
+        document: String,
+        references: Map<String, String>,
+        rgb: FloatArray,
+    ): FloatArray? {
+        val bytes = document.toByteArray(Charsets.UTF_8)
+        val held = direct(maxOf(bytes.size, 1))
+        held.put(bytes).rewind()
+        val (blob, lens, count) = referenceBlob(references)
+        val colour = direct(12)
+        for (i in 0 until 3) colour.putFloat(i * 4, rgb[i])
+        if (Gosslens.nativeGradeClfApplyWith(engine.handle, held, bytes.size, blob, lens, count, colour) != 0) return null
+        return FloatArray(3) { colour.getFloat(it * 4) }
+    }
+
+    /** A colour through the ACES reference gamut compression, or back out of it; seven
+     *  parameters, thresholds, limits and the power, or null for the published ones. */
+    fun compressGamut(
+        rgb: FloatArray,
+        params: FloatArray? = null,
+        invert: Boolean = false,
+    ): FloatArray? {
+        if (rgb.size != 3 || (params != null && params.size != 7)) return null
+        val colour = direct(12)
+        for (i in 0 until 3) colour.putFloat(i * 4, rgb[i])
+        val held = params?.let { p -> direct(28).also { b -> for (i in 0 until 7) b.putFloat(i * 4, p[i]) } }
+        if (Gosslens.nativeGradeGamutCompress(colour, held, if (invert) 1 else 0) != 0) return null
+        return FloatArray(3) { colour.getFloat(it * 4) }
+    }
+
     fun viewProjection(
         left: Float,
         right: Float,
@@ -10309,6 +10583,42 @@ class GossAutoCut internal constructor(
         return out
     }
 
+    /** A frame through one effect of a published bundle over a window of the caller's, cut to
+     *  the frame and walked in tiles of the side given, or whole with a side of zero. */
+    fun effectBundleRenderWindow(
+        path: String,
+        index: Int,
+        width: Int,
+        height: Int,
+        rgba: ByteArray,
+        window: IntArray,
+        tile: Int,
+    ): ByteArray? {
+        if (window.size != 4) return null
+        val (held, size) = pathBuffer(path)
+        val from = direct(maxOf(rgba.size, 1))
+        from.put(rgba).rewind()
+        val into = direct(maxOf(width * height * 4, 1))
+        val box = direct(16)
+        for (i in 0 until 4) box.putInt(i * 4, window[i])
+        if (Gosslens.nativeFxBundleRenderWindow(engine.handle, held, size, index, width, height, from, into, box, tile) != 0) return null
+        val out = ByteArray(width * height * 4)
+        into.get(out)
+        return out
+    }
+
+    /** Whether one effect of a published bundle carries an overlay interact, which this host
+     *  names rather than draws. Null when the bundle cannot be read. */
+    fun effectBundleOverlay(
+        path: String,
+        index: Int,
+    ): Boolean? {
+        val (held, size) = pathBuffer(path)
+        val meta = direct(4)
+        if (Gosslens.nativeFxBundleOverlay(engine.handle, held, size, index, meta) != 0) return null
+        return meta.getInt(0) != 0
+    }
+
     /** One mesh a scene document carries: the points, how many corners each
      * face has, which point each corner is, and the transform the prim
      * carries. The counts come back first, so the buffers are sized from the
@@ -10356,7 +10666,10 @@ class GossAutoCut internal constructor(
     /** Gives the engine a scene layer by the name other layers use for it, so a
      * stage read afterwards composes its sublayers, references and payloads
      * from it. A name given twice keeps the later text. */
-    fun provideSceneLayer(name: String, document: String): Boolean {
+    fun provideSceneLayer(
+        name: String,
+        document: String,
+    ): Boolean {
         val nameBytes = name.toByteArray(Charsets.UTF_8)
         val held = ByteBuffer.allocateDirect(maxOf(nameBytes.size, 1)).order(ByteOrder.nativeOrder())
         held.put(nameBytes).rewind()
@@ -10366,9 +10679,98 @@ class GossAutoCut internal constructor(
         return Gosslens.nativeSceneUsdLayer(engine.handle, held, nameBytes.size, buffer, bytes.size) == 0
     }
 
+    /** One camera out of a scene document: eight numbers in the schema's units and its
+     *  transform. Null when there is no such camera. */
+    fun sceneCamera(
+        document: String,
+        index: Int,
+    ): Pair<FloatArray, FloatArray>? = scenePrim(document, index, light = false)
+
+    /** One light out of a scene document: its shape, intensity, exposure, colour, radius and
+     *  cone angle, with its transform. Null when there is no such light. */
+    fun sceneLight(
+        document: String,
+        index: Int,
+    ): Pair<FloatArray, FloatArray>? = scenePrim(document, index, light = true)
+
+    private fun scenePrim(
+        document: String,
+        index: Int,
+        light: Boolean,
+    ): Pair<FloatArray, FloatArray>? {
+        val bytes = document.toByteArray(Charsets.UTF_8)
+        val held = direct(maxOf(bytes.size, 1))
+        held.put(bytes).rewind()
+        val values = direct(32)
+        val transform = direct(64)
+        if (Gosslens.nativeScenePrim(engine.handle, held, bytes.size, index, if (light) 1 else 0, values, transform) != 0) return null
+        return Pair(FloatArray(8) { values.getFloat(it * 4) }, FloatArray(16) { transform.getFloat(it * 4) })
+    }
+
+    /** One skinned mesh's binding: joint indices and weights, so many per point, with how many
+     *  influences each point carries. Null when there is no such mesh. */
+    fun sceneSkin(
+        document: String,
+        index: Int,
+    ): Triple<IntArray, FloatArray, Int>? {
+        val bytes = document.toByteArray(Charsets.UTF_8)
+        val held = direct(maxOf(bytes.size, 1))
+        held.put(bytes).rewind()
+        val counts = direct(12)
+        if (Gosslens.nativeSceneSkin(engine.handle, held, bytes.size, index, null, null, counts) != 0) return null
+        val indexCount = counts.getInt(0)
+        val weightCount = counts.getInt(4)
+        val indices = direct(maxOf(indexCount, 1) * 4)
+        val weights = direct(maxOf(weightCount, 1) * 4)
+        if (Gosslens.nativeSceneSkin(engine.handle, held, bytes.size, index, indices, weights, counts) != 0) return null
+        return Triple(IntArray(indexCount) { indices.getInt(it * 4) }, FloatArray(weightCount) { weights.getFloat(it * 4) }, counts.getInt(8))
+    }
+
+    /** One skeleton: the rest and bind transforms of every joint, sixteen numbers each, and the
+     *  skeleton's own transform. Null when there is no such skeleton. */
+    fun sceneSkeleton(
+        document: String,
+        index: Int,
+    ): GossSceneSkeleton? {
+        val bytes = document.toByteArray(Charsets.UTF_8)
+        val held = direct(maxOf(bytes.size, 1))
+        held.put(bytes).rewind()
+        val counts = direct(4)
+        val transform = direct(64)
+        if (Gosslens.nativeSceneSkeleton(engine.handle, held, bytes.size, index, null, null, counts, transform) != 0) return null
+        val joints = counts.getInt(0)
+        val rest = direct(maxOf(joints * 16, 1) * 4)
+        val bind = direct(maxOf(joints * 16, 1) * 4)
+        if (Gosslens.nativeSceneSkeleton(engine.handle, held, bytes.size, index, rest, bind, counts, transform) != 0) return null
+        return GossSceneSkeleton(
+            joints,
+            FloatArray(joints * 16) { rest.getFloat(it * 4) },
+            FloatArray(joints * 16) { bind.getFloat(it * 4) },
+            FloatArray(16) {
+                transform.getFloat(it * 4)
+            },
+        )
+    }
+
     /** Lets every provided scene layer go, so the next stage read composes from
      * nothing but its own text. */
     fun forgetSceneLayers(): Boolean = Gosslens.nativeSceneUsdForgetLayers(engine.handle) == 0
+
+    /** A stage read from its text, binary crate or package with the layers provided, written
+     *  as a binary crate layer. Null when the document cannot be read. */
+    fun writeSceneCrate(document: ByteArray): ByteArray? {
+        val held = direct(maxOf(document.size, 1))
+        held.put(document).rewind()
+        val meta = direct(4)
+        if (Gosslens.nativeSceneUsdWrite(engine.handle, held, document.size, null, 0, meta) != 0) return null
+        val needed = meta.getInt(0)
+        if (needed <= 0) return null
+        val out = direct(needed)
+        if (Gosslens.nativeSceneUsdWrite(engine.handle, held, document.size, out, needed, meta) != 0) return null
+        val bytes = ByteArray(needed)
+        out.get(bytes)
+        return bytes
+    }
 
     /** The imported material as the JSON a lens carries, so a document is
      * packaged and drawn the way an authored material is. */

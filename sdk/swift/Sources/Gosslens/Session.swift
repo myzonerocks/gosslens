@@ -432,6 +432,32 @@ public final class GossSession: @unchecked Sendable {
         return (rgba, width, height)
     }
 
+    /// An OpenEXR scanline image as interleaved R G B A reals, through the reader
+    /// the engine carries. Nil when the bytes are not an image it reads.
+    public static func decodeExr(_ bytes: [UInt8]) -> (rgba: [Float], width: UInt32, height: UInt32)? {
+        var width: UInt32 = 0
+        var height: UInt32 = 0
+        var needed = 0
+        var unsupported: UInt32 = 0
+        _ = goss_engine_decode_exr(bytes, bytes.count, nil, 0, &width, &height, &needed, &unsupported)
+        guard needed > 0 else { return nil }
+        var rgba = [Float](repeating: 0, count: needed)
+        guard goss_engine_decode_exr(bytes, bytes.count, &rgba, rgba.count, &width, &height, &needed, &unsupported) == GOSS_OK else { return nil }
+        return (rgba, width, height)
+    }
+
+    /// Interleaved R G B A reals written as an OpenEXR scanline image, half or
+    /// float channels, deflated a line at a time. Nil when the size is not one.
+    public static func encodeExr(width: UInt32, height: UInt32, rgba: [Float], half: Bool = true) -> [UInt8]? {
+        guard rgba.count == Int(width) * Int(height) * 4 else { return nil }
+        var needed = 0
+        _ = goss_engine_encode_exr(width, height, rgba, half ? 1 : 0, nil, 0, &needed)
+        guard needed > 0 else { return nil }
+        var bytes = [UInt8](repeating: 0, count: needed)
+        guard goss_engine_encode_exr(width, height, rgba, half ? 1 : 0, &bytes, bytes.count, &needed) == GOSS_OK else { return nil }
+        return bytes
+    }
+
     /// A walkable route over the submitted world mesh, so an agent walks content
     /// across real scanned ground. Nil when no mesh is submitted or no route exists.
     public func pathAcrossWorld(start: SIMD3<Float>, goal: SIMD3<Float>) -> [SIMD3<Float>]? {
@@ -743,8 +769,10 @@ public final class GossSession: @unchecked Sendable {
         try checked(goss_session_clear_model_allowlist(handle))
     }
 
-    public func trackFrame(y: UnsafePointer<UInt8>, yStride: UInt32, uv: UnsafePointer<UInt8>, uvStride: UInt32, width: UInt32, height: UInt32, colorStandard: GossColorStandard = .bt709, colorRange: GossColorRange = .video, timestampUs: Int64) throws {
-        var raw = GossFrameDesc(width: width, height: height, pixelFormat: .nv12, colorStandard: colorStandard, colorRange: colorRange, timestampUs: timestampUs).raw
+    /// Feeds one NV12 frame to every enabled tracker. The engine turns it upright by
+    /// `rotationDegrees` before any model sees it, so results sit in the picture's frame.
+    public func trackFrame(y: UnsafePointer<UInt8>, yStride: UInt32, uv: UnsafePointer<UInt8>, uvStride: UInt32, width: UInt32, height: UInt32, colorStandard: GossColorStandard = .bt709, colorRange: GossColorRange = .video, rotationDegrees: UInt32 = 0, mirrored: Bool = false, timestampUs: Int64) throws {
+        var raw = GossFrameDesc(width: width, height: height, pixelFormat: .nv12, colorStandard: colorStandard, colorRange: colorRange, rotationDegrees: rotationDegrees, mirrored: mirrored, timestampUs: timestampUs).raw
         try checked(goss_session_track_frame(handle, &raw, y, yStride, uv, uvStride))
     }
 

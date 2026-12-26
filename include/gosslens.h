@@ -33,7 +33,7 @@ extern "C" {
 #endif
 
 #define GOSS_ABI_MAJOR 0u
-#define GOSS_ABI_MINOR 760u
+#define GOSS_ABI_MINOR 772u
 /* Advances with every approved incompatible change, which the pre-1.0 migration
  * permits. The major alone cannot separate two incompatible surfaces in one
  * pre-1.0 line, so a caller built against another revision is refused. */
@@ -197,8 +197,8 @@ typedef enum goss_color_range {
     GOSS_COLOR_RANGE_FULL = 1,
 } goss_color_range;
 
-/* goss_frame_desc.flags bits. Rotation is the quarter-turn count to apply for
- * upright display; mirror flips horizontally, for front cameras. */
+/* goss_frame_desc.flags bits. Rotation is the clockwise quarter-turn count
+ * that makes the frame upright; mirror flips horizontally, for front cameras. */
 #define GOSS_FRAME_FLAG_MIRROR 0x1u
 #define GOSS_FRAME_ROTATION_SHIFT 8u
 #define GOSS_FRAME_ROTATION_MASK 0x300u
@@ -885,10 +885,9 @@ goss_status goss_session_ml_output(goss_session *session, const uint8_t *node_id
 goss_status goss_session_ml_mask(goss_session *session, const uint8_t *node_id, size_t node_id_len, float *out, size_t capacity, size_t *out_len);
 void goss_session_disable_segmentation(goss_session *session);
 
-/* Graph thread. Feeds one NV12 frame to the tracking worker. The planes
- * are CPU addresses valid for the duration of the call; the worker copies
- * and returns immediately, dropping stale frames in favor of this one.
- * Feeds the segmentation worker the same frame if it is enabled too. */
+/* Graph thread. Feeds one NV12 frame to every enabled tracker; the planes
+ * are read only inside the call. The frame is turned upright by desc->flags
+ * before any model sees it, so every result sits in the picture's frame. */
 goss_status goss_session_track_frame(goss_session *session, const goss_frame_desc *desc, const uint8_t *y, uint32_t y_stride, const uint8_t *uv, uint32_t uv_stride);
 
 /* Graph thread. Runs each selfie-source splat.cloud once over a submitted
@@ -1661,6 +1660,25 @@ goss_status goss_scene_read_usd(goss_engine *engine, const uint8_t *document, si
    back, so a caller sizes its buffers from them and calls again. */
 goss_status goss_scene_usd_mesh(goss_engine *engine, const uint8_t *document, size_t document_len, uint32_t mesh_index, float *out_points, size_t points_capacity, uint32_t *out_point_count, uint32_t *out_face_counts, size_t face_capacity, uint32_t *out_face_count, uint32_t *out_indices, size_t indices_capacity, uint32_t *out_index_count, float *out_transform);
 
+/* Any-thread. One skinned mesh's binding: the joint indices and weights, so
+   many per point, the counts always answered and whatever fits written, with
+   how many influences each point carries. */
+goss_status goss_scene_usd_skin(goss_engine *engine, const uint8_t *document, size_t document_len, uint32_t mesh_index, uint32_t *out_indices, size_t indices_capacity, uint32_t *out_index_count, float *out_weights, size_t weights_capacity, uint32_t *out_weight_count, uint32_t *out_influences);
+
+/* Any-thread. One skeleton: how many joints, the rest and bind transforms,
+   sixteen numbers a joint as far as they fit, and the skeleton's transform. */
+goss_status goss_scene_usd_skeleton(goss_engine *engine, const uint8_t *document, size_t document_len, uint32_t skeleton_index, uint32_t *out_joint_count, float *out_rest, size_t rest_capacity, float *out_bind, size_t bind_capacity, float *out_transform);
+
+/* Any-thread. One camera out of a scene document: eight numbers in the
+   schema's units, focal length, horizontal and vertical aperture, near and far
+   clip, f-stop, focus distance, one for orthographic; with its transform. */
+goss_status goss_scene_usd_camera(goss_engine *engine, const uint8_t *document, size_t document_len, uint32_t camera_index, float *out_values, float *out_transform);
+
+/* Any-thread. One light out of a scene document: eight numbers, the shape by
+   the schema's type (0 sphere, 1 distant, 2 rect, 3 disk, 4 dome, 5 cylinder,
+   6 other), intensity, exposure, colour, radius, cone angle; with its transform. */
+goss_status goss_scene_usd_light(goss_engine *engine, const uint8_t *document, size_t document_len, uint32_t light_index, float *out_values, float *out_transform);
+
 /* Any-thread. Gives the engine a scene layer by the name other layers use for
    it, copied, so a stage read afterwards composes its sublayers, references and
    payloads from it. A name given twice keeps the later text. */
@@ -1669,6 +1687,22 @@ goss_status goss_scene_usd_layer(goss_engine *engine, const uint8_t *name, size_
 /* Any-thread. Lets every provided scene layer go, so the next stage read
    composes from nothing but its own text. */
 goss_status goss_scene_usd_forget_layers(goss_engine *engine);
+
+/* Any-thread. A stage, read from its text, binary crate or package with the
+   layers provided, written as a binary crate layer. A first call with no
+   buffer answers the size in out_len. */
+goss_status goss_scene_usd_write(goss_engine *engine, const uint8_t *document, size_t document_len, uint8_t *out_bytes, size_t capacity, size_t *out_len);
+
+/* Any-thread. Decodes an OpenEXR scanline image to interleaved R G B A reals: a
+   channel the file lacks is colour zero and alpha one, and out_unsupported
+   counts what the file held that the reader does not carry. GOSS_AGAIN with
+   the size when the buffer is short, so a caller sizes once. */
+goss_status goss_engine_decode_exr(const uint8_t *bytes, size_t len, float *out_rgba, size_t capacity, uint32_t *out_width, uint32_t *out_height, size_t *out_len, uint32_t *out_unsupported);
+
+/* Any-thread. Encodes interleaved R G B A reals as an OpenEXR scanline image,
+   half channels when half is nonzero and float otherwise, deflated a line at
+   a time. GOSS_AGAIN with the size when the buffer is short. */
+goss_status goss_engine_encode_exr(uint32_t width, uint32_t height, const float *rgba, uint32_t half, uint8_t *out_bytes, size_t capacity, size_t *out_len);
 
 /* Any-thread. A colour decision list read into the slopes, offsets and powers
    it carries plus its saturation. What the document said and this engine has no
@@ -1717,6 +1751,22 @@ goss_status goss_grade_cdl_apply(const float *slope, const float *offset, const 
    document's own table rather than resampled. */
 goss_status goss_grade_clf_apply(goss_engine *engine, const uint8_t *document, size_t document_len, const float *in_rgb, float *out_rgb, uint32_t *out_unsupported);
 
+/* Any-thread. A colour through a published look-up document whose references
+   the host resolved: the paths the document names and the documents they name,
+   each followed in place as the format orders. */
+goss_status goss_grade_clf_apply_with(goss_engine *engine, const uint8_t *document, size_t document_len, const char *const *reference_paths, const uint8_t *const *reference_documents, const size_t *reference_lens, uint32_t reference_count, const float *in_rgb, float *out_rgb, uint32_t *out_unsupported);
+
+/* Any-thread. A colour from one space of a published colour configuration to
+   another, the source's road to the reference then the destination's road from
+   it; the files the configuration names come from the documents handed in by
+   name. What the roads hold that the engine does not run is counted. */
+goss_status goss_grade_config_apply(goss_engine *engine, const uint8_t *config, size_t config_len, const uint8_t *src, size_t src_len, const uint8_t *dst, size_t dst_len, const char *const *reference_paths, const uint8_t *const *reference_documents, const size_t *reference_lens, uint32_t reference_count, const float *in_rgb, float *out_rgb, uint32_t *out_unsupported);
+
+/* Any-thread. A colour through the ACES reference gamut compression, or back
+   out of it when invert is set. params is seven reals, the three thresholds,
+   three limits and the power, or NULL for the published defaults. */
+goss_status goss_grade_gamut_compress(const float *in_rgb, float *out_rgb, const float *params, uint32_t invert);
+
 /* Any-thread. The projection a headset's own field of view asks for. The four
    angles are the published ones, left, right, up then down, signed from the
    view axis. */
@@ -1746,6 +1796,15 @@ goss_status goss_fx_bundle_identifier(const uint8_t *path, size_t path_len, uint
 /* Any-thread. A frame through one effect of a published bundle, in the filter
    context: the engine owns both pictures and the plugin draws into the second. */
 goss_status goss_fx_bundle_render(goss_engine *engine, const uint8_t *path, size_t path_len, uint32_t index, uint32_t width, uint32_t height, const uint8_t *in_rgba, uint8_t *out_rgba);
+
+/* Any-thread. A frame through one effect of a published bundle over a window
+   of the caller's, x1 y1 x2 y2, cut to the frame and walked in tiles of the
+   side given, or whole with a side of zero. */
+goss_status goss_fx_bundle_render_window(goss_engine *engine, const uint8_t *path, size_t path_len, uint32_t index, uint32_t width, uint32_t height, const uint8_t *in_rgba, uint8_t *out_rgba, const int32_t *window, uint32_t tile);
+
+/* Any-thread. Whether one effect of a published bundle carries an overlay
+   interact, which this host names rather than draws. */
+goss_status goss_fx_bundle_overlay(goss_engine *engine, const uint8_t *path, size_t path_len, uint32_t index, uint32_t *out_has_overlay);
 
 goss_status goss_material_read_materialx(goss_engine *engine, const uint8_t *document, size_t document_len, uint32_t *out_nodes, uint32_t *out_mapped, uint32_t *out_unmapped, uint32_t *out_imported);
 
@@ -3736,13 +3795,10 @@ goss_status goss_session_erase_collider(goss_session *session, float x, float y,
  * row. */
 goss_status goss_session_beautify_frame(goss_session *session, const uint8_t *rgba_in, uint32_t width, uint32_t height, uint8_t *rgba_out);
 
-/* Graph thread. Replaces any currently active lens (unsplicing it first)
- * with the one manifest_json describes, splices its node subgraph into
- * the session's frame graph, and applies its default effect values to
- * the beauty chain if one is enabled. The bytes are copied; the caller
- * may release them on return. A manifest that fails to parse, or that
- * names a node type this build does not support, activates nothing and
- * reports GOSS_INVALID_ARGUMENT. */
+/* Graph thread. Replaces the active lens with the one manifest_json describes, splicing
+ * its nodes into the frame graph and applying its defaults to the beauty chain. The bytes
+ * are copied. Components compose from manifests staged as components/<bundle>/manifest.json
+ * with assets as <id>.<file>; a manifest that fails to parse reports GOSS_INVALID_ARGUMENT. */
 goss_status goss_session_activate_lens(goss_session *session, const uint8_t *manifest_json, size_t manifest_len);
 
 /* Graph thread. Same activation goss_session_activate_lens performs, from
@@ -3834,6 +3890,12 @@ goss_status goss_session_fire_event(goss_session *session, const uint8_t *name, 
  * GOSS_AGAIN with no active lens and GOSS_INVALID_ARGUMENT for an unknown
  * name. */
 goss_status goss_session_parameter_value(goss_session *session, const uint8_t *name, size_t name_len, float *out_value);
+
+/* Graph thread. Writes a live parameter of the active lens by name, clamped
+ * into the range the manifest declares: the call a strength or amount dial
+ * makes as a finger moves. GOSS_AGAIN with no active lens and
+ * GOSS_INVALID_ARGUMENT for an unknown name. */
+goss_status goss_session_set_parameter(goss_session *session, const uint8_t *name, size_t name_len, float value);
 
 /* Graph thread. Pulls the next block of mixed lens audio (frames * channels
  * interleaved s16) that play_sound triggers produced, for the SDK to hand to

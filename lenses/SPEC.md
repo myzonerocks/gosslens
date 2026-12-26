@@ -93,10 +93,12 @@ and morph weight names, trigger expressions and action targets under the prefix
 and splices its nodes, parameters, triggers, scenes, gestures and capabilities
 into the parent; the component's assets are reached under the prefixed names
 and its sounds from its own directory. A component may not itself declare
-components. Composition happens when a bundle directory activates; an inline
-manifest carrying `components` fails validation, since it has no directory to
-resolve them from. The composed lens is one ordinary manifest, so every limit
-and every proof that holds for a lens holds for a composed one.
+components. Composition happens when a bundle directory activates, and when an
+inline manifest activates whose component manifests the host staged first as
+`components/<bundle>/manifest.json`, each component's assets staged as
+`<id>.<file>` and its shaders as `shaders/<id>.<file>`. The composed lens is
+one ordinary manifest, so every limit and every proof that holds for a lens
+holds for a composed one.
 
 Optional fields group the nodes into scenes. `"scenes"` is an array of
 `{"name", "nodes": [ids]}` (each id a declared node, an unknown one fails
@@ -178,6 +180,11 @@ effect in. All four read the tracked face landmarks, so they declare the
 the standard capability degradation. They carry no mask field: the makeup
 region comes from the landmarks, not a named channel, which is what separates
 them from the mask-keyed `tint.pass` and `smooth.pass` passes below.
+
+A makeup pass takes its strength from a live parameter when one is named:
+`"opacity_param"` on a `tint.pass`, `"amount_param"` on a `smooth.pass` or a
+`retouch.pass`. The host writes it with `goss_session_set_parameter`, so a
+strength dial eases a lipstick, a hair colour or a skin smooth as it moves.
 
 A `model.gltf` node may add `"anchor": "face"`, pinning the model to the
 tracked head: the runtime fits the canonical face's metric geometry to
@@ -720,7 +727,7 @@ behind the landmark face. With no face the matte is the zero mask, so the pass
 is not ready and holds the frame through rather than flooding the flat color.
 
 A `"tint.pass"` node is a masked color layer. It carries a `"tint": {"color",
-"opacity", "mask", "source", "blend", "finish"}` block: it folds `color` (three
+"opacity", "opacity_param", "mask", "source", "blend", "finish"}` block: it folds `color` (three
 0..1 numbers) into the region a named `mask` channel marks, scaled by the mask
 and `opacity` (0..1), so a face-part matte or a segmentation class reads as soft
 makeup. `blend` picks how the color folds in: `normal` (the default) blends
