@@ -27891,8 +27891,11 @@ pub export fn goss_session_set_parameter(session: ?*Session, name: ?[*]const u8,
 fn refreshDrivenPasses(session: *Session) void {
     if (!session.has_driven_passes) return;
     const gpa = session.engine.gpa;
+    // failure ignored: a pass that cannot be re-read keeps the value it drew with last.
     createTintParams(session, gpa) catch {};
+    // failure ignored: as above.
     createSmoothParams(session, gpa) catch {};
+    // failure ignored: as above.
     createRetouchParams(session, gpa) catch {};
 }
 
