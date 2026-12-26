@@ -2611,6 +2611,9 @@ pub const Session = struct {
     cutout_masks: graph.NodeMap(u8) = .empty,
     /// tint.pass nodes by graph index: their color (rgb) and opacity.
     tint_params: graph.NodeMap([4]f32) = .empty,
+    /// Whether any makeup pass takes its strength from a parameter, so a write or a
+    /// ramp re-reads them rather than leaving the activation's values in force.
+    has_driven_passes: bool = false,
     /// tint.pass nodes' mask channel by graph index (0 person, else a class).
     tint_masks: graph.NodeMap(u8) = .empty,
     /// tint.pass nodes' blend mode by graph index: 0 normal blend, 1 multiply
@@ -27703,6 +27706,7 @@ fn createLensResources(session: *Session, gpa: std.mem.Allocator, bundle_path: [
     try createCutoutParams(session, gpa);
     try createTintParams(session, gpa);
     try createSmoothParams(session, gpa);
+    session.has_driven_passes = if (session.active_lens) |*l| l.hasDrivenPasses() else false;
     try createPaintFaceParams(session, gpa);
     try createFaceSwapParams(session, gpa);
     // After the swap has been read, so the model it named is known.
@@ -27878,7 +27882,18 @@ pub export fn goss_session_set_parameter(session: ?*Session, name: ?[*]const u8,
     const named = n[0..name_len];
     if (lens.paramValue(named) == null) return .invalid_argument;
     lens.setParam(named, value);
+    refreshDrivenPasses(s);
     return .ok;
+}
+
+/// Re-reads the makeup passes a parameter drives. Their values are resolved once when a
+/// lens splices, so without this a dial would move the parameter and never the picture.
+fn refreshDrivenPasses(session: *Session) void {
+    if (!session.has_driven_passes) return;
+    const gpa = session.engine.gpa;
+    createTintParams(session, gpa) catch {};
+    createSmoothParams(session, gpa) catch {};
+    createRetouchParams(session, gpa) catch {};
 }
 
 /// Advances the active lens by dt_us of real time and applies every
@@ -30144,6 +30159,8 @@ pub export fn goss_session_tick_lens(session: ?*Session, dt_us: u32, signals: ?*
         return .again;
     }
     updateFaceTrackIds(s);
+    // A ramp or a script may have moved a parameter a makeup pass follows.
+    refreshDrivenPasses(s);
     // Borrowed from the lens's own activation-sized storage, valid
     // until the next tick - nothing to free, nothing allocated.
     var live_signals = toTriggerSignals(sig);

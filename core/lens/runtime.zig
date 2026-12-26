@@ -2087,6 +2087,17 @@ pub const Lens = struct {
     }
 
     /// Reads a live parameter by name, or null if there is no such name.
+    /// Whether any makeup pass takes its strength from a parameter, so the session
+    /// knows to re-read them as the value moves rather than once at activation.
+    pub fn hasDrivenPasses(self: *const Lens) bool {
+        for (self.nodes) |node| {
+            if (node.tint) |tf| if (tf.opacity_param.len > 0) return true;
+            if (node.smooth) |sf| if (sf.amount_param.len > 0) return true;
+            if (node.retouch) |rf| if (rf.amount_param.len > 0) return true;
+        }
+        return false;
+    }
+
     /// A named parameter's live value when the name is set and known, else the
     /// authored one: how a host dial drives a makeup pass as a finger moves.
     pub fn liveValue(self: *const Lens, name: []const u8, authored: f32) f32 {
