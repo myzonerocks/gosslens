@@ -125,6 +125,21 @@ fn landmark(index: usize) [3]f32 {
     return .{ positions[index * 3], positions[index * 3 + 1], positions[index * 3 + 2] };
 }
 
+/// The canonical face is a face shell with no cranium, so a hat cannot be seated
+/// by the mesh alone: the ears give the skull's centre in depth, the cheekbones
+/// its breadth, and the brow the height a band rides at.
+const head_half = landmark(454)[0];
+const head_seat_y = landmark(10)[1] + 0.4;
+const head_seat_z = landmark(234)[2];
+/// A unit of the canonical face in millimetres, from the breadth across the ears
+/// against the adult mean head breadth.
+const unit_mm = 152.0 / (landmark(454)[0] - landmark(234)[0]);
+
+/// How far out each hat silhouette reaches from the head's centre, in units of
+/// the canonical face: a brim for the shapes that have one, the peak's reach
+/// for the shapes that are a band and a peak.
+const hat_brim = [_]f32{ 14.0, 8.2, 14.5, 19.0, 9.5, 8.2, 10.6, 14.0 };
+
 /// The geometry one piece carries, in the space of whatever it rides. Each is
 /// built from the shape it really is: a rim is a ring with a round section, a
 /// drop is a ball on a link, a band wraps the joint it sits on.
@@ -246,49 +261,55 @@ fn buildInto(gpa: std.mem.Allocator, piece: Piece, out_positions: *std.ArrayList
             }
         },
         .hat => {
-            // A seat around the head, then whatever this hat puts over it.
+            // A hat rides the skull, not the face: the band circles the head at
+            // the brow, centred where the ears put the head's own middle.
             const size = piece.form.size * piece.scale;
-            const brow = landmark(10);
-            const seat: [3]f32 = .{ 0, brow[1] + 0.4, brow[2] - 1.4 };
+            const seat: [3]f32 = .{ 0, head_seat_y, head_seat_z };
+            // The band and the crown fit the head whatever size the hat is: what a
+            // size changes is how far the brim reaches and how tall the crown stands.
+            const band = head_half + 0.5;
+            const dome = head_half + 0.4;
+            const brim = hat_brim[piece.form.shape] * size;
             switch (piece.form.shape) {
-                // A cap: a shallow crown and a peak out front.
+                // A cap: a band round the head, a shallow crown, a peak out front.
                 0 => {
-                    try mesh.appendTorus(out_positions, out_indices, gpa, seat, .{ 0, 1, 0 }, 6.4 * size, 0.8 * size, 24, 8);
-                    try mesh.appendBall(out_positions, out_indices, gpa, .{ seat[0], seat[1] + 1.2 * size, seat[2] }, 5.4 * size, 9, 16);
-                    try mesh.appendBlade(out_positions, out_indices, gpa, .{ seat[0] - 3.2 * size, seat[1], seat[2] + 5.0 * size }, .{ 1, 0, 0 }, 6.4 * size, 3.4 * size, 0.5 * size);
+                    try mesh.appendTorus(out_positions, out_indices, gpa, seat, .{ 0, 1, 0 }, band, 0.7 * size, 24, 8);
+                    try mesh.appendDome(out_positions, out_indices, gpa, .{ seat[0], seat[1] + 0.4 * size, seat[2] }, dome, 5.0 * size, 9, 18);
+                    try mesh.appendBlade(out_positions, out_indices, gpa, .{ seat[0], seat[1] - 0.2 * size, seat[2] + band * 0.9 }, .{ 0, 0, 1 }, brim - band, 2.0 * band, 0.6 * size);
                 },
                 // A beanie hugs the skull and nothing more.
-                1 => try mesh.appendBall(out_positions, out_indices, gpa, .{ seat[0], seat[1] + 1.8 * size, seat[2] }, 6.2 * size, 10, 18),
-                // A fedora: a brim all round and a tall crown.
+                1 => try mesh.appendDome(out_positions, out_indices, gpa, .{ seat[0], seat[1] - 0.6 * size, seat[2] }, dome + 0.4, 7.6 * size, 10, 18),
+                // A fedora: a brim all round and a tall crown over the band.
                 2 => {
-                    try mesh.appendTorus(out_positions, out_indices, gpa, seat, .{ 0, 1, 0 }, 8.4 * size, 0.6 * size, 26, 8);
-                    try mesh.appendBall(out_positions, out_indices, gpa, .{ seat[0], seat[1] + 2.6 * size, seat[2] }, 5.2 * size, 9, 16);
+                    try mesh.appendTorus(out_positions, out_indices, gpa, seat, .{ 0, 1, 0 }, brim, 0.6 * size, 28, 8);
+                    try mesh.appendTorus(out_positions, out_indices, gpa, .{ seat[0], seat[1] + 1.0 * size, seat[2] }, .{ 0, 1, 0 }, band, 0.7 * size, 24, 8);
+                    try mesh.appendDome(out_positions, out_indices, gpa, .{ seat[0], seat[1] + 1.0 * size, seat[2] }, dome, 8.0 * size, 9, 18);
                 },
                 // A wide brim, where the brim is the hat.
                 3 => {
-                    try mesh.appendTorus(out_positions, out_indices, gpa, seat, .{ 0, 1, 0 }, 11.5 * size, 0.5 * size, 30, 8);
-                    try mesh.appendTorus(out_positions, out_indices, gpa, .{ seat[0], seat[1] + 0.3 * size, seat[2] }, .{ 0, 1, 0 }, 8.0 * size, 0.5 * size, 26, 8);
-                    try mesh.appendBall(out_positions, out_indices, gpa, .{ seat[0], seat[1] + 1.8 * size, seat[2] }, 5.0 * size, 9, 16);
+                    try mesh.appendTorus(out_positions, out_indices, gpa, seat, .{ 0, 1, 0 }, brim, 0.5 * size, 32, 8);
+                    try mesh.appendTorus(out_positions, out_indices, gpa, .{ seat[0], seat[1] + 0.3 * size, seat[2] }, .{ 0, 1, 0 }, (brim + band) * 0.5, 0.5 * size, 28, 8);
+                    try mesh.appendDome(out_positions, out_indices, gpa, .{ seat[0], seat[1] + 0.3 * size, seat[2] }, dome, 6.5 * size, 9, 18);
                 },
-                // A beret sits flat and off to one side.
-                4 => try mesh.appendBall(out_positions, out_indices, gpa, .{ seat[0] + 1.2 * size, seat[1] + 1.6 * size, seat[2] - 0.6 * size }, 6.0 * size, 8, 16),
+                // A beret sits flat on the skull and off to one side.
+                4 => try mesh.appendDome(out_positions, out_indices, gpa, .{ seat[0] + 1.2 * size, seat[1] + 0.6 * size, seat[2] - 0.6 * size }, brim, 3.2 * size, 8, 18),
                 // A crown is plates standing off a band.
                 5 => {
-                    try mesh.appendTorus(out_positions, out_indices, gpa, seat, .{ 0, 1, 0 }, 6.4 * size, 0.9 * size, 24, 8);
+                    try mesh.appendTorus(out_positions, out_indices, gpa, seat, .{ 0, 1, 0 }, band, 0.9 * size, 24, 8);
                     for (0..8) |point| {
                         const turn = @as(f32, @floatFromInt(point)) / 8.0 * std.math.tau;
-                        try mesh.appendBlade(out_positions, out_indices, gpa, .{ @cos(turn) * 6.2 * size, seat[1], seat[2] + @sin(turn) * 6.2 * size }, .{ 0, 1, 0 }, 1.2 * size, 3.0 * size, 0.4 * size);
+                        try mesh.appendBlade(out_positions, out_indices, gpa, .{ @cos(turn) * band, seat[1], seat[2] + @sin(turn) * band }, .{ 0, 1, 0 }, 3.0 * size, 1.4 * size, 0.4 * size);
                     }
                 },
                 // A bucket falls straight down from the crown.
                 6 => {
-                    try mesh.appendBall(out_positions, out_indices, gpa, .{ seat[0], seat[1] + 1.4 * size, seat[2] }, 5.8 * size, 9, 16);
-                    try mesh.appendTorus(out_positions, out_indices, gpa, .{ seat[0], seat[1] - 1.4 * size, seat[2] }, .{ 0, 1, 0 }, 7.6 * size, 1.4 * size, 24, 8);
+                    try mesh.appendDome(out_positions, out_indices, gpa, .{ seat[0], seat[1] - 1.6 * size, seat[2] }, dome, 7.4 * size, 9, 18);
+                    try mesh.appendTorus(out_positions, out_indices, gpa, .{ seat[0], seat[1] - 1.6 * size, seat[2] }, .{ 0, 1, 0 }, brim, 1.4 * size, 26, 8);
                 },
                 // A visor is the peak and the band, with the crown open.
                 else => {
-                    try mesh.appendTorus(out_positions, out_indices, gpa, seat, .{ 0, 1, 0 }, 6.4 * size, 0.8 * size, 24, 8);
-                    try mesh.appendBlade(out_positions, out_indices, gpa, .{ seat[0] - 3.4 * size, seat[1], seat[2] + 5.0 * size }, .{ 1, 0, 0 }, 6.8 * size, 3.6 * size, 0.5 * size);
+                    try mesh.appendTorus(out_positions, out_indices, gpa, seat, .{ 0, 1, 0 }, band, 0.8 * size, 24, 8);
+                    try mesh.appendBlade(out_positions, out_indices, gpa, .{ seat[0], seat[1] - 0.2 * size, seat[2] + band * 0.9 }, .{ 0, 0, 1 }, brim - band, 2.0 * band, 0.6 * size);
                 },
             }
         },
@@ -711,11 +732,15 @@ const Sizing = struct { id: []const u8, name: []const u8, size: f32 };
 
 /// One silhouette a kind is made in, by the name a person would call it, and
 /// what that one is made of where it differs from the rest of its family.
-const Silhouette = struct { id: []const u8, name: []const u8, material: ?mesh.Material = null };
+/// `across` is how wide this shape is drawn, in units of the part it rides, for
+/// the kinds whose silhouette sets the width rather than the family.
+const Silhouette = struct { id: []const u8, name: []const u8, material: ?mesh.Material = null, across: f32 = 1 };
 
 fn silhouettes(comptime pairs: anytype) []const Silhouette {
     comptime var all: [pairs.len]Silhouette = undefined;
-    inline for (pairs, 0..) |pair, i| all[i] = if (pair.len > 2)
+    inline for (pairs, 0..) |pair, i| all[i] = if (pair.len > 3)
+        .{ .id = pair[0], .name = pair[1], .material = pair[2], .across = pair[3] }
+    else if (pair.len > 2)
         .{ .id = pair[0], .name = pair[1], .material = pair[2] }
     else
         .{ .id = pair[0], .name = pair[1] };
@@ -739,7 +764,7 @@ const three_sizes = [_]Sizing{
 const accessories = [_]Accessory{
     .{ .id = "eyewear", .name = "Frames", .kind = .eyewear, .mount = .face, .colour = .{ 0.2, 0.22, 0.26 }, .finish = .{ .metallic = 0.3, .roughness = 0.25 }, .size_mm = 52.0, .measured_by = "ISO 8624", .measure_of = "the boxed lens width of one eye", .shapes = silhouettes(.{ .{ "round", "Round", mesh.Material.steel }, .{ "square", "Square", mesh.Material.plastic }, .{ "cat", "Cat Eye", mesh.Material.plastic }, .{ "aviator", "Aviator", mesh.Material.steel }, .{ "wrap", "Wrap", mesh.Material.plastic }, .{ "oval", "Oval", mesh.Material.steel } }), .sizes = &four_sizes },
     .{ .id = "earring", .name = "Earrings", .kind = .earring, .mount = .face, .colour = .{ 0.86, 0.72, 0.3 }, .sway = .{ 90, 7, 0.5 }, .finish = .{ .metallic = 0.9, .roughness = 0.18 }, .size_mm = 22.0, .measured_by = "measured here", .measure_of = "the drop from the lobe", .shapes = silhouettes(.{ .{ "stud", "Stud", mesh.Material.gold }, .{ "hoop", "Hoop", mesh.Material.gold }, .{ "drop", "Drop", mesh.Material.pearl }, .{ "chandelier", "Chandelier", mesh.Material.silver }, .{ "cuff", "Ear Cuff", mesh.Material.steel } }), .sizes = &four_sizes },
-    .{ .id = "hat", .name = "Hat", .kind = .hat, .mount = .face, .colour = .{ 0.24, 0.26, 0.3 }, .finish = .{ .metallic = 0.0, .roughness = 0.85 }, .size_mm = 580.0, .measured_by = "EN 13402-3", .measure_of = "head girth", .shapes = silhouettes(.{ .{ "cap", "Cap", mesh.Material.cotton }, .{ "beanie", "Beanie", mesh.Material.wool }, .{ "fedora", "Fedora", mesh.Material.wool }, .{ "wide-brim", "Wide Brim", mesh.Material.wool }, .{ "beret", "Beret", mesh.Material.wool }, .{ "crown", "Crown", mesh.Material.gold }, .{ "bucket", "Bucket", mesh.Material.cotton }, .{ "visor", "Visor", mesh.Material.plastic } }), .sizes = &three_sizes },
+    .{ .id = "hat", .name = "Hat", .kind = .hat, .mount = .face, .colour = .{ 0.24, 0.26, 0.3 }, .finish = .{ .metallic = 0.0, .roughness = 0.85 }, .size_mm = 0, .measured_by = "EN 13402-3", .measure_of = "the brim across, over a head of the standard breadth", .shapes = silhouettes(.{ .{ "cap", "Cap", mesh.Material.cotton, 16.3 }, .{ "beanie", "Beanie", mesh.Material.wool, 16.1 }, .{ "fedora", "Fedora", mesh.Material.wool, 29.0 }, .{ "wide-brim", "Wide Brim", mesh.Material.wool, 38.0 }, .{ "beret", "Beret", mesh.Material.wool, 19.0 }, .{ "crown", "Crown", mesh.Material.gold, 16.3 }, .{ "bucket", "Bucket", mesh.Material.cotton, 21.2 }, .{ "visor", "Visor", mesh.Material.plastic, 16.3 } }), .sizes = &three_sizes },
     .{ .id = "neck", .name = "Neckwear", .kind = .neckwear, .mount = .body, .colour = .{ 0.84, 0.76, 0.46 }, .finish = .{ .metallic = 0.85, .roughness = 0.2 }, .size_mm = 420.0, .measured_by = "measured here", .measure_of = "the chain's own length", .shapes = silhouettes(.{ .{ "chain", "Chain", mesh.Material.gold }, .{ "pearls", "Pearls", mesh.Material.pearl }, .{ "choker", "Choker", mesh.Material.leather }, .{ "pendant", "Pendant", mesh.Material.silver }, .{ "beads", "Beads", mesh.Material.glass }, .{ "scarf", "Scarf", mesh.Material.wool }, .{ "tie", "Tie", mesh.Material.silk } }), .sizes = &four_sizes },
     .{ .id = "band", .name = "Wristwear", .kind = .band, .mount = .{ .hand = 0 }, .colour = .{ 0.7, 0.72, 0.76 }, .finish = .{ .metallic = 0.8, .roughness = 0.22 }, .size_mm = 40.0, .measured_by = "measured here", .measure_of = "the case across", .shapes = silhouettes(.{ .{ "watch", "Watch", mesh.Material.steel }, .{ "cuff", "Cuff", mesh.Material.leather }, .{ "bangle", "Bangle", mesh.Material.gold }, .{ "beaded", "Beaded", mesh.Material.glass }, .{ "wide", "Wide Band", mesh.Material.leather } }), .sizes = &four_sizes },
     .{ .id = "nail", .name = "Nails", .kind = .nail, .mount = .{ .hand = 8 }, .colour = .{ 0.84, 0.3, 0.42 }, .finish = .{ .metallic = 0.2, .roughness = 0.2 }, .size_mm = 14.0, .measured_by = "measured here", .measure_of = "the nail plate across", .shapes = silhouettes(.{ .{ "short", "Short", mesh.Material.plastic }, .{ "almond", "Almond", mesh.Material.plastic }, .{ "square", "Square", mesh.Material.plastic }, .{ "stiletto", "Stiletto", mesh.Material.glass }, .{ "coffin", "Coffin", mesh.Material.glass } }), .sizes = &four_sizes },
@@ -774,7 +799,10 @@ const worn = blk: {
                     .form = .{ .shape = @intCast(index), .size = sizing.size },
                     .finish = if (shape.material) |made_of| made_of.finish() else held.finish,
                     .material = shape.material,
-                    .size_mm = held.size_mm * sizing.size,
+                    // A hat is sized by the head it fits, which is a girth; what the engine
+                    // draws is a width, and the brim is wider than the head by this shape's own
+                    // share. Everything else already states a width.
+                    .size_mm = (if (held.kind == .hat) shape.across * unit_mm else held.size_mm) * sizing.size,
                 };
                 at += 1;
             }
@@ -1271,4 +1299,34 @@ pub fn main(init: std.process.Init) !u8 {
         builds.len + avatars.len + ages.len + drapes.len,
     });
     return 0;
+}
+
+test "a hat rides the skull and never covers the face" {
+    const gpa = std.testing.allocator;
+    // The brow of the canonical face, and the eye line a hat must stay clear of.
+    const eye_line = landmark(159)[1];
+    for (worn) |piece| {
+        if (piece.kind != .hat) continue;
+        var built: std.ArrayList(f32) = .empty;
+        defer built.deinit(gpa);
+        var order: std.ArrayList(u16) = .empty;
+        defer order.deinit(gpa);
+        try buildInto(gpa, piece, &built, &order);
+        var low: f32 = std.math.floatMax(f32);
+        var wide: f32 = 0;
+        var near: f32 = std.math.floatMax(f32);
+        var far: f32 = -std.math.floatMax(f32);
+        var at: usize = 0;
+        while (at < built.items.len) : (at += 3) {
+            low = @min(low, built.items[at + 1]);
+            wide = @max(wide, @abs(built.items[at]));
+            near = @min(near, built.items[at + 2]);
+            far = @max(far, built.items[at + 2]);
+        }
+        try std.testing.expect(low > eye_line + 1.0);
+        // A hat wraps behind the ears; a peak may still carry its middle forward.
+        try std.testing.expect(near < head_seat_z);
+        try std.testing.expect(@abs((near + far) * 0.5 - head_seat_z) < 5.0);
+        try std.testing.expect(wide > head_half and wide < head_half * 3.5);
+    }
 }

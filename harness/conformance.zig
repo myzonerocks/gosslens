@@ -15192,11 +15192,11 @@ fn proveWornLandsOnItsPart(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     // eyewear across the eyes, an earring at the ear, and a 22 mm piece cannot be asked to cover
     // what a 580 mm one does.
     const pieces = [_]Piece{
-        .{ "hat-fedora-regular", "a hat sits on the head", -0.25, 580 },
-        .{ "hat-bucket-regular", "a hat sits on the head", -0.25, 580 },
-        .{ "hat-beanie-regular", "a hat sits on the head", -0.25, 580 },
-        .{ "hat-cap-regular", "a hat sits on the head", -0.25, 580 },
-        .{ "hat-crown-regular", "a hat sits on the head", -0.25, 580 },
+        .{ "hat-fedora-regular", "a hat sits on the head", -0.25, 288 },
+        .{ "hat-bucket-regular", "a hat sits on the head", -0.25, 210 },
+        .{ "hat-beanie-regular", "a hat sits on the head", -0.25, 160 },
+        .{ "hat-cap-regular", "a hat sits on the head", -0.25, 162 },
+        .{ "hat-crown-regular", "a hat sits on the head", -0.25, 162 },
         .{ "eyewear-round-regular", "eyewear sits across the eyes", 0.2, 52 },
         .{ "eyewear-aviator-regular", "eyewear sits across the eyes", 0.2, 52 },
         .{ "earring-drop-regular", "an earring hangs at the ear", 0.3, 22 },
