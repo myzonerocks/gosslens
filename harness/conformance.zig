@@ -15183,9 +15183,9 @@ fn proveEveryCategoryDraws(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     // proves nothing about the ring.
     const Stage = enum { face, body, hand };
     // Each option with the smallest mark it owes the picture in pixels, from what the piece
-    // physically is, and what it needs of the subject or the host first: a recolour needs the
-    // garment on the person and a sheet needs a solver, and neither is a dead option.
-    const Needs = enum { nothing, a_dress_on_the_subject, a_physics_solver };
+    // physically is, and what it needs of the host first: a sheet needs a solver, which is not
+    // the same as an option that does nothing.
+    const Needs = enum { nothing, a_physics_solver };
     const Option = struct { []const u8, []const u8, Stage, f64, Needs };
     const options = [_]Option{
         .{ "eyewear-aviator-large", "eyewear", .face, 120, .nothing },
@@ -15200,10 +15200,10 @@ fn proveEveryCategoryDraws(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
         .{ "neck-beads", "neckwear", .body, 60, .nothing },
         .{ "shoe-boot", "footwear", .body, 60, .nothing },
         .{ "bag-backpack-large", "bags", .body, 120, .nothing },
-        .{ "dress-midnight", "dresses", .body, 400, .a_dress_on_the_subject },
+        .{ "dress-midnight", "dresses", .body, 400, .nothing },
         .{ "drape-cape", "drapes", .body, 200, .a_physics_solver },
         .{ "overlay-denim-jacket", "overlays", .body, 400, .nothing },
-        .{ "replace-ink-dress", "replacements", .body, 400, .a_dress_on_the_subject },
+        .{ "replace-ink-dress", "replacements", .body, 400, .nothing },
         .{ "garment-charcoal", "garments", .body, 400, .nothing },
         .{ "avatar-athletic", "avatars", .body, 200, .nothing },
         .{ "build-aged-stooped", "builds", .body, 200, .nothing },

@@ -950,6 +950,8 @@ const drapes = [_]Drape{
     .{ .id = "drape-underlayer", .name = "Under Layer", .cloth = "\"cols\": 14, \"rows\": 8, \"width\": 1.3, \"height\": 0.6, \"thickness\": 0.05" },
 };
 
+// Every recolour reads the garment mask the person segmenter gives, which every host carries.
+// The finer dress mask wants a second model, and an option nobody can turn on is not an option.
 const recolours = [_]Recolour{
     .{ .id = "garment-indigo", .name = "Indigo Garment", .colour = .{ 0.18, 0.24, 0.52 }, .channel = "clothes" },
     .{ .id = "garment-crimson", .name = "Crimson Garment", .colour = .{ 0.62, 0.14, 0.2 }, .channel = "clothes" },
@@ -957,16 +959,16 @@ const recolours = [_]Recolour{
     .{ .id = "garment-sand", .name = "Sand Garment", .colour = .{ 0.74, 0.66, 0.48 }, .channel = "clothes" },
     .{ .id = "garment-charcoal", .name = "Charcoal Garment", .colour = .{ 0.16, 0.16, 0.18 }, .channel = "clothes" },
     .{ .id = "garment-ivory", .name = "Ivory Garment", .colour = .{ 0.88, 0.86, 0.8 }, .channel = "clothes" },
-    .{ .id = "dress-rose", .name = "Rose Dress", .colour = .{ 0.78, 0.44, 0.52 }, .channel = "dress" },
-    .{ .id = "dress-midnight", .name = "Midnight Dress", .colour = .{ 0.12, 0.14, 0.26 }, .channel = "dress" },
+    .{ .id = "dress-rose", .name = "Rose Dress", .colour = .{ 0.78, 0.44, 0.52 }, .channel = "clothes" },
+    .{ .id = "dress-midnight", .name = "Midnight Dress", .colour = .{ 0.12, 0.14, 0.26 }, .channel = "clothes" },
     // Replacements: the old garment's own pattern leaves the region first, so
     // what is drawn is the new garment rather than the old one tinted.
     .{ .id = "replace-slate-shirt", .name = "Slate Shirt", .colour = .{ 0.28, 0.32, 0.38 }, .channel = "clothes", .how = .replacement },
     .{ .id = "replace-oxblood-jacket", .name = "Oxblood Jacket", .colour = .{ 0.34, 0.12, 0.14 }, .channel = "clothes", .how = .replacement },
     .{ .id = "replace-linen-shirt", .name = "Linen Shirt", .colour = .{ 0.84, 0.8, 0.7 }, .channel = "clothes", .how = .replacement },
     .{ .id = "replace-olive-coat", .name = "Olive Coat", .colour = .{ 0.3, 0.34, 0.2 }, .channel = "clothes", .how = .replacement },
-    .{ .id = "replace-ink-dress", .name = "Ink Dress", .colour = .{ 0.14, 0.14, 0.2 }, .channel = "dress", .how = .replacement },
-    .{ .id = "replace-sand-dress", .name = "Sand Dress", .colour = .{ 0.8, 0.72, 0.56 }, .channel = "dress", .how = .replacement },
+    .{ .id = "replace-ink-dress", .name = "Ink Dress", .colour = .{ 0.14, 0.14, 0.2 }, .channel = "clothes", .how = .replacement },
+    .{ .id = "replace-sand-dress", .name = "Sand Dress", .colour = .{ 0.8, 0.72, 0.56 }, .channel = "clothes", .how = .replacement },
 };
 
 test "a piece is finished by what it is made of, not by its family" {
