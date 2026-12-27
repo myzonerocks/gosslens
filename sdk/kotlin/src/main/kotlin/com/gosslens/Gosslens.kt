@@ -3158,6 +3158,11 @@ object Gosslens {
         value: Float,
     ): Int
 
+    @PublishedApi internal external fun nativeLensRequirements(
+        session: Long,
+        outBuffer: ByteBuffer,
+    ): Int
+
     @PublishedApi internal external fun nativeHitTest(
         session: Long,
         screenX: Float,
@@ -4017,6 +4022,17 @@ object Gosslens {
     fun verbCount(): Int = nativeScopeVerbCount()
 
     fun abiVersion(): Int = nativeAbiVersion()
+
+    /** What a lens needs of its host before it can draw, from lensRequirements. */
+    const val GOSS_LENS_WANTS_FACE: Int = 0x1
+    const val GOSS_LENS_WANTS_BODY: Int = 0x2
+    const val GOSS_LENS_WANTS_HANDS: Int = 0x4
+    const val GOSS_LENS_WANTS_SEGMENTATION: Int = 0x8
+    const val GOSS_LENS_WANTS_CLOTHING: Int = 0x10
+    const val GOSS_LENS_WANTS_SCENE: Int = 0x20
+    const val GOSS_LENS_WANTS_WORLD: Int = 0x40
+    const val GOSS_LENS_WANTS_PHYSICS: Int = 0x80
+    const val GOSS_LENS_WANTS_AUDIO: Int = 0x100
 
     /** The ABI major these bindings were generated against, so the check compares two
      * independent things: passing the engine its own version back would always match
@@ -8116,6 +8132,14 @@ class GossSession private constructor(
                 rewind()
             }
         return Gosslens.nativeSetParameter(handle, nameBuf, nameBytes.size, value) == 0
+    }
+
+    /** What the lens worn now needs of its host before it can draw, as the
+     * GOSS_LENS_WANTS_* bits; null with no lens on, which is not the same as a
+     * lens that needs nothing. */
+    fun lensRequirements(): Int? {
+        val outBuf = ByteBuffer.allocateDirect(4).order(ByteOrder.nativeOrder())
+        return if (Gosslens.nativeLensRequirements(handle, outBuf) == 0) outBuf.getInt(0) else null
     }
 
     /** Raycasts a normalized screen point (0..1, origin top-left) against the

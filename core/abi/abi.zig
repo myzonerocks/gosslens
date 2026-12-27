@@ -611,6 +611,7 @@ pub const abi_functions = [_][]const u8{
     "goss_status goss_engine_render_to_live_texture(goss_engine *engine, goss_session *session, uint64_t native_handle, uint32_t width, uint32_t height)",
     "goss_status goss_session_parameter_value(goss_session *session, const uint8_t *name, size_t name_len, float *out_value)",
     "goss_status goss_session_set_parameter(goss_session *session, const uint8_t *name, size_t name_len, float value)",
+    "goss_status goss_session_lens_requirements(goss_session *session, uint32_t *out_wants)",
     "goss_status goss_session_pull_audio(goss_session *session, int16_t *out, uint32_t frames)",
     "goss_status goss_session_caption_text(goss_session *session, const uint8_t *node_id, size_t node_id_len, uint8_t *out, size_t capacity, size_t *out_len)",
     "goss_status goss_session_caption_segment(goss_session *session, uint32_t index, goss_caption_segment *out)",
@@ -27874,6 +27875,52 @@ pub export fn goss_session_parameter_value(session: ?*Session, name: ?[*]const u
     return .ok;
 }
 
+/// What the worn lens needs of its host before it can draw: the trackers, the
+/// segmenters and the solver. A host that guesses from a manifest guesses
+/// differently on every client, and a piece whose tracker nobody turned on is an
+/// option on the rail that silently does nothing.
+pub const lens_wants_face: u32 = 1 << 0;
+pub const lens_wants_body: u32 = 1 << 1;
+pub const lens_wants_hands: u32 = 1 << 2;
+pub const lens_wants_segmentation: u32 = 1 << 3;
+pub const lens_wants_clothing: u32 = 1 << 4;
+pub const lens_wants_scene: u32 = 1 << 5;
+pub const lens_wants_world: u32 = 1 << 6;
+pub const lens_wants_physics: u32 = 1 << 7;
+pub const lens_wants_audio: u32 = 1 << 8;
+
+/// The bits above for the lens worn now. Returns again with no lens active, so a
+/// host can tell "needs nothing" from "nothing is on".
+pub export fn goss_session_lens_requirements(session: ?*Session, out_wants: ?*u32) Status {
+    const s = session orelse return .invalid_argument;
+    const out = out_wants orelse return .invalid_argument;
+    const lens = if (s.active_lens) |*l| l else return .again;
+    var wants: u32 = 0;
+    for (lens.manifest.capabilities) |capability| wants |= switch (capability) {
+        .face => lens_wants_face,
+        .hands => lens_wants_hands,
+        .segmentation => lens_wants_segmentation,
+        .world => lens_wants_world,
+        .audio_level => lens_wants_audio,
+    };
+    for (lens.nodes) |node| {
+        if (node.face_anchor) wants |= lens_wants_face;
+        if (node.body_anchor or node.skeleton_anchor) wants |= lens_wants_body;
+        if (node.hand_anchor) wants |= lens_wants_hands;
+        if (node.world_anchor) wants |= lens_wants_world;
+        if (node.cloth != null or node.physics != null) wants |= lens_wants_physics;
+        const channel = node.mask_channel orelse continue;
+        wants |= lens_wants_segmentation;
+        switch (channel) {
+            manifest.upper_body_channel, manifest.lower_body_channel, manifest.dress_channel => wants |= lens_wants_clothing,
+            manifest.sky_channel, manifest.ground_channel, manifest.building_channel => wants |= lens_wants_scene,
+            else => {},
+        }
+    }
+    out.* = wants;
+    return .ok;
+}
+
 /// Writes one named parameter of the worn lens, clamped into its declared range.
 pub export fn goss_session_set_parameter(session: ?*Session, name: ?[*]const u8, name_len: usize, value: f32) Status {
     const s = session orelse return .invalid_argument;
@@ -27891,12 +27938,9 @@ pub export fn goss_session_set_parameter(session: ?*Session, name: ?[*]const u8,
 fn refreshDrivenPasses(session: *Session) void {
     if (!session.has_driven_passes) return;
     const gpa = session.engine.gpa;
-    // failure ignored: a pass that cannot be re-read keeps the value it drew with last.
-    createTintParams(session, gpa) catch {};
-    // failure ignored: as above.
-    createSmoothParams(session, gpa) catch {};
-    // failure ignored: as above.
-    createRetouchParams(session, gpa) catch {};
+    createTintParams(session, gpa) catch {}; // failure ignored: a pass that cannot be re-read keeps what it drew with last.
+    createSmoothParams(session, gpa) catch {}; // failure ignored: as above.
+    createRetouchParams(session, gpa) catch {}; // failure ignored: as above.
 }
 
 /// Advances the active lens by dt_us of real time and applies every

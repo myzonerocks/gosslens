@@ -120,6 +120,17 @@ extension GossSession {
         }
     }
 
+    /// What the lens worn now needs of its host before it can draw, as the
+    /// GOSS_LENS_WANTS_* bits. Nil with no lens on, which is not the same as a
+    /// lens that needs nothing.
+    public func lensRequirements() throws -> UInt32? {
+        var wants: UInt32 = 0
+        let status = goss_session_lens_requirements(handle, &wants)
+        if status == GOSS_AGAIN { return nil }
+        try checked(status)
+        return wants
+    }
+
     /// Pulls the next block of mixed lens audio (frames interleaved s16) that
     /// play_sound triggers produced, for the app to route to platform audio.
     public func pullAudio(into out: inout [Int16], frames: UInt32) throws {

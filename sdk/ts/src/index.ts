@@ -290,6 +290,17 @@ const FRAME_FLAG_MIRROR = 0x1;
 const FRAME_ROTATION_SHIFT = 8;
 const LENS_SIGNALS_BYTES = 232;
 const GOSS_FACE_BLENDSHAPE_COUNT = 52;
+/// What a lens needs of its host before it can draw, from lensRequirements.
+export const GOSS_LENS_WANTS_FACE = 0x1;
+export const GOSS_LENS_WANTS_BODY = 0x2;
+export const GOSS_LENS_WANTS_HANDS = 0x4;
+export const GOSS_LENS_WANTS_SEGMENTATION = 0x8;
+export const GOSS_LENS_WANTS_CLOTHING = 0x10;
+export const GOSS_LENS_WANTS_SCENE = 0x20;
+export const GOSS_LENS_WANTS_WORLD = 0x40;
+export const GOSS_LENS_WANTS_PHYSICS = 0x80;
+export const GOSS_LENS_WANTS_AUDIO = 0x100;
+
 export const GOSS_FACE_LANDMARK_COUNT = 478;
 export const GOSS_FACE_MAX = 4;
 const FACE_RESULT_BYTES = 5968;
@@ -5444,6 +5455,16 @@ export class GossSession {
     const status = this.mod.ccall("goss_session_set_parameter", "number", ["number", "number", "number", "number"], [this.handle, namePtr, bytes.length, value]);
     this.mod.ccall("goss_free", null, ["number", "number"], [namePtr, bytes.length]);
     return status === 0;
+  }
+
+  /// What the lens worn now needs of its host before it can draw, as the
+  /// GOSS_LENS_WANTS_* bits; null with no lens on, which is not the same as a
+  /// lens that needs nothing.
+  lensRequirements(): number | null {
+    const ptr = this.scratch(4);
+    const status = this.mod.ccall("goss_session_lens_requirements", "number", ["number", "number"], [this.handle, ptr]);
+    if (status !== 0) return null;
+    return new DataView(this.mod.HEAPU8.buffer, ptr, 4).getUint32(0, true);
   }
 
   /// Raycasts a normalized screen point (0..1, origin top-left) against the

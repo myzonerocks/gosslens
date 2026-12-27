@@ -3677,6 +3677,13 @@ export fn Java_com_gosslens_Gosslens_nativeSetParameter(env: *JniEnv, cls: jobje
     return @backingInt(abi.goss_session_set_parameter(sessionFromHandle(session), name, @intCast(@max(name_len, 0)), value));
 }
 
+export fn Java_com_gosslens_Gosslens_nativeLensRequirements(env: *JniEnv, cls: jobject, session: i64, out_buffer: jobject) i32 {
+    _ = cls;
+    const out_bytes = getDirectBufferAddress(env, out_buffer) orelse return @backingInt(abi.Status.invalid_argument);
+    const out: *u32 = @ptrCast(@alignCast(out_bytes));
+    return @backingInt(abi.goss_session_lens_requirements(sessionFromHandle(session), out));
+}
+
 export fn Java_com_gosslens_Gosslens_nativeHitTest(env: *JniEnv, cls: jobject, session: i64, screen_x: f32, screen_y: f32, out_buffer: jobject) i32 {
     _ = cls;
     const out_bytes = getDirectBufferAddress(env, out_buffer) orelse return @backingInt(abi.Status.invalid_argument);

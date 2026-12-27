@@ -33,7 +33,7 @@ extern "C" {
 #endif
 
 #define GOSS_ABI_MAJOR 0u
-#define GOSS_ABI_MINOR 773u
+#define GOSS_ABI_MINOR 774u
 /* Advances with every approved incompatible change, which the pre-1.0 migration
  * permits. The major alone cannot separate two incompatible surfaces in one
  * pre-1.0 line, so a caller built against another revision is refused. */
@@ -3896,6 +3896,24 @@ goss_status goss_session_parameter_value(goss_session *session, const uint8_t *n
  * makes as a finger moves. GOSS_AGAIN with no active lens and
  * GOSS_INVALID_ARGUMENT for an unknown name. */
 goss_status goss_session_set_parameter(goss_session *session, const uint8_t *name, size_t name_len, float value);
+
+/* What the active lens needs of its host before it can draw. A host that works
+ * this out from the manifest works it out differently on every client, and a
+ * piece whose tracker nobody turned on is an option that silently does nothing. */
+#define GOSS_LENS_WANTS_FACE 0x1u
+#define GOSS_LENS_WANTS_BODY 0x2u
+#define GOSS_LENS_WANTS_HANDS 0x4u
+#define GOSS_LENS_WANTS_SEGMENTATION 0x8u
+#define GOSS_LENS_WANTS_CLOTHING 0x10u
+#define GOSS_LENS_WANTS_SCENE 0x20u
+#define GOSS_LENS_WANTS_WORLD 0x40u
+#define GOSS_LENS_WANTS_PHYSICS 0x80u
+#define GOSS_LENS_WANTS_AUDIO 0x100u
+
+/* Graph thread. The GOSS_LENS_WANTS_* bits for the lens worn now, into
+ * out_wants. GOSS_AGAIN with no active lens, so a host tells "needs nothing"
+ * from "nothing is on". */
+goss_status goss_session_lens_requirements(goss_session *session, uint32_t *out_wants);
 
 /* Graph thread. Pulls the next block of mixed lens audio (frames * channels
  * interleaved s16) that play_sound triggers produced, for the SDK to hand to
