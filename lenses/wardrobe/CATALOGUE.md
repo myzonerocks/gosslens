@@ -666,7 +666,6 @@ single camera is not a size.
 |---|---|---|---|
 | Frames | 52 mm | the boxed lens width of one eye | ISO 8624 |
 | Earrings | 22 mm | the drop from the lobe | measured here |
-| Hat | 580 mm | head girth | EN 13402-3 |
 | Neckwear | 420 mm | the chain's own length | measured here |
 | Wristwear | 40 mm | the case across | measured here |
 | Nails | 14 mm | the nail plate across | measured here |

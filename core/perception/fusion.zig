@@ -5,6 +5,10 @@
 
 const std = @import("std");
 
+/// Two modalities about the same moments: paired by time, their clocks
+/// aligned, their agreement measured, and a verdict that abstains with its reason.
+pub const cross = @import("cross_modal.zig");
+
 pub const Modality = enum(u32) {
     camera,
     audio,
@@ -241,4 +245,8 @@ test "a reading far outside what was seen is abstained on" {
     const spread = [_]f32{ 0.1, 0.1 };
     try t.expect(!abstains(&.{ 0.52, 0.49 }, &mean, &spread, 3));
     try t.expect(abstains(&.{ 1.4, 0.5 }, &mean, &spread, 3));
+}
+
+test {
+    std.testing.refAllDecls(cross);
 }

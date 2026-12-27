@@ -1170,10 +1170,80 @@ public final class GossAutoCut: @unchecked Sendable {
         }
     }
 
+    /// One camera out of a scene document: eight numbers in the schema's units and the
+    /// transform it carries.
+    public func sceneCamera(_ document: String, at index: UInt32) throws -> (values: [Float], transform: [Float]) {
+        return try scenePrim(document, at: index, light: false)
+    }
+
+    /// One light out of a scene document: its shape, intensity, exposure, colour, radius and
+    /// cone angle, with the transform it carries.
+    public func sceneLight(_ document: String, at index: UInt32) throws -> (values: [Float], transform: [Float]) {
+        return try scenePrim(document, at: index, light: true)
+    }
+
+    private func scenePrim(_ document: String, at index: UInt32, light: Bool) throws -> (values: [Float], transform: [Float]) {
+        var bytes = Array(document.utf8)
+        var values = [Float](repeating: 0, count: 8)
+        var transform = [Float](repeating: 0, count: 16)
+        try bytes.withUnsafeMutableBufferPointer { buffer in
+            if light {
+                try checked(goss_scene_usd_light(self.engine.handle, buffer.baseAddress, buffer.count, index, &values, &transform))
+            } else {
+                try checked(goss_scene_usd_camera(self.engine.handle, buffer.baseAddress, buffer.count, index, &values, &transform))
+            }
+        }
+        return (values, transform)
+    }
+
+    /// One skinned mesh's binding: joint indices and weights, so many per point.
+    public func sceneSkin(_ document: String, at index: UInt32) throws -> (indices: [UInt32], weights: [Float], influences: UInt32) {
+        var bytes = Array(document.utf8)
+        var indexCount: UInt32 = 0
+        var weightCount: UInt32 = 0
+        var influences: UInt32 = 0
+        try bytes.withUnsafeMutableBufferPointer { buffer in
+            try checked(goss_scene_usd_skin(self.engine.handle, buffer.baseAddress, buffer.count, index, nil, 0, &indexCount, nil, 0, &weightCount, &influences))
+        }
+        var indices = [UInt32](repeating: 0, count: Int(indexCount))
+        var weights = [Float](repeating: 0, count: Int(weightCount))
+        try bytes.withUnsafeMutableBufferPointer { buffer in
+            try checked(goss_scene_usd_skin(self.engine.handle, buffer.baseAddress, buffer.count, index, &indices, indices.count, &indexCount, &weights, weights.count, &weightCount, &influences))
+        }
+        return (indices, weights, influences)
+    }
+
+    /// One skeleton: the rest and bind transforms of every joint, sixteen numbers each, and the
+    /// skeleton's own transform.
+    public func sceneSkeleton(_ document: String, at index: UInt32) throws -> (joints: UInt32, rest: [Float], bind: [Float], transform: [Float]) {
+        var bytes = Array(document.utf8)
+        var joints: UInt32 = 0
+        var transform = [Float](repeating: 0, count: 16)
+        try bytes.withUnsafeMutableBufferPointer { buffer in
+            try checked(goss_scene_usd_skeleton(self.engine.handle, buffer.baseAddress, buffer.count, index, &joints, nil, 0, nil, 0, &transform))
+        }
+        var rest = [Float](repeating: 0, count: Int(joints) * 16)
+        var bind = [Float](repeating: 0, count: Int(joints) * 16)
+        try bytes.withUnsafeMutableBufferPointer { buffer in
+            try checked(goss_scene_usd_skeleton(self.engine.handle, buffer.baseAddress, buffer.count, index, &joints, &rest, rest.count, &bind, bind.count, &transform))
+        }
+        return (joints, rest, bind, transform)
+    }
+
     /// Lets every provided scene layer go, so the next stage read composes
     /// from nothing but its own text.
     func forgetSceneLayers() throws {
         try checked(goss_scene_usd_forget_layers(engine.handle))
+    }
+
+    /// A stage read from its text, binary crate or package with the layers provided,
+    /// written as a binary crate layer.
+    public func writeSceneCrate(_ document: [UInt8]) throws -> [UInt8] {
+        var needed = 0
+        try checked(goss_scene_usd_write(engine.handle, document, document.count, nil, 0, &needed))
+        var out = [UInt8](repeating: 0, count: needed)
+        try checked(goss_scene_usd_write(engine.handle, document, document.count, &out, out.count, &needed))
+        return out
     }
 
     /// The imported material as the JSON a lens carries, so a document is
@@ -1338,6 +1408,78 @@ public final class GossAutoCut: @unchecked Sendable {
         return out
     }
 
+    /// A colour from one space of a published colour configuration to another, the files it
+    /// names handed in by name.
+    public func applyColorConfig(_ config: String, from src: String, to dst: String, references: [String: String], rgb: [Float]) throws -> (rgb: [Float], unsupported: UInt32) {
+        var bytes = Array(config.utf8)
+        var srcBytes = Array(src.utf8)
+        var dstBytes = Array(dst.utf8)
+        var out = [Float](repeating: 0, count: 3)
+        var unsupported: UInt32 = 0
+        let names = Array(references.keys)
+        let docs = names.map { Array(references[$0]!.utf8) }
+        let lens = docs.map { $0.count }
+        var cNames: [UnsafePointer<CChar>?] = names.map { strdup($0).map { UnsafePointer($0) } }
+        defer { for p in cNames { free(UnsafeMutablePointer(mutating: p)) } }
+        let docPtrs: [UnsafeMutablePointer<UInt8>] = docs.map { d in
+            let p = UnsafeMutablePointer<UInt8>.allocate(capacity: max(d.count, 1))
+            p.initialize(from: d, count: d.count)
+            return p
+        }
+        defer { for p in docPtrs { p.deallocate() } }
+        var cDocs: [UnsafePointer<UInt8>?] = docPtrs.map { UnsafePointer($0) }
+        try bytes.withUnsafeMutableBufferPointer { buffer in
+            try srcBytes.withUnsafeMutableBufferPointer { s in
+                try dstBytes.withUnsafeMutableBufferPointer { d in
+                    try cNames.withUnsafeMutableBufferPointer { n in
+                        try cDocs.withUnsafeMutableBufferPointer { docsPtr in
+                            try checked(goss_grade_config_apply(self.engine.handle, buffer.baseAddress, buffer.count, s.baseAddress, s.count, d.baseAddress, d.count, n.baseAddress, docsPtr.baseAddress, lens, UInt32(names.count), rgb, &out, &unsupported))
+                        }
+                    }
+                }
+            }
+        }
+        return (out, unsupported)
+    }
+
+    /// A colour through a published look-up document whose references the host resolved,
+    /// each path the document names paired with the document it names.
+    public func applyLookDocument(_ document: String, references: [String: String], rgb: [Float]) throws -> (rgb: [Float], unsupported: UInt32) {
+        var bytes = Array(document.utf8)
+        var out = [Float](repeating: 0, count: 3)
+        var unsupported: UInt32 = 0
+        let names = Array(references.keys)
+        let docs = names.map { Array(references[$0]!.utf8) }
+        let lens = docs.map { $0.count }
+        var cNames: [UnsafePointer<CChar>?] = names.map { strdup($0).map { UnsafePointer($0) } }
+        defer { for p in cNames { free(UnsafeMutablePointer(mutating: p)) } }
+        let docPtrs: [UnsafeMutablePointer<UInt8>] = docs.map { d in
+            let p = UnsafeMutablePointer<UInt8>.allocate(capacity: max(d.count, 1))
+            p.initialize(from: d, count: d.count)
+            return p
+        }
+        defer { for p in docPtrs { p.deallocate() } }
+        var cDocs: [UnsafePointer<UInt8>?] = docPtrs.map { UnsafePointer($0) }
+        try bytes.withUnsafeMutableBufferPointer { buffer in
+            try cNames.withUnsafeMutableBufferPointer { n in
+                try cDocs.withUnsafeMutableBufferPointer { d in
+                    try checked(goss_grade_clf_apply_with(self.engine.handle, buffer.baseAddress, buffer.count, n.baseAddress, d.baseAddress, lens, UInt32(names.count), rgb, &out, &unsupported))
+                }
+            }
+        }
+        return (out, unsupported)
+    }
+
+    /// A colour through the ACES reference gamut compression, or back out of it; seven
+    /// parameters, thresholds, limits and the power, or nil for the published ones.
+    public static func compressGamut(_ rgb: [Float], params: [Float]? = nil, invert: Bool = false) -> [Float]? {
+        guard rgb.count == 3, params == nil || params?.count == 7 else { return nil }
+        var out = [Float](repeating: 0, count: 3)
+        let status: goss_status
+        if let params { status = goss_grade_gamut_compress(rgb, &out, params, invert ? 1 : 0) } else { status = goss_grade_gamut_compress(rgb, &out, nil, invert ? 1 : 0) }
+        return status == GOSS_OK ? out : nil
+    }
+
     /// A colour through a published look-up document.
     public func applyLookDocument(_ document: String, rgb: [Float]) throws -> (rgb: [Float], unsupported: UInt32) {
         var bytes = Array(document.utf8)
@@ -1418,6 +1560,31 @@ public final class GossAutoCut: @unchecked Sendable {
             }
         }
         return out
+    }
+
+    /// A frame through one effect of a published bundle over a window of the caller's, cut to
+    /// the frame and walked in tiles of the side given, or whole with a side of zero.
+    public func effectBundleRenderWindow(path: String, at index: UInt32, width: UInt32, height: UInt32, rgba: [UInt8], window: [Int32], tile: UInt32) throws -> [UInt8] {
+        guard window.count == 4 else { throw GossStatus.invalidArgument }
+        var bytes = Array(path.utf8)
+        var out = [UInt8](repeating: 0, count: Int(width) * Int(height) * 4)
+        try bytes.withUnsafeMutableBufferPointer { buffer in
+            try out.withUnsafeMutableBufferPointer { o in
+                try checked(goss_fx_bundle_render_window(self.engine.handle, buffer.baseAddress, buffer.count, index, width, height, rgba, o.baseAddress, window, tile))
+            }
+        }
+        return out
+    }
+
+    /// Whether one effect of a published bundle carries an overlay interact, which this host
+    /// names rather than draws.
+    public func effectBundleOverlay(path: String, at index: UInt32) throws -> Bool {
+        var bytes = Array(path.utf8)
+        var has: UInt32 = 0
+        try bytes.withUnsafeMutableBufferPointer { buffer in
+            try checked(goss_fx_bundle_overlay(self.engine.handle, buffer.baseAddress, buffer.count, index, &has))
+        }
+        return has != 0
     }
 
     /// Every cut of a plan, in order.

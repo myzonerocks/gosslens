@@ -7,7 +7,7 @@ const std = @import("std");
 const builtin = @import("builtin");
 const fx = @import("openfx.zig");
 
-pub const Error = error{ OutOfMemory, Refused, NoPlugin, Describe, Render, NoBundle };
+pub const Error = error{ OutOfMemory, Refused, NoPlugin, Describe, Render, NoBundle, Depth };
 
 /// A plugin library on disk, opened by the two entry points the contract
 /// publishes. Loading somebody else's code needs a loader, so a target
@@ -50,10 +50,14 @@ pub const Image = struct {
     width: u32,
     height: u32,
     row_bytes: u32,
-    /// Four channels of eight bits, which is what this host offers today and
-    /// what it tells a plugin it offers.
+    /// Four channels at the depth stated: eight-bit, sixteen-bit or real,
+    /// which are the depths this host tells a plugin it offers.
     depth: []const u8 = fx.depth.byte,
     components: []const u8 = fx.components.rgba,
+
+    pub fn bytesPerPixel(self: Image) u32 {
+        return fx.depth.bytesPerPixel(self.depth);
+    }
 };
 
 /// A clip as the plugin sees it: a name, and the image behind it this frame.
@@ -64,6 +68,9 @@ const Clip = struct {
     properties: fx.Properties,
     image: ?Image = null,
     frames: std.ArrayListUnmanaged(Held) = .empty,
+    /// The depth the plugin asked this clip to carry when its preferences
+    /// were taken, or nothing where it left the host's choice standing.
+    preferred_depth: ?[]const u8 = null,
 
     /// One frame of this clip, at the time it belongs to.
     const Held = struct { at: f64, image: Image };
@@ -190,6 +197,7 @@ pub const Effect = struct {
         for (self.clips.items) |clip| {
             clip.properties.deinit();
             clip.frames.deinit(self.gpa);
+            if (clip.preferred_depth) |held| self.gpa.free(held);
             self.gpa.free(clip.name);
             self.gpa.destroy(clip);
         }
@@ -263,6 +271,7 @@ pub const Effect = struct {
     /// Binds an image to a clip at a time, so a plugin reaching for another
     /// frame is answered from what the host holds rather than refused.
     pub fn bindAt(self: *Effect, clip_name: []const u8, at_time: f64, image: Image) Error!void {
+        if (!self.supportsDepth(image.depth)) return error.Depth;
         try self.bind(clip_name, image);
         const clip = self.clipNamed(clip_name) orelse return error.Refused;
         try clip.frames.append(self.gpa, .{ .at = at_time, .image = image });
@@ -319,8 +328,48 @@ pub const Effect = struct {
         self.created = true;
     }
 
-    /// Binds an image to a clip by name for this frame.
+    /// Whether the plugin said it can take pixels at a depth. A plugin that
+    /// stated none is taken at its word for eight-bit alone.
+    pub fn supportsDepth(self: *const Effect, depth: []const u8) bool {
+        const count = self.descriptor.dimension(fx.prop.supported_components);
+        if (count == 0) return std.mem.eql(u8, depth, fx.depth.byte);
+        for (0..count) |i| {
+            if (self.descriptor.textAt(fx.prop.supported_components, i)) |one| if (std.mem.eql(u8, one, depth)) return true;
+        }
+        return false;
+    }
+
+    /// Asks the plugin how it wants its clips: the depth each should carry,
+    /// as the contract's own action answers it. False where the plugin left
+    /// the host's choice standing, which the contract allows.
+    pub fn negotiate(self: *Effect) Error!bool {
+        var out_args = fx.Properties.init(self.gpa);
+        defer out_args.deinit();
+        const status = self.call(fx.action.get_clip_preferences, @ptrCast(&self.instance), null, @ptrCast(&out_args));
+        if (status == @as(fx.c.OfxStatus, @backingInt(fx.Status.reply_default))) return false;
+        if (status != fx.c.kOfxStatOK) return error.Refused;
+        for (self.clips.items) |clip| {
+            var key_buffer: [128]u8 = undefined;
+            const key = std.fmt.bufPrint(&key_buffer, "OfxImageClipPropDepth_{s}", .{clip.name}) catch continue;
+            if (out_args.text(key)) |asked| {
+                if (!self.supportsDepth(asked)) return error.Depth;
+                if (clip.preferred_depth) |old| self.gpa.free(old);
+                clip.preferred_depth = try self.gpa.dupe(u8, asked);
+            }
+        }
+        return true;
+    }
+
+    /// The depth a clip was asked to carry, where the plugin asked.
+    pub fn preferredDepth(self: *Effect, clip_name: []const u8) ?[]const u8 {
+        const clip = self.clipNamed(clip_name) orelse return null;
+        return clip.preferred_depth;
+    }
+
+    /// Binds an image to a clip by name for this frame. An image at a depth
+    /// the plugin never said it takes is refused rather than handed over.
     pub fn bind(self: *Effect, clip_name: []const u8, image: Image) Error!void {
+        if (!self.supportsDepth(image.depth)) return error.Depth;
         if (self.clipNamed(clip_name)) |clip| {
             clip.image = image;
             return;
@@ -338,6 +387,62 @@ pub const Effect = struct {
         try in_args.setInt(fx.prop.render_window, &window);
         self.at_time = at_time;
         if (self.call(fx.action.render, @ptrCast(&self.instance), @ptrCast(&in_args), null) != 0) return error.Render;
+    }
+
+    /// Renders over a window that may reach past the bound output: the window
+    /// is cut to the output's own bounds, refused when nothing remains, and
+    /// walked in tiles no larger than the side given where the plugin takes
+    /// tiles, or rendered whole where it said it does not.
+    pub fn renderTiled(self: *Effect, at_time: f64, window: [4]i32, tile: u32) Error!void {
+        const output = self.clipNamed("Output") orelse return error.Render;
+        const image = output.at(at_time) orelse return error.Render;
+        const cut: [4]i32 = .{
+            @max(window[0], 0),                               @max(window[1], 0),
+            @min(window[2], @as(i32, @intCast(image.width))), @min(window[3], @as(i32, @intCast(image.height))),
+        };
+        if (cut[2] <= cut[0] or cut[3] <= cut[1]) return error.Render;
+        const takes_tiles = (self.descriptor.int("OfxImageEffectPropSupportsTiles", 0) orelse 1) != 0;
+        if (!takes_tiles or tile == 0) return self.render(at_time, cut);
+        const side: i32 = @intCast(@min(tile, 16384));
+        var y = cut[1];
+        while (y < cut[3]) : (y += side) {
+            var x = cut[0];
+            while (x < cut[2]) : (x += side) {
+                try self.render(at_time, .{ x, y, @min(x + side, cut[2]), @min(y + side, cut[3]) });
+            }
+        }
+    }
+
+    /// Whether the plugin carries an overlay interact. This host draws none,
+    /// so the overlay is named to a caller rather than run.
+    pub fn hasOverlay(self: *const Effect) bool {
+        return self.descriptor.pointer("OfxImageEffectPluginPropOverlayInteractV1") != null;
+    }
+
+    /// Renders a run of frames the way the contract orders it: the sequence
+    /// opened once with its range and step, each frame rendered, the sequence
+    /// closed, so a plugin that readies itself for a run is told it is one.
+    pub fn renderSequence(self: *Effect, first: f64, last: f64, step: f64, window: [4]i32) Error!void {
+        if (!(step > 0) or last < first) return error.Render;
+        var in_args = fx.Properties.init(self.gpa);
+        defer in_args.deinit();
+        try in_args.setDouble("OfxImageEffectPropFrameRange", &.{ first, last });
+        try in_args.setDouble("OfxImageEffectPropFrameStep", &.{step});
+        try in_args.setInt("OfxPropIsInteractive", &.{0});
+        try in_args.setDouble("OfxImageEffectPropRenderScale", &.{ 1, 1 });
+        try in_args.setInt("OfxImageEffectPropSequentialRenderStatus", &.{1});
+        try in_args.setInt("OfxImageEffectPropInteractiveRenderStatus", &.{0});
+        if (!handled(self.call(fx.action.begin_sequence, @ptrCast(&self.instance), @ptrCast(&in_args), null))) return error.Render;
+        var at = first;
+        var result: Error!void = {};
+        while (at <= last + 1e-9) : (at += step) {
+            self.render(at, window) catch |failed| {
+                result = failed;
+                break;
+            };
+        }
+        if (!handled(self.call(fx.action.end_sequence, @ptrCast(&self.instance), @ptrCast(&in_args), null))) return error.Render;
+        return result;
     }
 };
 
@@ -360,7 +465,13 @@ pub const Host = struct {
         try held.properties.setText(fx.prop.name, "goss.engine");
         try held.properties.setText(fx.prop.label, "Gosslens");
         try held.properties.setInt("OfxImageEffectHostPropIsBackground", &.{0});
-        try held.properties.setInt("OfxImageEffectPropSupportsMultipleClipDepths", &.{0});
+        try held.properties.setInt("OfxImageEffectPropSupportsMultipleClipDepths", &.{1});
+        try held.properties.setInt("OfxImageEffectPropSupportsTiles", &.{1});
+        try held.properties.setInt("OfxImageEffectPropSupportsMultiResolution", &.{0});
+        try held.properties.setInt("OfxImageEffectPropSupportsOverlays", &.{0});
+        try held.properties.setTextAt(fx.prop.supported_components, 0, fx.depth.byte);
+        try held.properties.setTextAt(fx.prop.supported_components, 1, fx.depth.short);
+        try held.properties.setTextAt(fx.prop.supported_components, 2, fx.depth.float);
         only = held;
         return held;
     }
@@ -454,15 +565,19 @@ fn setPointerN(handle: ?*fx.c.OfxPropertySetStruct, name: [*c]const u8, count: c
 }
 
 fn setString(handle: ?*fx.c.OfxPropertySetStruct, name: [*c]const u8, at: c_int, value: [*c]const u8) callconv(.c) fx.c.OfxStatus {
-    _ = at;
     const held = asProperties(@ptrCast(handle)) orelse return fx.c.kOfxStatErrBadIndex;
-    held.setText(std.mem.span(name), std.mem.span(value)) catch return fx.c.kOfxStatErrMemory;
+    if (at < 0 or at > 64) return fx.c.kOfxStatErrBadIndex;
+    held.setTextAt(std.mem.span(name), @intCast(at), std.mem.span(value)) catch return fx.c.kOfxStatErrMemory;
     return fx.c.kOfxStatOK;
 }
 
 fn setStringN(handle: ?*fx.c.OfxPropertySetStruct, name: [*c]const u8, count: c_int, values: [*c]const [*c]const u8) callconv(.c) fx.c.OfxStatus {
     if (count < 1) return fx.c.kOfxStatOK;
-    return setString(handle, name, 0, values[0]);
+    for (0..@intCast(@min(count, 64))) |i| {
+        const status = setString(handle, name, @intCast(i), values[i]);
+        if (status != fx.c.kOfxStatOK) return status;
+    }
+    return fx.c.kOfxStatOK;
 }
 
 fn setDouble(handle: ?*fx.c.OfxPropertySetStruct, name: [*c]const u8, at: c_int, value: f64) callconv(.c) fx.c.OfxStatus {
@@ -517,26 +632,22 @@ fn getPointerN(handle: ?*fx.c.OfxPropertySetStruct, name: [*c]const u8, count: c
 }
 
 fn getString(handle: ?*fx.c.OfxPropertySetStruct, name: [*c]const u8, at: c_int, out: [*c][*c]u8) callconv(.c) fx.c.OfxStatus {
-    _ = at;
     const held = asProperties(@ptrCast(handle)) orelse return fx.c.kOfxStatErrBadIndex;
-    const named = std.mem.span(name);
-    const value = held.text(named) orelse return fx.c.kOfxStatErrUnknown;
-    // The host owns what it hands back, so it is kept with the property set
-    // rather than written onto a stack that is about to go.
-    const sentinel = held.gpa.allocSentinel(u8, value.len, 0) catch return fx.c.kOfxStatErrMemory;
-    @memcpy(sentinel, value);
-    held.setText(named, sentinel) catch {
-        held.gpa.free(sentinel);
-        return fx.c.kOfxStatErrMemory;
-    };
-    held.gpa.free(sentinel);
-    out[0] = @ptrCast(@constCast(held.text(named).?.ptr));
+    if (at < 0) return fx.c.kOfxStatErrBadIndex;
+    // The host owns what it hands back: the stored string carries its own
+    // terminator, so the pointer is the property's and outlives the call.
+    const value = held.textAt(std.mem.span(name), @intCast(at)) orelse return fx.c.kOfxStatErrUnknown;
+    out[0] = @ptrCast(@constCast(value.ptr));
     return fx.c.kOfxStatOK;
 }
 
 fn getStringN(handle: ?*fx.c.OfxPropertySetStruct, name: [*c]const u8, count: c_int, out: [*c][*c]u8) callconv(.c) fx.c.OfxStatus {
     if (count < 1) return fx.c.kOfxStatOK;
-    return getString(handle, name, 0, out);
+    for (0..@intCast(@min(count, 64))) |i| {
+        const status = getString(handle, name, @intCast(i), out + i);
+        if (status != fx.c.kOfxStatOK) return status;
+    }
+    return fx.c.kOfxStatOK;
 }
 
 fn getDouble(handle: ?*fx.c.OfxPropertySetStruct, name: [*c]const u8, at: c_int, out: [*c]f64) callconv(.c) fx.c.OfxStatus {
@@ -669,7 +780,7 @@ fn clipImage(clip: ?*fx.c.OfxImageClipStruct, at_time: fx.c.OfxTime, region: [*c
             to_y = @min(to_y, @as(i32, @intFromFloat(@ceil(region[0].y2))));
             if (to_x <= from_x or to_y <= from_y) return fx.c.kOfxStatFailed;
         }
-        const starts = @as(usize, @intCast(from_y)) * image.row_bytes + @as(usize, @intCast(from_x)) * 4;
+        const starts = @as(usize, @intCast(from_y)) * image.row_bytes + @as(usize, @intCast(from_x)) * image.bytesPerPixel();
         const answer = held.scratchSet() catch return fx.c.kOfxStatErrMemory;
         answer.setPointer(fx.prop.data, @ptrCast(image.pixels.ptr + starts)) catch return fx.c.kOfxStatErrMemory;
         answer.setInt(fx.prop.row_bytes, &.{@intCast(image.row_bytes)}) catch return fx.c.kOfxStatErrMemory;
@@ -1323,4 +1434,98 @@ test "the timeline, progress and message suites answer a plugin as the contract 
     try t.expectEqual(fx.c.kOfxStatOK, messages.clearPersistentMessage.?(handle));
     try t.expectEqual(@as(usize, 0), effect.persistent_message.text_len);
     try t.expectEqual(fx.c.kOfxStatReplyNo, messages.message.?(handle, fx.c.kOfxMessageQuestion, "ask", "continue?"));
+}
+
+test "a plugin that takes reals renders them exactly, asks for them, and a byte-only plugin is never handed them" {
+    const host = try Host.init(t.allocator);
+    defer host.deinit();
+    const plugin = OfxGetPluginDissolve(0) orelse return error.NoPlugin;
+    const effect = try host.open(plugin);
+    defer host.close(effect);
+    host.live = effect;
+    defer host.live = null;
+    try effect.describe(fx.context.transition);
+    try effect.create();
+    try t.expect(effect.supportsDepth(fx.depth.float));
+    try t.expect(!effect.supportsDepth(fx.depth.short));
+
+    const side: u32 = 4;
+    var from: [4 * 4 * 4]f32 = @splat(0.0);
+    var to: [4 * 4 * 4]f32 = @splat(1.0);
+    var drawn: [4 * 4 * 4]f32 = @splat(-1.0);
+    const row: u32 = side * 16;
+    try effect.bind("SourceFrom", .{ .pixels = std.mem.sliceAsBytes(&from), .width = side, .height = side, .row_bytes = row, .depth = fx.depth.float });
+    try effect.bind("SourceTo", .{ .pixels = std.mem.sliceAsBytes(&to), .width = side, .height = side, .row_bytes = row, .depth = fx.depth.float });
+    try effect.bind("Output", .{ .pixels = std.mem.sliceAsBytes(&drawn), .width = side, .height = side, .row_bytes = row, .depth = fx.depth.float });
+    // Asked its preferences, the dissolve asks for reals on every clip.
+    try t.expect(try effect.negotiate());
+    try t.expectEqualStrings(fx.depth.float, effect.preferredDepth("Output").?);
+    try effect.setParam("Transition", 0.25);
+    try effect.render(0, .{ 0, 0, @intCast(side), @intCast(side) });
+    for (drawn) |value| try t.expectApproxEqAbs(@as(f32, 0.25), value, 1e-6);
+
+    // The upstream plugin states eight-bit alone, so a real image never reaches it.
+    if (OfxGetNumberOfPlugins() < 1) return error.SkipZigTest;
+    const invert = try host.open(OfxGetPlugin(0) orelse return error.NoPlugin);
+    defer host.close(invert);
+    try invert.describe(fx.context.filter);
+    try invert.create();
+    try t.expectError(error.Depth, invert.bind("Source", .{ .pixels = std.mem.sliceAsBytes(&from), .width = side, .height = side, .row_bytes = row, .depth = fx.depth.float }));
+}
+
+test "a run of frames is rendered as one sequence, opened and closed around every frame" {
+    const plugin = OfxGetPluginDissolve(0) orelse return error.NoPlugin;
+    const host = try Host.init(t.allocator);
+    defer host.deinit();
+    const effect = try host.open(plugin);
+    defer host.close(effect);
+    host.live = effect;
+    defer host.live = null;
+    try effect.describe(fx.context.transition);
+    try effect.create();
+    const side: u32 = 2;
+    var from: [2 * 2 * 4]u8 = @splat(0);
+    var to: [2 * 2 * 4]u8 = @splat(200);
+    var drawn: [2 * 2 * 4]u8 = @splat(7);
+    try effect.bind("SourceFrom", .{ .pixels = &from, .width = side, .height = side, .row_bytes = side * 4 });
+    try effect.bind("SourceTo", .{ .pixels = &to, .width = side, .height = side, .row_bytes = side * 4 });
+    try effect.bind("Output", .{ .pixels = &drawn, .width = side, .height = side, .row_bytes = side * 4 });
+    // The mix animates from nothing to all over the run; the last frame
+    // rendered is the one left in the output.
+    try effect.keyParam("Transition", 0, 0);
+    try effect.keyParam("Transition", 20, 1);
+    try effect.renderSequence(0, 20, 10, .{ 0, 0, @intCast(side), @intCast(side) });
+    try t.expectEqual(@as(u8, 200), drawn[0]);
+    try effect.renderSequence(0, 10, 10, .{ 0, 0, @intCast(side), @intCast(side) });
+    try t.expectEqual(@as(u8, 100), drawn[0]);
+    // A step that would never advance is refused rather than looped on.
+    try t.expectError(error.Render, effect.renderSequence(0, 10, 0, .{ 0, 0, @intCast(side), @intCast(side) }));
+}
+
+test "a window past the bound output is cut to it and rendered in tiles" {
+    const plugin = OfxGetPluginDissolve(0) orelse return error.NoPlugin;
+    const host = try Host.init(t.allocator);
+    defer host.deinit();
+    const effect = try host.open(plugin);
+    defer host.close(effect);
+    host.live = effect;
+    defer host.live = null;
+    try effect.describe(fx.context.transition);
+    try effect.create();
+    const side: u32 = 4;
+    var from: [4 * 4 * 4]u8 = @splat(0);
+    var to: [4 * 4 * 4]u8 = @splat(200);
+    var drawn: [4 * 4 * 4]u8 = @splat(7);
+    try effect.bind("SourceFrom", .{ .pixels = &from, .width = side, .height = side, .row_bytes = side * 4 });
+    try effect.bind("SourceTo", .{ .pixels = &to, .width = side, .height = side, .row_bytes = side * 4 });
+    try effect.bind("Output", .{ .pixels = &drawn, .width = side, .height = side, .row_bytes = side * 4 });
+    try effect.keyParam("Transition", 0, 1);
+    // Asked for twice the image in three-pixel tiles, the host renders the
+    // image and no more: every pixel is drawn, none past the edge is touched.
+    try effect.renderTiled(0, .{ -2, -2, 8, 8 }, 3);
+    for (drawn) |one| try t.expectEqual(@as(u8, 200), one);
+    // A window with nothing inside the output is refused rather than drawn.
+    try t.expectError(error.Render, effect.renderTiled(0, .{ 4, 4, 9, 9 }, 3));
+    // The reference transition carries no overlay, and the host says so.
+    try t.expect(!effect.hasOverlay());
 }

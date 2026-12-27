@@ -1,0 +1,45 @@
+#usda 1.0
+(
+    defaultPrim = "set"
+    metersPerUnit = 1
+    upAxis = "Y"
+)
+def Xform "set" (
+    variants = { string look = "night" }
+    prepend variantSets = "look"
+)
+{
+    double3 xformOp:translate = (4, 5, 6)
+    float3 xformOp:rotateXYZ = (0, 90, 0)
+    float3 xformOp:scale = (2, 2, 2)
+    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ", "xformOp:scale"]
+    variantSet "look" = {
+        "night" {
+            uniform token purpose = "render"
+        }
+        "day" {
+            uniform token purpose = "proxy"
+        }
+    }
+    def Mesh "floor" (
+        instanceable = true
+    )
+    {
+        int[] faceVertexCounts = [4, 4]
+        int[] faceVertexIndices = [0, 1, 2, 3, 3, 2, 1, 0]
+        point3f[] points = [(-1, 0, -1), (1, 0, -1), (1, 0, 1), (-1, 0, 1)]
+        rel material:binding = </looks/stone>
+        token visibility = "invisible"
+    }
+    def Xform "lamp" (
+        references = @lamp.usda@</lamp>
+    )
+    {
+    }
+}
+def Scope "looks"
+{
+    def Material "stone"
+    {
+    }
+}

@@ -765,6 +765,9 @@ pub const TintField = struct {
     /// region's real highlights, shimmer adds a stable micro-glint, metallic
     /// drives a stronger sheen with a contrast boost.
     finish: TintFinish = .matte,
+    /// A parameter name whose live value overrides `opacity` each frame, so a
+    /// host dial eases the makeup on and off. Empty keeps the static opacity.
+    opacity_param: []const u8 = "",
 };
 
 pub const SmoothField = struct {
@@ -774,6 +777,9 @@ pub const SmoothField = struct {
     amount: f32 = 0.5,
     /// The mask channel the smooth acts on; a smooth naming none is inert.
     mask_channel: ?u8 = null,
+    /// A parameter name whose live value overrides `amount` each frame, so a
+    /// host dial eases the smoothing. Empty keeps the static amount.
+    amount_param: []const u8 = "",
 };
 
 pub const PaintField = struct {
@@ -838,6 +844,9 @@ pub const RetouchField = struct {
     /// amount (0..1) scales the effect.
     mode: enum { blemish, shine, age, youth } = .blemish,
     amount: f32 = 0.5,
+    /// A parameter name whose live value overrides `amount` each frame, so a
+    /// host dial eases the retouch. Empty keeps the static amount.
+    amount_param: []const u8 = "",
     /// The mask channel the retouch acts on; a retouch naming none is inert.
     mask_channel: ?u8 = null,
     /// How deeply an age retouch draws the lines a face creases into, which
@@ -3688,6 +3697,9 @@ fn parseNodes(arena: std.mem.Allocator, diags: *Diagnostics, path: *PathStack, a
                     } else try diags.add(path.slice(), "tint color must be three numbers", .{});
                 }
                 if (getField(tv.object, "opacity")) |v| field.opacity = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.opacity)), 0.0, 1.0);
+                if (getField(tv.object, "opacity_param")) |v| {
+                    if (try expectString(diags, path, v)) |s| field.opacity_param = try arena.dupe(u8, s);
+                }
                 if (getField(tv.object, "mask")) |v| {
                     if (try expectString(diags, path, v)) |name| {
                         if (maskChannelIndex(name)) |channel| field.mask_channel = channel else try diags.add(path.slice(), "tint mask names an unknown channel '{s}'", .{name});
@@ -3732,6 +3744,9 @@ fn parseNodes(arena: std.mem.Allocator, diags: *Diagnostics, path: *PathStack, a
             } else {
                 var field: SmoothField = .{};
                 if (getField(sv.object, "amount")) |v| field.amount = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.amount)), -1.0, 1.0);
+                if (getField(sv.object, "amount_param")) |v| {
+                    if (try expectString(diags, path, v)) |s| field.amount_param = try arena.dupe(u8, s);
+                }
                 if (getField(sv.object, "mask")) |v| {
                     if (try expectString(diags, path, v)) |name| {
                         if (maskChannelIndex(name)) |channel| field.mask_channel = channel else try diags.add(path.slice(), "smooth mask names an unknown channel '{s}'", .{name});
@@ -3848,6 +3863,9 @@ fn parseNodes(arena: std.mem.Allocator, diags: *Diagnostics, path: *PathStack, a
                     }
                 }
                 if (getField(rv.object, "amount")) |v| field.amount = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.amount)), 0.0, 1.0);
+                if (getField(rv.object, "amount_param")) |v| {
+                    if (try expectString(diags, path, v)) |s| field.amount_param = try arena.dupe(u8, s);
+                }
                 if (getField(rv.object, "texture")) |v| field.texture = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.texture)), 0.0, 1.0);
                 if (getField(rv.object, "lines")) |v| field.lines = std.math.clamp(@as(f32, @floatCast(numberOf(v) orelse field.lines)), 0.0, 1.0);
                 if (getField(rv.object, "mask")) |v| {

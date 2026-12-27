@@ -111,6 +111,26 @@ extension GossSession {
         return value
     }
 
+    /// Writes a live parameter of the active lens by name, clamped into the
+    /// range the manifest declares: what a strength or amount dial calls.
+    public func setParameter(_ name: String, _ value: Float) throws {
+        let bytes = Array(name.utf8)
+        try bytes.withUnsafeBufferPointer { buffer in
+            try checked(goss_session_set_parameter(handle, buffer.baseAddress, buffer.count, value))
+        }
+    }
+
+    /// What the lens worn now needs of its host before it can draw, as the
+    /// GOSS_LENS_WANTS_* bits. Nil with no lens on, which is not the same as a
+    /// lens that needs nothing.
+    public func lensRequirements() throws -> UInt32? {
+        var wants: UInt32 = 0
+        let status = goss_session_lens_requirements(handle, &wants)
+        if status == GOSS_AGAIN { return nil }
+        try checked(status)
+        return wants
+    }
+
     /// Pulls the next block of mixed lens audio (frames interleaved s16) that
     /// play_sound triggers produced, for the app to route to platform audio.
     public func pullAudio(into out: inout [Int16], frames: UInt32) throws {

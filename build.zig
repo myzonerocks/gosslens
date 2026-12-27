@@ -1156,6 +1156,16 @@ pub fn build(b: *std.Build) void {
         character_package_step.dependOn(&run.step);
     }
 
+    const beauty_package_step = b.step("beauty-package", "Package every beauty piece into .lens-packages/");
+    for (listLensesUnder(b, "lenses/beauty")) |lens_dir| {
+        const run = b.addRunArtifact(lens_validator_exe);
+        run.setCwd(b.path("."));
+        run.addArg(lens_dir);
+        run.addArg("--package");
+        run.addArg(b.fmt(".lens-packages/{s}", .{std.fs.path.basename(lens_dir)}));
+        beauty_package_step.dependOn(&run.step);
+    }
+
     const voice_package_step = b.step("voice-package", "Package every voice into .lens-packages/");
     for (listLensesUnder(b, "lenses/voices")) |lens_dir| {
         const run = b.addRunArtifact(lens_validator_exe);
@@ -1178,6 +1188,7 @@ pub fn build(b: *std.Build) void {
         .{ .dir = "lenses/ensembles", .packaged = ensemble_package_step },
         .{ .dir = "lenses/environments", .packaged = environment_package_step },
         .{ .dir = "lenses/voices", .packaged = voice_package_step },
+        .{ .dir = "lenses/beauty", .packaged = beauty_package_step },
     };
     // One step per family as well, so a lane can publish the families as
     // separate short jobs rather than one long one a runner may not outlive.

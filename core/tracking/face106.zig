@@ -78,19 +78,20 @@ pub fn reshapeHubs(contour: *const [point_count * 2]f32) [4]f32 {
 }
 
 /// Maps a fill()-normalized point from sensor space into the space of
-/// a frame drawn with the preview blit's mirror and quarter turns -
-/// mirror first, then rotation, the blit's own transform order.
+/// a frame drawn with the preview blit's quarter turns and mirror, the
+/// blit's own order: the turn, then the picture's left-right.
 pub fn transformPoint(u: f32, v: f32, rotation_quarter_turns: u32, mirror: bool) [2]f32 {
-    var x = u * 2.0 - 1.0;
+    const x = u * 2.0 - 1.0;
     const y = 1.0 - v * 2.0;
-    if (mirror) x = -x;
-    const rotated: [2]f32 = switch (rotation_quarter_turns % 4) {
+    var rotated: [2]f32 = switch (rotation_quarter_turns % 4) {
         0 => .{ x, y },
-        1 => .{ -y, x },
+        1 => .{ y, -x },
         2 => .{ -x, -y },
-        3 => .{ y, -x },
+        3 => .{ -y, x },
         else => unreachable,
     };
+    // The mirror is the picture's left-right, so it flips after the turn.
+    if (mirror) rotated[0] = -rotated[0];
     return .{ (rotated[0] + 1.0) * 0.5, (1.0 - rotated[1]) * 0.5 };
 }
 
@@ -171,14 +172,14 @@ test "transformPoint matches the preview blit for every camera pose" {
     const id = transformPoint(0.25, 0.75, 0, false);
     try t.expectApproxEqAbs(@as(f32, 0.25), id[0], eps);
     try t.expectApproxEqAbs(@as(f32, 0.75), id[1], eps);
-    // Rear camera (3 quarter turns, unmirrored): (u, v) -> (1 - v, u).
-    const rear = transformPoint(0.25, 0.75, 3, false);
+    // Rear camera (one clockwise quarter turn, unmirrored): (u, v) -> (1 - v, u).
+    const rear = transformPoint(0.25, 0.75, 1, false);
     try t.expectApproxEqAbs(@as(f32, 0.25), rear[0], eps);
     try t.expectApproxEqAbs(@as(f32, 0.25), rear[1], eps);
-    // Front camera (1 quarter turn, mirrored): (u, v) -> (v, u).
-    const front = transformPoint(0.25, 0.75, 1, true);
-    try t.expectApproxEqAbs(@as(f32, 0.75), front[0], eps);
-    try t.expectApproxEqAbs(@as(f32, 0.25), front[1], eps);
+    // Front camera (three quarter turns, mirrored): (u, v) -> (1 - v, u).
+    const front = transformPoint(0.25, 0.75, 3, true);
+    try t.expectApproxEqAbs(@as(f32, 0.25), front[0], eps);
+    try t.expectApproxEqAbs(@as(f32, 0.75), front[1], eps);
     // Mirror alone flips only the horizontal axis.
     const mirrored = transformPoint(0.25, 0.75, 0, true);
     try t.expectApproxEqAbs(@as(f32, 0.75), mirrored[0], eps);

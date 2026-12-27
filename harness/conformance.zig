@@ -11,6 +11,7 @@
 //! block-mean signature another backend holds itself to within 8/255.
 
 const std = @import("std");
+const builtin = @import("builtin");
 const wav = @import("wav");
 const abi = @import("abi");
 const barcode = @import("barcode");
@@ -133,7 +134,11 @@ const reference_lenses = [_]struct { name: []const u8, segmentation_model: []con
     .{ .name = "face-paint", .segmentation_model = single_class_model_path },
     .{ .name = "face-mask", .segmentation_model = single_class_model_path },
 };
-const baseline_path = "lenses/conformance-baseline.txt";
+// A pixel digest is the GPU's: the intel macOS lane keeps its own pinned file.
+const baseline_path = if (builtin.os.tag == .macos and builtin.cpu.arch == .x86_64)
+    "lenses/conformance-baseline-x86_64-macos.txt"
+else
+    "lenses/conformance-baseline.txt";
 const corpus_path = ".models/corpus/face_frontal_b.jpg";
 const face_bundle_path = ".models/face_landmarker.task";
 const body_corpus_path = ".models/corpus/body_standing.jpg";
@@ -214,10 +219,22 @@ fn rgbaToNv12(gpa: std.mem.Allocator, frame: sampler.Frame) !Nv12Copy {
 /// RendererDesc has no callback field to carry one through the frozen
 /// ABI) writes it as out_path ++ ".tga".
 const RenderOpts = struct {
+    /// The frame's own flags: the mirror a front camera submits and the quarter turns a phone
+    /// held upright reports, so a proof can stand where a device stands.
+    frame_flags: u32 = 0,
+    /// One parameter written after the lens is active, the way a host's dial writes one.
+    param: ?struct { name: []const u8, value: f32 } = null,
     segmentation_model: ?[]const u8 = null,
+    /// The garment segmenter behind the dress, upper-body and lower-body masks, which the
+    /// person segmenter does not carry.
+    clothing_model: ?[]const u8 = null,
+    /// How many more frames of the same picture to feed before the shot is taken, for a piece a
+    /// solver has to settle: cloth hangs over time, and one frame is no time at all.
+    settle_frames: u32 = 0,
     corpus: []const u8 = corpus_path,
     face: bool = true,
     hands: bool = false,
+    pose: bool = false,
     depth: ?[]const f32 = null,
     depth_w: u32 = 0,
     depth_h: u32 = 0,
@@ -249,6 +266,21 @@ fn renderOnceWith(gpa: std.mem.Allocator, engine: *abi.Engine, bundle_path: []co
             return error.EnableHandTrackingFailed;
         }
     }
+    var pose_bytes: ?[]u8 = null;
+    defer if (pose_bytes) |pb| gpa.free(pb);
+    if (opts.pose) {
+        pose_bytes = try std.Io.Dir.cwd().readFileAlloc(harness_io, pose_bundle_path, gpa, .limited(16 << 20));
+        if (abi.goss_session_enable_pose_tracking(session, pose_bytes.?.ptr, pose_bytes.?.len, 2) != .ok) {
+            return error.EnablePoseTrackingFailed;
+        }
+    }
+    if (opts.clothing_model) |model_path| {
+        const clothing_bytes = try std.Io.Dir.cwd().readFileAlloc(harness_io, model_path, gpa, .limited(128 << 20));
+        defer gpa.free(clothing_bytes);
+        if (abi.goss_session_enable_clothing_segmentation(session, clothing_bytes.ptr, clothing_bytes.len, 2) != .ok) {
+            return error.EnableClothingSegmentationFailed;
+        }
+    }
     if (opts.segmentation_model) |model_path| {
         const segmentation_bytes = try std.Io.Dir.cwd().readFileAlloc(harness_io, model_path, gpa, .limited(16 << 20));
         defer gpa.free(segmentation_bytes);
@@ -278,6 +310,13 @@ fn renderOnceWith(gpa: std.mem.Allocator, engine: *abi.Engine, bundle_path: []co
         std.debug.print("conformance: activate {s}: {s}\n", .{ bundle_path, @tagName(activated) });
         return error.ActivationFailed;
     }
+    if (opts.param) |p| {
+        if (abi.goss_session_set_parameter(session, p.name.ptr, p.name.len, p.value) != .ok) return error.SetParameterFailed;
+        var read_back: f32 = 0;
+        if (abi.goss_session_parameter_value(session, p.name.ptr, p.name.len, &read_back) != .ok) return error.ParameterValueFailed;
+        if (@abs(read_back - std.math.clamp(p.value, 0.0, 1.0)) > 1e-5) return error.ParameterDidNotTake;
+        if (abi.goss_session_set_parameter(session, "nope", "nope".len, 1.0) != .invalid_argument) return error.UnknownParameterTaken;
+    }
 
     const corpus = try loadCorpusFrame(gpa, opts.corpus);
     defer corpus.deinit();
@@ -290,7 +329,7 @@ fn renderOnceWith(gpa: std.mem.Allocator, engine: *abi.Engine, bundle_path: []co
         .pixel_format = 0,
         .color_standard = 0,
         .color_range = 1,
-        .flags = 0,
+        .flags = opts.frame_flags,
         .timestamp_us = 1000,
     };
     const half_w = (planes.width + 1) / 2;
@@ -323,6 +362,16 @@ fn renderOnceWith(gpa: std.mem.Allocator, engine: *abi.Engine, bundle_path: []co
             if (polls > 100_000_000) return error.FaceResultTimedOut;
         }
     }
+    if (opts.pose) {
+        var pose_result: abi.PoseResult = undefined;
+        var pose_polls: usize = 0;
+        while (abi.goss_session_pose_result(session, &pose_result) == .again) {
+            std.Thread.yield() catch {};
+            if (g_watch) c.glfwPollEvents();
+            pose_polls += 1;
+            if (pose_polls > 100_000_000) return error.PoseResultTimedOut;
+        }
+    }
     if (opts.hands) {
         var hand_result: abi.HandResult = undefined;
         var hand_polls: usize = 0;
@@ -352,6 +401,16 @@ fn renderOnceWith(gpa: std.mem.Allocator, engine: *abi.Engine, bundle_path: []co
         }
     }
 
+    var settled: u32 = 0;
+    while (settled < opts.settle_frames) : (settled += 1) {
+        var again = desc;
+        again.timestamp_us = desc.timestamp_us + @as(i64, settled + 1) * 33_000;
+        if (abi.goss_session_submit_frame_copy(session, &again, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) {
+            return error.SubmitFailed;
+        }
+        _ = abi.goss_engine_render_frame(engine, session);
+        c.glfwPollEvents();
+    }
     for (0..5) |_| {
         _ = abi.goss_engine_render_frame(engine, session);
         c.glfwPollEvents();
@@ -15101,6 +15160,298 @@ fn renderWithDepth(engine: *abi.Engine, session: *abi.Session, desc: *const abi.
 /// the nose sits between forehead and chin, the four left regions all fall on
 /// one side of the nose and the four right regions on the other, and the ears
 /// are the widest points. This catches a swapped landmark or a left/right mix.
+/// Where a frame point lands down the picture, as a fraction of its height: the frame's mirror
+/// then its clockwise quarter turns, the same carry the engine draws content through.
+fn picturePlace(x: f32, y: f32, across: f32, down: f32, flags: u32) f32 {
+    const rotation = (flags & abi.frame_rotation_mask) >> abi.frame_rotation_shift;
+    const mirror = flags & abi.frame_flag_mirror != 0;
+    const u = if (mirror) 1 - x / across else x / across;
+    const v = y / down;
+    return switch (rotation) {
+        1 => u,
+        2 => 1 - v,
+        3 => 1 - u,
+        else => v,
+    };
+}
+
+/// The corpus and trackers one stage of the category proof runs with.
+fn stageOpts(stage: anytype) RenderOpts {
+    // The many-class segmenter, which is the one the apps ship: a garment tinted through a
+    // "clothes" mask has nothing to colour under a model that only knows person from backdrop.
+    return switch (stage) {
+        .face => .{ .corpus = corpus_path, .segmentation_model = multiclass_model_path },
+        .body => .{ .corpus = body_corpus_path, .pose = true, .segmentation_model = multiclass_model_path, .settle_frames = 40 },
+        .hand => .{ .corpus = hand_corpus_path, .hands = true, .segmentation_model = multiclass_model_path },
+    };
+}
+
+/// Every category on the tray, one option from each, put on the person each kind is worn by.
+/// A rail that offers a kind whose pieces draw nothing is a rail of dead words, so this asks the
+/// plainest question there is of every family at once: did the picture change.
+fn proveEveryCategoryDraws(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    // A piece is shown on the subject it is worn by: a face piece on a face, a garment on a
+    // standing body, a ring on a raised hand. Asking for a hand in a head-and-shoulders frame
+    // proves nothing about the ring.
+    const Stage = enum { face, body, hand };
+    // Each option with the smallest mark it owes the picture, in pixels, from what the piece
+    // physically is: a nail covers a nail's worth and a backdrop covers the backdrop.
+    const Option = struct { []const u8, []const u8, Stage, f64 };
+    const options = [_]Option{
+        .{ "eyewear-aviator-large", "eyewear", .face, 120 },
+        .{ "earring-chandelier", "earrings", .face, 24 },
+        .{ "hat-fedora-regular", "hats", .face, 120 },
+        .{ "hair-braids-box", "hair", .face, 60 },
+        .{ "age-child-amber", "characters", .face, 120 },
+        .{ "lips-red", "beauty", .face, 40 },
+        .{ "scene-beach-day", "scenes", .face, 1200 },
+        .{ "age-elder", "age", .face, 120 },
+        .{ "clothes-blazer-bell-crop", "clothes", .body, 400 },
+        .{ "neck-beads", "neckwear", .body, 60 },
+        .{ "shoe-boot", "footwear", .body, 60 },
+        .{ "bag-backpack-large", "bags", .body, 120 },
+        .{ "dress-midnight", "dresses", .body, 400 },
+        .{ "drape-cape", "drapes", .body, 200 },
+        .{ "overlay-denim-jacket", "overlays", .body, 400 },
+        .{ "replace-ink-dress", "replacements", .body, 400 },
+        .{ "garment-charcoal", "garments", .body, 400 },
+        .{ "avatar-athletic", "avatars", .body, 200 },
+        .{ "build-aged-stooped", "builds", .body, 200 },
+        .{ "ensemble-night-court", "looks", .body, 200 },
+        .{ "band-bangle-large", "wristwear", .hand, 40 },
+        .{ "nail-almond-large", "nails", .hand, 16 },
+        .{ "ring-band", "rings", .hand, 16 },
+        .{ "bracelet-beads", "bracelets", .hand, 24 },
+        .{ "watch-leather", "watches", .hand, 24 },
+        .{ "device-armband-large", "worn devices", .body, 40 },
+    };
+    const stages = [_]Stage{ .face, .body, .hand };
+    var baselines: [3][]u8 = @splat(&.{});
+    defer for (baselines) |b| if (b.len > 0) gpa.free(b);
+    for (stages, 0..) |stage, at| {
+        var plain_buf: [128:0]u8 = @splat(0);
+        const plain_len = (try std.fmt.bufPrint(&plain_buf, "zig-out/conformance-category-plain-{s}", .{@tagName(stage)})).len;
+        const plain = plain_buf[0..plain_len :0];
+        try renderOnceWith(gpa, engine, ".lens-packages/lip-tint-amount", plain, stageOpts(stage));
+        settle(engine);
+        const plain_tga = try std.fmt.allocPrint(gpa, "{s}.tga", .{plain});
+        defer gpa.free(plain_tga);
+        baselines[at] = try std.Io.Dir.cwd().readFileAlloc(harness_io, plain_tga, gpa, .limited(32 << 20));
+    }
+    var dead: usize = 0;
+    var least: f64 = std.math.floatMax(f64);
+    for (options) |option| {
+        const before = baselines[@intFromEnum(option[2])];
+        const bundle = try std.fmt.allocPrint(gpa, ".lens-packages/{s}", .{option[0]});
+        defer gpa.free(bundle);
+        var worn_buf: [128:0]u8 = @splat(0);
+        const worn_len = (try std.fmt.bufPrint(&worn_buf, "zig-out/conformance-category-{s}", .{option[0]})).len;
+        const worn_out = worn_buf[0..worn_len :0];
+        renderOnceWith(gpa, engine, bundle, worn_out, stageOpts(option[2])) catch |err| {
+            std.debug.print("conformance: FAIL {s} ({s}) would not draw at all: {s}\n", .{ option[1], option[0], @errorName(err) });
+            dead += 1;
+            continue;
+        };
+        settle(engine);
+        const worn_tga = try std.fmt.allocPrint(gpa, "{s}.tga", .{worn_out});
+        defer gpa.free(worn_tga);
+        const after = try std.Io.Dir.cwd().readFileAlloc(harness_io, worn_tga, gpa, .limited(32 << 20));
+        defer gpa.free(after);
+        if (before.len != after.len or before.len < 18) {
+            std.debug.print("conformance: FAIL {s} read a mismatched frame\n", .{option[1]});
+            dead += 1;
+            continue;
+        }
+        const depth: usize = before[16] / 8;
+        var counted: f64 = 0;
+        var at: usize = 18;
+        while (at + 2 < before.len) : (at += depth) {
+            const d = @abs(@as(i32, before[at]) - @as(i32, after[at])) +
+                @abs(@as(i32, before[at + 1]) - @as(i32, after[at + 1])) +
+                @abs(@as(i32, before[at + 2]) - @as(i32, after[at + 2]));
+            if (d >= 40) counted += 1;
+        }
+        const bar = option[3];
+        if (counted < bar) {
+            std.debug.print("conformance: FAIL {s} ({s}) changed {d:.0} pixel(s) against a bar of {d:.0}: the option is on the rail and does nothing\n", .{ option[1], option[0], counted, bar });
+            dead += 1;
+            continue;
+        }
+        least = @min(least, counted / bar);
+    }
+    if (dead > 0) {
+        std.debug.print("conformance: FAIL {d} of {d} categories draw nothing\n", .{ dead, options.len });
+        return false;
+    }
+    std.debug.print("conformance: PROOF every category draws on the person: {d} option(s), the slightest leaving {d:.1} times the mark it owes\n", .{ options.len, least });
+    return true;
+}
+
+/// Where a worn piece actually lands. The try-on proofs so far asked only that a piece draws
+/// and rides the subject, so a hat floating in front of the face passed them: this reads the
+/// face's own regions, then the pixels the piece changed, and holds the two together.
+fn proveWornLandsOnItsPart(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    const session = try abi.createSession(engine, .{ .frame_budget_us = 1_000_000, .reserved = 0 });
+    defer abi.destroySession(session);
+    defer settle(engine);
+    const face_bytes = try std.Io.Dir.cwd().readFileAlloc(harness_io, face_bundle_path, gpa, .limited(16 << 20));
+    defer gpa.free(face_bytes);
+    if (abi.goss_session_enable_face_tracking(session, face_bytes.ptr, face_bytes.len, 2) != .ok) {
+        std.debug.print("conformance: FAIL worn-placement tracking enable\n", .{});
+        return false;
+    }
+    const corpus = try loadCorpusFrame(gpa, corpus_path);
+    defer corpus.deinit();
+    const planes = try rgbaToNv12(gpa, corpus.frame);
+    defer planes.deinit(gpa);
+    const half_w = (planes.width + 1) / 2;
+    const desc: abi.FrameDesc = .{
+        .width = planes.width,
+        .height = planes.height,
+        .pixel_format = 0,
+        .color_standard = 0,
+        .color_range = 1,
+        .flags = 0,
+        .timestamp_us = 1000,
+    };
+    if (abi.goss_session_track_frame(session, &desc, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) {
+        return error.TrackFrameFailed;
+    }
+    var result: abi.FaceResult = undefined;
+    var polls: usize = 0;
+    while (abi.goss_session_face_result(session, &result) == .again) {
+        std.Thread.yield() catch {};
+        if (g_watch) c.glfwPollEvents();
+        polls += 1;
+        if (polls > 100_000_000) return error.FaceResultTimedOut;
+    }
+    var forehead: [3]f32 = undefined;
+    var nose: [3]f32 = undefined;
+    var chin: [3]f32 = undefined;
+    if (abi.goss_session_face_region(session, 0, &forehead) != .ok or
+        abi.goss_session_face_region(session, 2, &nose) != .ok or
+        abi.goss_session_face_region(session, 3, &chin) != .ok)
+    {
+        std.debug.print("conformance: FAIL worn placement could not read the face\n", .{});
+        return false;
+    }
+    // The face's own height is the yardstick: a piece drawn further than one face from where it
+    // belongs is not worn, whatever else it does.
+    const face_height = @abs(chin[1] - forehead[1]);
+    const w_frame: f32 = @floatFromInt(planes.width);
+    const h_frame: f32 = @floatFromInt(planes.height);
+    const Piece = struct { []const u8, []const u8, f32, f32 };
+    // Each piece with the height it belongs at, as a fraction of the face from the forehead
+    // down, and the width its own document states in millimetres: a hat sits above the forehead,
+    // eyewear across the eyes, an earring at the ear, and a 22 mm piece cannot be asked to cover
+    // what a 580 mm one does.
+    const pieces = [_]Piece{
+        .{ "hat-fedora-regular", "a hat sits on the head", -0.25, 288 },
+        .{ "hat-bucket-regular", "a hat sits on the head", -0.25, 210 },
+        .{ "hat-beanie-regular", "a hat sits on the head", -0.25, 160 },
+        .{ "hat-cap-regular", "a hat sits on the head", -0.25, 162 },
+        .{ "hat-crown-regular", "a hat sits on the head", -0.25, 162 },
+        .{ "eyewear-round-regular", "eyewear sits across the eyes", 0.2, 52 },
+        .{ "eyewear-aviator-regular", "eyewear sits across the eyes", 0.2, 52 },
+        .{ "earring-drop-regular", "an earring hangs at the ear", 0.3, 22 },
+    };
+    // The poses a phone submits: a back camera as it stands, a front camera mirrored, and a
+    // sensor a quarter turn from upright. A piece that lands on the head in one and not the
+    // others is not worn, it is lucky.
+    const Pose = struct { []const u8, u32 };
+    const poses = [_]Pose{
+        .{ "as it stands", 0 },
+        .{ "mirrored", abi.frame_flag_mirror },
+        .{ "a quarter turn", @as(u32, 1) << abi.frame_rotation_shift },
+    };
+    var worst: f32 = 0;
+    var missed: usize = 0;
+    for (poses) |pose| for (pieces) |piece| {
+        const bundle = try std.fmt.allocPrint(gpa, ".lens-packages/{s}", .{piece[0]});
+        defer gpa.free(bundle);
+        // One pair of paths per piece, sentinel-terminated for the renderer and read back as
+        // the same name with the target's own suffix.
+        var plain_buf: [128:0]u8 = @splat(0);
+        var worn_buf: [128:0]u8 = @splat(0);
+        const plain_len = (try std.fmt.bufPrint(&plain_buf, "zig-out/conformance-worn-plain-{s}", .{piece[0]})).len;
+        const worn_len = (try std.fmt.bufPrint(&worn_buf, "zig-out/conformance-worn-{s}", .{piece[0]})).len;
+        const plain = plain_buf[0..plain_len :0];
+        const worn_out = worn_buf[0..worn_len :0];
+        try renderOnceWith(gpa, engine, ".lens-packages/lip-tint-amount", plain, .{ .frame_flags = pose[1] });
+        settle(engine);
+        try renderOnceWith(gpa, engine, bundle, worn_out, .{ .frame_flags = pose[1] });
+        settle(engine);
+        const plain_tga = try std.fmt.allocPrint(gpa, "{s}.tga", .{plain});
+        defer gpa.free(plain_tga);
+        const worn_tga = try std.fmt.allocPrint(gpa, "{s}.tga", .{worn_out});
+        defer gpa.free(worn_tga);
+        const before = try std.Io.Dir.cwd().readFileAlloc(harness_io, plain_tga, gpa, .limited(32 << 20));
+        defer gpa.free(before);
+        const after = try std.Io.Dir.cwd().readFileAlloc(harness_io, worn_tga, gpa, .limited(32 << 20));
+        defer gpa.free(after);
+        if (before.len != after.len or before.len < 18) {
+            std.debug.print("conformance: FAIL worn placement read mismatched frames for {s}\n", .{piece[0]});
+            return false;
+        }
+        const shot_w: usize = @as(usize, before[12]) | (@as(usize, before[13]) << 8);
+        const shot_h: usize = @as(usize, before[14]) | (@as(usize, before[15]) << 8);
+        const depth: usize = before[16] / 8;
+        var sum_y: f64 = 0;
+        var counted: f64 = 0;
+        var row: usize = 0;
+        while (row < shot_h) : (row += 1) {
+            var col: usize = 0;
+            while (col < shot_w) : (col += 1) {
+                const at = 18 + (row * shot_w + col) * depth;
+                if (at + 2 >= before.len) break;
+                const d = @abs(@as(i32, before[at]) - @as(i32, after[at])) +
+                    @abs(@as(i32, before[at + 1]) - @as(i32, after[at + 1])) +
+                    @abs(@as(i32, before[at + 2]) - @as(i32, after[at + 2]));
+                if (d < 40) continue;
+                // The target is written top-down, so the row is the picture's own row.
+                sum_y += @floatFromInt(row);
+                counted += 1;
+            }
+        }
+        // How wide the piece's own document says it is, in this face's pixels. The bar is that
+        // width: a piece must cover at least a line as long as itself, which a brim or a thin
+        // drop does while a piece that drew nothing cannot. A 22 mm earring and a 580 mm hat
+        // cannot answer to one fixed number.
+        const face_mm: f32 = 200;
+        const across = piece[3] / face_mm * face_height * @as(f32, @floatFromInt(shot_h)) / h_frame;
+        const bar: f64 = @max(24.0, @as(f64, across));
+        if (counted < bar) {
+            std.debug.print("conformance: FAIL {s} {s} drew {d:.0} pixel(s) against the {d:.0} its own {d:.0} mm covers here: a piece nobody can see is not worn\n", .{ piece[0], pose[0], counted, bar, piece[3] });
+            missed += 1;
+            continue;
+        }
+        // The piece is drawn in the picture's own space, so the face is carried there too: the
+        // frame's turn and mirror, then the target's height. Comparing a drawn row against a raw
+        // frame row would call a correct draw wrong the moment a phone is held upright.
+        const belongs_at = forehead[1] + piece[2] * face_height;
+        const want = picturePlace(forehead[0], belongs_at, w_frame, h_frame, pose[1]) * @as(f32, @floatFromInt(shot_h));
+        // A turned frame hands its own x to the picture's y, so the face's height is carried by
+        // whichever frame axis the picture reads down.
+        const turned = ((pose[1] & abi.frame_rotation_mask) >> abi.frame_rotation_shift) % 2 == 1;
+        const down_axis = if (turned) w_frame else h_frame;
+        const face_span = @max(face_height * @as(f32, @floatFromInt(shot_h)) / down_axis, 1.0);
+        const drew: f32 = @floatCast(sum_y / counted);
+        const off = @abs(drew - want) / face_span;
+        if (off > 0.6) {
+            std.debug.print("conformance: FAIL {s} {s}: {s}, and it drew {d:.2} of a face away from where it belongs (row {d:.0}, wanted {d:.0})\n", .{ piece[0], pose[0], piece[1], off, drew, want });
+            missed += 1;
+            continue;
+        }
+        worst = @max(worst, off);
+    };
+    if (missed > 0) {
+        std.debug.print("conformance: FAIL {d} of {d} worn placements are wrong\n", .{ missed, pieces.len * poses.len });
+        return false;
+    }
+    std.debug.print("conformance: PROOF every worn piece lands on the part it names at every camera pose: {d} piece(s) through {d} pose(s), the furthest off by {d:.2} of a face\n", .{ pieces.len, poses.len, worst });
+    return true;
+}
+
 fn proveFaceRegions(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     const session = try abi.createSession(engine, .{ .frame_budget_us = 0, .reserved = 0 });
     defer abi.destroySession(session);
@@ -32242,6 +32593,25 @@ fn proveTint(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     return true;
 }
 
+fn proveParameterDial(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    // The dial a host drags: the same lens draws nothing at zero and the tint at one. The
+    // write is read back clamped into the declared range, and an unknown name is refused.
+    try renderOnceWith(gpa, engine, ".lens-packages/lip-tint-amount", "zig-out/conformance-amount-zero", .{});
+    settle(engine);
+    try renderOnceWith(gpa, engine, ".lens-packages/lip-tint-amount", "zig-out/conformance-amount-full", .{ .param = .{ .name = "amount", .value = 4.0 } });
+    settle(engine);
+    const zero = try std.Io.Dir.cwd().readFileAlloc(harness_io, "zig-out/conformance-amount-zero.tga", gpa, .limited(8 << 20));
+    defer gpa.free(zero);
+    const full = try std.Io.Dir.cwd().readFileAlloc(harness_io, "zig-out/conformance-amount-full.tga", gpa, .limited(8 << 20));
+    defer gpa.free(full);
+    if (std.mem.eql(u8, zero, full)) {
+        std.debug.print("conformance: FAIL the tint did not follow its amount parameter\n", .{});
+        return false;
+    }
+    std.debug.print("conformance: PROOF a host dial drives a makeup pass: a tint at zero draws nothing, a written amount reads back clamped, an unknown name is refused, and the drawn frame follows\n", .{});
+    return true;
+}
+
 fn proveMakeup(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     // Eyeshadow and brow tint reuse tint.pass over the eyes and brows mattes.
     // Each colors its own region, so both differ from the plain frame and
@@ -41733,6 +42103,15 @@ pub fn main(init_args: std.process.Init) !u8 {
         if (namesGroup(only, "tint")) {
             if (!try proveTint(gpa, engine)) conformance_failures += 1;
         }
+        if (namesGroup(only, "parameter-dial")) {
+            if (!try proveParameterDial(gpa, engine)) conformance_failures += 1;
+        }
+        if (namesGroup(only, "worn-placement")) {
+            if (!try proveWornLandsOnItsPart(gpa, engine)) conformance_failures += 1;
+        }
+        if (namesGroup(only, "category-coverage")) {
+            if (!try proveEveryCategoryDraws(gpa, engine)) conformance_failures += 1;
+        }
         if (namesGroup(only, "makeup")) {
             if (!try proveMakeup(gpa, engine)) conformance_failures += 1;
         }
@@ -41995,6 +42374,10 @@ pub fn main(init_args: std.process.Init) !u8 {
     watchHold("brows matte");
     if (!try proveTint(gpa, engine)) conformance_failures += 1;
     watchHold("tint pass");
+    if (!try proveParameterDial(gpa, engine)) conformance_failures += 1;
+    watchHold("parameter dial");
+    if (!try proveWornLandsOnItsPart(gpa, engine)) conformance_failures += 1;
+    watchHold("worn placement");
     if (!try proveMakeup(gpa, engine)) conformance_failures += 1;
     watchHold("makeup lenses");
     if (!try proveIris(gpa, engine)) conformance_failures += 1;

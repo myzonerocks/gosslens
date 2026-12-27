@@ -187,6 +187,31 @@ pub fn appendBall(positions: *std.ArrayList(f32), indices: *std.ArrayList(u16), 
     }
 }
 
+/// A dome standing on its rim: the crown of a hat, a canopy, a skull cap. It
+/// rises `height` above the rim it stands on and never dips below it.
+pub fn appendDome(positions: *std.ArrayList(f32), indices: *std.ArrayList(u16), gpa: std.mem.Allocator, rim: [3]f32, radius: f32, height: f32, rings: usize, segments: usize) !void {
+    const first: u16 = @intCast(positions.items.len / 3);
+    for (0..rings) |ring| {
+        const lift = std.math.pi * 0.5 * @as(f32, @floatFromInt(ring)) / @as(f32, @floatFromInt(rings - 1));
+        for (0..segments) |segment| {
+            const turn = std.math.tau * @as(f32, @floatFromInt(segment)) / @as(f32, @floatFromInt(segments));
+            try positions.append(gpa, rim[0] + radius * @cos(lift) * @cos(turn));
+            try positions.append(gpa, rim[1] + height * @sin(lift));
+            try positions.append(gpa, rim[2] + radius * @cos(lift) * @sin(turn));
+        }
+    }
+    for (0..rings - 1) |ring| {
+        for (0..segments) |segment| {
+            const next = (segment + 1) % segments;
+            const a = first + @as(u16, @intCast(ring * segments + segment));
+            const b = first + @as(u16, @intCast(ring * segments + next));
+            const c = first + @as(u16, @intCast((ring + 1) * segments + segment));
+            const d = first + @as(u16, @intCast((ring + 1) * segments + next));
+            try indices.appendSlice(gpa, &[_]u16{ a, b, d, a, d, c });
+        }
+    }
+}
+
 /// A flat tapered blade: a fin's ray, a spectacle arm, a feather.
 pub fn appendBlade(positions: *std.ArrayList(f32), indices: *std.ArrayList(u16), gpa: std.mem.Allocator, base: [3]f32, reach: [3]f32, length: f32, width: f32, thickness: f32) !void {
     const frame = frameAround(reach);

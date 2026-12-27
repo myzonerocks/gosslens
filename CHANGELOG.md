@@ -5,6 +5,80 @@ A release moves that section under its tag with the date, and the release notes 
 
 ## Unreleased
 
+- A strength or amount dial writes a lens parameter as it moves: the new
+  `goss_session_set_parameter` clamps the value into the range the manifest
+  declares, so a look fades and a piece eases from the host as a finger drags.
+- A makeup pass follows that dial: a tint takes `opacity_param`, a smooth and a
+  retouch take `amount_param`, so a lipstick, a hair colour or a skin smooth
+  eases live instead of standing at the value its manifest was authored with.
+- A frame's rotation turns it clockwise, as the flag is documented and as
+  cameras report it; tracker input is turned upright inside track_frame, and
+  masks and landmarks follow the picture's turn and mirror. The mirror is the
+  picture's left-right under any turn, pieces anchored in three dimensions and
+  the face meshes take the same turn, and a render target is drawn top-down on
+  OpenGL too, so a host on that backend reads, blits and captures it like the rest.
+- The pixel conformance baseline is kept per target: the intel macOS lane
+  pins its own digests.
+- A catalogue family publishes in its table's order, so the pieces that read at
+  once lead the rail.
+- An inline manifest with components composes them from the component
+  manifests the host staged, so a host with no file system wears several
+  pieces at once the way a bundle directory does.
+- A published colour configuration is read for its spaces, roles and roads,
+  and a colour runs from one space to another through
+  `goss_grade_config_apply` in every SDK, the files it names handed in by
+  name, with what the engine does not run counted rather than guessed.
+- The look-document reader is checked against the reference colour library's
+  own test files: every one reads with nothing unsupported and answers within
+  three parts in ten thousand of what that library answers.
+- A scene's skeletons and skinned meshes are read and written: the joints
+  with their rest and bind transforms, a mesh's joint indices and weights so
+  many per point and the skeleton it binds to, reached through
+  `goss_scene_usd_skeleton` and `goss_scene_usd_skin` in every SDK.
+- A scene's cameras and lights carry their numbers: focal length, apertures,
+  clipping range, f-stop, focus distance and projection for a camera; shape,
+  intensity, exposure, colour, radius and cone angle for a light; read from
+  text and crate, written back, and reached through `goss_scene_usd_camera`
+  and `goss_scene_usd_light` in every SDK.
+- Two modalities about the same moments are paired by time, the lag between
+  their clocks is measured, their agreement is measured before it is
+  trusted, and a verdict over a window abstains with the modality that was
+  missing or the pair that was unmeasured.
+- The spatial session carries the applicable OpenXR lifecycle: the published
+  states and what each allows, the frame calls in order, a swapchain's images
+  in turn, actions bound by interaction profile and extensions granted only
+  where offered, all driven end to end by a simulated runtime.
+- A scene's binary crate layer is read, and a package is read by its stored
+  entries with the first stage file as the root; a stage is written back as
+  a crate through `goss_scene_usd_write` in every SDK, the adopted subset in
+  the tables the rest of the pipeline reads; the reference library opens what
+  this writes, and this reads what it writes.
+- A look document's references are followed through the documents the host
+  hands in, through `goss_grade_clf_apply_with` in every SDK; half-domain and
+  raw-half tables are read by the half's bits, and the older Lut1D spelling
+  is read as the table it is.
+- The OpenFX host renders over a window of the caller's, cut to the frame
+  and walked in tiles, through `goss_fx_bundle_render_window`, and says
+  whether an effect carries an overlay interact through
+  `goss_fx_bundle_overlay`; overlays are named rather than drawn.
+- A colour goes through the ACES reference gamut compression, or back out of
+  it, through `goss_grade_gamut_compress` in every SDK, with the published
+  thresholds, limits and power or seven of the caller's own.
+- On Android a surface the Vulkan swapchain refuses, as Mali does for the
+  usage bgfx asks of its format, is drawn through GL instead of failing the
+  renderer; bgfx's failed bring-up already took the adopted device with it,
+  so only the instance is released on that road.
+- OpenEXR scanline images are read and written: half and float channels,
+  plain or deflated, through `goss_engine_decode_exr` and
+  `goss_engine_encode_exr` in every SDK, so a picture leaves and enters this
+  engine in the interchange form a compositor reads.
+- The OpenFX host renders a run of frames as one sequence, opened with its
+  range and step and closed after the last frame, as the contract orders.
+- The OpenFX host offers eight-bit, sixteen-bit and real pixels, refuses an
+  image at a depth a plugin never claimed, and takes a plugin's clip
+  preferences through the published action; a string property holds every
+  value a plugin lists rather than the last one, and an image names its depth
+  under the property the contract gives it.
 - A look file is run whole: every process node in the order the file lists
   them, each read down to the unit range from the depth it states, the
   matrix, range, log, exponent, decision list, one-dimensional and cube
