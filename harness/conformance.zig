@@ -154,7 +154,6 @@ const no_pet_corpus_path = ".models/corpus/no_face_control.jpg";
 const hand_corpus_path = ".models/corpus/hand_raised.jpg";
 const hand_bundle_path = ".models/hand_landmarker.task";
 const multiclass_model_path = ".models/selfie_multiclass.tflite";
-const clothing_model_path = ".models/clothing_seg.tflite";
 const single_class_model_path = ".models/selfie_segmenter.tflite";
 const scene_model_path = ".models/deeplab_v3.tflite";
 const beauty_resource_path = ".vendor/gpupixel/src";
@@ -229,6 +228,9 @@ const RenderOpts = struct {
     /// The garment segmenter behind the dress, upper-body and lower-body masks, which the
     /// person segmenter does not carry.
     clothing_model: ?[]const u8 = null,
+    /// How many more frames of the same picture to feed before the shot is taken, for a piece a
+    /// solver has to settle: cloth hangs over time, and one frame is no time at all.
+    settle_frames: u32 = 0,
     corpus: []const u8 = corpus_path,
     face: bool = true,
     hands: bool = false,
@@ -399,6 +401,16 @@ fn renderOnceWith(gpa: std.mem.Allocator, engine: *abi.Engine, bundle_path: []co
         }
     }
 
+    var settled: u32 = 0;
+    while (settled < opts.settle_frames) : (settled += 1) {
+        var again = desc;
+        again.timestamp_us = desc.timestamp_us + @as(i64, settled + 1) * 33_000;
+        if (abi.goss_session_submit_frame_copy(session, &again, planes.y.ptr, planes.width, planes.uv.ptr, half_w * 2) != .ok) {
+            return error.SubmitFailed;
+        }
+        _ = abi.goss_engine_render_frame(engine, session);
+        c.glfwPollEvents();
+    }
     for (0..5) |_| {
         _ = abi.goss_engine_render_frame(engine, session);
         c.glfwPollEvents();
@@ -15169,7 +15181,7 @@ fn stageOpts(stage: anytype) RenderOpts {
     // "clothes" mask has nothing to colour under a model that only knows person from backdrop.
     return switch (stage) {
         .face => .{ .corpus = corpus_path, .segmentation_model = multiclass_model_path },
-        .body => .{ .corpus = body_corpus_path, .pose = true, .segmentation_model = multiclass_model_path, .clothing_model = clothing_model_path },
+        .body => .{ .corpus = body_corpus_path, .pose = true, .segmentation_model = multiclass_model_path, .settle_frames = 40 },
         .hand => .{ .corpus = hand_corpus_path, .hands = true, .segmentation_model = multiclass_model_path },
     };
 }
@@ -15182,38 +15194,36 @@ fn proveEveryCategoryDraws(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
     // standing body, a ring on a raised hand. Asking for a hand in a head-and-shoulders frame
     // proves nothing about the ring.
     const Stage = enum { face, body, hand };
-    // Each option with the smallest mark it owes the picture in pixels, from what the piece
-    // physically is, and what it needs of the host first: a sheet needs a solver, which is not
-    // the same as an option that does nothing.
-    const Needs = enum { nothing, a_physics_solver };
-    const Option = struct { []const u8, []const u8, Stage, f64, Needs };
+    // Each option with the smallest mark it owes the picture, in pixels, from what the piece
+    // physically is: a nail covers a nail's worth and a backdrop covers the backdrop.
+    const Option = struct { []const u8, []const u8, Stage, f64 };
     const options = [_]Option{
-        .{ "eyewear-aviator-large", "eyewear", .face, 120, .nothing },
-        .{ "earring-chandelier", "earrings", .face, 24, .nothing },
-        .{ "hat-fedora-regular", "hats", .face, 120, .nothing },
-        .{ "hair-braids-box", "hair", .face, 60, .nothing },
-        .{ "age-child-amber", "characters", .face, 120, .nothing },
-        .{ "lips-red", "beauty", .face, 40, .nothing },
-        .{ "scene-beach-day", "scenes", .face, 1200, .nothing },
-        .{ "age-elder", "age", .face, 120, .nothing },
-        .{ "clothes-blazer-bell-crop", "clothes", .body, 400, .nothing },
-        .{ "neck-beads", "neckwear", .body, 60, .nothing },
-        .{ "shoe-boot", "footwear", .body, 60, .nothing },
-        .{ "bag-backpack-large", "bags", .body, 120, .nothing },
-        .{ "dress-midnight", "dresses", .body, 400, .nothing },
-        .{ "drape-cape", "drapes", .body, 200, .a_physics_solver },
-        .{ "overlay-denim-jacket", "overlays", .body, 400, .nothing },
-        .{ "replace-ink-dress", "replacements", .body, 400, .nothing },
-        .{ "garment-charcoal", "garments", .body, 400, .nothing },
-        .{ "avatar-athletic", "avatars", .body, 200, .nothing },
-        .{ "build-aged-stooped", "builds", .body, 200, .nothing },
-        .{ "ensemble-night-court", "looks", .body, 200, .nothing },
-        .{ "band-bangle-large", "wristwear", .hand, 40, .nothing },
-        .{ "nail-almond-large", "nails", .hand, 16, .nothing },
-        .{ "ring-band", "rings", .hand, 16, .nothing },
-        .{ "bracelet-beads", "bracelets", .hand, 24, .nothing },
-        .{ "watch-leather", "watches", .hand, 24, .nothing },
-        .{ "device-armband-large", "worn devices", .body, 40, .nothing },
+        .{ "eyewear-aviator-large", "eyewear", .face, 120 },
+        .{ "earring-chandelier", "earrings", .face, 24 },
+        .{ "hat-fedora-regular", "hats", .face, 120 },
+        .{ "hair-braids-box", "hair", .face, 60 },
+        .{ "age-child-amber", "characters", .face, 120 },
+        .{ "lips-red", "beauty", .face, 40 },
+        .{ "scene-beach-day", "scenes", .face, 1200 },
+        .{ "age-elder", "age", .face, 120 },
+        .{ "clothes-blazer-bell-crop", "clothes", .body, 400 },
+        .{ "neck-beads", "neckwear", .body, 60 },
+        .{ "shoe-boot", "footwear", .body, 60 },
+        .{ "bag-backpack-large", "bags", .body, 120 },
+        .{ "dress-midnight", "dresses", .body, 400 },
+        .{ "drape-cape", "drapes", .body, 200 },
+        .{ "overlay-denim-jacket", "overlays", .body, 400 },
+        .{ "replace-ink-dress", "replacements", .body, 400 },
+        .{ "garment-charcoal", "garments", .body, 400 },
+        .{ "avatar-athletic", "avatars", .body, 200 },
+        .{ "build-aged-stooped", "builds", .body, 200 },
+        .{ "ensemble-night-court", "looks", .body, 200 },
+        .{ "band-bangle-large", "wristwear", .hand, 40 },
+        .{ "nail-almond-large", "nails", .hand, 16 },
+        .{ "ring-band", "rings", .hand, 16 },
+        .{ "bracelet-beads", "bracelets", .hand, 24 },
+        .{ "watch-leather", "watches", .hand, 24 },
+        .{ "device-armband-large", "worn devices", .body, 40 },
     };
     const stages = [_]Stage{ .face, .body, .hand };
     var baselines: [3][]u8 = @splat(&.{});
@@ -15229,7 +15239,6 @@ fn proveEveryCategoryDraws(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
         baselines[at] = try std.Io.Dir.cwd().readFileAlloc(harness_io, plain_tga, gpa, .limited(32 << 20));
     }
     var dead: usize = 0;
-    var held: usize = 0;
     var least: f64 = std.math.floatMax(f64);
     for (options) |option| {
         const before = baselines[@intFromEnum(option[2])];
@@ -15264,11 +15273,6 @@ fn proveEveryCategoryDraws(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
         }
         const bar = option[3];
         if (counted < bar) {
-            if (option[4] != .nothing) {
-                std.debug.print("conformance: {s} ({s}) draws nothing here and wants {s}\n", .{ option[1], option[0], @tagName(option[4]) });
-                held += 1;
-                continue;
-            }
             std.debug.print("conformance: FAIL {s} ({s}) changed {d:.0} pixel(s) against a bar of {d:.0}: the option is on the rail and does nothing\n", .{ option[1], option[0], counted, bar });
             dead += 1;
             continue;
@@ -15279,7 +15283,7 @@ fn proveEveryCategoryDraws(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
         std.debug.print("conformance: FAIL {d} of {d} categories draw nothing\n", .{ dead, options.len });
         return false;
     }
-    std.debug.print("conformance: PROOF every category draws on the person: {d} option(s), the slightest leaving {d:.1} times the mark it owes, {d} waiting on the subject or the host\n", .{ options.len - held, least, held });
+    std.debug.print("conformance: PROOF every category draws on the person: {d} option(s), the slightest leaving {d:.1} times the mark it owes\n", .{ options.len, least });
     return true;
 }
 
