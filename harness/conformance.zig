@@ -154,6 +154,7 @@ const no_pet_corpus_path = ".models/corpus/no_face_control.jpg";
 const hand_corpus_path = ".models/corpus/hand_raised.jpg";
 const hand_bundle_path = ".models/hand_landmarker.task";
 const multiclass_model_path = ".models/selfie_multiclass.tflite";
+const clothing_model_path = ".models/clothing_seg.tflite";
 const single_class_model_path = ".models/selfie_segmenter.tflite";
 const scene_model_path = ".models/deeplab_v3.tflite";
 const beauty_resource_path = ".vendor/gpupixel/src";
@@ -225,9 +226,13 @@ const RenderOpts = struct {
     /// One parameter written after the lens is active, the way a host's dial writes one.
     param: ?struct { name: []const u8, value: f32 } = null,
     segmentation_model: ?[]const u8 = null,
+    /// The garment segmenter behind the dress, upper-body and lower-body masks, which the
+    /// person segmenter does not carry.
+    clothing_model: ?[]const u8 = null,
     corpus: []const u8 = corpus_path,
     face: bool = true,
     hands: bool = false,
+    pose: bool = false,
     depth: ?[]const f32 = null,
     depth_w: u32 = 0,
     depth_h: u32 = 0,
@@ -257,6 +262,21 @@ fn renderOnceWith(gpa: std.mem.Allocator, engine: *abi.Engine, bundle_path: []co
         hand_bytes = try std.Io.Dir.cwd().readFileAlloc(harness_io, hand_bundle_path, gpa, .limited(16 << 20));
         if (abi.goss_session_enable_hand_tracking(session, hand_bytes.?.ptr, hand_bytes.?.len, 2) != .ok) {
             return error.EnableHandTrackingFailed;
+        }
+    }
+    var pose_bytes: ?[]u8 = null;
+    defer if (pose_bytes) |pb| gpa.free(pb);
+    if (opts.pose) {
+        pose_bytes = try std.Io.Dir.cwd().readFileAlloc(harness_io, pose_bundle_path, gpa, .limited(16 << 20));
+        if (abi.goss_session_enable_pose_tracking(session, pose_bytes.?.ptr, pose_bytes.?.len, 2) != .ok) {
+            return error.EnablePoseTrackingFailed;
+        }
+    }
+    if (opts.clothing_model) |model_path| {
+        const clothing_bytes = try std.Io.Dir.cwd().readFileAlloc(harness_io, model_path, gpa, .limited(128 << 20));
+        defer gpa.free(clothing_bytes);
+        if (abi.goss_session_enable_clothing_segmentation(session, clothing_bytes.ptr, clothing_bytes.len, 2) != .ok) {
+            return error.EnableClothingSegmentationFailed;
         }
     }
     if (opts.segmentation_model) |model_path| {
@@ -338,6 +358,16 @@ fn renderOnceWith(gpa: std.mem.Allocator, engine: *abi.Engine, bundle_path: []co
             if (g_watch) c.glfwPollEvents();
             polls += 1;
             if (polls > 100_000_000) return error.FaceResultTimedOut;
+        }
+    }
+    if (opts.pose) {
+        var pose_result: abi.PoseResult = undefined;
+        var pose_polls: usize = 0;
+        while (abi.goss_session_pose_result(session, &pose_result) == .again) {
+            std.Thread.yield() catch {};
+            if (g_watch) c.glfwPollEvents();
+            pose_polls += 1;
+            if (pose_polls > 100_000_000) return error.PoseResultTimedOut;
         }
     }
     if (opts.hands) {
@@ -15131,6 +15161,126 @@ fn picturePlace(x: f32, y: f32, across: f32, down: f32, flags: u32) f32 {
         3 => 1 - u,
         else => v,
     };
+}
+
+/// The corpus and trackers one stage of the category proof runs with.
+fn stageOpts(stage: anytype) RenderOpts {
+    // The many-class segmenter, which is the one the apps ship: a garment tinted through a
+    // "clothes" mask has nothing to colour under a model that only knows person from backdrop.
+    return switch (stage) {
+        .face => .{ .corpus = corpus_path, .segmentation_model = multiclass_model_path },
+        .body => .{ .corpus = body_corpus_path, .pose = true, .segmentation_model = multiclass_model_path, .clothing_model = clothing_model_path },
+        .hand => .{ .corpus = hand_corpus_path, .hands = true, .segmentation_model = multiclass_model_path },
+    };
+}
+
+/// Every category on the tray, one option from each, put on the person each kind is worn by.
+/// A rail that offers a kind whose pieces draw nothing is a rail of dead words, so this asks the
+/// plainest question there is of every family at once: did the picture change.
+fn proveEveryCategoryDraws(gpa: std.mem.Allocator, engine: *abi.Engine) !bool {
+    // A piece is shown on the subject it is worn by: a face piece on a face, a garment on a
+    // standing body, a ring on a raised hand. Asking for a hand in a head-and-shoulders frame
+    // proves nothing about the ring.
+    const Stage = enum { face, body, hand };
+    // Each option with the smallest mark it owes the picture in pixels, from what the piece
+    // physically is, and what it needs of the subject or the host first: a recolour needs the
+    // garment on the person and a sheet needs a solver, and neither is a dead option.
+    const Needs = enum { nothing, a_dress_on_the_subject, a_physics_solver };
+    const Option = struct { []const u8, []const u8, Stage, f64, Needs };
+    const options = [_]Option{
+        .{ "eyewear-aviator-large", "eyewear", .face, 120, .nothing },
+        .{ "earring-chandelier", "earrings", .face, 24, .nothing },
+        .{ "hat-fedora-regular", "hats", .face, 120, .nothing },
+        .{ "hair-braids-box", "hair", .face, 60, .nothing },
+        .{ "age-child-amber", "characters", .face, 120, .nothing },
+        .{ "lips-red", "beauty", .face, 40, .nothing },
+        .{ "scene-beach-day", "scenes", .face, 1200, .nothing },
+        .{ "age-elder", "age", .face, 120, .nothing },
+        .{ "clothes-blazer-bell-crop", "clothes", .body, 400, .nothing },
+        .{ "neck-beads", "neckwear", .body, 60, .nothing },
+        .{ "shoe-boot", "footwear", .body, 60, .nothing },
+        .{ "bag-backpack-large", "bags", .body, 120, .nothing },
+        .{ "dress-midnight", "dresses", .body, 400, .a_dress_on_the_subject },
+        .{ "drape-cape", "drapes", .body, 200, .a_physics_solver },
+        .{ "overlay-denim-jacket", "overlays", .body, 400, .nothing },
+        .{ "replace-ink-dress", "replacements", .body, 400, .a_dress_on_the_subject },
+        .{ "garment-charcoal", "garments", .body, 400, .nothing },
+        .{ "avatar-athletic", "avatars", .body, 200, .nothing },
+        .{ "build-aged-stooped", "builds", .body, 200, .nothing },
+        .{ "ensemble-night-court", "looks", .body, 200, .nothing },
+        .{ "band-bangle-large", "wristwear", .hand, 40, .nothing },
+        .{ "nail-almond-large", "nails", .hand, 16, .nothing },
+        .{ "ring-band", "rings", .hand, 16, .nothing },
+        .{ "bracelet-beads", "bracelets", .hand, 24, .nothing },
+        .{ "watch-leather", "watches", .hand, 24, .nothing },
+        .{ "device-armband-large", "worn devices", .body, 40, .nothing },
+    };
+    const stages = [_]Stage{ .face, .body, .hand };
+    var baselines: [3][]u8 = @splat(&.{});
+    defer for (baselines) |b| if (b.len > 0) gpa.free(b);
+    for (stages, 0..) |stage, at| {
+        var plain_buf: [128:0]u8 = @splat(0);
+        const plain_len = (try std.fmt.bufPrint(&plain_buf, "zig-out/conformance-category-plain-{s}", .{@tagName(stage)})).len;
+        const plain = plain_buf[0..plain_len :0];
+        try renderOnceWith(gpa, engine, ".lens-packages/lip-tint-amount", plain, stageOpts(stage));
+        settle(engine);
+        const plain_tga = try std.fmt.allocPrint(gpa, "{s}.tga", .{plain});
+        defer gpa.free(plain_tga);
+        baselines[at] = try std.Io.Dir.cwd().readFileAlloc(harness_io, plain_tga, gpa, .limited(32 << 20));
+    }
+    var dead: usize = 0;
+    var held: usize = 0;
+    var least: f64 = std.math.floatMax(f64);
+    for (options) |option| {
+        const before = baselines[@intFromEnum(option[2])];
+        const bundle = try std.fmt.allocPrint(gpa, ".lens-packages/{s}", .{option[0]});
+        defer gpa.free(bundle);
+        var worn_buf: [128:0]u8 = @splat(0);
+        const worn_len = (try std.fmt.bufPrint(&worn_buf, "zig-out/conformance-category-{s}", .{option[0]})).len;
+        const worn_out = worn_buf[0..worn_len :0];
+        renderOnceWith(gpa, engine, bundle, worn_out, stageOpts(option[2])) catch |err| {
+            std.debug.print("conformance: FAIL {s} ({s}) would not draw at all: {s}\n", .{ option[1], option[0], @errorName(err) });
+            dead += 1;
+            continue;
+        };
+        settle(engine);
+        const worn_tga = try std.fmt.allocPrint(gpa, "{s}.tga", .{worn_out});
+        defer gpa.free(worn_tga);
+        const after = try std.Io.Dir.cwd().readFileAlloc(harness_io, worn_tga, gpa, .limited(32 << 20));
+        defer gpa.free(after);
+        if (before.len != after.len or before.len < 18) {
+            std.debug.print("conformance: FAIL {s} read a mismatched frame\n", .{option[1]});
+            dead += 1;
+            continue;
+        }
+        const depth: usize = before[16] / 8;
+        var counted: f64 = 0;
+        var at: usize = 18;
+        while (at + 2 < before.len) : (at += depth) {
+            const d = @abs(@as(i32, before[at]) - @as(i32, after[at])) +
+                @abs(@as(i32, before[at + 1]) - @as(i32, after[at + 1])) +
+                @abs(@as(i32, before[at + 2]) - @as(i32, after[at + 2]));
+            if (d >= 40) counted += 1;
+        }
+        const bar = option[3];
+        if (counted < bar) {
+            if (option[4] != .nothing) {
+                std.debug.print("conformance: {s} ({s}) draws nothing here and wants {s}\n", .{ option[1], option[0], @tagName(option[4]) });
+                held += 1;
+                continue;
+            }
+            std.debug.print("conformance: FAIL {s} ({s}) changed {d:.0} pixel(s) against a bar of {d:.0}: the option is on the rail and does nothing\n", .{ option[1], option[0], counted, bar });
+            dead += 1;
+            continue;
+        }
+        least = @min(least, counted / bar);
+    }
+    if (dead > 0) {
+        std.debug.print("conformance: FAIL {d} of {d} categories draw nothing\n", .{ dead, options.len });
+        return false;
+    }
+    std.debug.print("conformance: PROOF every category draws on the person: {d} option(s), the slightest leaving {d:.1} times the mark it owes, {d} waiting on the subject or the host\n", .{ options.len - held, least, held });
+    return true;
 }
 
 /// Where a worn piece actually lands. The try-on proofs so far asked only that a piece draws
@@ -41954,6 +42104,9 @@ pub fn main(init_args: std.process.Init) !u8 {
         }
         if (namesGroup(only, "worn-placement")) {
             if (!try proveWornLandsOnItsPart(gpa, engine)) conformance_failures += 1;
+        }
+        if (namesGroup(only, "category-coverage")) {
+            if (!try proveEveryCategoryDraws(gpa, engine)) conformance_failures += 1;
         }
         if (namesGroup(only, "makeup")) {
             if (!try proveMakeup(gpa, engine)) conformance_failures += 1;
